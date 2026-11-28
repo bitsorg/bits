@@ -48,7 +48,6 @@ class StoreError(Exception):
     """The approvals database cannot be used: callers fail closed (503)."""
 
 
-_SIGNER = events.Actor("ci", "sign/preapproved")
 
 
 def _actor(user):
@@ -97,7 +96,7 @@ def public(r):
 
 class Preapprovals:
     """The sign path's pre-approval store (same operations as
-    session.PreapprovalStore): get, put, approve, reserve_sign, release_sign."""
+    session.PreapprovalStore): get, put, approve."""
 
     def __init__(self, settings_fn, sign_cap=PREAPPROVAL_SIGN_CAP):
         self._settings = settings_fn
@@ -164,42 +163,6 @@ class Preapprovals:
                                "packages": len(data.get("packages") or [])})
         self._pending._store.pop(build_id, None)   # the pending one is spent
         return True
-
-    def reserve_sign(self, build_id, cap, expect=None):
-        """Take one sign of the build's active approval (atomic across
-        processes); with *expect*, only of that approval. Returns what to give
-        release_sign (the approval's id), or None when none is left, there is no
-        approval, or it is not the expected one any more."""
-        path = self._path()
-        if not path:
-            return self._mem.reserve_sign(build_id, cap, expect)
-        with _open(path) as conn:
-            with db.transaction(conn):
-                r = _active(conn, "preapproval", build_id)
-                if r is None or (expect is not None and r["id"] != expect):
-                    return None
-                cur = conn.execute("UPDATE approvals SET signs = signs + 1 WHERE id = ?"
-                                   " AND signs < ? AND signs < sign_cap",
-                                   (r["id"], cap))
-                if cur.rowcount != 1:
-                    return None
-                events.append(conn, "approval.used", "approval:%d" % r["id"], _SIGNER,
-                              {"approval": r["id"], "build_id": build_id, "sign": r["signs"] + 1})
-        return r["id"]
-
-    def release_sign(self, build_id, slot):
-        """Give back a sign whose signing failed, to the approval it was taken
-        on (even if that one has since been revoked or replaced)."""
-        path = self._path()
-        if not path:
-            return self._mem.release_sign(build_id, slot)
-        with _open(path) as conn:
-            with db.transaction(conn):
-                cur = conn.execute("UPDATE approvals SET signs = signs - 1 WHERE id = ?"
-                                   " AND signs > 0", (int(slot),))
-                if cur.rowcount == 1:
-                    events.append(conn, "approval.released", "approval:%d" % int(slot), _SIGNER,
-                                  {"approval": int(slot), "build_id": build_id})
 
 
 # --- standing approvals ---------------------------------------------------------

@@ -1,9 +1,8 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The orchestrator's M3: approvals in the database. The sign path's tests run
+"""The orchestrator's M3: approvals in the database. The pre-approval tests run
 again against the database-backed store, and its own properties are tested:
-surviving a restart, expiry, revocation, the sign cap across processes, standing
-approvals."""
+surviving a restart, expiry, revocation, standing approvals."""
 
 import json
 import os
@@ -20,11 +19,11 @@ from bearer_sessions import BearerSessions
 
 import test_cli_preapprove as tcp
 import test_preapprove as tp
-import test_sign_preapproved as tsp
+import test_preapproval_status as tps
 
 
 class _WithDB:
-    """Run a sign-path test class with approved pre-approvals in a database:
+    """Run a pre-approval test class with the approvals in a database:
     every Settings the tests build gets BITS_ORCH_DB."""
 
     def setUp(self):
@@ -43,11 +42,9 @@ class _WithDB:
         p = patch.object(config.Settings, "__init__", init)
         p.start()
         self.addCleanup(p.stop)
-        # The sign-path tests replace these module functions and never put them
-        # back; keep them from leaking into the tests that run after these.
-        for mod, names in ((main.ci_auth, ("verify_ci_token", "load_ci_signers",
-                                           "is_ci_authorized")),
-                           (main, ("sessions",))):
+        # The tests replace main.sessions and never put it back; keep it from
+        # leaking into the tests that run after these.
+        for mod, names in ((main, ("sessions",)),):
             for name in names:
                 self.addCleanup(setattr, mod, name, getattr(mod, name))
         super().setUp()
@@ -62,40 +59,8 @@ class _WithDB:
             c.close()
 
 
-class TestSignPreapprovedDB(_WithDB, tsp.TestSignPreapproved):
-    @unittest.skip("sets the in-memory sign counter by hand; the cap is tested below")
-    def test_preapproval_status_lookup(self):
-        pass
-
-    def test_cli_preapproval_refusals_do_not_consume(self):
-        # As the in-memory test, where an unused record has signs 0 rather than none.
-        with patch.object(self, "assertNotIn",
-                          lambda key, rec: self.assertEqual(rec.get(key, 0), 0)):
-            super().test_cli_preapproval_refusals_do_not_consume()
-
-    def test_exhausted_after_the_cap(self):
-        self._preapprove("p1", ["lcg"])
-        for _ in range(main._PREAPPROVAL_SIGN_CAP):
-            self.assertEqual(self._sign("p1", "lcg").status_code, 200)
-        self.assertEqual(self._sign("p1", "lcg").status_code, 429)
-        self.assertEqual(self.client.get("/preapproval/p1").json()["status"], "exhausted")
-
-    def test_an_unusable_store_fails_the_sign_closed(self):
-        self._preapprove("p1", ["lcg"])
-        main.settings.orch_db = self.db_path + ".gone"
-        self.assertEqual(self._sign("p1", "lcg").status_code, 503)
-
-    def test_a_sign_is_an_event_and_the_record_outlives_the_process(self):
-        self._preapprove("p1", ["lcg"])
-        self.assertEqual(self._sign("p1", "lcg").status_code, 200)
-        main.preapprovals = approvals.Preapprovals(lambda: main.settings)   # a restart
-        rec = main.preapprovals.get("p1")
-        self.assertEqual((rec["status"], rec["user"], rec["signs"]), ("approved", "alice", 1))
-        c = db.connect(self.db_path)
-        kinds = [e["kind"] for e in events.since(c)]
-        self.assertEqual(kinds, ["approval.granted", "approval.used"])
-        self.assertEqual(events.verify(c)[1], None)
-        c.close()
+class TestPreapprovalStatusDB(_WithDB, tps.PreapprovalStatusTest):
+    pass
 
 
 class TestPreapproveDB(_WithDB, tp.TestPreapprove):
@@ -145,30 +110,6 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self._store().get("77")["status"], "approved")
         self.assertFalse(self._approve(s))                 # already approved
 
-    def test_the_sign_cap_holds_across_processes(self):
-        a, b = self._store(cap=3), self._store(cap=3)
-        self._approve(a)
-        got = [bool(x) for x in (a.reserve_sign("77", 16), b.reserve_sign("77", 16),
-                                 a.reserve_sign("77", 16), b.reserve_sign("77", 16))]
-        self.assertEqual(got, [True, True, True, False])
-        b.release_sign("77", a.get("77")["id"])
-        self.assertTrue(a.reserve_sign("77", 16))
-        self.assertFalse(a.reserve_sign("nope", 16))
-
-    def test_a_sign_is_given_back_to_the_approval_it_was_taken_on(self):
-        s = self._store()
-        self._approve(s)
-        first = s.get("77")["id"]
-        slot = s.reserve_sign("77", 16, first)
-        self.assertEqual(slot, first)
-        approvals.revoke(self.conn, first, "carol")            # meanwhile: revoked and re-granted
-        self._approve(s, user="bob")
-        second = s.get("77")["id"]
-        self.assertIsNone(s.reserve_sign("77", 16, first))     # not the expected one any more
-        s.release_sign("77", slot)                             # the failed sign of the first
-        signs = dict(self.conn.execute("SELECT id, signs FROM approvals").fetchall())
-        self.assertEqual(signs, {first: 0, second: 0})
-
     def test_expiry_and_revocation(self):
         s = self._store()
         self._approve(s)
@@ -179,7 +120,6 @@ class StoreTest(unittest.TestCase):
         self.assertTrue(approvals.revoke(self.conn, r["id"], "carol"))
         self.assertFalse(approvals.revoke(self.conn, r["id"], "carol"))
         self.assertIsNone(s.get("77"))
-        self.assertFalse(s.reserve_sign("77", 16))
         self.assertEqual(approvals.listing(self.conn), [])
         self.assertEqual(len(approvals.listing(self.conn, active_only=False)), 2)
 

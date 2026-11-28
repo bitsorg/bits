@@ -14,8 +14,8 @@ callers send a GitLab CI **ID token** on the same header. The Pages frontend is 
 (`BITS_FRONTEND_ORIGIN`); the WebAuthn `rp_id`/origin are the **Pages** host, not
 this backend's.
 
-Endpoints: `/healthz`, `/me`, `/sign` (CI single-shot), `/sign/request` +
-`/sign/approve` (human passkey approval), `/sign/cli/*` (cross-device),
+Endpoints: `/healthz`, `/me`, `/sign/cli/*` (`bits sign`, cross-device; before the
+orchestrator owns the set), `/preapprove/*` (build pre-approvals),
 `/webauthn/*` (enrolment + bits-admin grant), and `/gh/{path}` (cached,
 authenticated GitHub read proxy for package browsing — see `BITS_GITHUB_TOKEN`,
 `BITS_CATALOG_OWNERS`, `BITS_CATALOG_TTL`).
@@ -283,8 +283,7 @@ worker requests a `certify` action already approved by it, and nobody can
 approve one in the console. It runs on a thread of its own: the build's BOMs
 from the store, the certified set at its latest version as the baseline, bits'
 merge and store check, and per architecture: the approver an admin of the
-build's group (the set vouches for the rest; /sign/preapproved asks for every
-group), the key policy for every group, none being a refusal. The
+build's group (the set vouches for the rest), the key policy for every group, none being a refusal. The
 bytes are kept before they are signed, so a rerun signs the same bytes again;
 signatures are verified, and written through the store writer
 (`BITS_STORE_WRITER_AGENT_SOCKET`, a security-proxy instance only the worker
@@ -307,8 +306,9 @@ deletes it.
 **The worker owns the certified set** (M8b, `BITS_ORCH_OWNS_SET=1`; unset it
 to go back to M8a): the set is no longer read from bits-manifests but kept by
 the worker, which writes the production manifests (`BITS_ORCH_MANIFEST_PREFIX`,
-default `MANIFESTS/common-manifest`) and is the only signer; the backend's
-`/sign` routes are gone. Each architecture's manifests are numbered
+default `MANIFESTS/common-manifest`) and is the only signer; `bits sign`'s
+`/sign/cli` answers 410 (the backend's own `/sign`, `/sign/request`, `/sign/approve` and
+`/sign/preapproved` are gone whatever the setting). Each architecture's manifests are numbered
 (`sequence`, after the one in the store, which is never overwritten by a lower
 number), so build nodes refuse an older one put back. `orch/mirror.py` commits
 every version of the set to bits-manifests (`BITS_FORGE_MIRROR_TOKEN`, or the

@@ -88,9 +88,6 @@ class Settings:
         self.oidc_issuer = e.get("BITS_OIDC_ISSUER", "")            # e.g. https://gitlab.cern.ch
         self.oidc_ci_audience = e.get("BITS_OIDC_CI_AUDIENCE", "")  # required 'aud' claim
         self.jwks_url = e.get("BITS_OIDC_JWKS_URL", "")             # GitLab JWKS endpoint
-        # Which CI projects may sign which groups (ADMINS-like text: "<project> <g>...";
-        # "*" = any group). A file path or inline text.
-        self.ci_signers_source = e.get("BITS_CI_SIGNERS", "")
 
         # WebAuthn RP (Stage C) — the per-operation 2nd-factor approval. rp_id is a
         # registrable domain the ceremony's page origin is under. Set it to a shared
@@ -113,10 +110,6 @@ class Settings:
         # further passkey needs step-up with an existing one. ON by default; set 0
         # only for dev/transition (reverts to session-only self-enrolment).
         self.enrollment_authority = e.get("BITS_ENROLLMENT_AUTHORITY", "1") != "0"
-        # Require WebAuthn approval for ALL human signing (mandatory 2nd factor).
-        # OFF by default so you can roll out: enable WebAuthn, have admins enrol,
-        # then set 1 to enforce — otherwise a never-enrolled admin signs single-shot.
-        self.webauthn_required = e.get("BITS_WEBAUTHN_REQUIRED", "0") == "1"
 
         # The orchestrator (orch/): its SQLite database, shared by the worker (which
         # migrates and owns it) and this API (requests, approvals). Empty = the

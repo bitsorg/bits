@@ -22,7 +22,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import (audit, auth_oidc, authz, build_args, catalog, ci_auth, config, credentials, credproxy,
+from . import (audit, auth_oidc, authz, build_args, catalog, config, credentials, credproxy,
                forge_ops, identity, session, signproxy, store_admin, store_series, store_token, store_where,
                webauthn_rp)
 from fastapi.responses import RedirectResponse
@@ -40,7 +40,6 @@ except Exception:  # pragma: no cover - environment check only
 
 settings = config.Settings()
 credstore = credentials.CredentialStore(settings.credentials_path)
-sign_requests = session.SignRequestStore()
 cli_signs = session.CliSignStore()
 # Approved pre-approvals live in the orchestrator database when BITS_ORCH_DB is
 # set (they survive a restart; grants and uses are audit events), else in memory.
@@ -89,9 +88,14 @@ async def _pa(fn, *args, **kw):
 _STATIC = os.path.join(os.path.dirname(__file__), "static")
 
 
+# The backend's own signing of CI and console builds, gone: the orchestrator signs.
+RETIRED_SIGN_ROUTES = ("/sign", "/sign/request", "/sign/approve", "/sign/preapproved")
+
+
 def _signing_retired(path):
-    """M8b: the orchestrator is the only signer; the backend's sign routes are gone."""
-    return settings.orch_owns_set and (path == "/sign" or path.startswith("/sign/"))
+    """The retired sign routes, and bits sign's (/sign/cli) once the orchestrator owns
+    the set (M8b): the orchestrator is the only signer."""
+    return path in RETIRED_SIGN_ROUTES or settings.orch_owns_set and path.startswith("/sign/")
 
 
 @app.middleware("http")
@@ -728,11 +732,6 @@ def me(request: Request):
 
 _MAX_BODY = 32 * 1024 * 1024   # 32 MiB cap on a submitted manifest
 _APPROVE_MAX = 256 * 1024      # a request_id + WebAuthn assertion is small
-# A build's pre-approval signs one manifest PER ARCHITECTURE (certify signs each),
-# so it is bounded multi-use, not single-use: this caps how many signatures one
-# human pre-approval can produce — generous for a build's arches (+ shared), tight
-# enough to bound a compromised CI reusing a live pre-approval within its TTL.
-_PREAPPROVAL_SIGN_CAP = 16
 # The CLI store retains the manifest until approval and is reachable
 # unauthenticated, so cap it hard (manifests are KiB/low-MiB JSON) — bounds
 # memory. A per-IP rate limit at the reverse proxy is the belt-and-suspenders.
@@ -750,39 +749,6 @@ def _groups_of(manifest) -> list:
         g = p.get("group") if isinstance(p, dict) else None
         groups.add(g if isinstance(g, str) and g else "common")
     return sorted(groups) or ["common"]
-
-
-async def _authorize_sign(request: Request, groups):
-    """Resolve the signing principal and the groups it is NOT allowed to sign.
-
-    A JWT-shaped bearer is tried as a GitLab CI ID token (verified against GitLab's
-    JWKS) and authorized by its project against the CI-signer policy. Any other
-    bearer is treated as a human's GitLab token (verified via GET /user) and
-    authorized by the community-admin policy. Returns ``(signer, principal_fields,
-    denied_groups)``; raises 401 for a bad/absent principal.
-    """
-    auth = request.headers.get("authorization", "")
-    token = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
-    if token and token.count(".") == 2:      # JWT-shaped -> the CI ID-token path
-        try:
-            claims = await run_in_threadpool(ci_auth.verify_ci_token, token, settings)
-        except Exception:
-            claims = None
-        if claims is not None:
-            project = str(claims.get("project_path") or "")
-            pol = ci_auth.load_ci_signers(settings)
-            denied = [g for g in groups if not ci_auth.is_ci_authorized(project, g, pol)]
-            return ("ci:%s" % project,
-                    {"principal": "ci", "project": project, "ref": claims.get("ref"),
-                     "ref_protected": str(claims.get("ref_protected", "")).lower()},
-                    denied)
-    data = await _current_async(request)   # human: the bearer is a backend session
-    if not data:
-        raise HTTPException(401, "not authenticated")
-    user = data["user"]
-    resolved = _resolved_policy(data["token"])
-    denied = [g for g in groups if not authz.is_admin_for(user, g, resolved)]
-    return user, {"principal": "human"}, denied
 
 
 def _require_sign_proxy():
@@ -1190,27 +1156,6 @@ async def store_cli_result(req_id: str, request: Request):
     return {"status": req["status"]}
 
 
-@app.post("/sign")
-async def sign(request: Request):
-    """Single-shot sign: CI (Bearer ID token), or a human when WebAuthn is not in
-    force. If WebAuthn is configured and the human has an enrolled passkey, they
-    must use the digest-bound /sign/request + /sign/approve flow instead."""
-    _require_sign_proxy()
-    body = await _read_capped(request, _MAX_BODY)
-    groups = _parse_manifest(body)
-    signer, principal, denied = await _authorize_sign(request, groups)
-    if denied:
-        audit.record("sign_denied", signer=signer, groups=groups, denied=denied,
-                     **principal)
-        raise HTTPException(403, "%s is not authorized to sign: %s"
-                            % (signer, ", ".join(denied)))
-    if (principal.get("principal") == "human" and settings.webauthn_configured()
-            and (settings.webauthn_required or credstore.get(signer))):
-        raise HTTPException(409, "WebAuthn approval required; use /sign/request "
-                                 "then /sign/approve")
-    return await _do_sign(body, groups, signer, principal)
-
-
 def _valid_build_id(build_id) -> bool:
     """A CI pipeline id or a deterministic bits build_id (<defaults label>-<digest>):
     ASCII alnum plus - _ . (starting alnum, so never "." / ".."), bounded to stay
@@ -1231,93 +1176,6 @@ def _new_challenge(digest):
     the nonce makes it single-use — a captured assertion for a manifest can't be
     replayed against a NEW request for the same (identical) manifest."""
     return hashlib.sha256(digest + secrets.token_bytes(16)).digest()
-
-
-@app.post("/sign/request")
-async def sign_request(request: Request):
-    """Human approval, step 1: authorize and return a per-request WebAuthn challenge
-    binding the manifest digest (content) plus a nonce (freshness). The manifest is
-    held server-side so approval signs exactly these bytes."""
-    data = await _current_async(request)
-    if not data:
-        raise HTTPException(401, "not authenticated")
-    if not settings.webauthn_configured():
-        raise HTTPException(503, "WebAuthn is not configured")
-    body = await _read_capped(request, _MAX_BODY)
-    groups = _parse_manifest(body)
-    user = data["user"]
-    resolved = _resolved_policy(data["token"])
-    denied = [g for g in groups if not authz.is_admin_for(user, g, resolved)]
-    if denied:
-        audit.record("sign_denied", signer=user, groups=groups, denied=denied,
-                     principal="human")
-        raise HTTPException(403, "%s is not a community admin for: %s"
-                            % (user, ", ".join(denied)))
-    creds = credstore.get(user)
-    if not creds:
-        raise HTTPException(400, "no passkey enrolled; POST /webauthn/register/begin first")
-    # Store only the digest + metadata (not the manifest) so the pending store
-    # can't be flooded with large bodies; the manifest is re-submitted at approve
-    # and checked against this digest.
-    digest = hashlib.sha256(body).digest()
-    challenge = _new_challenge(digest)
-    req_id = secrets.token_urlsafe(24)
-    sign_requests.put(req_id, {"digest": digest, "challenge": challenge,
-                               "groups": groups, "user": user})
-    options = json.loads(webauthn_rp.authentication_options(settings, challenge, creds))
-    return {"request_id": req_id, "publicKey": options}
-
-
-@app.post("/sign/approve")
-async def sign_approve(request: Request):
-    """Human approval, step 2: re-submit the manifest with the digest-bound
-    WebAuthn assertion. The manifest must hash to the approved digest AND the
-    assertion must verify over it; then persist the sign counter and sign."""
-    data = await _current_async(request)
-    if not data:
-        raise HTTPException(401, "not authenticated")
-    _require_sign_proxy()
-    raw = await _read_capped(request, 2 * _MAX_BODY)   # base64 manifest + assertion
-    try:
-        payload = json.loads(raw)
-        req_id = payload["request_id"]
-        assertion = payload["assertion"]
-        body = base64.b64decode(payload["manifest"], validate=True)
-    except (ValueError, KeyError, TypeError):
-        raise HTTPException(400, "expected {request_id, assertion, manifest(base64)}")
-    if len(body) > _MAX_BODY:
-        raise HTTPException(413, "manifest too large")
-
-    req = sign_requests.pop(req_id)   # atomic single-use claim (double-sign race)
-    if not req or req["user"] != data["user"]:
-        raise HTTPException(400, "unknown or expired sign request")
-    # Content binding: the re-submitted manifest must hash to the approved digest.
-    if hashlib.sha256(body).digest() != req["digest"]:
-        raise HTTPException(400, "manifest does not match the approved request")
-    # Re-check community-admin now (close the revoke-within-window gap).
-    resolved = _resolved_policy(data["token"])
-    denied = [g for g in req["groups"] if not authz.is_admin_for(data["user"], g, resolved)]
-    if denied:
-        audit.record("sign_denied", signer=data["user"], groups=req["groups"],
-                     denied=denied, principal="human")
-        raise HTTPException(403, "%s is not a community admin for: %s"
-                            % (data["user"], ", ".join(denied)))
-    cred_id = (assertion.get("rawId") or assertion.get("id")
-               if isinstance(assertion, dict) else None)
-    cred = next((c for c in credstore.get(req["user"]) if c["id"] == cred_id), None)
-    if not cred:
-        raise HTTPException(400, "unknown credential")
-    try:
-        new_count = await run_in_threadpool(
-            webauthn_rp.verify_authentication, settings, json.dumps(assertion),
-            req["challenge"], cred)
-    except Exception:
-        audit.record("sign_denied", signer=req["user"], groups=req["groups"],
-                     reason="approval_failed", principal="human")
-        raise HTTPException(403, "approval verification failed")
-    credstore.update_sign_count(req["user"], cred_id, new_count)   # clone detection
-    return await _do_sign(body, req["groups"], req["user"],
-                          {"principal": "human", "approval": "webauthn"})
 
 
 @app.post("/sign/cli/request")
@@ -1439,8 +1297,8 @@ def cli_result(req_id: str):
 async def preapprove_request(request: Request):
     """Build/publish pre-approval, step 1. A logged-in admin authorizes signing the
     manifest a specific build (build_id) will produce, BEFORE it exists. Returns a
-    WebAuthn challenge; the human approves the BUILD, and CI signs the resulting
-    manifest later (F2), gated by this pre-approval and stamped "pre-approved by X"."""
+    WebAuthn challenge; the human approves the BUILD, and the orchestrator certifies
+    what it uploads, gated by this pre-approval."""
     data = await _current_async(request)
     if not data:
         raise HTTPException(401, "not authenticated")
@@ -1467,8 +1325,7 @@ async def preapprove_request(request: Request):
                      principal="human")
         raise HTTPException(403, "%s is not a community admin for: %s"
                             % (user, ", ".join(denied)))
-    # Don't let a fresh request silently destroy a live approval CI may still be
-    # consuming (a build signs once per architecture over the record's TTL).
+    # Don't let a fresh request silently replace a live approval of the build.
     existing = await _pa(preapprovals.get, build_id)
     if existing and existing["status"] == "approved":
         raise HTTPException(409, "build %s is already pre-approved" % build_id)
@@ -1476,7 +1333,7 @@ async def preapprove_request(request: Request):
     if not creds:
         raise HTTPException(400, "no passkey enrolled; enrol first")
     # No manifest yet, so the challenge is a fresh nonce; the pre-approval RECORD
-    # binds build_id + groups + user, which the sign step (F2) checks.
+    # binds build_id + groups + user, which the certifier checks.
     challenge = secrets.token_bytes(32)
     await _pa(preapprovals.put, build_id, {"groups": groups, "user": user, "challenge": challenge,
                                 "status": "pending"})
@@ -1487,7 +1344,7 @@ async def preapprove_request(request: Request):
 @app.post("/preapprove/approve")
 async def preapprove_approve(request: Request):
     """Build/publish pre-approval, step 2. Verify the passkey assertion and mark the
-    build_id pre-approved for signing (by this admin). CI consumes it later (F2)."""
+    build_id pre-approved for signing (by this admin); the certifier consumes it."""
     data = await _current_async(request)
     if not data:
         raise HTTPException(401, "not authenticated")
@@ -1758,8 +1615,6 @@ def preapproval_status(build_id: str, certifier: str = ""):
     pre = preapprovals.get(build_id)
     if not pre or pre.get("status") != "approved":
         return {"build_id": build_id, "status": "none"}
-    if pre.get("signs", 0) >= _PREAPPROVAL_SIGN_CAP:
-        return {"build_id": build_id, "status": "exhausted"}
     groups = pre.get("groups") or []
     ok = bool(_USER_RE.fullmatch(certifier or "")) and (
         certifier == pre.get("user") or bool(groups) and all(
@@ -1771,128 +1626,10 @@ def preapproval_status(build_id: str, certifier: str = ""):
 _USER_RE = re.compile(r"[A-Za-z0-9._-]{1,255}")
 
 
-def _cli_preapproval_gap(pre, manifest, certifier, resolved, principal):
-    """Why a CLI pre-approval does NOT cover this per-arch common manifest, or None.
-    The record binds the build's (arch, hash, tarball_sha256): every approved one
-    for the manifest's architecture must be present, and no approved hash may
-    appear with other bytes. The certifier (the merge-request author, passed by the
-    manifests CI from a protected ref) must be the approver or an admin of the
-    approved groups, so a passkey approval alone never merges anything."""
-    if principal.get("ref_protected") != "true":
-        return "CLI pre-approvals are only consumed from a protected ref"
-    arch = manifest.get("architecture") or "shared"
-    if not (isinstance(arch, str) and _GROUP_RE.fullmatch(arch)):
-        return "manifest architecture is malformed"
-    approved = {h: (sha, by) for a, h, sha, *by in pre.get("packages") or () if a == arch}
-    if not approved:
-        return "pre-approval of build does not cover architecture %s" % arch
-    pkgs = manifest.get("packages")
-    seen = set()
-    for p in pkgs if isinstance(pkgs, list) else ():
-        h = p.get("hash") if isinstance(p, dict) else None
-        if isinstance(h, str) and h in approved:
-            sha, by = approved[h]
-            if _norm_sha256(p.get("tarball_sha256")) != sha:
-                return "pre-approved package %s has different bytes in the %s manifest" % (h, arch)
-            # bound with its uploader: the merge keeps it in the chain ("unknown": any named)
-            ups = {a.get("by") for a in p.get("approvals") or [] if isinstance(a, dict) and a.get("as") == "upload"}
-            if by[2:] and by[2] and not (by[2] in ups or by[2] == "unknown" and ups):
-                return "pre-approved package %s has another uploader in the %s manifest" % (h, arch)
-            seen.add(h)
-    if len(seen) != len(approved):
-        return "%d pre-approved package(s) missing from the %s manifest" \
-            % (len(approved) - len(seen), arch)
-    if not _USER_RE.fullmatch(certifier or ""):
-        return "certifier (merge-request author) is required for a CLI pre-approval"
-    groups = pre.get("groups") or []
-    if certifier != pre["user"] and \
-            not (groups and all(authz.is_admin_for(certifier, g, resolved) for g in groups)):
-        return "certifier %s is neither the approver (%s) nor an admin for %s" \
-            % (certifier, pre["user"], ", ".join(groups))
-    return None
-
-
 def _norm_sha256(value):
     """'sha256:HEX' / 'HEX' -> lowercase hex ('' for anything else)."""
     s = value.lower() if isinstance(value, str) else ""
     return s[len("sha256:"):] if s.startswith("sha256:") else s
-
-
-@app.post("/sign/preapproved")
-async def sign_preapproved(request: Request):
-    """CI signs a manifest for a build a human PRE-APPROVED. Requires BOTH a CI OIDC
-    identity (the BITS_CI_SIGNERS gate) AND an approved pre-approval for build_id whose
-    groups cover the manifest. Signs the exact bytes via the proxy and stamps provenance
-    'pre-approved by <user>'. Bounded multi-use: one build is signed once per arch, so
-    the same pre-approval signs several manifests up to a cap, within its TTL."""
-    _require_sign_proxy()
-    build_id = request.query_params.get("build_id", "").strip()
-    if not _valid_build_id(build_id):
-        raise HTTPException(400, "valid build_id query parameter required")
-    body = await _read_capped(request, _MAX_BODY)
-    groups = _parse_manifest(body)
-    if not groups:                       # _parse_manifest is fail-closed; belt-and-braces
-        raise HTTPException(400, "manifest has no package groups")
-    signer, principal, denied = await _authorize_sign(request, groups)
-    if principal.get("principal") != "ci":
-        raise HTTPException(403, "this endpoint requires a CI identity")
-    if denied:
-        audit.record("sign_denied", signer=signer, groups=groups, denied=denied,
-                     build_id=build_id, **principal)
-        raise HTTPException(403, "%s is not authorized to sign: %s"
-                            % (signer, ", ".join(denied)))
-    # A human must have pre-approved THIS build, covering these groups.
-    pre = await _pa(preapprovals.get, build_id)
-    if not pre or pre["status"] != "approved":
-        audit.record("sign_denied", signer=signer, groups=groups, build_id=build_id,
-                     reason="no_preapproval", **principal)
-        raise HTTPException(403, "no human pre-approval for build %s" % build_id)
-    # The manifest's groups must all be within the AUTHORITY of the human who
-    # pre-approved this build (resolved via the service token / static policy) — not
-    # a declared list: a build's manifest can legitimately include packages from
-    # other groups (cross-group builds) the SPA could not foresee at approval time.
-    resolved = _resolved_policy(None)
-    denied2 = [g for g in groups if not authz.is_admin_for(pre["user"], g, resolved)]
-    if denied2:
-        audit.record("sign_denied", signer=signer, groups=groups, denied=denied2,
-                     reason="preapprover_not_admin", build_id=build_id,
-                     preapproved_by=pre["user"], **principal)
-        raise HTTPException(403, "%s (who pre-approved build %s) is not an admin for: %s"
-                            % (pre["user"], build_id, ", ".join(denied2)))
-    if pre.get("via") == "cli":
-        gap = _cli_preapproval_gap(pre, json.loads(body),
-                                   request.query_params.get("certifier", "").strip(),
-                                   resolved, principal)
-        if gap:
-            audit.record("sign_denied", signer=signer, groups=groups, build_id=build_id,
-                         reason="cli_binding", detail=gap, preapproved_by=pre["user"],
-                         **principal)
-            raise HTTPException(403, gap)
-    # Bounded multi-use: one build is signed once per architecture, so the same
-    # pre-approval signs several manifests — capped, and only within its TTL. RESERVE
-    # the slot before the sign await (this check+increment is synchronous, so it is
-    # atomic against the event loop — concurrent calls cannot both pass the cap), and
-    # release it on failure so a failed sign does not burn the build's budget.
-    # The slot is taken on THIS approval (its id), and given back to it alone.
-    slot = await _pa(preapprovals.reserve_sign, build_id, _PREAPPROVAL_SIGN_CAP, pre.get("id"))
-    if not slot:
-        audit.record("sign_denied", signer=signer, groups=groups, build_id=build_id,
-                     reason="preapproval_sign_cap", **principal)
-        raise HTTPException(429, "pre-approval for build %s reached its sign limit" % build_id)
-    meta = {"principal": "ci", "project": principal.get("project"),
-            "approval": "preapproved", "preapproved_by": pre["user"], "build_id": build_id}
-    try:
-        result = await _do_sign(body, groups, signer, meta)
-    except BaseException:
-        await _pa(preapprovals.release_sign, build_id, slot)   # release the reserved slot
-        raise
-    # Provenance is ADVISORY and authoritative in the audit log. Do NOT put it inside
-    # the envelope: the signature covers the manifest bytes only, so envelope fields
-    # would look signed but are forgeable. Return as sibling fields for CI to record.
-    result["approval"] = "preapproved"
-    result["preapproved_by"] = pre["user"]
-    result["build_id"] = build_id
-    return result
 
 
 @app.post("/webauthn/grant")

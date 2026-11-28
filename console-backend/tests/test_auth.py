@@ -83,7 +83,7 @@ class TestCORS(unittest.TestCase):
         self.client = TestClient(main.app, follow_redirects=False)
 
     def test_preflight_from_frontend_is_allowed(self):
-        r = self.client.options("/sign/request", headers={
+        r = self.client.options("/preapprove/request", headers={
             "Origin": FRONT,
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "authorization"})

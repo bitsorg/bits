@@ -31,32 +31,6 @@ class _BoundedStore:
             self._store.pop(next(iter(self._store)), None)
 
 
-class SignRequestStore(_BoundedStore):
-    """Pending sign requests between /sign/request and /sign/approve. Holds the
-    manifest bytes + digest so approval signs exactly what was authorized."""
-
-    def __init__(self, ttl_seconds=300, max_entries=10000):
-        super().__init__(ttl_seconds, max_entries)
-
-    def _exps(self):
-        return [(k, e["exp"]) for k, e in self._store.items()]
-
-    def put(self, req_id, data):
-        self._make_room()
-        data = dict(data)
-        data["exp"] = time.time() + self._ttl
-        self._store[req_id] = data
-
-    def pop(self, req_id):
-        """Atomically claim (remove + return) a pending request. Single-process +
-        no await inside, so this is atomic against the event loop — two concurrent
-        approvals cannot both claim the same request."""
-        entry = self._store.pop(req_id, None)
-        if not entry:
-            return None
-        return entry if entry["exp"] >= time.time() else None
-
-
 class CliSignStore(_BoundedStore):
     """Cross-device (CLI-initiated) sign requests: a terminal creates one, a human
     approves it in the browser, the CLI polls the result. Entries are mutable
@@ -86,11 +60,9 @@ class CliSignStore(_BoundedStore):
 
 class PreapprovalStore(_BoundedStore):
     """Build/publish pre-approvals: a logged-in admin passkey-approves a BUILD (by
-    build_id) before its manifest exists; CI signs that build's manifests later,
-    gated by this record. Keyed by build_id, mutable (status pending -> approved; a
-    per-record `signs` counter enforces bounded multi-use — one build signs once per
-    architecture). Long TTL so a slow build+publish can still reach the certify step;
-    the TTL is anchored at approval and never refreshed by signing."""
+    build_id) before its manifest exists; the certifier is gated by this record later.
+    Keyed by build_id, mutable (status pending -> approved). Long TTL so a slow
+    build+publish can still reach the certify step; anchored at approval."""
 
     def __init__(self, ttl_seconds=86400, max_entries=256):
         super().__init__(ttl_seconds, max_entries)
@@ -125,27 +97,9 @@ class PreapprovalStore(_BoundedStore):
         self.put(build_id, dict(data, status="approved"))
         return True
 
-    def reserve_sign(self, build_id, cap, expect=None):
-        """Take one of the approval's signs. Returns the record it was taken on
-        (give it to release_sign), or None when none is left or there is no
-        approval."""
-        pre = self.get(build_id)
-        if not pre or pre.get("status") != "approved" or pre.get("signs", 0) >= cap:
-            return None
-        pre["signs"] = pre.get("signs", 0) + 1
-        return pre
-
-    def release_sign(self, build_id, slot=None):
-        """Give back a sign to the record it was taken on, if that is still the
-        approval of the build."""
-        pre = self.get(build_id)
-        if pre is not None and (slot is None or pre is slot):
-            pre["signs"] = max(0, pre.get("signs", 1) - 1)
-
     def _make_room(self):
-        # Evict oldest PENDING (or expired) first; an approved-but-not-yet-consumed
-        # record is still needed by the CI sign step, so keep it unless the store is
-        # entirely approved records.
+        # Evict oldest PENDING (or expired) first; an approved record is still needed
+        # by the certify step, so keep it unless the store is entirely approved records.
         if len(self._store) >= self._max:
             self._sweep()
         while len(self._store) >= self._max:

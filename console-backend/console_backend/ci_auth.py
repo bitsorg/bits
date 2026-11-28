@@ -8,7 +8,6 @@ A pipeline presents a short-lived GitLab-signed JWT (RS256). We verify signature
 this is the automation front door (design §3, Mode 3).
 """
 
-import os
 
 import jwt
 from jwt import PyJWKClient
@@ -22,29 +21,6 @@ def _jwks_client(url):
         client = PyJWKClient(url, cache_keys=True)
         _JWKS_CLIENTS[url] = client
     return client
-
-
-def load_ci_signers(settings) -> dict:
-    """Parse ``<project_path> <group>...`` lines (``*`` = any group) into
-    ``{project_path: {groups}}``. A project with no groups listed authorizes
-    nothing (fail-closed)."""
-    src = settings.ci_signers_source
-    text = open(src).read() if (src and os.path.isfile(src)) else (src or "")
-    policy = {}
-    for line in text.splitlines():
-        line = line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        toks = line.split()
-        policy[toks[0]] = set(toks[1:])
-    return policy
-
-
-def is_ci_authorized(project: str, group: str, policy: dict) -> bool:
-    allowed = policy.get(project)
-    if not allowed:
-        return False
-    return "*" in allowed or group in allowed
 
 
 def verify_ci_token(token: str, settings, signing_key=None, audience=None) -> dict:

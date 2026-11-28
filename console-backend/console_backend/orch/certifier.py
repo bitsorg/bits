@@ -26,7 +26,7 @@ compares it with the bits-manifests CI's certification of the same build.
     merge request uses (or at their place in the set, when it holds them
     already); bits' own merge and store check (`certify.build_by_arch`); per
     architecture: the approver an admin of the build's group (the set vouches
-    for the rest; /sign/preapproved asks for every group), the signing key
+    for the rest), the signing key
     allowed for every group by the
     key policy (none is a refusal). The bytes are kept before they are signed:
     a rerun signs the same bytes again (Ed25519 is deterministic), so there is

@@ -14,7 +14,6 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from console_backend import config, main, signproxy
-from bearer_sessions import BearerSessions
 
 
 class FakeAgent:
@@ -137,7 +136,8 @@ class TestSignProxy(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "agent socket"):
             signproxy.call(self.s, fn)
 
-    def test_sign_endpoint_retries_through_http_layer(self):
+    def test_the_backends_sign_retries_with_the_rotated_token(self):
+        import asyncio
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from bits_helpers import trust
         priv = Ed25519PrivateKey.generate()
@@ -150,21 +150,16 @@ class TestSignProxy(unittest.TestCase):
             if tok != "t2":
                 raise RuntimeError("sign proxy %s failed: HTTP 401 Unauthorized" % url)
             return trust.sign_bytes(data, priv)
-        st = config.Settings(env={"BITS_SIGN_PROXY_AGENT_SOCKET": self.sock,
-                                  "GITLAB_API_URL": "https://gitlab.example/api/v4",
-                                  "BITS_ADMINS_POLICY": "lcg @alice",
-                                  "BITS_SESSION_COOKIE_SECURE": "0"})
+        st = config.Settings(env={"BITS_SIGN_PROXY_AGENT_SOCKET": self.sock})
         body = json.dumps({"architecture": "a", "packages": [
             {"package": "A", "hash": "h1", "group": "lcg"}]}).encode()
         with patch.object(main, "settings", st), \
-                patch.object(main, "sessions", BearerSessions()), \
                 patch.object(main.trust, "sign_bytes_via_proxy", fake_sign), \
                 patch.object(main.trust, "proxy_pubkey",
                              lambda url, tok: (trust.key_id(priv.public_key()), priv.public_key())), \
                 patch.object(main.trust, "load_key_policy", return_value=None):
-            r = TestClient(main.app).post("/sign", content=body,
-                                          headers={"Authorization": "Bearer alice"})
-        self.assertEqual(r.status_code, 200, r.text)
+            out = asyncio.run(main._do_sign(body, ["lcg"], "alice", {"principal": "human"}))
+        self.assertEqual(out["signed_by"], "alice")
         self.assertEqual(seen, ["t1", "t2"])
 
     def test_agent_errors_are_runtime_errors(self):
