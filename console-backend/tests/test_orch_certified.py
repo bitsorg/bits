@@ -106,6 +106,18 @@ class SetTest(_DB):
         self.assertIn("mixes architectures", live["lcg/m.json"]["problem"])
         self.assertEqual(live["lcg/x.json"]["problem"], "not JSON")
 
+    def test_the_layout_problem_is_the_one_bits_has(self):
+        from bits_helpers import certify
+        root = os.path.join(self.dir, "repo", "manifests")
+        for path in ("lcg/a.json", "lcg/sub/a.json", "a.json"):
+            full = os.path.join(root, *path.split("/"))
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            open(full, "w").close()
+            bits_group = certify._directory_group(root, full)
+            self.assertEqual(bool(certified._layout_problem(path)), bits_group is None, path)
+            self.assertEqual(certified._group(path) or None, bits_group, path)
+        self.assertIn("does not read it", certified._layout_problem("lcg/a.txt"))
+
     def test_the_store_copy_is_matched_ignoring_who_certified_it(self):
         store_a = dict(A)
         git_a = dict(A, certified_by=["alice"], certified_at="2026-11-20T10:00:00Z")

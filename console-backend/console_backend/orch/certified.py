@@ -66,10 +66,11 @@ def _group(path):
 
 
 def _layout_problem(path):
-    """bits takes a BOM's group from its directory only at <group>/<file>.json."""
-    parts = path.split("/")
-    return "" if len(parts) == 2 and parts[1].endswith(".json") else \
-        "not at <group>/<file>.json: bits gives it no group of its own"
+    """bits reads *.json only, and takes a BOM's group from the first directory, at any
+    depth (certify._directory_group, as _group here)."""
+    if not path.endswith(".json"):
+        return "not a .json file: bits does not read it"
+    return "" if "/" in path else "not under <group>/: bits gives it no group of its own"
 
 
 def digest_of(members):
