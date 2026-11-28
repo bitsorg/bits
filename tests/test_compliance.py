@@ -303,8 +303,11 @@ class EnforceTestCase(unittest.TestCase):
             with self.subTest(kw=kw):
                 pem, uploads = self.signed_store(**kw)
                 self.assertEqual(self.enforce(pem), 1)
-                self.assertEqual(uploads, {})
-        self.assertIn(resolve_store_path("el9", "beef01") + "/Secret-1-1.el9.tar.gz", self.deleted)
+                self.assertEqual((uploads, self.deleted, self.put), ({}, [], {}))   # checked first
+                with patch.object(compliance, "info") as said:
+                    self.assertEqual(self.enforce(pem, dry_run=True), 1)         # a dry run says so
+                self.assertFalse([c for c in said.call_args_list if " delete " in c.args[0]])
+        self.assertNotIn(resolve_store_path("el9", "beef01") + "/Secret-1-1.el9.tar.gz", self.deleted)
 
     def test_an_unusable_key_is_refused_before_anything_is_removed(self):
         with open(os.path.join(self.d, "bad.pem"), "w") as fh:

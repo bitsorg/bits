@@ -1958,7 +1958,7 @@ bits compliance --enforce [--dry-run] [--key PEM]     # admin
 | `--no-store-check` | off | Audit the recipes only. |
 | `--enforce` | off | ADMIN: purge non-compliant packages from the store (see below). |
 | `--dry-run` | off | With `--enforce`: print every action, touch nothing. |
-| `--key PEM` | _(none)_ | With `--enforce`: sign the signed manifests again without the restricted packages. |
+| `--key PEM` | _(none)_ | With `--enforce`: sign the signed manifests again without the restricted packages. Each is checked first (it verifies, the key may sign what stays, the orchestrator did not number it): when one fails, nothing is removed. |
 | `-w DIR`, `--work-dir DIR` | `sw` | Scratch for the store client. |
 
 The **audit** reports: recipes missing a `license:` field, unverified

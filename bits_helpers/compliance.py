@@ -394,9 +394,10 @@ def _decertify_packages(console, groups, packages, dry_run):
     return failed
 
 
-def _resign_without(s3, bucket, keys, restricted, key_pem, dry_run):
+def _resign_without(s3, bucket, keys, restricted, key_pem, dry_run, check=False):
     """Sign each signed manifest in *keys* that lists a *restricted* package again
-    without it, once it verifies; only entries its signer could certify stay. 1 on a failure."""
+    without it, once it verifies; only entries its signer could certify stay. 1 on a failure.
+    *check*: the dry run's checks only, said only when one fails (before anything is deleted)."""
     import shutil
     import tempfile
     from bits_helpers import certify, trust
@@ -423,8 +424,9 @@ def _resign_without(s3, bucket, keys, restricted, key_pem, dry_run):
                               if not trust.key_authorized(kid, e.get("group"), policy)})
                 if bad:
                     raise ValueError("the key may not sign group(s) " + ", ".join(bad))
-                if dry_run:
-                    info("  would sign %s again without %d entr(y/ies)", key, len(pkgs) - len(kept))
+                if dry_run or check:
+                    if not check:
+                        info("  would sign %s again without %d entr(y/ies)", key, len(pkgs) - len(kept))
                     continue
                 doc["packages"] = kept
                 op, sp = certify._write_signed(doc, signer, os.path.join(tmp, os.path.basename(key)))
@@ -454,7 +456,10 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
       4. with *key_pem* (checked before 1), sign each signed manifest that lists
          a restricted package again without it, once it verifies: only entries its
          signer could certify stay, nothing is added; one bits-orchestrator
-         numbered is refused. Without a key the next CI certification
+         numbered is refused. Every manifest is checked so before 1: one that
+         cannot be signed again stops the enforcement with nothing removed.
+         Between a manifest's upload and its .sig's, it does not verify (a
+         consumer reuses nothing from it, fail-closed). Without a key the next CI certification
          self-heals (missing objects are dropped), but the signed manifests
          are stale until then.
 
@@ -549,7 +554,14 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
     keys = [o["Key"] for page in paginator.paginate(Bucket=bucket,
                                                     Prefix="MANIFESTS/")
             for o in page.get("Contents", []) or []]
-    affected_archs, removed, repo_prune, signed_keys = set(), 0, [], []
+    affected_archs, removed, repo_prune = set(), 0, []
+    # the ones consumers read
+    signed_keys = [k for k in keys if k.count("/") == 1 and k.endswith(".json")
+                   and k.split("/")[-1].startswith("common-manifest")]
+    if key_pem and _resign_without(s3, bucket, signed_keys, restricted, key_pem, False, check=True):
+        error("--enforce: nothing %s, as a signed manifest above could not be signed again",
+              "would be removed" if dry_run else "removed")
+        return 1
     found = set()                                  # restricted packages present
     # Every package name first (the recipes', the BOMs', the rev-index's); only the BOMs
     # with a restricted entry are kept for the loop below.
@@ -568,8 +580,6 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
             boms[key] = doc
     for key in keys:
         leaf = key.split("/")[-1]
-        if key == "MANIFESTS/" + leaf and leaf.startswith("common-manifest") and leaf.endswith(".json"):
-            signed_keys.append(key)   # the ones consumers read
         if marker and leaf.startswith("common-manifest") and leaf.endswith(".json"):
             # What the set still certifies, even where the BOM copies are gone.
             try:
