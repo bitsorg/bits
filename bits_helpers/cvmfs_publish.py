@@ -1418,6 +1418,15 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
     return build.trusted_reuse_index(args, work_dir)
 
 
+class NotCertified(SystemExit):
+    """A package not published: its message, and *reason* for the caller ("no_sha256": nothing
+    records its tarball's; "no_store": no store has the object certified)."""
+
+    def __init__(self, message, reason):
+        super().__init__(message)
+        self.reason = reason
+
+
 def certified_tarball(spec, ctx, tar_gz, fetch_dir):
     """*tar_gz* (None: there is none here) when its sha256 is the one certified, else that
     object fetched from the store (ctx["store"]) into *fetch_dir*. Certified: the signed manifests' entry for
@@ -1433,17 +1442,17 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
                                                               signed), file=sys.stderr)
     want = signed or spec.get("tarball_sha256")
     if not want:
-        raise SystemExit("%s: neither a signed manifest nor the build manifest records the "
-                         "sha256 of its tarball: not published. Sign the build, or build it "
-                         "again with this bits." % label)
+        raise NotCertified("%s: neither a signed manifest nor the build manifest records the "
+                           "sha256 of its tarball: not published. Sign the build, or build it "
+                           "again with this bits." % label, "no_sha256")
     if tar_gz and checksum_file(tar_gz) == want:
         return tar_gz
     stores = [u.strip().split("::")[0] for u in (ctx.get("store") or "").split(",") if u.strip()]
     got = fetch_store_tarball(spec, stores, arch, fetch_dir, want=want)
     if not got:
-        raise SystemExit("%s: %s the tarball the manifest certifies (%s), and no store "
-                         "(%s) has it" % (label, "%s is not" % tar_gz if tar_gz else "no work dir has",
-                                          want, ", ".join(stores) or "none given"))
+        raise NotCertified("%s: %s the tarball the manifest certifies (%s), and no store "
+                           "(%s) has it" % (label, "%s is not" % tar_gz if tar_gz else "no work dir has",
+                                            want, ", ".join(stores) or "none given"), "no_store")
     if tar_gz:
         print("%s: the local tarball is another packing of the hash; publishing the "
               "certified one from the store" % label, file=sys.stderr)

@@ -86,14 +86,16 @@ class CertifiedTest(unittest.TestCase):
 
   def test_nothing_when_neither_is(self):
     for copy in (self.local, None, RuntimeError("down")):
-      with self.store({"b3://bucket": copy}), self.assertRaisesRegex(SystemExit, "no store"):
+      with self.store({"b3://bucket": copy}), self.assertRaises(cp.NotCertified) as e:
         self.certified(checksum_file(self.stored))
+      self.assertEqual(e.exception.reason, "no_store")
     with self.assertRaisesRegex(SystemExit, r"no store \(none given\)"):
       self.certified(checksum_file(self.stored), store="")
 
   def test_refused_when_nothing_records_its_sha256(self):
-    with self.assertRaisesRegex(SystemExit, "not published"):
+    with self.assertRaisesRegex(SystemExit, "not published") as e:
       self.certified(None)
+    self.assertEqual(e.exception.reason, "no_sha256")
 
   def test_an_installed_package_records_its_tarball(self):
     from bits_helpers.build import _record_package

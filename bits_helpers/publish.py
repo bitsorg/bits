@@ -878,8 +878,8 @@ def _package_tarball(args, work_dir, installroot, package, version_dir, fetch_di
         return cvmfs_publish.certified_tarball(spec, ctx, local, fetch_dir)
     try:
         return cvmfs_publish.certified_tarball(spec, ctx, None, fetch_dir)
-    except SystemExit as exc:
-        if "no store" not in str(exc):
+    except cvmfs_publish.NotCertified as exc:
+        if exc.reason != "no_store":
             raise
         raise SystemExit("%s. Give the --remote-store that has it, or rebuild it without "
                          "--aggressive-cleanup." % exc) from None
