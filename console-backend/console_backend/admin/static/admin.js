@@ -17,12 +17,23 @@ async function post(url, body) {
   return answer;
 }
 
+// A touch of one's own key for *step*, the next one that needs it (bits-admin's D1 step-up).
+async function stepUp(step) {
+  const o = await post("/touch/options", {});
+  o.challenge = unb64u(o.challenge);
+  o.allowCredentials = (o.allowCredentials || []).map(c => Object.assign(c, { id: unb64u(c.id) }));
+  say("Confirm with one of your keys (touch, fingerprint or face)…");
+  const a = await navigator.credentials.get({ publicKey: o });
+  await post("/touch", { credential: assertionBody(a), step });
+}
+
 async function enrol(event) {
   event.preventDefault();
   const label = document.getElementById("label").value;
   const button = event.target.querySelector("button");
   button.disabled = true;
   try {
+    if (event.target.dataset.touch) await stepUp(event.target.dataset.touch);
     const o = await post("/passkeys/options", { label });
     o.challenge = unb64u(o.challenge);
     o.user.id = unb64u(o.user.id);
@@ -236,6 +247,16 @@ for (const [id, handler] of [["signin", signIn], ["enrol", enrol], ["box", store
 const profileFile = document.getElementById("profile-file");
 if (profileFile) profileFile.addEventListener("change", async () => {
   if (profileFile.files[0]) document.getElementById("profile").value = await profileFile.files[0].text();
+});
+for (const f of document.querySelectorAll("form[data-touch]:not(#enrol)")) f.addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const step = f.dataset.touch;   // "invite:" takes the name typed
+    await stepUp(step.endsWith(":") ? step + f.querySelector("[name=name]").value : step);
+    f.submit();
+  } catch (e) {
+    say(e.name === "NotAllowedError" ? "Cancelled, timed out or not allowed: " + e.message : e.message);
+  }
 });
 const applyButton = document.getElementById("apply");
 if (applyButton) applyButton.addEventListener("click", applySettings);

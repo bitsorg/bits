@@ -15,6 +15,7 @@ import struct
 import tempfile
 import time
 import unittest
+import urllib.parse
 from urllib.parse import urlencode
 
 import cbor2
@@ -255,6 +256,23 @@ class AdminTest(unittest.TestCase):
         self.assertIn("The setup code is off", r.text)
         self.assertEqual(self.state.code, code)  # not used up
 
+    def test_after_a_reset_the_code_adds_a_key_without_the_lost_ones(self):
+        # D1's touch is not asked of the setup code's session: its keys may be what was lost.
+        self.login(self.state.code)
+        self.enrol()
+        open(self.reset, "w").close()
+        app = admin.create_app(self.state, self.helper, [ORIGIN], self.store, reset_file=self.reset,
+                               reset_owner=os.getuid())
+        client = TestClient(app, base_url="http://localhost:8800")
+        self.state.renew_code()
+        client.post("/login", content="name=Predrag&code=" + self.state.code, headers={
+            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"})
+        page = client.get("/").text
+        self.assertIn("<form id=enrol><input", page)                   # no touch of the lost keys
+        self.assertIn('data-touch="invite:"', page)                     # but for the rest, as ever
+        options = client.post("/passkeys/options", json={"label": "new"}, headers={"Origin": ORIGIN})
+        self.assertEqual(options.status_code, 200)
+
     def test_a_reset_opens_the_code_for_a_while(self):
         self.login(self.state.code)
         self.enrol()
@@ -299,7 +317,67 @@ class AdminTest(unittest.TestCase):
         r, _ = self.code_login(TestClient(strict.app, base_url="http://localhost:8800"))
         self.assertIn("The setup code is off", r.text)
 
+    def touch(self, step, client=None):
+        """A touch of the client's admin's own key, for *step* (D1)."""
+        client = client or self.client
+        o = client.post("/touch/options", json={}, headers={"Origin": ORIGIN})
+        if o.status_code != 200:   # no key of their own: nothing to touch
+            return
+        cid = o.json()["allowCredentials"][0]["id"]
+        count = next(k for k in self.store.load() if k["id"] == cid).get("sign_count", 0)
+        r = client.post("/touch", json={"credential": assertion(o.json(), cid, counter=count + 1), "step": step},
+                        headers={"Origin": ORIGIN})
+        self.assertEqual(r.json(), {"ok": True})
+
+    def test_who_is_an_admin_changes_with_a_touch(self):
+        # D1: a session alone could remove every other admin, invite and enrol a key.
+        self.login(self.state.code)
+        self.enrol("YubiKey")
+        _, code = self.invite("Alice")
+        alice = TestClient(self.client.app, base_url="http://localhost:8800")
+        self.use_invite(alice, code)
+        options = alice.post("/passkeys/options", json={}, headers={"Origin": ORIGIN}).json()
+        alice.post("/passkeys", json={"credential": registration(options)}, headers={"Origin": ORIGIN})
+        [mine, hers] = self.store.load()
+        self.key_signin(alice, hers["id"], counter=2)
+        form = {"Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"}
+        page = alice.get("/").text
+        for attr in ('data-touch="remove:Predrag"', 'data-touch="invite:"', 'data-touch="delete:%s"' % mine["id"],
+                     'id=enrol data-touch="enrol"'):
+            self.assertIn(attr, page)
+        for path, body in (("/admins/remove", "name=Predrag"), ("/invites", "name=Mallory"),
+                           ("/passkeys/delete", "id=" + mine["id"])):
+            self.assertIn("needs a touch of your own key", alice.post(path, content=body, headers=form).text, path)
+        self.assertEqual(alice.post("/passkeys/options", json={"label": "second"}, headers={"Origin": ORIGIN}
+                                    ).status_code, 403)
+        self.assertEqual(len(self.store.load()), 2)
+        o = alice.post("/touch/options", json={}, headers={"Origin": ORIGIN}).json()
+        self.assertIn("your own keys", alice.post("/touch", json={                 # Predrag's key: not hers
+            "credential": assertion(o, mine["id"], counter=9), "step": "enrol"}, headers={"Origin": ORIGIN}).text)
+        o = alice.post("/touch/options", json={}, headers={"Origin": ORIGIN}).json()
+        bad = assertion(o, hers["id"], counter=3)
+        bad["response"]["signature"] = bad["response"]["signature"][:-4] + "AAAA"
+        self.assertIn("did not verify", alice.post("/touch", json={"credential": bad, "step": "enrol"},
+                                                   headers={"Origin": ORIGIN}).text)
+        self.assertEqual(alice.post("/passkeys/options", json={"label": "second"}, headers={"Origin": ORIGIN}
+                                    ).status_code, 403)                    # neither touched for it
+        self.touch("invite:Mallory", alice)                               # for one step, not another
+        self.assertIn("needs a touch", alice.post("/admins/remove", content="name=Predrag", headers=form).text)
+        self.touch("enrol", alice)
+        self.assertEqual(alice.post("/passkeys/options", json={"label": "second"}, headers={"Origin": ORIGIN}
+                                    ).status_code, 200)                    # the touch is used up by one step
+        self.assertIn("needs a touch", alice.post("/invites", content="name=Mallory", headers=form).text)
+        alice.post("/passkeys/delete", content="id=" + hers["id"], headers=form)   # her own: no touch
+        self.assertEqual([k["owner"] for k in self.store.load()], ["Predrag"])
+        # without a key left, her key's session no longer steps without one
+        for path, body in (("/admins/remove", "name=Predrag"), ("/invites", "name=Mallory")):
+            self.assertIn("needs a touch", alice.post(path, content=body, headers=form).text, path)
+        self.assertEqual(alice.post("/passkeys/options", json={"label": "mine"}, headers={"Origin": ORIGIN}
+                                    ).status_code, 403)
+        self.assertEqual([k["owner"] for k in self.store.load()], ["Predrag"])
+
     def invite(self, name="Alice"):
+        self.touch("invite:" + urllib.parse.unquote_plus(name))
         r = self.client.post("/invites", content="name=" + name, headers={
             "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"})
         codes = [line for line in r.text.split("<pre>")[1:]]
@@ -349,12 +427,12 @@ class AdminTest(unittest.TestCase):
         [mine, hers] = self.store.load()
         self.key_signin(alice, hers["id"], counter=2)
         self.assertIn("Signed in as Alice", alice.get("/").text)
-        remove = lambda client, n: client.post("/admins/remove", content="name=" + n, headers={
-            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"})
+        remove = lambda client, n: (self.touch("remove:" + n, client), client.post("/admins/remove", content="name=" + n, headers={
+            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"}))[1]
         self.assertIn("cannot remove yourself", remove(alice, "Alice").text)
         self.assertIn("No such admin", remove(self.client, "Nobody").text)
-        invite = lambda n: alice.post("/invites", content="name=" + n, headers={
-            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"})
+        invite = lambda n: (self.touch("invite:" + n, alice), alice.post("/invites", content="name=" + n, headers={
+            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"}))[1]
         invite("Mallory")                  # Alice's invites: one open, one used
         r = invite("Eve")
         eve = TestClient(self.client.app, base_url="http://localhost:8800")

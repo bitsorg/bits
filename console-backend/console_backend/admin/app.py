@@ -50,6 +50,7 @@ SECURITY_KEYS_ONLY = _on(os.environ.get("BITS_ADMIN_SECURITY_KEYS_ONLY"))
 CODE_TTL, SESSION_TTL, CHALLENGE_TTL, GRANT_TTL = 1800, 12 * 3600, 300, 60
 SIGNINS = 32  # sign-ins in progress at once; anyone at the socket may start one
 INVITE_TTL, INVITES = 3600, 10  # an invite adds one admin's first key, within an hour
+STEP_UP_TTL = 60  # a touch of one's own key stands for the next step that needs one, within a minute
 FAILURES, WINDOW = 20, 600  # wrong setup codes per window (seconds); a new code clears them
 COOKIE = "bits_admin_session"
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
@@ -226,6 +227,12 @@ def ask_helper(request, path=HELPER_SOCKET):
         return {"ok": False, "error": "the host helper is not reachable (%s)" % type(e).__name__}
 
 
+def _needs_touch():
+    """The page for a step tried without the touch it needs (no JavaScript, or a stale page)."""
+    return _page("Confirm", "<p>This needs a touch of your own key first: go <a href=/>back</a> and use the "
+                 "button again, in a browser that has your key.</p>")
+
+
 def _page(title, body, head=""):
     return HTMLResponse(
         "<!doctype html><meta charset=utf-8>%s<title>%s</title>"
@@ -234,15 +241,19 @@ def _page(title, body, head=""):
         "</style><h1>bits-admin</h1>%s" % (head, html.escape(title), body), headers=HEADERS)
 
 
-def _keys_html(keys):
+def _keys_html(keys, me=None, touch=""):
+    """The keys; removing another admin's needs a touch of one's own (*touch*: the attribute's
+    start, the key's id follows)."""
     if not keys:
         return "<p>None yet.</p>"
     rows = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td><code>%s</code></td><td>%s</td><td>"
-                   "<form method=post action=/passkeys/delete><input type=hidden name=id value=\"%s\"><button>"
+                   "<form method=post action=/passkeys/delete%s><input type=hidden name=id value=\"%s\"><button>"
                    "Remove</button></form></td></tr>" % (html.escape(k.get("owner") or "–"), html.escape(k["label"]),
                                                     "synced passkey" if k.get("synced") else "device-bound",
                                                     html.escape(k["added"]), html.escape(k["id"][:8]),
                                                     html.escape(k["box"]["stored"]) if k.get("box") else "–",
+                                                    "" if k.get("owner") == me or not touch else
+                                                    "%s\"delete:%s\"" % (touch, html.escape(k["id"])),
                                                     html.escape(k["id"]))
                    for k in keys)
     choices = "".join("<option value=\"%s\">%s</option>" % (html.escape(k["id"]), html.escape(k["label"]))
@@ -365,15 +376,29 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         """The setup code: while no admin key can sign in, or for a while after a reset."""
         return not signers() or state.now() < reset_until
 
-    def admins_html(me):
+    def touch_attr(token):
+        """The start of the attribute a form whose step needs a touch of one's own key has
+        (D1; the step follows, quoted): none for a session of no key's (an invite, a setup code)."""
+        return " data-touch=" if own_keys(token) else ""
+
+    def stepped_up(request, step):
+        """Whether the admin touched their own key for *step* in the last minute (used up). A
+        session without a key goes without only if it began with an invite or the setup code."""
+        token = request.cookies.get(COOKIE)
+        if not own_keys(token):
+            return state.how(token) in ("invite", "setup code")
+        return state.take_challenge(token, "stepped-up") == step
+
+    def admins_html(me, touch=""):
         owners = {}
         for k in store.load():
             if k.get("owner"):
                 owners[k["owner"]] = owners.get(k["owner"], 0) + 1
         rows = "".join("<li>%s (%d key%s)%s</li>" % (
             html.escape(n), c, "" if c == 1 else "s", "" if n == me else
-            " <form method=post action=/admins/remove style=display:inline><input type=hidden name=name "
-            "value=\"%s\"><button>Remove</button></form>" % html.escape(n)) for n, c in sorted(owners.items()))
+            " <form method=post action=/admins/remove style=display:inline%s><input type=hidden name=name "
+            "value=\"%s\"><button>Remove</button></form>" % (
+                touch and "%s\"remove:%s\"" % (touch, html.escape(n)), html.escape(n))) for n, c in sorted(owners.items()))
         pending = "".join(
             "<li>%s, invited by %s, until %s UTC <form method=post action=/invites/cancel style=display:inline>"
             "<input type=hidden name=name value=\"%s\"><button>Cancel</button></form></li>"
@@ -396,10 +421,10 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
                 ": " + html.escape(st["error"]) if st["error"] else "",
                 "" if not st.get("checked") else
                 " (checked %s UTC)" % time.strftime("%H:%M:%S", time.gmtime(st["checked"])))
-        return ("<h2>Admins</h2><ul>%s%s</ul><form method=post action=/invites><input name=name maxlength=40 "
+        return ("<h2>Admins</h2><ul>%s%s</ul><form method=post action=/invites%s><input name=name maxlength=40 "
                 "size=20 placeholder=\"their name\"> <button>Invite an admin</button></form>"
                 "<h2>Recent events</h2><p>%s</p><table><tr><th>UTC<th>Who<th>What<th>Subject</tr>%s</table>"
-                % (rows, pending, copy, trail))
+                % (rows, pending, touch and touch + '"invite:"', copy, trail))
 
     @app.get("/")
     def index(request: Request):
@@ -447,7 +472,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         return _page("Site", "<p>Signed in as %s (%s). <a href=/hosts>Hosts</a> &middot; <a href=/settings>Settings</a> &middot; <a href=/store>Store</a> &middot; "
                      "<a href=/secrets>Secrets</a></p>"
                      "<h2>Host helper</h2><pre>%s</pre>%s"
-                     "<h2>Keys</h2><p>%s</p>%s<form id=enrol><input id=label maxlength=%d size=30 "
+                     "<h2>Keys</h2><p>%s</p>%s<form id=enrol%s><input id=label maxlength=%d size=30 "
                      "placeholder=\"e.g. YubiKey 5C, MacBook Touch ID\"> <button>Add key</button>"
                      "</form><p id=status></p>%s<form method=post action=/logout><button>Sign out"
                      "</button></form><script src=/admin.js></script>"
@@ -456,7 +481,9 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
                         html.escape(json.dumps(status, indent=1)), unlock,
                         "Security keys only (BITS_ADMIN_SECURITY_KEYS_ONLY)." if keys_only else
                         "Security keys (YubiKey) and synced passkeys (Touch ID, Face ID).",
-                        _keys_html(keys), passkeys.LABEL_MAX, admins_html(state.who(token))))
+                        _keys_html(keys, state.who(token), touch_attr(token)),
+                        "" if state.how(token) == "setup code" or not touch_attr(token) else touch_attr(token) + '"enrol"',
+                        passkeys.LABEL_MAX, admins_html(state.who(token), touch_attr(token))))
 
     def show_hosts(checks=None, at=None):
         answer = helper({"op": "hosts"})
@@ -561,6 +588,38 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         if state.take_challenge(token, purpose) is not planned:
             return no("this expired; plan again")
         return None, token, key, planned
+
+    @app.post("/touch/options")
+    def touch_options(request: Request):
+        return apply_options(request, "touch")
+
+    @app.post("/touch")
+    async def touch_confirm(request: Request):
+        """A touch of the admin's own key, for the next step that needs one, within a minute."""
+        token = session(request)
+        if not token:
+            return refuse("not signed in", 401)
+        try:
+            body = json.loads(await _body(request, 8192))
+            credential, step = body["credential"], str(body["step"])[:200]
+            key = next((k for k in own_keys(token) if k["id"] == credential.get("id")), None)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return refuse("bad request")
+        challenge = state.take_challenge(token, "touch-apply")
+        if not challenge:
+            return refuse("this expired; again")
+        if not key:
+            return refuse("confirm with one of your own keys")
+        try:
+            count = passkeys.verify_assertion(rp, origins, credential, challenge, key, security_keys_only=keys_only)
+        except passkeys.Refused as e:
+            return refuse(str(e))
+        except Exception as e:  # py_webauthn raises several types, all a failed check
+            log(request, "touch refused (%s)" % type(e).__name__)
+            return refuse("the key's answer did not verify")
+        store.update(key["id"], sign_count=count)
+        state.put_challenge(token, "stepped-up", step, ttl=STEP_UP_TTL)
+        return JSONResponse({"ok": True}, headers=HEADERS)
 
     @app.post("/settings/apply/options")
     def settings_apply_options(request: Request):
@@ -712,9 +771,12 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         if not session(request):
             return refuse("not signed in", 401)
         try:
-            name = passkeys.clean_name((await form(request)).get("name", ""))
+            given = (await form(request)).get("name", "")
+            name = passkeys.clean_name(given)
         except ValueError:
             return refuse("bad request")
+        if not stepped_up(request, "invite:" + given):
+            return _needs_touch()
         code = name and state.add_invite(name, state.who(request.cookies.get(COOKIE)),
                                          [k.get("owner") for k in store.load()])
         if not code:
@@ -745,12 +807,15 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         if not session(request):
             return refuse("not signed in", 401)
         try:
-            name = passkeys.clean_name((await form(request)).get("name", ""))
+            given = (await form(request)).get("name", "")
+            name = passkeys.clean_name(given)
         except ValueError:
             return refuse("bad request")
         if name == state.who(request.cookies.get(COOKIE)):
             return _page("Admins", "<p>You cannot remove yourself; another admin can.</p><p><a href=/>Back"
                          "</a></p>")
+        if not stepped_up(request, "remove:" + given):
+            return _needs_touch()
         if not any(k.get("owner") == name for k in store.load()):
             return _page("Admins", "<p>No such admin.</p><p><a href=/>Back</a></p>")
         state.close_sessions_of(name)  # first: none of theirs can add a key or sign in meanwhile
@@ -831,6 +896,8 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
             label = passkeys.clean_label(json.loads(await _body(request, 1024)).get("label", ""))
         except (ValueError, AttributeError):
             return refuse("bad request")
+        if state.how(token) != "setup code" and not stepped_up(request, "enrol"):  # a further key (D1)
+            return refuse("touch one of your keys first (lost them? sudo make admin-reset on the host)", 403)
         options, challenge = passkeys.registration_options(rp, label, store.load())
         state.put_challenge(token, "enrol", (challenge, label))
         return Response(options, media_type="application/json", headers=HEADERS)
@@ -1075,6 +1142,9 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
             key_id = (parse_qs((await _body(request, 1024)).decode(errors="replace")).get("id") or [""])[0]
         except ValueError:
             return refuse("bad request")
+        theirs = next((k for k in store.load() if k["id"] == key_id), {}).get("owner")
+        if theirs != state.who(request.cookies.get(COOKIE)) and not stepped_up(request, "delete:" + key_id):
+            return _needs_touch()  # one's own goes without
         if store.remove(key_id):
             log(request, "key %s removed" % key_id[:8])
             audit(state.who(request.cookies.get(COOKIE)), "admin.key_removed", key_id)
