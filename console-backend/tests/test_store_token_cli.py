@@ -12,13 +12,14 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from soft_webauthn import SoftWebauthnDevice
 
-from console_backend import config, credentials, main, session, webauthn_rp
+from console_backend import audit, config, credentials, main, session, webauthn_rp
 from test_cli_sign import ORIGIN, RP_ID, _assertion, _attestation
 
 SEED = hashlib.sha256(b"bits-store test key 1").digest()
@@ -72,11 +73,15 @@ class StoreTokenCliTest(unittest.TestCase):
             self.assertEqual(r.status_code, 403)
             self.assertEqual(self.client.get("/store/cli/" + rid).json()["status"], "pending")
         self.assertEqual(self._approve(rid, code=req["code"].lower()).status_code, 200)
-        req = self._request()
-        for _ in range(3):
-            self._approve(req["request_id"], code="WRONG1")
+        req, seen = self._request(), []
+        with patch.object(audit, "record", lambda kind, **kw: seen.append((kind, kw))):
+            for _ in range(3):
+                self._approve(req["request_id"], code="WRONG1")
         self.assertEqual(self.client.get("/store/cli/" + req["request_id"]).json()["status"],
                          "refused")                        # a third wrong code ends it
+        self.assertEqual([(k, kw["flow"], kw["tries"], kw["refused"]) for k, kw in seen],
+                         [("approval_code_wrong", "login", n, n == 3) for n in (1, 2, 3)])
+        self.assertNotIn(req["request_id"], json.dumps(seen))   # a fingerprint, not the id
 
     def test_flow_delivers_the_token_once(self):
         req = self._request()
@@ -119,10 +124,14 @@ class StoreTokenCliTest(unittest.TestCase):
         # user with a passkey. The session is the CLI's credential to the console.
         # NEGATIVE CONTROL: issue no session and /me refuses the terminal.
         for group in ("lcg", None):
-            req = self._request(group)
-            self.assertEqual(self._approve(req["request_id"]).status_code, 200)
+            req, seen = self._request(group), []
+            with patch.object(audit, "record", lambda kind, **kw: seen.append((kind, kw))):
+                self.assertEqual(self._approve(req["request_id"]).status_code, 200)
             got = self._result(req["request_id"], req["poll"]).json()
             self.assertEqual("token" in got, group is not None)
+            login = [kw for k, kw in seen if k == "login"]
+            self.assertEqual(login[0]["session"],
+                             hashlib.sha256(got["session"].encode()).hexdigest()[:12])
             self.assertGreater(got["session_expires"], time.time() + 8 * 3600 - 60)
             me = self.client.get("/me", headers={"Authorization": "Bearer " + got["session"]})
             self.assertEqual((me.status_code, me.json().get("user")), (200, "alice"))

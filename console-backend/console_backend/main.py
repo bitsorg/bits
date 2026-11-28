@@ -1136,7 +1136,7 @@ async def store_cli_approve(req_id: str, request: Request):
     req = cli_store_tokens.get(req_id)
     if not req or req["status"] != "pending":
         raise HTTPException(400, "unknown or already-handled request")
-    _typed_code(req, body.get("code"))
+    _typed_code(req, body.get("code"), "login", req_id)
     cred_id = (assertion.get("rawId") or assertion.get("id")
                if isinstance(assertion, dict) else None)
     found = credstore.user_for(cred_id)
@@ -1150,8 +1150,8 @@ async def store_cli_approve(req_id: str, request: Request):
             req["challenge"], cred)
     except Exception:
         req["status"] = "pending"
-        audit.record("store_token_denied", user=user, group=req["group"],
-                     reason="approval_failed", principal="human", via="cli")
+        audit.record("store_token_denied" if req["group"] else "login_denied", user=user,
+                     group=req["group"], reason="approval_failed", principal="human", via="cli")
         raise HTTPException(403, "approval verification failed")
     except BaseException:          # e.g. client disconnect: don't strand the claim
         req["status"] = "pending"
@@ -1170,7 +1170,8 @@ async def store_cli_approve(req_id: str, request: Request):
                 settings.store_cli_token_ttl, via="cli", requested_by=req["shown"]))
         session_token = secrets.token_urlsafe(32)
         sessions.put(session_token, user, [], ttl=settings.cli_session_ttl, via="cli")
-        audit.record("login", user=user, principal="human", via="cli", requested_by=req["shown"])
+        audit.record("login", user=user, principal="human", via="cli", requested_by=req["shown"],
+                     session=_short(session_token))
         req["token"] = dict(out, session=session_token,
                             session_expires=int(time.time()) + settings.cli_session_ttl)
     except BaseException:
@@ -1384,7 +1385,7 @@ async def cli_approve(req_id: str, request: Request):
     req = cli_signs.get(req_id)
     if not req or req["status"] != "pending":
         raise HTTPException(400, "unknown or already-handled request")
-    _typed_code(req, body.get("code"))
+    _typed_code(req, body.get("code"), "sign", req_id)
     cred_id = (assertion.get("rawId") or assertion.get("id")
                if isinstance(assertion, dict) else None)
     found = credstore.user_for(cred_id)
@@ -1553,7 +1554,7 @@ _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
 _CODE_TRIES = 3
 
 
-def _typed_code(req, typed):
+def _typed_code(req, typed, flow, req_id):
     """Refuse unless *typed* is the code the terminal printed (the approve page never
     shows it: a phished link cannot be approved). Three wrong codes end the request."""
     if isinstance(typed, str) and hmac.compare_digest(
@@ -1562,7 +1563,18 @@ def _typed_code(req, typed):
     req["tries"] = req.get("tries", 0) + 1
     if req["tries"] >= _CODE_TRIES:
         req["status"] = "refused"
+    context = {k: req[k] for k in ("group", "groups", "build_id") if k in req}
+    audit.record("approval_code_wrong", flow=flow, request=_short(req_id), tries=req["tries"],
+                 refused=req["status"] == "refused", requested_by=req.get("shown"),
+                 principal="human", via="cli", **context)
     raise HTTPException(403, "that is not the code the terminal shows")
+
+
+def _short(secret):
+    """A secret's 12-hex fingerprint: names it in the audit without giving it away."""
+    return hashlib.sha256(secret.encode()).hexdigest()[:12]
+
+
 _GROUP_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _HEX64_RE = re.compile(r"[0-9a-f]{64}")
 # CLI keys are deterministic <defaults label>-<12 hex> build_ids, never a console
@@ -1684,7 +1696,7 @@ async def cli_preapprove_approve(req_id: str, request: Request):
     req = cli_preapprovals.get(req_id)
     if not req or req["status"] != "pending":
         raise HTTPException(400, "unknown or already-handled request")
-    _typed_code(req, body.get("code"))
+    _typed_code(req, body.get("code"), "preapprove", req_id)
     cred_id = (assertion.get("rawId") or assertion.get("id")
                if isinstance(assertion, dict) else None)
     found = credstore.user_for(cred_id)

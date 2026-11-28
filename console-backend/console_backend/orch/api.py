@@ -243,7 +243,8 @@ async def request_action(request: Request):
     except actions.ActionError as e:
         raise HTTPException(400, str(e))
     audit.record("ops_action", kind=name, action=row["id"], user=data["user"],
-                 community=community or "*", principal="human")
+                 community=community or "*", principal="human", via=data.get("via"),
+                 session=_m()._short(data["session"]) if data.get("via") else None)
     return JSONResponse(_public(row), status_code=201 if created else 200)
 
 
