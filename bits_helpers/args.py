@@ -1262,21 +1262,12 @@ def add_sign_arguments(subparsers, ctx):
                               help=("security-proxy sign route, e.g. "
                                     "http://host:port/sign/bits. Falls back to "
                                     "BITS_SIGN_PROXY_URL."))
-  certify_parser.add_argument("--sign-via-service", dest="signViaService",
-                              action="store_true", default=False,
-                              help=("Sign via the console-backend signing service (M1): "
-                                    "no key or gate token in CI — the CI ID token (OIDC) "
-                                    "authenticates and the build's human pre-approval gates "
-                                    "the signature. URL from --sign-service-url or "
-                                    "BITS_SIGN_SERVICE_URL; CI token from BITS_SIGN_SERVICE_TOKEN."))
-  certify_parser.add_argument("--sign-service-url", dest="signServiceUrl", metavar="URL",
-                              default=None,
-                              help=("signing-service base URL, e.g. https://bits.cern.ch. "
-                                    "Falls back to BITS_SIGN_SERVICE_URL."))
-  certify_parser.add_argument("--build-id", dest="buildId", metavar="ID", default=None,
-                              help=("the pre-approved build's pipeline id (the build_id the "
-                                    "manifest is keyed on). Required with --sign-via-service; "
-                                    "falls back to BITS_BUILD_ID."))
+  certify_parser.add_argument("--sign-via-service", nargs=0, action=_RetiredAction,
+                              help=argparse.SUPPRESS,
+                              const="the orchestrator certifies; the service signs no more")
+  for retired in ("--sign-service-url", "--build-id"):
+    certify_parser.add_argument(retired, action=_RetiredAction, help=argparse.SUPPRESS,
+                                const="--sign-via-service is retired")
   certify_parser.add_argument("--group", dest="group", metavar="GROUP", default=None,
                               help=("The group of entries outside manifests/<group>/ (that directory gives "
                                     "theirs; an entry naming another group is refused), so the consumer trust "

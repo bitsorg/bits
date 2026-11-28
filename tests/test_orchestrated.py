@@ -230,6 +230,12 @@ class CertifyTest(unittest.TestCase):
             args, _parser = doParseArgs()
         self.assertIn("bits login", warn.call_args[0][2])
         self.assertFalse(hasattr(args, "gitlabToken"))
+        with patch("bits_helpers.log.warning") as warn, \
+             patch("sys.argv", ["bits", "sign", "m.json", "-o", "x", "--sign-via-service",
+                                "--sign-service-url", "https://x", "--build-id", "7"]):
+            args, _parser = doParseArgs()
+        self.assertEqual(warn.call_count, 3)
+        self.assertFalse(hasattr(args, "signViaService") or hasattr(args, "buildId"))
 
 
 class SignTest(unittest.TestCase):

@@ -351,8 +351,8 @@ token goes to the console.
 published build manifests into one signed common manifest (the trust unit), after
 validating every hash against the S3 store (`--remote-store`; `--store` is the
 deprecated spelling). Instead of a local `--key`, CI can sign through a signing
-proxy (`--sign-via-proxy`) or the bits-console signing service
-(`--sign-via-service`). An entry's group is its BOM's directory
+proxy (`--sign-via-proxy`; `--sign-via-service` is retired, as bits-console signs no
+more). An entry's group is its BOM's directory
 (`manifests/<group>/`), else `--group`; an entry naming another is refused.
 `--no-store-check`
 does an offline dry merge. `--digest-cache FILE` keeps each store tarball's sha256
@@ -4158,8 +4158,7 @@ it, so until the build is certified and signed they rebuild those packages.
 
 A GitLab CI runner **dials out** to fetch jobs, so signing needs no
 inbound-reachable service. In a store without bits-orchestrator, the manifests project's CI can run
-`bits sign`. Either it signs through the signing
-service (`--sign-via-service`, no key stored in CI), or it uses `--key` with the
+`bits sign` with `--key`: the
 Ed25519 **private** key in a Protected + Masked CI/CD variable and the job limited
 to **protected** refs, so fork/MR pipelines never see it. Consumers verify with
 the **public** keys in `bits/keys/`; `keys/key-policy.json` says which key may sign

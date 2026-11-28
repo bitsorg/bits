@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Change]** `bits sign --sign-via-service` is retired (with `--sign-service-url` and `--build-id`: accepted with a warning, ignored), as bits-console's `/sign/preapproved` is gone: sign with `--key` or `--sign-via-proxy`, or let the orchestrator certify.
 - **[Change]** bits-console backend: the old signing routes are gone (`/sign`, `/sign/request`, `/sign/approve`, `/sign/preapproved`, answering 410), with `BITS_CI_SIGNERS` and `BITS_WEBAUTHN_REQUIRED`: the orchestrator certifies. They signed a CI token from any branch of the signer project, any manifest a console pre-approval's pipeline sent (up to 16), and, without `BITS_WEBAUTHN_REQUIRED=1`, a manifest with the bearer alone. `bits sign` (`/sign/cli`) stays until the orchestrator owns the set.
 - **[Change]** `bits compliance --enforce`, `bits store rm --stale-boms` and `bits trace` send bits-console only the `bits login` session, which the console now requires: without one they no longer fall back to a GitLab token. `bits compliance --gitlab-token` is retired (accepted with a warning, ignored).
 - **[Change]** bits-console backend: a caller is identified by a backend session only (the console's sign-in, or `bits login`); a GitLab token sent as the bearer is no longer verified against GitLab and taken. Every community's console signs in with sessions (`auth_mode: session`); a CLI without `bits login` is refused.
