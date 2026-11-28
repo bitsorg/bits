@@ -41,11 +41,12 @@ class CheckTest(unittest.TestCase):
         s = sch.check(_p(), "LCG")
         self.assertEqual((s["nightly"], s["on_commit"], s["publish"], s["publish_days"], s["publish_time"],
                           s["release_view"]), (True, "", False, 0, "", False))
-        bits = sch.check(_p(nightly=False, publish=True, on_commit="publish", release_view=True,
+        bits = sch.check(_p(nightly=False, publish=True, on_commit="build", release_view=True,
                             watch="https://github.com/bitsorg/bits@main", publish_days=1, publish_time="05:30"), "Bits")
-        self.assertEqual((bits["on_commit"], bits["publish_days"], bits["publish_time"]), ("publish", 1, "05:30"))
+        self.assertEqual((bits["on_commit"], bits["publish_days"], bits["publish_time"]), ("build", 1, "05:30"))
         self.assertEqual(sch.check(_p(publish_days=1, publish_time="05:30"), "lcg")["publish_days"], 0)
-        for bad in (dict(nightly=False), dict(on_commit="build"), dict(on_commit="publish", watch="https://x.org/y@main"),
+        for bad in (dict(nightly=False), dict(on_commit="build"),
+                    dict(on_commit="publish", publish=True, watch="https://x.org/y@main"),   # N2: retired
                     dict(on_commit="deploy", watch="https://x.org/y@main"), dict(publish=True, publish_days=1),
                     dict(publish=True, publish_days=128, publish_time="01:00")):
             with self.assertRaises(sch.Invalid, msg=bad):
@@ -260,9 +261,15 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self._do("POST", "alice", u, {"publish": "yes"}).status_code, 400)
         self.assertEqual(self._do("POST", "alice", u, {"publish": True}).status_code, 503)   # the queue is off
 
+    def test_publishing_on_a_commit_is_refused(self):
+        r = self._do("POST", "alice", "/ops/schedules", dict(_p(certify=False, nightly=False, publish=True,
+                     on_commit="publish", watch="https://x.org/y@main"), community="lcg"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("on_commit: publish is retired", r.text)
+
     def test_a_client_without_the_scenarios_keeps_them(self):
         r = self._do("POST", "alice", "/ops/schedules", dict(_p(certify=False, nightly=False, publish=True,
-                     on_commit="publish", watch="https://x.org/y@main", release_view=True), community="lcg"))
+                     on_commit="build", watch="https://x.org/y@main", release_view=True), community="lcg"))
         s = r.json()
         old = {k: v for k, v in _p(certify=False, watch="https://x.org/y@main", time="04:00").items()}
         r = self._do("PUT", "alice", "/ops/schedules/%d" % s["id"], dict(old, revision=1))

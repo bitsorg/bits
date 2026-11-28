@@ -15,7 +15,7 @@ run. A platform whose previous night still waits or builds skips this one.
 A certifying schedule's builds certify under its standing approval in force
 (schedule:<id>@<content_sha256>); without one they build and certify nothing.
 
-A publishing run (fired_by publish; its trigger: time, commit or manual) builds
+A publishing run (fired_by publish; its trigger: time or manual) builds
 what a night does but publishes to the final destination: --day= collapses a
 template's {day}, as a Production build from the console. It publishes only
 under the schedule's standing approval in force, covering its groups, with a run
@@ -240,8 +240,8 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
     """Within the caller's transaction: queue *night*'s builds of *cells*
     [(platform, variant)] (a cell still waiting or building skips it, one that
     cannot be built is not run). *fired_by*: time, manual, commit or publish; a
-    commit run certifies and publishes nothing, a publishing run (*trigger*: time,
-    commit or manual) publishes to the final destination under the standing
+    commit run certifies and publishes nothing, a publishing run (*trigger*: time
+    or manual) publishes to the final destination under the standing
     approval; *commits*: the heads when it fired, JSON. Returns the runs' states
     by cell_key."""
     note = ""

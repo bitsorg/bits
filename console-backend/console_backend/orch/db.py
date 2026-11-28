@@ -755,6 +755,15 @@ MIGRATIONS = [
         "ALTER TABLE build_queue ADD COLUMN commit_sha TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE build_queue ADD COLUMN started_sha TEXT NOT NULL DEFAULT ''",
     ],
+    # 35: a commit no longer publishes (on_commit publish retired, N2): a schedule that
+    # did builds on a commit, and publishes at its own times or by Publish now; its
+    # commit-fired publishing builds still queued are canceled (their runs: not run).
+    [
+        "UPDATE schedules SET on_commit = 'build' WHERE on_commit = 'publish'",
+        "UPDATE build_queue SET state = 'canceled', reason = 'a commit no longer publishes'"
+        " WHERE state = 'queued' AND id IN (SELECT queue_entry FROM schedule_runs"
+        " WHERE fired_by = 'publish' AND trigger = 'commit')",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

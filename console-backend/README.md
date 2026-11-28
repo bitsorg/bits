@@ -500,12 +500,14 @@ their matrix name, `<platform> <variant>`), today's night, each cell's next atte
 `days` and `time`; `on_commit` says what a change of its followed branches does:
 `""` nothing, `build` a commit run (as above; a schedule stored before keeps
 `build` when it follows branches, and a client that sends no `on_commit` gets
-`build` with a `watch` list), `publish` a publishing run. `publish` turns on
+`build` with a `watch` list). `on_commit` `publish` is refused: a commit never
+triggers a publish (migration 35 turned those schedules' commits into commit
+runs, and canceled their commit-fired publishing builds still queued). `publish` turns on
 **publishing to the final destination**: a publishing run (`fired_by` `publish`,
-`trigger` `time`, `commit` or `manual`) builds the night's cells with `--day=`, so
+`trigger` `time` or `manual`) builds the night's cells with `--day=`, so
 a template's `{day}` is left out and the builds go where a Production build of the
 console goes, with `PUBLISH_CVMFS`, `CVMFS_RELEASE_VIEW` when `release_view` (as a
-night that publishes, `cvmfs`, does), and `NIGHTLY_SUFFIX` ` [publish]`. It fires on a commit (`on_commit` `publish`), at
+night that publishes, `cvmfs`, does), and `NIGHTLY_SUFFIX` ` [publish]`. It fires at
 its own `publish_days` and `publish_time` (`last_published_ms`; 0 days: none),
 and by `POST /ops/schedules/{id}/run {publish: true}` (Publish now). It publishes
 only under the schedule's standing approval in force when it fires, for its
@@ -514,8 +516,8 @@ then (not given back if it is canceled), one that also certifies when it starts.
 Else it builds only ("built, not published: no standing approval", or "... has N
 runs left"); `/approvals/standing/request` takes a schedule that certifies
 or publishes. A `PUT` without these fields keeps them as they are. At least one of `nightly`,
-`on_commit` and `publish` is on; `on_commit` `publish` needs `publish`. `publish`,
-`release_view` and `on_commit` `publish` enter `content_sha256` only when set, so
+`on_commit` and `publish` is on. `publish` and
+`release_view` enter `content_sha256` only when set, so
 older schedules keep their hash and turning publishing on needs a new approval.
 Nights, commit runs and publishing runs do not hold each other; `GET
 /ops/schedules` gives `next_publish_ms`, the approval in force to admins of a

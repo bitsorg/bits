@@ -190,11 +190,11 @@ certifies for). A slot has three scenarios, each on or off:
 
 - **Nightly**: it builds on given days at a given time (this step); with
   *Publish to CVMFS* it publishes by its templates, `{day}` being the night's weekday.
-- **On each commit**: a new commit to a branch it follows builds it (CI, Step 5),
-  or builds and publishes it to the final destination (Step 6).
+- **On each commit**: a new commit to a branch it follows builds it (CI, Step 5).
+  A commit never publishes.
 - **Publish to the final destination**: it builds and publishes where a
-  Production build goes, without `{day}`: on a commit, at its own days and time,
-  or by **⇪ Publish now** (Step 6).
+  Production build goes, without `{day}`: at its own days and time, or by
+  **⇪ Publish now** (Step 6).
 
 | Field | What it sets |
 |-------|--------------|
@@ -204,7 +204,7 @@ certifies for). A slot has three scenarios, each on or off:
 | Platforms | Each platform × each variant is one build of the night, a *cell* (64 at most). |
 | Variables, Extra recipe repositories, Extra build arguments, Jobs | As in the Build dialog: `--set` (e.g. `release=LCG_110`), more recipe repositories, more `bits build` options (not `--defaults`), `-j`. |
 | Nightly: Days, Time, Publish to CVMFS | Whether and when its nightly runs, in the instance's time zone (shown beside the time), and whether it publishes. |
-| On each commit, Branches | Whether a commit to the branches it follows builds it, or builds and publishes it: Steps 5 and 6. |
+| On each commit, Branches | Whether a commit to the branches it follows builds it: Step 5. |
 | Publish to the final destination, its days and time | Publishing where a Production build goes: Step 6. |
 | Create release view, Certify, Groups it certifies and publishes for | What a publishing build adds, and whether it certifies. |
 
@@ -221,8 +221,7 @@ To set one up:
    builds at most (fewer nights for a slot of more than 3 cells), or 30 days,
    whichever ends first; **▶ Run now** uses it up too. A night it cannot cover
    whole, and a slot without one, builds but certifies nothing (nor publishes to
-   the final destination). Each build that publishes uses one too, so a slot
-   that publishes on every commit uses it faster. A change of what it builds or where, or
+   the final destination). Each build that publishes uses one too. A change of what it builds or where, or
    publishing turned on, needs a new approval; a new time, days or followed
    branches do not.
 3. **Resume** a slot saved paused.
@@ -263,7 +262,7 @@ those of its extra recipe repositories that name a branch.
   together when it ends, and nothing is cancelled. Nightlies and CI builds do
   not wait for each other.
 - A CI build goes to the binary store only: it is never certified nor published
-  to CVMFS. It shows whether the branches build. To publish on each commit, see Step 6.
+  to CVMFS. It shows whether the branches build. To publish the latest version, see Step 6.
 - Each build fetches its recipes and sources when it starts, so it may hold
   commits newer than the heads recorded when it fired. A commit that changes no package's hash still makes a short
   pipeline, which finds everything built.
@@ -282,15 +281,14 @@ defaults' CVMFS templates without `{day}` (the build gets `--day=`). Use it to
 keep a package's latest version published in place, e.g. bits itself, which
 the CVMFS entry point runs from `/cvmfs/bits.cern.ch/bits/views/current/<arch>`.
 
-- It fires on each commit to the branches it follows when **On each commit** is
-  *builds and publishes to the final destination*, at its own days and time if
-  any are chosen, and by **⇪ Publish now** on its row.
+- It fires at its own days and time if any are chosen, and by **⇪ Publish now**
+  on its row. A commit does not trigger it, so a push is not published the
+  moment it lands; what is published is what the branches hold when it fires.
 - It publishes only under the slot's standing approval in force when it fires
   (Step 4, item 2), for the slot's groups, and each build that publishes takes
   one of its runs; without one its builds go to the store only, marked *built,
   not published: no standing approval* (or *... the standing approval has N runs
-  left*). A commit built so is not published later:
-  after approving, use **⇪ Publish now**.
+  left*). After approving, use **⇪ Publish now** or wait for its time.
 - *Create release view* makes every build the slot publishes (here, and its
   nightly with *Publish to CVMFS*) publish the release view too, as the Build
   dialog's option does; a view at a fixed path (bits' `views/current`) is replaced
@@ -298,13 +296,13 @@ the CVMFS entry point runs from `/cvmfs/bits.cern.ch/bits/views/current/<arch>`.
 - An unchanged build has the same hash, so publishing it again changes nothing.
   Publishing runs, nightlies and CI builds do not wait for each other.
 - Its runs are on the console's **CI builds** page, under *Publishing to the
-  final destination*, with what fired each (its time, a commit, Publish now).
+  final destination*, with what fired each (its time, Publish now).
 
 For bits, in the **Bits** community: a slot for `bits` on `x86_64-el8` and
-`aarch64-el9`, Nightly off, On each commit *builds and publishes to the final
-destination* with the branches
+`aarch64-el9`, Nightly off, On each commit *builds* with the branches
 `https://github.com/bitsorg/bits.git@main;https://github.com/bitsorg/bits.bits.git@main`,
-Publish to the final destination on, Create release view on, then Approve.
+Publish to the final destination on, every day at a time of your choice (and
+**⇪ Publish now** after a release), Create release view on, then Approve.
 
 **For operators:** slots need the orchestrator's build queue
 (`BITS_ORCH_QUEUE=1`). The instance's time zone is the site setting

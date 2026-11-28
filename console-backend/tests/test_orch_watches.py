@@ -325,29 +325,34 @@ class WatchTest(_Watched):
 
 
 class PublishOnCommitTest(_Watched):
-    def test_a_moved_head_publishes_under_the_standing_approval(self):
-        s = self.schedule(on_commit="publish", publish=True, release_view=True, certify=False, cvmfs=False)
+    def test_a_commit_to_a_publishing_schedule_only_builds(self):
+        # N2: a push was published at once, under the standing approval.
+        s = self.schedule(on_commit="build", publish=True, release_view=True, certify=False, cvmfs=False)
+        self.conn.execute("UPDATE schedules SET on_commit = 'publish' WHERE id = ?", (s["id"],))   # as stored before
+        approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], ["lcg"], "alice",
+                                 5, 30, {"id": "x"}, b"\1" * 16)
         self.step(T0)
         self.heads[(ROOT, "master")] = "c" * 40
         self.step(T0 + 3 * MIN)
         self.assertEqual(self.step(T0 + 9 * MIN), 1)
-        self.assertEqual(self.runs(), [("clang::opt", "publish", "queued"), ("gcc15::opt", "publish", "queued")])
-        r = self.conn.execute("SELECT * FROM schedule_runs").fetchone()
-        self.assertEqual((r["trigger"], r["reason"]), ("commit", "built, not published: no standing approval"))
+        self.assertEqual(self.runs(), [("clang::opt", "commit", "queued"), ("gcc15::opt", "commit", "queued")])
         self.assertNotIn("PUBLISH_CVMFS", _vars(json.loads(self.conn.execute(
             "SELECT variables FROM build_queue").fetchone()["variables"])))
-        approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], ["lcg"], "alice",
-                                 5, 30, {"id": "x"}, b"\1" * 16)
-        with db.transaction(self.conn):
-            self.conn.execute("UPDATE schedule_runs SET state = 'passed'")
-        self.heads[(ROOT, "master")] = "d" * 40
-        self.step(T0 + 12 * MIN)
-        self.assertEqual(self.step(T0 + 18 * MIN), 1)
-        v = _vars(json.loads(self.conn.execute("SELECT variables FROM build_queue ORDER BY id DESC").fetchone()
-                             ["variables"]))
-        self.assertEqual((v["PUBLISH_CVMFS"], v["CVMFS_RELEASE_VIEW"], v["NIGHTLY_SUFFIX"]),
-                         ("true", "true", " [publish]"))
-        self.assertIn("--day=", v["BITS_BUILD_ARGS"].split())
+        self.assertEqual(approvals.standing_in_force(self.conn, "schedule:%d" % s["id"],
+                                                     s["content_sha256"])["runs_left"], 5)
+
+    def test_a_schedule_that_published_on_a_commit_builds_after_the_migration(self):
+        s = self.schedule(on_commit="build", publish=True, certify=False, cvmfs=False)
+        self.step(T0)
+        self.heads[(ROOT, "master")] = "c" * 40
+        self.step(T0 + 3 * MIN)
+        self.step(T0 + 9 * MIN)                               # a commit run, queued
+        self.conn.execute("UPDATE schedules SET on_commit = 'publish' WHERE id = ?", (s["id"],))
+        self.conn.execute("UPDATE schedule_runs SET fired_by = 'publish', trigger = 'commit'")   # as fired before
+        for statement in db.MIGRATIONS[34]:
+            self.conn.execute(statement)
+        self.assertEqual(sch.get(self.conn, s["id"])["on_commit"], "build")
+        self.assertEqual({r["state"] for r in self.conn.execute("SELECT state FROM build_queue")}, {"canceled"})
 
 
 class WatchListTest(unittest.TestCase):

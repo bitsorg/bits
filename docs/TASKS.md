@@ -156,7 +156,7 @@ See: [Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds),
 
 ### Publish the latest version automatically, in its final destination
 A slot can also publish where a Production build goes, not in a per-day nightly
-directory: on each commit, at its own time, or by Publish now (e.g. bits itself).
+directory: at its own time, or by Publish now (e.g. bits itself).
 See: [Publish the latest version to its final destination](WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination),
 [Publishing the latest version](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#publishing-the-latest-version-to-its-final-destination).
 

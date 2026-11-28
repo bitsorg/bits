@@ -5,10 +5,10 @@ which platforms, on which weekdays at what time of the bits instance's time zone
 
 A schedule (a slot) has three scenarios, each on or off: its nightly (days, time;
 it publishes, with cvmfs, by the CVMFS templates with {day} the night's weekday),
-what a commit to the branches it follows does (on_commit: build only, or build
-and publish), and publishing to the final destination (publish: the templates
-without {day}, as a Production build from the console does; on a commit with
-on_commit=publish, at its own publish_days/publish_time, or by Publish now).
+what a commit to the branches it follows does (on_commit: build, never publish:
+a commit is CI), and publishing to the final destination (publish: the templates
+without {day}, as a Production build from the console does; at its own
+publish_days/publish_time, or by Publish now).
 
 A schedule (a row of the nightly matrix) builds one package at one version, with
 one defaults chain and recipe repositories, on several platforms, and each of
@@ -51,7 +51,7 @@ MAX_PLATFORMS = 32
 MAX_VARIANTS = 16
 MAX_CELLS = 64                     # platforms x variants: the builds of one night
 PUBLISH_PATHS = ("", "ingest", "ingest-batch", "staged")   # "": the build job's default, ingest
-ON_COMMIT = ("", "build", "publish")        # what a commit to a followed branch does
+ON_COMMIT = ("", "build")                   # what a commit to a followed branch does
 SCENARIO_FIELDS = ("nightly", "on_commit", "publish", "publish_days", "publish_time", "release_view")
 MAX_CHAIN = 160                    # a variant::defaults, leaving room for a community's overlay
 MAX_WATCHES = 8
@@ -172,14 +172,14 @@ def check(p, community):
     s["nightly"] = _flag(p, "nightly", True)
     # A client that predates on_commit: a watch list builds, as it did.
     s["on_commit"] = p.get("on_commit", "build" if s["watch"] else "")
+    if s["on_commit"] == "publish":
+        raise Invalid("on_commit: publish is retired: a commit builds (build); publish at the"
+                      " schedule's own times or by Publish now")
     if s["on_commit"] not in ON_COMMIT:
-        raise Invalid("on_commit: build, publish, or empty for nothing")
+        raise Invalid("on_commit: build, or empty for nothing")
     if s["on_commit"] and not s["watch"]:
-        raise Invalid("watch: the branches whose commits %s" % (
-            "are built" if s["on_commit"] == "build" else "are built and published"))
+        raise Invalid("watch: the branches whose commits are built")
     s["publish"] = _flag(p, "publish")
-    if s["on_commit"] == "publish" and not s["publish"]:
-        raise Invalid("on_commit: publish needs publishing to the final destination on")
     pdays = p.get("publish_days", 0)
     if isinstance(pdays, bool) or not isinstance(pdays, int) or not 0 <= pdays <= EVERY_DAY:
         raise Invalid("publish_days: a weekday mask, 0 (no time of its own) to 127 (every day)")
@@ -217,15 +217,13 @@ _CONTENT = ("community", "package", "version", "defaults", "extra_repos", "set",
 
 def content_sha256(s):
     """What is built and where it goes, not when (days, time, the watch list), whether
-    (enabled) or by which route (publish_path, direct_s3). Variants, publishing on a
-    commit or to the final destination and the release view count only when set: a
-    schedule without keeps its hash."""
+    (enabled) or by which route (publish_path, direct_s3). Variants, publishing to the
+    final destination and the release view count only when set: a schedule without
+    keeps its hash."""
     content = {k: s[k] for k in _CONTENT}
     for k in ("variants", "publish", "release_view"):   # only when set: older schedules keep their hash
         if s.get(k):
             content[k] = s[k]
-    if s.get("on_commit") == "publish":
-        content["on_commit"] = "publish"
     text = json.dumps(content, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
 
