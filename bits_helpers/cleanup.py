@@ -687,25 +687,29 @@ def published_marker_path(work_dir, arch, pkg, verrev):
     return join(work_dir, ".published", arch, pkg, verrev)
 
 
-def record_published(work_dir, arch, pkg, verrev):
-    """Persist "this package build is on CVMFS" (idempotent); False when refused."""
+def record_published(work_dir, arch, pkg, verrev, into=None):
+    """Persist "this package build is on CVMFS" (idempotent); False when refused.
+    With *into* (a set, a dry run), the marker's path is added to it, not written."""
     if any(not c or "/" in c or c in (".", "..") for c in (arch, pkg, verrev)):
         warning("retention: %r/%r/%r is not a package build: no marker", arch, pkg, verrev)
         return False   # the record is fetched: it must not name a path elsewhere
     p = published_marker_path(work_dir, arch, pkg, verrev)
+    if into is not None:
+        into.add(p)
+        return True
     os.makedirs(dirname(p), exist_ok=True)
     with open(p, "a"):
         pass
     return True
 
 
-def mark_published_from(work_dir, src):
+def mark_published_from(work_dir, src, into=None):
     """Backfill publish markers from a cvmfs-status.json record (path/URL).
 
     An entry names the build's architecture and <version>-<revision>
     (``architecture``, ``version_dir``); an older one only package/version/platform
     and a pkg_id ``<package>-<version>-<revision>-<platform>``, the revision taken
-    from it. Returns the number recorded.
+    from it. Returns the number recorded (*into*: see record_published).
     """
     import json
     path = src
@@ -720,7 +724,7 @@ def mark_published_from(work_dir, src):
         pkg, vdir = str(e.get("package") or ""), str(e.get("version_dir") or "")
         arch = str(e.get("architecture") or "")
         if pkg and vdir and arch:   # the platform is the console's, not the build's
-            n += record_published(work_dir, arch, pkg, vdir)
+            n += record_published(work_dir, arch, pkg, vdir, into)
             continue
         ver  = str(e.get("version") or "")
         plat = str(e.get("platform") or "")
@@ -730,7 +734,7 @@ def mark_published_from(work_dir, src):
         head, tail = "%s-%s-" % (pkg, ver), "-%s" % plat
         rev = pid[len(head):-len(tail)] \
             if pid.startswith(head) and pid.endswith(tail) else ""
-        n += record_published(work_dir, plat, pkg, "%s-%s" % (ver, rev) if rev else ver)
+        n += record_published(work_dir, plat, pkg, "%s-%s" % (ver, rev) if rev else ver, into)
     info("retention: %d CVMFS publish marker(s) recorded from %s", n, src)
     return n
 
@@ -777,9 +781,10 @@ def retention_sweep(args, parser):
 
     # 0. Publish record → markers.
     src = getattr(args, "markPublishedFrom", None)
+    dry_marks = set() if dry_run else None   # a dry run writes no markers
     if src:
         try:
-            mark_published_from(work_dir, src)
+            mark_published_from(work_dir, src, dry_marks)
         except Exception as exc:            # noqa: BLE001 — record only
             warning("retention: could not read publish record %s (%s) — "
                     "continuing; unpublished-looking content stays kept",
@@ -790,8 +795,8 @@ def retention_sweep(args, parser):
         if not install:
             return False
         arch = str(e.get("effective_architecture") or "")
-        return exists(published_marker_path(
-            work_dir, arch, str(e.get("package")), basename(install)))
+        marker = published_marker_path(work_dir, arch, str(e.get("package")), basename(install))
+        return exists(marker) or marker in (dry_marks or ())
 
     # 1. Certified sets, per architecture found on disk (plus explicit ones).
     #    Fail-closed PER ARCH: only arches with a verified manifest are swept.
@@ -1030,10 +1035,10 @@ def doCleanup(args, parser):
         before = _free_bytes(work_dir)
         n = _remove_leftovers(work_dir, keep_recent, dry_run, assume_stored, leftovers,
                               stored_tarballs)
-        info("Leftovers%s: %d %s, %.1f GiB freed",
+        info("Leftovers%s: %d %s",
              " and stored tarballs" if stored_tarballs is not None else " of failed builds and jobs", n,
-             "would be removed (dry-run)" if dry_run else "removed",
-             (_free_bytes(work_dir) - before) / 1024 ** 3)
+             "would be removed (dry-run)" if dry_run else "removed, %.1f GiB freed"
+             % ((_free_bytes(work_dir) - before) / 1024 ** 3))
         if not dry_run:
             _report_dangling(work_dir)
     entries = _list_all_sentinels(work_dir) if all_archs else _list_sentinels(work_dir, arch)
@@ -1053,7 +1058,8 @@ def doCleanup(args, parser):
             info("Disk pressure: %.1f GiB free < %.1f GiB threshold — "
                  "evicting LRU packages", free / 1e9, min_free_gb)
             for entry in _pressure_order(entries, keep_recent):
-                free = _free_bytes(work_dir)
+                # a dry run frees nothing: count what it would have
+                free = _free_bytes(work_dir) + (freed if dry_run else 0)
                 if free >= threshold:
                     break
                 freed_bytes = _try_evict(entry, dry_run, assume_stored)

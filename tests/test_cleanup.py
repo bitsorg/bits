@@ -466,6 +466,16 @@ class AllArchitecturesTest(unittest.TestCase):
         self.assertEqual(len(self._left()), 4)
         warn.assert_not_called()
 
+    def test_a_dry_run_stops_where_the_real_one_would(self):
+        # NEGATIVE CONTROL: do not count what the dry run would free and it names all three.
+        args = self._args(dry_run=True)
+        args.minFreeGb = 900 / 1024 ** 3            # big alone (900 bytes) is enough
+        with patch("bits_helpers.cleanup._free_bytes", return_value=0), \
+             patch("bits_helpers.cleanup.info") as said:
+            doCleanup(args, parser=None)
+        would = [c[0][1] for c in said.call_args_list if "would evict" in c[0][0]]
+        self.assertEqual(would, ["x86_64-el9/big/1-1"])
+
 
 class LeftoversTest(unittest.TestCase):
     """--leftovers: a failed build's BUILD/<hash> and INSTALLROOT/<hash>, and jobs'
@@ -871,6 +881,29 @@ class RetentionDryRunTest(unittest.TestCase):
                        return_value=("kid", [{"effective_architecture": "el9"}])):
                 self.assertEqual(cleanup.retention_sweep(args, None), 0)
             self.assertEqual((os.path.exists(sentinel), os.path.lexists(link)), (kept, kept))
+
+    def test_a_dry_run_writes_no_publish_marker_but_uses_it(self):
+        # NEGATIVE CONTROL: write the markers in a dry run too and .published appears.
+        import json
+        from bits_helpers import cleanup
+        work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, work, True)
+        os.makedirs(os.path.join(work, "el9", "zlib", "1-1"))
+        rec = os.path.join(work, "status.json")
+        with open(rec, "w") as fh:
+            json.dump({"packages": [{"package": "zlib", "architecture": "el9",
+                                     "version_dir": "1-1"}]}, fh)
+        entry = {"effective_architecture": "el9", "package": "zlib", "version": "1",
+                 "revision": "1", "hash": "ab" * 20}
+        args = Namespace(workDir=work, dryRun=True, trustManifests=["m.json"],
+                         markPublishedFrom=rec)
+        with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
+             patch("bits_helpers.trust.trusted_records", return_value=("kid", [entry])), \
+             patch("bits_helpers.cleanup.info") as said:
+            self.assertEqual(cleanup.retention_sweep(args, None), 0)
+        self.assertFalse(os.path.exists(os.path.join(work, ".published")))
+        self.assertIn(1, [c[0][4] for c in said.call_args_list
+                          if c[0][0].startswith("retention: arches on disk")])   # released
 
 
 class InUseTest(unittest.TestCase):
