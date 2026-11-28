@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Change]** bits-console backend: the orchestrator certifies a build when its approver administers the build's group: it asked for an admin of every group with a package of that architecture in the certified set, so where two communities share an architecture only an overall admin could certify. The rest of the set is as it was signed. The signing key must still be allowed for every group.
 - **[Fix]** `bits sign` and the orchestrator list an object two groups certify once for each group: the merge kept one entry for it, the group first seen, so one community's certification could take a package out of another's certified set.
 - **[Fix]** A package built from source gets its `bits cleanup` sentinel (and its recorded size): `doFinalSync` imported `effective_arch` in two of its branches, which made the name local to the whole function, so the touch at its end failed with an UnboundLocalError that was swallowed. Only a later build that found the package installed touched it. A failed touch is now a warning.
 - **[Fix]** `bits cleanup --dry-run` says what the real run would do: with `--min-free` it stops where enough would be freed (it named every package it may evict, as the free space never changed), `--retain --mark-published-from` writes no publish markers (it uses them in memory), and the leftovers report names no "GiB freed" (it said 0.0).

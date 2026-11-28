@@ -25,8 +25,9 @@ compares it with the bits-manifests CI's certification of the same build.
     latest version as the baseline, the build's BOMs at the paths the CI's
     merge request uses (or at their place in the set, when it holds them
     already); bits' own merge and store check (`certify.build_by_arch`); per
-    architecture the checks of the sign path (/sign/preapproved): the approver
-    an admin of every group, the signing key allowed for every group by the
+    architecture: the approver an admin of the build's group (the set vouches
+    for the rest; /sign/preapproved asks for every group), the signing key
+    allowed for every group by the
     key policy (none is a refusal). The bytes are kept before they are signed:
     a rerun signs the same bytes again (Ed25519 is deterministic), so there is
     one signature per pipeline, build and architecture. Each signature is
@@ -579,13 +580,11 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
         key_id = signproxy.call(settings, trust.proxy_pubkey)[0]
     resolved = authz.resolved_admin_policy(settings, None)
     out = []
+    if not authz.is_admin_for(approver, group, resolved):   # the set vouches for the rest
+        raise Refused("%s (who pre-approved %s) is not an admin for %s"
+                      % (approver, ("pipeline %s" % pid) if pid else "build %s" % bid, group))
     for arch, m in results:
         groups = replay._groups({arch: m})
-        denied = [g for g in groups if not authz.is_admin_for(approver, g, resolved)]
-        if denied:
-            raise Refused("%s (who pre-approved %s) is not an admin for %s"
-                          % (approver, ("pipeline %s" % pid) if pid else "build %s" % bid,
-                             ", ".join(denied)))
         bad = [g for g in groups if not trust.key_authorized(key_id, g, policy)]
         if bad:
             raise Refused("signing key %s is not allowed for %s" % (key_id, ", ".join(bad)))
@@ -598,6 +597,7 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
             "boms": json.dumps([[boms[arch][0], hashlib.sha256(json.dumps(
                 boms[arch][1], sort_keys=True).encode()).hexdigest()]] if arch in boms else []),
             "sha256": hashlib.sha256(body).hexdigest(), "key_id": key_id, "sequence": seq,
+            "grp": group,
             "set_path": set_files.get(arch, ("", None))[0],
             "set_body": set_files.get(arch, ("", None))[1]}))
     return out
@@ -645,7 +645,9 @@ def _sign_and_write(conn, settings, store, row, sign=None, writer=None):
                 raise Refused("not signed without a pre-approval: %s" % why)
         else:
             resolved = authz.resolved_admin_policy(settings, None)
-            denied = [g for g in groups if not authz.is_admin_for(row["approver"], g, resolved)]
+            # The build's group; a run made before it was recorded: every group, as then.
+            mine = [row["grp"]] if row["grp"] else groups
+            denied = [g for g in mine if not authz.is_admin_for(row["approver"], g, resolved)]
             if denied:
                 raise Refused("%s is no longer an admin for %s"
                               % (row["approver"], ", ".join(denied)))

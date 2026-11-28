@@ -916,6 +916,20 @@ class OwnedSetTest(_StoreBase):
         self.assertEqual(json.loads(body)["packages"][0]["approvals"], m["packages"][0]["approvals"])
         self.assertEqual((f["in_set"], f["set_body"]), (1, None))
 
+    def test_the_approver_administers_the_builds_group_only(self):
+        # lhcb's build is in the el9 set: alice (lcg's admin) certifies lcg's all the same.
+        # NEGATIVE CONTROL: check every group of the manifest and "not an admin for lhcb".
+        self.set_at("aaaa001", 5, {"lhcb/b1.el9.host-1.json": _bom("b1", "el9", ("p", "h1"))})
+        self.store[("el9", "h1")] = "sh1"
+        self.approve()
+        self.certify()
+        self.assertEqual(self.rows()["el9"]["state"], "signed", self.rows()["*"]["reason"])
+        self.assertEqual(self.rows()["el9"]["grp"], "lcg")
+        self.assertEqual({p["group"] for p in self.written()["packages"]}, {"lcg", "lhcb"})
+        with self.assertRaisesRegex(certifier.Refused, "bob .* is not an admin for lcg"):
+            certifier.compute(self.conn, self.settings, self.console, self.deps.store(),
+                              7, "b2", "bob", probe=self.probe, key_id=self.kid)
+
     def test_decertify_takes_the_build_out_and_its_manifest_is_withdrawn(self):
         self.approve()
         self.certify()

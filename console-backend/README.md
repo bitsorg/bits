@@ -282,8 +282,9 @@ since the store content it vouches for is unchanged. Only the build's console pr
 worker requests a `certify` action already approved by it, and nobody can
 approve one in the console. It runs on a thread of its own: the build's BOMs
 from the store, the certified set at its latest version as the baseline, bits'
-merge and store check, and per architecture the sign path's checks (the
-approver an admin of every group, the key policy, none being a refusal). The
+merge and store check, and per architecture: the approver an admin of the
+build's group (the set vouches for the rest; /sign/preapproved asks for every
+group), the key policy for every group, none being a refusal. The
 bytes are kept before they are signed, so a rerun signs the same bytes again;
 signatures are verified, and written through the store writer
 (`BITS_STORE_WRITER_AGENT_SOCKET`, a security-proxy instance only the worker

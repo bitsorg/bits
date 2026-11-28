@@ -745,6 +745,10 @@ MIGRATIONS = [
     [
         "ALTER TABLE pipelines ADD COLUMN deleted_ms INTEGER NOT NULL DEFAULT 0",
     ],
+    # 33: the group a certification is for: its approver must administer that one.
+    [
+        "ALTER TABLE certify_runs ADD COLUMN grp TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
