@@ -1602,28 +1602,36 @@ It authenticates to bits-console with your GitLab token (`~/.bits/gitlab-token` 
 
 ### bits login
 
-A bits-store token for a group, written to `~/.bits/token` (mode 0600; `$BITS_STORE_TOKEN_FILE` when set, where bits then also reads it), so the
-store can be read and written without storage keys.
+Logs this terminal in to bits-console and, with `--group`, gets the group's bits-store
+token. The console session goes to `~/.bits/console-session` (mode 0600), for 8 hours
+(`BITS_CLI_SESSION_TTL` on the console): it is what `bits compliance --enforce`,
+`bits store rm --stale-boms` and `bits trace` send to the console (a GitLab token in
+`~/.bits/gitlab-token` is still taken without one, until the console takes sessions
+only). The store token goes to `~/.bits/token` (mode 0600; `$BITS_STORE_TOKEN_FILE` when
+set, where bits then also reads it), so the store can be read and written without
+storage keys.
 
 ```bash
-bits login --group lcg
+bits login                 # a console session
+bits login --group lcg     # and lcg's store token
 ```
 
-It shows a link (and QR code) to the console's approve page and a code. A
-community admin of the group opens the link, types the code (the page never shows it;
-three wrong codes end the request), and approves with their passkey; the token is then issued in their name, for a day
+It shows a link (and QR code) to the console's approve page and a code. You open the
+link, type the code (the page never shows it; three wrong codes end the request), and
+approve with your passkey; the session is yours. For a store token you must be an admin
+of the group: it is issued in your name, for a day
 (`BITS_STORE_CLI_TOKEN_TTL` on the console), with read and write on the site's
 packages and their revision markers (one namespace per site; a stored build is never
 replaced), on the group's packages that may not be redistributed (bits-store's
 `/restricted`, and those of the groups it is a reader of: they land on this machine)
 and on the group's manifests, and read on the sources. A restricted build uploaded
 with it is signed and reused like one from CI: by the group's CI and its readers,
-with no certification. Only this terminal can collect it:
-the link alone does not give it out.
+with no certification. Only this terminal can collect them:
+the link alone does not give them out.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--group GROUP` | (required) | The group (community). |
+| `--group GROUP` | none | The group (community) whose store token to get. |
 | `--console URL` | `$BITS_CONSOLE_URL`, else site `console.backend_url` | The console backend. |
 | `--token-file FILE` | `$BITS_STORE_TOKEN_FILE`, else `~/.bits/token` | Where the token is written. |
 | `--timeout SECONDS` | 600 | How long to wait for the approval. |

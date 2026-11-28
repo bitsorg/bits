@@ -619,7 +619,6 @@ def decertify_local(boms, f, marker):
     mirror (--manifests-dir) are not removed: each stale one is asked out of the
     certified set by a decertify action, whose group is the file's directory
     (manifests/<group>/). Same dry-run / confirmation rules as a delete."""
-    from bits_helpers import forge
     wanted, bad = stale_boms.decertify_targets(boms)
     for path in bad:
         print(f"{PROG}: {path} is not a BOM under manifests/<group>/; skipped", file=sys.stderr)
@@ -634,10 +633,10 @@ def decertify_local(boms, f, marker):
         print(f"[dry-run] would request {len(wanted)} decertify action(s) (nothing requested)")
         return 0
     url = orchestrated.console_url(f.console)
-    token = forge.resolve_gitlab_token(None)
+    token = orchestrated.console_bearer(url)
     if not (url and token):
         sys.exit(f"{PROG}: decertifying needs the bits-console URL (--console, "
-                 "$BITS_CONSOLE_URL) and a GitLab token (~/.bits/gitlab-token)")
+                 "$BITS_CONSOLE_URL) and a login to it (bits login)")
     console = orchestrated.Console(url, token, cafile=f.console_cafile,
                                    insecure=f.console_insecure)
     try:

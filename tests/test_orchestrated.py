@@ -370,5 +370,32 @@ class StaleBomTargetsTest(unittest.TestCase):
                                "/c/manifests/lcg/noid.json"])
 
 
+
+class ConsoleBearerTest(unittest.TestCase):
+    """The CLI's credential to the console: the bits login session, while it lasts."""
+
+    def test_session_then_gitlab_token(self):
+        import time
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "console-session")
+
+        def write(expires):
+            with open(path, "w") as fh:
+                json.dump({"console": "https://bits.cern.ch/", "session": "s1",
+                           "expires": expires}, fh)
+        with patch.object(orchestrated, "SESSION_FILE", path), \
+             patch("bits_helpers.forge.resolve_gitlab_token", lambda t=None: "glpat"):
+            write(time.time() + 3600)
+            self.assertEqual(orchestrated.console_session("https://bits.cern.ch", path), "s1")
+            self.assertEqual(orchestrated.console_bearer("https://bits.cern.ch"), "s1")
+            self.assertEqual(orchestrated.console_bearer("https://other.example"), "glpat")
+            write(time.time() - 1)                             # expired
+            self.assertEqual(orchestrated.console_bearer("https://bits.cern.ch"), "glpat")
+            with open(path, "w") as fh:
+                fh.write("not json")
+            self.assertIsNone(orchestrated.console_session("https://bits.cern.ch", path))
+
+
 if __name__ == "__main__":
     unittest.main()

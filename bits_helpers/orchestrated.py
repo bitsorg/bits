@@ -110,6 +110,33 @@ def describe(marker):
     return "%s, since %s" % (marker["issuer"], marker["since"])
 
 
+# Written by bits login: {console, session, user, expires}.
+SESSION_FILE = os.path.join(os.path.expanduser("~"), ".bits", "console-session")
+
+
+def console_session(url, path=None):
+    """The session bits login keeps for bits-console at *url*, while it lasts."""
+    try:
+        with open(path or SESSION_FILE) as fh:
+            d = json.load(fh)
+        if str(d["console"]).rstrip("/") == str(url).rstrip("/") \
+           and int(d["expires"]) > time.time() and isinstance(d["session"], str):
+            return d["session"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def console_bearer(url, gitlab_token=None):
+    """What to authenticate to bits-console at *url* with: the bits login session,
+    else (until the console takes sessions only) a GitLab token."""
+    session = console_session(url) if url else None
+    if session:
+        return session
+    from bits_helpers import forge
+    return forge.resolve_gitlab_token(gitlab_token)
+
+
 def console_url(explicit=None, system=None):
     """bits-console's URL: *explicit* (--console), $BITS_CONSOLE_URL, the
     defaults' ``system: console_url:``, then the site's ``console.backend_url``."""
@@ -119,8 +146,7 @@ def console_url(explicit=None, system=None):
 
 
 class Console:
-    """Requests to bits-console as the holder of *token* (a GitLab token, until
-    bits-console signs people in itself)."""
+    """Requests to bits-console as the holder of *token* (console_bearer)."""
 
     def __init__(self, url, token, cafile=None, insecure=False):
         self.base = url.rstrip("/")

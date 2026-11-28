@@ -158,10 +158,10 @@ def main(argv=None):
     if not backend:
         note = "no backend: give --backend or set console.backend_url in a site configuration file"
     else:
-        from bits_helpers.forge import resolve_gitlab_token
-        token = resolve_gitlab_token(None)
+        from bits_helpers.orchestrated import console_bearer
+        token = console_bearer(backend)
         if not token:
-            note = "no GitLab token (~/.bits/gitlab-token or $BITS_GITLAB_TOKEN): package only"
+            note = "not logged in to the backend (bits login): package only"
         else:
             info = query(backend, token, where[0], where[1], (meta or {}).get("build_id", ""),
                          cafile=a.cafile)

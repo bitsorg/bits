@@ -17,9 +17,10 @@ class TestStoreLogin(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.file = os.path.join(self.dir, ".bits", "token")
+        self.session = os.path.join(self.dir, ".bits", "console-session")
 
     def _run(self, results, request=(200, {"request_id": "r1", "poll": "s3cret", "code": "K7Q2MX"}),
-             console="https://bits.cern.ch/"):
+             console="https://bits.cern.ch/", group="lcg"):
         calls, shown, res = [], {}, iter(results)
 
         def call(url, obj=None):
@@ -32,7 +33,8 @@ class TestStoreLogin(unittest.TestCase):
              patch.object(sign_console, "_print_qr", lambda u: shown.__setitem__("url", u)), \
              patch.object(store_login.time, "sleep", lambda s: None), \
              patch("sys.stdout", new_callable=io.StringIO):
-            user = store_login.login(console, "lcg", self.file, timeout=10)
+            user = store_login.login(console, group, self.file, timeout=10,
+                                     session_file=self.session)
         return user, calls, shown
 
     def test_writes_the_token(self):
@@ -49,6 +51,22 @@ class TestStoreLogin(unittest.TestCase):
             self.assertEqual(fh.read(), "tok.en.x\n")
         self.assertEqual(stat.S_IMODE(os.stat(self.file).st_mode), 0o600)
         self.assertEqual(os.listdir(os.path.dirname(self.file)), ["token"])   # no temp file left
+
+    def test_writes_the_console_session(self):
+        # NEGATIVE CONTROL: write no session file and console_bearer falls back.
+        from bits_helpers import orchestrated
+        for group in ("lcg", None):
+            _user, calls, _ = self._run([{"status": "approved", "user": "alice",
+                                          **({"token": "t"} if group else {}),
+                                          "session": "sess", "session_expires": 4102444800}],
+                                        group=group)
+            self.assertEqual("group" in calls[0][1], group is not None)
+            self.assertEqual(stat.S_IMODE(os.stat(self.session).st_mode), 0o600)
+            self.assertEqual(orchestrated.console_session("https://bits.cern.ch", self.session),
+                             "sess")
+            self.assertIsNone(orchestrated.console_session("https://other", self.session))
+        with self.assertRaises(SystemExit):                      # an older console: no session
+            self._run([{"status": "approved", "user": "a"}], group=None)
 
     def test_replaces_a_readable_file_with_a_private_one(self):
         os.makedirs(os.path.dirname(self.file))
@@ -96,7 +114,7 @@ class TestStoreLogin(unittest.TestCase):
 
     def test_refuses_plain_http_console(self):
         with self.assertRaises(SystemExit):
-            store_login.login("http://bits.example", "lcg", self.file)
+            store_login.login("http://bits.example", "lcg", self.file, session_file=self.session)
 
     def test_needs_a_console(self):
         with patch.dict(os.environ, {}, clear=True), \

@@ -497,7 +497,7 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
     if marker and console is None and not dry_run:
         error("--enforce: %s certifies this store: decertifying the restricted packages needs "
               "the bits-console URL (--console, $BITS_CONSOLE_URL, the site's console.backend_url) "
-              "and a GitLab token",
+              "and a login to it (bits login)",
               orchestrated.describe(marker))
         return 1
     groups = []
@@ -652,11 +652,11 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
 
 def _console(args):
     """The bits-console the decertify requests of --enforce go to, or None
-    without a URL or a GitLab token (needed only where the orchestrator owns
+    without a URL or a login (bits login; needed only where the orchestrator owns
     the set; enforce_store says so then)."""
-    from bits_helpers import forge, orchestrated
+    from bits_helpers import orchestrated
     url = orchestrated.console_url(getattr(args, "console", None))
-    token = forge.resolve_gitlab_token(getattr(args, "gitlabToken", None))
+    token = orchestrated.console_bearer(url, getattr(args, "gitlabToken", None))
     if not (url and token):
         return None
     return orchestrated.Console(url, token, cafile=getattr(args, "consoleCafile", None),

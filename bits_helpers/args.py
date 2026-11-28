@@ -1408,9 +1408,9 @@ def add_compliance_arguments(subparsers, ctx):
                                  help=("Skip TLS verification to the console (trusted testbed only); never "
                                        "plain http, as the requests carry a token."))
   compliance_parser.add_argument("--gitlab-token", dest="gitlabToken", metavar="PAT", default=None,
-                                 help=("GitLab token the decertify requests are made with (default: "
-                                       "$BITS_CERTIFIER_TOKEN / $GITLAB_TOKEN / ~/.bits/gitlab-token); "
-                                       "prefer those (on the command line it shows in the process list)."))
+                                 help=("GitLab token for the decertify requests when this terminal has "
+                                       "no bits login (default: $BITS_CERTIFIER_TOKEN / $GITLAB_TOKEN / "
+                                       "~/.bits/gitlab-token); prefer bits login."))
   return compliance_parser
 
 

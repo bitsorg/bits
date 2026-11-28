@@ -1,16 +1,18 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""bits login: a store token for one group, approved with a passkey.
+"""bits login: a console session for this terminal and, for a group, its store
+token, approved with a passkey.
 
-Asks bits-console for a token, shows the approve link (QR) and the code to type there,
-waits, and writes the token to ~/.bits/token (bits-store docs/TOKEN.md) for clients
-of the store to send as `Authorization: Bearer`. The token is collected with a poll
-secret only this process knows: the approve link alone does not give it out.
+Asks bits-console, shows the approve link (QR) and the code to type there, waits,
+and writes the session to ~/.bits/console-session (what bits sends to the console)
+and the store token to ~/.bits/token (bits-store docs/TOKEN.md). Both are collected
+with a poll secret only this process knows: the approve link alone gives out nothing.
 """
 
 import argparse
 import datetime
 import getpass
+import json
 import os
 import socket
 import sys
@@ -20,36 +22,59 @@ import urllib.parse
 
 from bits_helpers import sign_console
 
+from bits_helpers import orchestrated
 from bits_helpers.source_store import TOKEN_FILE
 
 
-def login(console, group, token_file=TOKEN_FILE, timeout=600, cafile=None, insecure=False):
-    """Get *group*'s store token from *console* and write it to *token_file*.
-    Returns the user it was issued to; exits on refusal, expiry or timeout."""
+def login(console, group, token_file=TOKEN_FILE, timeout=600, cafile=None, insecure=False,
+          session_file=None):
+    """Log this terminal in to *console* (and get *group*'s store token, given a group),
+    writing *session_file* (and *token_file*). Returns the user; exits on refusal,
+    expiry or timeout."""
     base = console.rstrip("/")
     sign_console._check_console_url(base, insecure, secret=True)
     sign_console._set_tls(cafile, insecure)
-    # The token is handed out once: make sure it can be written before asking.
-    fd, tmp = _open_token_file(token_file)
+    # Handed out once: make sure they can be written before asking.
+    session_file = session_file or orchestrated.SESSION_FILE
+    files = {"session": (session_file, _open_token_file(session_file))}
+    if group:
+        files["token"] = (token_file, _open_token_file(token_file))
     try:
-        return _login(base, group, fd, tmp, token_file, timeout)
+        return _login(base, group, files, timeout)
     finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        for _path, (_fd, tmp) in files.values():
+            if os.path.exists(tmp):
+                os.unlink(tmp)
 
 
-def _login(base, group, fd, tmp, token_file, timeout):
+def _write(files, key, text):
+    path, (fd, tmp) = files[key]
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except OSError as exc:
+        raise SystemExit("cannot write %s: %s" % (path, exc))
+    return path
+
+
+def _until(exp):
+    return datetime.datetime.fromtimestamp(exp).strftime("%Y-%m-%d %H:%M") \
+        if isinstance(exp, int) else "?"
+
+
+def _login(base, group, files, timeout):
     try:
         user = getpass.getuser()
     except Exception:
         user = ""
-    code, resp = sign_console._json_call(base + "/store/cli/request", {
-        "group": group, "host": socket.gethostname().split(".")[0], "user": user})
+    code, resp = sign_console._json_call(base + "/store/cli/request", dict(
+        {"host": socket.gethostname().split(".")[0], "user": user}, **({"group": group} if group else {})))
     rid, poll = resp.get("request_id"), resp.get("poll")
     if code != 200 or not (isinstance(rid, str) and rid and isinstance(poll, str) and poll):
-        raise SystemExit("store token request to %s failed (HTTP %s): %s"
+        raise SystemExit("login request to %s failed (HTTP %s): %s"
                          % (base, code or "unreachable", resp.get("detail", "")))
-    print("Store token for group %s" % group)
+    print("bits-console login" + (" and store token for group %s" % group if group else ""))
     print("Type this code on the approve page:  %s" % resp.get("code", "?"))
     sign_console._print_qr(base + "/approve?store=" + urllib.parse.quote(rid))
     print("Waiting for approval (Ctrl-C to cancel) ...", flush=True)
@@ -58,26 +83,28 @@ def _login(base, group, fd, tmp, token_file, timeout):
         code, res = sign_console._json_call(
             base + "/store/cli/%s/result" % urllib.parse.quote(rid), {"poll": poll})
         status = res.get("status") if code == 200 else None
-        if status == "approved" and isinstance(res.get("token"), str):
-            try:
-                with os.fdopen(fd, "w") as fh:
-                    fh.write(res["token"] + "\n")
-                os.replace(tmp, token_file)
-            except OSError as exc:
-                raise SystemExit("cannot write %s: %s" % (token_file, exc))
-            exp = res.get("expires")
-            until = (datetime.datetime.fromtimestamp(exp).strftime("%Y-%m-%d %H:%M")
-                     if isinstance(exp, int) else "?")
-            print("Logged in to %s as %s until %s -> %s" % (group, res.get("user"), until, token_file))
+        if status == "approved" and (isinstance(res.get("token"), str) or not group):
+            if group:
+                path = _write(files, "token", res["token"] + "\n")
+                print("Store token for %s, as %s until %s -> %s"
+                      % (group, res.get("user"), _until(res.get("expires")), path))
+            if isinstance(res.get("session"), str):
+                path = _write(files, "session", json.dumps({
+                    "console": base, "session": res["session"], "user": res.get("user"),
+                    "expires": res.get("session_expires")}) + "\n")
+                print("Logged in to %s as %s until %s -> %s"
+                      % (base, res.get("user"), _until(res.get("session_expires")), path))
+            elif not group:
+                raise SystemExit("%s gave no console session (an older bits-console?)" % base)
             return res.get("user") or ""
         if status == "refused":
-            raise SystemExit("the store token was refused (see the approve page)")
+            raise SystemExit("the login was refused (see the approve page)")
         if status == "delivered":
-            raise SystemExit("the token was already collected (an answer was lost?): run bits login again")
+            raise SystemExit("the login was already collected (an answer was lost?): run bits login again")
         if code == 404:
-            raise SystemExit("the store token request expired or is unknown")
+            raise SystemExit("the login request expired or is unknown")
         if 400 <= code < 500:
-            raise SystemExit("store token polling failed (HTTP %s): %s" % (code, res.get("detail", "")))
+            raise SystemExit("login polling failed (HTTP %s): %s" % (code, res.get("detail", "")))
         # pending / approving / transient errors: keep waiting; an approval being
         # verified gets a short grace past the deadline.
         if time.monotonic() >= deadline + (60 if status == "approving" else 0):
@@ -99,12 +126,13 @@ def _open_token_file(path):
 
 
 def main(argv=None):
-    from bits_helpers import orchestrated
     ap = argparse.ArgumentParser(
         prog="bits login",
-        description=("Get a bits-store token for a group, approved with a passkey on "
-                     "bits-console (community admins), and write it to ~/.bits/token."))
-    ap.add_argument("--group", required=True, help="the group (community), e.g. lcg")
+        description=("Log this terminal in to bits-console (~/.bits/console-session) and, "
+                     "with --group, get the group's bits-store token (~/.bits/token, its "
+                     "admins), approved with a passkey on bits-console."))
+    ap.add_argument("--group", default=None,
+                    help="the group (community) whose store token to get, e.g. lcg")
     ap.add_argument("--console", default=None,
                     help=("bits-console URL (default: $BITS_CONSOLE_URL, then the site's "
                           "console.backend_url)"))
