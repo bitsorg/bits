@@ -706,6 +706,7 @@ class AdminTest(unittest.TestCase):
                        "derived": "https://gitlab.example.org", "services": ["bits-console-backend"]},
                       {"key": "BITS_CATALOG_TTL", "origin": "default", "default": "300", "value": None},
                       {"key": "HOOK_URL", "origin": "withheld", "value": None, "set": True},
+                      {"key": "BITS_ADMINS_GROUP", "value": "bits/admins", "origin": "set", "by_hand": True},
                       {"key": evil, "value": evil, "origin": evil, "doc": evil, "section": evil, "services": [evil]}],
                   "profile": {"facts": {"gitlab_url": "https://gitlab.example.org"},
                               "overrides": {"BITS_OIDC_ISSUER": "https://other.example"}, "env": {"VM_RETENTION": "24"}},
@@ -728,6 +729,11 @@ class AdminTest(unittest.TestCase):
         self.assertIn("<span class=sec>secret: missing</span>", page)
         self.assertIn("the facts imply <code>https://gitlab.example.org</code>; empty follows them", page)
         self.assertIn('placeholder="default 300"', page)
+        self.assertIn("<td class=k>BITS_ADMINS_GROUP</td><td><code>bits/admins</code><br><span class=doc>by hand on "
+                      "the host</span>", page)                         # who is trusted: not through the helper
+        self.assertNotIn('name="set:BITS_ADMINS_GROUP"', page)
+        self.assertNotIn('name="fact:', page)
+        self.assertIn("<td class=k>gitlab_url</td><td><code>https://gitlab.example.org</code>", page)
         self.assertIn("<li>differs: BITS_OIDC_ISSUER</li>", page)
         answer["settings"][0]["doc"] = "word " * 60
         self.assertIn("<details><summary>word word", client.get("/settings").text)
@@ -903,7 +909,7 @@ class AdminTest(unittest.TestCase):
         admin_ = {"x": "E" * 43, "signer": "admin"}
         page = self.store_client(config={"keys": {"a": admin_}, "volumes": {}, "bindings": []}).get("/store").text
         self.assertIn("The store trusts the console's key for the store's admin API", page)
-        self.assertIn("this is a template", self.store_client(config=False).get("/store").text)
+        self.assertIn("write it by hand on the host, from this template", self.store_client(config=False).get("/store").text)
 
     def test_the_store_is_planned_and_applied_with_your_key(self):
         client = self.store_client()

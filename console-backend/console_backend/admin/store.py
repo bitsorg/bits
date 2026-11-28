@@ -91,12 +91,16 @@ def render(answer):
         else:
             trust += "<p>The store-token signer did not answer for %s: it cannot be added from here.</p>" % what
     first = "" if isinstance(config, dict) else (
-        "<p>There is no <code>%s</code> yet: this is a template to start from.</p>" % escape(str(answer.get("path"))))
+        "<p>There is no <code>%s</code> yet: write it by hand on the host, from this template.</p>"
+        % escape(str(answer.get("path"))))
     return ("<style>%s</style><p>bits-store's configuration, <code>%s</code>: who may sign tokens "
             "(<code>keys</code>), the buckets (<code>volumes</code>) and which logical paths reach them "
             "(<code>bindings</code>). The running store reloads it within seconds of a change; bits-store "
             "checks it before it is written. The S3 keys the volumes name are kept apart, in "
-            "<code>secrets/bits-store.env</code>: shown here as set or missing, never read back.</p>%s"
+            "<code>secrets/bits-store.env</code>: shown here as set or missing, never read back. The host "
+            "helper takes from here only the S3 keys, tuning (<code>url_lifetime</code>, <code>index_verify</code>, "
+            "the untrusted fetch budgets) and the console's own keys below: who reads what, volumes, bindings, "
+            "fetching, logs and the manifest keys change by hand on the host.</p>%s"
             "<form method=post action=/store/plan><input type=hidden name=base value=\"%s\">"
             "<h2>Configuration</h2><textarea name=config rows=24 cols=90 spellcheck=false "
             "style=\"font:13px ui-monospace,monospace;width:100%%\">%s</textarea>%s"
