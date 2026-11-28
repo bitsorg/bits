@@ -118,6 +118,7 @@ def _subject(params):
 actions.register(actions.Kind(
     name="host.pause", summary="Pause a build host's runners in GitLab: it takes no build",
     params=_PARAMS, approval="requester", subject=_subject, scope=_no_community,
+    requesters=frozenset({"person"}),              # with a passkey touch (main.stepped_up)
     run=lambda p, d: _set_paused(p, d, True), safe_to_rerun=True))
 
 actions.register(actions.Kind(
@@ -133,6 +134,7 @@ actions.register(actions.Kind(
 actions.register(actions.Kind(
     name="host.prune", summary="Prune a build host's sw until it has min_free_gb free (a pipeline on it)",
     params=_PRUNE, approval="requester", subject=_subject, scope=_no_community,
+    requesters=frozenset({"person"}),              # with a passkey touch (main.stepped_up)
     run=lambda p, d: pipeline(d, p["host"], {"HOST_PRUNE_JOB": "true",
                                              "BITS_PRUNE_MIN_FREE_GB": p["min_free_gb"]}),
     safe_to_rerun=True))

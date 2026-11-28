@@ -233,6 +233,8 @@ async def request_action(request: Request):
                      community=community or "*", principal="human")
         raise HTTPException(403, "%s is not an admin for %s"
                             % (data["user"], community or "every community"))
+    if name in _m().STEPUP_ACTIONS:     # it empties or stops a build host: a passkey touch (H1)
+        _m().stepped_up(request, data, {"action": name, "params": params})
 
     def write():
         with _open() as conn:

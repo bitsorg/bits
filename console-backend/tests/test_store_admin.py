@@ -69,6 +69,9 @@ class StoreAdminTest(unittest.TestCase):
         self.audited = []
         a = mock.patch.object(audit, "record", lambda kind, **kw: self.audited.append((kind, kw)))
         a.start()
+        s = mock.patch.object(main, "stepped_up", lambda *a: None)   # the passkey's step: test_stepup.py
+        s.start()
+        self.addCleanup(s.stop)
         self.addCleanup(a.stop)
 
     def get(self, user, path):

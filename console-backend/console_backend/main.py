@@ -47,6 +47,8 @@ cli_signs = session.CliSignStore()
 preapprovals = orch_approvals.Preapprovals(lambda: settings)
 cli_preapprovals = session.CliSignStore(max_entries=32)   # pending CLI pre-approvals
 cli_store_tokens = session.CliSignStore(max_entries=32)   # pending `bits login`s
+stepups = session.CliSignStore(ttl_seconds=120, max_entries=128)     # step-ups waiting for the passkey
+stepup_grants = session.CliSignStore(ttl_seconds=120, max_entries=128)   # ... answered: one request each
 enroll_grants = session.EnrollmentGrantStore()
 reg_challenges = session.RegChallengeStore()
 oidc_states = session.OidcStateStore()
@@ -133,7 +135,7 @@ async def _cors(request: Request, call_next):
     if ok:
         resp.headers["Access-Control-Allow-Origin"] = allow
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
-        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, " + STEPUP_HEADER
         resp.headers["Access-Control-Max-Age"] = "600"
     return resp
 
@@ -978,6 +980,8 @@ async def store_admin_action(action: str, request: Request):
         payload = store_admin.body(body)
     except ValueError as exc:
         raise HTTPException(400, "body: %s" % exc)
+    if action in STEPUP_STORE:     # it removes from the store: a touch of the admin's passkey (SA1)
+        stepped_up(request, data, {"store": action, "body_sha256": hashlib.sha256(body).hexdigest()})
     what = {k: str(v)[:500] for k, v in payload.items() if k in store_admin.AUDITED}
     # Its token is an event of the audit chain, with what it is for: before the action.
     out = await run_in_threadpool(_sign_store_token, "admin:" + data["user"], "admin",
@@ -1064,6 +1068,116 @@ def _require_store_cli():
 def _require_webauthn():
     if not settings.webauthn_configured():
         raise HTTPException(503, "WebAuthn is not configured")
+
+
+# --- step-up: a passkey touch for one request that removes or stops (H1, SA1) ---------
+STEPUP_HEADER = "X-Bits-Stepup"
+STEPUP_ACTIONS = ("host.prune", "host.pause")       # orchestrator actions
+STEPUP_STORE = ("delete", "gc/apply")               # bits-store admin actions
+STEPUP_BULK = 100                                   # deletes one touch may cover
+STEPUP_PENDING = 4                                  # step-ups one admin may have waiting
+
+
+def _what(value):
+    """The canonical text of what a step-up is for: a JSON object of at most 40 KB."""
+    if not isinstance(value, dict):
+        raise ValueError
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"))
+    if len(text) > 40000:
+        raise ValueError
+    return text
+
+
+def _bodies(what):
+    """The body hashes of a bulk store delete's step-up ({store: delete, bodies}), else None."""
+    bodies = what.get("bodies") if set(what) == {"store", "bodies"} and what["store"] == "delete" else None
+    if bodies is not None and not (isinstance(bodies, list) and 0 < len(bodies) <= STEPUP_BULK and all(
+            isinstance(b, str) and re.fullmatch(r"[0-9a-f]{64}", b) for b in bodies)):
+        raise ValueError
+    return bodies
+
+
+@app.post("/stepup/request")
+async def stepup_request(request: Request):
+    """Step 1: {what} (the request to be made, as stepped_up checks it): a challenge over
+    it for the caller's own passkey."""
+    _require_webauthn()
+    data = await _current_async(request)
+    if not data or data.get("via") == "cli":
+        raise HTTPException(401, "not authenticated")
+    try:
+        asked = json.loads(await _read_capped(request, 65536))["what"]
+        what, bodies = _what(asked), _bodies(asked)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise HTTPException(400, "expected {what: {...}}")
+    overall, _ = authz.admin_groups(data["user"], await run_in_threadpool(_resolved_policy, data["token"]))
+    if not overall:                      # what it guards is an overall admin's
+        raise HTTPException(403, "only a bits admin steps up")
+    creds = credstore.get(data["user"])
+    if not creds:
+        raise HTTPException(400, "no passkey enrolled; enrol first")
+    if stepups.held_by(data["user"]) >= STEPUP_PENDING:   # nor can one admin push out the others'
+        raise HTTPException(429, "%d step-ups of yours are waiting" % STEPUP_PENDING)
+    req_id = secrets.token_urlsafe(24)
+    challenge = _new_challenge(hashlib.sha256(json.dumps(["stepup", data["user"], what]).encode()).digest())
+    stepups.put(req_id, {"user": data["user"], "addr": data["user"], "status": "pending", "what": what,
+                         "bodies": bodies, "challenge": challenge})
+    return {"request_id": req_id,
+            "publicKey": json.loads(webauthn_rp.authentication_options(settings, challenge, creds))}
+
+
+@app.post("/stepup/approve")
+async def stepup_approve(request: Request):
+    """Step 2: {request_id, assertion}: a grant for that one request (or a bulk delete's
+    bodies, each once), for two minutes, sent as the X-Bits-Stepup header."""
+    _require_webauthn()
+    data = await _current_async(request)
+    if not data or data.get("via") == "cli":
+        raise HTTPException(401, "not authenticated")
+    try:
+        body = json.loads(await _read_capped(request, _APPROVE_MAX))
+        req_id, assertion = str(body["request_id"]), body["assertion"]
+        cred_id = assertion.get("rawId") or assertion.get("id")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise HTTPException(400, "expected {request_id, assertion}")
+    req = stepups.take(req_id)              # one try: a failed answer asks again
+    if not req or req["user"] != data["user"]:
+        raise HTTPException(400, "unknown or expired step-up")
+    cred = next((c for c in credstore.get(data["user"]) if c["id"] == cred_id), None)
+    if not cred:
+        raise HTTPException(400, "not one of your passkeys")
+    try:
+        count = await run_in_threadpool(webauthn_rp.verify_authentication, settings, json.dumps(assertion),
+                                        req["challenge"], cred)
+    except Exception:
+        audit.record("stepup_denied", user=data["user"], what=req["what"][:500], principal="human")
+        raise HTTPException(403, "the passkey's answer did not verify")
+    credstore.update_sign_count(data["user"], cred_id, count)
+    grant = secrets.token_urlsafe(24)
+    stepup_grants.put(grant, {"user": data["user"], "what": req["what"], "bodies": req["bodies"]})
+    audit.record("stepup", user=data["user"], what=req["what"][:500], principal="human")
+    return {"grant": grant}
+
+
+def stepped_up(request, data, what):
+    """428 unless the X-Bits-Stepup header holds this user's grant for exactly *what*,
+    which it then uses up; a bulk delete's covers each of its bodies once."""
+    grant = request.headers.get(STEPUP_HEADER, "")
+    entry = stepup_grants.get(grant) if grant else None
+    ok = bool(entry) and entry["user"] == data.get("user")
+    if ok and entry["bodies"] is not None:
+        sha = what.get("body_sha256") if what.get("store") == "delete" else None
+        ok = sha in entry["bodies"]
+        if ok:
+            entry["bodies"].remove(sha)
+            if not entry["bodies"]:
+                stepup_grants.take(grant)
+    elif ok:
+        ok = entry["what"] == _what(what)
+        if ok:
+            stepup_grants.take(grant)
+    if not ok:
+        raise HTTPException(428, "confirm this with your passkey first (/stepup/request)")
 
 
 @app.post("/store/cli/request")

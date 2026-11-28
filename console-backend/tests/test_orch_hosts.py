@@ -163,6 +163,9 @@ class HostApiTest(_DB):
         p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
+        s = patch.object(main, "stepped_up", lambda *a: None)   # the passkey's step: test_stepup.py
+        s.start()
+        self.addCleanup(s.stop)
         self.client = TestClient(main.app)
 
     def _post(self, user, body):

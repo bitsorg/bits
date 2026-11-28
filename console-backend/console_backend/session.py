@@ -49,6 +49,12 @@ class CliSignStore(_BoundedStore):
         data["exp"] = data["asked"] + self._ttl
         self._store[req_id] = data
 
+    def take(self, req_id):
+        """The unexpired entry, removed: used once."""
+        entry = self.get(req_id)
+        self._store.pop(req_id, None)
+        return entry
+
     def get(self, req_id):
         entry = self._store.get(req_id)
         if not entry:

@@ -181,6 +181,17 @@ host's runner takes it: not while it is paused. The app asks for the free space
 saved for the host (`PUT /ops/hosts/{host}/prune-target {min_free_gb}`, overall
 admins; 200 GiB when none is; `GET /ops/hosts/prune-targets`, admins).
 
+**Step-up** (`main.stepped_up`): a request that empties or stops a build host
+(`host.prune`, `host.pause`) or removes from the store (`/store-admin/delete`,
+`/store-admin/gc/apply`) needs, besides the session, a touch of an overall admin's
+own passkey for exactly that request: `POST /stepup/request {what}` gives a
+challenge over it (4 waiting per admin at most), `POST /stepup/approve {request_id,
+assertion}` a grant for two minutes, sent once as the `X-Bits-Stepup` header. `what`
+is `{action, params}` for an action, `{store, body_sha256}` (of the body as sent) for
+the store, and `{store: "delete", bodies: [...]}` (up to 100) for a bulk delete, each
+body once. Without it: 428. So these need WebAuthn configured and a console passkey;
+`host.prune` and `host.pause` are requested by people only.
+
 **Phases** (`orch/phases.py`): for each build pipeline finished in the last week,
 what its build job spent its time on, for the console's timeline: queued (from
 the build queue's request, else the pipeline's creation), setup, build, and per
