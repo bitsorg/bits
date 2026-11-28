@@ -39,6 +39,9 @@
   <div class="digest" id="digest"></div>
   <p class="muted" style="margin:.8rem 0 .2rem">Manifest:</p>
   <pre id="manifest"></pre>
+  <p>Approve only if <b>you</b> just asked for this signing; if not, close this page.</p>
+  <p><label>Code your terminal shows: <input id="signCode" class="code" size="8"
+    autocomplete="off" autocapitalize="characters" spellcheck="false"></label></p>
   <button id="approveBtn" onclick="approve()">Approve &amp; sign</button>
 </section>
 
@@ -96,8 +99,6 @@ const PRE = params.has('preapprove');
 const STORE = !PRE && params.has('store');
 const reqId = PRE ? params.get('preapprove') : STORE ? params.get('store') : params.get('approve');
 const API = PRE ? '/preapprove/cli/' : STORE ? '/store/cli/' : '/sign/cli/';
-// A refused pre-approval or store token is final (the passkey response was spent).
-const FINAL = PRE || STORE;
 const SEC = PRE ? 'preSec' : STORE ? 'storeSec' : 'reqSec';
 
 const log = (msg, cls) => {
@@ -212,8 +213,8 @@ async function approve() {
     // allowCredentials from base64url strings into ArrayBuffers in place, so reusing
     // REQ.publicKey on a retry would feed buffers back in and throw.
     // The code the terminal printed, typed here: the page is never told it.
-    const typed = PRE || STORE ? $(PRE ? 'preCode' : 'storeCode').value.trim() : undefined;
-    if ((PRE || STORE) && !typed) { log('Type the code your terminal shows first.', 'err'); btn.disabled = false; return; }
+    const typed = $(PRE ? 'preCode' : STORE ? 'storeCode' : 'signCode').value.trim();
+    if (!typed) { log('Type the code your terminal shows first.', 'err'); btn.disabled = false; return; }
     const pk = decodeRequestOptions(JSON.parse(JSON.stringify(REQ.publicKey)));
     const asr = await navigator.credentials.get({ publicKey: pk });
     const r = await fetch(API + encodeURIComponent(reqId) + '/approve',
@@ -221,7 +222,7 @@ async function approve() {
         body: JSON.stringify({ assertion: packAssertion(asr), code: typed }) });
     if (!r.ok) {
       log('Approve failed: ' + await errText(r), 'err');
-      const st = FINAL ? ((await (await fetch(API + encodeURIComponent(reqId))).json()).status || 'expired') : 'pending';
+      const st = (await (await fetch(API + encodeURIComponent(reqId))).json()).status || 'expired';
       if (st === 'pending') btn.disabled = false; else setStatus('This request is ' + st + '.', 'err');
       return;
     }

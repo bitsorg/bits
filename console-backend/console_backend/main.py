@@ -1337,14 +1337,15 @@ async def cli_request(request: Request):
     groups = _parse_manifest(body)
     digest = hashlib.sha256(body).digest()
     req_id = secrets.token_urlsafe(24)
+    code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
     cli_signs.put(req_id, {"digest": digest, "challenge": _new_challenge(digest),
-                           "groups": groups, "manifest": body,
+                           "groups": groups, "manifest": body, "code": code,
                            "status": "pending", "envelope": None, "signed_by": None})
     # The caller (CLI) builds the approve URL itself from the backend URL it already
     # connected to (its --console arg) + /approve?approve=<request_id>. The backend
     # does NOT construct it: that avoids trusting a proxied Host header and needs no
     # backend-origin config. The approve page is served here at /approve.
-    return {"request_id": req_id, "digest": digest.hex(), "groups": groups}
+    return {"request_id": req_id, "digest": digest.hex(), "groups": groups, "code": code}
 
 
 @app.get("/sign/cli/{req_id}")
@@ -1376,12 +1377,14 @@ async def cli_approve(req_id: str, request: Request):
     _require_sign_proxy()
     raw = await _read_capped(request, _APPROVE_MAX)
     try:
-        assertion = json.loads(raw)["assertion"]
+        body = json.loads(raw)
+        assertion = body["assertion"]
     except (ValueError, KeyError, TypeError):
-        raise HTTPException(400, "expected {assertion}")
+        raise HTTPException(400, "expected {assertion, code}")
     req = cli_signs.get(req_id)
     if not req or req["status"] != "pending":
         raise HTTPException(400, "unknown or already-handled request")
+    _typed_code(req, body.get("code"))
     cred_id = (assertion.get("rawId") or assertion.get("id")
                if isinstance(assertion, dict) else None)
     found = credstore.user_for(cred_id)

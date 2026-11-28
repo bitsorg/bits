@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Fix]** bits-console's approve page for a manifest signing (`python -m bits_helpers.sign_console`) asks for the code the terminal shows, as `bits login` and `bits certify` do: anyone could post a manifest and send an admin the link, and approving it signed that manifest. Three wrong codes end the request, and the terminal stops waiting.
 - **[Feature]** `bits login` logs the terminal in to bits-console (`~/.bits/console-session`, 8 hours), with or without `--group` (now optional: with it, the group's store token as before). `bits compliance --enforce`, `bits store rm --stale-boms` and `bits trace` send that session to the console instead of the GitLab token (still taken without a login).
 - **[Feature]** bits-console backend: a `bits login` approval also gives the terminal a console session (`BITS_CLI_SESSION_TTL`, 8 hours, kept in memory), the credential the CLI is to send instead of a GitLab token; a login without a group gets only the session, for anyone with an enrolled passkey. The session reaches only the requests the CLI makes (`/me`, `/ops/certified`, `/ops/trace` and the decertify actions), not building, signing or administering.
 - **[Fix]** bits-console's approve page for `bits login` and `bits certify` asks for the code the terminal shows, and the console never sends it to the page: the page showed it to compare, so a link sent to an admin could be approved without the requester's terminal. Three wrong codes end the request.

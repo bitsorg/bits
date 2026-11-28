@@ -85,6 +85,8 @@ def sign_via_console(backend, manifest_path, sig_path=None, timeout=300,
     # page is served there at /approve. Nothing origin-related comes from the server.
     approve_url = base + "/approve?approve=" + urllib.parse.quote(resp["request_id"])
     _print_qr(approve_url)
+    if resp.get("code"):                # an older console asks for none
+        print("Type this code on the approve page:  %s" % resp["code"])
     print("Waiting for approval (Ctrl-C to cancel) ...", flush=True)
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -110,8 +112,8 @@ def sign_via_console(backend, manifest_path, sig_path=None, timeout=300,
                 json.dump(env, fh)
             print("signed by %s (key %s) -> %s" % (res.get("signed_by"), kid, out))
             return out
-        if status == "denied":
-            raise SystemExit("approval was denied")
+        if status in ("denied", "refused"):
+            raise SystemExit("approval was %s" % status)
         time.sleep(2)
     raise SystemExit("timed out waiting for approval")
 

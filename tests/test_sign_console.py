@@ -28,7 +28,18 @@ class TestSignConsole(unittest.TestCase):
 
     def _req(self):
         # The backend no longer returns approve_url; the CLI builds it itself.
-        return {"request_id": "r1", "digest": self.digest, "groups": ["lcg"]}
+        return {"request_id": "r1", "digest": self.digest, "groups": ["lcg"], "code": "K7Q2MX"}
+
+    def test_shows_the_code_and_stops_when_refused(self):
+        # Three wrong codes on the page end the request: the terminal stops waiting.
+        results = iter([(200, {"status": "pending"}), (200, {"status": "refused"})])
+        with patch.object(sign_console, "_post", lambda url, data, ctype="": self._req()), \
+             patch.object(sign_console, "_json_call", lambda url, *a, **k: next(results)), \
+             patch.object(sign_console.time, "sleep", lambda s: None), \
+             patch("sys.stdout", new_callable=io.StringIO) as out:
+            with self.assertRaisesRegex(SystemExit, "refused"):
+                sign_console.sign_via_console("http://x", self.mp, timeout=10)
+        self.assertIn("Type this code on the approve page:  K7Q2MX", out.getvalue())
 
     def test_flow_verifies_and_writes_sig(self):
         results = iter([
