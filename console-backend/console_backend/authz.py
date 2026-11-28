@@ -8,19 +8,14 @@ overall entry (``*``), typically a ``&<bits-admin-group>`` ref, so this is the
 single source of truth — no separate role lookup.
 """
 
-import re
 import time
 
 from bits_helpers import forge
 
-# GitLab group/project access-token bots (e.g. group_355494_bot_<hash>). These are
-# service accounts, never interactive users — so a resolve-token bot that is a
-# member of the admin group must NOT be counted as an admin.
-_BOT_RE = re.compile(r"^(group|project)_\d+_bot_")
-
-
+# Access-token bots and service accounts are no admins (a resolve-token bot is a
+# member of the admin group): gitlab_group_members leaves them out, and so does this.
 def _humans(users):
-    return {u for u in (users or set()) if not _BOT_RE.match(u)}
+    return {u for u in (users or set()) if not forge.is_bot({"username": u})}
 
 _CACHE = {}          # key -> (resolved_policy, expiry); service-token path only
 _STALE = {}          # key -> (last good resolved_policy, expiry); served if a refresh fails

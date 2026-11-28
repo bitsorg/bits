@@ -15,7 +15,7 @@ from console_backend import authz, config
 # DIRECT members only (inherited=False), so overall coverage must come from '*'.
 _MEMBERS = {
     # root carries the resolve-token's own bot account — must be filtered out.
-    "bits-admins": {"buncic", "group_355494_bot_deadbeef"},
+    "bits-admins": {"buncic", "group_355494_bot_deadbeef", "service_account_group_7_ab12"},
     101: {"alice1"},
     102: {"lhcb1"},
 }
@@ -56,6 +56,7 @@ class TestTreePolicy(unittest.TestCase):
         self.assertFalse(authz.is_admin_for("lhcb1", "alice", pol))
         # the group access-token bot is never an admin
         self.assertNotIn("group_355494_bot_deadbeef", pol["*"])
+        self.assertNotIn("service_account_group_7_ab12", pol["*"])
         self.assertFalse(authz.is_admin_for("group_355494_bot_deadbeef", "alice", pol))
 
     @patch("console_backend.authz.forge.gitlab_subgroups", _subgroups)

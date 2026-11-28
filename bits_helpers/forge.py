@@ -14,6 +14,7 @@ actually approved before anything is signed.
 """
 
 import os
+import re
 
 from bits_helpers.log import warning
 from bits_helpers import site
@@ -314,11 +315,19 @@ def _gl_ok(resp):
 
 # The least GitLab access level (Developer) at which a group member counts.
 MEMBER_ACCESS_LEVEL = 30
+# Not people: access-token bots (group_355494_bot_<hash>; once project_7_bot, _bot2)
+# and service accounts.
+_BOT_USER = re.compile(r"^(?:(?:group|project)_\d+_bot(?:\d*$|_)|service_account_)")
+
+
+def is_bot(member):
+    """Whether a GitLab user/member record is an access-token bot or service account."""
+    return bool(member.get("bot")) or bool(_BOT_USER.match(str(member.get("username") or "")))
 
 
 def gitlab_group_members(api_url, token, group_ref, timeout=15, inherited=True) -> set:
     """Return the set of usernames of the active, unexpired members of a GitLab group
-    at Developer level or above (a Guest, Reporter or blocked account does not count).
+    at Developer level or above (a Guest, Reporter, blocked account or bot does not count).
 
     *group_ref* is a group path (``cern/bits-admins``) or numeric id. Paginates
     ``GET /groups/<ref>/members/all`` (inherited members included) by default, or
@@ -345,13 +354,13 @@ def gitlab_group_members(api_url, token, group_ref, timeout=15, inherited=True) 
             listed += bool(u)
             if u and m.get("state") == "active" \
                and m.get("membership_state", "active") in (None, "active") \
-               and (m.get("access_level") or 0) >= MEMBER_ACCESS_LEVEL \
+               and (m.get("access_level") or 0) >= MEMBER_ACCESS_LEVEL and not is_bot(m) \
                and not (m.get("expires_at") and str(m["expires_at"])[:10] <= today):
                 members.add(u.lower())
         if len(data) < 100:
             if listed and not members:
                 warning("GitLab group %s: none of its %d member(s) counts (active, unexpired, "
-                        "Developer or above): it counts nobody", group_ref, listed)
+                        "Developer or above, not a bot): it counts nobody", group_ref, listed)
             return members
         page += 1
 

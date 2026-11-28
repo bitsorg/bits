@@ -186,6 +186,12 @@ class TestAdminPolicy(unittest.TestCase):
                      dict(dev, username="expired", expires_at="2000-01-01"),
                      dict(dev, username="later", expires_at="2999-01-01"),
                      dict(dev, username="awaiting", membership_state="awaiting"),
+                     # not people: an access-token bot, a service account, one GitLab marks
+                     dict(dev, username="group_355494_bot_ab12", access_level=50),
+                     dict(dev, username="service_account_group_7_cd34", access_level=50),
+                     dict(dev, username="ci-helper", bot=True),
+                     dict(dev, username="project_7_bot"), dict(dev, username="project_7_bot2"),
+                     dict(dev, username="project_7_botany"),   # a person may be called so
                      {"username": "unknown"}], 2: []}
 
         class _Resp:
@@ -205,7 +211,7 @@ class TestAdminPolicy(unittest.TestCase):
         with patch("requests.get", side_effect=_get):
             # first page has <100 -> single request returns both
             self.assertEqual(forge.gitlab_group_members("https://gl/api/v4", "tok", "cern/admins"),
-                             {"a", "b", "later"})
+                             {"a", "b", "later", "project_7_botany"})
             pages[1] = [{"username": "g", "state": "active", "access_level": 10}]
             with patch.object(forge, "warning") as said:
                 got = forge.gitlab_group_members("https://gl/api/v4", "tok", "cern/admins")
