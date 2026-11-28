@@ -285,7 +285,7 @@ async def ops_build(request: Request):
     except ValueError:
         raise HTTPException(400, "expected {community, ref?, name?, variables[]}")
     community, ref, name, variables = _build_payload(payload)
-    variables = _checked_build(data, community, ref, variables)
+    variables = await run_in_threadpool(_checked_build, data, community, ref, variables)
     if settings.orch_queue and any(isinstance(v, dict) and str(v.get("key", "")).upper()
                                    == "PACKAGE" and v.get("value") for v in variables):
         raise HTTPException(409, "builds go through the build queue (POST /ops/queue): reload"
@@ -333,7 +333,7 @@ async def _ops_pipeline_ctx(request, pid, gone_ok=False):
         if community is None:
             raise HTTPException(502, "forge: %s" % e.message)
     user = data["user"]
-    resolved = _resolved_policy(data["token"])
+    resolved = await run_in_threadpool(_resolved_policy, data["token"])
     # A pipeline whose community can't be resolved (no COMMUNITY var — a Pages/push
     # or legacy pipeline in the shared project) authorizes ONLY an overall admin.
     # is_admin_for(user, "", ...) must NOT be used: an empty group falls back to the
@@ -461,7 +461,7 @@ async def _ops_file_ctx(request):
     if not community:
         raise HTTPException(400, "path has no community segment")
     user = data["user"]
-    if not authz.is_admin_for(user, community, _resolved_policy(data["token"])):
+    if not authz.is_admin_for(user, community, await run_in_threadpool(_resolved_policy, data["token"])):
         audit.record("ops_denied", op="file", user=user, community=community, principal="human")
         raise HTTPException(403, "%s is not an admin for community %s" % (user, community))
     return forge, user, community, path, branch, payload
@@ -504,7 +504,7 @@ async def _require_overall_admin(request):
     if forge is None:
         raise HTTPException(503, "ops backend not configured")
     user = data["user"]
-    overall, _ = authz.admin_groups(user, _resolved_policy(data["token"]))
+    overall, _ = authz.admin_groups(user, await run_in_threadpool(_resolved_policy, data["token"]))
     if not overall:
         audit.record("ops_denied", op="admin", user=user, principal="human")
         raise HTTPException(403, "%s is not an overall admin" % user)
@@ -542,7 +542,8 @@ async def ops_admin_ci_var_read(request: Request, key: str = ""):
     data = await _current_async(request)
     if not data:
         raise HTTPException(401, "not authenticated")
-    overall, groups = authz.admin_groups(data["user"], _resolved_policy(data["token"]))
+    overall, groups = authz.admin_groups(data["user"],
+                                         await run_in_threadpool(_resolved_policy, data["token"]))
     if not overall and not groups:
         raise HTTPException(403, "%s is not an admin" % data["user"])
     if key not in _OPS_ADMIN_VARS:
@@ -1247,6 +1248,11 @@ async def cli_approve(req_id: str, request: Request):
         assertion = body["assertion"]
     except (ValueError, KeyError, TypeError):
         raise HTTPException(400, "expected {assertion, code}")
+    if not cli_signs.get(req_id):
+        raise HTTPException(400, "unknown or already-handled request")
+    # The policy (with the service token: no approver token on this path) before the
+    # request is read again, so the section from get to the claim below has no await.
+    resolved = await run_in_threadpool(_resolved_policy, None)
     req = cli_signs.get(req_id)
     if not req or req["status"] != "pending":
         raise HTTPException(400, "unknown or already-handled request")
@@ -1257,10 +1263,7 @@ async def cli_approve(req_id: str, request: Request):
     if not found:
         raise HTTPException(400, "unknown credential")
     user, cred = found
-    # Re-check admin from the passkey's user. No approver token is available on
-    # this path, so resolve with the service token (static `* @user` policies
-    # need no token at all).
-    resolved = _resolved_policy(None)
+    # Re-check admin from the passkey's user.
     denied = [g for g in req["groups"] if not authz.is_admin_for(user, g, resolved)]
     if denied:
         audit.record("sign_denied", signer=user, groups=req["groups"],
@@ -1268,7 +1271,7 @@ async def cli_approve(req_id: str, request: Request):
         raise HTTPException(403, "%s is not a community admin for: %s"
                             % (user, ", ".join(denied)))
     # Claim before the first await so concurrent approves can't both sign. The
-    # section above (get -> user_for -> policy -> is_admin_for) is all synchronous,
+    # section above (get -> user_for -> is_admin_for) is all synchronous,
     # so under the single-threaded event loop it runs to here atomically — keep it
     # await-free or this guarantee breaks.
     req["status"] = "signing"
@@ -1333,7 +1336,7 @@ async def preapprove_request(request: Request):
     except (ValueError, KeyError, TypeError):
         raise HTTPException(400, "expected {build_id, groups[]}")
     user = data["user"]
-    resolved = _resolved_policy(data["token"])
+    resolved = await run_in_threadpool(_resolved_policy, data["token"])
     denied = [g for g in groups if not authz.is_admin_for(user, g, resolved)]
     if denied:
         audit.record("preapprove_denied", signer=user, groups=groups, denied=denied,
@@ -1377,7 +1380,7 @@ async def preapprove_approve(request: Request):
     if req["user"] != user:
         raise HTTPException(403, "pre-approval belongs to another user")
     # Re-check admin now (close the revoke-within-window gap).
-    resolved = _resolved_policy(data["token"])
+    resolved = await run_in_threadpool(_resolved_policy, data["token"])
     denied = [g for g in req["groups"] if not authz.is_admin_for(user, g, resolved)]
     if denied:
         audit.record("preapprove_denied", signer=user, groups=req["groups"],
@@ -1581,7 +1584,7 @@ async def cli_preapprove_approve(req_id: str, request: Request):
         raise
     try:      # past the claim: never leave it stuck in "approving"
         credstore.update_sign_count(user, cred_id, new_count)
-        resolved = _resolved_policy(None)
+        resolved = await run_in_threadpool(_resolved_policy, None)
         denied = [g for g in req["groups"] if not authz.is_admin_for(user, g, resolved)]
         if denied:
             audit.record("preapprove_denied", signer=user, groups=req["groups"],
@@ -1655,7 +1658,8 @@ async def webauthn_grant(request: Request):
         raise HTTPException(401, "not authenticated")
     if not settings.webauthn_configured():
         raise HTTPException(503, "WebAuthn is not configured")
-    overall, _ = authz.admin_groups(data["user"], _resolved_policy(data["token"]))
+    overall, _ = authz.admin_groups(data["user"],
+                                    await run_in_threadpool(_resolved_policy, data["token"]))
     if not overall:
         raise HTTPException(403, "only a bits admin may grant enrolment")
     raw = await _read_capped(request, 65536)

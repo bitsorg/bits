@@ -8,6 +8,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from soft_webauthn import SoftWebauthnDevice
@@ -91,6 +92,23 @@ class TestPreapprove(unittest.TestCase):
         self.assertEqual(rec["status"], "approved")
         self.assertEqual(rec["user"], "alice")
         self.assertEqual(rec["groups"], ["lcg"])
+
+    def test_the_policy_is_resolved_off_the_event_loop(self):
+        # P1: a GitLab read of the group tree must not stall every request.
+        # NEGATIVE CONTROL: call _resolved_policy directly in preapprove_request.
+        import asyncio
+        seen, real = [], main._resolved_policy
+
+        def resolved(token):
+            try:
+                asyncio.get_running_loop()
+                seen.append("loop")
+            except RuntimeError:
+                seen.append("thread")
+            return real(token)
+        with patch.object(main, "_resolved_policy", resolved):
+            self.assertEqual(self._request().status_code, 200)
+        self.assertEqual(seen, ["thread"])
 
     def test_request_requires_auth(self):
         self.assertEqual(self._request(headers={}).status_code, 401)
