@@ -140,12 +140,35 @@ async def _cors(request: Request, call_next):
     return resp
 
 
+# The two pages' own: their scripts are files of this origin, no inline code.
+PAGE_HEADERS = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+                                           "script-src 'self'; connect-src 'self'; form-action 'self'; "
+                                           "frame-ancestors 'none'; base-uri 'none'",
+                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
+                "X-Frame-Options": "DENY"}
+
+
+def _page(name):
+    media = "application/javascript" if name.endswith(".js") else "text/html"
+    return FileResponse(os.path.join(_STATIC, name), media_type=media, headers=PAGE_HEADERS)
+
+
 @app.get("/")
 def index():
     """Dev convenience: serve the bundled approver page. In the split-origin
     deployment the real UI is the bits-console GitLab Pages site and this backend
     is API-only."""
-    return FileResponse(os.path.join(_STATIC, "index.html"))
+    return _page("index.html")
+
+
+@app.get("/index.js")
+def index_script():
+    return _page("index.js")
+
+
+@app.get("/approve.js")
+def approve_script():
+    return _page("approve.js")
 
 
 @app.get("/approve")
@@ -154,7 +177,7 @@ def approve_page():
     (not the SSO-gated Pages frontend). A phone opens the QR link here and approves
     with a passkey — identity comes from the passkey, so there is no login. Fetches
     to /sign/cli/* are same-origin (no CORS, no bearer)."""
-    return FileResponse(os.path.join(_STATIC, "approve.html"))
+    return _page("approve.html")
 
 
 @app.get("/gh/{path:path}")

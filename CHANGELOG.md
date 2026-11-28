@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Improvement]** bits-console backend: its approve page (`/approve`) and the dev approver page (`/`) are served with a Content-Security-Policy (scripts of the backend's own origin only, no framing), `nosniff` and `X-Frame-Options: DENY`, as bits-admin's are; their scripts moved to `/approve.js` and `/index.js`, without inline handlers.
 - **[Fix]** Orchestrator: a certified BOM deeper than `<group>/<file>.json` (`lcg/sub/x.json`) is no longer flagged as having no group: bits takes the group from the first directory at any depth, as the set does. A BOM directly at the root still is, and a file that is not `.json` says bits does not read it.
 - **[Fix]** `bits compliance --enforce --key`: every signed manifest that lists a restricted package is checked before anything is removed (it verifies, the key may sign what stays, bits-orchestrator did not number it), and when one fails nothing is: the objects were deleted first and the manifest then refused, so it named objects no longer there.
 - **[Improvement]** `bits cvmfs-publish` and `bits publish PACKAGE` say, for each package published on its build manifest's `tarball_sha256` alone (no signed manifest certifies it yet, or `--trust-manifest none`), that it was: that checks the tarball is the one the build recorded, not that the build was trusted. REFERENCE says so too.
