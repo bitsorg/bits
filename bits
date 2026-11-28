@@ -74,7 +74,8 @@ Trust and compliance:
 
 Binary store:
   store SUBCOMMAND        ls, cat, verify, stats, upload, rm, gc
-  login --group GROUP     a bits-store token for GROUP (passkey approval)
+  login [--group GROUP]   log in to bits-console (and get GROUP's store token)
+  logout                  end the bits-console login
 
 Documentation: https://github.com/bitsorg/bits/tree/main/docs
 EoF
@@ -746,11 +747,15 @@ if [[ "${1:-}" == "trace" ]]; then
   BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.trace import main; sys.exit(main())' "$@"
 fi
 
-# `bits login --group G`: a bits-store token from the console backend, written to
-# ~/.bits/token. No work dir: it talks to the backend only.
+# `bits login [--group G]`: a console session (~/.bits/console-session) and G's
+# bits-store token (~/.bits/token); `bits logout` ends the session. Backend only.
 if [[ "${1:-}" == "login" ]]; then
   shift
   BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.store_login import main; sys.exit(main())' "$@"
+fi
+if [[ "${1:-}" == "logout" ]]; then
+  shift
+  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.store_login import logout_main; sys.exit(logout_main())' "$@"
 fi
 
 # `bits cvmfs {platforms,show,summary,stage,publish} …` → the CVMFS group.

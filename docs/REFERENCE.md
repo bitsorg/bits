@@ -1617,7 +1617,13 @@ storage keys.
 ```bash
 bits login                 # a console session
 bits login --group lcg     # and lcg's store token
+bits logout                # end the console session, here and on the console
 ```
+
+`bits logout` removes `~/.bits/console-session` and revokes the session on the console
+it came from (a copy of the file stops working too; `--console-cafile` and
+`--console-insecure` as for `bits login`); a store token stays until it expires. A
+second `bits login` replaces the file without revoking the session it held.
 
 It shows a link (and QR code) to the console's approve page and a code. You open the
 link, type the code (the page never shows it; three wrong codes end the request), and

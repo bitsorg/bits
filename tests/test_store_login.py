@@ -123,6 +123,38 @@ class TestStoreLogin(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 store_login.main(["--group", "lcg"])
 
+    def test_logout_revokes_and_removes_the_session(self):
+        # NEGATIVE CONTROL: an expired session is removed without asking the console.
+        import json
+        import time
+        os.makedirs(os.path.dirname(self.session))
+        calls = []
+        call = lambda url, obj=None, bearer=None: calls.append((url, bearer)) or (200, {})
+        for expires, asked in ((time.time() + 60, True), (time.time() - 1, False)):
+            calls.clear()
+            with open(self.session, "w") as fh:
+                json.dump({"console": "https://bits.cern.ch/", "session": "s1",
+                           "expires": expires}, fh)
+            with patch.object(sign_console, "_json_call", call), \
+                 patch("sys.stdout", new_callable=io.StringIO):
+                self.assertTrue(store_login.logout(self.session))
+            self.assertFalse(os.path.exists(self.session))
+            self.assertEqual(calls, [("https://bits.cern.ch/auth/logout", "s1")] if asked else [])
+        with patch("sys.stdout", new_callable=io.StringIO):
+            self.assertFalse(store_login.logout(self.session))       # not logged in
+        for text in ("not json", json.dumps({"console": "http://bits.example", "session": "s1",
+                                             "expires": time.time() + 60})):
+            with open(self.session, "w") as fh:
+                fh.write(text)
+            calls.clear()
+            with patch.object(sign_console, "_json_call", call), \
+                 patch("sys.stdout", new_callable=io.StringIO), \
+                 patch("sys.stderr", new_callable=io.StringIO) as err:
+                self.assertTrue(store_login.logout(self.session))
+            self.assertFalse(os.path.exists(self.session))
+            self.assertEqual(calls, [])                            # never over plain http
+            self.assertIn("ends when it expires", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

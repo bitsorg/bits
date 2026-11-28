@@ -112,6 +112,39 @@ def _login(base, group, files, timeout):
         time.sleep(2)
 
 
+def logout(session_file=None, cafile=None, insecure=False):
+    """End this terminal's console session: remove *session_file* and revoke the
+    session on the console it came from. False when there was none."""
+    path = session_file or orchestrated.SESSION_FILE
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        d = None                          # unreadable: removed all the same
+    base = str(d.get("console") or "").rstrip("/") if isinstance(d, dict) else ""
+    live = orchestrated.console_session(base, path) if base else None
+    try:
+        os.unlink(path)
+    except OSError as exc:
+        raise SystemExit("cannot remove %s: %s" % (path, exc))
+    why = None if base else "%s named no console" % path
+    if live:
+        try:
+            sign_console._check_console_url(base, insecure, secret=True)
+            sign_console._set_tls(cafile, insecure)
+            code, _ = sign_console._json_call(base + "/auth/logout", {}, bearer=live)
+            why = None if code == 200 else "%s did not confirm it (HTTP %s)" % (
+                base, code or "unreachable")
+        except SystemExit as exc:         # not https: the session is not sent
+            why = str(exc)
+    if why:
+        print("warning: %s: the session ends when it expires" % why, file=sys.stderr)
+    print("Logged out" + (" of %s" % base if base else ""))
+    return True
+
+
 def _open_token_file(path):
     """(fd, name) of a new file beside *path*, mode 0600 (mkstemp), to be
     renamed over *path* once the token is written: never readable by others."""
@@ -147,6 +180,21 @@ def main(argv=None):
     if not console:
         ap.error("no bits-console URL: give --console or set $BITS_CONSOLE_URL")
     login(console, a.group, a.token_file, a.timeout, a.console_cafile, a.console_insecure)
+    return 0
+
+
+def logout_main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog="bits logout",
+        description="End this terminal's bits-console session (~/.bits/console-session) "
+                    "on the console and here. A store token (~/.bits/token) is kept.")
+    ap.add_argument("--console-cafile", default=None,
+                    help="CA bundle for the console when it is not in this host's trust store")
+    ap.add_argument("--console-insecure", action="store_true",
+                    help="skip TLS verification (trusted testbed only; never plain http)")
+    a = ap.parse_args(argv)
+    if not logout(None, a.console_cafile, a.console_insecure):
+        print("Not logged in")
     return 0
 
 

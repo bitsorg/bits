@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Feature]** `bits logout` ends the `bits login` console session: it removes `~/.bits/console-session` and revokes the session on the console, so a copy of the file stops working too.
 - **[Improvement]** When bits-console refuses the CLI (HTTP 401), `bits compliance --enforce`, `bits store rm --stale-boms` and `bits trace` say what to renew: the `bits login` session (the console restarted: run `bits login`) or the GitLab token (renew it, or run `bits login`).
 - **[Improvement]** bits-console backend audit: a wrong code typed on the approve page is recorded (`approval_code_wrong`: the flow, a fingerprint of the request, what it asked for, the try, and whether it ended the request); a `bits login` record carries a fingerprint of the session it issued, and actions requested with one say `via: cli` with that fingerprint, and a refused group-less login is `login_denied`.
 - **[Fix]** bits-console's approve page for a manifest signing (`python -m bits_helpers.sign_console`) asks for the code the terminal shows, as `bits login` and `bits certify` do: anyone could post a manifest and send an admin the link, and approving it signed that manifest. Three wrong codes end the request, and the terminal stops waiting.
