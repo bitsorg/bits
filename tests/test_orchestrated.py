@@ -225,6 +225,11 @@ class CertifyTest(unittest.TestCase):
             args, _parser = doParseArgs()
         self.assertEqual(warn.call_count, 4)
         self.assertFalse(hasattr(args, "gitlabToken"))
+        with patch("bits_helpers.log.warning") as warn, \
+             patch("sys.argv", ["bits", "compliance", "--gitlab-token", "t"]):
+            args, _parser = doParseArgs()
+        self.assertIn("bits login", warn.call_args[0][2])
+        self.assertFalse(hasattr(args, "gitlabToken"))
 
 
 class SignTest(unittest.TestCase):
@@ -371,10 +376,10 @@ class StaleBomTargetsTest(unittest.TestCase):
 
 
 
-class ConsoleBearerTest(unittest.TestCase):
+class ConsoleSessionTest(unittest.TestCase):
     """The CLI's credential to the console: the bits login session, while it lasts."""
 
-    def test_session_then_gitlab_token(self):
+    def test_the_session_only(self):
         import time
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
@@ -384,33 +389,22 @@ class ConsoleBearerTest(unittest.TestCase):
             with open(path, "w") as fh:
                 json.dump({"console": "https://bits.cern.ch/", "session": "s1",
                            "expires": expires}, fh)
-        with patch.object(orchestrated, "SESSION_FILE", path), \
-             patch("bits_helpers.forge.resolve_gitlab_token", lambda t=None: "glpat"):
+        with patch.object(orchestrated, "SESSION_FILE", path):
             write(time.time() + 3600)
             self.assertEqual(orchestrated.console_session("https://bits.cern.ch", path), "s1")
-            self.assertEqual(orchestrated.console_bearer("https://bits.cern.ch"), "s1")
-            self.assertEqual(orchestrated.console_bearer("https://other.example"), "glpat")
+            self.assertEqual(orchestrated.console_session("https://bits.cern.ch"), "s1")
+            self.assertIsNone(orchestrated.console_session("https://other.example"))
             write(time.time() - 1)                             # expired
-            self.assertEqual(orchestrated.console_bearer("https://bits.cern.ch"), "glpat")
+            self.assertIsNone(orchestrated.console_session("https://bits.cern.ch"))
             with open(path, "w") as fh:
                 fh.write("not json")
             self.assertIsNone(orchestrated.console_session("https://bits.cern.ch", path))
 
-    def test_a_refusal_says_what_to_renew(self):
-        import time
-        d = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, d, True)
-        path = os.path.join(d, "console-session")
+    def test_a_refusal_says_to_run_bits_login(self):
         console = orchestrated.Console("https://bits.cern.ch", "s1")
         console._call = lambda url, obj, bearer: (401, {"detail": "not authenticated"})
-        with patch.object(orchestrated, "SESSION_FILE", path):
-            with self.assertRaisesRegex(orchestrated.RequestError, "GitLab token: renew it, or run bits login"):
-                console.groups()
-            with open(path, "w") as fh:
-                json.dump({"console": "https://bits.cern.ch", "session": "s1",
-                           "expires": time.time() + 60}, fh)
-            with self.assertRaisesRegex(orchestrated.RequestError, "session .*run bits login"):
-                console.groups()
+        with self.assertRaisesRegex(orchestrated.RequestError, "session .*run bits login"):
+            console.groups()
 
 
 if __name__ == "__main__":

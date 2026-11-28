@@ -53,7 +53,7 @@ class TestStoreLogin(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.dirname(self.file)), ["token"])   # no temp file left
 
     def test_writes_the_console_session(self):
-        # NEGATIVE CONTROL: write no session file and console_bearer falls back.
+        # NEGATIVE CONTROL: write no session file and console_session is None.
         from bits_helpers import orchestrated
         for group in ("lcg", None):
             _user, calls, _ = self._run([{"status": "approved", "user": "alice",

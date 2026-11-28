@@ -656,7 +656,7 @@ def _console(args):
     the set; enforce_store says so then)."""
     from bits_helpers import orchestrated
     url = orchestrated.console_url(getattr(args, "console", None))
-    token = orchestrated.console_bearer(url, getattr(args, "gitlabToken", None))
+    token = orchestrated.console_session(url) if url else None
     if not (url and token):
         return None
     return orchestrated.Console(url, token, cafile=getattr(args, "consoleCafile", None),

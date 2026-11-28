@@ -33,7 +33,7 @@
 #                          In a store bits-orchestrator certifies (MANIFESTS/
 #                          orchestrator.json), rm --manifests-dir requests a
 #                          decertify action for each stale BOM instead (--console,
-#                          a GitLab token), and rm never deletes the orchestrator's
+#                          bits login), and rm never deletes the orchestrator's
 #                          signed manifests (nor its marker, unless named exactly
 #                          with --raw and --force).
 #                          --deep hashes objects that carry no recorded sha256.
@@ -633,7 +633,7 @@ def decertify_local(boms, f, marker):
         print(f"[dry-run] would request {len(wanted)} decertify action(s) (nothing requested)")
         return 0
     url = orchestrated.console_url(f.console)
-    token = orchestrated.console_bearer(url)
+    token = orchestrated.console_session(url) if url else None
     if not (url and token):
         sys.exit(f"{PROG}: decertifying needs the bits-console URL (--console, "
                  "$BITS_CONSOLE_URL) and a login to it (bits login)")

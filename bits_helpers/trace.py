@@ -6,7 +6,7 @@ From the file: its package, the .meta.json above it (package, version, the build
 that compiled it, the recipes' commit, bits). From the console backend's
 orchestrator (GET /ops/trace): the pipelines that published and built it, who
 requested each and its passkey approval, with the approval's event in the
-orchestrator's audit chain. Needs a GitLab token, as bits certify does.
+orchestrator's audit chain. Needs a bits login session.
 """
 
 import argparse
@@ -75,8 +75,8 @@ def query(backend, token, repo, path, build_id, cafile=None, timeout=30):
             return json.load(resp)
     except urllib.error.HTTPError as e:
         e.close()
-        from bits_helpers.orchestrated import refused_hint
-        hint = {401: refused_hint(backend),
+        from bits_helpers.orchestrated import REFUSED
+        hint = {401: REFUSED,
                 404: "this backend has no /ops/trace (an older bits-console backend?)"}
         sys.exit("bits trace: %s: HTTP %s%s" % (backend, e.code,
                                                 ": " + hint[e.code] if e.code in hint else ""))
@@ -159,8 +159,8 @@ def main(argv=None):
     if not backend:
         note = "no backend: give --backend or set console.backend_url in a site configuration file"
     else:
-        from bits_helpers.orchestrated import console_bearer
-        token = console_bearer(backend)
+        from bits_helpers.orchestrated import console_session
+        token = console_session(backend)
         if not token:
             note = "not logged in to the backend (bits login): package only"
         else:

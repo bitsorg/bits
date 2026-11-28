@@ -1407,10 +1407,8 @@ def add_compliance_arguments(subparsers, ctx):
                                  default=False,
                                  help=("Skip TLS verification to the console (trusted testbed only); never "
                                        "plain http, as the requests carry a token."))
-  compliance_parser.add_argument("--gitlab-token", dest="gitlabToken", metavar="PAT", default=None,
-                                 help=("GitLab token for the decertify requests when this terminal has "
-                                       "no bits login (default: $BITS_CERTIFIER_TOKEN / $GITLAB_TOKEN / "
-                                       "~/.bits/gitlab-token); prefer bits login."))
+  compliance_parser.add_argument("--gitlab-token", action=_RetiredAction, help=argparse.SUPPRESS,
+                                 const="the console takes a bits login session: run bits login")
   return compliance_parser
 
 
@@ -2194,8 +2192,7 @@ def doParseArgs():
   from bits_helpers.log import warn_secret_option
   for dest, option, env in (("s3SecretKey", "--s3-secret-key", "AWS_SECRET_ACCESS_KEY"),
                             ("prepubToken", "--prepub-token", "PREPUB_API_TOKEN"),
-                            ("certifierToken", "--certifier-token", "BITS_CERTIFIER_TOKEN"),
-                            ("gitlabToken", "--gitlab-token", "GITLAB_TOKEN")):
+                            ("certifierToken", "--certifier-token", "BITS_CERTIFIER_TOKEN")):
     if getattr(parsed, dest, None):   # only the command line sets these
       warn_secret_option(option, env)
   args = finaliseArgs(parsed, parser)

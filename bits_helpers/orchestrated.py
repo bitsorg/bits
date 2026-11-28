@@ -127,21 +127,9 @@ def console_session(url, path=None):
     return None
 
 
-def console_bearer(url, gitlab_token=None):
-    """What to authenticate to bits-console at *url* with: the bits login session,
-    else (until the console takes sessions only) a GitLab token."""
-    session = console_session(url) if url else None
-    if session:
-        return session
-    from bits_helpers import forge
-    return forge.resolve_gitlab_token(gitlab_token)
-
-
-def refused_hint(url):
-    """What to renew when bits-console at *url* answers 401."""
-    if console_session(url):
-        return "the console no longer knows this terminal's session (restarted?): run bits login"
-    return "the console did not accept the GitLab token: renew it, or run bits login"
+# What a 401 from bits-console means to the CLI, which sends a bits login session.
+REFUSED = "the console no longer knows this terminal's session (it expired, or the " \
+          "console restarted): run bits login"
 
 
 def console_url(explicit=None, system=None):
@@ -153,7 +141,7 @@ def console_url(explicit=None, system=None):
 
 
 class Console:
-    """Requests to bits-console as the holder of *token* (console_bearer)."""
+    """Requests to bits-console as the holder of *token* (console_session)."""
 
     def __init__(self, url, token, cafile=None, insecure=False):
         self.base = url.rstrip("/")
@@ -177,7 +165,7 @@ class Console:
             self._call = lambda url, obj, bearer: sign_console._json_call(url, obj, bearer, ctx)
         code, body = self._call(self.base + path, obj, bearer=self.token)
         if code not in (200, 201):
-            why = refused_hint(self.base) if code == 401 else body.get("detail")
+            why = REFUSED if code == 401 else body.get("detail")
             raise RequestError("%s: HTTP %s%s" % (path, code or "unreachable",
                                                   ": %s" % why if why else ""))
         return body

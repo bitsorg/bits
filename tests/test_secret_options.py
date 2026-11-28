@@ -21,7 +21,6 @@ class SecretOptionsTest(unittest.TestCase):
   def test_given_spelled_out_joined_or_abbreviated(self):
     self.assertEqual(self.said(["publish", "zlib", "--prepub-tok", "t"]), ["--prepub-token"])
     self.assertEqual(self.said(["build", "--s3-secret-key=k", "zlib"]), ["--s3-secret-key"])
-    self.assertEqual(self.said(["compliance", "--gitlab-token", "t"]), ["--gitlab-token"])
 
   def test_not_given(self):
     self.assertEqual(self.said(["build", "zlib"]), [])

@@ -959,7 +959,7 @@ See: [What is checked](REFERENCE.md#what-is-checked).
 
 ### How do I find out who built, published and approved a library on CVMFS?
 
-Run `bits trace /cvmfs/.../lib/libCore.so`: from the package's `.meta.json` it shows package, version, content hash, the build, the recipes' commit and bits version, and the console backend names the publishing pipeline and, for each pipeline, who requested it and who approved it with their passkey. It authenticates with your GitLab token (`~/.bits/gitlab-token` or `$BITS_GITLAB_TOKEN`); without one it shows the package only. The path need not be mounted.
+Run `bits trace /cvmfs/.../lib/libCore.so`: from the package's `.meta.json` it shows package, version, content hash, the build, the recipes' commit and bits version, and the console backend names the publishing pipeline and, for each pipeline, who requested it and who approved it with their passkey. It authenticates with the session `bits login` keeps; without one it shows the package only. The path need not be mounted.
 
 See: [bits trace](REFERENCE.md#bits-trace).
 

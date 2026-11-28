@@ -318,7 +318,7 @@ with a warning, and ignored). In a store bits-orchestrator owns, `bits sign` ref
 to sign, as it does in one whose marker cannot be read;
 `bits store rm --stale-boms --manifests-dir` and `bits compliance
 --enforce` request decertify actions from bits-console (`--console`, your
-GitLab token) instead of removing BOM files or re-signing with `--key`; and
+`bits login` session) instead of removing BOM files or re-signing with `--key`; and
 `bits store rm` never deletes the orchestrator's signed manifests, nor its marker
 unless named exactly with `--raw` and `--force`. `--enforce` asks for each restricted package to be taken out of the
 BOMs of every group you administer (`decertify-package`: each BOM is replaced by
@@ -1596,7 +1596,7 @@ From the file (symlinks of a release view resolved) it finds its package, the `.
 | `--cafile FILE` | system | CA bundle for the backend's certificate. |
 | `--json` | off | The answer as JSON. |
 
-It authenticates to bits-console with your GitLab token (`~/.bits/gitlab-token` or `$BITS_GITLAB_TOKEN`); without one it shows the package only.
+It authenticates to bits-console with the session `bits login` keeps; without one it shows the package only.
 
 ---
 
@@ -1605,9 +1605,8 @@ It authenticates to bits-console with your GitLab token (`~/.bits/gitlab-token` 
 Logs this terminal in to bits-console and, with `--group`, gets the group's bits-store
 token. The console session goes to `~/.bits/console-session` (mode 0600), for 8 hours
 (`BITS_CLI_SESSION_TTL` on the console): it is what `bits compliance --enforce`,
-`bits store rm --stale-boms` and `bits trace` send to the console (a GitLab token in
-`~/.bits/gitlab-token` is still taken without one, until the console takes sessions
-only). The session reaches only what the CLI asks (`/me`, `/ops/certified`,
+`bits store rm --stale-boms` and `bits trace` send to the console, which takes no
+GitLab token (`bits compliance --gitlab-token` is retired and ignored). The session reaches only what the CLI asks (`/me`, `/ops/certified`,
 `/ops/trace`, decertify actions); building, signing and administering stay with the
 console's own sign-in. When the console no longer knows it (it lasts 8 hours, and a
 console restart forgets it), the CLI says to run `bits login` again. The store token goes to `~/.bits/token` (mode 0600; `$BITS_STORE_TOKEN_FILE` when
