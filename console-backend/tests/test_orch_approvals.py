@@ -19,7 +19,6 @@ from bearer_sessions import BearerSessions
 
 import test_cli_preapprove as tcp
 import test_preapprove as tp
-import test_preapproval_status as tps
 
 
 class _WithDB:
@@ -57,10 +56,6 @@ class _WithDB:
             return c.execute("SELECT * FROM approvals").fetchall()
         finally:
             c.close()
-
-
-class TestPreapprovalStatusDB(_WithDB, tps.PreapprovalStatusTest):
-    pass
 
 
 class TestPreapproveDB(_WithDB, tp.TestPreapprove):
@@ -280,7 +275,8 @@ class ApiTest(unittest.TestCase):
     def test_an_unusable_store_is_503_on_the_sign_path(self):
         main.preapprovals = approvals.Preapprovals(lambda: main.settings)
         main.settings.orch_db = os.path.join(self.dir, "missing.db")
-        r = self.client.get("/preapproval/123")
+        r = self.client.post("/preapprove/request", headers={"Authorization": "Bearer alice"},
+                             json={"build_id": "123", "groups": ["lcg"]})
         self.assertEqual(r.status_code, 503)
 
     def test_a_groupless_preapproval_is_revoked_by_its_approver_or_overall_admins(self):

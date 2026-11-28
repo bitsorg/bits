@@ -88,14 +88,16 @@ async def _pa(fn, *args, **kw):
 _STATIC = os.path.join(os.path.dirname(__file__), "static")
 
 
-# The backend's own signing of CI and console builds, gone: the orchestrator signs.
+# The backend's own signing of CI and console builds, gone: the orchestrator signs;
+# with it the manifests CI's pre-approval check (/preapproval/{build_id}).
 RETIRED_SIGN_ROUTES = ("/sign", "/sign/request", "/sign/approve", "/sign/preapproved")
 
 
 def _signing_retired(path):
     """The retired sign routes, and bits sign's (/sign/cli) once the orchestrator owns
     the set (M8b): the orchestrator is the only signer."""
-    return path in RETIRED_SIGN_ROUTES or settings.orch_owns_set and path.startswith("/sign/")
+    return (path in RETIRED_SIGN_ROUTES or path.startswith("/preapproval/")
+            or settings.orch_owns_set and path.startswith("/sign/"))
 
 
 @app.middleware("http")
@@ -1623,27 +1625,6 @@ def cli_preapprove_result(req_id: str):
     if req["status"] == "approved":
         out["approved_by"] = req["approved_by"]
     return out
-
-
-@app.get("/preapproval/{build_id}")
-def preapproval_status(build_id: str, certifier: str = ""):
-    """Read-only, for the manifests CI's merge gate: is this build pre-approved, and
-    would *certifier* (the MR author) be accepted when it is signed? Answers yes/no
-    only — no approver identity — so it needs no credential."""
-    if not _valid_build_id(build_id):
-        raise HTTPException(400, "invalid build_id")
-    pre = preapprovals.get(build_id)
-    if not pre or pre.get("status") != "approved":
-        return {"build_id": build_id, "status": "none"}
-    groups = pre.get("groups") or []
-    ok = bool(_USER_RE.fullmatch(certifier or "")) and (
-        certifier == pre.get("user") or bool(groups) and all(
-            authz.is_admin_for(certifier, g, _resolved_policy(None)) for g in groups))
-    return {"build_id": build_id, "status": "approved", "via": pre.get("via", "console"),
-            "groups": groups, "certifier_ok": ok}
-
-
-_USER_RE = re.compile(r"[A-Za-z0-9._-]{1,255}")
 
 
 def _norm_sha256(value):

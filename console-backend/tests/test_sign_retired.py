@@ -21,6 +21,8 @@ class SignRetiredTest(unittest.TestCase):
         main.settings = config.Settings(env={})
         for path in ("/sign", "/sign/request", "/sign/approve", "/sign/preapproved?build_id=1"):
             self.assertEqual(self.client.post(path).status_code, 410, path)
+        # S7: it told anyone whether a user administers an approved build's groups.
+        self.assertEqual(self.client.get("/preapproval/rel-0123456789ab?certifier=x").status_code, 410)
         self.assertNotEqual(self.client.post("/sign/cli/request").status_code, 410)
 
     def test_bits_sign_is_gone_once_the_orchestrator_owns_the_set(self):
