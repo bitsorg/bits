@@ -709,8 +709,8 @@ bits certify --group lhcb      # or `bits certify` when the defaults set certify
 ```
 
 1. bits uploads whatever the store does not have yet (harmless after `bits publish`).
-2. It prints the build, the group and the number of packages, a six-character code to compare, a QR code and the approve link, then waits (`Waiting for approval (Ctrl-C to cancel)`).
-3. Open the link (or scan the QR code) on the device with your passkey. Check that the code on the page is the one in the terminal and that the packages are those you built, then approve with the passkey. Approve within 10 minutes; after that the request expires and `bits certify` must be run again.
+2. It prints the build, the group and the number of packages, a six-character code, a QR code and the approve link, then waits (`Waiting for approval (Ctrl-C to cancel)`).
+3. Open the link (or scan the QR code) on the device with your passkey. Type the code the terminal shows (the page does not show it: a link someone else sent you cannot be approved), check that the packages are those you built, then approve with the passkey. Three wrong codes end the request. Approve within 10 minutes; after that the request expires and `bits certify` must be run again.
 4. The terminal prints `pre-approved by <user>`, and then:
    `Build … is pre-approved: … certifies it into …`. The orchestrator signs the build as soon as it is in the store; follow it on bits-console's **Certifications** tab.
 

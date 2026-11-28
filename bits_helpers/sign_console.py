@@ -190,7 +190,7 @@ def _check_console_url(base, insecure, secret=False):
 def preapprove_via_console(backend, build_id, groups, boms, timeout=600,
                            cafile=None, insecure=False):
     """Ask *backend* to pre-approve *build_id* (its per-arch *boms*, as published)
-    for *groups*; show the approve link as a QR code plus the code to compare, and
+    for *groups*; show the approve link as a QR code plus the code to type there, and
     wait for a human passkey approval on another device. Returns the approver, or
     "" when the build was already pre-approved. Exits on refusal/timeout."""
     import getpass
@@ -215,7 +215,7 @@ def preapprove_via_console(backend, build_id, groups, boms, timeout=600,
                          % (base, code or "unreachable", resp.get("detail", "")))
     print("Pre-approval for build %s (%s): %s package(s)"
           % (build_id, ", ".join(groups), resp.get("packages", "?")))
-    print("Code to compare on the approve page:  %s" % resp.get("code", "?"))
+    print("Type this code on the approve page:  %s" % resp.get("code", "?"))
     _print_qr(base + "/approve?preapprove=" + urllib.parse.quote(rid))
     print("Waiting for approval (Ctrl-C to cancel) ...", flush=True)
     deadline = time.monotonic() + timeout

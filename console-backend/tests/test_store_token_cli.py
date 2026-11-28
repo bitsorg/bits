@@ -49,16 +49,33 @@ class StoreTokenCliTest(unittest.TestCase):
         r = self.client.post("/store/cli/request",
                              content=json.dumps({"group": group, "host": "lxplus9", "user": "alice"}))
         self.assertEqual(r.status_code, 200, r.text)
+        self.__dict__.setdefault("codes", {})[r.json()["request_id"]] = r.json()["code"]
         return r.json()
 
-    def _approve(self, rid, assertion=None):
+    def _approve(self, rid, assertion=None, code=None):
         if assertion is None:
             assertion = _assertion(self.device, self.client.get("/store/cli/" + rid).json()["publicKey"])
         self.last = assertion
-        return self.client.post("/store/cli/%s/approve" % rid, json={"assertion": assertion})
+        return self.client.post("/store/cli/%s/approve" % rid, json={
+            "assertion": assertion, "code": code or self.codes.get(rid)})
 
     def _result(self, rid, poll):
         return self.client.post("/store/cli/%s/result" % rid, json={"poll": poll})
+
+    def test_the_approver_types_the_terminals_code(self):
+        # NEGATIVE CONTROL: skip the code check and a wrong code gets the token.
+        req = self._request()
+        rid = req["request_id"]
+        for _ in range(2):
+            r = self._approve(rid, code="WRONG1")
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(self.client.get("/store/cli/" + rid).json()["status"], "pending")
+        self.assertEqual(self._approve(rid, code=req["code"].lower()).status_code, 200)
+        req = self._request()
+        for _ in range(3):
+            self._approve(req["request_id"], code="WRONG1")
+        self.assertEqual(self.client.get("/store/cli/" + req["request_id"]).json()["status"],
+                         "refused")                        # a third wrong code ends it
 
     def test_flow_delivers_the_token_once(self):
         req = self._request()
@@ -66,8 +83,9 @@ class StoreTokenCliTest(unittest.TestCase):
         self.assertNotEqual(rid, poll)
         self.assertEqual(self._result(rid, poll).json(), {"status": "pending"})
         pend = self.client.get("/store/cli/" + rid).json()
-        self.assertEqual((pend["code"], pend["group"], pend["requested_by"]["host"], pend["hours"]),
-                         (req["code"], "lcg", "lxplus9", 24))
+        self.assertEqual((pend["group"], pend["requested_by"]["host"], pend["hours"]),
+                         ("lcg", "lxplus9", 24))
+        self.assertNotIn(req["code"], json.dumps(pend))    # typed by the approver, never shown
         self.assertNotIn("poll", json.dumps(pend))
         self.assertEqual(self._approve(rid).status_code, 200)
         r = self._result(rid, poll)

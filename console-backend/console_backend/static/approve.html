@@ -45,8 +45,9 @@
 <section id="storeSec" class="hidden">
   <p>A terminal asks for a store token: it will read and write this
   group's builds and manifests in the store <b>as you</b>, for <span id="storeHours"></span>
-  hours. Approve only if <b>your own terminal</b> shows this code; if not, close this page.</p>
-  <p class="code" id="storeCode"></p>
+  hours. Approve only if <b>you</b> just ran <code>bits login</code>; if not, close this page.</p>
+  <p><label>Code your terminal shows: <input id="storeCode" class="code" size="8"
+    autocomplete="off" autocapitalize="characters" spellcheck="false"></label></p>
   <p style="margin:.2rem 0"><span class="muted">Group:</span> <span id="storeGroup"></span></p>
   <p style="margin:.2rem 0"><span class="muted">Requested from (as the terminal says, not
   verified):</span> <span id="storeFrom"></span></p>
@@ -54,9 +55,10 @@
 </section>
 
 <section id="preSec" class="hidden">
-  <div class="muted">Approve signing for this build. First check that the code
-    below is the one shown in <b>your</b> terminal — if not, do not approve.</div>
-  <p class="code" id="preCode"></p>
+  <div class="muted">Approve signing for this build only if <b>you</b> just asked for it
+    in your terminal; if not, close this page.</div>
+  <p><label>Code your terminal shows: <input id="preCode" class="code" size="8"
+    autocomplete="off" autocapitalize="characters" spellcheck="false"></label></p>
   <p style="margin:.2rem 0"><span class="muted">Build:</span> <code id="preBuild"></code></p>
   <p style="margin:.2rem 0"><span class="muted">Groups:</span> <span id="preGroups"></span></p>
   <p style="margin:.2rem 0"><span class="muted">Requested from:</span> <span id="preFrom"></span>
@@ -158,7 +160,6 @@ async function load() {
 }
 
 function showStore(req) {
-  $('storeCode').textContent = req.code;
   $('storeGroup').textContent = req.group;
   $('storeHours').textContent = String(req.hours);
   const rb = req.requested_by || {};
@@ -168,7 +169,6 @@ function showStore(req) {
 }
 
 function showPre(req) {
-  $('preCode').textContent = req.code;
   $('preBuild').textContent = req.build_id;
   $('preGroups').textContent = (req.groups || []).join(', ');
   const rb = req.requested_by || {};
@@ -202,11 +202,14 @@ async function approve() {
     // Decode a FRESH copy each attempt: decodeRequestOptions rewrites challenge/
     // allowCredentials from base64url strings into ArrayBuffers in place, so reusing
     // REQ.publicKey on a retry would feed buffers back in and throw.
+    // The code the terminal printed, typed here: the page is never told it.
+    const typed = PRE || STORE ? $(PRE ? 'preCode' : 'storeCode').value.trim() : undefined;
+    if ((PRE || STORE) && !typed) { log('Type the code your terminal shows first.', 'err'); btn.disabled = false; return; }
     const pk = decodeRequestOptions(JSON.parse(JSON.stringify(REQ.publicKey)));
     const asr = await navigator.credentials.get({ publicKey: pk });
     const r = await fetch(API + encodeURIComponent(reqId) + '/approve',
       { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ assertion: packAssertion(asr) }) });
+        body: JSON.stringify({ assertion: packAssertion(asr), code: typed }) });
     if (!r.ok) {
       log('Approve failed: ' + await errText(r), 'err');
       const st = FINAL ? ((await (await fetch(API + encodeURIComponent(reqId))).json()).status || 'expired') : 'pending';

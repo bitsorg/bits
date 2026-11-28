@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """bits login: a store token for one group, approved with a passkey.
 
-Asks bits-console for a token, shows the approve link (QR) and the code to compare,
+Asks bits-console for a token, shows the approve link (QR) and the code to type there,
 waits, and writes the token to ~/.bits/token (bits-store docs/TOKEN.md) for clients
 of the store to send as `Authorization: Bearer`. The token is collected with a poll
 secret only this process knows: the approve link alone does not give it out.
@@ -50,7 +50,7 @@ def _login(base, group, fd, tmp, token_file, timeout):
         raise SystemExit("store token request to %s failed (HTTP %s): %s"
                          % (base, code or "unreachable", resp.get("detail", "")))
     print("Store token for group %s" % group)
-    print("Code to compare on the approve page:  %s" % resp.get("code", "?"))
+    print("Type this code on the approve page:  %s" % resp.get("code", "?"))
     sign_console._print_qr(base + "/approve?store=" + urllib.parse.quote(rid))
     print("Waiting for approval (Ctrl-C to cancel) ...", flush=True)
     deadline = time.monotonic() + timeout

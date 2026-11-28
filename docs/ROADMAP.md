@@ -96,7 +96,7 @@ listed in a verified, signed common manifest: `--require-signed-reuse` is the de
 `--trust-manifest` names the authority and `--trust-groups` scopes it, on top of the
 always-trusted `common` base layer; an optional `key-policy.json` limits each signing
 key to the groups it may vouch for. `bits certify` uploads whatever a build is still
-missing, asks bits-console for a passkey approval (QR code plus a code to compare,
+missing, asks bits-console for a passkey approval (QR code plus a code to type on the page,
 approved on the certifier's phone); bits-orchestrator then certifies the build, which
 validates every hash against the store and signs the merged manifest (in a store without
 it, `bits sign` does, optionally through the console-backend signing service,

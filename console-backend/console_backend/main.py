@@ -1094,7 +1094,7 @@ def store_cli_pending(req_id: str):
     if req["status"] != "pending":
         return {"status": req["status"], "group": req["group"]}
     options = json.loads(webauthn_rp.authentication_options(settings, req["challenge"], []))
-    return {"status": "pending", "group": req["group"], "code": req["code"],
+    return {"status": "pending", "group": req["group"],
             "requested_by": req["shown"], "hours": settings.store_cli_token_ttl / 3600,
             "publicKey": options}
 
@@ -1107,12 +1107,14 @@ async def store_cli_approve(req_id: str, request: Request):
     _require_store_cli()
     raw = await _read_capped(request, _APPROVE_MAX)
     try:
-        assertion = json.loads(raw)["assertion"]
+        body = json.loads(raw)
+        assertion = body["assertion"]
     except (ValueError, KeyError, TypeError):
-        raise HTTPException(400, "expected {assertion}")
+        raise HTTPException(400, "expected {assertion, code}")
     req = cli_store_tokens.get(req_id)
     if not req or req["status"] != "pending":
         raise HTTPException(400, "unknown or already-handled request")
+    _typed_code(req, body.get("code"))
     cred_id = (assertion.get("rawId") or assertion.get("id")
                if isinstance(assertion, dict) else None)
     found = credstore.user_for(cred_id)
@@ -1515,6 +1517,19 @@ async def preapprove_approve(request: Request):
 
 
 _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
+_CODE_TRIES = 3
+
+
+def _typed_code(req, typed):
+    """Refuse unless *typed* is the code the terminal printed (the approve page never
+    shows it: a phished link cannot be approved). Three wrong codes end the request."""
+    if isinstance(typed, str) and hmac.compare_digest(
+            typed.strip().upper().encode(), req["code"].encode()):
+        return
+    req["tries"] = req.get("tries", 0) + 1
+    if req["tries"] >= _CODE_TRIES:
+        req["status"] = "refused"
+    raise HTTPException(403, "that is not the code the terminal shows")
 _GROUP_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _HEX64_RE = re.compile(r"[0-9a-f]{64}")
 # CLI keys are deterministic <defaults label>-<12 hex> build_ids, never a console
@@ -1614,7 +1629,7 @@ def cli_preapprove_pending(req_id: str):
             uploads.append({"arch": arch, "package": name, "version": version, "by": _shown(by[0])})
     options = json.loads(webauthn_rp.authentication_options(settings, req["challenge"], []))
     return {"status": "pending", "build_id": req["build_id"], "groups": req["groups"],
-            "code": req["code"], "requested_by": req["shown"], "verified": False,
+            "requested_by": req["shown"], "verified": False,
             "architectures": archs, "uploads": uploads, "uploads_unknown": unknown,
             "publicKey": options}
 
@@ -1629,12 +1644,14 @@ async def cli_preapprove_approve(req_id: str, request: Request):
         raise HTTPException(503, "WebAuthn is not configured")
     raw = await _read_capped(request, _APPROVE_MAX)
     try:
-        assertion = json.loads(raw)["assertion"]
+        body = json.loads(raw)
+        assertion = body["assertion"]
     except (ValueError, KeyError, TypeError):
-        raise HTTPException(400, "expected {assertion}")
+        raise HTTPException(400, "expected {assertion, code}")
     req = cli_preapprovals.get(req_id)
     if not req or req["status"] != "pending":
         raise HTTPException(400, "unknown or already-handled request")
+    _typed_code(req, body.get("code"))
     cred_id = (assertion.get("rawId") or assertion.get("id")
                if isinstance(assertion, dict) else None)
     found = credstore.user_for(cred_id)

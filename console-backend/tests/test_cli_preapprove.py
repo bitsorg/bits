@@ -49,14 +49,18 @@ class TestCliPreapprove(unittest.TestCase):
     def _request(self, groups=("lcg",), boms=None, build_id=BID):
         body = {"build_id": build_id, "groups": list(groups), "host": "lxplus9", "user": "alice",
                 "boms": boms if boms is not None else [_bom(), _bom("shared", pkgs=(("data", "h3"),))]}
-        return self.client.post("/preapprove/cli/request", content=json.dumps(body))
+        r = self.client.post("/preapprove/cli/request", content=json.dumps(body))
+        if r.status_code == 200:          # the code the terminal prints, typed on the page
+            self.__dict__.setdefault("codes", {})[r.json()["request_id"]] = r.json()["code"]
+        return r
 
-    def _approve(self, rid, assertion=None):
+    def _approve(self, rid, assertion=None, code=None):
         if assertion is None:
             pend = self.client.get("/preapprove/cli/" + rid).json()
             assertion = _assertion(self.device, pend["publicKey"])
         self.last = assertion
-        return self.client.post("/preapprove/cli/%s/approve" % rid, json={"assertion": assertion})
+        return self.client.post("/preapprove/cli/%s/approve" % rid, json={
+            "assertion": assertion, "code": code or self.codes.get(rid)})
 
     def test_full_flow_records_bound_preapproval(self):
         r = self._request()
@@ -66,7 +70,9 @@ class TestCliPreapprove(unittest.TestCase):
         self.assertEqual(r.json()["packages"], 3)
         self.assertEqual(self.client.get("/preapprove/cli/%s/result" % rid).json()["status"], "pending")
         pend = self.client.get("/preapprove/cli/" + rid).json()
-        self.assertEqual((pend["code"], pend["build_id"], pend["verified"]), (code, BID, False))
+        self.assertEqual((pend["build_id"], pend["verified"]), (BID, False))
+        self.assertNotIn(code, json.dumps(pend))           # typed by the approver, never shown
+        self.assertEqual(self._approve(rid, code="WRONG1").status_code, 403)
         self.assertEqual(sorted(pend["architectures"]), ["shared", "x86_64-el9-gcc14-opt"])
         self.assertEqual(self._approve(rid).status_code, 200)
         res = self.client.get("/preapprove/cli/%s/result" % rid).json()

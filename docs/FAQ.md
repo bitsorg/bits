@@ -887,7 +887,7 @@ See: [bits certify / bits sign](REFERENCE.md#bits-certify--bits-sign), [bits pub
 
 ### How do I sign a build from the command line (CLI)?
 
-Run `bits certify` where the build was made (`bits sign` is for a store without bits-orchestrator, which `bits certify` refuses). It needs the store's write keys (`~/.bits/s3keys`), the group (`--group` or `system: certify_group:`), the bits-console URL (`https://bits.cern.ch` at CERN; `--console-cafile` if the host does not trust its CA), and a passkey enrolled on bits-console's Signing tab whose owner is an admin of the group. bits prints a code, a QR code and a link; open the link on your phone, check the code, and approve with the passkey within 10 minutes. bits-orchestrator, which owns the store's certified set, then signs the build (see the Certifications tab). A store without it is refused: the certification merge request is retired.
+Run `bits certify` where the build was made (`bits sign` is for a store without bits-orchestrator, which `bits certify` refuses). It needs the store's write keys (`~/.bits/s3keys`), the group (`--group` or `system: certify_group:`), the bits-console URL (`https://bits.cern.ch` at CERN; `--console-cafile` if the host does not trust its CA), and a passkey enrolled on bits-console's Signing tab whose owner is an admin of the group. bits prints a code, a QR code and a link; open the link on your phone, type the code the terminal shows, and approve with the passkey within 10 minutes. bits-orchestrator, which owns the store's certified set, then signs the build (see the Certifications tab). A store without it is refused: the certification merge request is retired.
 
 ```bash
 bits certify --group lhcb
