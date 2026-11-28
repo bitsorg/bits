@@ -91,6 +91,7 @@ class StoreTokenCliTest(unittest.TestCase):
         pend = self.client.get("/store/cli/" + rid).json()
         self.assertEqual((pend["group"], pend["requested_by"]["host"], pend["hours"]),
                          ("lcg", "lxplus9", 24))
+        self.assertEqual(pend["seen"]["address"], "testclient")    # V7: not the terminal's word
         self.assertNotIn(req["code"], json.dumps(pend))    # typed by the approver, never shown
         self.assertNotIn("poll", json.dumps(pend))
         self.assertEqual(self._approve(rid).status_code, 200)

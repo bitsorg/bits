@@ -108,6 +108,7 @@ class TestCliSign(unittest.TestCase):
         pend = self.client.get("/sign/cli/" + rid)   # no bearer
         self.assertEqual(pend.status_code, 200)
         self.assertEqual(pend.json()["publicKey"].get("allowCredentials", []), [])
+        self.assertEqual(pend.json()["seen"]["address"], "testclient")   # V7
         # Admin is enforced at APPROVE, from the passkey's user: alice admins lcg,
         # not common -> 403 (before any signing).
         assertion = _assertion(self.device, pend.json()["publicKey"])

@@ -45,7 +45,8 @@ class CliSignStore(_BoundedStore):
     def put(self, req_id, data):
         self._make_room()
         data = dict(data)
-        data["exp"] = time.time() + self._ttl
+        data["asked"] = time.time()
+        data["exp"] = data["asked"] + self._ttl
         self._store[req_id] = data
 
     def get(self, req_id):

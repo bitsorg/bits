@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 
 from fastapi.testclient import TestClient
@@ -72,6 +73,8 @@ class TestCliPreapprove(unittest.TestCase):
         pend = self.client.get("/preapprove/cli/" + rid).json()
         self.assertEqual((pend["build_id"], pend["verified"]), (BID, False))
         self.assertNotIn(code, json.dumps(pend))           # typed by the approver, never shown
+        self.assertEqual(pend["seen"]["address"], "testclient")   # V7: as the server saw it
+        self.assertLess(abs(pend["seen"]["asked_ms"] / 1000 - time.time()), 60)
         self.assertEqual(self._approve(rid, code="WRONG1").status_code, 403)
         self.assertEqual(sorted(pend["architectures"]), ["shared", "x86_64-el9-gcc14-opt"])
         self.assertEqual(self._approve(rid).status_code, 200)

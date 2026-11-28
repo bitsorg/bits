@@ -1107,7 +1107,7 @@ def store_cli_pending(req_id: str):
         return {"status": req["status"], "group": req["group"]}
     options = json.loads(webauthn_rp.authentication_options(settings, req["challenge"], []))
     return {"status": "pending", "group": req["group"],
-            "requested_by": req["shown"], "hours": settings.store_cli_token_ttl / 3600,
+            "requested_by": req["shown"], "seen": _seen(req), "hours": settings.store_cli_token_ttl / 3600,
             "session_hours": settings.cli_session_ttl / 3600,
             "publicKey": options}
 
@@ -1250,7 +1250,8 @@ def cli_pending(req_id: str):
         return {"status": req["status"], "groups": req["groups"]}
     options = json.loads(webauthn_rp.authentication_options(settings, req["challenge"], []))
     return {"status": "pending", "groups": req["groups"], "digest": req["digest"].hex(),
-            "manifest": req["manifest"].decode("utf-8", "replace"), "publicKey": options}
+            "manifest": req["manifest"].decode("utf-8", "replace"), "seen": _seen(req),
+            "publicKey": options}
 
 
 @app.post("/sign/cli/{req_id}/approve")
@@ -1523,6 +1524,12 @@ def _caller_address(store, request):
     return addr
 
 
+def _seen(req):
+    """Where a CLI request came from and when, as this server saw it (V7): the
+    approver can tell a request from someone else's machine, link and code alike."""
+    return {"address": req.get("addr") or "", "asked_ms": int(req.get("asked", 0) * 1000)}
+
+
 def _shown(value):
     """A display-only string: printable characters, bounded."""
     return "".join(c for c in str(value or "")[:64] if c.isprintable())
@@ -1580,7 +1587,7 @@ def cli_preapprove_pending(req_id: str):
             uploads.append({"arch": arch, "package": name, "version": version, "by": _shown(by[0])})
     options = json.loads(webauthn_rp.authentication_options(settings, req["challenge"], []))
     return {"status": "pending", "build_id": req["build_id"], "groups": req["groups"],
-            "requested_by": req["shown"], "verified": False,
+            "requested_by": req["shown"], "verified": False, "seen": _seen(req),
             "architectures": archs, "uploads": uploads, "uploads_unknown": unknown,
             "publicKey": options}
 

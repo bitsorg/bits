@@ -39,6 +39,8 @@
   <div class="digest" id="digest"></div>
   <p class="muted" style="margin:.8rem 0 .2rem">Manifest:</p>
   <pre id="manifest"></pre>
+  <p style="margin:.2rem 0"><span class="muted">Asked from (as the console saw it):</span>
+    <span id="signSeen"></span></p>
   <p>Approve only if <b>you</b> just asked for this signing; if not, close this page.</p>
   <p><label>Code your terminal shows: <input id="signCode" class="code" size="8"
     autocomplete="off" autocapitalize="characters" spellcheck="false"></label></p>
@@ -57,6 +59,8 @@
   <p id="storeGroupLine" style="margin:.2rem 0"><span class="muted">Group:</span> <span id="storeGroup"></span></p>
   <p style="margin:.2rem 0"><span class="muted">Requested from (as the terminal says, not
   verified):</span> <span id="storeFrom"></span></p>
+  <p style="margin:.2rem 0"><span class="muted">Asked from (as the console saw it):</span>
+    <span id="storeSeen"></span></p>
   <button id="storeBtn" onclick="approve()">Give the terminal a store token</button>
 </section>
 
@@ -69,6 +73,8 @@
   <p style="margin:.2rem 0"><span class="muted">Groups:</span> <span id="preGroups"></span></p>
   <p style="margin:.2rem 0"><span class="muted">Requested from:</span> <span id="preFrom"></span>
     <span class="muted">(as reported by the terminal, not verified)</span></p>
+  <p style="margin:.2rem 0"><span class="muted">Asked from (as the console saw it):</span>
+    <span id="preSeen"></span></p>
   <div id="preUploads" class="hidden">
     <p style="margin:.8rem 0 .2rem"><b>Uploaded by people, not built by this build:</b>
       approving certifies them too, in your name after theirs.</p>
@@ -139,6 +145,12 @@ function decodeRequestOptions(pk) {
 }
 
 let REQ = null;
+// Where the request came from and when, as the backend saw it: not the terminal's word.
+const showSeen = (id, seen) => {
+  const s = seen || {};
+  $(id).textContent = (s.address || '(unknown)')
+    + (s.asked_ms ? ', at ' + new Date(s.asked_ms).toLocaleTimeString() : '');
+};
 async function load() {
   if (!window.PublicKeyCredential) { setStatus('This browser has no passkey (WebAuthn) support.', 'err'); return; }
   if (!reqId) { setStatus('No request id in the link.', 'err'); return; }
@@ -159,6 +171,7 @@ async function load() {
   $('groups').textContent = (req.groups || []).join(', ') || '(none)';
   $('digest').textContent = req.digest;
   $('manifest').textContent = req.manifest;
+  showSeen('signSeen', req.seen);
   setStatus('Ready to approve.', '');
   $('reqSec').classList.remove('hidden');
 }
@@ -174,6 +187,7 @@ function showStore(req) {
   $('sessionHours').textContent = String(req.session_hours);
   const rb = req.requested_by || {};
   $('storeFrom').textContent = [rb.user, rb.host].filter(Boolean).join(' @ ') || '(not given)';
+  showSeen('storeSeen', req.seen);
   setStatus('Ready to approve.', '');
   $('storeSec').classList.remove('hidden');
 }
@@ -183,6 +197,7 @@ function showPre(req) {
   $('preGroups').textContent = (req.groups || []).join(', ');
   const rb = req.requested_by || {};
   $('preFrom').textContent = [rb.user, rb.host].filter(Boolean).join(' @ ') || '(not given)';
+  showSeen('preSeen', req.seen);
   const ups = req.uploads || [];
   if (ups.length) {
     $('preUploadList').textContent = ups.map(u => `${u.package} ${u.version} (${u.arch}): uploaded by ${u.by}`).join('\n');
