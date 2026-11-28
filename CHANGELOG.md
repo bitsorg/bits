@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Fix]** bits-console backend: a build pre-approval (`/preapprove/request`) needs at least one group: with none, the admin check passed for anyone with a passkey, and the record blocked the build's real pre-approval for its lifetime.
 - **[Improvement]** bits-console backend: the admin policy is resolved off the event loop in every async handler (builds, pipeline and file actions, pre-approvals, `bits sign` approvals, enrolment grants, CI variables): reading the group tree from GitLab, once a minute, stalled every other request meanwhile.
 - **[Improvement]** The user guide and the console backend's README say what a console pre-approval vouches for: whatever the pipeline's jobs upload, approved before it exists, so the trust is in the build host and the CI file on a protected ref; a `bits certify` approval names the packages.
 - **[Fix]** bits-console backend: a build started from the console (`/ops/build`, the build queue) has each variable's value checked, not only its name: recipe repositories on github.com, gitlab.cern.ch or gitlab.com over https, a prepub URL without shell characters, install and manifest paths that stay in their tree, names, flags and the publish path as the CI expects them (an empty value is the variable unset). A schedule's extra repositories are held to the same hosts. A community admin could give any string, and only the CI scripts and prepub stood between it and another community's tree.

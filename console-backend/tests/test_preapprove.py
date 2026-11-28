@@ -143,6 +143,11 @@ class TestPreapprove(unittest.TestCase):
                          json={"build_id": {"x": 1}, "groups": ["lcg"]}).status_code, 400)
         self.assertEqual(self.client.post("/preapprove/request", headers=self._alice(),
                          json={"build_id": "b", "groups": ["lcg", 7]}).status_code, 400)
+        # B2: without a group anyone with a passkey (alice admins no "b") took the id.
+        # NEGATIVE CONTROL: accept an empty list and [] gets 200.
+        for groups in ([], None):
+            self.assertEqual(self.client.post("/preapprove/request", headers=self._alice(),
+                             json={"build_id": "b", "groups": groups}).status_code, 400, groups)
 
     def test_build_id_format(self):
         # Pipeline ids and deterministic <label>-<digest> build_ids, up to 128 chars.

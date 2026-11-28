@@ -1329,12 +1329,14 @@ async def preapprove_request(request: Request):
         if not isinstance(bid, (str, int)):
             raise ValueError
         build_id = str(bid).strip()
-        groups = payload.get("groups") or []
-        if not _valid_build_id(build_id) or not isinstance(groups, list) \
-                or not all(isinstance(g, str) and g for g in groups):
+        groups = payload.get("groups")
+        # At least one group: with none the admin check passes for anyone, and the
+        # record blocks the build's real pre-approval (409) for its lifetime.
+        if not _valid_build_id(build_id) or not isinstance(groups, list) or not groups \
+                or not all(isinstance(g, str) and _GROUP_RE.fullmatch(g) for g in groups):
             raise ValueError
     except (ValueError, KeyError, TypeError):
-        raise HTTPException(400, "expected {build_id, groups[]}")
+        raise HTTPException(400, "expected {build_id, groups[1+]}")
     user = data["user"]
     resolved = await run_in_threadpool(_resolved_policy, data["token"])
     denied = [g for g in groups if not authz.is_admin_for(user, g, resolved)]
