@@ -396,6 +396,22 @@ class ConsoleBearerTest(unittest.TestCase):
                 fh.write("not json")
             self.assertIsNone(orchestrated.console_session("https://bits.cern.ch", path))
 
+    def test_a_refusal_says_what_to_renew(self):
+        import time
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "console-session")
+        console = orchestrated.Console("https://bits.cern.ch", "s1")
+        console._call = lambda url, obj, bearer: (401, {"detail": "not authenticated"})
+        with patch.object(orchestrated, "SESSION_FILE", path):
+            with self.assertRaisesRegex(orchestrated.RequestError, "GitLab token: renew it, or run bits login"):
+                console.groups()
+            with open(path, "w") as fh:
+                json.dump({"console": "https://bits.cern.ch", "session": "s1",
+                           "expires": time.time() + 60}, fh)
+            with self.assertRaisesRegex(orchestrated.RequestError, "session .*run bits login"):
+                console.groups()
+
 
 if __name__ == "__main__":
     unittest.main()

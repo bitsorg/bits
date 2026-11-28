@@ -63,7 +63,7 @@ def query(backend, token, repo, path, build_id, cafile=None, timeout=30):
     """The backend's answer for *path* (GET /ops/trace); exits with a message on failure."""
     host = urllib.parse.urlsplit(backend).hostname or ""
     if not backend.startswith("https://") and host not in ("localhost", "127.0.0.1", "::1"):
-        sys.exit("bits trace: %s: the GitLab token is sent over https only" % backend)
+        sys.exit("bits trace: %s: a token is sent over https only" % backend)
     url = "%s/ops/trace?%s" % (backend.rstrip("/"), urllib.parse.urlencode(
         {"repo": repo, "path": path, "build_id": build_id}))
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token,
@@ -75,7 +75,8 @@ def query(backend, token, repo, path, build_id, cafile=None, timeout=30):
             return json.load(resp)
     except urllib.error.HTTPError as e:
         e.close()
-        hint = {401: "the backend did not accept the GitLab token",
+        from bits_helpers.orchestrated import refused_hint
+        hint = {401: refused_hint(backend),
                 404: "this backend has no /ops/trace (an older bits-console backend?)"}
         sys.exit("bits trace: %s: HTTP %s%s" % (backend, e.code,
                                                 ": " + hint[e.code] if e.code in hint else ""))

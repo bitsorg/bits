@@ -137,6 +137,13 @@ def console_bearer(url, gitlab_token=None):
     return forge.resolve_gitlab_token(gitlab_token)
 
 
+def refused_hint(url):
+    """What to renew when bits-console at *url* answers 401."""
+    if console_session(url):
+        return "the console no longer knows this terminal's session (restarted?): run bits login"
+    return "the console did not accept the GitLab token: renew it, or run bits login"
+
+
 def console_url(explicit=None, system=None):
     """bits-console's URL: *explicit* (--console), $BITS_CONSOLE_URL, the
     defaults' ``system: console_url:``, then the site's ``console.backend_url``."""
@@ -170,8 +177,9 @@ class Console:
             self._call = lambda url, obj, bearer: sign_console._json_call(url, obj, bearer, ctx)
         code, body = self._call(self.base + path, obj, bearer=self.token)
         if code not in (200, 201):
+            why = refused_hint(self.base) if code == 401 else body.get("detail")
             raise RequestError("%s: HTTP %s%s" % (path, code or "unreachable",
-                                                  ": %s" % body["detail"] if body.get("detail") else ""))
+                                                  ": %s" % why if why else ""))
         return body
 
     def groups(self):

@@ -1607,7 +1607,10 @@ token. The console session goes to `~/.bits/console-session` (mode 0600), for 8 
 (`BITS_CLI_SESSION_TTL` on the console): it is what `bits compliance --enforce`,
 `bits store rm --stale-boms` and `bits trace` send to the console (a GitLab token in
 `~/.bits/gitlab-token` is still taken without one, until the console takes sessions
-only). The store token goes to `~/.bits/token` (mode 0600; `$BITS_STORE_TOKEN_FILE` when
+only). The session reaches only what the CLI asks (`/me`, `/ops/certified`,
+`/ops/trace`, decertify actions); building, signing and administering stay with the
+console's own sign-in. When the console no longer knows it (it lasts 8 hours, and a
+console restart forgets it), the CLI says to run `bits login` again. The store token goes to `~/.bits/token` (mode 0600; `$BITS_STORE_TOKEN_FILE` when
 set, where bits then also reads it), so the store can be read and written without
 storage keys.
 
