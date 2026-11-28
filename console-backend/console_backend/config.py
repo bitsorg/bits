@@ -318,6 +318,11 @@ class Settings:
         self.store_cli_token_ttl = int(e.get("BITS_STORE_CLI_TOKEN_TTL", "86400") or "86400")
         # A terminal's console session (bits login): what its CLI sends instead of a GitLab token.
         self.cli_session_ttl = int(e.get("BITS_CLI_SESSION_TTL", "28800") or "28800")
+        # The pending CLI requests (bits login, sign, certify) one client address may hold
+        # in each store (0: no limit), so one cannot push out everyone else's.
+        self.cli_pending_per_address = int(e.get("BITS_CLI_PENDING_PER_ADDRESS", "4") or "4")
+        if not 0 <= self.cli_pending_per_address <= 64:
+            raise ValueError("BITS_CLI_PENDING_PER_ADDRESS: 0 (no limit) to 64")
         if self.store_build_token_kid and self.store_build_token_kid == self.store_token_kid:
             raise ValueError("BITS_STORE_BUILD_TOKEN_KID: the build key is not the user key")
         for name, v in (("BITS_STORE_TOKEN_TTL", self.store_token_ttl),

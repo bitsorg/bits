@@ -20,6 +20,16 @@ orchestrator owns the set), `/preapprove/*` (build pre-approvals),
 authenticated GitHub read proxy for package browsing — see `BITS_GITHUB_TOKEN`,
 `BITS_CATALOG_OWNERS`, `BITS_CATALOG_TTL`).
 
+The cross-device requests of the CLI (`/store/cli/request` for `bits login`,
+`/sign/cli/request`, `/preapprove/cli/request` for `bits certify`) need no sign-in:
+the passkey approval is the authorization. Their stores are small and drop the
+oldest when full, so each client address may have `BITS_CLI_PENDING_PER_ADDRESS`
+(4; 0: no limit) of them waiting for an approval at a time, and a 429 refuses more.
+The backend must see the clients' own addresses, or every client shares the one
+limit: a Docker port published on a host reached over IPv6 shows the docker-proxy's
+(enable IPv6 on the network, or set 0). It makes pushing out others' requests cost
+more addresses; it does not prevent it.
+
 ## Part of bits
 
 The backend signs, certifies and reads the store with the same `bits_helpers`

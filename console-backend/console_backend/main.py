@@ -1070,11 +1070,12 @@ async def store_cli_request(request: Request):
         _require_webauthn()
     else:
         _require_store_cli()
+    addr = _caller_address(cli_store_tokens, request)
     req_id, poll = secrets.token_urlsafe(24), secrets.token_urlsafe(32)
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
     digest = hashlib.sha256(json.dumps(["store-token" if group else "cli-session", group,
                                         req_id]).encode()).digest()
-    cli_store_tokens.put(req_id, {"group": group, "code": code, "shown": shown,
+    cli_store_tokens.put(req_id, {"group": group, "code": code, "shown": shown, "addr": addr,
                                   "poll": hashlib.sha256(poll.encode()).digest(),
                                   "challenge": _new_challenge(digest), "status": "pending",
                                   "token": None})
@@ -1202,13 +1203,15 @@ async def cli_request(request: Request):
     (the human approval is the authorization); bounded/expiring store limits abuse."""
     if not settings.webauthn_configured():
         raise HTTPException(503, "WebAuthn is not configured")
+    addr = _caller_address(cli_signs, request)
     body = await _read_capped(request, _CLI_MANIFEST_MAX)
     groups = _parse_manifest(body)
     digest = hashlib.sha256(body).digest()
     req_id = secrets.token_urlsafe(24)
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
+    _caller_address(cli_signs, request)     # again: other requests came in while it was read
     cli_signs.put(req_id, {"digest": digest, "challenge": _new_challenge(digest),
-                           "groups": groups, "manifest": body, "code": code,
+                           "groups": groups, "manifest": body, "code": code, "addr": addr,
                            "status": "pending", "envelope": None, "signed_by": None})
     # The caller (CLI) builds the approve URL itself from the backend URL it already
     # connected to (its --console arg) + /approve?approve=<request_id>. The backend
@@ -1492,6 +1495,18 @@ def _parse_cli_preapproval(payload):
         {k: _shown(payload.get(k)) for k in ("host", "user")}
 
 
+def _caller_address(store, request):
+    """The caller's address, while it has fewer than BITS_CLI_PENDING_PER_ADDRESS of
+    *store*'s requests waiting; else 429: one address cannot push out everyone else's
+    (S7). Call it again just before the put, with no await in between."""
+    addr = request.client.host if request.client else ""
+    cap = settings.cli_pending_per_address
+    if cap and store.held_by(addr) >= cap:
+        raise HTTPException(429, "%d requests from this address are waiting: approve them "
+                                 "or let them expire (10 minutes)" % cap)
+    return addr
+
+
 def _shown(value):
     """A display-only string: printable characters, bounded."""
     return "".join(c for c in str(value or "")[:64] if c.isprintable())
@@ -1505,6 +1520,7 @@ async def cli_preapprove_request(request: Request):
     authorization, and the pending store is bounded and short-lived."""
     if not settings.webauthn_configured():
         raise HTTPException(503, "WebAuthn is not configured")
+    addr = _caller_address(cli_preapprovals, request)
     raw = await _read_capped(request, _CLI_PREAPPROVE_MAX)
     try:
         build_id, groups, packages, shown = _parse_cli_preapproval(json.loads(raw))
@@ -1517,7 +1533,8 @@ async def cli_preapprove_request(request: Request):
     digest = hashlib.sha256(json.dumps([build_id, groups, packages]).encode()).digest()
     req_id = secrets.token_urlsafe(24)
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
-    cli_preapprovals.put(req_id, {"build_id": build_id, "groups": groups,
+    _caller_address(cli_preapprovals, request)   # again, after the awaits above
+    cli_preapprovals.put(req_id, {"build_id": build_id, "groups": groups, "addr": addr,
                                   "packages": packages, "code": code, "shown": shown,
                                   "challenge": _new_challenge(digest), "status": "pending",
                                   "approved_by": None})

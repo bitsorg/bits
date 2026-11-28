@@ -57,6 +57,12 @@ class CliSignStore(_BoundedStore):
             return None
         return entry
 
+    def held_by(self, addr):
+        """How many unexpired requests from *addr* are still waiting for an approval."""
+        now = time.time()
+        return sum(1 for e in self._store.values() if e["exp"] >= now and e.get("addr") == addr
+                   and e.get("status") in ("pending", "approving"))
+
 
 class PreapprovalStore(_BoundedStore):
     """Build/publish pre-approvals: a logged-in admin passkey-approves a BUILD (by

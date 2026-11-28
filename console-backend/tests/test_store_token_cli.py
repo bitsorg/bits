@@ -140,6 +140,39 @@ class StoreTokenCliTest(unittest.TestCase):
                                     headers={"Authorization": "Bearer " + got["session"]})
             self.assertEqual(more.status_code, 403)
 
+    def test_one_address_holds_a_few_requests(self):
+        # S7: an address cannot push out everyone else's pending logins.
+        # NEGATIVE CONTROL: BITS_CLI_PENDING_PER_ADDRESS=0 and the fifth is taken too.
+        post = lambda c: c.post("/store/cli/request", content=json.dumps({"group": "lcg"})).status_code
+        for _ in range(4):
+            self._request()
+        self.assertEqual(post(self.client), 429)
+        other = TestClient(main.app, client=("192.0.2.7", 40000))
+        self.assertEqual(post(other), 200)
+        main.settings.cli_pending_per_address = 0
+        self.assertEqual(post(self.client), 200)
+        # Only requests still waiting count: one approved, another may be asked.
+        main.settings.cli_pending_per_address = 4
+        for e in list(main.cli_store_tokens._store.values())[:2]:
+            e["status"] = "delivered"
+        self.assertEqual(post(self.client), 200)
+
+    def test_requests_arriving_together_are_counted_at_the_put(self):
+        # The cap is checked again after the body is read: requests that came in
+        # meanwhile count. NEGATIVE CONTROL: drop the second check and this is 200.
+        self.addCleanup(setattr, main, "cli_signs", main.cli_signs)
+        main.cli_signs = session.CliSignStore()
+        real = main._read_capped
+
+        async def meanwhile(request, maxb):
+            for i in range(4):           # four other requests from this address, while it is read
+                main.cli_signs.put("other-%d" % i, {"addr": "testclient", "status": "pending"})
+            return await real(request, maxb)
+        with patch.object(main, "_read_capped", meanwhile):
+            r = self.client.post("/sign/cli/request", content=json.dumps(
+                {"architecture": "a", "packages": [{"package": "A", "hash": "h", "group": "lcg"}]}))
+        self.assertEqual(r.status_code, 429, r.text)
+
     def test_bad_requests(self):
         for body in ({"group": "LCG"}, {"group": "a/b"}, [], "x"):
             self.assertEqual(self.client.post("/store/cli/request", content=json.dumps(body)).status_code,
