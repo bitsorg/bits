@@ -21,10 +21,16 @@ def _descriptors(creds):
     return [PublicKeyCredentialDescriptor(id=base64url_to_bytes(c["id"])) for c in creds]
 
 
+def _uv(settings):
+    """Ask for user verification as it is checked: a key that skips the PIN when only
+    asked to "prefer" it fails verification with no reason given (B3)."""
+    return (UserVerificationRequirement.REQUIRED if settings.webauthn_require_uv
+            else UserVerificationRequirement.PREFERRED)
+
+
 def registration_options(settings, user, existing):
     """Return ``(options_json, challenge_bytes)`` for navigator.credentials.create."""
-    uv = (UserVerificationRequirement.REQUIRED if settings.webauthn_require_uv
-          else UserVerificationRequirement.PREFERRED)
+    uv = _uv(settings)
     # residentKey=required: the passkey MUST be discoverable, because the
     # cross-device approve page offers it without naming the user (usernameless
     # get() with empty allowCredentials). Required (not preferred) fails fast at
@@ -57,7 +63,7 @@ def authentication_options(settings, challenge, user_creds):
     opts = generate_authentication_options(
         rp_id=settings.rp_id, challenge=challenge,
         allow_credentials=_descriptors(user_creds),
-        user_verification=UserVerificationRequirement.PREFERRED)
+        user_verification=_uv(settings))
     return options_to_json(opts)
 
 

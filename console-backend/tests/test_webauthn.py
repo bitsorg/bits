@@ -161,6 +161,13 @@ class TestDigestBinding(unittest.TestCase):
         with self.assertRaises(Exception):
             webauthn_rp.verify_authentication(s_uv, assertion, digest, cred)  # UV on: reject
 
+    def test_verification_is_asked_as_it_is_checked(self):
+        # B3: "preferred" let a key skip the PIN, then verification refused it.
+        for env, want in (({}, "required"), ({"BITS_WEBAUTHN_REQUIRE_UV": "0"}, "preferred")):
+            s = config.Settings(env=dict({"BITS_WEBAUTHN_RP_ID": RP_ID, "BITS_WEBAUTHN_ORIGIN": ORIGIN}, **env))
+            got = json.loads(webauthn_rp.authentication_options(s, b"c" * 32, []))
+            self.assertEqual(got["userVerification"], want)
+
 
 class TestRegChallengeStore(unittest.TestCase):
     def test_bounded_and_single_use(self):

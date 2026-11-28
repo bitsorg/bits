@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Fix]** bits-console backend: a passkey approval asks for user verification (PIN, biometrics) as `BITS_WEBAUTHN_REQUIRE_UV` checks it: asked as "preferred", a key could skip it and the approval then failed with no reason given.
 - **[Fix]** bits-console backend: a build pre-approval (`/preapprove/request`) needs at least one group: with none, the admin check passed for anyone with a passkey, and the record blocked the build's real pre-approval for its lifetime.
 - **[Improvement]** bits-console backend: the admin policy is resolved off the event loop in every async handler (builds, pipeline and file actions, pre-approvals, `bits sign` approvals, enrolment grants, CI variables): reading the group tree from GitLab, once a minute, stalled every other request meanwhile.
 - **[Improvement]** The user guide and the console backend's README say what a console pre-approval vouches for: whatever the pipeline's jobs upload, approved before it exists, so the trust is in the build host and the CI file on a protected ref; a `bits certify` approval names the packages.
