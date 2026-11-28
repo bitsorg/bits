@@ -551,6 +551,16 @@ the socket, `BITS_FORGE_OPS_TOKEN`, `BITS_FORGE_READ_TOKEN`,
 `BITS_ADMIN_RESOLVE_TOKEN` and the S3 keys are used as before. `BITS_ORCH_STORE_ANONYMOUS=1` reads a public
 store with unsigned requests (at `BITS_ORCH_S3_ENDPOINT`, https).
 
+**What an approval proves**: each approval record keeps the passkey assertion, the
+challenge it answered, and the binding and nonce the challenge was computed from
+(`approvals.verify_binding`): a pre-approval names its build and groups (a CLI one its
+packages too), a standing approval its schedule's content, a batch's its builds. The
+worker certifies on these rows of `orch.db`, which the backend writes, and does not
+check the assertions again: a backend taken over can write itself an approval. The
+backend is therefore inside the signing trust boundary, although it never holds the
+signer's or the store writer's credentials. The worker checking each assertion against
+a copy of the passkeys of its own is planned.
+
 **The backend's own records**: a store token it issues (`/store/token`, `bits login
 --group`, a build job's, a store-admin action's, with what the action is for) is a
 `store.token` event in the audit chain, written before the token is handed out: when

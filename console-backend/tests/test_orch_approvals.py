@@ -68,6 +68,10 @@ class TestPreapproveDB(_WithDB, tp.TestPreapprove):
         (r,) = self._rows()
         self.assertEqual((r["kind"], r["via"], r["approver"]), ("preapproval", "console", "alice"))
         self.assertIn("clientDataJSON", r["assertion"])
+        # A1: the passkey signed the build and its groups, not a bare nonce.
+        self.assertTrue(approvals.verify_binding(r))
+        self.assertFalse(approvals.verify_binding(dict(r, groups='["atlas", "lcg"]')))
+        self.assertFalse(approvals.verify_binding(dict(r, subject="pipe-124")))
 
 
 class TestCliPreapproveDB(_WithDB, tcp.TestCliPreapprove):
@@ -77,6 +81,9 @@ class TestCliPreapproveDB(_WithDB, tcp.TestCliPreapprove):
         self.assertEqual(r["via"], "cli")
         self.assertTrue(json.loads(r["packages"]))
         self.assertTrue(r["challenge"])
+        self.assertTrue(approvals.verify_binding(r))
+        self.assertFalse(approvals.verify_binding(dict(r, packages=json.dumps(json.loads(r["packages"])[1:]))))
+        self.assertEqual(list(json.loads(r["binding"])), ["nonce"])    # the packages once, not in listings
 
 
 class StoreTest(unittest.TestCase):
@@ -144,9 +151,9 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(kinds, ["approval.granted", "approval.used", "approval.used"])
         self.assertIsNone(approvals.use_standing(self.conn, sched, sha, [], 4))
         (row,) = approvals.listing(self.conn, active_only=False)
-        self.assertTrue(approvals.verify_standing(row))
+        self.assertTrue(approvals.verify_binding(row))
         self.conn.execute("UPDATE approvals SET groups = '[\"lcg\", \"atlas\"]'")
-        self.assertFalse(approvals.verify_standing(
+        self.assertFalse(approvals.verify_binding(
             self.conn.execute("SELECT * FROM approvals").fetchone()))   # tampered
 
     def test_listing_by_community_before_the_limit(self):

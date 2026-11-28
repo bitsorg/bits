@@ -351,7 +351,7 @@ class BatchApprovalTest(_Queue):
                           _build(pkg="C", CERTIFY="true"))
         aid = self._grant(ids)
         self.assertIsNone(self._grant(ids))                 # one per batch
-        self.assertTrue(approvals.verify_standing(approvals.get(self.conn, aid)))
+        self.assertTrue(approvals.verify_binding(approvals.get(self.conn, aid)))
         then = approvals.preapprove_queued
         bq.dispatch(self.conn, self.forge, self.hosts, then)       # A on bits, B on pc
         pre = replay.preapproval_at(self.conn, 101, db.now_ms())

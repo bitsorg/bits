@@ -1310,7 +1310,7 @@ async def queue_builds(request: Request):
     out = {"batch": batch, "entries": ids, "approval": None, "approval_error": why}
     if creds:
         nonce = secrets.token_bytes(16)
-        challenge = approvals.standing_challenge(
+        challenge = approvals.bound_challenge(
             approvals.queue_binding(batch, community, groups, digests), nonce)
         req_id = secrets.token_urlsafe(24)
         _queue_pending.put(req_id, {"user": data["user"], "batch": batch,
@@ -1715,9 +1715,9 @@ async def standing_request(request: Request):
     if not creds:
         raise HTTPException(400, "no passkey enrolled; enrol first")
     # The passkey signs exactly this binding (plus a fresh nonce); the record keeps
-    # both, so the approval can be checked again later (approvals.verify_standing).
+    # both, so the approval can be checked again later (approvals.verify_binding).
     nonce = secrets.token_bytes(16)
-    challenge = approvals.standing_challenge(
+    challenge = approvals.bound_challenge(
         approvals.standing_binding(schedule, sha, groups, runs, days), nonce)
     req_id = secrets.token_urlsafe(24)
     _standing_pending.put(req_id, {"user": data["user"], "schedule": schedule, "sha256": sha,

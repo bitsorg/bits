@@ -1371,11 +1371,13 @@ async def preapprove_request(request: Request):
     creds = credstore.get(user)
     if not creds:
         raise HTTPException(400, "no passkey enrolled; enrol first")
-    # No manifest yet, so the challenge is a fresh nonce; the pre-approval RECORD
-    # binds build_id + groups + user, which the certifier checks.
-    challenge = secrets.token_bytes(32)
+    # No manifest yet: the passkey signs the build and its groups (and a nonce), so
+    # the record can be checked against its assertion later (verify_binding).
+    nonce = secrets.token_bytes(16)
+    challenge = orch_approvals.bound_challenge(orch_approvals.preapproval_binding(build_id, groups, []),
+                                               nonce)
     await _pa(preapprovals.put, build_id, {"groups": groups, "user": user, "challenge": challenge,
-                                "status": "pending"})
+                                           "nonce": nonce, "status": "pending"})
     options = json.loads(webauthn_rp.authentication_options(settings, challenge, creds))
     return {"build_id": build_id, "groups": groups, "publicKey": options}
 
@@ -1543,14 +1545,16 @@ async def cli_preapprove_request(request: Request):
     existing = await _pa(preapprovals.get, build_id)
     if existing and existing["status"] == "approved":
         raise HTTPException(409, "build %s is already pre-approved" % build_id)
-    # The passkey signs over a digest of exactly what is approved.
-    digest = hashlib.sha256(json.dumps([build_id, groups, packages]).encode()).digest()
+    # The passkey signs exactly what is approved (and a nonce: verify_binding).
+    nonce = secrets.token_bytes(16)
+    challenge = orch_approvals.bound_challenge(
+        orch_approvals.preapproval_binding(build_id, groups, packages), nonce)
     req_id = secrets.token_urlsafe(24)
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
     _caller_address(cli_preapprovals, request)   # again, after the awaits above
     cli_preapprovals.put(req_id, {"build_id": build_id, "groups": groups, "addr": addr,
                                   "packages": packages, "code": code, "shown": shown,
-                                  "challenge": _new_challenge(digest), "status": "pending",
+                                  "challenge": challenge, "nonce": nonce, "status": "pending",
                                   "approved_by": None})
     return {"request_id": req_id, "code": code, "build_id": build_id, "groups": groups,
             "packages": len(packages)}
@@ -1631,7 +1635,7 @@ async def cli_preapprove_approve(req_id: str, request: Request):
             raise HTTPException(409, "build %s is already pre-approved" % req["build_id"])
         if not await _pa(preapprovals.approve, req["build_id"], {
                 "groups": req["groups"], "user": user, "status": "approved", "via": "cli",
-                "packages": req["packages"], "challenge": req["challenge"]},
+                "packages": req["packages"], "challenge": req["challenge"], "nonce": req["nonce"]},
                 assertion=assertion):
             raise HTTPException(409, "build %s is already pre-approved" % req["build_id"])
     except BaseException:

@@ -14,10 +14,9 @@ orchestrator's database.
   as each starts, a run of it becomes the pre-approval of its pipeline.
 
 Each record keeps the passkey assertion that approved it and the challenge it
-answered. A standing approval also keeps the exact binding and nonce its
-challenge was computed from, so `verify_standing` can check later that the
-passkey signed what the record says; a pre-approval's binding is checked when it
-is granted (a console one's challenge is a plain nonce). Every grant, use and
+answered, and the exact binding and nonce the challenge was computed from, so
+`verify_binding` can check later that the passkey signed what the record says
+(not a pre-approval a queued build took: its batch's approval is the one). Every grant, use and
 revocation is an event in the hash-chained log.
 
 `Preapprovals` is what the sign path in main.py talks to. Pending pre-approvals
@@ -157,16 +156,19 @@ class Preapprovals:
             return self._mem.approve(build_id, data, assertion)
         now = db.now_ms()
         challenge = data.get("challenge") or b""
+        nonce = data.get("nonce") or b""
+        binding = {"nonce": nonce.hex()} if nonce else {}   # the text: from the row (verify_binding)
         with _open(path) as conn:
             with db.transaction(conn):
                 if _active(conn, "preapproval", build_id, now) is not None:
                     return False
                 cur = conn.execute(
                     "INSERT INTO approvals (kind, subject, groups, approver, via, packages,"
-                    " assertion, challenge, created_ms, expires_ms, sign_cap)"
-                    " VALUES ('preapproval', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " binding, assertion, challenge, created_ms, expires_ms, sign_cap)"
+                    " VALUES ('preapproval', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (build_id, json.dumps(sorted(data.get("groups") or [])), data["user"],
                      data.get("via") or "console", json.dumps(data.get("packages") or []),
+                     json.dumps(binding),
                      _assertion_text(assertion),
                      challenge.hex() if isinstance(challenge, (bytes, bytearray)) else "",
                      now, now + PREAPPROVAL_TTL_MS, self._cap))
@@ -187,22 +189,32 @@ def standing_binding(schedule, sha256, groups, runs, days):
     return json.dumps(["standing", schedule, sha256, sorted(groups), int(runs), float(days)])
 
 
-def standing_challenge(binding, nonce):
+def bound_challenge(binding, nonce):
     return hashlib.sha256(hashlib.sha256(binding.encode()).digest() + nonce).digest()
 
 
-def verify_standing(row):
+def preapproval_binding(build_id, groups, packages):
+    """The exact text a pre-approval's passkey challenge is computed from."""
+    return json.dumps(["preapproval", str(build_id), sorted(groups), list(packages)])
+
+
+def verify_binding(row):
     """Does the record's stored challenge come from its own binding and nonce
     (i.e. did the passkey sign what the record says)? The assertion itself is
     checked against that challenge by WebAuthn when it is granted."""
     b = json.loads(row["binding"])
-    if "queue" in b:
+    if row["kind"] == "preapproval":
+        if "nonce" not in b:                    # a queued build's, or one from before
+            return False
+        exact = preapproval_binding(row["subject"], json.loads(row["groups"]), json.loads(row["packages"]))
+        b = dict(b, hashed=exact)
+    elif "queue" in b:
         exact = queue_binding(b["queue"], b["community"], json.loads(row["groups"]), b["digests"])
     else:
         exact = standing_binding(b["schedule"], b["sha256"], json.loads(row["groups"]), b["runs"],
                                  b["days"])
     return (b.get("hashed") == exact and
-            standing_challenge(exact, bytes.fromhex(b.get("nonce", ""))).hex() == row["challenge"])
+            bound_challenge(exact, bytes.fromhex(b.get("nonce", ""))).hex() == row["challenge"])
 
 
 def standing_subject(schedule, sha256):
@@ -212,7 +224,7 @@ def standing_subject(schedule, sha256):
 
 def grant_standing(conn, schedule, sha256, groups, approver, runs, days, assertion, nonce):
     """Record a standing approval whose passkey assertion answered
-    standing_challenge(standing_binding(...), *nonce*); None when an active one
+    bound_challenge(standing_binding(...), *nonce*); None when an active one
     exists for the same schedule content. Returns its id."""
     if not 1 <= int(runs) <= STANDING_MAX_RUNS or not 0 < float(days) <= STANDING_MAX_DAYS:
         raise ValueError("runs must be 1-%d and days at most %d"
@@ -231,7 +243,7 @@ def grant_standing(conn, schedule, sha256, groups, approver, runs, days, asserti
                          "days": float(days), "nonce": nonce.hex(),
                          "hashed": standing_binding(schedule, sha256, groups, runs, days)}),
              _assertion_text(assertion),
-             standing_challenge(standing_binding(schedule, sha256, groups, runs, days),
+             bound_challenge(standing_binding(schedule, sha256, groups, runs, days),
                                 nonce).hex(), now,
              now + int(float(days) * 86400 * 1000), int(runs)))
         events.append(conn, "approval.granted", "approval:%d" % cur.lastrowid, _actor(approver),
@@ -295,7 +307,7 @@ def queue_subject(batch):
 def grant_queue(conn, batch, community, groups, digests, approver, assertion, nonce):
     """Within the caller's transaction: record the standing approval of a
     queued batch whose passkey assertion answered
-    standing_challenge(queue_binding(...), *nonce*), one run per build, for
+    bound_challenge(queue_binding(...), *nonce*), one run per build, for
     QUEUE_DAYS, and give the builds started already their pre-approvals. None
     when the batch has one, else (its id, the pipelines pre-approved)."""
     binding = queue_binding(batch, community, groups, digests)
@@ -309,7 +321,7 @@ def grant_queue(conn, batch, community, groups, digests, approver, assertion, no
         (queue_subject(batch), json.dumps(sorted(groups)), approver,
          json.dumps({"queue": batch, "community": community, "digests": list(digests),
                      "nonce": nonce.hex(), "hashed": binding}),
-         _assertion_text(assertion), standing_challenge(binding, nonce).hex(), now,
+         _assertion_text(assertion), bound_challenge(binding, nonce).hex(), now,
          now + QUEUE_DAYS * 86400 * 1000, len(digests)))
     events.append(conn, "approval.granted", "approval:%d" % cur.lastrowid, _actor(approver),
                   {"approval": cur.lastrowid, "kind": "standing", "queue": batch,
