@@ -2089,9 +2089,8 @@ def doFinalSync(spec, specs, args, syncHelper):
   elif not spec["revision"].startswith("local") and not is_virtual_package(spec):
     stored = syncHelper.upload_symlinks_and_tarball(spec) is not False   # False: kept here
     if stored and getattr(syncHelper, "writeStore", ""):  # the store has it: prune may drop the local copy
-      from bits_helpers.arch import effective_arch as _store_arch
       from bits_helpers.cleanup import mark_in_store
-      mark_in_store(args.workDir, _store_arch(spec, args.architecture), spec["hash"])
+      mark_in_store(args.workDir, effective_arch(spec, args.architecture), spec["hash"])
     # Log (info level) that a freshly built tarball was pushed to the write store.
     # Reused packages (cachedTarball) are already there and were marked
     # "[from store]" at build time, so they are skipped here.
@@ -2107,7 +2106,6 @@ def doFinalSync(spec, specs, args, syncHelper):
 
   # A pip package: what pip installed recorded; built here and unpinned, pinned
   if pip_recipe(spec.get("recipe")) and not spec["revision"].startswith("local"):
-    from bits_helpers.arch import effective_arch   # as below: the name is local to this function
     _arch = effective_arch(spec, args.architecture)
     pip_pins.after_build(spec, syncHelper, pip_pins.key(spec, specs, _arch),
                          _pkg_install_path(args.workDir, _arch, spec),
@@ -2118,8 +2116,6 @@ def doFinalSync(spec, specs, args, syncHelper):
   # the upload is done, reclaim the space — mirroring the in-build CAN_DELETE
   # behaviour for the no-write-store case. Safe if it was never created.
   if getattr(args, "aggressiveCleanup", False) and getattr(syncHelper, "writeStore", ""):
-    from bits_helpers.utilities import resolve_store_path, ver_rev
-    from bits_helpers.arch import effective_arch
     _arch = effective_arch(spec, args.architecture)
     _tar = os.path.join(args.workDir, resolve_store_path(_arch, spec["hash"]),
                         "{}-{}.{}.tar.gz".format(spec["package"], ver_rev(spec), _arch))
@@ -2158,11 +2154,10 @@ def doFinalSync(spec, specs, args, syncHelper):
   # cleanup never has to walk the install tree to size this package.
   try:
     from bits_helpers.cleanup import touch_sentinel as _touch_sentinel
-    from bits_helpers.utilities import ver_rev as _ver_rev
     _touch_sentinel(args.workDir, effective_arch(spec, args.architecture), spec["package"],
-                    _ver_rev(spec), record_size=True, family=spec.get("pkg_family", ""))
-  except Exception:
-    pass
+                    ver_rev(spec), record_size=True, family=spec.get("pkg_family", ""))
+  except Exception as exc:   # pylint: disable=broad-except
+    warning("%s: not marked as used for bits cleanup: %s", spec["package"], exc)
 
 
 def _download_time_mode(mode: str) -> str:

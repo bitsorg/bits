@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Fix]** A package built from source gets its `bits cleanup` sentinel (and its recorded size): `doFinalSync` imported `effective_arch` in two of its branches, which made the name local to the whole function, so the touch at its end failed with an UnboundLocalError that was swallowed. Only a later build that found the package installed touched it. A failed touch is now a warning.
 - **[Fix]** `bits cleanup --dry-run` says what the real run would do: with `--min-free` it stops where enough would be freed (it named every package it may evict, as the free space never changed), `--retain --mark-published-from` writes no publish markers (it uses them in memory), and the leftovers report names no "GiB freed" (it said 0.0).
 - **[Fix]** A build that fails records it in its build manifest: `status: failed`, with the package whose build script failed (`failed_package`) or why it stopped (`failure_reason`, e.g. Ctrl-C or an error). `fail()` was never called, so a failed build's manifest said `in_progress` for ever.
 - **[Fix]** `bits sign --sign-via-service` does not follow a redirect from the signing service: urllib carried the CI ID token (the `Authorization` header) to wherever it pointed. A redirect is now an error.

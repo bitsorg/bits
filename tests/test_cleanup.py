@@ -718,6 +718,23 @@ class MarkInStoreTest(unittest.TestCase):
         helper.upload_symlinks_and_tarball.assert_called_once()
         return os.path.exists(os.path.join(d, ".in-store"))
 
+    def test_the_sentinel_stands_beside_the_install_tree(self):
+        # A shared family package's sentinel: share/externals/A/1-1, not <build arch>/A/1-1.
+        # NEGATIVE CONTROL: pass args.architecture and no family and this fails.
+        from bits_helpers import build
+        wd = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, wd, True)
+        spec = {"package": "A", "version": "1", "revision": "1", "hash": "ab" + "c" * 38,
+                "requires": [], "full_requires": [], "full_runtime_requires": [],
+                "architecture": "share", "pkg_family": "externals"}
+        args = Namespace(workDir=wd, architecture=ARCH, manifest=None, aggressiveCleanup=False,
+                         storeIntegrity=False)
+        with patch.object(build, "createDistLinks"), patch.object(build, "package_info"), \
+             patch("bits_helpers.cleanup.touch_sentinel") as touch:
+            build.doFinalSync(spec, {"A": spec}, args, MagicMock(writeStore=""))
+        touch.assert_called_once_with(wd, "share", "A", "1-1", record_size=True,
+                                      family="externals")
+
     def test_one_not_to_be_redistributed(self):
         self.assertIsNone(self._sync("b3://store", private=False))     # never to a store anyone may read
         self.assertTrue(self._sync("bits-store+https://h/store", private=True))
