@@ -88,6 +88,9 @@ class StoreBuildTokenTest(_DB):
         with self.assertRaises(jwt.InvalidSignatureError):         # not the user key
             jwt.decode(tok, Ed25519PrivateKey.from_private_bytes(USER_SEED).public_key(),
                        algorithms=["EdDSA"], audience="example-site/store")
+        from console_backend.orch import events                    # S8: in the audit chain
+        (e,) = [e for e in events.since(self.conn) if e["kind"] == "store.token"]
+        self.assertEqual((e["actor"], e["payload"]["jti"]), ({"kind": "ci", "id": "build:77"}, c["jti"]))
 
     def test_its_capabilities(self):
         self.assertEqual(build_capabilities("x86_64-el9"), [

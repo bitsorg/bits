@@ -29,6 +29,7 @@ from fastapi.responses import RedirectResponse
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from .orch import approvals as orch_approvals
+from .orch import events as orch_events
 from .orch import read_tokens as orch_read_tokens
 
 try:  # bits_helpers is provided by the surrounding bits repo (on PYTHONPATH).
@@ -69,12 +70,13 @@ _unavailable_logged = [0.0]
 
 @app.exception_handler(orch_approvals.StoreError)
 async def _approvals_unavailable(request: Request, exc):
-    """The approvals database cannot be read or written: fail closed. Logged at
-    most once a minute (the status lookup is unauthenticated)."""
+    """The orchestrator's database (approvals, the audit chain) cannot be read or
+    written: fail closed. Logged at most once a minute."""
     if time.time() - _unavailable_logged[0] > 60:
         _unavailable_logged[0] = time.time()
         audit.record("approvals_unavailable", error=str(exc)[:200])
-    return JSONResponse({"detail": "approvals store unavailable"}, status_code=503)
+    return JSONResponse({"detail": "the orchestrator's database (approvals, audit chain) is "
+                                   "unavailable: %s" % str(exc)[:200]}, status_code=503)
 
 
 async def _pa(fn, *args, **kw):
@@ -900,7 +902,8 @@ async def store_admin_sbom(pipeline: int, request: Request, build: str = ""):
     from bits_helpers.download import getUrlChecksum  # the surrounding bits repo's
     url, sub = settings.store_admin_url, "admin:" + data["user"]
     # a token per question: one with POST is refused whole by a bits-store before 0.8.8
-    sign = lambda caps: _sign_store_token(sub, "admin", caps, store_admin.TOKEN_TTL, "admin", view="sbom")["token"]
+    sign = lambda caps: _sign_store_token(sub, "admin", caps, store_admin.TOKEN_TTL, "admin",
+                                          chained=False, view="sbom")["token"]   # reads only
 
     def ask():
         _, access = store_admin.get(url, "access", [], sign([("GET", "/_admin/access")]))
@@ -943,7 +946,8 @@ async def store_admin_view(view: str, request: Request):
     except ValueError as exc:
         raise HTTPException(400, "query: %s" % exc)
     out = await run_in_threadpool(_sign_store_token, "admin:" + data["user"], "admin",
-                                  [("GET", "/_admin/**")], store_admin.TOKEN_TTL, "admin", view=view)
+                                  [("GET", "/_admin/**")], store_admin.TOKEN_TTL, "admin",
+                                  chained=False, view=view)                     # a read
     try:
         code, body = await run_in_threadpool(store_admin.get, settings.store_admin_url, view, pairs, out["token"])
     except store_admin.Unreachable as exc:
@@ -974,9 +978,11 @@ async def store_admin_action(action: str, request: Request):
         payload = store_admin.body(body)
     except ValueError as exc:
         raise HTTPException(400, "body: %s" % exc)
-    out = await run_in_threadpool(_sign_store_token, "admin:" + data["user"], "admin",
-                                  [("PUT", "/_admin/" + action)], store_admin.TOKEN_TTL, "admin", action=action)
     what = {k: str(v)[:500] for k, v in payload.items() if k in store_admin.AUDITED}
+    # Its token is an event of the audit chain, with what it is for: before the action.
+    out = await run_in_threadpool(_sign_store_token, "admin:" + data["user"], "admin",
+                                  [("PUT", "/_admin/" + action)], store_admin.TOKEN_TTL, "admin",
+                                  action=action, **what)
     try:
         code, answer = await run_in_threadpool(store_admin.put, settings.store_admin_url, action, body, out["token"])
     except store_admin.Unreachable as exc:
@@ -1015,9 +1021,11 @@ def _store_token_signature(data, signer="user"):
     return sig
 
 
-def _sign_store_token(user, group, caps, ttl, signer="user", **audit_extra):
+def _sign_store_token(user, group, caps, ttl, signer="user", chained=True, **audit_extra):
     """Sign and audit a store token: {token, group, expires, capabilities}, with the
-    key of *signer*: user, build (*user* build:<job>) or admin (admin:<user>)."""
+    key of *signer*: user, build (*user* build:<job>) or admin (admin:<user>). Unless
+    not *chained* (an admin's read of a view), it is an event in the orchestrator's
+    audit chain first (with BITS_ORCH_DB): not written, no token (503)."""
     args = (settings.store_token_issuer, settings.store_token_audience)
     kid, route, _, key = _store_key(signer)
     kind = {"signer": signer}
@@ -1036,6 +1044,12 @@ def _sign_store_token(user, group, caps, ttl, signer="user", **audit_extra):
         raise HTTPException(503, "store tokens: %s" % exc)
     except (RuntimeError, OSError) as exc:
         raise HTTPException(502, "store token not signed: %s" % exc)
+    if chained and settings.orch_db:
+        actor = (orch_events.Actor("ci", user[:128]) if signer == "build"
+                 else orch_events.Actor("person", user.split(":", 1)[-1][:128]))
+        orch_approvals.record(settings.orch_db, "store.token", "store:%s" % group, actor,
+                              dict(audit_extra, jti=jti, signer=signer, expires=now + ttl,
+                                   capabilities=[[m, p] for m, p in caps]))
     audit.record("store_token", user=user, group=group, jti=jti, exp=now + ttl,
                  principal="build" if signer == "build" else "human", **audit_extra)
     return {"token": tok, "group": group, "expires": now + ttl,

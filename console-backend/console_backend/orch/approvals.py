@@ -54,10 +54,13 @@ def _actor(user):
     return events.Actor("person", user)
 
 
+RECORD_BUSY_MS = 15000
+
+
 @contextlib.contextmanager
-def _open(path):
+def _open(path, busy_ms=API_BUSY_MS):
     try:
-        conn = db.open_checked(path, busy_ms=API_BUSY_MS)
+        conn = db.open_checked(path, busy_ms=busy_ms)
     except (db.SchemaError, sqlite3.Error) as e:
         raise StoreError(str(e))
     try:
@@ -66,6 +69,18 @@ def _open(path):
         raise StoreError(str(e))
     finally:
         conn.close()
+
+
+def record(path, kind, subject, actor, payload):
+    """Append one event to the audit chain at *path*, for an action of the API's own
+    (a store token issued): done before the action, so none happens unrecorded. It
+    waits for the worker's write longer than a read would (a build job needs it)."""
+    with _open(path, busy_ms=RECORD_BUSY_MS) as conn:
+        try:
+            with db.transaction(conn):
+                events.append(conn, kind, subject, actor, payload)
+        except (RuntimeError, ValueError) as e:     # restored from an older copy; too big
+            raise StoreError(str(e))
 
 
 def _assertion_text(assertion):

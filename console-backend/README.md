@@ -549,6 +549,14 @@ the socket, `BITS_FORGE_OPS_TOKEN`, `BITS_FORGE_READ_TOKEN`,
 `BITS_ADMIN_RESOLVE_TOKEN` and the S3 keys are used as before. `BITS_ORCH_STORE_ANONYMOUS=1` reads a public
 store with unsigned requests (at `BITS_ORCH_S3_ENDPOINT`, https).
 
+**The backend's own records**: a store token it issues (`/store/token`, `bits login
+--group`, a build job's, a store-admin action's, with what the action is for) is a
+`store.token` event in the audit chain, written before the token is handed out: when
+it cannot be written, there is no token (503, with the reason; a build job then fails).
+An admin's read of the store's views is not, nor the worker's own minute tokens for
+`PUT /_admin/written` and the problems read (logged, `principal=worker`). Logins,
+builds started and refusals are log lines (`audit.py`), not chained.
+
 **The outside copy** (`orch/outside.py`, M4): with `BITS_ORCH_AUDIT_URL` and
 `BITS_ORCH_AUDIT_TOKEN`, the worker sends the event log to the audit-log service
 (bits-services `audit-log/`; on the same host for now, on another node later),

@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Improvement]** bits-console backend: every store token it issues (`/store/token`, `bits login --group`, build jobs', store-admin actions with what they are for) is a `store.token` event in the orchestrator's audit chain, copied to audit-log, before it is handed out; when the chain cannot be written, no token (503). They were log lines only.
 - **[Fix]** bits-console backend: one client address may hold at most `BITS_CLI_PENDING_PER_ADDRESS` (4) pending `bits login`, `bits sign` or `bits certify` requests in each store (429 beyond): the stores drop the oldest when full, so anyone could push out another person's pending login, and hold up to 64 manifests of 4 MiB.
 - **[Change]** bits-console backend: `GET /preapproval/{build_id}` is gone (410): it answered anyone whether a user administers an approved build's groups, for the manifests CI's merge gate, which the orchestrator retired.
 - **[Fix]** bits-console backend: a passkey file (`BITS_WEBAUTHN_CREDENTIALS`) that cannot be read stops the backend from starting: it was read as empty, and the next enrolment wrote a file with one passkey over all the others. Each write is synced and keeps the file it replaces as `.bak`.

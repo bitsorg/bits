@@ -49,6 +49,33 @@ class StoreTokenIssueTest(unittest.TestCase):
         self.assertEqual(c["cap"], [{"m": m, "p": p} for m, p in admin_capabilities("lcg")])
         self.assertEqual(jwt.get_unverified_header(r.json()["token"])["kid"], "console-1")
 
+    def test_a_token_is_an_event_of_the_audit_chain(self):
+        # S8. NEGATIVE CONTROL: chain nothing and the events table stays empty.
+        import os
+        import shutil
+        import tempfile
+        from console_backend.orch import db, events
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "orch.db")
+        conn = db.connect(path)
+        db.migrate(conn)
+        self.addCleanup(conn.close)
+        _configure(BITS_ORCH_DB=path)
+        r = self._post("alice", {"group": "lcg"})
+        self.assertEqual(r.status_code, 200, r.text)
+        (e,) = [e for e in events.since(conn) if e["kind"] == "store.token"]
+        payload = e["payload"]
+        self.assertEqual((e["subject"], e["actor"], payload["signer"]),
+                         ("store:lcg", {"kind": "person", "id": "alice"}, "user"))
+        self.assertEqual(payload["jti"], jwt.decode(r.json()["token"], options={"verify_signature": False})["jti"])
+        self.assertIsNone(events.verify(conn)[1])
+        # The chain cannot be written: no token.
+        _configure(BITS_ORCH_DB=os.path.join(d, "gone.db"))
+        r = self._post("alice", {"group": "lcg"})
+        self.assertEqual(r.status_code, 503)
+        self.assertNotIn("token", r.json())
+
     def test_overall_admin_any_group(self):
         self.assertEqual(self._post("carol", {"group": "lhcb"}).status_code, 200)
 

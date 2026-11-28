@@ -160,6 +160,31 @@ class StoreAdminTest(unittest.TestCase):
             self.assertEqual(self.put("carol", "/store-admin/delete", b"{}").status_code, 502, answer)
             self.assertEqual(self.audited[-1][1]["code"], 502)
 
+    def test_an_action_is_an_event_of_the_audit_chain_first(self):
+        # S8: its token, with what it is for, is chained before bits-store is asked;
+        # a read of a view is not. NEGATIVE CONTROL: no chain, no event.
+        import os
+        import shutil
+        import tempfile
+        from console_backend.orch import db, events
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "orch.db")
+        conn = db.connect(path)
+        db.migrate(conn)
+        self.addCleanup(conn.close)
+        _configure(BITS_ORCH_DB=path)
+        self.answer = Answer(200, {"added": True})
+        self.assertEqual(self.put("carol", "/store-admin/withdraw", b'{"binding": "/r", "why": "x"}').status_code, 200)
+        self.assertEqual(self.get("carol", "/store-admin/objects?binding=%2Fstore").status_code, 200)
+        chained = [e for e in events.since(conn) if e["kind"] == "store.token"]
+        self.assertEqual([(e["actor"]["id"], e["payload"]["action"], e["payload"]["binding"]) for e in chained],
+                         [("carol", "withdraw", "/r")])
+        _configure(BITS_ORCH_DB=os.path.join(d, "gone.db"))
+        n = len(self.calls)
+        self.assertEqual(self.put("carol", "/store-admin/withdraw", b'{"binding": "/r"}').status_code, 503)
+        self.assertEqual(len(self.calls), n)                      # bits-store not asked
+
     def test_actions_refused(self):
         n = len(self.calls)
         for user, path, body, code in ((None, "/store-admin/withdraw", b"{}", 401), ("alice", "/store-admin/withdraw", b"{}", 403),
