@@ -2068,6 +2068,8 @@ Evict packages from a **persistent workDir** based on last-use age and/or availa
 bits prune [options]
 ```
 
+Each run first gives an install tree without a sentinel (`.packages/<arch>/[<family>/]<package>/<version>`) one, as if used now: a bits before 2026-11-27 put a family's or another effective architecture's sentinel elsewhere, and its tree was never evicted. Such a tree is evicted once it is as old as `--max-age`, or by disk pressure; one written in the last day is left for a later run, as a build may be on it.
+
 | Option | Default | Description |
 |--------|---------|-------------|
 | `-w DIR`, `--work-dir DIR` | `sw` | workDir to manage. |

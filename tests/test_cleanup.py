@@ -294,6 +294,32 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
             doCleanup(self._args(), parser=None)
         self.assertEqual(cm.exception.code, 0)
 
+    def test_a_tree_without_a_sentinel_gets_one_and_is_evicted_later(self):
+        tree = os.path.join(self.tmpdir, "share", "fam", "pkg", "1.0-1")   # family, other arch
+        os.makedirs(tree)
+        open(os.path.join(tree, ".build-hash"), "w").close()
+        args = dict(vars(self._args(max_age=7.0)), allArchitectures=True)
+        spath = sentinel_path(self.tmpdir, "share", "pkg", "1.0-1", family="fam")
+        with self.assertRaises(SystemExit):                                # no sentinel at all
+            doCleanup(Namespace(**args), parser=None)
+        self.assertFalse(os.path.exists(spath))                            # a build may be on it
+        t = time.time() - 2 * 86400
+        os.utime(os.path.join(tree, ".build-hash"), (t, t))
+        os.makedirs(os.path.join(self.tmpdir, ARCH, "pkg", "2.0-1"))        # not a tree: no hash
+        old = sentinel_path(self.tmpdir, ARCH, "pkg", "1.0-1")               # where 0388 put it
+        os.makedirs(os.path.dirname(old))
+        open(old, "w").close()
+        doCleanup(Namespace(**dict(args, dryRun=True)), parser=None)
+        self.assertFalse(os.path.exists(spath))                            # a dry run writes none
+        doCleanup(Namespace(**args), parser=None)
+        self.assertTrue(os.path.exists(spath))                             # used now: kept
+        self.assertTrue(os.path.isdir(tree))
+        self.assertFalse(os.path.exists(sentinel_path(self.tmpdir, ARCH, "pkg", "2.0-1")))
+        t = time.time() - 10 * 86400
+        os.utime(spath, (t, t))
+        doCleanup(Namespace(**args), parser=None)
+        self.assertFalse(os.path.exists(tree))                             # and evicted when old
+
     def test_locked_package_not_evicted(self):
         """A package whose sentinel flock is held by another job is skipped."""
         self._make_pkg("locked_pkg", "1.0-1", age_days=20)

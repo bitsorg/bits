@@ -656,6 +656,38 @@ def _iter_install_dirs(archdir, max_depth=3):
             dirs[:] = []
 
 
+def adopt_unsentinelled(work_dir, dry_run=False):
+    """Give every install tree without a sentinel one, used now: a bits before 2026-11-27
+    put a family's or another effective architecture's elsewhere, and such trees were never
+    evicted. Not touch_sentinel (it marks a tree in use), nor a tree a build may be writing."""
+    root, added = abspath(work_dir), 0
+    recent = time.time() - LEFTOVER_MIN_DAYS * 86400     # a CI job runs 24 h at most
+    for arch in sorted(_on_disk_arches(root)):
+        for tree in _iter_install_dirs(join(root, arch)):
+            rel = os.path.relpath(tree, root)
+            if rel.count(os.sep) not in (2, 3):         # <arch>/[<family>/]<pkg>/<version>
+                continue
+            spath = join(root, ".packages", rel)
+            try:
+                if exists(spath) or os.path.getmtime(join(tree, ".build-hash")) > recent:
+                    continue
+            except OSError:          # removed meanwhile
+                continue
+            try:
+                if not dry_run:
+                    os.makedirs(dirname(spath), exist_ok=True)
+                    os.close(os.open(spath, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+                added += 1
+            except FileExistsError:
+                pass
+            except OSError as exc:
+                warning("Could not write a sentinel for %s: %s", rel, exc)
+    if added:
+        info("%d install tree(s) without a sentinel %s one", added,
+             "would get" if dry_run else "got")
+    return added
+
+
 def _unlink_quiet(p):
     try:
         os.unlink(p)
@@ -1031,6 +1063,7 @@ def doCleanup(args, parser):
     if stored_tarballs is not None and stored_tarballs < 0:
         stored_tarballs = keep_recent             # --stored-tarballs without DAYS (its const)
     _in_use(work_dir, prune=not dry_run)          # the in-use files of builds gone
+    adopt_unsentinelled(work_dir, dry_run)
     if leftovers or stored_tarballs is not None:
         before = _free_bytes(work_dir)
         n = _remove_leftovers(work_dir, keep_recent, dry_run, assume_stored, leftovers,

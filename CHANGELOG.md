@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Fix]** `bits prune` gives every install tree without a sentinel one, as if used now: a family's or another effective architecture's tree whose sentinel an older bits wrote elsewhere was never evicted (until built or reused again).
 - **[Improvement]** bits-console backend: its approve page (`/approve`) and the dev approver page (`/`) are served with a Content-Security-Policy (scripts of the backend's own origin only, no framing), `nosniff` and `X-Frame-Options: DENY`, as bits-admin's are; their scripts moved to `/approve.js` and `/index.js`, without inline handlers.
 - **[Fix]** Orchestrator: a certified BOM deeper than `<group>/<file>.json` (`lcg/sub/x.json`) is no longer flagged as having no group: bits takes the group from the first directory at any depth, as the set does. A BOM directly at the root still is, and a file that is not `.json` says bits does not read it.
 - **[Fix]** `bits compliance --enforce --key`: every signed manifest that lists a restricted package is checked before anything is removed (it verifies, the key may sign what stays, bits-orchestrator did not number it), and when one fails nothing is: the objects were deleted first and the manifest then refused, so it named objects no longer there.
