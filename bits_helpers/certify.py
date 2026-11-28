@@ -275,7 +275,9 @@ def merge_common_manifest(manifests, default_group=None, valid_days=None,
     # mapping hash -> bytes must stay 1:1, so a genuine same-arch/same-hash but
     # different-sha collision (including a noarch "shared" package packaged
     # non-reproducibly on two platforms into the one shared tree) is still fatal.
-    by_key = {}               # (arch, hash) -> {sha256: (entry, build_id)}, first seen wins
+    # (arch, hash) -> {sha256: {group: (entry, build_id)}}: one entry per group (a group's
+    # certification never takes over another's), first seen wins within a group.
+    by_key = {}
     sources = []
     for man in manifests:
         if not isinstance(man, dict):
@@ -312,8 +314,8 @@ def merge_common_manifest(manifests, default_group=None, valid_days=None,
             chain = _approvals(e, man)
             if chain:
                 entry["approvals"] = _in_order(chain)
-            slot = by_key.setdefault((arch, h), {})
-            have = slot.setdefault(norm_sha(sha), (entry, bid))[0]
+            slot = by_key.setdefault((arch, h), {}).setdefault(norm_sha(sha), {})
+            have = slot.setdefault(entry.get("group") or "", (entry, bid))[0]
             if have is not entry and chain:    # the same object in another certified BOM
                 have["approvals"] = _in_order(have.get("approvals", []) + chain)
             if entry.get("built_by") and not have.get("built_by"):
@@ -323,9 +325,11 @@ def merge_common_manifest(manifests, default_group=None, valid_days=None,
     stale = []                # (package, hash, build_id) claims the store refuted
     packages = []
     for key in sorted(by_key):
-        cands = list(by_key[key].values())
+        by_sha = by_key[key]
+        cands = [next(iter(groups.values())) for groups in by_sha.values()]
         entry = cands[0][0] if len(cands) == 1 else _settle_conflict(key, cands, probe, stale)
-        packages.append(entry)
+        kept = by_sha[norm_sha(entry.get("tarball_sha256"))]
+        packages.extend(kept[g][0] for g in sorted(kept))
     if stale:
         # One summary line: after a store wipe this can be every package of a build.
         warning("certify: %d stale BOM entr%s — the store holds different bytes "

@@ -33,6 +33,18 @@ def _manifest(build_id, pkgs):
 
 class TestMerge(unittest.TestCase):
 
+    def test_an_object_two_groups_certify_is_listed_for_each(self):
+        # NEGATIVE CONTROL: dedup by (arch, hash) alone and lhcb's entry becomes aaa's.
+        lhcb = dict(_manifest("b1", [_pkg("ROOT", "h1", "sha256:aa")]), _source_group="lhcb")
+        aaa = dict(_manifest("b2", [_pkg("ROOT", "h1", "sha256:aa"), _pkg("fmt", "h2", "sha256:bb")]),
+                   _source_group="aaa")
+        pkgs = certify.merge_common_manifest([aaa, lhcb])["packages"]
+        self.assertEqual([(p["hash"], p["group"]) for p in pkgs],
+                         [("h1", "aaa"), ("h1", "lhcb"), ("h2", "aaa")])
+        lhcb2 = dict(_manifest("b3", [_pkg("ROOT", "h1", "sha256:aa")]), _source_group="lhcb")
+        pkgs = certify.merge_common_manifest([lhcb, lhcb2])["packages"]
+        self.assertEqual(len(pkgs), 1)                     # within a group: once
+
     def test_dedup_by_hash_and_sorted(self):
         m1 = _manifest("b1", [_pkg("A", "h1", "sha256:aa"), _pkg("B", "h2", "sha256:bb")])
         m2 = _manifest("b2", [_pkg("A", "h1", "sha256:aa"), _pkg("C", "h3", "sha256:cc")])
