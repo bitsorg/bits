@@ -1807,6 +1807,8 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
     buildErrMsg += f"  • Rebuild with debug:      bits build {spec['package']} --debug\n"
   buildErrMsg += f"  • Please upload the full log to CERNBox/Dropbox if you intend to request support.\n"
 
+  if getattr(args, "manifest", None) is not None:
+    args.manifest.fail("%s@%s" % (spec["package"], spec["version"]), "its build script failed")
   if args.builders > 1:
     # Record a concise entry for the end-of-run failure summary (write_failure_summary).
     fails = getattr(scheduler, "buildFailures", None)

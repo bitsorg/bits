@@ -486,6 +486,11 @@ class BuildManifest:
     # ── Accessors ─────────────────────────────────────────────────────────────
 
     @property
+    def status(self) -> str:
+        """in_progress, complete or failed."""
+        return self._data["status"]
+
+    @property
     def path(self) -> str:
         """Absolute path of the manifest JSON file."""
         return self._path
@@ -696,6 +701,8 @@ class BuildManifest:
         so partial builds are preserved for inspection.
         """
         with self._lock:
+            if self._data["status"] == "complete":
+                return            # a step after the build failed, not the build
             self._data["status"] = "failed"
             self._data["updated_at"] = _now_iso()
             if package_name:
@@ -705,6 +712,18 @@ class BuildManifest:
             self._save()
         self._write_pending()
         debug("manifest: failed at package %s", package_name or "(unknown)")
+
+    def stopped(self, exc: BaseException) -> None:
+        """The build ended with *exc*: failed, unless it was a clean exit or the
+        manifest already says how it ended."""
+        if self.status != "in_progress" or (isinstance(exc, SystemExit)
+                                             and exc.code in (0, None)):
+            return
+        if isinstance(exc, SystemExit):
+            why = "exit %s" % str(exc.code)[:200]
+        else:
+            why = type(exc).__name__ + (": " + str(exc)[:200] if str(exc) else "")
+        self.fail(reason="stopped (%s)" % why)
 
     # ── Serialisation ─────────────────────────────────────────────────────────
 

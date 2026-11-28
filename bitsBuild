@@ -139,7 +139,12 @@ def doMain(args, parser):
     sys.exit(0)
 
   if args.action == "build":
-    doBuild(args, parser)
+    try:
+      doBuild(args, parser)
+    except BaseException as exc:
+      if getattr(args, "manifest", None) is not None:
+        args.manifest.stopped(exc)   # an error or Ctrl-C does not leave it "in_progress"
+      raise
     sys.exit(0)
 
   if args.action == "publish":

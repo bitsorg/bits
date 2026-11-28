@@ -568,6 +568,33 @@ class TestLifecycle(unittest.TestCase):
         data = self._load(m)
         self.assertEqual(data["status"], "complete")
 
+    def test_a_build_stopped_by_an_error_is_failed(self):
+        # NEGATIVE CONTROL: do nothing in stopped() and the status stays in_progress.
+        for exc, status in ((SystemExit(0), "in_progress"), (SystemExit(None), "in_progress"),
+                            (SystemExit(1), "failed"), (KeyboardInterrupt(), "failed"),
+                            (RuntimeError("boom"), "failed")):
+            with self.subTest(exc=exc):
+                m = _make_manifest(tempfile.mkdtemp(dir=self.tmp))
+                m.stopped(exc)
+                with open(m.path) as fh:
+                    self.assertEqual(json.load(fh)["status"], status)
+        m = _make_manifest(tempfile.mkdtemp(dir=self.tmp))
+        m.stopped(SystemExit(2))
+        with open(m.path) as fh:
+            self.assertEqual(json.load(fh)["failure_reason"], "stopped (exit 2)")
+        m = _make_manifest(tempfile.mkdtemp(dir=self.tmp))
+        m.fail("zlib@1", "its build script failed")
+        m.stopped(SystemExit(1))                      # the package failure is kept
+        with open(m.path) as fh:
+            d = json.load(fh)
+        self.assertEqual((d["failed_package"], d["failure_reason"]),
+                         ("zlib@1", "its build script failed"))
+        m = _make_manifest(tempfile.mkdtemp(dir=self.tmp))
+        m.complete()
+        m.fail(reason="signing failed")               # after the build: still complete
+        with open(m.path) as fh:
+            self.assertEqual(json.load(fh)["status"], "complete")
+
     def test_fail_sets_status(self):
         m = _make_manifest(self.tmp)
         m.fail("BadPkg", "build script exited 1")

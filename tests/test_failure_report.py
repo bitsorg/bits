@@ -18,11 +18,12 @@ SPEC = {"package": "zlib", "version": "v1.3.1", "revision": "1", "hash": "ab" * 
 
 
 class FailureReportTest(unittest.TestCase):
-  def run_build(self, rc):
+  def run_build(self, rc, manifest=None):
     work = tempfile.mkdtemp()
     self.addCleanup(shutil.rmtree, work)
     args = Namespace(builders=2, workDir=work, debug=False, resourceMonitoring=False,
-                     architecture="osx_arm64", autoCleanup=False, aggressiveCleanup=False)
+                     architecture="osx_arm64", autoCleanup=False, aggressiveCleanup=False,
+                     manifest=manifest)
     sched = Namespace(buildFailures=[], errors={}, buildFailuresLock=threading.Lock(), log=MagicMock())
     with patch.dict(os.environ, {"BITS_DIST_HASH": "0123456789"}), \
          patch("bits_helpers.build.execute", return_value=rc), \
@@ -38,6 +39,15 @@ class FailureReportTest(unittest.TestCase):
     self.assertIn("BUILD FAILED: zlib@v1.3.1", message)
     self.assertIn("XCode: Xcode 16 (Build 1)", message)
     self.assertEqual((arch, xcode, len(failures)), (1, 1, 1))     # each gathered once
+
+
+  def test_the_build_manifest_names_the_failed_package(self):
+    # NEGATIVE CONTROL: do not mark the manifest and failed is never called.
+    m = MagicMock()
+    self.run_build(0, m)
+    m.fail.assert_not_called()
+    self.run_build(2, m)
+    m.fail.assert_called_once_with("zlib@v1.3.1", "its build script failed")
 
 
 if __name__ == "__main__":
