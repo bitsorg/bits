@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Feature]** bits-console backend: a `bits login` approval also gives the terminal a console session (`BITS_CLI_SESSION_TTL`, 8 hours, kept in memory), the credential the CLI is to send instead of a GitLab token; a login without a group gets only the session, for anyone with an enrolled passkey. The session reaches only the requests the CLI makes (`/me`, `/ops/certified`, `/ops/trace` and the decertify actions), not building, signing or administering.
 - **[Fix]** bits-console's approve page for `bits login` and `bits certify` asks for the code the terminal shows, and the console never sends it to the page: the page showed it to compare, so a link sent to an admin could be approved without the requester's terminal. Three wrong codes end the request.
 - **[Change]** bits-console backend: the orchestrator certifies a build when its approver administers the build's group: it asked for an admin of every group with a package of that architecture in the certified set, so where two communities share an architecture only an overall admin could certify. The rest of the set is as it was signed. The signing key must still be allowed for every group.
 - **[Fix]** `bits sign` and the orchestrator list an object two groups certify once for each group: the merge kept one entry for it, the group first seen, so one community's certification could take a package out of another's certified set.

@@ -7,6 +7,7 @@ token, once."""
 import base64
 import hashlib
 import json
+import time
 import os
 import shutil
 import tempfile
@@ -46,8 +47,8 @@ class StoreTokenCliTest(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def _request(self, group="lcg"):
-        r = self.client.post("/store/cli/request",
-                             content=json.dumps({"group": group, "host": "lxplus9", "user": "alice"}))
+        body = {"host": "lxplus9", "user": "alice", **({"group": group} if group else {})}
+        r = self.client.post("/store/cli/request", content=json.dumps(body))
         self.assertEqual(r.status_code, 200, r.text)
         self.__dict__.setdefault("codes", {})[r.json()["request_id"]] = r.json()["code"]
         return r.json()
@@ -113,8 +114,25 @@ class StoreTokenCliTest(unittest.TestCase):
         self.assertEqual(self._result(req["request_id"], req["poll"]).json(), {"status": "refused"})
         self.assertEqual(self.client.get("/store/cli/" + req["request_id"]).json()["status"], "refused")
 
+    def test_a_console_session_for_the_terminal(self):
+        # With a group: the store token and a session; without: a session only, of any
+        # user with a passkey. The session is the CLI's credential to the console.
+        # NEGATIVE CONTROL: issue no session and /me refuses the terminal.
+        for group in ("lcg", None):
+            req = self._request(group)
+            self.assertEqual(self._approve(req["request_id"]).status_code, 200)
+            got = self._result(req["request_id"], req["poll"]).json()
+            self.assertEqual("token" in got, group is not None)
+            self.assertGreater(got["session_expires"], time.time() + 8 * 3600 - 60)
+            me = self.client.get("/me", headers={"Authorization": "Bearer " + got["session"]})
+            self.assertEqual((me.status_code, me.json().get("user")), (200, "alice"))
+            # it is the CLI's: no store token minted with it (sessions put with via="cli")
+            more = self.client.post("/store/token", json={"group": "lcg"},
+                                    headers={"Authorization": "Bearer " + got["session"]})
+            self.assertEqual(more.status_code, 403)
+
     def test_bad_requests(self):
-        for body in ({}, {"group": "LCG"}, {"group": "a/b"}, [], "x"):
+        for body in ({"group": "LCG"}, {"group": "a/b"}, [], "x"):
             self.assertEqual(self.client.post("/store/cli/request", content=json.dumps(body)).status_code,
                              400, body)
         req = self._request()

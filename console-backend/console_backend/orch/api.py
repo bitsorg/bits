@@ -214,6 +214,9 @@ async def request_action(request: Request):
         raise HTTPException(400, "expected {kind, params, idempotency_key?}")
     try:
         k = actions.kind(name)
+        if data.get("via") == "cli" and name not in _m().CLI_ACTIONS:
+            raise actions.ActionError("a bits login session requests only %s"
+                                      % ", ".join(_m().CLI_ACTIONS))
         if "person" not in k.requesters or k.approval == "preapproval":
             raise actions.ActionError("%s is not requested by a person" % name)
         actions.check_params(k, params)

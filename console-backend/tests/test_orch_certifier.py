@@ -393,6 +393,22 @@ class CertifierTest(CertifierBase):
         self.assertEqual(r.status_code, 400)
         self.assertIn("not requested by a person", r.json()["detail"])
 
+    def test_a_bits_login_session_reaches_only_the_clis_requests(self):
+        # NEGATIVE CONTROL: put the session without via="cli" and the list is served.
+        from fastapi.testclient import TestClient
+        from console_backend import main
+        main.settings = config.Settings(env={"GITLAB_API_URL": "https://gl/api/v4",
+                                             "BITS_ORCH_DB": self.path,
+                                             "BITS_ADMINS_POLICY": "* @carol"})
+        main.sessions.put("cli-s", "carol", [], via="cli")
+        self.addCleanup(main.sessions.revoke, "cli-s")
+        client, h = TestClient(main.app), {"Authorization": "Bearer cli-s"}
+        self.assertEqual(client.get("/ops/actions", headers=h).status_code, 403)
+        self.assertEqual(client.get("/ops/actions/999", headers=h).status_code, 404)
+        r = client.post("/ops/actions", headers=h, json={"kind": "pipeline.cancel", "params": {}})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("only decertify", r.json()["detail"])
+
 
 class RawS3(FakeS3):
     """The store, keeping what the worker writes as the exact bytes."""

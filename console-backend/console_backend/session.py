@@ -232,10 +232,10 @@ class SessionStore(_BoundedStore):
     def _exps(self):
         return [(k, e["exp"]) for k, e in self._store.items()]
 
-    def put(self, token, user, groups):
+    def put(self, token, user, groups, ttl=None, via=None):
         self._make_room()
-        self._store[token] = {"user": user, "groups": list(groups or []),
-                              "exp": time.time() + self._ttl}
+        self._store[token] = {"user": user, "groups": list(groups or []), "via": via,
+                              "exp": time.time() + (self._ttl if ttl is None else ttl)}
 
     def get(self, token):
         entry = self._store.get(token)

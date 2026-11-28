@@ -43,12 +43,15 @@
 </section>
 
 <section id="storeSec" class="hidden">
-  <p>A terminal asks for a store token: it will read and write this
+  <p id="storeWhat">A terminal asks for a store token: it will read and write this
   group's builds and manifests in the store <b>as you</b>, for <span id="storeHours"></span>
-  hours. Approve only if <b>you</b> just ran <code>bits login</code>; if not, close this page.</p>
+  hours.</p>
+  <p>It will also act on bits-console <b>as you</b> for <span id="sessionHours"></span>
+  hours, but only to decertify and trace: not to build, sign or administer. Approve only if <b>you</b> just ran
+  <code>bits login</code>; if not, close this page.</p>
   <p><label>Code your terminal shows: <input id="storeCode" class="code" size="8"
     autocomplete="off" autocapitalize="characters" spellcheck="false"></label></p>
-  <p style="margin:.2rem 0"><span class="muted">Group:</span> <span id="storeGroup"></span></p>
+  <p id="storeGroupLine" style="margin:.2rem 0"><span class="muted">Group:</span> <span id="storeGroup"></span></p>
   <p style="margin:.2rem 0"><span class="muted">Requested from (as the terminal says, not
   verified):</span> <span id="storeFrom"></span></p>
   <button id="storeBtn" onclick="approve()">Give the terminal a store token</button>
@@ -140,7 +143,7 @@ async function load() {
   if (!reqId) { setStatus('No request id in the link.', 'err'); return; }
   let r;
   if (PRE) { document.title = 'bits — approve build'; $('title').textContent = 'Approve build signing'; }
-  if (STORE) { document.title = 'bits — store token'; $('title').textContent = 'Approve a store token'; }
+  if (STORE) { document.title = 'bits — login'; $('title').textContent = 'Approve a bits login'; }
   try { r = await fetch(API + encodeURIComponent(reqId)); }
   catch (e) { setStatus('Cannot reach the signing backend. On CERN Wi-Fi/VPN?', 'err'); return; }
   if (!r.ok) { setStatus('Cannot load request: ' + await errText(r), 'err'); return; }
@@ -160,8 +163,14 @@ async function load() {
 }
 
 function showStore(req) {
-  $('storeGroup').textContent = req.group;
-  $('storeHours').textContent = String(req.hours);
+  if (req.group) {
+    $('storeGroup').textContent = req.group;
+    $('storeHours').textContent = String(req.hours);
+  } else {                       // a console session only
+    $('storeWhat').classList.add('hidden'); $('storeGroupLine').classList.add('hidden');
+    $('storeBtn').textContent = 'Log the terminal in';
+  }
+  $('sessionHours').textContent = String(req.session_hours);
   const rb = req.requested_by || {};
   $('storeFrom').textContent = [rb.user, rb.host].filter(Boolean).join(' @ ') || '(not given)';
   setStatus('Ready to approve.', '');

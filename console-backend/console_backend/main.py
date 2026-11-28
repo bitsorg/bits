@@ -643,6 +643,13 @@ async def auth_logout(request: Request):
     return {"status": "logged out"}
 
 
+# What a `bits login` session reaches: the requests the bits CLI makes, and
+# of the actions only decertify (orch/api.py). The browser signs in itself.
+CLI_ROUTES = {("GET", "/me"), ("GET", "/ops/certified"), ("POST", "/ops/actions"),
+              ("GET", "/ops/actions/{action_id}"), ("GET", "/ops/trace")}
+CLI_ACTIONS = ("decertify", "decertify-package")
+
+
 def _current(request: Request):
     """Identify the caller from the GitLab bearer token their browser already holds
     (verified against GitLab, briefly cached). Returns {'user','token'} or None. The
@@ -658,8 +665,12 @@ def _current(request: Request):
     # is no GitLab credential to act with (authz uses the session's groups: P2.2).
     sess = sessions.get(token)
     if sess:
+        if sess.get("via") == "cli" and (request.method, getattr(
+                request.scope.get("route"), "path", None)) not in CLI_ROUTES:
+            raise HTTPException(403, "a bits login session is for the bits CLI; "
+                                     "sign in on the console for this")
         return {"user": sess["user"], "groups": sess["groups"],
-                "token": None, "session": token}
+                "token": None, "session": token, "via": sess.get("via")}
     user = identity.verify_gitlab_token(settings.gitlab_api_url, token)
     if not user:
         return None
@@ -1060,23 +1071,33 @@ def _require_store_cli():
         raise HTTPException(503, "store tokens or WebAuthn are not configured")
 
 
+def _require_webauthn():
+    if not settings.webauthn_configured():
+        raise HTTPException(503, "WebAuthn is not configured")
+
+
 @app.post("/store/cli/request")
 async def store_cli_request(request: Request):
-    """`bits login`, step 1: a terminal asks for a group's store token; an admin
-    approves on another device with a passkey. Unauthenticated, as /preapprove/cli:
-    the approval is the authorization. The token is a secret, so the terminal
-    polls with its own `poll` secret, never the request id in the approval link."""
-    _require_store_cli()
+    """`bits login`, step 1: a terminal asks for a console session (CLI) and, with a
+    group, its store token; the user approves on another device with a passkey (a
+    store token: an admin of the group). Unauthenticated, as /preapprove/cli: the
+    approval is the authorization. The terminal polls with its own `poll` secret."""
     try:
         payload = json.loads(await _read_capped(request, 4096))
-        group = payload["group"]
-        store_token.admin_capabilities(group)
+        group = payload.get("group") or None
+        if group is not None:
+            store_token.admin_capabilities(group)
         shown = {k: _shown(payload.get(k)) for k in ("host", "user")}
     except (ValueError, KeyError, TypeError, AttributeError):
-        raise HTTPException(400, "expected {group, host?, user?}")
+        raise HTTPException(400, "expected {group?, host?, user?}")
+    if group is None:
+        _require_webauthn()
+    else:
+        _require_store_cli()
     req_id, poll = secrets.token_urlsafe(24), secrets.token_urlsafe(32)
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
-    digest = hashlib.sha256(json.dumps(["store-token", group, req_id]).encode()).digest()
+    digest = hashlib.sha256(json.dumps(["store-token" if group else "cli-session", group,
+                                        req_id]).encode()).digest()
     cli_store_tokens.put(req_id, {"group": group, "code": code, "shown": shown,
                                   "poll": hashlib.sha256(poll.encode()).digest(),
                                   "challenge": _new_challenge(digest), "status": "pending",
@@ -1087,7 +1108,7 @@ async def store_cli_request(request: Request):
 @app.get("/store/cli/{req_id}")
 def store_cli_pending(req_id: str):
     """Approver: the pending request and its WebAuthn challenge."""
-    _require_store_cli()
+    _require_webauthn()
     req = cli_store_tokens.get(req_id)
     if not req:
         raise HTTPException(404, "no such request")
@@ -1096,15 +1117,16 @@ def store_cli_pending(req_id: str):
     options = json.loads(webauthn_rp.authentication_options(settings, req["challenge"], []))
     return {"status": "pending", "group": req["group"],
             "requested_by": req["shown"], "hours": settings.store_cli_token_ttl / 3600,
+            "session_hours": settings.cli_session_ttl / 3600,
             "publicKey": options}
 
 
 @app.post("/store/cli/{req_id}/approve")
 async def store_cli_approve(req_id: str, request: Request):
-    """Approver: verify the passkey assertion; if its user administers the group,
-    sign the token and keep it for the terminal. A verified assertion is spent:
-    any refusal after it ends the request."""
-    _require_store_cli()
+    """Approver: verify the passkey assertion; keep a console session of its user for
+    the terminal and, with a group its user administers, the group's store token. A
+    verified assertion is spent: any refusal after it ends the request."""
+    _require_webauthn()
     raw = await _read_capped(request, _APPROVE_MAX)
     try:
         body = json.loads(raw)
@@ -1137,12 +1159,20 @@ async def store_cli_approve(req_id: str, request: Request):
     try:
         credstore.update_sign_count(user, cred_id, new_count)
         group = req["group"]
-        if not authz.is_admin_for(user, group, await run_in_threadpool(_resolved_policy, None)):
-            audit.record("store_token_denied", user=user, group=group, principal="human", via="cli")
-            raise HTTPException(403, "%s is not an admin for community %s" % (user, group))
-        req["token"] = dict(await run_in_threadpool(
-            _sign_store_token, user, group, store_token.admin_capabilities(group),
-            settings.store_cli_token_ttl, via="cli", requested_by=req["shown"]), user=user)
+        out = {"user": user}
+        if group is not None:
+            if not authz.is_admin_for(user, group, await run_in_threadpool(_resolved_policy, None)):
+                audit.record("store_token_denied", user=user, group=group, principal="human",
+                             via="cli")
+                raise HTTPException(403, "%s is not an admin for community %s" % (user, group))
+            out.update(await run_in_threadpool(
+                _sign_store_token, user, group, store_token.admin_capabilities(group),
+                settings.store_cli_token_ttl, via="cli", requested_by=req["shown"]))
+        session_token = secrets.token_urlsafe(32)
+        sessions.put(session_token, user, [], ttl=settings.cli_session_ttl, via="cli")
+        audit.record("login", user=user, principal="human", via="cli", requested_by=req["shown"])
+        req["token"] = dict(out, session=session_token,
+                            session_expires=int(time.time()) + settings.cli_session_ttl)
     except BaseException:
         req["status"] = "refused"
         raise
