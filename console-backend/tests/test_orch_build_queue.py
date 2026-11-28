@@ -12,7 +12,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from console_backend import config, forge_ops, main
-from console_backend.orch import approvals, build_queue as bq, db, replay
+from console_backend.orch import approvals, build_queue as bq, db, kinds, replay
 from bearer_sessions import BearerSessions
 
 import test_preapprove as tp
@@ -31,6 +31,7 @@ def _build(tag="bits-build-x86_64", pkg="ROOT", **more):
 class FakeForge:
     def __init__(self):
         self.started, self.next_id, self.fail, self.deleted = [], 100, None, []
+        self.sha = "c0ffee" * 6 + "abcd"          # the ref's head as GitLab starts a pipeline
         self.runners = [{"id": i, "description": d, "status": "online", "paused": False, "tags": t,
                          "runner_type": "project_type", "is_shared": False}
                         for i, d, t in ((1, "bits.cern.ch", ["self-hosted", "bits-host-bits",
@@ -60,7 +61,7 @@ class FakeForge:
             return e
         self.next_id += 1
         self.started.append((self.next_id, {v["key"]: v["value"] for v in variables}))
-        return {"id": self.next_id, "status": "created"}
+        return {"id": self.next_id, "status": "created", "sha": self.sha}
 
 
 class _Queue(unittest.TestCase):
@@ -365,6 +366,30 @@ class BatchApprovalTest(_Queue):
         self.assertIsNotNone(replay.preapproval_at(self.conn, 103, db.now_ms()))
         self.assertEqual(approvals.get(self.conn, aid)["runs_left"], 0)
 
+    def test_a_build_whose_ref_moved_since_its_approval_is_not_certified(self):
+        # Q1: the ref's commit is in what the passkey approved, and checked at start.
+        a, = bq.add(self.conn, "lcg", "alice", "main", [_build("bits-host-pc", pkg="A", CERTIFY="true")],
+                    commit=self.forge.sha)[1]
+        b, = bq.add(self.conn, "lcg", "alice", "main", [_build("bits-host-bits", pkg="B", CERTIFY="true")],
+                    commit="1" * 40)[1]
+        self.assertNotEqual(bq.get(self.conn, a)["digest"],
+                            bq.digest("main", *_build("bits-host-pc", pkg="A", CERTIFY="true")))
+        aa, ab = self._grant([a]), self._grant([b])
+        bq.dispatch(self.conn, self.forge, self.hosts, approvals.preapprove_queued)
+        self.assertIsNotNone(replay.preapproval_at(self.conn, 101, db.now_ms()))     # A: same commit
+        self.assertIsNone(replay.preapproval_at(self.conn, 102, db.now_ms()))        # B: moved
+        self.assertEqual((approvals.get(self.conn, aa)["runs_left"], approvals.get(self.conn, ab)["runs_left"]),
+                         (0, 1))
+        self.assertEqual(bq.get(self.conn, b)["reason"],
+                         "not certified: main was at 111111111111 when approved, at c0ffeec0ffee when it started")
+        self._pipeline(101, "success")
+        self._pipeline(102, "success")
+        c, = bq.add(self.conn, "lcg", "alice", "main", [_build("bits-host-pc", pkg="C", CERTIFY="true")],
+                    commit="2" * 40)[1]
+        bq.dispatch(self.conn, self.forge, self.hosts, approvals.preapprove_queued)
+        self.assertEqual((bq.get(self.conn, c)["state"], bq.get(self.conn, c)["reason"]),
+                         ("dispatched", ""))                     # never approved: nothing to say
+
     def test_a_dropped_build_gives_its_run_back(self):
         a, = self._queue(_build("bits-host-bits", pkg="A", CERTIFY="true"))
         aid = self._grant([a])
@@ -467,6 +492,16 @@ class ApiTest(unittest.TestCase):
             "BITS_WEBAUTHN_CREDENTIALS": os.path.join(d, "creds.json")})
         main.credstore = credentials.CredentialStore(main.settings.credentials_path)
         body = dict(self._body(CERTIFY="true"), certify_groups=["lcg"])
+        heads = {}
+
+        class Reader:
+            def commit(self, ref):
+                if ref not in heads:
+                    raise RuntimeError("GitLab: 404 Commit Not Found")
+                return {"id": heads[ref]}
+        p = patch.object(kinds.Deps, "reader", lambda deps: Reader())
+        p.start()
+        self.addCleanup(p.stop)
         r = self._post("alice", "/ops/queue", body).json()           # no passkey: queued all the same
         self.assertEqual((len(r["entries"]), r["approval"], r["approval_error"]),
                          (1, None, "no passkey enrolled; enrol first"))
@@ -476,13 +511,19 @@ class ApiTest(unittest.TestCase):
         opts_json, chal = webauthn_rp.registration_options(main.settings, "alice", [])
         main.credstore.add("alice", webauthn_rp.verify_registration(
             main.settings, tp._attestation(dev, opts_json), chal))
+        r = self._post("alice", "/ops/queue", body).json()             # Q1: no commit, no approval
+        self.assertEqual((len(r["entries"]), r["approval"]), (1, None))
+        self.assertTrue(r["approval_error"].startswith("cannot read the commit of main: "), r)
+        heads["main"] = "ab" * 20
         r = self._post("alice", "/ops/queue", body).json()
-        self.assertEqual((r["approval"]["builds"], r["approval"]["groups"]), (1, ["lcg"]))
+        self.assertEqual((r["approval"]["builds"], r["approval"]["groups"], r["approval"]["commit"]),
+                         (1, ["lcg"], "ab" * 20))
         eid, = r["entries"]
+        self.assertEqual(bq.get(self.conn, eid)["commit_sha"], "ab" * 20)
         # Started before the passkey answered: pre-approved on approval.
         with db.transaction(self.conn):
-            self.conn.execute("UPDATE build_queue SET state = 'dispatched', pipeline_id = 77"
-                              " WHERE id = ?", (eid,))
+            self.conn.execute("UPDATE build_queue SET state = 'dispatched', pipeline_id = 77,"
+                              " started_sha = ? WHERE id = ?", ("ab" * 20, eid))
         asr = tp._assertion(dev, r["approval"]["publicKey"])
         ok = {"request_id": r["approval"]["request_id"], "assertion": asr}
         self.assertEqual(self._post("bob", "/ops/queue/approve", ok).status_code, 403)

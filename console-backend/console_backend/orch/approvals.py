@@ -360,6 +360,14 @@ def preapprove_queued(conn, entry):
     r = _approval_of(conn, entry)
     if r is None or _active(conn, "preapproval", str(pid)) is not None:
         return None
+    if entry["commit_sha"] and entry["started_sha"] != entry["commit_sha"]:
+        why = "not certified: %s was at %s when approved, at %s when it started" % (
+            entry["ref"], entry["commit_sha"][:12], (entry["started_sha"] or "?")[:12])
+        conn.execute("UPDATE build_queue SET reason = ? WHERE id = ?", (why, entry["id"]))
+        events.append(conn, "queue.moved", "queue:%s" % entry["batch"], events.WORKER,
+                      {"entry": entry["id"], "approved": entry["commit_sha"],
+                       "started": entry["started_sha"]}, cause="pipeline:%d" % int(pid))
+        return None
     if conn.execute("UPDATE approvals SET runs_left = runs_left - 1 WHERE id = ? AND runs_left > 0",
                     (r["id"],)).rowcount != 1:
         return None

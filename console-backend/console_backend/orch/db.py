@@ -749,6 +749,12 @@ MIGRATIONS = [
     [
         "ALTER TABLE certify_runs ADD COLUMN grp TEXT NOT NULL DEFAULT ''",
     ],
+    # 34: the commit of a queued build's ref when it was approved, and when it started
+    # (build_queue.py): a build whose ref moved in between is not certified.
+    [
+        "ALTER TABLE build_queue ADD COLUMN commit_sha TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE build_queue ADD COLUMN started_sha TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

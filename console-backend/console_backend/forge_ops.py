@@ -422,7 +422,7 @@ class GitLabForge:
 
     def trigger_pipeline(self, ref, variables=None, name=None):
         """Create a pipeline on `ref`. `variables` is a list of {key,value} (or a
-        dict). Returns {id, web_url, status}. Raises ForgeError on failure."""
+        dict). Returns {id, web_url, status, sha}. Raises ForgeError on failure."""
         body = {"ref": ref}
         if variables:
             if isinstance(variables, dict):
@@ -431,4 +431,5 @@ class GitLabForge:
         if name:
             body["name"] = name
         d = self._post("/pipeline", body)
-        return {"id": d.get("id"), "web_url": d.get("web_url"), "status": d.get("status")}
+        return {"id": d.get("id"), "web_url": d.get("web_url"), "status": d.get("status"),
+                "sha": d.get("sha")}

@@ -1289,21 +1289,28 @@ async def queue_builds(request: Request):
             raise HTTPException(400, "rerun_of is the id of the pipeline a build re-runs")
         checked.append((name, variables, rerun))
 
-    digests = [build_queue.digest(ref, n, v) for n, v, _ in checked
-               if build_queue.certifies(v)]
     # Without a passkey the builds are queued all the same; certifying them
     # waits for a pre-approval of each pipeline (the Certifications page).
-    creds, why = None, ""
-    if groups and digests:
+    creds, why, commit = None, "", ""
+    if groups and any(build_queue.certifies(v) for _n, v, _r in checked):
         if not m.settings.webauthn_configured():
             why = "WebAuthn is not configured"
         else:
             creds = m.credstore.get(data["user"])
             why = "" if creds else "no passkey enrolled; enrol first"
+    if creds:
+        # The ref's commit now, in what the passkey approves (Q1): GitLab starts the
+        # pipeline on the ref, and one started at another commit is not certified.
+        try:
+            commit = await run_in_threadpool(lambda: str(kinds.Deps(m.settings).reader().commit(ref)["id"]))
+        except Exception as e:
+            creds, why = None, "cannot read the commit of %s: %s" % (ref, failures.redact(str(e))[:200])
+    digests = [build_queue.digest(ref, n, v, commit) for n, v, _ in checked
+               if build_queue.certifies(v)]
 
     def write():
         with _open() as conn:
-            return build_queue.add(conn, community, data["user"], ref, checked)
+            return build_queue.add(conn, community, data["user"], ref, checked, commit)
     batch, ids = await run_in_threadpool(write)
     audit.record("queued", user=data["user"], community=community, batch=batch, entries=ids,
                  principal="human")
@@ -1318,6 +1325,7 @@ async def queue_builds(request: Request):
                                        "digests": digests, "challenge": challenge,
                                        "nonce": nonce})
         out["approval"] = {"request_id": req_id, "builds": len(digests), "groups": groups,
+                           "ref": ref, "commit": commit,
                            "publicKey": json.loads(m.webauthn_rp.authentication_options(
                                m.settings, challenge, creds))}
     return out

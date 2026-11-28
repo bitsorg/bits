@@ -158,11 +158,13 @@ builds (to whom `/ops/builds` shows them; who queued them, to admins), the hosts
 (to admins) and the pause (GitLab refusing pipelines: why, until when), `POST /ops/queue/{id}/cancel` takes one out before it
 starts. A Retry of a pipeline restarts it at once, outside the queue. With
 `certify_groups` the answer carries a passkey challenge over the builds that
-certify (by digest of ref, name and variables); `POST /ops/queue/approve
+certify (by digest of ref, the ref's commit then, name and variables); `POST /ops/queue/approve
 {request_id, assertion}` records it as the batch's standing approval (one run
 per build, 7 days), and each such build, as it starts, takes a run that becomes
 the console pre-approval of its pipeline (24 hours), which the worker's
-certification needs. Without a passkey the builds are queued all the same
+certification needs, unless the pipeline GitLab started is at another commit
+than the one approved (the ref moved: the entry says so, and the build is not
+certified). Without a passkey the builds are queued all the same
 (`approval_error` says why). Revoking the batch's approval revokes the
 pre-approvals it gave.
 

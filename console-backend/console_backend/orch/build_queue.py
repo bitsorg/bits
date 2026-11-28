@@ -23,6 +23,10 @@ build being started carries BITS_QUEUE_ENTRY, a token new for each attempt, so
 one left dispatching (the worker stopped, GitLab's answer lost) is found among
 the recorded pipelines (`recover`), not started twice. While GitLab refuses
 pipelines (its job limit), no build is started for PAUSE_MS.
+
+GitLab starts a pipeline on a ref, not a commit. A batch that certifies records
+the ref's commit when it is queued, in what its passkey approves, and the
+pipeline's when it starts: a build whose ref moved in between is not certified.
 """
 
 import hashlib
@@ -61,9 +65,10 @@ def _vars(variables):
             if isinstance(v, dict) and v.get("key")}
 
 
-def digest(ref, name, variables):
-    """What a build is, as a passkey approves it: its ref, name and variables."""
-    text = json.dumps([ref, name or "", sorted(_vars(variables).items())])
+def digest(ref, name, variables, commit=""):
+    """What a build is, as a passkey approves it: its ref (and the ref's *commit*,
+    when recorded), name and variables."""
+    text = json.dumps([ref, name or "", sorted(_vars(variables).items())] + ([commit] if commit else []))
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -83,15 +88,16 @@ def check_target(variables):
 
 # --- requests ---------------------------------------------------------------
 
-def add(conn, community, user, ref, builds):
+def add(conn, community, user, ref, builds, commit=""):
     """Queue *builds* ([(name, variables[, rerun_of])], checked by the API) for
     *user*; rerun_of is the build pipeline of this community a build re-runs (kept
-    only if the orchestrator knows it as one). Returns (batch, [ids])."""
+    only if the orchestrator knows it as one); *commit*: the ref's, as approved.
+    Returns (batch, [ids])."""
     with db.transaction(conn):
-        return add_in(conn, community, user, ref, builds, events.Actor("person", user))
+        return add_in(conn, community, user, ref, builds, events.Actor("person", user), commit=commit)
 
 
-def add_in(conn, community, requested_by, ref, builds, actor, batch=None):
+def add_in(conn, community, requested_by, ref, builds, actor, batch=None, commit=""):
     """add, within the caller's transaction, by *actor* (a schedule: the worker)."""
     if not 0 < len(builds) <= MAX_BUILDS:
         raise ValueError("1 to %d builds in one request" % MAX_BUILDS)
@@ -105,11 +111,11 @@ def add_in(conn, community, requested_by, ref, builds, actor, batch=None):
             rerun = None
         cur = conn.execute(
             "INSERT INTO build_queue (batch, community, requested_by, ref, name, variables,"
-            " digest, target, certify, state, created_ms, updated_ms, rerun_of)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)",
+            " digest, target, certify, state, created_ms, updated_ms, rerun_of, commit_sha)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)",
             (batch, community, requested_by, ref, name or "", json.dumps(variables),
-             digest(ref, name, variables), check_target(variables),
-             int(certifies(variables)), now, now, rerun))
+             digest(ref, name, variables, commit), check_target(variables),
+             int(certifies(variables)), now, now, rerun, commit))
         ids.append(cur.lastrowid)
     events.append(conn, "queue.requested", "queue:%s" % batch, actor,
                   {"batch": batch, "community": community, "entries": ids})
@@ -345,15 +351,15 @@ def _wait_or_refuse(conn, r, why):
                          " AND state = 'queued'", (why[:500], db.now_ms(), r["id"]))
 
 
-def _dispatched(conn, entry_id, pipeline_id, then=None):
-    """The build started as *pipeline_id*: its request is amended with it.
-    *then(conn, row)* runs in the same transaction (the worker's: a certifying
-    build's pre-approval, approvals.preapprove_queued)."""
+def _dispatched(conn, entry_id, pipeline_id, then=None, sha=""):
+    """The build started as *pipeline_id* at commit *sha*: its request is amended
+    with them. *then(conn, row)* runs in the same transaction (the worker's: a
+    certifying build's pre-approval, approvals.preapprove_queued)."""
     now = db.now_ms()
     with db.transaction(conn):
         conn.execute("UPDATE build_queue SET state = 'dispatched', pipeline_id = ?, reason = '',"
-                     " dispatched_ms = ?, updated_ms = ? WHERE id = ?",
-                     (int(pipeline_id), now, now, entry_id))
+                     " started_sha = ?, dispatched_ms = ?, updated_ms = ? WHERE id = ?",
+                     (int(pipeline_id), sha or "", now, now, entry_id))
         r = get(conn, entry_id)
         events.append(conn, "queue.dispatched", "queue:%s" % r["batch"], events.WORKER,
                       {"entry": r["id"], "pipeline": int(pipeline_id), "host": r["host"],
@@ -367,10 +373,10 @@ def recover(conn, then=None):
     GitLab's answer was lost): adopted when the pipeline of this attempt was
     recorded, else queued again after RECOVER_MS."""
     for r in conn.execute("SELECT * FROM build_queue WHERE state = 'dispatching'").fetchall():
-        p = conn.execute("SELECT id FROM pipelines WHERE json_extract(variables, ?) = ?"
+        p = conn.execute("SELECT id, sha FROM pipelines WHERE json_extract(variables, ?) = ?"
                          " ORDER BY id LIMIT 1", ("$." + ENTRY_VAR, r["token"])).fetchone()
         if p is not None and r["token"]:
-            _dispatched(conn, r["id"], p["id"], then)
+            _dispatched(conn, r["id"], p["id"], then, p["sha"])
         elif db.now_ms() - r["updated_ms"] > RECOVER_MS:
             _requeue(conn, r, "not started: no pipeline of it was seen", count=False)
 
@@ -484,7 +490,7 @@ def _start(conn, forge, r, host, then):
         _requeue(conn, r, why, count=False)
         _pause(conn, why)
         raise Stop(why)
-    _dispatched(conn, r["id"], res["id"], then)
+    _dispatched(conn, r["id"], res["id"], then, res.get("sha"))
     return True
 
 
