@@ -26,8 +26,8 @@ def _jwks_client(url):
 def verify_ci_token(token: str, settings, signing_key=None, audience=None) -> dict:
     """Verify a GitLab CI ID token and return its claims, or raise. Enforces
     RS256, issuer, audience and the presence of exp/iat/aud/iss/sub. *audience*
-    overrides the signing audience, so a token minted for one service (the
-    orchestrator's hints) is never accepted by another (signing)."""
+    (else BITS_OIDC_CI_AUDIENCE) is the service's own, so a token minted for one
+    service is never accepted by another."""
     if audience is None:
         audience = settings.oidc_ci_audience
     if not (settings.oidc_issuer and audience

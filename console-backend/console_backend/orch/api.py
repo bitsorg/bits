@@ -949,8 +949,8 @@ async def _ci_claims(request, settings):
         raise HTTPException(401, "CI ID token required")
     aud = settings.orch_ci_audience
     if not aud or aud == settings.oidc_ci_audience:
-        raise HTTPException(503, "BITS_ORCH_CI_AUDIENCE must be set, and differ from the"
-                                 " signing audience")
+        raise HTTPException(503, "BITS_ORCH_CI_AUDIENCE must be set, and differ from"
+                                 " BITS_OIDC_CI_AUDIENCE")
     try:
         claims = await run_in_threadpool(ci_auth.verify_ci_token,
                                          auth[len("Bearer "):].strip(), settings, None, aud)
