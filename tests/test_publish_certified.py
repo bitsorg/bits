@@ -221,6 +221,23 @@ class CertifiedTest(unittest.TestCase):
       got = cp.signed_index("", self.t, ["tc"], ",".join(urls[:2]))          # given by name
       self.assertEqual(got.unverified, {urls[1]: None})
 
+  def test_a_package_published_on_its_build_manifest_alone_says_so(self):
+    for ctx, why in (({"signed": {}}, "no signed manifest certifies it yet"), ({}, "--trust-manifest none")):
+      with mock.patch("sys.stderr") as err:
+        got = cp.certified_tarball(self.spec(checksum_file(self.local)), dict(ctx, store="", arch="el9"),
+                                   self.local, os.path.join(self.t, "fetch"))
+      self.assertEqual(got, self.local)
+      said = "".join(str(c) for c in err.write.call_args_list)
+      self.assertIn("build manifest's tarball_sha256 alone", said)
+      self.assertIn(why, said)
+    with mock.patch("sys.stderr") as err:
+      self.signed(checksum_file(self.local), checksum_file(self.local))
+    self.assertNotIn("alone", "".join(str(c) for c in err.write.call_args_list))
+    with self.store({"b3://bucket": None}), mock.patch("sys.stderr") as err, \
+         self.assertRaises(cp.NotCertified):
+      self.certified(checksum_file(self.stored))
+    self.assertNotIn("alone", "".join(str(c) for c in err.write.call_args_list))   # not published
+
   def test_the_package_root_is_the_packages_own(self):
     def tree(*dirs):
       d = tempfile.mkdtemp(dir=self.t)

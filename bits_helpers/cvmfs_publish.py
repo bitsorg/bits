@@ -1473,8 +1473,15 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
         raise NotCertified("%s: neither a signed manifest nor the build manifest records the "
                            "sha256 of its tarball: not published. Sign the build, or build it "
                            "again with this bits." % label, "no_sha256")
+
+    def alone(path):   # consistency with the build, not provenance
+        if not signed:
+            print("%s: publishing on its build manifest's tarball_sha256 alone (%s)" % (
+                label, "no signed manifest certifies it yet" if "signed" in ctx
+                else "--trust-manifest none"), file=sys.stderr)
+        return path
     if tar_gz and checksum_file(tar_gz) == want:
-        return tar_gz
+        return alone(tar_gz)
     stores = [u.strip().split("::")[0] for u in (ctx.get("store") or "").split(",") if u.strip()]
     got = fetch_store_tarball(spec, stores, arch, fetch_dir, want=want)
     if not got:
@@ -1484,7 +1491,7 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
     if tar_gz:
         print("%s: the local tarball is another packing of the hash; publishing the "
               "certified one from the store" % label, file=sys.stderr)
-    return got
+    return alone(got)
 
 
 def fetch_store_tarball(spec, stores, arch, fetch_dir, want=None):
