@@ -112,8 +112,9 @@ def check(p, community):
     s["defaults"] = _text(p, "defaults", DEFAULTS_RE, "a defaults chain (a::b), or empty")
     repos = [r for r in _text(p, "extra_repos", _REPOS, "url@branch;...").split(";") if r]
     for r in repos:
-        if not _REPO.fullmatch(r):
-            raise Invalid("extra_repos: %r is not https://host/path[@branch]" % r)
+        if not build_args.RECIPE_REPO.fullmatch(r):
+            raise Invalid("extra_repos: %r is not https://github.com|gitlab.cern.ch|gitlab.com"
+                          "/path[@branch]" % r)
     s["extra_repos"] = ";".join(repos)
     watch = [w for w in _text(p, "watch", _REPOS, "url@branch;...").split(";") if w]
     for w in watch:

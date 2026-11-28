@@ -184,16 +184,27 @@ def _build_payload(payload):
     return community, ref, name, variables
 
 
-# The variables a build started for a person may carry: what the console's Build
-# dialog, re-publish and re-run send. A pipeline variable outranks the project's, so
-# any other could point the job at other code, prepub, store or backend.
-BUILD_VARIABLES = frozenset((
-    "PACKAGE", "VERSION", "PLATFORM", "RUNNER_ARCH", "RUNNER_GROUP", "COMMUNITY", "DEFAULTS",
-    "BITS_PRIMARY_RECIPES", "BITS_BUILD_ARGS", "BITS_EXTRA_REPOS", "BITS_RUNNER_TAG",
-    "CVMFS_INSTALL_DIR", "CVMFS_RELEASE_VIEW", "PUBLISH_CVMFS", "CERTIFY", "REFRESH_IMAGES",
-    "REPUBLISH", "CERTIFY_MANIFEST", "NIGHTLY_SUFFIX", "PREPUB_URL_OVERRIDE",
-    "PREPUB_PUBLISH_PATH", "PREPUB_DIRECT_S3", "PREPUB_OBJECT_LIST", "PREPUB_NO_STATS_DB",
-    "PREPUB_NO_PREPARE_LOCK", "PREPUB_PREPARE_FANOUT", "PREPUB_PREWARM"))
+# The variables a build started for a person may carry, and their values if not empty
+# (unset, to the CI, which checks them again): a pipeline variable outranks the
+# project's, so any other could point the job at other code, prepub, store or backend.
+_NAME = r"[A-Za-z0-9._-]{1,128}"
+_FLAG = r"true|false"
+_REPO = build_args.RECIPE_REPO.pattern
+_NO_UP = r"(?!/*\.\.(/|$))(?!.*/\.\.(/|$))"     # no ".." component
+BUILD_VALUES = {
+    "PACKAGE": r"[A-Za-z0-9._+-]{1,128}", "VERSION": r"[A-Za-z0-9._+~-]{1,128}",
+    "PLATFORM": _NAME, "RUNNER_ARCH": _NAME, "RUNNER_GROUP": _NAME,
+    "COMMUNITY": r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", "DEFAULTS": build_args.DEFAULTS_CHAIN.pattern,
+    "BITS_PRIMARY_RECIPES": _REPO, "BITS_EXTRA_REPOS": "(%s)(;(%s)){0,31};?" % (_REPO, _REPO),
+    "CVMFS_INSTALL_DIR": _NO_UP + r"[A-Za-z0-9_][A-Za-z0-9._/+-]{0,255}",    # a subdirectory
+    "CERTIFY_MANIFEST": _NO_UP + r"[A-Za-z0-9._/+-]{1,512}", "NIGHTLY_SUFFIX": r" \[[a-z]{1,16}\]",
+    "PREPUB_URL_OVERRIDE": r"https?://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]{0,256})?",
+    "PREPUB_PUBLISH_PATH": r"prepub|ingest|ingest-batch|staged", "PREPUB_PREPARE_FANOUT": r"[1-9][0-9]{0,2}",
+    **{k: _FLAG for k in ("CVMFS_RELEASE_VIEW", "PUBLISH_CVMFS", "CERTIFY", "REFRESH_IMAGES", "REPUBLISH",
+                          "PREPUB_DIRECT_S3", "PREPUB_OBJECT_LIST", "PREPUB_NO_STATS_DB",
+                          "PREPUB_NO_PREPARE_LOCK", "PREPUB_PREWARM")}}
+_BUILD_VALUE_RES = {k: re.compile(v, re.ASCII) for k, v in BUILD_VALUES.items()}
+BUILD_VARIABLES = frozenset(BUILD_VALUES) | {"BITS_BUILD_ARGS", "BITS_RUNNER_TAG"}   # checked below
 # What the pipeline no longer reads from a trigger (BITS_STRATUM0_URL: the community's
 # config): dropped, as a re-publish of an older build carries them.
 RETIRED_VARIABLES = frozenset(("GIT_THROUGH_STORE", "PIP_THROUGH_STORE", "BITS_STRATUM0_URL"))
@@ -210,7 +221,7 @@ def _checked_build(data, community, ref, variables, op="build"):
     #     ref whose committed CI config could publish elsewhere; and
     #   * the build must carry exactly one COMMUNITY variable equal to the community
     #     we authorize, so a community-A admin cannot build/publish as B.
-    #   * only BUILD_VARIABLES pass, the runner tag a build host's.
+    #   * only BUILD_VARIABLES pass, each with a value BUILD_VALUES allows.
     if ref not in settings.forge_refs:
         raise HTTPException(400, "ref %r is not allowed for builds" % ref)
     comm_vars = [v for v in variables if isinstance(v, dict)
@@ -229,6 +240,10 @@ def _checked_build(data, community, ref, variables, op="build"):
     given = {v["key"]: v["value"] for v in variables}
     if given.get("CERTIFY_MANIFEST") and given.get("REPUBLISH") != "true":
         raise HTTPException(400, "CERTIFY_MANIFEST: for a re-publish (REPUBLISH=true) only")
+    bad = sorted({v["key"] for v in variables if v["key"] in _BUILD_VALUE_RES and v["value"]
+                  and not _BUILD_VALUE_RES[v["key"]].fullmatch(v["value"])})
+    if bad:
+        raise HTTPException(400, "variables with a value a build may not give: %s" % ", ".join(bad))
     for v in variables:
         why = build_args.problem(v["value"].split()) if v["key"] == "BITS_BUILD_ARGS" else None
         if why:

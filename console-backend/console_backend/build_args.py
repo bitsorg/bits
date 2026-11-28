@@ -17,7 +17,10 @@ _SEGMENT = r"([A-Za-z0-9][A-Za-z0-9._+-]{0,299})?"       # a CVMFS path segment 
 _SET = re.compile(r"(?!(path|cdpath|fpath|manpath|module_path|mailpath)=|[a-z0-9_]*_proxy=)"
                   r"[a-z][a-z0-9_]{0,99}=" + _SEGMENT)
 _ANNOTATE = re.compile(r"[A-Za-z0-9._+-]{1,200}=[A-Za-z0-9._+:@%^-]{0,300}")
-_DEFAULTS = re.compile(r"[A-Za-z0-9._+-]{1,100}(::[A-Za-z0-9._+-]{1,100}){0,10}")
+DEFAULTS_CHAIN = re.compile(r"[A-Za-z0-9._+-]{1,100}(::[A-Za-z0-9._+-]{1,100}){0,10}")
+# A recipe repository a build may clone (BITS_EXTRA_REPOS), as bits-setup.sh allows.
+RECIPE_REPO = re.compile(r"https://(github\.com|gitlab\.cern\.ch|gitlab\.com)/[A-Za-z0-9._~/-]+"
+                         r"(@(?!-)[A-Za-z0-9._/-]+)?")
 _IMAGE = re.compile(r"[A-Za-z0-9._:/@+-]{1,300}")
 _INT = re.compile(r"[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-6]")    # 0 to 256
 _NUMBER = re.compile(r"[0-9]{1,4}(\.[0-9]{1,3})?")
@@ -39,7 +42,7 @@ OPTIONS = {
     "-j": _INT, "--jobs": _INT, "--builders": OPTIONAL, "--parallel": OPTIONAL,
     "--sandbox": _one_of("off", "auto", "podman", "sandbox-exec"),
     "-d": FLAG, "--debug": FLAG,
-    "--defaults": _DEFAULTS, "--day": _DAY,
+    "--defaults": DEFAULTS_CHAIN, "--day": _DAY,
     "--set": _SET, "--flavour": _SET, "--flavor": _SET,
     "--disable": _LIST, "--only-deps": FLAG, "--run-tests": FLAG, "--annotate": _ANNOTATE,
     "--no-system": OPTIONAL, "--prefer-system": FLAG, "--always-prefer-system": FLAG,
