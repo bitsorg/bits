@@ -157,6 +157,27 @@ class ParseTest(unittest.TestCase):
         self.assertIn("per_page=10", out)
         self.assertIn("[MASKED]", failures.redact("TOKEN=[MASKED]") + "[MASKED]")
 
+    def test_redaction_after_a_secret_or_a_plain_key(self):
+        out = failures.redact("TOKEN=abcdéPRIVATE-TOKEN:pk-998877 foo=password=pw-112233 "
+                              "x--password=hunter2hunter2 MODE=fast token=")
+        for secret in ("abcd", "pk-998877", "pw-112233", "hunter2hunter2"):
+            self.assertNotIn(secret, out, secret)
+        self.assertIn("foo=password=", out)
+        self.assertIn("MODE=fast token=", out)        # a plain key, and a key without a value
+        self.assertEqual(failures.redact("token--x=val"), "token--x=val")   # an option named x
+        self.assertEqual(failures.redact("glpat------BEGIN RSA PRIVATE KEY-----\nMIIE\n"
+                                         "-----END RSA PRIVATE KEY-----"), "glpat-<redacted-private-key>")
+
+    def test_redaction_is_linear_in_a_lines_length(self):
+        # FL1: a 4 KB line of "token." took 33 s before; anyone's text reaches a log.
+        n = 256 << 10
+        start = time.monotonic()
+        for unit in ("a.", "a-", "token.", "token-", "--token", "a--", "a=", 'a="', "?token.",
+                     "://a", "a://a@", "authorization ", "-----BEGIN ", "tokené", "token=abé",
+                     "eyJ-", ESC + "]", "section_start:1:a["):
+            failures.redacted_tail((unit * (n // len(unit) + 1))[:n].encode())
+        self.assertLess(time.monotonic() - start, 15)
+
     def test_bits_error_lines_with_their_log_prefix(self):
         # bits' default formatter prefixes every line of an error with its level.
         plain = bits_failure()

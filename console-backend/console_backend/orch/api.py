@@ -626,7 +626,7 @@ async def get_job_log(pipeline: int, job_id: int, request: Request, file: str = 
                               events.Actor("person", data["user"]),
                               {"job": job_id, "file": file, "jti": data["read_token"]["jti"]})
         await run_in_threadpool(record)
-    lines = failures.redacted_tail(raw, cut=len(raw) >= size)
+    lines = await run_in_threadpool(failures.redacted_tail, raw, len(raw) >= size)
     return Response("\n".join(lines) + "\n",
                     media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
 
@@ -1066,7 +1066,7 @@ async def ci_logs_post(request: Request):
     def refund():
         _logs_sent[job] = max(0, _logs_sent.get(job, 0) - len(body))
     try:
-        lines = ci_logs.rows(body.decode("utf-8", "replace"), stamp)
+        lines = await run_in_threadpool(lambda: ci_logs.rows(body.decode("utf-8", "replace"), stamp))
     except ValueError as e:
         refund()
         raise HTTPException(400, "not journal JSON lines: %s" % str(e)[:200])

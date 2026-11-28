@@ -41,33 +41,72 @@ GIVE_UP_MS = 24 * 3600 * 1000
 ARTIFACT = "bits-build.log"
 
 # --- redaction ----------------------------------------------------------------
+# Every pattern is linear in the text's length (FL1): a log line is anyone's text.
+# A key=value form is tried only where a run of key characters starts, and _keyed
+# asks whether the run names a secret (no pattern backtracks inside a run).
 
-_KEY = (r"[\w.-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key(?:[_-]?id)?"
-        r"|private[_-]?key|credentials?|auth)[\w.-]*")
-_VALUE = r"(?:\"[^\"\n]+\"|'[^'\n]+'|[A-Za-z0-9/+=_.~:@%-]{4,})"
+_KEYWORD = re.compile(r"(?i)password|passwd|passphrase|secret|token|api[_-]?key"
+                      r"|access[_-]?key|private[_-]?key|credential|auth")
+_OPTION_KEYWORD = re.compile(r"(?i)token|password|passwd|secret|api-key")
+_VALUE = r"\"[^\"\n]+\"|'[^'\n]+'|[A-Za-z0-9/+=_.~:@%-]{4,}"
 _SECRETS = [
     (re.compile(r"\b(glpat|gldt|glrt|glptt|glcbt|gloas|glsoat|glffct|glimt|glagent)-[A-Za-z0-9_-]{8,}"),
      r"\1-<redacted>"),
     (re.compile(r"\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"), r"\1_<redacted>"),
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), "github_pat_<redacted>"),
     (re.compile(r"\b(AKIA|ASIA)[A-Z0-9]{16}\b"), r"\1<redacted>"),
-    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "<redacted-jwt>"),
-    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S),
-     "<redacted-private-key>"),
+    (re.compile(r"(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "<redacted-jwt>"),
     # Authorization: Bearer x, PRIVATE-TOKEN: x, Cookie: x
     (re.compile(r"(?i)\b(authorization|private-token|job-token|x-api-key|cookie|set-cookie)"
                 r"(\s*[:=]\s*)(bearer\s+|basic\s+|token\s+)?\S+"), r"\1\2\3<redacted>"),
     # anything://user:pass@ and anything://token@
-    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@"), r"\1<redacted>@"),
+    (re.compile(r"://[^/\s@]+@"), "://<redacted>@"),
     # ?private_token=x&access_token=x
     (re.compile(r"(?i)([?&][\w.-]*(?:token|key|secret|password|sig|signature)=)[^&\s\"']+"),
      r"\1<redacted>"),
-    # --token x, --password=x, -p x / -px (mysql style) after a password-ish option
-    (re.compile(r"(?i)(--[\w-]*(?:token|password|passwd|secret|api-key)[\w-]*)([= ]\s*)\S+"),
-     r"\1\2<redacted>"),
-    # KEY=value, KEY: value, "key": "value" (environment, YAML, JSON)
-    (re.compile(r"(?i)(\b" + _KEY + r"[\"']?)(\s*[=:]\s*)" + _VALUE), r"\1\2<redacted>"),
 ]
+# --token x, --password=x (group 1: the run holding the option, 2: up to the value)
+_OPTION = r"(?=[\w-]*--)([\w-]+)([= ]\s*)"
+# KEY=value, KEY: value, "key": "value" (environment, YAML, JSON)
+_KEY_VALUE = r"([\w.-]+)([\"']?\s*[=:]\s*)"
+
+
+def _option_names_secret(run):
+    return _OPTION_KEYWORD.search(run, run.find("--") + 2) is not None
+
+
+def _keyed(run, key, value, names_secret):
+    """A function of a text: it with the *value* after each *key* (group 1: a whole
+    run of *run* characters, group 2: up to the value) that *names_secret* replaced.
+    The value is matched only then: a key's value is the next key's text (linear)."""
+    starting, here, value = re.compile(r"(?<!%s)%s" % (run, key)), re.compile(key), re.compile(value)
+
+    def sub(text):
+        out, pos = [], 0
+        while (m := (pos and here.match(text, pos)) or starting.search(text, pos)):
+            v = value.match(text, m.end()) if names_secret(m.group(1)) else None
+            out += [text[pos:m.end()], "<redacted>"] if v else [text[pos:m.end()]]
+            pos = v.end() if v else m.end()
+        out.append(text[pos:])
+        return "".join(out)
+    return sub
+
+
+_redact_options = _keyed(r"[\w-]", _OPTION, r"\S+", _option_names_secret)
+_redact_key_values = _keyed(r"[\w.-]", _KEY_VALUE, _VALUE, _KEYWORD.search)
+
+
+def _without_private_keys(text):
+    """*text* with each private key, from its BEGIN line to its END line, replaced."""
+    out, pos = [], 0
+    while (begin := _PEM_BEGIN.search(text, pos)):
+        end = _PEM_END.search(text, begin.end())
+        if end is None:
+            break
+        out += [text[pos:begin.start()], "<redacted-private-key>"]
+        pos = end.end()
+    out.append(text[pos:])
+    return "".join(out)
 
 
 _PEM_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
@@ -101,15 +140,16 @@ def redacted_tail(raw, cut=False):
 def redact(text):
     """The text with credentials replaced: tokens of the known forms, auth
     headers, URL user:password, key=value secrets, private keys."""
+    text = _without_private_keys(text)
     for rx, repl in _SECRETS:
         text = rx.sub(repl, text)
-    return text
+    return _redact_key_values(_redact_options(text))
 
 
 # --- parsing logs ---------------------------------------------------------------
 
-_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
-_SECTION = re.compile(r"section_(start|end):\d+:[A-Za-z0-9_.-]+(\[[^\]]*\])?\r?")
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*\x07")
+_SECTION = re.compile(r"section_(start|end):\d+:[A-Za-z0-9_.-]+(\[[^\][\n]*\])?\r?")
 _FAILED = re.compile(r"BUILD FAILED:\s*(\S+?)@(\S+)")
 _BITS_VERSION = re.compile(r"^\s*bits:\s*(.+?)\s*$", re.M)
 _TRUNCATED = "Job's log exceeded limit"
