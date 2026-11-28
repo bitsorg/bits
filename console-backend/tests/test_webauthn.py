@@ -127,6 +127,26 @@ class TestStore(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+    def test_an_unreadable_file_is_never_written_over(self):
+        # B4. NEGATIVE CONTROL: read it as empty and the add below writes over it.
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "creds.json")
+        for text in ("{truncated", "[1, 2]"):
+            with open(path, "w") as fh:
+                fh.write(text)
+            with self.assertRaisesRegex(credentials.StoreError, "passkey file"):
+                credentials.CredentialStore(path)
+            with open(path) as fh:
+                self.assertEqual(fh.read(), text)
+        os.unlink(path)
+        s = credentials.CredentialStore(path)
+        s.add("alice", {"id": "x", "public_key": "p", "sign_count": 0})
+        s.add("bob", {"id": "y", "public_key": "q", "sign_count": 0})
+        s.update_sign_count("bob", "y", 5)                          # no backup of its own
+        with open(path + ".bak") as fh:
+            self.assertEqual(list(json.load(fh)), ["alice"])      # the file before the last enrolment
+
 
 class TestDigestBinding(unittest.TestCase):
     def test_assertion_binds_to_the_digest(self):
