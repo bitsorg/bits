@@ -49,8 +49,12 @@ exits), applies the numbered migrations, and runs one pass every
 The API only writes requests and decisions, and answers 503 until the worker
 has created and migrated the database. The worker has no user token, so when
 the admin policy names GitLab groups (`&group` lines or `BITS_ADMINS_GROUP`) it
-needs `BITS_ADMIN_RESOLVE_TOKEN`, and refuses to start without it. A group's
+needs `BITS_ADMIN_RESOLVE_TOKEN`, and refuses to start without it; the API, whose
+callers are backend sessions, resolves it with the same token. A group's
 members count when active at Developer level or above (not Guest or Reporter).
+A change of the policy or of a group's members counts within 60 seconds; while
+GitLab cannot be read, the last policy read is used for up to 15 minutes, after
+which every request that needs it is refused.
 
 A community's **developers** read what debugging a build needs, as its admins do:
 its jobs' logs and bits logs, its failure records and issues, and explaining a failed
@@ -329,7 +333,8 @@ replaced by itself without the package; `bits compliance --enforce` asks for
 these). The worker then requests `withdraw` itself: an architecture's manifest
 re-signed with fewer entries, never more. A decision and its architectures are one
 transaction; a certification overtaken by a withdrawal is made again; a
-half-written manifest is repaired on the next pass (written in full: recorded;
+half-written manifest is repaired on the next pass (it is written before its
+signature and refused until both are there; written in full: recorded;
 a withdrawal's: its signature put back; a certification's: the previous
 manifest back and a re-sign from the set). Every signature is an event, and the
 daily limit counts them. With an outside copy (`BITS_ORCH_AUDIT_URL`), the
