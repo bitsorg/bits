@@ -166,6 +166,61 @@ class CertifiedTest(unittest.TestCase):
     self.assertEqual(seen["trust"], "https://a/m.json,/m2.json")
     self.assertEqual(cp.signed_index("", self.t, ["tc"]), {})            # nothing to ask
 
+  def test_signed_manifests_there_but_none_verifying_stop_the_publish(self):
+    loads = {"https://a/m-tc.json": (None, {}), "https://a/m-shared.json": (None, {}),
+             "https://a/ok.json": ("kid", {("tc", H): "sha256:x"})}
+    readable = {"https://a/m-tc.json", "https://a/ok.json"}         # m-shared: 403, or no network
+
+    def load(src, work_dir, groups, fetched):
+      if src in readable:
+        fetched.add(src)
+      return loads[src]
+    with mock.patch("bits_helpers.build._load_trusted_index", load), \
+         mock.patch("bits_helpers.build._url_not_found", lambda src: False), \
+         mock.patch("bits_helpers.build.warning"):
+      srcs = lambda *names: ",".join("https://a/%s.json" % n for n in names)
+      with self.assertRaisesRegex(SystemExit, r"\(https://a/m-tc.json\) but none verifies"):
+        cp.signed_index("", self.t, ["tc"], srcs("m-tc"))
+      got = cp.signed_index("", self.t, ["tc"], srcs("m-tc", "ok"))
+      self.assertEqual((got, got.unverified), ({("tc", H): "sha256:x"}, {"https://a/m-tc.json": None}))
+      for names in (["m-shared"], ["m-tc"]):                          # guessed names
+        guessed = ["https://a/%s.json" % n for n in names]
+        with mock.patch("bits_helpers.build.stores_trust_manifest_srcs", lambda *a: (guessed, set(guessed))):
+          if names == ["m-shared"]:
+            self.assertEqual(cp.signed_index("b3://b", self.t, ["tc"]), {})   # not read: not there
+          else:
+            with self.assertRaisesRegex(SystemExit, "none verifies"):        # read, did not verify
+              cp.signed_index("b3://b", self.t, ["tc"])
+
+  def test_no_fallback_when_its_architectures_manifest_does_not_verify(self):
+    spec = self.spec(checksum_file(self.local))
+    for bad, refused in (("tc", True), (None, True), ("el8", False)):
+      index = cp.SignedIndex({("tc", "other"): "sha256:x"})
+      index.unverified = {"https://a/m.json": bad}
+      ctx = {"store": "", "arch": "el9", "signed": index}
+      with mock.patch("sys.stderr"):
+        if refused:
+          with self.assertRaisesRegex(SystemExit, "does not verify") as e:
+            cp.certified_tarball(spec, ctx, self.local, self.t)
+          self.assertEqual(e.exception.reason, "unverified")
+        else:
+          self.assertEqual(cp.certified_tarball(spec, ctx, self.local, self.t), self.local)
+    index[("tc", H)] = checksum_file(self.local)                      # a signed entry: published
+    index.unverified = {"https://a/m.json": "tc"}
+    self.assertEqual(cp.certified_tarball(spec, {"store": "", "arch": "el9", "signed": index},
+                                          self.local, self.t), self.local)
+
+  def test_which_architecture_an_unverified_manifest_is_for(self):
+    urls = ["https://s/M/common-manifest-%s.json" % a for a in ("ok", "tc", "shared")] + ["https://s/M/x.json"]
+    load = lambda src, *a: ("kid", {}) if "-ok." in src else (None, {})
+    with mock.patch("bits_helpers.build._load_trusted_index", load), \
+         mock.patch("bits_helpers.build.warning"):
+      with mock.patch("bits_helpers.build.stores_trust_manifest_srcs", lambda *a: (urls, set())):
+        got = cp.signed_index("b3://b", self.t, ["tc"], prefix="M/common-manifest")
+      self.assertEqual(got.unverified, {urls[1]: "tc", urls[2]: None, urls[3]: None})
+      got = cp.signed_index("", self.t, ["tc"], ",".join(urls[:2]))          # given by name
+      self.assertEqual(got.unverified, {urls[1]: None})
+
   def test_the_package_root_is_the_packages_own(self):
     def tree(*dirs):
       d = tempfile.mkdtemp(dir=self.t)

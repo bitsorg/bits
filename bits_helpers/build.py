@@ -393,19 +393,21 @@ def _try_import_trust():
     return None
 
 
-def _load_trusted_index(src, work_dir, accept_groups):
+def _load_trusted_index(src, work_dir, accept_groups, fetched=None):
   """Verify one signed manifest (local path or URL) -> (key_id, {(arch, hash): sha256}).
 
   Returns ``(None, {})`` on any failure (missing/unreachable/untrusted, or the
   signing library not installed), so a caller can degrade to a rebuild rather
-  than crash — fail-closed.
+  than crash — fail-closed. *fetched* (a set) gets *src* once it is read.
   """
   trust = _try_import_trust()
   if trust is None:
     return None, {}
   try:
-    return trust.trusted_object_index(_localize_manifest(src, work_dir),
-                                      accept_groups=accept_groups)
+    local = _localize_manifest(src, work_dir)
+    if fetched is not None:
+      fetched.add(src)
+    return trust.trusted_object_index(local, accept_groups=accept_groups)
   except Exception as exc:
     warning("--require-signed-reuse: could not fetch/verify %s (%s); those "
             "entries will not be reused.", src, exc)
@@ -459,10 +461,10 @@ def trusted_reuse_index(args, work_dir):
     warning("--require-signed-reuse set without --trust-manifest; "
             "no remote tarball will be reused.")
   guessed = getattr(args, "_guessedTrustManifests", None) or set()
-  absent, verified = [], 0
+  absent, unverified, verified, fetched = [], [], 0, set()
   conflicts = set()
   for src in sources:
-    kid, part = _load_trusted_index(src, work_dir, accept_groups)
+    kid, part = _load_trusted_index(src, work_dir, accept_groups, fetched)
     if not kid and src in guessed and _url_not_found(src):
       # A guessed name (e.g. the -shared manifest) that the store simply lacks.
       debug("--require-signed-reuse: no manifest at %s (name guessed); skipped", src)
@@ -471,6 +473,8 @@ def trusted_reuse_index(args, work_dir):
     if not kid:
       warning("--require-signed-reuse: could not verify signed manifest %s; "
               "its tarballs will not be reused.", src)
+      if src in fetched or src not in guessed:    # a guess is there only once read
+        unverified.append(src)
       continue
     verified += 1
     for key, sha in part.items():
@@ -501,6 +505,7 @@ def trusted_reuse_index(args, work_dir):
              "and the warnings above). If the store has no signed manifest yet, build with "
              "--no-require-signed-reuse." % ", ".join(sources))
   args._trustedReuseIndex = index
+  args._trustedReuseVerified, args._trustedReuseUnverified = verified, unverified
   return index
 
 

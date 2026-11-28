@@ -1402,7 +1402,10 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
     """{(arch, hash): tarball_sha256} of the signed manifests: *sources* (comma-separated),
     else those of every store in *store*, found as a build finds them (*prefix*: the
     defaults' trust_manifest_prefix). Every group's: each certifies the object it names.
-    Empty when there are none or they cannot be verified (the build's warnings say why)."""
+    Empty when there are none; a SystemExit when some are there but none verifies: an
+    attack, an expired manifest or a broken trust set-up, not "nothing certified yet".
+    Its .unverified: {source there that does not verify: the architecture it is for, None
+    for every one (the shared one, one given by name)}; certified_tarball refuses on them."""
     from bits_helpers import build
     if sources is None:
         stores = ",".join(u.strip().split("::")[0] for u in (store or "").split(",") if u.strip())
@@ -1411,11 +1414,31 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
     else:
         srcs, guessed = [s.strip() for s in sources.split(",") if s.strip()], set()
     if not srcs:
-        return {}
+        return SignedIndex()
     import types
     args = types.SimpleNamespace(trustManifest=",".join(srcs), trustGroups=None,
                                  _guessedTrustManifests=guessed, writeStore="")
-    return build.trusted_reuse_index(args, work_dir)
+    index = SignedIndex(build.trusted_reuse_index(args, work_dir))
+    leaves = [os.path.basename(p.strip()) + "-"
+              for p in str(prefix or "MANIFESTS/common-manifest").split(",")]
+    for src in getattr(args, "_trustedReuseUnverified", []):
+        name = re.sub(r"\.json$", "", os.path.basename(src))
+        arch = next((name[len(l):] for l in leaves if name.startswith(l)), None)
+        index.unverified[src] = None if sources is not None or arch == "shared" else arch
+    if index.unverified and not getattr(args, "_trustedReuseVerified", 0):
+        raise SystemExit("signed manifests are there (%s) but none verifies: not published. Check "
+                         "the trust keys, that they are not expired, and the store (cvmfs-publish "
+                         "--trust-manifest none publishes on the build manifest alone)."
+                         % ", ".join(index.unverified))
+    return index
+
+
+class SignedIndex(dict):
+    """signed_index's map, and the manifests there that did not verify."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.unverified = {}
 
 
 class NotCertified(SystemExit):
@@ -1431,7 +1454,7 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
     """*tar_gz* (None: there is none here) when its sha256 is the one certified, else that
     object fetched from the store (ctx["store"]) into *fetch_dir*. Certified: the signed manifests' entry for
     the package (ctx["signed"]), else the build manifest's tarball_sha256 (a build not
-    signed yet); refused with neither."""
+    signed yet, its architecture's signed manifests verifying); refused with neither."""
     from bits_helpers.checksum import checksum_file
     label = "%s@%s" % (spec.get("package"), spec.get("version"))
     arch = spec.get("effective_architecture") or ctx["arch"]
@@ -1440,6 +1463,11 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
         print("WARNING: %s: the build manifest names another tarball (%s) than the signed "
               "manifest (%s): the signed one is published" % (label, spec["tarball_sha256"],
                                                               signed), file=sys.stderr)
+    broken = [u for u, a in getattr(ctx.get("signed"), "unverified", {}).items() if a in (None, arch)]
+    if not signed and broken:   # its own manifest could be the one an attacker broke
+        raise NotCertified("%s: no signed entry, and its architecture's signed manifest (%s) does "
+                           "not verify: not published on the build manifest alone"
+                           % (label, ", ".join(broken)), "unverified")
     want = signed or spec.get("tarball_sha256")
     if not want:
         raise NotCertified("%s: neither a signed manifest nor the build manifest records the "
