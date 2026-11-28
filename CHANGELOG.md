@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Fix]** `bits sign --sign-via-service` does not follow a redirect from the signing service: urllib carried the CI ID token (the `Authorization` header) to wherever it pointed. A redirect is now an error.
 - **[Fix]** A GitLab group in an admin policy (`&group`, `bits sign --require-approval`) counts no access-token bot (`group_<id>_bot_…`, `project_<id>_bot_…`) or service account (`service_account_…`, or a member GitLab marks `bot`): they counted as admins, and only bits-console's own group tree left the first kind out.
 - **[Improvement]** `bits sbom` finds a package listed twice with a set, not by scanning the components so far (about a million comparisons for 1000 packages).
 - **[Improvement]** `bits cvmfs publish` asks prepub whether each release link and module link is published 8 at a time: it asked once per package, one after the other.

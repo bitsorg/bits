@@ -41,7 +41,7 @@ class TestServiceSigner(unittest.TestCase):
             calls.append(req.full_url)
             self.assertEqual(req.headers.get("Authorization"), "Bearer tok")
             return self._resp({"envelope": env, "preapproved_by": "alice"})
-        with patch.object(certify.urllib.request, "urlopen", fake), \
+        with patch.object(certify._ServiceSigner, "_open", lambda self, req: fake(req)), \
              patch.object(certify.trust, "load_trusted_keys", lambda: {}), \
              patch.object(certify.trust, "verify_bytes", lambda b, e, t: "k1"):
             s = certify._ServiceSigner("https://bits.cern.ch", "42", "tok")
@@ -55,7 +55,7 @@ class TestServiceSigner(unittest.TestCase):
         def fake(req, timeout=None, context=None):
             calls.append(req.full_url)
             return self._resp({"envelope": {"sig": "s"}})
-        with patch.object(certify.urllib.request, "urlopen", fake), \
+        with patch.object(certify._ServiceSigner, "_open", lambda self, req: fake(req)), \
              patch.object(certify.trust, "load_trusted_keys", lambda: {}), \
              patch.object(certify.trust, "verify_bytes", lambda b, e, t: "k1"):
             s = certify._make_signer(None, None, ("https://x", "rel-0123456789ab", "t", None, False, "alice"))
@@ -63,8 +63,8 @@ class TestServiceSigner(unittest.TestCase):
         self.assertIn("/sign/preapproved?build_id=rel-0123456789ab&certifier=alice", calls[0])
 
     def test_sign_rejects_unverifiable_envelope(self):
-        with patch.object(certify.urllib.request, "urlopen",
-                          lambda req, timeout=None, context=None: self._resp({"envelope": {"sig": "bad"}})), \
+        with patch.object(certify._ServiceSigner, "_open",
+                          lambda self_, req: self._resp({"envelope": {"sig": "bad"}})), \
              patch.object(certify.trust, "load_trusted_keys", lambda: {}), \
              patch.object(certify.trust, "verify_bytes", lambda b, e, t: None):
             s = certify._ServiceSigner("https://x", "1", "t")
@@ -73,10 +73,50 @@ class TestServiceSigner(unittest.TestCase):
         self.assertFalse(os.path.exists(self.sig))   # nothing written on failure
 
     def test_key_id_from_trust_pubkey(self):
-        with patch.object(certify.urllib.request, "urlopen",
-                          lambda req, timeout=None, context=None: self._resp({"key_id": "kid9"})):
+        with patch.object(certify._ServiceSigner, "_open",
+                          lambda self_, req: self._resp({"key_id": "kid9"})):
             s = certify._ServiceSigner("https://x", "1", "t")
             self.assertEqual(s.key_id(), "kid9")
+
+
+class TestServiceSignerRedirect(unittest.TestCase):
+    """A redirect is an error: the CI ID token is never sent where it points."""
+
+    def test_the_token_does_not_follow_a_redirect(self):
+        # NEGATIVE CONTROL: open with urlopen and the other server gets the token.
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        seen = []
+
+        class Elsewhere(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"key_id": "x"}')
+
+            def log_message(self, *a):
+                pass
+        other = ThreadingHTTPServer(("127.0.0.1", 0), Elsewhere)
+
+        class Service(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:%d/trust/pubkey"
+                                 % other.server_address[1])
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        svc = ThreadingHTTPServer(("127.0.0.1", 0), Service)
+        for srv in (other, svc):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+        s = certify._ServiceSigner("http://127.0.0.1:%d" % svc.server_address[1], "1", "secret")
+        with self.assertRaisesRegex(certify.CertifyError, "302"):
+            s.key_id()
+        self.assertEqual(seen, [])
 
 
 if __name__ == "__main__":

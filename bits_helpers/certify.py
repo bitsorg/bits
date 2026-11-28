@@ -468,7 +468,7 @@ class _ServiceSigner:
         if data is not None:
             req.add_header("Content-Type", "application/octet-stream")
         try:
-            with urllib.request.urlopen(req, timeout=60, context=self._ctx) as fh:
+            with self._open(req) as fh:
                 return json.load(fh)
         except urllib.error.HTTPError as e:
             detail = ""
@@ -479,6 +479,13 @@ class _ServiceSigner:
             raise CertifyError("signing service error (HTTP %s): %s" % (e.code, detail or e.reason))
         except urllib.error.URLError as e:
             raise CertifyError("signing service unreachable: %s" % e.reason)
+
+    def _open(self, req):
+        from bits_helpers.sign_console import _NoRedirect
+        # Not followed: urllib would carry the CI ID token to wherever a redirect points.
+        opener = urllib.request.build_opener(_NoRedirect,
+                                             urllib.request.HTTPSHandler(context=self._ctx))
+        return opener.open(req, timeout=60)
 
     def key_id(self):
         return self._call("/trust/pubkey")["key_id"]
