@@ -295,6 +295,13 @@ the reasons, and why a build still signing is retried; community admins: their
 pipelines' builds) and `/ops/certifications/summary` say whether the worker owns
 the certified set (`owns_set`).
 
+**What a console pre-approval means**: approving pipeline N certifies whatever N's
+jobs upload as their BOMs, approved before that content exists. The certifier checks
+that the BOMs are that pipeline's and that the bytes match; it cannot check that the
+runner built what was asked. The trust is in the build host and in the CI file on a
+protected ref. (A CLI pre-approval, `bits certify`, names the packages' hashes and
+tarball checksums.)
+
 **The canary** (`orch/canary.py`, M8a until M8b): the worker writes its
 manifests under `CANARY/` (`BITS_ORCH_CANARY_PREFIX`; production reads
 `MANIFESTS/`), and each is compared with the CI's certification of the same

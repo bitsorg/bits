@@ -712,7 +712,7 @@ bits certify --group lhcb      # or `bits certify` when the defaults set certify
 2. It prints the build, the group and the number of packages, a six-character code, a QR code and the approve link, then waits (`Waiting for approval (Ctrl-C to cancel)`).
 3. Open the link (or scan the QR code) on the device with your passkey. Type the code the terminal shows (the page does not show it: a link someone else sent you cannot be approved), check that the packages are those you built, then approve with the passkey. Three wrong codes end the request. Approve within 10 minutes; after that the request expires and `bits certify` must be run again.
 4. The terminal prints `pre-approved by <user>`, and then:
-   `Build … is pre-approved: … certifies it into …`. The orchestrator signs the build as soon as it is in the store; follow it on bits-console's **Certifications** tab.
+   `Build … is pre-approved: … certifies it into …`. The orchestrator signs the build as soon as it is in the store; follow it on bits-console's **Builds** page (its certification tag).
 
 When it stops:
 
@@ -721,6 +721,10 @@ When it stops:
 - `build … is already pre-approved — continuing`: the build was approved before (in bits-console or by an earlier run); bits goes on.
 - A certificate error when bits reaches the console: pass `--console-cafile` with the console's CA.
 - `WebAuthn is not configured`: the console cannot take passkey approvals; ask its administrators.
+
+#### What an approval vouches for
+
+A `bits certify` approval names the packages: their hashes and tarball checksums, which the orchestrator compares with what it certifies. A build started in bits-console is approved by its pipeline, before its content exists: approving pipeline N certifies whatever N's jobs upload as their BOMs. The orchestrator checks that the BOMs are that pipeline's and that the bytes in the store match them; it cannot check that the runner built what was asked. The trust is in the build host and in the CI file on a protected ref.
 
 ### Export an SBOM
 
