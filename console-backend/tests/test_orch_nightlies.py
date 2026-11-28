@@ -303,6 +303,32 @@ class PublishTest(_Nights):
             self.assertNotIn("PUBLISH_CVMFS", v)
             self.assertNotIn("CVMFS_RELEASE_VIEW", v)
 
+    def test_each_publishing_build_takes_a_run_of_an_approval_of_its_groups(self):
+        # N1: publishing without certifying took no run, and the groups were not checked.
+        s = self._publishing()
+        cfg = nl.config(self.reader, "LCG", "main")
+        cells = len(sch.cells(s))
+
+        def publish(hour):
+            with db.transaction(self.conn):
+                nl.run_now(self.conn, s["id"], [], cfg, "main", UTC, "alice",
+                           now=_ms(2026, 10, 28, hour, 0), publish=True)
+            self._done()
+            return [v.get("PUBLISH_CVMFS") for v in self._queued()[-cells:]]
+        other = approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["atlas"],
+                                         "alice", 5, 30, {"id": "x"}, b"\1" * 16)
+        self.assertEqual(publish(9), [None] * cells)                  # not the schedule's group
+        self.assertEqual(approvals.get(self.conn, other)["runs_left"], 5)
+        approvals.revoke(self.conn, other, "alice")
+        aid = approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
+                                       cells + 1, 30, {"id": "x"}, b"\2" * 16)
+        self.assertEqual(publish(10), ["true"] * cells)
+        self.assertEqual(approvals.get(self.conn, aid)["runs_left"], 1)
+        self.assertEqual(publish(11), [None] * cells)                 # 1 run left for 2 builds
+        self.assertEqual(approvals.get(self.conn, aid)["runs_left"], 1)
+        self.assertIn("built, not published: the standing approval has 1 runs left",
+                      {r["reason"] for r in self.conn.execute("SELECT reason FROM schedule_runs")})
+
     def test_publish_now_needs_a_publishing_schedule(self):
         s = self._schedule(_ms(2026, 10, 27, 12, 0))
         with self.assertRaises(sch.Invalid):

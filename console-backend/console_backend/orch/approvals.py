@@ -267,6 +267,19 @@ def use_standing(conn, schedule, sha256, groups, run):
     return r
 
 
+def take_runs(conn, approval_id, n, what):
+    """Within the caller's transaction: take *n* runs of a standing approval for
+    builds that publish without certifying (*what*: for the event). False when
+    fewer are left."""
+    r = conn.execute("SELECT runs_left FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if r is None or conn.execute("UPDATE approvals SET runs_left = runs_left - ? WHERE id = ?"
+                                 " AND runs_left >= ?", (n, approval_id, n)).rowcount != 1:
+        return False
+    events.append(conn, "approval.used", "approval:%d" % approval_id, events.WORKER,
+                  dict(what, approval=approval_id, kind="standing", runs=n, runs_left=r["runs_left"] - n))
+    return True
+
+
 # --- a batch of queued builds ----------------------------------------------------
 
 def queue_binding(batch, community, groups, digests):

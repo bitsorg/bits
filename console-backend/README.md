@@ -506,9 +506,11 @@ console goes, with `PUBLISH_CVMFS`, `CVMFS_RELEASE_VIEW` when `release_view` (as
 night that publishes, `cvmfs`, does), and `NIGHTLY_SUFFIX` ` [publish]`. It fires on a commit (`on_commit` `publish`), at
 its own `publish_days` and `publish_time` (`last_published_ms`; 0 days: none),
 and by `POST /ops/schedules/{id}/run {publish: true}` (Publish now). It publishes
-only under the schedule's standing approval in force when it fires (it takes none of
-its runs: those are certified builds'), else it builds only ("built, not published:
-no standing approval"); `/approvals/standing/request` takes a schedule that certifies
+only under the schedule's standing approval in force when it fires, for its
+`certify_groups`, with a run left for each build: one that only publishes takes it
+then (not given back if it is canceled), one that also certifies when it starts.
+Else it builds only ("built, not published: no standing approval", or "... has N
+runs left"); `/approvals/standing/request` takes a schedule that certifies
 or publishes. A `PUT` without these fields keeps them as they are. At least one of `nightly`,
 `on_commit` and `publish` is on; `on_commit` `publish` needs `publish`. `publish`,
 `release_view` and `on_commit` `publish` enter `content_sha256` only when set, so

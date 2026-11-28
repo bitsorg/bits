@@ -221,8 +221,8 @@ To set one up:
    builds at most (fewer nights for a slot of more than 3 cells), or 30 days,
    whichever ends first; **▶ Run now** uses it up too. A night it cannot cover
    whole, and a slot without one, builds but certifies nothing (nor publishes to
-   the final destination). Publishing uses none of its builds: a slot that only
-   publishes is approved for the 30 days. A change of what it builds or where, or
+   the final destination). Each build that publishes uses one too, so a slot
+   that publishes on every commit uses it faster. A change of what it builds or where, or
    publishing turned on, needs a new approval; a new time, days or followed
    branches do not.
 3. **Resume** a slot saved paused.
@@ -286,8 +286,10 @@ the CVMFS entry point runs from `/cvmfs/bits.cern.ch/bits/views/current/<arch>`.
   *builds and publishes to the final destination*, at its own days and time if
   any are chosen, and by **⇪ Publish now** on its row.
 - It publishes only under the slot's standing approval in force when it fires
-  (Step 4, item 2); without one its builds go to the store only, marked *built,
-  not published: no standing approval*. A commit built so is not published later:
+  (Step 4, item 2), for the slot's groups, and each build that publishes takes
+  one of its runs; without one its builds go to the store only, marked *built,
+  not published: no standing approval* (or *... the standing approval has N runs
+  left*). A commit built so is not published later:
   after approving, use **⇪ Publish now**.
 - *Create release view* makes every build the slot publishes (here, and its
   nightly with *Publish to CVMFS*) publish the release view too, as the Build

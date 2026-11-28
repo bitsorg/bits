@@ -1075,7 +1075,7 @@ See: [Step 6 — Publish the latest version to its final destination](WORKFLOWS.
 
 ### My slot's publishing run says 'built, not published: no standing approval'. What do I do?
 
-A slot publishes to its final destination only under its standing approval in force. An admin of the community (of every group it certifies for) clicks Approve on its row on the Schedules tab, then Use your passkey. The approval lasts 30 days (100 builds at most if it also certifies), and a change of what the slot builds or where, or publishing turned on, needs a new one; a new time, days or followed branches do not. Then Publish now, or wait for the next commit or publishing time.
+A slot publishes to its final destination only under its standing approval in force. An admin of the community (of every group it certifies for) clicks Approve on its row on the Schedules tab, then Use your passkey. The approval lasts 30 days and a number of builds (at most 100; each build that publishes or certifies takes one), and a change of what the slot builds or where, or publishing turned on, needs a new one; a new time, days or followed branches do not. Then Publish now, or wait for the next commit or publishing time. When it says the approval has too few runs left instead, its builds have used it up: approve it again.
 
 See: [Step 6 — Publish the latest version to its final destination](WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination), [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 

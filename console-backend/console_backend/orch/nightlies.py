@@ -18,7 +18,10 @@ A certifying schedule's builds certify under its standing approval in force
 A publishing run (fired_by publish; its trigger: time, commit or manual) builds
 what a night does but publishes to the final destination: --day= collapses a
 template's {day}, as a Production build from the console. It publishes only
-under the schedule's standing approval in force; without one it only builds.
+under the schedule's standing approval in force, covering its groups, with a run
+left for each build (taken when it fires, not given back if it is canceled; a
+certifying build's when it starts);
+without one it only builds.
 Nights, commit runs and publishing runs do not hold each other.
 """
 
@@ -210,19 +213,27 @@ def _still_open(conn, sid, cell, fired_by):
                         % ",".join("?" * len(kinds)), (sid,) + tuple(cell) + kinds).fetchone()
 
 
-def _certifier(conn, s, n):
-    """(who certifies *n* builds of the night, or None; why not)."""
-    if not s["certify"]:
-        return None, ""
+def _standing(conn, s, n):
+    """(the standing approval in force that covers *n* builds of *s*: its groups,
+    a run each; or None, why not). Certifying builds still waiting hold their runs."""
     a = approvals.standing_in_force(conn, subject(s["id"]), s["content_sha256"])
     if not a or not set(s["certify_groups"]) <= set(a["groups"]):
-        return None, "built, not certified: no standing approval"
+        return None, "no standing approval"
     # Each build's pre-approval takes a run when it starts: those still waiting count.
     waiting = conn.execute("SELECT COUNT(*) AS n FROM build_queue WHERE requested_by = ? AND certify = 1"
                            " AND state IN ('queued', 'dispatching')", (subject(s["id"]),)).fetchone()["n"]
     if a["runs_left"] - waiting < n:
-        return None, "built, not certified: the standing approval has %d runs left" % a["runs_left"]
-    return a["approver"], ""
+        return None, "the standing approval has %d runs left%s" % (
+            a["runs_left"], ", %d of them for builds still waiting" % waiting if waiting else "")
+    return a, ""
+
+
+def _certifier(conn, s, n):
+    """(who certifies *n* builds of the night, or None; why not)."""
+    if not s["certify"]:
+        return None, ""
+    a, why_not = _standing(conn, s, n)
+    return (a["approver"], "") if a else (None, "built, not certified: " + why_not)
 
 
 def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", commits="", trigger=""):
@@ -236,11 +247,6 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
     note = ""
     if fired_by == "commit":
         s = dict(s, certify=False, cvmfs=False)
-    elif fired_by == "publish":
-        if approvals.standing_in_force(conn, subject(s["id"]), s["content_sha256"]):
-            s = dict(s, cvmfs=True)
-        else:
-            s, note = dict(s, cvmfs=False, certify=False), "built, not published: no standing approval"
     run = lambda c, attempt, state, reason="", entry=None: _run(  # noqa: E731
         conn, s, night, c, attempt, state, reason, entry, now, fired_by, commits, trigger)
     go, states = [], {}
@@ -259,6 +265,14 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
             states[key] = "not_run"
             continue
         go.append((c, attempt))
+    if fired_by == "publish" and go:
+        a, why_not = _standing(conn, s, len(go))
+        # A certifying build takes its run when it starts, one that only publishes now.
+        if a and not s["certify"] and not approvals.take_runs(
+                conn, a["id"], len(go), {"schedule": subject(s["id"]), "night": night, "trigger": trigger}):
+            a, why_not = None, "the standing approval has no runs left"
+        s, note = (dict(s, cvmfs=True), note) if a else \
+            (dict(s, cvmfs=False, certify=False), "built, not published: " + why_not)
     certifier, why_not = _certifier(conn, s, len(go))
     note = note or why_not
     if go:
