@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Fix]** bits-console backend: the GitHub proxy (`/gh/…`, no sign-in) takes only paths whose segments are plain GitHub names: `%252e%252e` reached it as `%2e%2e`, passed the `..` check, and `requests` turned it back into `..`, so anyone could make any GET of GitHub's API with the backend's token.
 - **[Fix]** bits-console backend: the cleaning and redaction of build logs, CI journals and failure excerpts take time in proportion to the text: one long dotted or hyphenated word (4 KB of `token.` took 33 s, 1 MiB hours) stopped the orchestrator's worker, or every request while a job's log or a journal was redacted. Those two requests also redact off the event loop now. A private key whose BEGIN line follows a token's prefix is still found.
 - **[Improvement]** bits-console backend: every store token it issues (`/store/token`, `bits login --group`, build jobs', store-admin actions with what they are for) is a `store.token` event in the orchestrator's audit chain, copied to audit-log, before it is handed out; when the chain cannot be written, no token (503). They were log lines only.
 - **[Fix]** bits-console backend: one client address may hold at most `BITS_CLI_PENDING_PER_ADDRESS` (4) pending `bits login`, `bits sign` or `bits certify` requests in each store (429 beyond): the stores drop the oldest when full, so anyone could push out another person's pending login, and hold up to 64 manifests of 4 MiB.

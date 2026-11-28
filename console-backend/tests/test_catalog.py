@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Phase C: cached GitHub catalog proxy (console_backend/catalog.py + /gh route)."""
 
+import asyncio
 import unittest
+import urllib.parse
 from unittest.mock import patch
 
 import requests
@@ -43,6 +45,11 @@ class TestAllowlist(unittest.TestCase):
         self.assertFalse(c.allowed("/user"))
         self.assertFalse(c.allowed("/repos/o/r/git/trees/..%2f"))     # literal .. rejected
         self.assertFalse(c.allowed("/repos/o/../secret/tags"))
+        self.assertTrue(c.allowed("/repos/o/r/git/trees/feature/x-1.2"))   # a branch with "/"
+        for moved in ("/repos/a/b/git/trees/%2e%2e/%2e%2e/%2e%2e/%2e%2e/users/x",   # CG1
+                      "/repos/a/b/git/trees/%252e%252e/x", "/repos/o/./tags",
+                      "/repos/o/r/git/trees/a//b", "/repos/o/r/git/trees/a/./b"):
+            self.assertFalse(c.allowed(moved), moved)
 
     def test_optional_owner_narrowing(self):
         c = catalog.CatalogCache(owners=["bitsorg", "alisw"])
@@ -123,6 +130,30 @@ class TestGhEndpoint(unittest.TestCase):
     def test_rejects_non_read_shape(self):
         self.assertEqual(self.client.get("/gh/user").status_code, 403)
         self.assertEqual(self.client.get("/gh/repos/o/r/issues").status_code, 403)
+
+    @patch("console_backend.catalog.requests.get")
+    def test_an_encoded_dot_segment_is_refused(self, gget):
+        # CG1. The server decodes the path once (TestClient decodes twice, so ASGI
+        # directly): %252e%252e arrives as %2e%2e, which requests would decode again.
+        def status(raw):
+            sent = []
+            scope = {"type": "http", "method": "GET", "path": urllib.parse.unquote(raw),
+                     "raw_path": raw.encode(), "query_string": b"", "headers": [],
+                     "http_version": "1.1", "scheme": "http", "root_path": "",
+                     "server": ("testserver", 80), "client": ("127.0.0.1", 1)}
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                sent.append(message)
+            asyncio.run(app(scope, receive, send))
+            return sent[0]["status"]
+        gget.return_value = FakeResp(200, b"{}")
+        self.assertEqual(status("/gh/repos/bitsorg/bits/git/trees/main"), 200)   # the control
+        self.assertEqual(status("/gh/repos/bitsorg/bits/git/trees/%252e%252e/%252e%252e/"
+                                "%252e%252e/%252e%252e/%252e%252e/user"), 403)   # GET /user
+        self.assertEqual(gget.call_count, 1)
 
     @patch("console_backend.catalog.requests.get")
     def test_proxies_repos_with_query(self, gget):
