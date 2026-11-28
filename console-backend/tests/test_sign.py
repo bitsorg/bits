@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
+from bearer_sessions import BearerSessions
 from bits_helpers import trust
 
 
@@ -25,7 +26,7 @@ def _configure(policy="lcg @alice\ncommon @root"):
         "BITS_SIGN_PROXY_URL": "http://proxy/sign/bits",
         "BITS_SESSION_COOKIE_SECURE": "0",
     })
-    main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+    main.sessions = BearerSessions()
 
 
 def _manifest(group="lcg"):

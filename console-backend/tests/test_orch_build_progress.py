@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import build_progress
+from bearer_sessions import BearerSessions
 from test_orch_reconcile import _DB
 from test_store_admin import Answer
 
@@ -39,7 +40,7 @@ class ProgressTest(_DB):
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_FORGE_PROJECT": "42",
             "BITS_ADMINS_POLICY": "testbed @alice\nother @bob\n* @carol", "BITS_ORCH_DB": self.path,
             "BITS_METRICS_URL": "http://victoriametrics:8428"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)

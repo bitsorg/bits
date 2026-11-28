@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Change]** bits-console backend: a caller is identified by a backend session only (the console's sign-in, or `bits login`); a GitLab token sent as the bearer is no longer verified against GitLab and taken. Every community's console signs in with sessions (`auth_mode: session`); a CLI without `bits login` is refused.
 - **[Feature]** `bits logout` ends the `bits login` console session: it removes `~/.bits/console-session` and revokes the session on the console, so a copy of the file stops working too.
 - **[Improvement]** When bits-console refuses the CLI (HTTP 401), `bits compliance --enforce`, `bits store rm --stale-boms` and `bits trace` say what to renew: the `bits login` session (the console restarted: run `bits login`) or the GitLab token (renew it, or run `bits login`).
 - **[Improvement]** bits-console backend audit: a wrong code typed on the approve page is recorded (`approval_code_wrong`: the flow, a fingerprint of the request, what it asked for, the try, and whether it ended the request); a `bits login` record carries a fingerprint of the session it issued, and actions requested with one say `via: cli` with that fingerprint, and a refused group-less login is `login_denied`.

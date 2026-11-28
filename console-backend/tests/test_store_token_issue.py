@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.store_token import admin_capabilities
+from bearer_sessions import BearerSessions
 
 SEED = hashlib.sha256(b"bits-store test key 1").digest()
 ENV = {"GITLAB_API_URL": "https://gl/api/v4", "BITS_ADMINS_POLICY": "lcg @alice\n* @carol",
@@ -25,7 +26,7 @@ ENV = {"GITLAB_API_URL": "https://gl/api/v4", "BITS_ADMINS_POLICY": "lcg @alice\
 def _configure(**over):
     main.settings = config.Settings(env=dict(ENV, **over))
     # the bearer string is the username (no GitLab)
-    main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+    main.sessions = BearerSessions()
 
 
 class StoreTokenIssueTest(unittest.TestCase):

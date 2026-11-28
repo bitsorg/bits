@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import certified, db, events, shadow
+from bearer_sessions import BearerSessions
 
 from test_orch_shadow import FakeManifests, FakeS3, _Base, _bom
 
@@ -204,7 +205,7 @@ class ApiTest(_DB):
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_ORCH_DB": os.path.join(self.dir, "orch.db"),
             "BITS_ADMINS_POLICY": "lcg @alice\n* @carol"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)

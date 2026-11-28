@@ -92,9 +92,7 @@ class TestVerify(unittest.TestCase):
 class TestCISign(unittest.TestCase):
     def setUp(self):
         main.settings = _settings("proj/manifests lcg")   # may sign lcg only
-        # A non-CI bearer would fall through to the human path; reject it fast so
-        # these CI tests never make a real GitLab /user call.
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: None
+        main.sessions = main.session.SessionStore()   # a non-CI bearer is no session
         self.client = TestClient(main.app, follow_redirects=False)
         self.sign_key = Ed25519PrivateKey.generate()
         os.environ["BITS_SIGN_PROXY_TOKEN"] = "gate"

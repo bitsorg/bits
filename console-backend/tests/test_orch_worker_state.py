@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import db, events
+from bearer_sessions import BearerSessions
 
 
 def _ev(conn, kind, payload=None, subject="worker"):
@@ -47,7 +48,7 @@ class WorkerStateTest(unittest.TestCase):
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_ORCH_DB": self.path,
             "BITS_ADMINS_POLICY": "testbed @alice\n* @carol"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         client = TestClient(main.app)

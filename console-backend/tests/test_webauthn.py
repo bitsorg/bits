@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from console_backend import config, credentials, main, webauthn_rp
+from bearer_sessions import BearerSessions
 
 RP_ID = "example.org"
 ORIGIN = "https://example.org"
@@ -77,7 +78,7 @@ class TestEnrollEndpoints(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         path = os.path.join(self.dir, "creds.json")
         main.settings = _settings(path)
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         main.reg_challenges = main.session.RegChallengeStore()
         main.credstore = credentials.CredentialStore(path)
         self.client = TestClient(main.app, follow_redirects=False)

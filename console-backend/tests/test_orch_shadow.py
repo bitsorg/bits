@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from bits_helpers import certify, trust
 from console_backend import config, forge_ops, main
 from console_backend.orch import certified, db, events, shadow, worker
+from bearer_sessions import BearerSessions
 
 SETTINGS = {"BITS_ORCH_MANIFESTS_PROJECT": "bits/bits-manifests",
             "BITS_ORCH_SHADOW_LOOKBACK_DAYS": "100000"}
@@ -533,7 +534,7 @@ class ApiTest(_Base):
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_ORCH_DB": self.path,
             "BITS_ADMINS_POLICY": "testbed @alice\n* @carol"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)

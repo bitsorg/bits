@@ -11,6 +11,7 @@ from unittest.mock import patch
 from bits_helpers import trust
 from console_backend import config
 from console_backend.orch import actions, certified, certifier, db, events
+from bearer_sessions import BearerSessions
 
 from test_orch_replay import FakeConsole, FakeS3
 from test_orch_shadow import SETTINGS, _Base, _bom, _pkg
@@ -384,7 +385,7 @@ class CertifierTest(CertifierBase):
         main.settings = config.Settings(env={"GITLAB_API_URL": "https://gl/api/v4",
                                              "BITS_ORCH_DB": self.path,
                                              "BITS_ADMINS_POLICY": "* @carol"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         r = TestClient(main.app).post("/ops/actions", headers={"Authorization": "Bearer carol"},

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import monitoring
+from bearer_sessions import BearerSessions
 from test_orch_reconcile import _DB
 
 
@@ -38,7 +39,7 @@ class MonitoringTest(_DB):
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_FORGE_PROJECT": "42",
             "BITS_ADMINS_POLICY": "lcg @alice\n* @carol", "BITS_DEVELOPERS_POLICY": "lcg @erin",
             "BITS_ORCH_DB": self.path, "BITS_MONITORING_SNAPSHOT": self.file})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)

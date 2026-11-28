@@ -59,19 +59,6 @@
   <div class="row"><button id="cliApproveBtn" onclick="cliApprove()">Approve &amp; sign</button></div>
 </section>
 
-<section id="signSec" class="hidden">
-  <h2>Sign a manifest</h2>
-  <div class="muted">Paste the common-manifest JSON. You'll approve the exact
-    content with your passkey (the challenge is its sha256 digest).</div>
-  <textarea id="manifest">{
-  "architecture": "slc7_x86-64",
-  "packages": [{"package": "Demo", "version": "1", "hash": "h1", "group": "lcg"}]
-}</textarea>
-  <div class="row" style="margin-top:.6rem">
-    <button id="signBtn" onclick="signManifest()">Request approval &amp; sign</button>
-  </div>
-</section>
-
 <h2>Log</h2>
 <div id="log"></div>
 
@@ -89,7 +76,6 @@ const bufToB64url = buf => {
   for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
-const utf8ToB64 = str => btoa(unescape(encodeURIComponent(str)));  // std base64 of UTF-8
 
 const log = (msg, cls) => {
   const el = document.getElementById('log');
@@ -136,7 +122,7 @@ function renderSession() {
   const inn = !!ME;
   document.getElementById('loginBtn').classList.toggle('hidden', inn);
   document.getElementById('logoutBtn').classList.toggle('hidden', !inn);
-  ['enrollSec', 'signSec'].forEach(id => document.getElementById(id).classList.toggle('hidden', !inn));
+  ['enrollSec'].forEach(id => document.getElementById(id).classList.toggle('hidden', !inn));
   document.getElementById('grantSec').classList.toggle('hidden', !(inn && ME.overall_admin));
   if (!inn) { document.getElementById('whoami').textContent = 'Not signed in';
               document.getElementById('roles').textContent = '';
@@ -181,28 +167,6 @@ async function grant() {
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user }) });
   log(r.ok ? ('Granted first-passkey enrolment to ' + user + ' ✓') : ('Grant failed: ' + await errText(r)),
       r.ok ? 'ok' : 'err');
-}
-
-// ---- sign ---------------------------------------------------------------------
-async function signManifest() {
-  const btn = document.getElementById('signBtn'); btn.disabled = true;
-  const manifest = document.getElementById('manifest').value;
-  try {
-    log('Requesting approval (computing digest, checking admin rights)…');
-    const rq = await fetch('/sign/request', { method: 'POST', body: manifest });
-    if (!rq.ok) { log('Request denied: ' + await errText(rq), 'err'); return; }
-    const { request_id, publicKey } = await rq.json();
-    log('Approve on your device — the challenge is the manifest digest.');
-    const asr = await navigator.credentials.get({ publicKey: decodeRequestOptions(publicKey) });
-    const ap = await fetch('/sign/approve',
-      { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ request_id, assertion: packAssertion(asr), manifest: utf8ToB64(manifest) }) });
-    if (!ap.ok) { log('Approval/sign failed: ' + await errText(ap), 'err'); return; }
-    const out = await ap.json();
-    log('Signed ✓  key_id=' + out.envelope.key_id + '  groups=' + out.groups.join(','), 'ok');
-    log('signature: ' + out.envelope.sig);
-  } catch (e) { log('Sign error: ' + e, 'err'); }
-  finally { btn.disabled = false; }
 }
 
 // ---- CLI cross-device approval ------------------------------------------------

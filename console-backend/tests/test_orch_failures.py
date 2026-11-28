@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, forge_ops, main
 from console_backend.orch import db, events, failures, reconcile
+from bearer_sessions import BearerSessions
 
 from test_orch_reconcile import FakeReader, _job
 
@@ -437,7 +438,7 @@ class ApiTest(_DB):
             "GITLAB_API_URL": "https://gl/api/v4",
             "BITS_ADMINS_POLICY": "lcg @alice\natlas @bob\n* @carol", "BITS_DEVELOPERS_POLICY": "atlas @erin",
             "BITS_FORGE_PROJECT": "42", "BITS_ORCH_DB": self.path})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)

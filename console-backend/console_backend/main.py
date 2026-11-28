@@ -106,8 +106,8 @@ async def _retired(request: Request, call_next):
 @app.middleware("http")
 async def _cors(request: Request, call_next):
     """Allow the GitLab Pages frontend (a different origin) to call this API. The
-    page authenticates by sending the user's GitLab bearer token; no cookies are
-    used, so credentials are not allowed and the origin is matched exactly."""
+    page sends its backend session as the bearer; no cookies are used, so
+    credentials are not allowed and the origin is matched exactly."""
     origin = request.headers.get("origin")
     allow = settings.frontend_origin
     ok = bool(origin and allow and origin == allow)
@@ -651,18 +651,15 @@ CLI_ACTIONS = ("decertify", "decertify-package")
 
 
 def _current(request: Request):
-    """Identify the caller from the GitLab bearer token their browser already holds
-    (verified against GitLab, briefly cached). Returns {'user','token'} or None. The
-    token doubles as the credential used to resolve the admin policy."""
+    """The caller of the backend session they send as the bearer (the console's
+    sign-in, or bits login), or None. A GitLab token is not taken: the policy is
+    resolved with the service's own token ('token' None)."""
     auth = request.headers.get("authorization", "")
     if not auth.startswith("Bearer "):
         return None
     token = auth[len("Bearer "):].strip()
     if not token or token.startswith(orch_read_tokens.PREFIX):
-        return None                       # a read token is the orchestrator's, never GitLab's
-    # Phase 2: a backend session bearer takes precedence — identity + e-groups come
-    # from it, and no GitLab token is involved. `token` is None so callers know there
-    # is no GitLab credential to act with (authz uses the session's groups: P2.2).
+        return None                       # a read token is the orchestrator's
     sess = sessions.get(token)
     if sess:
         if sess.get("via") == "cli" and (request.method, getattr(
@@ -671,16 +668,12 @@ def _current(request: Request):
                                      "sign in on the console for this")
         return {"user": sess["user"], "groups": sess["groups"],
                 "token": None, "session": token, "via": sess.get("via")}
-    user = identity.verify_gitlab_token(settings.gitlab_api_url, token)
-    if not user:
-        return None
-    return {"user": user, "token": token}
+    return None
 
 
 async def _current_async(request: Request):
-    """`_current` does blocking GitLab I/O, so async endpoints offload it to a
-    thread rather than call it directly and stall the event loop."""
-    return await run_in_threadpool(_current, request)
+    """`_current` for the async handlers (it reads the in-memory sessions only)."""
+    return _current(request)
 
 
 @app.get("/healthz")
@@ -724,8 +717,7 @@ def _resolved_developers(token):
 @app.get("/me")
 def me(request: Request):
     """The authenticated user, the communities they administer and those they are a
-    developer of. 401 when there is no valid session. The GitLab access token stays
-    server-side and is never returned."""
+    developer of. 401 when there is no valid session."""
     data = _current(request)
     if not data:
         raise HTTPException(401, "not authenticated")
@@ -784,7 +776,7 @@ async def _authorize_sign(request: Request, groups):
                     {"principal": "ci", "project": project, "ref": claims.get("ref"),
                      "ref_protected": str(claims.get("ref_protected", "")).lower()},
                     denied)
-    data = await _current_async(request)   # human: the bearer is the user's GitLab token
+    data = await _current_async(request)   # human: the bearer is a backend session
     if not data:
         raise HTTPException(401, "not authenticated")
     user = data["user"]

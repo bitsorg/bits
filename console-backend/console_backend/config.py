@@ -40,9 +40,8 @@ class Settings:
         self.admins_group = e.get("BITS_ADMINS_GROUP", "")
 
         # The GitLab Pages frontend origin (scheme+host) allowed to call this API
-        # cross-origin (CORS). Humans authenticate by sending the GitLab token their
-        # browser already holds as a bearer; this backend verifies it (identity.py)
-        # instead of running its own OAuth/session.
+        # cross-origin (CORS). The page sends the backend session of its sign-in as
+        # the bearer.
         self.frontend_origin = e.get("BITS_FRONTEND_ORIGIN", "")
 
         # Catalog read cache (Phase C): a shared read-only GitHub token so the

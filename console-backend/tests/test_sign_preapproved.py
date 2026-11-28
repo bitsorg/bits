@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
 from console_backend import config, main, session
+from bearer_sessions import BearerSessions
 from bits_helpers import trust
 
 CI_TOKEN = "aaa.bbb.ccc"   # JWT-shaped (two dots) -> the CI path in _authorize_sign
@@ -36,7 +37,7 @@ class TestSignPreapproved(unittest.TestCase):
                                                                 "ref_protected": "true"}
         main.ci_auth.load_ci_signers = lambda settings: {}
         main.ci_auth.is_ci_authorized = lambda project, group, pol: True
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         self.priv = Ed25519PrivateKey.generate()
         self.client = TestClient(main.app, follow_redirects=False)
         os.environ["BITS_SIGN_PROXY_TOKEN"] = "gate"

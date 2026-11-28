@@ -78,8 +78,9 @@ def tree_policies(settings):
 
 def resolve_policy(policy, settings, user_token) -> dict:
     """Expand any ``&group`` refs to usernames. Prefers a dedicated read-only
-    service token (deterministic, not observer-dependent) and falls back to the
-    caller's token. A pure username list needs no API call."""
+    service token (deterministic, not observer-dependent); without one, *user_token*
+    (None for a backend session: an anonymous read). A pure username list needs
+    no API call."""
     if not policy:
         return {}
     if not forge.admin_policy_grouprefs(policy):

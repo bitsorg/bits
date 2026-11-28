@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
 from console_backend import audit, config, main, store_admin
+from bearer_sessions import BearerSessions
 
 USER_SEED = hashlib.sha256(b"bits-store test key 1").digest()
 ADMIN_SEED = hashlib.sha256(b"bits-store test admin key").digest()   # bits-store's vectors' admin-1
@@ -38,7 +39,7 @@ class Answer:
 
 def _configure(**over):
     main.settings = config.Settings(env={k: v for k, v in dict(ENV, **over).items() if v is not None})
-    main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+    main.sessions = BearerSessions()
 
 
 class StoreAdminTest(unittest.TestCase):

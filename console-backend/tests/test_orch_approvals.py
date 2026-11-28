@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import approvals, db, events
+from bearer_sessions import BearerSessions
 
 import test_cli_preapprove as tcp
 import test_preapprove as tp
@@ -46,7 +47,7 @@ class _WithDB:
         # back; keep them from leaking into the tests that run after these.
         for mod, names in ((main.ci_auth, ("verify_ci_token", "load_ci_signers",
                                            "is_ci_authorized")),
-                           (main.identity, ("verify_gitlab_token",))):
+                           (main, ("sessions",))):
             for name in names:
                 self.addCleanup(setattr, mod, name, getattr(mod, name))
         super().setUp()
@@ -261,7 +262,7 @@ class ApiTest(unittest.TestCase):
             "BITS_WEBAUTHN_ORIGIN": tp.ORIGIN,
             "BITS_WEBAUTHN_CREDENTIALS": os.path.join(self.dir, "creds.json")})
         main.credstore = main.credentials.CredentialStore(main.settings.credentials_path)
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)

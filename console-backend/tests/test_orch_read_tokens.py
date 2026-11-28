@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import db, read_tokens
+from bearer_sessions import BearerSessions
 from test_orch_failures import _DB, bits_failure
 
 KEY = "k" * 40
@@ -22,9 +23,14 @@ class _Tokens(_DB):
     def setUp(self):
         super().setUp()
         main.settings = config.Settings(env=dict(self.ENV, BITS_ORCH_DB=self.path))
-        self.gitlab = []
-        p = patch.object(main.identity, "verify_gitlab_token",
-                         lambda a, t, *x, **k: self.gitlab.append(t) or t or None)
+        self.looked_up = []
+        seen = self.looked_up
+
+        class Recorded(BearerSessions):
+            def get(self, token):
+                seen.append(token)
+                return super().get(token)
+        p = patch.object(main, "sessions", Recorded())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)
@@ -69,7 +75,7 @@ class ReadTokenTest(_Tokens):
                              headers={"Authorization": "Bearer %s" % every})
         self.assertEqual(r.status_code, 403)
         self.assertEqual(self._get(every, "/ops/pipeline/1/variables").status_code, 401)
-        self.assertEqual(self.gitlab, [])                 # never sent to GitLab
+        self.assertFalse([t for t in self.looked_up if t.startswith(read_tokens.PREFIX)])
 
     def test_what_is_not_a_token(self):
         good = self._mint(["lcg"])

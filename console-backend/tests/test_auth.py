@@ -1,15 +1,17 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Auth tests: the backend identifies a caller from the GitLab bearer token the
-bits-console SPA already holds (no server-side OAuth/session), and CORS allows the
-configured Pages frontend origin.
+"""Auth tests: the backend identifies a caller from the backend session it sends as
+the bearer, never from a GitLab token, and CORS allows the configured Pages frontend
+origin.
 """
 
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from console_backend import config, main
+from bearer_sessions import BearerSessions
+from console_backend import config, main, session
 
 FRONT = "https://bits-console.web.cern.ch"
 
@@ -20,11 +22,9 @@ def _configure(identity_ok=True):
         "BITS_ADMINS_POLICY": "* @root\nlcg @alice",
         "BITS_FRONTEND_ORIGIN": FRONT,
     })
-    # Test double: the bearer token IS the username (no GitLab round-trip). When
-    # identity_ok is False, every token is rejected (simulates an invalid token).
-    main.identity.verify_gitlab_token = (
-        (lambda api, tok, *a, **k: tok or None) if identity_ok
-        else (lambda api, tok, *a, **k: None))
+    # Test double: the bearer IS a session of the user it names. When identity_ok
+    # is False, no bearer is a session (an unknown or expired one).
+    main.sessions = BearerSessions() if identity_ok else session.SessionStore()
 
 
 class TestBearerAuth(unittest.TestCase):
@@ -59,6 +59,13 @@ class TestBearerAuth(unittest.TestCase):
         _configure(identity_ok=False)
         self.assertEqual(
             self.client.get("/me", headers=self._bearer("whoever")).status_code, 401)
+
+    def test_a_gitlab_token_is_not_taken(self):
+        # NEGATIVE CONTROL: put back the GitLab fallback in _current and this is 200.
+        main.sessions = session.SessionStore()
+        with patch.object(main.identity, "verify_gitlab_token", lambda *a, **k: "alice"):
+            self.assertEqual(self.client.get("/me", headers=self._bearer("glpat-x")).status_code,
+                             401)
 
     def test_malformed_authorization_header_401(self):
         self.assertEqual(

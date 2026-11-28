@@ -14,6 +14,7 @@ from soft_webauthn import SoftWebauthnDevice
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from console_backend import config, credentials, main, session, webauthn_rp
+from bearer_sessions import BearerSessions
 
 RP_ID = "example.org"
 ORIGIN = "https://example.org"
@@ -58,7 +59,7 @@ class TestPreapprove(unittest.TestCase):
             "BITS_WEBAUTHN_CREDENTIALS": path, "BITS_WEBAUTHN_REQUIRE_UV": "0",
             "BITS_SIGN_PROXY_URL": "http://proxy/sign/bits",
             "BITS_ADMINS_POLICY": "lcg @alice"})
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         main.credstore = credentials.CredentialStore(path)
         main.preapprovals = session.PreapprovalStore()
         self.client = TestClient(main.app, follow_redirects=False)

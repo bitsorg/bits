@@ -10,6 +10,7 @@ import requests
 from fastapi.testclient import TestClient
 
 from console_backend import config, forge_ops, main
+from bearer_sessions import BearerSessions
 
 
 class FakeResp:
@@ -23,14 +24,14 @@ class FakeResp:
 
 
 def _configure(policy):
-    # verify_gitlab_token stubbed so the bearer string IS the username.
+    # The bearer string IS the username (BearerSessions).
     main.settings = config.Settings(env={
         "GITLAB_API_URL": "https://gl/api/v4",
         "BITS_ADMINS_POLICY": policy,
         "BITS_FORGE_OPS_TOKEN": "optok",
         "BITS_FORGE_PROJECT": "42",
     })
-    main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+    main.sessions = BearerSessions()
 
 
 class TestOpsBuild(unittest.TestCase):
@@ -146,7 +147,7 @@ class TestOpsBuild(unittest.TestCase):
     def test_503_when_forge_unconfigured(self):
         main.settings = config.Settings(env={"GITLAB_API_URL": "https://gl/api/v4",
                                              "BITS_ADMINS_POLICY": "testbed @alice"})
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         self.assertEqual(self._post("alice").status_code, 503)
 
     @patch("console_backend.forge_ops.requests.post")

@@ -16,6 +16,7 @@ from soft_webauthn import SoftWebauthnDevice
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from console_backend import config, credentials, main, webauthn_rp
+from bearer_sessions import BearerSessions
 from bits_helpers import trust
 
 RP_ID = "example.org"
@@ -62,7 +63,7 @@ class TestCliSign(unittest.TestCase):
             "BITS_SIGN_PROXY_URL": "http://proxy/sign/bits",
             "BITS_ADMINS_POLICY": "lcg @alice",
             "BITS_SESSION_COOKIE_SECURE": "0"})
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         main.credstore = credentials.CredentialStore(path)
         main.cli_signs = main.session.CliSignStore()
         self.client = TestClient(main.app, follow_redirects=False)

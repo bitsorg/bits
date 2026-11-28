@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import chat, chat_docs, db, worker
+from bearer_sessions import BearerSessions
 
 from test_orch_failures import _DB, bits_failure
 
@@ -632,7 +633,7 @@ class ApiTest(_DB):
     def setUp(self):
         super().setUp()
         main.settings = config.Settings(env=dict(self.ENV, BITS_ORCH_DB=self.path))
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         chat.gate = chat.Gate()

@@ -6,11 +6,11 @@ signing via the proxy, `forge`/authz for GitLab group policy). Runs on its **own
 origin** (e.g. `bits.cern.ch`), reached by the GitLab Pages frontend
 (`bits-console.web.cern.ch`); holds **no** signing key.
 
-Auth is **stateless**: the bits-console SPA logs the user in with GitLab (OAuth
-PKCE in the browser) and calls this API with `Authorization: Bearer <gitlab-token>`.
-The backend verifies that token against GitLab (`GET /user`, `identity.py`) — there
-is no server-side OAuth or session here. CI callers send a GitLab CI **ID token**
-on the same header. The Pages frontend is a different origin, allowed via CORS
+Auth is a **backend session**: the console signs the user in through the
+backend's OIDC login (`/auth/login`, `/auth/callback`), which issues an opaque
+session the SPA sends as `Authorization: Bearer <session>`; `bits login` gets one
+for a terminal, limited to the CLI's requests. A GitLab token is not taken. CI
+callers send a GitLab CI **ID token** on the same header. The Pages frontend is a different origin, allowed via CORS
 (`BITS_FRONTEND_ORIGIN`); the WebAuthn `rp_id`/origin are the **Pages** host, not
 this backend's.
 
@@ -400,7 +400,7 @@ with `--model` (and `--judge`, `--judge-model` for another model to check them),
 in the service's container it searches the docs index of `$BITS_ORCH_DB`, without the FAQ.
 
 **Read tokens** (`orch/read_tokens.py`): what a script or an agent reads the orchestrator
-with instead of a GitLab token, `bitsread.v1.<payload>.<signature>`, signed (HMAC-SHA256) with
+with instead of a session, `bitsread.v1.<payload>.<signature>`, signed (HMAC-SHA256) with
 `BITS_READ_TOKEN_KEY` (32 characters at least, e.g. `openssl rand -hex 32`; unset, no token is
 accepted; a new key voids every token). A token is good while its row in `read_tokens`
 (migration 29) is unrevoked and unexpired (90 days at most). It reads only by GET, only

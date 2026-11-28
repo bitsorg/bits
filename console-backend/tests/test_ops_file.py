@@ -13,6 +13,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
+from bearer_sessions import BearerSessions
 
 
 class FakeResp:
@@ -32,7 +33,7 @@ def _configure():
         "BITS_FORGE_OPS_TOKEN": "optok",
         "BITS_FORGE_PROJECT": "42",
     })
-    main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+    main.sessions = BearerSessions()
 
 
 B64 = base64.b64encode(b"{}\n").decode()

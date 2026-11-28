@@ -14,6 +14,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from console_backend import config, main, signproxy
+from bearer_sessions import BearerSessions
 
 
 class FakeAgent:
@@ -156,7 +157,7 @@ class TestSignProxy(unittest.TestCase):
         body = json.dumps({"architecture": "a", "packages": [
             {"package": "A", "hash": "h1", "group": "lcg"}]}).encode()
         with patch.object(main, "settings", st), \
-                patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None), \
+                patch.object(main, "sessions", BearerSessions()), \
                 patch.object(main.trust, "sign_bytes_via_proxy", fake_sign), \
                 patch.object(main.trust, "proxy_pubkey",
                              lambda url, tok: (trust.key_id(priv.public_key()), priv.public_key())), \

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, forge_ops, main
 from console_backend.orch import approvals, build_queue as bq, db, replay
+from bearer_sessions import BearerSessions
 
 import test_preapprove as tp
 
@@ -404,7 +405,7 @@ class ApiTest(unittest.TestCase):
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_ORCH_DB": path, "BITS_ORCH_QUEUE": "1",
             "BITS_ADMINS_POLICY": "lcg @alice\natlas @bob\n* @carol"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)

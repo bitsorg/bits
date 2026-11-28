@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import db, schedules as sch
+from bearer_sessions import BearerSessions
 
 ZURICH = ZoneInfo("Europe/Zurich")
 
@@ -191,7 +192,7 @@ class ApiTest(unittest.TestCase):
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_ORCH_DB": path,
             "BITS_ADMINS_POLICY": "lcg @alice\natlas @bob\n* @carol"})
-        for p in (patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None),
+        for p in (patch.object(main, "sessions", BearerSessions()),
                   patch.object(sch, "time_zone", lambda: ZURICH)):
             p.start()
             self.addCleanup(p.stop)

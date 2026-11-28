@@ -14,6 +14,7 @@ from soft_webauthn import SoftWebauthnDevice
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from console_backend import config, credentials, main
+from bearer_sessions import BearerSessions
 
 RP_ID = "example.org"
 ORIGIN = "https://example.org"
@@ -57,7 +58,7 @@ class TestEnrollmentAuthority(unittest.TestCase):
             "BITS_WEBAUTHN_CREDENTIALS": path, "BITS_WEBAUTHN_REQUIRE_UV": "0",
             "BITS_ADMINS_POLICY": "* @root\nlcg @alice",   # root overall, alice lcg
             "BITS_SESSION_COOKIE_SECURE": "0"})            # authority ON (default)
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         main.reg_challenges = main.session.RegChallengeStore()
         main.credstore = credentials.CredentialStore(path)
         main.enroll_grants = main.session.EnrollmentGrantStore()

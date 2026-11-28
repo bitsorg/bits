@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import ci_auth, config, forge_ops, main
 from console_backend.orch import certifier, db, events, kinds, reconcile, sbom_scan, worker
+from bearer_sessions import BearerSessions
 
 # The pipelines' day: yesterday, so they stay inside the lookback window and
 # short of being stale whenever the tests run.
@@ -734,7 +735,7 @@ class ApiTest(_DB):
             "BITS_FORGE_PROJECT": "42", "BITS_ORCH_DB": self.path,
             "BITS_OIDC_ISSUER": "https://gl", "BITS_OIDC_CI_AUDIENCE": "bits",
             "BITS_OIDC_JWKS_URL": "https://gl/jwks"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)
