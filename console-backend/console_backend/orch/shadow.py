@@ -317,9 +317,9 @@ def diff(ours, signed):
 # --- the digest cache -----------------------------------------------------------
 
 class DigestCache:
-    """store_digests as the probe's cache (see certify.s3_probe). It trusts an
-    object's key, ETag and size to stand for its bytes: fine for a comparison,
-    while CI still hashes every object; signing (M8) must hash for itself."""
+    """store_digests as the probe's cache (see certify.s3_probe), for the comparison
+    and for what the certifier signs: an object's key, ETag (S3 sets it) and size stand
+    for the bytes this backend hashed, as with bits sign --digest-cache."""
 
     def __init__(self, conn):
         self.conn = conn
