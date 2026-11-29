@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Fix]** bits-console backend: the help chat reads its docs on the site's own GitLab (`console.docs`: bits-console, the bits-manifests README at CERN) through GitLab's API with the console's read token: since those projects are private, the anonymous reads failed (404, a redirect to sign-in) and the worker's `chat_docs` step failed every five minutes. Docs on other hosts are read as before, without a token.
 - **[Improvement]** Orchestrator: Run now and Publish now record who asked as the `schedule.fired` event's `requested_by` (it was only in the text of `why`), and a schedules step that cannot read a community's configuration names the community with its schedules.
 - **[Fix]** Orchestrator: an action's error (shown to the community's admins) and a worker step's (kept in the audit chain for good) are redacted as build logs are: a GitLab message or URL carrying a token or a password was kept as it was. The worker's heartbeat file is replaced whole, so the health check never reads it half-written.
 - **[Fix]** Orchestrator: a deferred action (a withdrawal waiting for a repair, a CLI build whose BOMs have not arrived) writes an event only when the reason for waiting changes, not two every round, and fails once it has been deferred for 7 days: one stuck withdrawal wrote some 2,900 events a day for as long as it lasted. Database migration 37.

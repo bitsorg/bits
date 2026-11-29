@@ -402,6 +402,43 @@ class RepoTest(_DB):
         self.assertEqual(chat_docs.status(self.conn)["sections"], 0)
 
 
+    def test_the_sites_own_gitlab_is_read_with_its_token(self):
+        api = "https://gl.test/api/v4/projects/g%2Fbits-console"
+        seen = []
+
+        class Session(FakeSession):
+            def get(self, url, headers=None, **kw):
+                seen.append((url, (headers or {}).get("PRIVATE-TOKEN")))
+                return super().get(url, headers=headers, **kw)
+        s = Session({api: (json.dumps({"default_branch": "main"}), ""),
+                     api + "/repository/tree?recursive=true&per_page=100&page=1":
+                         (json.dumps([{"type": "blob", "path": "docs/My Notes.md", "id": "a1"}]), ""),
+                     api + "/repository/files/docs%2FMy%20Notes.md/raw?ref=main": ("# A\n\nprivate text\n", "e"),
+                     "https://other.test/g/x/-/raw/main/README.md": ("# X\n\npublic\n", "e")})
+        site = ("gl.test", lambda: ("https://gl.test/api/v4", "ro"), False)
+        self.assertEqual(chat_docs.refresh(self.conn, ["https://gl.test/g/bits-console",
+                                                      "https://other.test/g/x/-/raw/main/README.md"],
+                                           s, now=1000, gitlab=site), 2)
+        self.assertEqual(len(chat_docs.search(self.conn, "private text", limit=1)), 1)
+        self.assertEqual({t for u, t in seen if "gl.test" in u}, {"ro"})          # the site's: its token
+        self.assertEqual({t for u, t in seen if "other.test" in u}, {None})       # another host: none
+        (hit,) = chat_docs.search(self.conn, "private text", limit=1)
+        self.assertEqual(hit["url"], "https://gl.test/g/bits-console/-/blob/main/docs/My%20Notes.md#a")   # its web page
+        # through the credentials proxy: segments encoded twice (it decodes once), a ref with /
+        proxy = "http://credentials-proxy:4711/api/v4/projects/g%252Fbits-console"
+        s = Session({proxy: (json.dumps({"default_branch": "dev/x"}), ""),
+                     proxy + "/repository/tree?recursive=true&per_page=100&page=1":
+                         (json.dumps([{"type": "blob", "path": "docs/My Notes.md", "id": "a2"}]), ""),
+                     proxy + "/repository/files/docs%252FMy%2520Notes.md/raw?ref=dev%2Fx": ("# A\n\nproxied\n", "e")})
+        self.conn.execute("DELETE FROM kv WHERE key = 'chat.docs.next_ms'")
+        self.conn.execute("DELETE FROM chat_repos")
+        chat_docs.refresh(self.conn, ["https://gl.test/g/bits-console"], s, now=10 ** 10,
+                          gitlab=("gl.test", lambda: ("http://credentials-proxy:4711/api/v4", "gate"), True))
+        self.assertEqual(len(chat_docs.search(self.conn, "proxied", limit=1)), 1)
+        # no token: read as anyone, as before
+        self.assertIsNone(chat_docs._site_gitlab(("gl.test", lambda: ("", ""), False), "gl.test"))
+
+
 class CommunityTest(_DB):
     """A question is answered for the community it is asked in."""
 

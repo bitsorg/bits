@@ -27,6 +27,7 @@ import logging
 import re
 import threading
 import time
+import urllib.parse
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -855,8 +856,11 @@ def step(conn, settings, session=None):
     model, its vectors (made for what was read even when some docs were not)."""
     errors, n = [], 0
     try:
+        site = urllib.parse.urlsplit(settings.gitlab_api_url or "").netloc
         n = chat_docs.refresh(conn, chat_docs.sources_of(settings), session=session,
-                              every_s=settings.chat_docs_refresh_s, github=lambda: credproxy.github(settings))
+                              every_s=settings.chat_docs_refresh_s, github=lambda: credproxy.github(settings),
+                              gitlab=(site, lambda: credproxy.gitlab(settings, "read"),
+                                      credproxy.proxied(settings, "read")) if site else None)
     except RuntimeError as e:
         errors.append(str(e))
     if settings.chat_embed_model:

@@ -419,6 +419,9 @@ default every markdown file of the bits repositories on GitHub, each on its defa
 branch, and the site's `console.docs`, at CERN bits-console and bits-manifests) every
 `BITS_CHAT_DOCS_REFRESH_S` (3600), when they changed, into a full-text index
 (SQLite FTS5) in this database; a section of a few lines comes with its subsections.
+The site's own GitLab (`GITLAB_API_URL`'s host) is read through its API with the
+console's read token, so a project kept private is read as the console reads it; its
+sections are then answered to any signed-in user of the chat.
 With `BITS_CHAT_EMBED_MODEL` (an Ollama embedding model, e.g. `embeddinggemma`) the
 worker also gives each section a vector, and a question finds sections by meaning as well
 as by its words (one embedding call per question; ten sections instead of six). Limits: one question at a time per user,

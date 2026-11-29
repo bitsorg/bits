@@ -105,6 +105,21 @@ _RAW_URL = re.compile(r"https://[\w.-]+(?::\d+)?/[\w./%+~-]+\.md")
 _GITHUB_REPO = re.compile(r"[\w.-]+/[\w.-]+")
 _GITLAB_PROJECT = re.compile(r"https://([\w.-]+(?::\d+)?)/([\w.-]+(?:/[\w.-]+)+)")
 _GITLAB_FILE = re.compile(r"https://[^/]+/(?:[^/]+/)*?([^/]+)/-/raw/[^/]+/(.+)")
+_GITLAB_RAW = re.compile(r"https://([^/]+)/(.+?)/-/raw/([^/]+)/(.+)")
+
+
+def _site_gitlab(gitlab, host):
+    """(api url, headers, segment) of the site's own GitLab, with its read token, when
+    *host* is it (*gitlab*: (host, () -> (api url, token), proxied)): a project it keeps
+    private is read as the console reads it. None for another host, or no token."""
+    if not gitlab or gitlab[0] != host:
+        return None
+    api, token = gitlab[1]()
+    if not (api and token):
+        return None                         # read as anyone, as before
+    q = lambda x: urllib.parse.quote(str(x), safe="")
+    # through the credentials proxy encoded twice: it decodes the path once (forge_ops._seg)
+    return api, {"PRIVATE-TOKEN": token}, (lambda x: q(q(x))) if gitlab[2] else q
 
 
 def is_repo(source):
@@ -208,17 +223,19 @@ def _list_github(session, repo, etag, github):
     return {"%s/%s" % (repo, p): b for p, b in _markdown(paths)}, h.get("ETag", "")
 
 
-def _list_gitlab(session, repo):
+def _list_gitlab(session, repo, gitlab=None):
     host, project = _GITLAB_PROJECT.fullmatch(repo).groups()
-    api = "https://%s/api/v4/projects/%s" % (host, urllib.parse.quote(project, safe=""))
-    st, body, _ = _get(session, api, limit=MAX_LISTING)
+    site = _site_gitlab(gitlab, host)
+    base, auth, seg = site or ("https://%s/api/v4" % host, {}, lambda x: urllib.parse.quote(x, safe=""))
+    api = "%s/projects/%s" % (base, seg(project))
+    st, body, _ = _get(session, api, headers=auth, limit=MAX_LISTING)
     if st != 200:
         raise ValueError("HTTP %d" % st)
     branch = json.loads(body).get("default_branch") or "main"
     paths, page = [], "1"
     for _ in range(MAX_PAGES):
         st, body, h = _get(session, "%s/repository/tree?recursive=true&per_page=100&page=%s"
-                           % (api, page), limit=MAX_LISTING)
+                           % (api, page), headers=auth, limit=MAX_LISTING)
         if st != 200:
             raise ValueError("HTTP %d" % st)
         paths += [(e["path"], e.get("id", "")) for e in json.loads(body) if e.get("type") == "blob"]
@@ -228,10 +245,12 @@ def _list_gitlab(session, repo):
     else:
         raise ValueError("more than %d pages" % MAX_PAGES)
     q = lambda x: urllib.parse.quote(x, safe="/")
-    return {"%s/-/raw/%s/%s" % (repo, q(branch), q(p)): b for p, b in _markdown(paths)}
+    # the site's: its ref one segment (feature/x as feature%2Fx), as its API reads need
+    ref = urllib.parse.quote(branch, safe="") if site else q(branch)
+    return {"%s/-/raw/%s/%s" % (repo, ref, q(p)): b for p, b in _markdown(paths)}
 
 
-def expand(conn, session, sources, errors, down, now, every_s, token="", github=None):
+def expand(conn, session, sources, errors, down, now, every_s, token="", github=None, gitlab=None):
     """{file source: blob} of *sources* (blob '' for a file named itself). A repository
     listed less than *every_s* ago, or that cannot be listed now, gives its files as
     last listed (or as indexed, before its first listing)."""
@@ -255,7 +274,7 @@ def expand(conn, session, sources, errors, down, now, every_s, token="", github=
                 files, etag = _list_github(session, src, row["etag"] if row else "", github or _direct(token))
                 files = kept if files is None else files
             else:
-                files, etag = _list_gitlab(session, src), ""
+                files, etag = _list_gitlab(session, src, gitlab), ""
         except _HostDown as e:
             down.add(host)
             errors.append(str(e))
@@ -352,9 +371,10 @@ def _replace(conn, source, text, etag, sha, blob, now):
     return len(secs)
 
 
-def refresh(conn, sources, session=None, every_s=3600, now=None, token="", github=None):
+def refresh(conn, sources, session=None, every_s=3600, now=None, token="", github=None, gitlab=None):
     """When due, list the repositories and read the files that changed; returns how
-    many were indexed again. Files and repositories no longer listed leave the
+    many were indexed again (*gitlab*: the site's own, read with its token: _site_gitlab).
+    Files and repositories no longer listed leave the
     index. Errors are reported (RuntimeError) after the rest is done, and the next
     pass is then in RETRY_S, which reads again only what failed."""
     import requests
@@ -369,7 +389,7 @@ def refresh(conn, sources, session=None, every_s=3600, now=None, token="", githu
     session = session or requests.Session()
     changed, errors, down = 0, [], set()
     try:
-        files = expand(conn, session, sources, errors, down, now, every_s, token, github)
+        files = expand(conn, session, sources, errors, down, now, every_s, token, github, gitlab)
         with db.transaction(conn):
             for (gone,) in conn.execute("SELECT source FROM chat_sources").fetchall():
                 if gone not in files:
@@ -378,7 +398,7 @@ def refresh(conn, sources, session=None, every_s=3600, now=None, token="", githu
             for (repo,) in conn.execute("SELECT repo FROM chat_repos").fetchall():
                 if repo not in sources:
                     conn.execute("DELETE FROM chat_repos WHERE repo = ?", (repo,))
-        changed = _read_all(conn, files, session, now, errors, down)
+        changed = _read_all(conn, files, session, now, errors, down, gitlab)
     finally:
         if own:
             session.close()
@@ -392,7 +412,7 @@ def refresh(conn, sources, session=None, every_s=3600, now=None, token="", githu
     return changed
 
 
-def _read_all(conn, files, session, now, errors, down):
+def _read_all(conn, files, session, now, errors, down, gitlab=None):
     """Read and index the *files* ({source: blob}) whose blob is not the one indexed;
     returns how many changed, appends to *errors*."""
     changed = 0
@@ -404,8 +424,16 @@ def _read_all(conn, files, session, now, errors, down):
         if blob and row and row["blob"] == blob:
             continue                       # as listed, unchanged since it was read
         try:
-            raw = locate(source)[0]
-            status_, body, h = _get(session, raw, row["etag"] if row else "")
+            raw, auth = locate(source)[0], {}
+            m = _GITLAB_RAW.fullmatch(source)
+            site = m and _site_gitlab(gitlab, m.group(1))
+            if site:                       # through the API: a raw file of a private project
+                api, auth, seg = site
+                project = m.group(2)
+                ref, path = urllib.parse.unquote(m.group(3)), urllib.parse.unquote(m.group(4))
+                raw = "%s/projects/%s/repository/files/%s/raw?ref=%s" % (
+                    api, seg(project), seg(path), urllib.parse.quote(ref, safe=""))
+            status_, body, h = _get(session, raw, row["etag"] if row else "", auth)
         except _HostDown as e:
             down.add(host)
             errors.append(str(e))
