@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import unittest
 
-from console_backend.orch import approvals, build_queue as bq, db, nightlies as nl, schedules as sch
+from console_backend.orch import approvals, build_queue as bq, db, events, nightlies as nl, schedules as sch
 
 UTC = dt.timezone.utc
 PLATFORMS = """
@@ -203,7 +203,7 @@ class StepTest(_Nights):
                 raise forge_ops.ForgeError(503, "down")
             return real(path, ref)
         self.reader.file_raw = flaky
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, r"community LCG \(schedules \d+\)"):
             nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1))
         self.assertEqual([r[1] for r in self._runs()], ["p"])                    # ATLAS's fired
         self.assertEqual(sch.get(self.conn, a["id"])["last_fired_ms"], _ms(2026, 10, 27, 12, 0))
@@ -414,6 +414,9 @@ class ResultsTest(_Nights):
             got = nl.run_now(self.conn, s["id"], ["aarch64-el9"], nl.config(self.reader, "LCG", "main"), "main",
                              UTC, "alice", now=_ms(2026, 10, 28, 9, 0))
         self.assertEqual(got, {"aarch64-el9": "queued"})
+        fired = [e for e in events.since(self.conn, limit=1000) if e["kind"] == "schedule.fired"]
+        self.assertEqual((fired[-1]["payload"]["requested_by"], fired[0]["payload"]["requested_by"]),
+                         ("alice", None))                                         # Run now: who; a night: none
         with db.transaction(self.conn):                                           # still waiting: nothing
             got = nl.run_now(self.conn, s["id"], [], nl.config(self.reader, "LCG", "main"), "main",
                              UTC, "alice", now=_ms(2026, 10, 28, 9, 5))

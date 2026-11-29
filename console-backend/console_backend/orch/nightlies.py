@@ -236,14 +236,15 @@ def _certifier(conn, s, n):
     return (a["approver"], "") if a else (None, "built, not certified: " + why_not)
 
 
-def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", commits="", trigger=""):
+def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", commits="", trigger="",
+               by=""):
     """Within the caller's transaction: queue *night*'s builds of *cells*
     [(platform, variant)] (a cell still waiting or building skips it, one that
     cannot be built is not run). *fired_by*: time, manual, commit or publish; a
     commit run certifies and publishes nothing, a publishing run (*trigger*: time
     or manual) publishes to the final destination under the standing
-    approval; *commits*: the heads when it fired, JSON. Returns the runs' states
-    by cell_key."""
+    approval; *commits*: the heads when it fired, JSON; *by*: who asked (Run now).
+    Returns the runs' states by cell_key."""
     note = ""
     if fired_by == "commit":
         s = dict(s, certify=False, cvmfs=False)
@@ -288,7 +289,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
     events.append(conn, "schedule.fired", subject(s["id"]), events.WORKER,
                   {"night": night, "why": why, "runs": states, "certifier": certifier,
                    "fired_by": fired_by, "trigger": trigger or None,
-                   "commits": json.loads(commits) if commits else None})
+                   "commits": json.loads(commits) if commits else None, "requested_by": by or None})
     return states
 
 
@@ -323,8 +324,9 @@ def run_now(conn, sid, platforms, cfg, ref, tz, user, now=None, cells=None, publ
               or k in (cells or [])]
     if publish:
         return fire_night(conn, s, night, chosen, cfg, ref, "publish now by %s" % user, now,
-                          fired_by="publish", trigger="manual")
-    return fire_night(conn, s, night, chosen, cfg, ref, "run now by %s" % user, now, fired_by="manual")
+                          fired_by="publish", trigger="manual", by=user)
+    return fire_night(conn, s, night, chosen, cfg, ref, "run now by %s" % user, now, fired_by="manual",
+                      by=user)
 
 
 def _last(publish):
@@ -349,7 +351,7 @@ def step(conn, reader, ref, tz, now=None):
     """The worker step: fire every schedule's nightly or publishing that is due.
     Returns how many fired."""
     now = now or db.now_ms()
-    fired, cfgs, unread = 0, {}, []
+    fired, cfgs, unread = 0, {}, {}
     for s, publish, occ in due(conn, now, tz):
         last = _last(publish)
         night, ms = occ[-1]
@@ -363,7 +365,7 @@ def step(conn, reader, ref, tz, now=None):
                     cfgs[s["community_dir"]] = e
                 except Exception as e:                     # GitLab: this night again next pass
                     log.warning("schedule %s: the console's configuration: %s", s["id"], e)
-                    unread.append(s["id"])
+                    unread.setdefault(s["community_dir"], []).append(str(s["id"]))
                     continue
             cfg = cfgs[s["community_dir"]]
         with db.transaction(conn):
@@ -387,8 +389,8 @@ def step(conn, reader, ref, tz, now=None):
                 fired += 1
             conn.execute("UPDATE schedules SET %s = ? WHERE id = ?" % last, (now, s["id"]))
     if unread:
-        raise RuntimeError("the console's configuration could not be read for schedules %s"
-                           % ", ".join(map(str, unread)))
+        raise RuntimeError("the console's configuration could not be read for %s" % "; ".join(
+            "community %s (schedules %s)" % (c, ", ".join(ids)) for c, ids in sorted(unread.items())))
     return fired
 
 
