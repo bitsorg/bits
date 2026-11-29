@@ -250,7 +250,9 @@ def _keys_html(keys, me=None, touch=""):
                    "<form method=post action=/passkeys/delete%s><input type=hidden name=id value=\"%s\"><button>"
                    "Remove</button></form></td></tr>" % (html.escape(k.get("owner") or "–"), html.escape(k["label"]),
                                                     "synced passkey" if k.get("synced") else "device-bound",
-                                                    html.escape(k["added"]), html.escape(k["id"][:8]),
+                                                    html.escape(k["added"]) + (" with the setup code"
+                                                                               if k.get("added_by") else ""),
+                                                    html.escape(k["id"][:8]),
                                                     html.escape(k["box"]["stored"]) if k.get("box") else "–",
                                                     "" if k.get("owner") == me or not touch else
                                                     "%s\"delete:%s\"" % (touch, html.escape(k["id"])),
@@ -918,6 +920,8 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
             key["owner"] = state.who(token)
             if not key["owner"]:
                 return refuse("not signed in", 401)
+            if state.how(token) == "setup code":   # its name is the one typed with the code
+                key["added_by"] = "setup code"
         except passkeys.Refused as e:
             return refuse(str(e))
         except Exception as e:  # py_webauthn raises several types, all a failed check
@@ -932,7 +936,8 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
             return refuse("bits-admin could not save the key (see its log)", 500)
         kind = "synced passkey" if key["synced"] else "device-bound"
         log(request, "key %s (%s, %s) enrolled" % (key["id"][:8], key["label"], kind))
-        audit(key["owner"], "admin.key_added", key["id"], label=key["label"], synced=key["synced"])
+        audit(key["owner"], "admin.key_added", key["id"], label=key["label"], synced=key["synced"],
+              **({"added_by": key["added_by"]} if key.get("added_by") else {}))
         if state.how(token) == "invite":  # done: from now on they sign in with the key
             state.close_session(token)
         return JSONResponse({"ok": True}, headers=HEADERS)

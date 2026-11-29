@@ -1133,7 +1133,8 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(options["authenticatorSelection"]["userVerification"], "required")
         self.assertEqual(options["authenticatorSelection"]["residentKey"], "discouraged")
         [key] = self.store.load()
-        self.assertEqual(key["label"], "YubiKey <5C>")
+        self.assertEqual((key["label"], key["added_by"]), ("YubiKey <5C>", "setup code"))
+        self.assertIn(" with the setup code</td>", self.client.get("/").text)   # its owner's name: typed
         self.assertEqual(stat.S_IMODE(os.stat(self.store.path).st_mode), 0o600)
         page = self.client.get("/").text
         self.assertIn("YubiKey &lt;5C&gt;", page)
