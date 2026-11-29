@@ -764,6 +764,10 @@ MIGRATIONS = [
         " WHERE state = 'queued' AND id IN (SELECT queue_entry FROM schedule_runs"
         " WHERE fired_by = 'publish' AND trigger = 'commit')",
     ],
+    # 36: a refused build someone has seen and dismissed leaves the queue's listing.
+    [
+        "ALTER TABLE build_queue ADD COLUMN dismissed_ms INTEGER NOT NULL DEFAULT 0",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -156,7 +156,7 @@ runner carries the tag of is logged once. GitLab refusing a pipeline (its job li
 refusing one build five times refuses it. `GET /ops/queue` lists the waiting
 builds (to whom `/ops/builds` shows them; who queued them, to admins), the hosts
 (to admins) and the pause (GitLab refusing pipelines: why, until when), `POST /ops/queue/{id}/cancel` takes one out before it
-starts. A Retry of a pipeline restarts it at once, outside the queue. With
+starts, and `POST /ops/queue/{id}/dismiss` takes a refused one out of the listing. A Retry of a pipeline restarts it at once, outside the queue. With
 `certify_groups` the answer carries a passkey challenge over the builds that
 certify (by digest of ref, the ref's commit then, name and variables); `POST /ops/queue/approve
 {request_id, assertion}` records it as the batch's standing approval (one run

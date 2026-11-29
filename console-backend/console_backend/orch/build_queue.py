@@ -135,6 +135,20 @@ def cancel(conn, entry_id, by):
     return True
 
 
+def dismiss(conn, entry_id, by):
+    """Take a refused build out of the listing (it stays in the database); False when
+    it is not refused or already dismissed."""
+    with db.transaction(conn):
+        r = conn.execute("SELECT * FROM build_queue WHERE id = ?", (int(entry_id),)).fetchone()
+        cur = conn.execute("UPDATE build_queue SET dismissed_ms = ? WHERE id = ? AND state = 'refused'"
+                           " AND dismissed_ms = 0", (db.now_ms(), int(entry_id)))
+        if cur.rowcount != 1:
+            return False
+        events.append(conn, "queue.dismissed", "queue:%s" % r["batch"], events.Actor("person", by),
+                      {"entry": r["id"]})
+    return True
+
+
 def get(conn, entry_id):
     return conn.execute("SELECT * FROM build_queue WHERE id = ?", (int(entry_id),)).fetchone()
 
@@ -169,10 +183,10 @@ def public(r, ahead=None):
 
 def listing(conn, communities=None, limit=200):
     """Builds waiting or starting, then those that left the queue in the last
-    day, newest first; *communities* (lowercase; None = all). A waiting build
-    says how many wait before it (of every community)."""
-    q, args = "SELECT * FROM build_queue WHERE (state IN ('queued', 'dispatching') OR updated_ms > ?)", \
-        [db.now_ms() - RECENT_MS]
+    day (a refused one until dismissed), newest first; *communities* (lowercase;
+    None = all). A waiting build says how many wait before it (of every community)."""
+    q, args = "SELECT * FROM build_queue WHERE (state IN ('queued', 'dispatching') OR updated_ms > ?)" \
+        " AND dismissed_ms = 0", [db.now_ms() - RECENT_MS]
     if communities is not None:
         names = sorted(communities)
         q += " AND lower(community) IN (%s)" % ",".join("?" * len(names)) if names else " AND 0"

@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Improvement]** Orchestrator: a refused build in the queue can be dismissed (`POST /ops/queue/{id}/dismiss`, by an admin of its community, a `queue.dismissed` event): it leaves the queue's listing, where it stayed for a day. Database migration 36.
 - **[Feature]** `bits cvmfs-publish --require-signed-installed`: a publish to the final destination (no `{day}` in its path) stops before sending anything when a package an earlier run installed or packed on this host has no signed entry; one this run built or fetched still goes on its build manifest's `tarball_sha256`, and a nightly's dated path is as before. An earlier uncertified build's tree or tarball (a commit's CI build on the same host, say) was taken on its own build manifest's word. The build manifest records `packed_earlier` for such a tarball and `cvmfs_templates.day` for a dated path.
 - **[Fix]** `bits prune` gives every install tree without a sentinel one, as if used now: a family's or another effective architecture's tree whose sentinel an older bits wrote elsewhere was never evicted (until built or reused again).
 - **[Improvement]** bits-console backend: its approve page (`/approve`) and the dev approver page (`/`) are served with a Content-Security-Policy (scripts of the backend's own origin only, no framing), `nosniff` and `X-Frame-Options: DENY`, as bits-admin's are; their scripts moved to `/approve.js` and `/index.js`, without inline handlers.

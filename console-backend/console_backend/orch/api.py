@@ -70,6 +70,7 @@
     GET  /ops/queue?community=&limit=  queued builds and those started in the last day
                                        (as /ops/builds), with the build hosts for admins
     POST /ops/queue/{id}/cancel        take a build that has not started out of the queue
+    POST /ops/queue/{id}/dismiss       take a refused build out of the listing
     GET  /ops/worker?community=        the worker's last pass and its failing steps (admins,
                                        see _reads; their errors: overall admins)
     GET  /ops/hosts/prune-targets?community=   the free space (GiB) each build host is
@@ -1423,6 +1424,30 @@ async def cancel_queued(entry_id: int, request: Request):
         raise HTTPException(409, "build %d is no longer waiting" % entry_id)
     audit.record("queue_canceled", user=data["user"], entry=entry_id, principal="human")
     return {"status": "canceled", "entry": entry_id}
+
+
+@router.post("/ops/queue/{entry_id}/dismiss")
+async def dismiss_refused(entry_id: int, request: Request):
+    """By an admin of its community, as Cancel."""
+    data = await _caller(request)
+    _queue_on()
+
+    def read():
+        with _open() as conn:
+            return build_queue.get(conn, entry_id)
+    r = await run_in_threadpool(read)
+    if r is None:
+        raise HTTPException(404, "no such queued build")
+    if not await run_in_threadpool(_may_act, data, r["community"]):
+        raise HTTPException(403, "not authorized for queued build %d" % entry_id)
+
+    def write():
+        with _open() as conn:
+            return build_queue.dismiss(conn, entry_id, data["user"])
+    if not await run_in_threadpool(write):
+        raise HTTPException(409, "build %d is not refused, or already dismissed" % entry_id)
+    audit.record("queue_dismissed", user=data["user"], entry=entry_id, principal="human")
+    return {"status": "dismissed", "entry": entry_id}
 
 
 # --- the worker -----------------------------------------------------------------

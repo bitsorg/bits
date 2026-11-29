@@ -467,6 +467,15 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self._post("bob", "/ops/queue/%d/cancel" % eid, {}).status_code, 403)
         self.assertEqual(self._post("carol", "/ops/queue/%d/cancel" % eid, {}).status_code, 200)
         self.assertEqual(self._post("alice", "/ops/queue/%d/cancel" % eid, {}).status_code, 409)
+        self.assertEqual(self._post("alice", "/ops/queue/%d/dismiss" % eid, {}).status_code, 409)  # canceled
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE build_queue SET state = 'refused' WHERE id = ?", (eid,))
+        self.assertEqual(self._post("bob", "/ops/queue/%d/dismiss" % eid, {}).status_code, 403)
+        self.assertIn(eid, [e["id"] for e in self._get("alice", "/ops/queue").json()["entries"]])
+        self.assertEqual(self._post("carol", "/ops/queue/%d/dismiss" % eid, {}).status_code, 200)
+        self.assertEqual(self._get("alice", "/ops/queue").json()["entries"], [])          # gone
+        self.assertEqual(self._post("alice", "/ops/queue/%d/dismiss" % eid, {}).status_code, 409)
+        self.assertEqual(self._post("alice", "/ops/queue/999/dismiss", {}).status_code, 404)
         self.assertTrue(self.client.get("/healthz").json()["build_queue"])
         dup = self._body()
         dup["builds"][0]["variables"].append({"key": "PACKAGE", "value": "other"})
