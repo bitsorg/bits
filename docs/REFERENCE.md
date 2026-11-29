@@ -1737,8 +1737,9 @@ the release asks for (only `build_requires` reach them); the served SBOM marks t
 A slot with *Development head* (`head`) builds its package's development branch:
 in the builds it fired, while that package's version is a branch (`master`, not
 a release), its findings a release fixes are left out too (counted with the
-triage's), served `not_affected` with `bits:head` and the slot's name, and not
-planned as upgrades; those no release fixes stay open.
+triage's), served `not_affected` with `bits:head`, the slot's name and who claimed
+it (the admin who turned *Development head* on, `head_by`: the claim is theirs, not
+checked), and not planned as upgrades; those no release fixes stay open.
 
 `GET /ops/sbom/plan?community=` plans upgrades from them. For each release line
 (a community's release on one platform, from its newest scanned build), each

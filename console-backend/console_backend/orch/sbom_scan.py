@@ -389,15 +389,15 @@ def _in(column, values):
 
 
 def heads(conn, build_ids):
-    """{build id: (package, slot name)} of the builds fired by a slot that builds
-    its package's development head (schedules.head)."""
+    """{build id: (package, slot name, who claimed it)} of the builds fired by a slot
+    that builds its package's development head (schedules.head)."""
     out, ids = {}, sorted(set(build_ids) - {""})
     for i in range(0, len(ids), 500):              # under SQLite's variable limit
         cond, vals = _in("r.build_id", ids[i:i + 500])
-        for r in conn.execute("SELECT r.build_id, s.package, s.name FROM schedule_runs r"
+        for r in conn.execute("SELECT r.build_id, s.package, s.name, s.head_by FROM schedule_runs r"
                               " JOIN schedules s ON s.id = r.schedule_id"
                               " WHERE s.head = 1 AND s.deleted_ms = 0 AND " + cond + " ORDER BY r.id", vals):
-            out[r["build_id"]] = (r["package"], r["name"])
+            out[r["build_id"]] = (r["package"], r["name"], r["head_by"])
     return out
 
 
@@ -434,8 +434,8 @@ def head_claims(conn, bid):
         fixed = head_fix(hd, bid, f["name"], f["alias"], f["top"], f["version"], f["fixed_in"])
         if fixed:
             out[(f["vuln_id"].lower(), f["ref"])] = (
-                "built from the development head by slot %s, which has the fix released in %s"
-                % (hd[bid][1], ", ".join(fixed)))
+                "built from the development head by slot %s (claimed by %s), which has the fix"
+                " released in %s" % (hd[bid][1], hd[bid][2] or "an admin", ", ".join(fixed)))
     return out
 
 
@@ -459,6 +459,7 @@ def _findings(conn, community, rules):
                                d["alias"])
         d["head"] = bool(head_fix(hd, d["build_id"], d["name"], d["alias"], d["top"], d["version"],
                                   d["fixed_in"]))
+        d["head_by"] = hd[d["build_id"]][2] if d["head"] else ""
         out.append(d)
     return out
 
@@ -563,8 +564,9 @@ def packages(conn, name, version="", communities=None, limit=500, now=None):
     by = {}
     for f in _findings(conn, {r["build_id"]: r["community"] for r in rows}, rules):
         by.setdefault((f["build_id"], f["ref"]), []).append(
-            {"id": f["vuln_id"], "severity": f["severity"],
-             "suppressed": f["rule"]["id"] if f["rule"] else "head" if f["head"] else None})
+            dict({"id": f["vuln_id"], "severity": f["severity"],
+                  "suppressed": f["rule"]["id"] if f["rule"] else "head" if f["head"] else None},
+                 **({"head_by": f["head_by"]} if f["head"] and not f["rule"] else {})))
     for r in rows:
         r["system"] = bool(r["system"])
         r["findings"] = sorted(by.get((r["build_id"], r["ref"]), []),
@@ -616,4 +618,5 @@ def affected(conn, vuln_id, communities=None, limit=500, now=None):
                         r["component_version"], r.pop("fixed_in"))
         r["system"] = bool(r["system"])
         r["suppressed"] = rule["id"] if rule else "head" if head else None
+        r["head_by"] = hd[r["build_id"]][2] if head and not rule else ""
     return rows

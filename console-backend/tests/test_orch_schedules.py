@@ -223,6 +223,19 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(self._do("GET", "bob", "/ops/schedules/files-left?community=LCG").status_code, 403)
             self.assertEqual(self._do("GET", "alice", "/ops/schedules/files-left?community=../x").status_code, 400)
 
+    def test_whoever_turns_the_head_claim_on_is_named(self):
+        s = self._do("POST", "alice", "/ops/schedules", dict(_p(head=True), community="lcg")).json()
+        self.assertEqual(s["head_by"], "alice")
+        u = "/ops/schedules/%d" % s["id"]
+        for user, head, rev, want in (("carol", True, 1, "alice"), ("carol", False, 2, ""),
+                                      ("carol", True, 3, "carol")):
+            r = self._do("PUT", user, u, dict(_p(head=head), revision=rev))
+            self.assertEqual((r.status_code, r.json().get("head_by")), (200, want), r.text)
+        with db.transaction(self.conn):                  # migration 39, from the events
+            self.conn.execute("UPDATE schedules SET head_by = ''")
+            self.conn.execute(db.MIGRATIONS[38][1])
+        self.assertEqual(sch.get(self.conn, s["id"])["head_by"], "carol")
+
     def test_a_schedule_takes_its_directory_name_from_the_console(self):
         r = self._do("POST", "alice", "/ops/schedules", dict(_p(), community="lCg"))
         self.assertEqual((r.status_code, r.json()["community_dir"]), (200, "LCG"), r.text)

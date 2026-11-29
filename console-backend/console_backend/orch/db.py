@@ -779,6 +779,17 @@ MIGRATIONS = [
     [
         "ALTER TABLE build_queue ADD COLUMN host_missing_ms INTEGER NOT NULL DEFAULT 0",
     ],
+    # 39: who turned a schedule's development-head claim on (schedules.head_by), from
+    # the events for the schedules that have it: the vulnerability report names them.
+    [
+        "ALTER TABLE schedules ADD COLUMN head_by TEXT NOT NULL DEFAULT ''",
+        "UPDATE schedules SET head_by = COALESCE((SELECT e.actor_id FROM events e"
+        " WHERE e.subject = 'schedule:' || schedules.id"
+        " AND e.kind IN ('schedule.created', 'schedule.updated')"
+        " AND json_extract(e.payload, '$.after.head') = 1"
+        " AND COALESCE(json_extract(e.payload, '$.before.head'), 0) = 0"
+        " ORDER BY e.seq DESC LIMIT 1), '') WHERE head = 1",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -332,14 +332,15 @@ def _store(conn, s, sid=None):
             "platforms", "rebuild", "debug", "jobs", "extra_build_args", "days", "time", "certify",
             "cvmfs", "certify_groups", "enabled", "variants", "watch", "content_sha256",
             "publish_path", "direct_s3", "nightly", "on_commit", "publish", "publish_days",
-            "publish_time", "release_view", "head")
+            "publish_time", "release_view", "head", "head_by")
     vals = (s["community"], s["community_dir"], s["name"], s["package"], s["version"], s["defaults"], s["extra_repos"],
             json.dumps(s["set"]), json.dumps(s["platforms"]), int(s["rebuild"]), int(s["debug"]),
             s["jobs"], s["extra_build_args"], s["days"], s["time"], int(s["certify"]),
             int(s["cvmfs"]), json.dumps(s["certify_groups"]), int(s["enabled"]),
             json.dumps(s["variants"]), s["watch"], content_sha256(s),
             s["publish_path"], s["direct_s3"], int(s["nightly"]), s["on_commit"], int(s["publish"]),
-            s["publish_days"], s["publish_time"], int(s["release_view"]), int(s["head"]))
+            s["publish_days"], s["publish_time"], int(s["release_view"]), int(s["head"]),
+            s.get("head_by", ""))
     return cols, vals
 
 
@@ -355,7 +356,7 @@ def create(conn, s, user):
     now = db.now_ms()
     with db.transaction(conn):
         _taken(conn, s)
-        cols, vals = _store(conn, s)
+        cols, vals = _store(conn, dict(s, head_by=user if s["head"] else ""))
         cur = conn.execute("INSERT INTO schedules (%s, revision, last_fired_ms, last_published_ms,"
                            " created_by, created_ms, updated_by, updated_ms) VALUES (%s, 1, ?, ?, ?, ?, ?, ?)"
                            % (", ".join(cols), ", ".join("?" * len(cols))),
@@ -382,7 +383,10 @@ def update(conn, sid, s, user, revision):
         if revision != old["revision"]:
             raise Conflict("changed since: revision %d, not %d" % (old["revision"], revision))
         _taken(conn, s, sid)
-        cols, vals = _store(conn, dict(s, enabled=old["enabled"], community_dir=old["community_dir"]))
+        # Who claims the development head: whoever turned it on (sbom_scan.head_claims says so).
+        head_by = (old["head_by"] if old["head"] else user) if s["head"] else ""
+        cols, vals = _store(conn, dict(s, enabled=old["enabled"], community_dir=old["community_dir"],
+                                       head_by=head_by))
         conn.execute("UPDATE schedules SET %s, revision = revision + 1, updated_by = ?, updated_ms = ?,"
                      " last_fired_ms = MAX(last_fired_ms, ?), last_published_ms = MAX(last_published_ms, ?)"
                      " WHERE id = ?" % ", ".join("%s = ?" % c for c in cols), vals + (user, now, now, now, int(sid)))

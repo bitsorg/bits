@@ -432,22 +432,23 @@ class SbomIndexTest(Fixture):
         before = rows()["b-1"]
         self.assertEqual((before["effective"]["high"], before["effective"]["critical"]), (3, 1))
         self.assertEqual(sbom_scan.head_claims(self.conn, "b-1"), {})        # a slot without head
-        self.conn.execute("UPDATE schedules SET head = 1")
+        self.conn.execute("UPDATE schedules SET head = 1, head_by = 'bob'")
         self.conn.commit()
         after = rows()
         self.assertEqual((after["b-1"]["effective"]["high"], after["b-1"]["effective"]["critical"],
                           after["b-1"]["suppressed"]), (2, 1, 1))     # CVE-R2: no release fixes it
         self.assertEqual(after["b-3"]["effective"]["high"], 3)         # not fired by the slot
         (root,) = [r for r in sbom_scan.packages(self.conn, "ROOT") if r["build_id"] == "b-1"]
-        self.assertEqual({f["id"]: f["suppressed"] for f in root["findings"]},
-                         {"CVE-R1": "head", "CVE-R2": None})
-        self.assertEqual({r["build_id"]: r["suppressed"] for r in sbom_scan.affected(self.conn, "CVE-R1")},
-                         {"b-1": "head", "b-3": None})
+        self.assertEqual({f["id"]: (f["suppressed"], f.get("head_by", "")) for f in root["findings"]},
+                         {"CVE-R1": ("head", "bob"), "CVE-R2": (None, "")})
+        self.assertEqual({r["build_id"]: (r["suppressed"], r["head_by"])
+                          for r in sbom_scan.affected(self.conn, "CVE-R1")},
+                         {"b-1": ("head", "bob"), "b-3": (None, "")})
         self.assertEqual({r["build_id"]: r["suppressed"] for r in sbom_scan.affected(self.conn, "CVE-A")
                           if r["name"] == "libxml2"}, dict.fromkeys(("b-1", "b-2", "b-3")))   # not the head
         claims = sbom_scan.head_claims(self.conn, "b-1")
         self.assertEqual(list(claims), [("cve-r1", "ROOT@1")])
-        self.assertIn("slot ROOT master", claims[("cve-r1", "ROOT@1")])
+        self.assertIn("slot ROOT master (claimed by bob)", claims[("cve-r1", "ROOT@1")])
         two = {**claims, ("cve-r1", "ROOT@2"): "fixed in 6.30.08"}       # one entry for both
         out = vuln_triage.annotate([{"id": "CVE-R1", "affects": [{"ref": r} for r in ("ROOT@1", "ROOT@2", "x@1")]}],
                                    {}, vuln_triage.Rules([]), "atlas", {"x@1": "tool"}, two)
