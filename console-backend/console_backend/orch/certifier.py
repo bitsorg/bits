@@ -47,7 +47,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import actions, certified, db, events, outside, replay, shadow
+from . import actions, build_queue, certified, db, events, outside, replay, shadow
 from .. import store_admin
 
 log = logging.getLogger("bits_orchestrator.certifier")
@@ -260,6 +260,18 @@ def _consider(conn, settings, console, r):
         variables = {}
     if str(variables.get("CERTIFY") or "").strip().lower() != "true":
         _decide(conn, pid, bid, "skipped", "certification not requested", event=False)
+        return 0
+    # With the queue, the console starts every build: one started in GitLab by hand
+    # had variables the console never checked.
+    entry = build_queue.started(conn, {"id": pid, "variables": r["variables"]}) \
+        if settings.orch_queue else {}
+    if entry is None:
+        _decide(conn, pid, bid, "refused",
+                "pipeline %s was not started by the console's build queue" % pid)
+        return 0
+    if entry == "dispatching":
+        with db.transaction(conn):
+            _upsert(conn, pid, bid, "*", "waiting", "its start is not recorded yet")
         return 0
     pre = replay.preapproval_at(conn, pid, db.now_ms())
     if pre is None:

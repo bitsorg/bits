@@ -309,7 +309,9 @@ to certify from is a sign run too (`refused`, `missing`). It signs nothing.
 the worker certifies each new build that asked for it (`CERTIFY=true`) itself,
 as soon as the build is in the store (its pipeline running or succeeded), not
 after its CVMFS publish; a certification stands if that publish fails later,
-since the store content it vouches for is unchanged. Only the build's console pre-approval approves it: the
+since the store content it vouches for is unchanged. With the build queue, only a build
+the queue started is certified (one started in GitLab by hand is refused: its variables
+were never checked). Only the build's console pre-approval approves it: the
 worker requests a `certify` action already approved by it, and nobody can
 approve one in the console. It runs on a thread of its own: the build's BOMs
 from the store, the certified set at its latest version as the baseline, bits'

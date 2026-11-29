@@ -126,6 +126,20 @@ class CertifierTest(CertifierBase):
             actions.run_due(self.conn, self.deps, lambda a, c: True, kinds={certifier.KIND})
         self.assertEqual(told, [("bucket", keys, 1), ("bucket", keys, 3)])   # after the puts
 
+    def test_with_the_queue_only_a_build_it_started_is_certified(self):
+        self.settings.orch_queue = True
+        self.approve()
+        certifier.trigger(self.conn, self.settings, self.console)              # started in GitLab
+        self.assertIn("not started by the console", self.rows()["*"]["reason"])
+        self.assertEqual(self.rows()["*"]["state"], "refused")
+        self.conn.execute("DELETE FROM certify_runs")
+        self.conn.execute(
+            "INSERT INTO build_queue (batch, community, requested_by, ref, name, variables, digest,"
+            " target, certify, state, pipeline_id, created_ms, updated_ms) VALUES ('b', 'lcg', 'alice',"
+            " 'main', 'q', '[]', 'd', 'bits-build-x86_64', 1, 'dispatched', 7, 0, 0)")
+        self.assertEqual(self.certify(), 1)                                     # the queue's
+        self.assertEqual(self.rows()["*"]["state"], "signed")
+
     def test_a_build_in_the_store_is_certified_while_its_pipeline_runs(self):
         self.conn.execute("UPDATE pipelines SET outcome = 'running'")    # publishing to CVMFS
         self.approve()
