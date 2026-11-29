@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** bits-admin: a request whose Content-Length is not a number is refused as too large instead of failing with 500 (the setup-code sign-in).
 - **[Improvement]** bits-admin: a key added in a setup-code session is marked so (`added_by`, "with the setup code" in the list, and in its event): its owner is whatever name was typed with the code, an existing admin's too.
 - **[Improvement]** bits-admin: the index page reads its last 20 events from the end of the event file, not the whole file at every view.
 - **[Improvement]** Orchestrator: the worker creates the database's directory mode 0700 (warning when an existing one is not) and makes the backups' 0700: they hold the certified set's BOMs and the approvals the certifier relies on, and were left to the umask.

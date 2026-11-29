@@ -268,9 +268,15 @@ def _keys_html(keys, me=None, touch=""):
             "<button>Store</button></form>" % (rows, choices))
 
 
+def _too_long(request, limit):
+    """Is the request's Content-Length over *limit*, or not a number?"""
+    n = request.headers.get("content-length") or "0"
+    return not n.isdigit() or int(n) > limit
+
+
 async def _body(request, limit):
     """The request body, or ValueError when it is larger than limit (chunked too)."""
-    if int(request.headers.get("content-length") or 0) > limit:
+    if _too_long(request, limit):
         raise ValueError("too large")
     body = b""
     async for chunk in request.stream():
@@ -738,7 +744,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         if state.locked_out():
             return _page("Sign in", "<p>Too many wrong codes: try again in 10 minutes, "
                          "or restart bits-admin for a new code.</p>")
-        if int(request.headers.get("content-length") or 0) > 1024:
+        if _too_long(request, 1024):
             return _page("Sign in", "<p>Wrong or expired code.</p><p><a href=/>Again</a></p>")
         body = await request.body()
         if len(body) > 1024:
@@ -1002,7 +1008,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         audit(state.who(token), "admin.passphrase_stored", key_id)
         return JSONResponse({"ok": True}, headers=HEADERS)
 
-    async def box_options(request, purpose, own=False):
+    async def touch_options(request, purpose, own=False):
         """Options to touch a key that holds the passphrase, for *purpose*; own: one of the
         signed-in admin's own keys."""
         token = session(request)
@@ -1050,7 +1056,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
 
     @app.post("/unlock/options")
     async def unlock_options(request: Request):
-        return await box_options(request, "unlock")
+        return await touch_options(request, "unlock")
 
     @app.post("/unlock/box")
     async def unlock_box(request: Request):
@@ -1067,7 +1073,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
 
     @app.post("/secrets/options")
     async def secrets_options(request: Request):
-        return await box_options(request, "secrets", own=True)
+        return await touch_options(request, "secrets", own=True)
 
     @app.post("/secrets/box")
     async def secrets_box(request: Request):
