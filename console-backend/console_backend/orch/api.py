@@ -1412,7 +1412,8 @@ async def list_queue(request: Request, community: str = "", limit: int = 200):
                 entries = [{k: v for k, v in e.items() if k != "requested_by"} for e in entries]
             return {"entries": entries,
                     "hosts": build_queue.host_status(conn) if admin else [],
-                    "paused": build_queue.paused(conn)}
+                    "paused": build_queue.paused(conn),
+                    "ci_held": build_queue.ci_held(conn)}
     return JSONResponse(await run_in_threadpool(read), headers={"Cache-Control": "no-store"})
 
 

@@ -95,7 +95,7 @@ class _Queue(unittest.TestCase):
 
     def _unpause(self):
         with db.transaction(self.conn):
-            self.conn.execute("DELETE FROM kv WHERE key = 'queue.pause'")
+            self.conn.execute("DELETE FROM kv WHERE key IN ('queue.pause', 'queue.ci_broken')")
 
     def _states(self):
         return [(r["id"], r["state"], r["host"], r["pipeline_id"])
@@ -294,6 +294,19 @@ class QueueTest(_Queue):
             self._queue(_build())
             bq.dispatch(self.conn, self.forge, [])
 
+    def test_a_ref_whose_ci_is_rejected_holds_only_its_own_builds(self):
+        a, = self._queue(_build(pkg="A"))                                     # on main
+        b = bq.add(self.conn, "lcg", "alice", "dev", [_build(pkg="B")])[1][0]
+        self.forge.fail = forge_ops.ForgeError(400, "jobs:x:script config should be a string")
+        with self.assertLogs("bits_orchestrator.queue", "INFO") as said:    # not a failing step
+            self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertIn("builds on main wait", "".join(said.output))
+        self.assertEqual((bq.get(self.conn, a)["state"], bq.get(self.conn, b)["state"]), ("queued", "dispatched"))
+        self.assertIsNone(bq.paused(self.conn))
+        c, = self._queue(_build(pkg="C"))                                     # main, later
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 0)
+        self.assertEqual(bq.get(self.conn, c)["attempts"], 0)                 # not tried meanwhile
+
     def test_gitlab_refusing(self):
         a, b = self._queue(_build(pkg="A"), _build(pkg="B"))
         # The job limit: back in its place, not counted, the pass ends.
@@ -321,11 +334,12 @@ class QueueTest(_Queue):
         for fail in ({"id": 8, "status": "failed", "yaml_errors": "jobs:x:script config should be a string"},
                      forge_ops.ForgeError(400, "{'base': ['jobs:x:script config should be a string']}")):
             self.forge.fail = fail
-            with self.assertRaises(bq.Stop):
-                bq.dispatch(self.conn, self.forge, self.hosts)
+            bq.dispatch(self.conn, self.forge, self.hosts)
             r = bq.get(self.conn, a)
             self.assertEqual((r["state"], r["attempts"]), ("queued", 0))
-            self.assertIn("should be a string", bq.paused(self.conn)["why"])
+            self.assertIn("should be a string", bq.ci_held(self.conn)["main"]["why"])
+            self.assertNotIn("pipeline", bq.ci_held(self.conn)["main"]["why"])   # the same at each retry
+            self.assertIsNone(bq.paused(self.conn))                 # the ref's, not the queue's
             self._unpause()
         self.assertEqual(self.forge.deleted, [7, 8])
         # ... for CONFIG_WAIT_MS after a build was queued; then it is refused, the next one tried
@@ -508,6 +522,7 @@ class ApiTest(unittest.TestCase):
         v = {x["key"]: x["value"] for x in json.loads(bq.get(self.conn, eid)["variables"])}
         self.assertEqual(v["BITS_CERTIFIER"], "alice")
         listed = self._get("alice", "/ops/queue").json()
+        self.assertEqual(listed["ci_held"], {})
         self.assertEqual([(e["id"], e["ahead"]) for e in listed["entries"]], [(eid, 0)])
         self.assertIsNone(listed["paused"])
         self.assertEqual(self._get("bob", "/ops/queue").json()["entries"], [])

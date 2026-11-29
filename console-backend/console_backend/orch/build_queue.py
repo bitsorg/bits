@@ -354,15 +354,28 @@ def _refusing(e):
 
 
 def _ci_broken(conn, r, why):
-    """A CI configuration GitLab rejects is its ref's, every build's on it: the queue
-    waits for a fix (paused, nothing counted), a build up to CONFIG_WAIT_MS after it was
-    queued, then refused."""
+    """A CI configuration GitLab rejects is its ref's, every build's on it: that ref's
+    builds wait for a fix (PAUSE_MS at a time, nothing counted), a build up to
+    CONFIG_WAIT_MS after it was queued, then refused; other refs' go on."""
     _requeue(conn, r, why, count=False)
     if db.now_ms() - r["created_ms"] > CONFIG_WAIT_MS:
         _refuse(conn, get(conn, r["id"]), "%s (for %d hours)" % (why, CONFIG_WAIT_MS // 3600000))
         return False
-    _pause(conn, why)
-    raise Stop(why)
+    from .failures import redact
+    with db.transaction(conn):
+        held = dict(ci_held(conn), **{r["ref"]: {"until": db.now_ms() + PAUSE_MS, "why": redact(why)}})
+        conn.execute("INSERT INTO kv (key, value) VALUES ('queue.ci_broken', ?) ON CONFLICT(key)"
+                     " DO UPDATE SET value = excluded.value", (json.dumps(held),))
+    log.info("builds on %s wait: %s", r["ref"], held[r["ref"]]["why"])
+    return False
+
+
+def ci_held(conn):
+    """{ref: {until (ms), why}} of the refs whose CI configuration GitLab rejected:
+    their builds wait."""
+    r = conn.execute("SELECT value FROM kv WHERE key = 'queue.ci_broken'").fetchone()
+    now = db.now_ms()
+    return {k: v for k, v in (json.loads(r["value"]) if r else {}).items() if v.get("until", 0) > now}
 
 
 def _pause(conn, why):
@@ -562,8 +575,8 @@ def _start(conn, forge, r, host, then):
                     add_hint(conn, res["id"], "deleted")
                 except Exception as e:               # a hint never holds up the queue
                     log.warning("pipeline %s: no hint: %s", res["id"], e)
-        if own:
-            return _ci_broken(conn, r, why)
+        if own:                            # the same reason at each retry: no pipeline id
+            return _ci_broken(conn, r, "GitLab rejects the CI configuration: %s" % str(own)[:300])
         _requeue(conn, r, why, count=False)
         _pause(conn, why)
         raise Stop(why)
@@ -603,6 +616,8 @@ def dispatch(conn, forge, hs, then=None):
         return [h for h in hs if h["arch"] == arch and h["name"] not in busy | offline]
     n = 0
     for r in in_turn(conn):
+        if r["ref"] in ci_held(conn):      # its CI configuration rejected: it waits
+            continue
         if r["target"].startswith(HOST_TAG):
             if r["target"] not in by_tag:
                 _wait_or_refuse(conn, r, "%s is not a build host (no runner of the project has"
