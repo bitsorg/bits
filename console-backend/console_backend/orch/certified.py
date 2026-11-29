@@ -133,11 +133,8 @@ def change(conn, add=None, remove=(), cause=None):
     changes."""
     live = {r["path"]: r["bom_sha256"] for r in conn.execute(
         "SELECT path, bom_sha256 FROM certified WHERE removed_version IS NULL")}
-    files = {}
-    for path, sha in live.items():
-        if path not in remove:
-            files[path] = (conn.execute("SELECT body FROM boms WHERE sha256 = ?",
-                                        (sha,)).fetchone()["body"], sha)
+    # A member that stays needs no body: _apply reads only those it adds.
+    files = {path: (None, sha) for path, sha in live.items() if path not in remove}
     for path, body in (add or {}).items():
         body = bytes(body)
         files[path] = (body, hashlib.sha256(body).hexdigest())
@@ -341,17 +338,20 @@ def sync(conn, reader, cache_dir, limit=MAX_VERSIONS, branch=None, attempts=MAX_
     return n
 
 
-def materialize(conn, version, root):
-    """Write the set as of *version* as a manifests/ tree under *root*; returns
-    the manifests directory."""
+def materialize(conn, version, root, archs=None):
+    """Write the set as of *version* as a manifests/ tree under *root*, only the BOMs
+    of *archs* when given (what a certification of them reads); returns the
+    manifests directory."""
     out = os.path.join(root, "manifests")
     shutil.rmtree(root, ignore_errors=True)
     os.makedirs(out)
     real = os.path.realpath(out) + os.sep
+    only = sorted(set(archs)) if archs is not None else None
     for r in conn.execute(
             "SELECT c.path, b.body FROM certified c JOIN boms b ON b.sha256 = c.bom_sha256"
-            " WHERE c.added_version <= ? AND (c.removed_version IS NULL OR c.removed_version > ?)",
-            (int(version), int(version))):
+            " WHERE c.added_version <= ? AND (c.removed_version IS NULL OR c.removed_version > ?)"
+            + ("" if only is None else " AND c.arch IN (%s)" % ",".join("?" * len(only))),
+            [int(version), int(version)] + (only or [])):
         p = os.path.join(out, r["path"])
         if ".." in r["path"].split("/") or not os.path.realpath(p).startswith(real):
             raise ValueError("unsafe path in the certified set: %r" % r["path"])

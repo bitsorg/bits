@@ -89,6 +89,20 @@ class SetTest(_DB):
             self.assertEqual({k: shadow._read(p) for k, p in shadow._files(out).items()},
                              {k: shadow._read(p) for k, p in shadow._files(src).items()})
 
+    def test_a_certification_reads_its_architectures_only(self):
+        v1 = self.tree("v1", {"lcg/a.json": A, "alice/b.json": B, "lcg/c.json": C})
+        certified.apply_tree(self.conn, v1, 10, "c1")
+        out = certified.materialize(self.conn, 1, os.path.join(self.dir, "m"), ["el9"])
+        self.assertEqual(sorted(shadow._files(out)), ["lcg/a.json", "lcg/c.json"])
+        read = []
+        self.conn.set_trace_callback(lambda q: read.append(q) if "SELECT body" in q else None)
+        with db.transaction(self.conn):
+            certified.change(self.conn, {"lcg/d.json": json.dumps(_bom("b4", "el9", ("s", "h4"))).encode()},
+                             remove=["alice/b.json"])
+        self.conn.set_trace_callback(None)
+        self.assertEqual(read, [])                    # the members that stay: by their sha only
+        self.assertEqual(set(self.live()), {"lcg/a.json", "lcg/c.json", "lcg/d.json"})
+
     def test_an_unsafe_path_is_refused(self):
         v1 = self.tree("v1", {"lcg/a.json": A})
         certified.apply_tree(self.conn, v1, 10, "c1")

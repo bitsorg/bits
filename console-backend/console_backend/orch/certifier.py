@@ -545,7 +545,7 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
         raise Refused("no key policy (key-policy.json): the worker fails closed")
     tmp = tempfile.mkdtemp(prefix="certify-")
     try:
-        root = certified.materialize(conn, version, os.path.join(tmp, "set"))
+        root = certified.materialize(conn, version, os.path.join(tmp, "set"), sorted(boms))
         in_set, set_files = {}, {}
         for arch, (key, doc) in sorted(boms.items()):
             path = live.get((bid, arch)) or _path(group, bid, arch, key)
@@ -967,7 +967,7 @@ def compute_withdrawal(conn, settings, store, arch, version, probe=None, key_id=
         raise Refused("set version %d is not recorded" % version)
     tmp = tempfile.mkdtemp(prefix="withdraw-")
     try:
-        root = certified.materialize(conn, version, os.path.join(tmp, "set"))
+        root = certified.materialize(conn, version, os.path.join(tmp, "set"), [arch])
         if probe is None:
             s3, bucket = store
             probe = certify.s3_probe(s3, bucket, settings.orch_default_arch,

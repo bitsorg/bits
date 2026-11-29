@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** Orchestrator: a certification or a withdrawal writes out only the certified set's BOMs of the architectures it certifies, and a new version of the set reads only the BOMs it adds: each read and wrote the whole set. A BOM of another architecture that bits cannot certify no longer stops them.
 - **[Fix]** bits-admin: a request whose Content-Length is not a number is refused as too large instead of failing with 500 (the setup-code sign-in).
 - **[Improvement]** bits-admin: a key added in a setup-code session is marked so (`added_by`, "with the setup code" in the list, and in its event): its owner is whatever name was typed with the code, an existing admin's too.
 - **[Improvement]** bits-admin: the index page reads its last 20 events from the end of the event file, not the whole file at every view.
