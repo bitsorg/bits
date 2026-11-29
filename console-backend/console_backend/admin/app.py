@@ -407,7 +407,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         try:
             trail = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td><code>%s</code></td></tr>" % (
                 time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(e["ts_ms"] / 1000)), html.escape(e["actor_id"]),
-                html.escape(e["kind"]), html.escape(e["subject"][:24])) for e in reversed(chain.rows()[-20:]))
+                html.escape(e["kind"]), html.escape(e["subject"][:24])) for e in reversed(chain.last(20)))
         except Exception:  # never the whole page for it
             trail = ("<tr><td colspan=4>unreadable: run <code>python3 -m console_backend.admin.events "
                      "verify</code></td></tr>")

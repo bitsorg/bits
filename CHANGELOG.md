@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** bits-admin: the index page reads its last 20 events from the end of the event file, not the whole file at every view.
 - **[Improvement]** Orchestrator: the worker creates the database's directory mode 0700 (warning when an existing one is not) and makes the backups' 0700: they hold the certified set's BOMs and the approvals the certifier relies on, and were left to the umask.
 - **[Improvement]** bits-console backend and orchestrator: the store's client is built once for the process, the anonymous and the keyed one apart: it was built again (and the bucket checked again) for every request and every worker step. Store keys given to the services themselves (not through the credentials proxy) now take effect at their restart.
 - **[Fix]** bits-console backend: redaction (failed jobs' excerpts, the log routes, the chat, errors in the audit chain) knows bits' read tokens (`bitsread.v1.…`) by name: they passed; store tokens are covered as JWTs, which their header makes them always.

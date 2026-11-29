@@ -37,6 +37,21 @@ class Chain:
     def rows(self):
         return [json.loads(line) for line in self._lines() if line.strip()]
 
+    def last(self, n, chunk=1 << 16):
+        """The last *n* events, read from the end of the file (not the whole of it)."""
+        try:
+            with open(self.path, "rb") as f:
+                data, pos = b"", f.seek(0, os.SEEK_END)
+                while pos > 0 and data.count(b"\n") <= n:
+                    step = min(pos, chunk)
+                    pos -= step
+                    f.seek(pos)
+                    data = f.read(step) + data
+        except FileNotFoundError:
+            return []
+        lines = data.split(b"\n")[:-1]           # a last one without its newline: torn
+        return [json.loads(line) for line in lines[1 if pos else 0:][-n:] if line.strip()]
+
     def head(self):
         """(seq, hash) of the last event, (0, GENESIS) for none; a torn last line is cut off."""
         if self._head is None:

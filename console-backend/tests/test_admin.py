@@ -510,6 +510,16 @@ class AdminTest(unittest.TestCase):
         self.assertIn("admin.signer_unlocked", self.client.get("/").text)
         self.assertEqual(stat.S_IMODE(os.stat(self.chain.path).st_mode), 0o600)
 
+    def test_the_last_events_are_read_from_the_end(self):
+        self.assertEqual(self.chain.last(20), [])
+        for n in range(30):
+            self.chain.append("admin.signed_in", "Predrag", "Predrag", {"n": n})
+        with open(self.chain.path, "a") as f:
+            f.write('{"seq": 31, "torn')                       # a torn write is not one
+        for chunk in (7, 100, 1 << 16):
+            self.assertEqual(self.chain.last(20, chunk=chunk), self.chain.rows()[-20:], chunk)
+            self.assertEqual(self.chain.last(50, chunk=chunk), self.chain.rows(), chunk)
+
     def test_a_changed_event_breaks_the_chain(self):
         for n in range(3):
             self.chain.append("admin.signed_in", "Predrag", "Predrag", {"how": "key"})
