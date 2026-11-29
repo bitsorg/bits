@@ -1585,6 +1585,20 @@ async def schedule_files_left(request: Request, community: str):
     return {"files": n}
 
 
+def _community_dir(community):
+    """The console project's communities/<dir> whose name is *community* in any case;
+    LookupError unless there is one only: admins go by the lowercase name."""
+    refs = _m().settings.forge_refs
+    tree = kinds.Deps(_m().settings).reader().tree("communities", "main" if "main" in refs else sorted(refs)[0])
+    names = [str(e["name"]) for e in tree
+             if e.get("type") == "tree" and str(e.get("name", "")).lower() == community]
+    if not names:
+        raise LookupError("community: the console has no directory communities/%s" % community)
+    if len(names) > 1:
+        raise LookupError("community: the directories %s differ only in case" % ", ".join(names))
+    return names[0]
+
+
 async def _schedule_admin(data, sid):
     """The schedule *sid*, or 404; 403 unless the caller administers its community."""
     s = await run_in_threadpool(_read, schedules.get, sid)
@@ -1630,7 +1644,13 @@ async def create_schedule(request: Request):
     if not community or not await run_in_threadpool(_may_act, data, community):
         raise HTTPException(403, "not an admin of community %r" % community)
     try:
-        s = schedules.check(p, str(p.get("community")))      # its directory name as given
+        directory = await run_in_threadpool(_community_dir, community)
+    except LookupError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:                                         # GitLab: not now
+        raise HTTPException(502, "the console project cannot be read: %s" % failures.redact(str(e))[:200])
+    try:
+        s = schedules.check(p, directory)
     except schedules.Invalid as e:
         raise HTTPException(400, str(e))
     await _certify_groups(data, s)

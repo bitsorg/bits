@@ -482,6 +482,9 @@ a new platform or variant (a schedule without variants keeps the hash it had). `
 to any signed-in user (the approval in force to admins); a community's admins
 create, change (`PUT` with the `revision` it changes; 409 when another change came
 first), pause, resume and delete them, each change an event with before and after.
+A new schedule's community directory is the console project's `communities/<dir>`
+of that name in any case (refused when there is none, or two that differ only in
+case: admins go by the lowercase name).
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the

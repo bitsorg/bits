@@ -193,8 +193,14 @@ class ApiTest(unittest.TestCase):
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_ORCH_DB": path,
             "BITS_ADMINS_POLICY": "lcg @alice\natlas @bob\n* @carol"})
+        self.dirs = ["LCG", "atlas", "README.md"]
+
+        class Console:                                  # the console project's communities/
+            def tree(_, path, ref="main"):
+                return [{"type": "blob" if "." in n else "tree", "name": n} for n in self.dirs]
         for p in (patch.object(main, "sessions", BearerSessions()),
-                  patch.object(sch, "time_zone", lambda: ZURICH)):
+                  patch.object(sch, "time_zone", lambda: ZURICH),
+                  patch("console_backend.orch.kinds.Deps.reader", lambda _: Console())):
             p.start()
             self.addCleanup(p.stop)
         self.client = TestClient(main.app)
@@ -216,6 +222,17 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(asked, ["communities/LCG/pipelines"])
             self.assertEqual(self._do("GET", "bob", "/ops/schedules/files-left?community=LCG").status_code, 403)
             self.assertEqual(self._do("GET", "alice", "/ops/schedules/files-left?community=../x").status_code, 400)
+
+    def test_a_schedule_takes_its_directory_name_from_the_console(self):
+        r = self._do("POST", "alice", "/ops/schedules", dict(_p(), community="lCg"))
+        self.assertEqual((r.status_code, r.json()["community_dir"]), (200, "LCG"), r.text)
+        self.dirs = ["LCG", "lcg"]
+        r = self._do("POST", "alice", "/ops/schedules", dict(_p(name="b"), community="lcg"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("differ only in case", r.json()["detail"])
+        self.dirs = ["README.md"]
+        self.assertIn("no directory communities/lcg", self._do(
+            "POST", "alice", "/ops/schedules", dict(_p(name="c"), community="lcg")).json()["detail"])
 
     def test_admins_edit_a_communitys_schedules_and_anyone_reads_them(self):
         self.assertEqual(self._do("POST", "bob", "/ops/schedules", dict(_p(), community="lcg")).status_code, 403)

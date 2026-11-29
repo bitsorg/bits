@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** bits-console backend: a new schedule's community directory is the console project's `communities/<dir>` of that name, whatever case the request gave, and it is refused when there is none or two differ only in case: the directory was taken as the request spelled it while admins go by the lowercase name, so two directories differing only in case shared admins.
 - **[Fix]** Orchestrator: a followed branch's head is read from the address that was checked to be public, the certificate checked against the repository's host name: the name was resolved again on connecting, so one that changed its answer in between reached an internal address with the ls-refs request. Through a proxy (`HTTPS_PROXY`), the proxy resolves the name as before. Needs requests 2.32.
 - **[Improvement]** Orchestrator: the steps that only record what the outside world says (failed jobs' logs, the nightly results, the store's problems, timelines, traces, scans) run on a thread of their own, watched by the worker: a slow one, such as reading many failed jobs' logs, held up approved actions and the build queue for its whole length.
 - **[Fix]** Orchestrator: a queued build whose host or architecture is missing from GitLab is refused an hour after it went missing, restarts or not: the time was kept in memory, so every restart of the worker gave it another hour (migration 38).
