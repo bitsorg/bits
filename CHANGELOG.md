@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** bits-console backend and orchestrator: the store's client is built once for the process, the anonymous and the keyed one apart: it was built again (and the bucket checked again) for every request and every worker step. Store keys given to the services themselves (not through the credentials proxy) now take effect at their restart.
 - **[Fix]** bits-console backend: redaction (failed jobs' excerpts, the log routes, the chat, errors in the audit chain) knows bits' read tokens (`bitsread.v1.…`) by name: they passed; store tokens are covered as JWTs, which their header makes them always.
 - **[Fix]** bits-console backend: an SBOM is read from the store up to 32 MiB (what the sbom-scanner takes), the scan recording a larger one as failed and `GET /ops/builds/{p}/sbom` answering 413: a build job writes it, and it was read into memory whole.
 - **[Fix]** Orchestrator: the mirror commits each BOM to bits-manifests as its exact bytes (base64): one that is not UTF-8 stopped the mirror for good, no later version mirrored.
