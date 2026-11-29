@@ -175,8 +175,10 @@ class GitLabForge:
         ForgeError when there are more than *max_pages*, never the first ones only."""
         sep = "&" if "?" in path else "?"
         out = []
-        for page in range(1, max_pages + 1):
+        for page in range(1, max_pages + 2):      # one more: an empty one says it is whole
             got = self._get("%s%spage=%d&per_page=%d" % (path, sep, page, per_page)) or []
+            if got and page > max_pages:
+                break
             out.extend(got)
             if len(got) < per_page:
                 return out

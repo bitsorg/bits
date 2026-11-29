@@ -32,7 +32,10 @@ class ListTest(unittest.TestCase):
         with self.assertRaisesRegex(forge_ops.ForgeError, "more than 6 entries") as e:
             _forge()._get_all("/runners?tag_list=x", per_page=2, max_pages=3)
         self.assertEqual(e.exception.status, 413)                    # not "not reached": no retry
-        self.assertEqual(get.call_count, 2 + 3)
+        self.assertEqual(get.call_count, 2 + 4)
+        pages = {1: [1, 2], 2: [3, 4], 3: [5, 6]}                     # exactly the most: whole
+        get.side_effect = lambda url, **kw: Resp(200, pages.get(int(url.split("page=")[1].split("&")[0]), []))
+        self.assertEqual(_forge()._get_all("/runners", per_page=2, max_pages=3), [1, 2, 3, 4, 5, 6])
 
 
 
