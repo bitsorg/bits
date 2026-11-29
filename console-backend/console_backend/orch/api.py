@@ -16,10 +16,10 @@
                                        the community named (_reads)
     GET  /ops/builds/{pipeline}        one, with its jobs (variables and events: admins)
     GET  /ops/builds/{pipeline}/sbom?format=&build=&vulnerabilities=   the SBOM a build
-                                       published (CycloneDX or SPDX): any signed-in user;
-                                       with vulnerabilities=1 (CycloneDX, the admins of its
-                                       community), with its last good scan's findings and
-                                       their triage (VEX analysis)
+                                       published (CycloneDX or SPDX): its community's admins
+                                       and developers; with vulnerabilities=1 (CycloneDX, the
+                                       admins of its community), with its last good scan's
+                                       findings and their triage (VEX analysis)
     GET  /ops/sbom/scans?community=&flagged=&limit=   the builds' vulnerability scans,
                                        most severe first (the caller's communities)
     GET  /ops/sbom/packages?name=&version=&community=&limit=   the scanned builds that
@@ -764,14 +764,21 @@ async def _with_findings(data, pipeline, bid, body):
 async def build_sbom(pipeline: int, request: Request, format: str = "cyclonedx", build: str = "",
                      vulnerabilities: bool = False):
     """The SBOM a build published beside its BOMs (MANIFESTS/<build_id>/), as
-    published. It describes released software: any signed-in user may read it.
-    Its findings are for the admins of its community."""
+    published, for its community: its admins and developers (it names an unpublished
+    build's or a restricted package's contents too). Its findings: its admins."""
     data = await _caller(request)
     name = SBOM_FILES.get(format)
     if name is None:
         raise HTTPException(400, "format is one of: %s" % ", ".join(sorted(SBOM_FILES)))
     if vulnerabilities and format != "cyclonedx":
         raise HTTPException(400, "vulnerabilities come with the CycloneDX SBOM only")
+    # The pipeline's community (its builds' too) first: what it published is theirs to know.
+    mine = await _debug_scope(data)
+    community = await run_in_threadpool(_read, lambda conn: (conn.execute(
+        "SELECT community FROM pipelines WHERE id = ?", (pipeline,)).fetchone()
+        or {"community": ""})["community"] or "")
+    if mine is not None and community.strip().lower() not in mine:
+        raise HTTPException(403, "the SBOM is for the admins and developers of the build's community")
     bid, body = await _published_sbom(pipeline, name, build)
     if vulnerabilities:
         body = await _with_findings(data, pipeline, bid, body)

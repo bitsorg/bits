@@ -852,14 +852,17 @@ class ApiTest(_DB):
         self.assertNotIn("approval", pub)
         self.assertEqual(self.client.get(q).status_code, 401)
 
-    def test_a_builds_sbom_for_any_signed_in_user(self):
+    def test_a_builds_sbom_for_its_community(self):
         from console_backend.orch import api
 
         class Missing(Exception):
             response = {"Error": {"Code": "NoSuchKey"}}
 
         class S3(FakeS3):
+            asked = []
+
             def get_object(self, Bucket, Key):
+                self.asked.append(Key)
                 if Key not in self.objects:
                     raise Missing(Key)
                 return FakeS3.get_object(self, Bucket, Key)
@@ -871,34 +874,43 @@ class ApiTest(_DB):
         self.conn.commit()
         s3 = S3({"MANIFESTS/b-1/sbom.cdx.json": {"bomFormat": "CycloneDX"},
                  "MANIFESTS/b-1/sbom.spdx.json": {"spdxVersion": "SPDX-2.3"}})
+        main.settings.developer_policy_source = "testbed @erin"
         with patch.object(api, "_store", lambda: (s3, "bkt")):
-            r = self._get("dave", "/ops/builds/1/sbom")      # administers nothing
+            for user in ("dave", "bob"):                 # of no community, of another one
+                r = self._get(user, "/ops/builds/1/sbom")
+                self.assertEqual(r.status_code, 403, user)
+                self.assertEqual(s3.asked, [])           # nothing read for them
+            r = self._get("alice", "/ops/builds/1/sbom")     # its community's admin
             self.assertEqual((r.status_code, r.json()), (200, {"bomFormat": "CycloneDX"}))
-            r = self._get("bob", "/ops/builds/1/sbom?format=spdx")
+            r = self._get("erin", "/ops/builds/1/sbom?format=spdx")   # its developer
             self.assertEqual(r.json(), {"spdxVersion": "SPDX-2.3"})
+            self.assertEqual(self._get("carol", "/ops/builds/1/sbom").status_code, 200)   # overall
+            for path in ("/ops/builds/1/sbom?build=nope", "/ops/builds/999/sbom"):  # nothing said of them
+                self.assertEqual(self._get("dave", path).status_code, 403, path)
             self.assertEqual(self.client.get("/ops/builds/1/sbom").status_code, 401)
-            self.assertEqual(self._get("dave", "/ops/builds/1/sbom?format=x").status_code, 400)
+            self.assertEqual(self._get("alice", "/ops/builds/1/sbom?format=x").status_code, 400)
             with patch.object(sbom_scan, "MAX_SBOM", 8):                   # read no further
-                self.assertEqual(self._get("dave", "/ops/builds/1/sbom").status_code, 413)
-            self.assertEqual(self._get("dave", "/ops/builds/2/sbom").status_code, 404)
+                self.assertEqual(self._get("alice", "/ops/builds/1/sbom").status_code, 413)
+            self.assertEqual(self._get("alice", "/ops/builds/2/sbom").status_code, 403)   # another's
+            self.assertEqual(self._get("carol", "/ops/builds/2/sbom").status_code, 404)
             rec(1, "b-2")
             self.conn.commit()
-            r = self._get("dave", "/ops/builds/1/sbom")       # several builds: say which
+            r = self._get("alice", "/ops/builds/1/sbom")       # several builds: say which
             self.assertEqual(r.status_code, 400)
             self.assertIn("b-1, b-2", r.json()["detail"])
-            self.assertEqual(self._get("dave", "/ops/builds/1/sbom?build=b-2").status_code, 404)
+            self.assertEqual(self._get("alice", "/ops/builds/1/sbom?build=b-2").status_code, 404)
             s3.objects["MANIFESTS/b-2/p1-sbom.cdx.json"] = json.dumps({"bomFormat": "mine"}).encode()
             s3.objects["MANIFESTS/b-2/p9-sbom.cdx.json"] = json.dumps({"bomFormat": "planted"}).encode()
             s3.objects["MANIFESTS/b-2/sbom.cdx.json"] = json.dumps({"bomFormat": "older"}).encode()
-            r = self._get("dave", "/ops/builds/1/sbom?build=b-2")     # named for its pipeline
+            r = self._get("alice", "/ops/builds/1/sbom?build=b-2")     # named for its pipeline
             self.assertEqual(r.json(), {"bomFormat": "mine"})
         with patch.object(api, "_store", lambda: None):
-            self.assertEqual(self._get("dave", "/ops/builds/1/sbom?build=b-1").status_code, 503)
+            self.assertEqual(self._get("alice", "/ops/builds/1/sbom?build=b-1").status_code, 503)
 
         def down():
             raise OSError("credentials proxy unavailable")
         with patch.object(api, "_store", down):
-            self.assertEqual(self._get("dave", "/ops/builds/1/sbom?build=b-1").status_code, 503)
+            self.assertEqual(self._get("alice", "/ops/builds/1/sbom?build=b-1").status_code, 503)
 
     def test_risk_history_is_that_of_ones_communities(self):
         from console_backend.orch import sbom_scan

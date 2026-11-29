@@ -1697,8 +1697,8 @@ is not exported. The output is deterministic: the same manifest and bits
 version give byte-identical files. The SBOMs `bits publish` uploads carry the
 stored tarballs' sha256, as the BOM does.
 
-The console backend serves a published build's SBOMs to any signed-in user
-(`GET /ops/builds/{pipeline}/sbom?format=cyclonedx|spdx`); the console draws the
+The console backend serves a published build's SBOMs to its community's admins and
+developers (`GET /ops/builds/{pipeline}/sbom?format=cyclonedx|spdx`); the console draws the
 CycloneDX one as a report of its components and dependencies. With
 `BITS_ORCH_SCANNER_URL` (the sbom-scanner service of bits-services, grype), the
 worker scans every published build's SBOM, and again whenever the vulnerability

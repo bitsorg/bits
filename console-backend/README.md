@@ -403,8 +403,8 @@ scanner can identify (a CPE, or a purl of an ecosystem it knows). Findings of
 components the stack does not ship (host tools, what only they use, system
 packages only the build needs) are left out of the counts. `GET
 /ops/builds/{pipeline}/sbom?format=cyclonedx|spdx` serves a build's SBOM as
-published to any signed-in user, with its findings only for the admins of its
-community; `GET /ops/sbom/scans`, `/ops/sbom/packages?name=`, `/ops/sbom/names`
+published to its community's admins and developers (and overall admins), with its
+findings only for its admins; `GET /ops/sbom/scans`, `/ops/sbom/packages?name=`, `/ops/sbom/names`
 and `/ops/sbom/vulnerabilities/{id}` serve the admins' communities.
 
 **Risk over time** (`orch/sbom_history.py`): once a day the worker records each
