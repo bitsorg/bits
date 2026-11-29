@@ -153,7 +153,9 @@ queued again, its pre-approval given back to the batch (a retry of the dropped
 pipeline would build it twice, and certify nothing). A host's runner is the one
 with its unique tag (`bits-host-<name>`), whatever its description; a host no
 runner carries the tag of is logged once. GitLab refusing a pipeline (its job limit) leaves the build in its place;
-refusing one build five times refuses it. `GET /ops/queue` lists the waiting
+refusing one build five times refuses it. A CI configuration GitLab rejects (a pipeline
+created failed with `yaml_errors`, or a 400 saying so) is its ref's: the queue waits
+for a fix, and a build still refused 6 hours after it was queued is refused for good. `GET /ops/queue` lists the waiting
 builds (to whom `/ops/builds` shows them; who queued them, to admins), the hosts
 (to admins) and the pause (GitLab refusing pipelines: why, until when), `POST /ops/queue/{id}/cancel` takes one out before it
 starts, and `POST /ops/queue/{id}/dismiss` takes a refused one out of the listing. A Retry of a pipeline restarts it at once, outside the queue. With

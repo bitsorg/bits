@@ -32,6 +32,7 @@ pipeline's when it starts: a build whose ref moved in between is not certified.
 import hashlib
 import json
 import logging
+import re
 import secrets
 import time
 
@@ -48,6 +49,8 @@ RECENT_MS = 24 * 3600 * 1000       # finished entries the listing shows
 PAUSE_MS = 5 * 60 * 1000           # GitLab refusing pipelines: none started for this long
 HOSTS_TTL_S = 300
 HOST_GONE_MS = 3600 * 1000         # a build's host or arch not in GitLab this long: refused
+CONFIG_WAIT_MS = 6 * 3600 * 1000   # a CI configuration GitLab rejects: its builds wait this long
+CI_CONFIG = re.compile(r"\bconfig\b|yaml|jobs:|included file", re.I)   # GitLab's words for it
 MAX_BUILDS = 64                    # in one request (the console's matrix cap)
 DISPATCH_ORDER = " ORDER BY rerun_of IS NULL, id"   # re-runs first, then oldest first
 _JOB_DONE = {"success", "failed", "canceled", "skipped", "manual"}
@@ -333,6 +336,18 @@ def _refusing(e):
     return e.status in (401, 403, 429) or "exceeded" in msg or "retry later" in msg
 
 
+def _ci_broken(conn, r, why):
+    """A CI configuration GitLab rejects is its ref's, every build's on it: the queue
+    waits for a fix (paused, nothing counted), a build up to CONFIG_WAIT_MS after it was
+    queued, then refused."""
+    _requeue(conn, r, why, count=False)
+    if db.now_ms() - r["created_ms"] > CONFIG_WAIT_MS:
+        _refuse(conn, get(conn, r["id"]), "%s (for %d hours)" % (why, CONFIG_WAIT_MS // 3600000))
+        return False
+    _pause(conn, why)
+    raise Stop(why)
+
+
 def _pause(conn, why):
     with db.transaction(conn):
         conn.execute("INSERT INTO kv (key, value) VALUES ('queue.pause', ?) ON CONFLICT(key)"
@@ -503,14 +518,18 @@ def _start(conn, forge, r, host, then):
         why = "GitLab %s: %s" % (e.status, e.message)
         if _unanswered(e):
             raise Stop(why)                # left dispatching: recover decides
+        if e.status == 400 and CI_CONFIG.search(str(e.message or "")):
+            return _ci_broken(conn, r, why)
         _requeue(conn, r, why, count=not _refusing(e))
         if _refusing(e):
             _pause(conn, why)
             raise Stop(why)
         return False
     if not res.get("id") or res.get("status") == "failed":
-        # Created failed, with no jobs (GitLab's job limit): it never ran.
-        why = "GitLab created pipeline %s failed" % res.get("id")
+        # Created failed, with no jobs: it never ran. GitLab's job limit, or (with
+        # yaml_errors) a CI configuration it rejects.
+        own = res.get("yaml_errors")
+        why = "GitLab created pipeline %s failed%s" % (res.get("id"), ": %s" % str(own)[:300] if own else "")
         if res.get("id"):
             try:
                 forge.delete_pipeline(res["id"])
@@ -522,6 +541,8 @@ def _start(conn, forge, r, host, then):
                     add_hint(conn, res["id"], "deleted")
                 except Exception as e:               # a hint never holds up the queue
                     log.warning("pipeline %s: no hint: %s", res["id"], e)
+        if own:
+            return _ci_broken(conn, r, why)
         _requeue(conn, r, why, count=False)
         _pause(conn, why)
         raise Stop(why)

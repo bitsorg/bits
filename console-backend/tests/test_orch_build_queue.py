@@ -285,6 +285,30 @@ class QueueTest(_Queue):
         self.assertEqual([tuple(h) for h in self.conn.execute("SELECT pipeline_id, kind FROM hints")],
                          [(7, "deleted")])                     # out of the builds' list
         self._unpause()
+        # A CI configuration GitLab rejects (created failed with yaml_errors, or a 400
+        # saying so): the ref's, so the queue waits for a fix, nothing counted ...
+        for fail in ({"id": 8, "status": "failed", "yaml_errors": "jobs:x:script config should be a string"},
+                     forge_ops.ForgeError(400, "{'base': ['jobs:x:script config should be a string']}")):
+            self.forge.fail = fail
+            with self.assertRaises(bq.Stop):
+                bq.dispatch(self.conn, self.forge, self.hosts)
+            r = bq.get(self.conn, a)
+            self.assertEqual((r["state"], r["attempts"]), ("queued", 0))
+            self.assertIn("should be a string", bq.paused(self.conn)["why"])
+            self._unpause()
+        self.assertEqual(self.forge.deleted, [7, 8])
+        # ... for CONFIG_WAIT_MS after a build was queued; then it is refused, the next one tried
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE build_queue SET created_ms = created_ms - ? WHERE id = ?",
+                              (bq.CONFIG_WAIT_MS + 1, a))
+        self.forge.fail = forge_ops.ForgeError(400, "{'base': ['jobs:x:script config should be a string']}")
+        bq.dispatch(self.conn, self.forge, self.hosts)
+        self.assertEqual((bq.get(self.conn, a)["state"], bq.get(self.conn, b)["state"]), ("refused", "dispatched"))
+        self.assertIn("(for 6 hours)", bq.get(self.conn, a)["reason"])
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE build_queue SET state = 'queued', attempts = 0, reason = '',"
+                              " created_ms = ? WHERE id = ?", (bq.db.now_ms(), a))
+            self.conn.execute("UPDATE build_queue SET state = 'queued', pipeline_id = NULL WHERE id = ?", (b,))
         # Refused for this build: counted, the others go on; refused in the end.
         for n in range(bq.MAX_ATTEMPTS):
             self.forge.fail = forge_ops.ForgeError(400, "variables are invalid")
