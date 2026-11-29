@@ -193,9 +193,9 @@ def refused(conn, communities=None, days=7, limit=100):
         q += " AND lower(community) IN (%s)" % ",".join("?" * len(names)) if names else " AND 0"
         args.extend(names)
     rows = conn.execute(q + " ORDER BY id DESC LIMIT ?", args + [max(1, min(int(limit), 500))])
-    return [dict({k: public(r)[k] for k in ("id", "batch", "community", "name", "reason", "created_ms",
-                                            "package", "version", "platform")},
-                 refused_ms=r["updated_ms"], dismissed=bool(r["dismissed_ms"])) for r in rows]
+    keep = ("id", "batch", "community", "name", "reason", "created_ms", "package", "version", "platform")
+    return [dict({k: p[k] for k in keep}, refused_ms=r["updated_ms"], dismissed=bool(r["dismissed_ms"]))
+            for r, p in ((r, public(r)) for r in rows)]
 
 
 def in_turn(conn):
