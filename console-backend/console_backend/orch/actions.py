@@ -357,7 +357,9 @@ def claim_next(conn, kinds=None, exclude=()):
 
 def finish(conn, row, result=None, error=None, retry=False):
     """Record how a run ended: done, failed, or (retry) approved again after a
-    backoff, until MAX_ATTEMPTS."""
+    backoff, until MAX_ATTEMPTS. The error is redacted: admins see it, the chain keeps it."""
+    from .failures import redact
+    error = None if error is None else redact(error)
     now = db.now_ms()
     deferred = {"deferrals": row["deferrals"]} if row.get("deferrals") else {}
     with db.transaction(conn):
@@ -383,6 +385,8 @@ def finish(conn, row, result=None, error=None, retry=False):
 def defer(conn, row, reason, delay_ms):
     """Approved again after *delay_ms*, the attempt not counted; an event only when
     the reason is new (not every few minutes), failed once deferred past MAX_DEFER_MS."""
+    from .failures import redact
+    reason = redact(reason)
     now = db.now_ms()
     if row["deferrals"] and now - row["deferred_ms"] > MAX_DEFER_MS:
         return finish(conn, row, error="deferred for more than %d days: %s"

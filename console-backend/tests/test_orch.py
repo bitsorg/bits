@@ -272,6 +272,17 @@ class ActionsTest(_DB):
         got = actions.get(self.conn, row["id"])
         self.assertEqual((got["state"], got["attempts"]), ("failed", 1))
 
+    def test_an_actions_error_is_redacted(self):
+        self.forge.fail["cancel"] = forge_ops.ForgeError(404, "GET https://bot:hunter2@gl/x?private_token=glpat-abc")
+        row, _ = self._req(kind="pipeline.cancel")
+        actions.run_due(self.conn, self.deps, self.allow)
+        err = actions.get(self.conn, row["id"])["error"]
+        chain = str([e["payload"] for e in events.since(self.conn, limit=1000)])
+        self.assertIn("forge 404: GET https://<redacted>@gl", err)
+        for text in (err, chain):
+            self.assertNotIn("hunter2", text)
+            self.assertNotIn("glpat-abc", text)
+
     def test_a_lapsed_authority_fails_the_action_unrun(self):
         self._req()
         actions.run_due(self.conn, self.deps, lambda a, c: False)
@@ -383,6 +394,16 @@ class WorkerTest(_DB):
                 self.w.run_once()
         kinds_ = [e["kind"] for e in events.since(self.conn)]
         self.assertEqual(kinds_, ["worker.step_failed", "worker.step_recovered"])
+
+    def test_a_steps_error_is_redacted_and_the_heartbeat_whole(self):
+        self.w.steps = [("leaky", lambda: (_ for _ in ()).throw(OSError("https://u:hunter2@host/x")))]
+        self.w.heartbeat = os.path.join(self.dir, "hb")
+        with self.assertLogs("bits_orchestrator", "ERROR"):
+            self.w.run_once()
+        (e,) = events.since(self.conn)
+        self.assertNotIn("hunter2", e["payload"]["error"])
+        self.assertTrue(open(self.w.heartbeat).read().isdigit())
+        self.assertFalse(os.path.exists(self.w.heartbeat + ".new"))
 
     def test_the_worker_needs_a_resolve_token_for_group_policies(self):
         from console_backend.orch import authority

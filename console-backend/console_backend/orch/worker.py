@@ -181,7 +181,8 @@ class Worker:
     def _note(self, step, error, conn=None):
         """Record a step's failure or recovery as an event, but only when it
         changes, so a step failing every pass does not flood the log. *conn*:
-        the connection of the thread the step runs on."""
+        the connection of the thread the step runs on. Redacted: the chain keeps it."""
+        error = None if error is None else failures.redact(error)
         if self._errors.get(step) == error:
             return
         self._errors[step] = error
@@ -205,9 +206,10 @@ class Worker:
             else:
                 if self._errors.get(name):
                     self._note(name, None)
-        if self.heartbeat:
-            with open(self.heartbeat, "w") as fh:
+        if self.heartbeat:            # whole or not at all: the health check reads it
+            with open(self.heartbeat + ".new", "w") as fh:
                 fh.write(str(int(time.time())))
+            os.replace(self.heartbeat + ".new", self.heartbeat)
 
     def _check_outside(self):
         """Refuse to start on a database restored from a copy older than the
