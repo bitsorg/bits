@@ -416,7 +416,7 @@ marked as data never to be followed. The worker's `chat_docs` step
 reads the docs (`BITS_CHAT_DOCS`: a GitHub repository `owner/repo` or file
 `owner/repo/path`, a GitLab project `https://host/group/project` or a raw `…/file.md`;
 default every markdown file of the bits repositories on GitHub, each on its default
-branch, and the site's `console.docs`, at CERN bits-console and bits-manifests) every
+branch, and the site's `console.docs`, at CERN bits-console) every
 `BITS_CHAT_DOCS_REFRESH_S` (3600), when they changed, into a full-text index
 (SQLite FTS5) in this database; a section of a few lines comes with its subsections.
 The site's own GitLab (`GITLAB_API_URL`'s host) is read through its API with the
