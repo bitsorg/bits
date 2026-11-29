@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** bits-console backend: a GitLab list longer than 5000 entries (a pipeline's jobs, the runners, a directory) is an error instead of its first 5000 taken as the whole list.
 - **[Improvement]** bits-console backend: a vulnerability left out because a slot builds the development head names who claimed it (`head_by`: the admin who turned *Development head* on; the served SBOM says "claimed by", the listings give `head_by`): any admin of the community can turn it on, and it changes what the report says (migration 39 takes it from the schedules' events).
 - **[Fix]** bits-console backend: a new schedule's community directory is the console project's `communities/<dir>` of that name, whatever case the request gave, and it is refused when there is none or two differ only in case: the directory was taken as the request spelled it while admins go by the lowercase name, so two directories differing only in case shared admins.
 - **[Fix]** Orchestrator: a followed branch's head is read from the address that was checked to be public, the certificate checked against the repository's host name: the name was resolved again on connecting, so one that changed its answer in between reached an internal address with the ls-refs request. Through a proxy (`HTTPS_PROXY`), the proxy resolves the name as before. Needs requests 2.32.

@@ -199,15 +199,16 @@ class GitLabForge:
             raise
 
     def _get_all(self, path, per_page=100, max_pages=50):
-        """Every page of a list endpoint (GitLab pages by `page`/`per_page`)."""
+        """Every page of a list endpoint (GitLab pages by `page`/`per_page`); a
+        ForgeError when there are more than *max_pages*, never the first ones only."""
         sep = "&" if "?" in path else "?"
         out = []
         for page in range(1, max_pages + 1):
             got = self._get("%s%spage=%d&per_page=%d" % (path, sep, page, per_page)) or []
             out.extend(got)
             if len(got) < per_page:
-                break
-        return out
+                return out
+        raise ForgeError(413, "GET %s: more than %d entries" % (path.split("?")[0], max_pages * per_page))
 
     def list_runners(self, tag=""):
         """The runners the project can use (those with *tag*, if given), with their
