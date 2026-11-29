@@ -72,8 +72,8 @@ def _session(addr, url):
 
 
 def _public(url):
-    """(the upload-pack URL of *url*, the address to connect to); WatchError unless
-    every address of its host is public."""
+    """(the upload-pack URL of *url*, the addresses to connect to, in order); WatchError
+    unless every address of its host is public."""
     u = urllib.parse.urlsplit(url)
     try:
         port = u.port or 443
@@ -93,7 +93,7 @@ def _public(url):
             raise WatchError("%s: %s is not a public address" % (url, a))
     path = u.path.rstrip("/")
     return urllib.parse.urlunsplit(("https", u.netloc, (path if path.endswith(".git") else path + ".git")
-                                    + "/git-upload-pack", "", "")), addrs[0].split("%")[0]
+                                    + "/git-upload-pack", "", "")), [a.split("%")[0] for a in addrs]
 
 
 def _body(r, url):
@@ -135,10 +135,10 @@ def _refs(data, url):
 def head(url, branch):
     """The commit at the head of *branch* of the repository at *url* (https, a
     public host), or '' when it has no such branch."""
-    (target, addr), ref = _public(url), "refs/heads/" + branch
+    (target, addrs), ref = _public(url), "refs/heads/" + branch
     body = _pkt("command=ls-refs\n") + b"0001" + _pkt("ref-prefix %s\n" % ref) + b"0000"
-    s = _session(addr, target)
-    try:
+    for i, addr in enumerate(addrs):       # each checked address, as a socket would try them
+        s = _session(addr, target)
         try:
             r = s.post(target, data=body, timeout=(5, 10), stream=True, allow_redirects=False,
                        auth=_no_auth, headers={
@@ -146,8 +146,15 @@ def head(url, branch):
                            "Content-Type": "application/x-git-upload-pack-request",
                            "Accept": "application/x-git-upload-pack-result", "Git-Protocol": "version=2",
                            "Accept-Encoding": "identity", "User-Agent": "git/2 bits-orchestrator"})
+            break
+        except requests.ConnectionError as e:   # not reached: the next address
+            s.close()
+            if i == len(addrs) - 1 or requests.utils.get_environ_proxies(target):
+                raise WatchError("%s: %s" % (url, str(e)[:200]))
         except requests.RequestException as e:
+            s.close()
             raise WatchError("%s: %s" % (url, str(e)[:200]))
+    try:
         if r.status_code != 200:
             r.close()
             raise WatchError("%s: HTTP %s" % (url, r.status_code))

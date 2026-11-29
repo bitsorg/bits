@@ -77,7 +77,23 @@ class HeadTest(unittest.TestCase):
         host, pool = s.get_adapter(req.url).build_connection_pool_key_attributes(req, True)
         self.assertEqual((host["host"], pool["server_hostname"], pool["assert_hostname"]),
                          ("140.82.121.3", "github.com", "github.com"))
-        self.assertEqual(w._public(REPO)[1], "140.82.121.3")
+        self.assertEqual(w._public(REPO)[1], ["140.82.121.3"])
+
+    def test_an_address_not_reached_is_followed_by_the_next(self):
+        tried = []
+
+        def post(session, url, **kw):
+            addr = session.get_adapter(url).addr
+            tried.append(addr)
+            if addr == "2001:db8::1":
+                raise requests.ConnectionError("Network is unreachable")
+            return Resp(200, ANSWER)
+        with patch.dict(os.environ, {"no_proxy": "*", "NO_PROXY": "*"}), \
+                patch.object(w, "_public", lambda url: (REPO + "/git-upload-pack",
+                                                        ["2001:db8::1", "140.82.121.3"])), \
+                patch.object(requests.Session, "post", post):
+            self.assertEqual(w.head(REPO, "main"), "2" * 40)
+        self.assertEqual(tried, ["2001:db8::1", "140.82.121.3"])
 
     @patch("console_backend.orch.watches.requests.Session.post")
     def test_anything_but_a_whole_answer_is_an_error_not_no_branch(self, post):
