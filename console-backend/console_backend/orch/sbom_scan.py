@@ -79,6 +79,23 @@ def _post(url, body):
     return r.json()
 
 
+MAX_SBOM = 32 << 20                # the sbom-scanner takes no more
+
+
+class TooLarge(Exception):
+    pass
+
+
+def read_sbom(s3, bucket, key):
+    """The object's bytes, TooLarge over MAX_SBOM: an SBOM is written by a build job."""
+    stream = s3.get_object(Bucket=bucket, Key=key)["Body"]
+    body = stream.read(MAX_SBOM + 1)
+    if len(body) > MAX_SBOM:
+        getattr(stream, "close", lambda: None)()
+        raise TooLarge("%s is over %d MiB" % (key, MAX_SBOM >> 20))
+    return body
+
+
 def _missing(e):
     # Without ListBucket a missing key answers 403: there is nothing to read either way.
     code = str(getattr(e, "response", {}).get("Error", {}).get("Code", ""))
@@ -349,11 +366,17 @@ def step(conn, store, url, directory, get=_get, post=_post, clock=time.monotonic
         body = None
         for key in sbom_keys(conn, bid):
             try:
-                body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+                body = read_sbom(s3, bucket, key)
+                break
+            except TooLarge as e:
+                body = e
                 break
             except Exception as e:        # pylint: disable=broad-except
                 if not _missing(e):
                     raise
+        if isinstance(body, TooLarge):
+            _failed(conn, bid, str(body))
+            continue
         if body is None:
             _failed(conn, bid, "no %s in the store" % SBOM)
             continue

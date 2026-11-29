@@ -24,8 +24,8 @@ class Store:
             def __init__(s, d):
                 s.d = d
 
-            def read(s):
-                return s.d
+            def read(s, n=-1):
+                return s.d if n < 0 else s.d[:n]
         return {"Body": B(self.objects[Key])}
 
 
@@ -191,6 +191,13 @@ class SbomScanTest(Fixture):
         self.assertEqual(self._step(Scanner()), 0)             # not before RETRY_MS
         with patch.object(sbom_scan, "RETRY_MS", -1):
             self.assertEqual(self._step(Scanner()), 1)
+
+    def test_an_sbom_over_the_cap_is_not_read_whole(self):
+        with patch.object(sbom_scan, "MAX_SBOM", 16):             # {"name": "b-1"} fits
+            self.objects["MANIFESTS/b-3/sbom.cdx.json"] = b'{"name": "b-3 and more"}'
+            self._step(Scanner())
+            self.assertIn("is over", self._scans()["b-3"]["error"])
+            self.assertNotIn("error", {k: v for k, v in self._scans()["b-1"].items() if v})
 
     def test_a_busy_or_updating_scanner_records_nothing(self):
         self.assertEqual(self._step(Scanner(fail=sbom_scan.Busy("busy"))), 0)

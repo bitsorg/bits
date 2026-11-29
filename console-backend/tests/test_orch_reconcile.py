@@ -89,8 +89,8 @@ class FakeS3:
             def __init__(s, d):
                 s.d = d
 
-            def read(s):
-                return s.d
+            def read(s, n=-1):
+                return s.d if n < 0 else s.d[:n]
         return {"Body": B(self.objects[Key])}
 
     def list_objects_v2(self, Bucket, Prefix, ContinuationToken=None):
@@ -878,6 +878,8 @@ class ApiTest(_DB):
             self.assertEqual(r.json(), {"spdxVersion": "SPDX-2.3"})
             self.assertEqual(self.client.get("/ops/builds/1/sbom").status_code, 401)
             self.assertEqual(self._get("dave", "/ops/builds/1/sbom?format=x").status_code, 400)
+            with patch.object(sbom_scan, "MAX_SBOM", 8):                   # read no further
+                self.assertEqual(self._get("dave", "/ops/builds/1/sbom").status_code, 413)
             self.assertEqual(self._get("dave", "/ops/builds/2/sbom").status_code, 404)
             rec(1, "b-2")
             self.conn.commit()

@@ -705,7 +705,9 @@ async def _published_sbom(pipeline, name, build):
     for leaf in (pipeline_prefix(pipeline) + name, name):     # its own, else an older build's
         key = "MANIFESTS/%s/%s" % (builds[0], leaf)
         try:
-            body = await run_in_threadpool(lambda k=key: s3.get_object(Bucket=bucket, Key=k)["Body"].read())
+            body = await run_in_threadpool(sbom_scan.read_sbom, s3, bucket, key)
+        except sbom_scan.TooLarge as e:
+            raise HTTPException(413, str(e))
         except Exception as e:                # pylint: disable=broad-except
             if _no_such_key(e):
                 continue
