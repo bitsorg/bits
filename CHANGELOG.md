@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** Orchestrator: the mirror commits each BOM to bits-manifests as its exact bytes (base64): one that is not UTF-8 stopped the mirror for good, no later version mirrored.
 - **[Fix]** bits-console backend: `POST /ops/admin/ci-var` takes for `BITS_DESIRED_REF` (the git ref every build host follows) only a git ref, or empty: any text was written.
 - **[Change]** bits-console backend: a GitLab call that fails answers 502 with GitLab's reason only when GitLab refused the request (4xx), with only the status when GitLab failed or was not reached; the whole of it goes to the log. The writes to GitLab share one rule for its answers.
 - **[Change]** bits-console backend: `POST` and `DELETE /ops/file` (writing the old schedule files `communities/<dir>/pipelines/*.json` in GitLab) are gone: the console no longer calls them since schedules are the orchestrator's, and they overwrote a file another admin had just saved without a conflict.

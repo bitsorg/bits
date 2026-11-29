@@ -3,6 +3,7 @@
 """M8a: the worker certifies, signs and writes builds itself."""
 
 import hashlib
+import base64
 import json
 import os
 import tempfile
@@ -1190,7 +1191,7 @@ class OwnedSetTest(_StoreBase):
                     if a["action"] == "delete":
                         self.files.pop(a["file_path"], None)
                     else:
-                        self.files[a["file_path"]] = a["content"].encode()
+                        self.files[a["file_path"]] = base64.b64decode(a["content"])
                 return {"id": "c%d" % len(self.commits)}
         forge = Forge()
         self.assertEqual(mirror.push(self.conn, self.settings, forge), 0)     # nothing yet
@@ -1207,6 +1208,12 @@ class OwnedSetTest(_StoreBase):
         self.conn.execute("UPDATE kv SET value = '1' WHERE key = 'mirror.version'")
         self.assertEqual(mirror.push(self.conn, self.settings, forge), 1)
         self.assertEqual(len(forge.commits), 1)
+        # A BOM that is not UTF-8 is committed as its bytes, not a stop.
+        self.conn.execute("UPDATE boms SET body = ?", (b'{"x": "\xff"}',))
+        self.conn.execute("UPDATE kv SET value = '1' WHERE key = 'mirror.version'")
+        self.assertEqual(mirror.push(self.conn, self.settings, forge), 1)
+        self.assertEqual((forge.commits[-1][1][0]["action"], forge.files["manifests/lcg/b2.el9.host-1.json"]),
+                         ("update", b'{"x": "\xff"}'))
 
     def test_the_store_says_whose_manifests_these_are(self):
         from console_backend.orch import mirror
