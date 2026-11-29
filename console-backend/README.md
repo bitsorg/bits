@@ -53,8 +53,10 @@ image, beside this API, and shares one SQLite database with it:
 
     BITS_ORCH_DB=/orch/orch.db python3 -m console_backend.orch.worker
 
-The worker owns the database: it takes a lock beside it (a second worker
-exits), applies the numbered migrations, and runs one pass every
+The worker owns the database: it creates its directory mode 0700 (an existing one
+that is not: a warning; the backend runs as the same user) and makes the backups'
+0700, takes a lock beside it
+(a second worker exits), applies the numbered migrations, and runs one pass every
 `BITS_ORCH_INTERVAL` seconds (default 30), touching `<db>.heartbeat` after each.
 The API only writes requests and decisions, and answers 503 until the worker
 has created and migrated the database. The worker has no user token, so when

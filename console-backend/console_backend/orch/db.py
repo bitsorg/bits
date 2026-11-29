@@ -12,10 +12,13 @@ Each later milestone adds its tables as a new migration.
 
 import contextlib
 import fcntl
+import logging
 import os
 import sqlite3
 import time
 from urllib.parse import quote
+
+log = logging.getLogger("bits_orchestrator.db")
 
 MIGRATIONS = [
     # 1 — the event log (also the audit chain) and the actions every change of
@@ -887,6 +890,23 @@ def open_checked(path, busy_ms=10000):
     return conn
 
 
+def private_dir(directory, ours=False):
+    """*directory* 0700: the database and its copies hold the set's BOMs and the approvals
+    the certifier relies on. Created so; an existing one is changed only when *ours* (no
+    other use), else a warning."""
+    created = not os.path.isdir(directory)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    mode = os.stat(directory).st_mode & 0o777
+    if mode & 0o077 and (created or ours):
+        try:
+            os.chmod(directory, 0o700)
+            return
+        except OSError as e:
+            log.warning("%s is mode %o and cannot be made 0700: %s", directory, mode, e)
+    elif mode & 0o077:
+        log.warning("%s is mode %o: make it 0700 (chmod 700 %s)", directory, mode, directory)
+
+
 def backup(conn, directory, keep=7, now=None):
     """Copy the database to *directory*/orch-<YYYYMMDD>.db once a day (SQLite's
     online backup: consistent while in use), keeping the newest *keep*. Returns
@@ -895,7 +915,7 @@ def backup(conn, directory, keep=7, now=None):
     target = os.path.join(directory, "orch-%s.db" % day)
     if os.path.exists(target):
         return None
-    os.makedirs(directory, exist_ok=True)
+    private_dir(directory, ours=True)     # BITS_ORCH_BACKUP_DIR: the copies' alone
     tmp = target + ".part"
     dst = sqlite3.connect(tmp)
     try:

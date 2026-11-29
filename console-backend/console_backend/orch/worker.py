@@ -340,7 +340,7 @@ def main():
     if problem:
         raise SystemExit(problem)
     path = settings.orch_db
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    db.private_dir(os.path.dirname(os.path.abspath(path)))
     try:
         with db.worker_lock(path):
             conn = db.connect(path)

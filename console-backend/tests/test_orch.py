@@ -83,6 +83,27 @@ def _hold_lock(path, ready, release):
         release.wait(10)
 
 
+class PrivateDirTest(_DB):
+    def test_the_database_and_backup_directories_are_the_owners_alone(self):
+        d = os.path.join(self.dir, "backups")
+        os.makedirs(d, mode=0o755)
+        os.chmod(d, 0o755)
+        self.assertTrue(db.backup(self.conn, d))
+        self.assertEqual(os.stat(d).st_mode & 0o777, 0o700)
+        db.private_dir(os.path.join(self.dir, "new"))
+        self.assertEqual(os.stat(os.path.join(self.dir, "new")).st_mode & 0o777, 0o700)
+        shared = os.path.join(self.dir, "shared")                  # BITS_ORCH_DB=./orch.db, say
+        os.makedirs(shared, mode=0o755)
+        os.chmod(shared, 0o755)
+        with self.assertLogs("bits_orchestrator.db", "WARNING"):
+            db.private_dir(shared)
+        self.assertEqual(os.stat(shared).st_mode & 0o777, 0o755)   # not changed: said
+        os.chmod(d, 0o750)
+        with patch.object(db.os, "chmod", side_effect=PermissionError("not the owner")), \
+                self.assertLogs("bits_orchestrator.db", "WARNING"):
+            db.private_dir(d, ours=True)
+
+
 class LockTest(_DB):
     def test_a_second_worker_is_refused(self):
         ready, release = multiprocessing.Event(), multiprocessing.Event()
