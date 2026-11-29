@@ -52,7 +52,6 @@ HOST_GONE_MS = 3600 * 1000         # a build's host or arch not in GitLab this l
 CONFIG_WAIT_MS = 6 * 3600 * 1000   # a CI configuration GitLab rejects: its builds wait this long
 CI_CONFIG = re.compile(r"\bconfig\b|yaml|jobs:|included file", re.I)   # GitLab's words for it
 MAX_BUILDS = 64                    # in one request (the console's matrix cap)
-DISPATCH_ORDER = " ORDER BY rerun_of IS NULL, id"   # re-runs first, then oldest first
 _JOB_DONE = {"success", "failed", "canceled", "skipped", "manual"}
 _STUCK = {"stuck_or_timeout_failure", "no_matching_runner"}   # GitLab dropped it, unstarted
 
@@ -199,6 +198,23 @@ def refused(conn, communities=None, days=7, limit=100):
                  refused_ms=r["updated_ms"], dismissed=bool(r["dismissed_ms"])) for r in rows]
 
 
+def in_turn(conn):
+    """The queued builds in the order they start: the community with the fewest
+    builds running goes next (the older build on a tie), each with its re-runs
+    first, then its oldest."""
+    turns = {r["c"]: r["n"] for r in conn.execute(
+        "SELECT lower(trim(q.community)) AS c, count(*) AS n" + _RUNNING + " GROUP BY 1",
+        (db.now_ms() - UNRECORDED_MS,))}
+
+    def turn(r):
+        c = r["community"].strip().lower()
+        turns[c] = turns.get(c, -1) + 1
+        return turns[c], r["id"]
+    rows = conn.execute("SELECT * FROM build_queue WHERE state = 'queued'"
+                        " ORDER BY rerun_of IS NULL, id").fetchall()
+    return [r for _, r in sorted(((turn(r), r) for r in rows), key=lambda t: t[0])]
+
+
 def listing(conn, communities=None, limit=200):
     """Builds waiting or starting, then those that left the queue in the last
     day (a refused one until dismissed), newest first; *communities* (lowercase;
@@ -210,9 +226,7 @@ def listing(conn, communities=None, limit=200):
         q += " AND lower(community) IN (%s)" % ",".join("?" * len(names)) if names else " AND 0"
         args.extend(names)
     rows = conn.execute(q + " ORDER BY id DESC LIMIT ?", args + [max(1, min(int(limit), 500))]).fetchall()
-    waiting = [r["id"] for r in conn.execute("SELECT id FROM build_queue WHERE state = 'queued'"
-                                             + DISPATCH_ORDER)]
-    place = {i: n for n, i in enumerate(waiting)}
+    place = {r["id"]: n for n, r in enumerate(in_turn(conn))}
     return [public(r, place.get(r["id"])) for r in rows]
 
 
@@ -291,16 +305,18 @@ def last_hosts(conn):
             for h in host_status(conn) if h.get("name")]
 
 
+# The builds of the queue holding a host: starting, running, or started and not yet recorded.
+_RUNNING = (" FROM build_queue q LEFT JOIN pipelines p ON p.id = q.pipeline_id"
+            " WHERE q.state = 'dispatching' OR (q.state = 'dispatched' AND"
+            " ((p.is_build = 1 AND p.outcome = 'running') OR"
+            " ((p.id IS NULL OR p.is_build = 0) AND q.dispatched_ms > ?)))")
+
+
 def _occupancy(conn, hs, named):
     """(names of busy hosts, {arch: running pipelines not on a runner yet});
     *named* maps a runner's id and description to its host."""
     now, busy, waiting = db.now_ms(), set(), {}
-    for r in conn.execute(
-            "SELECT q.host FROM build_queue q LEFT JOIN pipelines p ON p.id = q.pipeline_id"
-            " WHERE q.state = 'dispatching' OR (q.state = 'dispatched' AND"
-            " ((p.is_build = 1 AND p.outcome = 'running') OR"
-            " ((p.id IS NULL OR p.is_build = 0) AND q.dispatched_ms > ?)))",
-            (now - UNRECORDED_MS,)):
+    for r in conn.execute("SELECT q.host" + _RUNNING, (now - UNRECORDED_MS,)):
         busy.add(r["host"])
     by_tag = {h["tag"]: h["name"] for h in hs}
     for r in conn.execute(
@@ -581,7 +597,7 @@ def dispatch(conn, forge, hs, then=None):
     def free(arch):
         return [h for h in hs if h["arch"] == arch and h["name"] not in busy | offline]
     n = 0
-    for r in conn.execute("SELECT * FROM build_queue WHERE state = 'queued'" + DISPATCH_ORDER).fetchall():
+    for r in in_turn(conn):
         if r["target"].startswith(HOST_TAG):
             if r["target"] not in by_tag:
                 _wait_or_refuse(conn, r, "%s is not a build host (no runner of the project has"

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** Orchestrator: the build queue is fair between communities: the one with the fewest builds running goes next, and a re-run goes first only among its own community's builds. One community's large request, or its re-runs, held every other community's builds until they had all started.
 
 - **[Improvement]** bits-console backend: `GET /ops/schedules/files-left?community=` (an admin of the community) counts the old schedule files the GitLab nightly fan-out still runs (`communities/<dir>/pipelines/*.json`), read with the console's token: the Schedules page read them from GitLab itself, which the private project no longer allows.
 - **[Change]** CERN's site configuration no longer gives the help chat the bits-manifests README (`console.docs`): it describes the retired signing there. The docs say what the repository is now: the certified set's mirror, the account and a backup copy of every change to the set, not signed there.

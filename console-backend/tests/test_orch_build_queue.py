@@ -77,8 +77,8 @@ class _Queue(unittest.TestCase):
         bq._hosts_cache.clear()
         bq._missing.clear()
 
-    def _queue(self, *builds):
-        return bq.add(self.conn, "lcg", "alice", "main", list(builds))[1]
+    def _queue(self, *builds, community="lcg"):
+        return bq.add(self.conn, community, "alice", "main", list(builds))[1]
 
     def _pipeline(self, pid, outcome="running", tag="", jobs=(), token=None):
         v = {"PACKAGE": "X", "BITS_RUNNER_TAG": tag}
@@ -168,6 +168,26 @@ class QueueTest(_Queue):
         bq.dispatch(self.conn, self.forge, self.hosts)
         self.assertEqual([s[:2] for s in self._states()],
                          [(a, "queued"), (b, "queued"), (c, "dispatched"), (d, "queued")])
+
+    def test_the_community_with_fewest_builds_running_goes_next(self):
+        a, b, c = self._queue(*[_build(pkg=p) for p in "ABC"])
+        self._known(4242, "atlas")
+        name, variables = _build(pkg="D")
+        d, = self._queue((name, variables, 4242), community="atlas")          # a re-run: atlas' first
+        e, = self._queue(_build(pkg="E"), community="atlas")
+        self._pipeline(4242, "success")
+        self.assertEqual([r["id"] for r in bq.in_turn(self.conn)], [a, d, b, e, c])
+        self.assertEqual({x["id"]: x["ahead"] for x in bq.listing(self.conn)}, {a: 0, d: 1, b: 2, e: 3, c: 4})
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 2)    # bits and pc
+        self.assertEqual((bq.get(self.conn, a)["pipeline_id"], bq.get(self.conn, d)["pipeline_id"]), (101, 102))
+        self._pipeline(101, "success")
+        self._pipeline(102, "running")                      # atlas has one running, lcg none
+        bq.dispatch(self.conn, self.forge, self.hosts)
+        self.assertEqual(bq.get(self.conn, b)["pipeline_id"], 103)
+        self._pipeline(102, "success")
+        self._pipeline(103, "running")                      # now lcg has one: E before the older C
+        bq.dispatch(self.conn, self.forge, self.hosts)
+        self.assertEqual((bq.get(self.conn, e)["pipeline_id"], bq.get(self.conn, c)["state"]), (104, "queued"))
 
     def test_a_pinned_build_waits_for_its_host_only(self):
         a, b = self._queue(_build("bits-host-bits", pkg="A"), _build("bits-host-bits", pkg="B"))
