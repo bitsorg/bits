@@ -168,6 +168,13 @@ class QueueTest(_Queue):
         self.assertEqual([s[:2] for s in self._states()],
                          [(a, "queued"), (b, "queued"), (c, "dispatched"), (d, "queued")])
 
+    def test_a_community_with_one_running_takes_turn_one(self):
+        a0, = self._queue(_build(pkg="A0"), community="atlas")
+        bq.dispatch(self.conn, self.forge, self.hosts)          # atlas: one running (not yet recorded)
+        a = self._queue(*[_build(pkg="A%d" % i) for i in (1, 2)], community="atlas")
+        b = self._queue(*[_build(pkg="B%d" % i) for i in (0, 1, 2)], community="lhcb")
+        self.assertEqual([r["id"] for r in bq.in_turn(self.conn)], [b[0], a[0], b[1], a[1], b[2]])
+
     def test_the_community_with_fewest_builds_running_goes_next(self):
         a, b, c = self._queue(*[_build(pkg=p) for p in "ABC"])
         self._known(4242, "atlas")

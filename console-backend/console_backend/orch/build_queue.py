@@ -206,10 +206,11 @@ def in_turn(conn):
         "SELECT lower(trim(q.community)) AS c, count(*) AS n" + _RUNNING + " GROUP BY 1",
         (db.now_ms() - UNRECORDED_MS,))}
 
-    def turn(r):
+    def turn(r):                     # n running: its next build's turn is n
         c = r["community"].strip().lower()
-        turns[c] = turns.get(c, -1) + 1
-        return turns[c], r["id"]
+        n = turns.get(c, 0)
+        turns[c] = n + 1
+        return n, r["id"]
     rows = conn.execute("SELECT * FROM build_queue WHERE state = 'queued'"
                         " ORDER BY rerun_of IS NULL, id").fetchall()
     return [r for _, r in sorted(((turn(r), r) for r in rows), key=lambda t: t[0])]
