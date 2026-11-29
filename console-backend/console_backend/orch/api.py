@@ -414,7 +414,7 @@ async def certified_bom(sha256: str, request: Request):
 @router.get("/ops/outside")
 async def outside_status(request: Request):
     await _overall(request)
-    return await run_in_threadpool(_read, outside.status)
+    return await run_in_threadpool(_read, outside.status, _m().settings)
 
 
 # --- builds -------------------------------------------------------------------

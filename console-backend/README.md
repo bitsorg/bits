@@ -597,4 +597,6 @@ which keeps only what links onto its chain. Each pass it checks the service's he
 seq; a difference (a rewritten database, or one restored from an older copy)
 stops the sending, is recorded as `outside.diverged` and shown by `GET
 /ops/outside`. `python -m console_backend.orch.outside verify` compares the two
-copies event by event; `status` and `clear --by <user>` handle the alarm.
+copies event by event; `status` and `clear --by <user>` handle the alarm. A worker
+that certifies without one says so when it starts (a warning) and in `GET /ops/outside`
+(`configured: false`, `warning`): its chain is then checked only against itself.

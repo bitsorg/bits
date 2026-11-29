@@ -294,6 +294,8 @@ def main():
             signal.signal(signal.SIGINT, w.stop)
             log.info("orchestrator worker on %s (schema %d, every %ss)",
                      path, db.SCHEMA_VERSION, settings.orch_interval)
+            if outside.missing(settings):
+                log.warning("%s", outside.missing(settings))
             w.loop()
     except db.LockedError as e:
         raise SystemExit("bits-orchestrator: %s; not starting a second worker" % e)

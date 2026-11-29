@@ -186,13 +186,25 @@ def _check_local(conn, now=None):
     return None
 
 
-def status(conn):
+NOT_CONFIGURED = ("no outside audit copy (BITS_ORCH_AUDIT_URL): the chain is checked only"
+                  " against itself, and signing is not held when it diverges")
+
+
+def missing(settings):
+    """The warning when the worker certifies without an outside copy, else None."""
+    return NOT_CONFIGURED if settings.orch_certify and not settings.orch_audit_url else None
+
+
+def status(conn, settings=None):
     alarm = _kv(conn, ALARM)
     last = conn.execute("SELECT seq FROM events ORDER BY seq DESC LIMIT 1").fetchone()
     shipped = _kv(conn, "outside.head")
-    return {"local_seq": last["seq"] if last else 0,
-            "outside": json.loads(shipped) if shipped else None,
-            "alarm": json.loads(alarm) if alarm else None}
+    out = {"local_seq": last["seq"] if last else 0,
+           "outside": json.loads(shipped) if shipped else None,
+           "alarm": json.loads(alarm) if alarm else None}
+    if settings is not None:
+        out.update(configured=bool(settings.orch_audit_url), warning=missing(settings))
+    return out
 
 
 def ship(conn, client, batch=BATCH, max_batches=MAX_BATCHES):
