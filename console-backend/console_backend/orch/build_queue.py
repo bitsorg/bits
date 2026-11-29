@@ -181,6 +181,21 @@ def public(r, ahead=None):
     return d
 
 
+def refused(conn, communities=None, days=7, limit=100):
+    """The builds refused in the last *days* (never started: no pipeline, no failure
+    record), newest first, dismissed ones too; *communities* as listing's."""
+    q, args = "SELECT * FROM build_queue WHERE state = 'refused' AND updated_ms > ?", \
+        [db.now_ms() - int(days * 86400 * 1000)]
+    if communities is not None:
+        names = sorted(communities)
+        q += " AND lower(community) IN (%s)" % ",".join("?" * len(names)) if names else " AND 0"
+        args.extend(names)
+    rows = conn.execute(q + " ORDER BY id DESC LIMIT ?", args + [max(1, min(int(limit), 500))])
+    return [dict({k: public(r)[k] for k in ("id", "batch", "community", "name", "reason", "created_ms",
+                                            "package", "version", "platform")},
+                 refused_ms=r["updated_ms"], dismissed=bool(r["dismissed_ms"])) for r in rows]
+
+
 def listing(conn, communities=None, limit=200):
     """Builds waiting or starting, then those that left the queue in the last
     day (a refused one until dismissed), newest first; *communities* (lowercase;
@@ -328,7 +343,8 @@ def _pause(conn, why):
 def _requeue(conn, r, reason, count=True, state="dispatching", then=None):
     """Back in its place, or refused after MAX_ATTEMPTS refusals; *then(conn)*
     runs in the same transaction."""
-    refused = count and r["attempts"] >= MAX_ATTEMPTS
+    from .failures import redact
+    refused, reason = count and r["attempts"] >= MAX_ATTEMPTS, redact(reason)
     with db.transaction(conn):
         if then is not None:
             then(conn)
@@ -339,14 +355,19 @@ def _requeue(conn, r, reason, count=True, state="dispatching", then=None):
                       state))
         events.append(conn, "queue.refused" if refused else "queue.requeued", "queue:%s" % r["batch"],
                       events.WORKER, {"entry": r["id"], "reason": reason[:500]})
+    if refused:
+        log.warning("build %s (%s) refused: %s", r["id"], r["batch"], reason[:500])
 
 
 def _refuse(conn, r, reason):
+    from .failures import redact
+    reason = redact(reason)
     with db.transaction(conn):
         conn.execute("UPDATE build_queue SET state = 'refused', reason = ?, updated_ms = ?"
                      " WHERE id = ? AND state = 'queued'", (reason[:500], db.now_ms(), r["id"]))
         events.append(conn, "queue.refused", "queue:%s" % r["batch"], events.WORKER,
                       {"entry": r["id"], "reason": reason[:500]})
+    log.warning("build %s (%s) refused: %s", r["id"], r["batch"], reason[:500])
 
 
 _missing = {}                      # entry id -> when its host or arch was first missing (ms)

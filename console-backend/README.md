@@ -232,7 +232,9 @@ once. `GET /ops/issues`, `/ops/issues/{id}`, `/ops/failures` and
 `/ops/signatures` serve the record, limited to the caller's communities
 (overall admins: all; another community named is refused; explaining a build
 in the help chat is for its community's admins too; an issue seen in several
-shows a community admin only their own occurrences, counts and excerpt). A
+shows a community admin only their own occurrences, counts and excerpt).
+`/ops/failures` also lists, as `refused`, the builds of the last week GitLab never
+started (no pipeline, so no failure record; the worker logs each as a warning). A
 pipeline whose logs cannot be read is tried again every 10 minutes for a day.
 Where a build failed (the job, its phase) stays on /ops/builds and the nightlies.
 

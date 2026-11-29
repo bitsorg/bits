@@ -47,7 +47,8 @@
                                        its pipeline's group and platform, until its ID token expires
     GET  /ops/issues?community=&package=&limit=   deduplicated failures, last seen first
     GET  /ops/issues/{id}              one, with its occurrences
-    GET  /ops/failures?pipeline=&community=&limit=   failed jobs' records, with excerpts
+    GET  /ops/failures?pipeline=&community=&limit=   failed jobs' records, with excerpts, and
+                                       (without pipeline) the builds refused in the last week
                                        (the admins of their community; overall admins all)
     GET  /ops/signatures               the reviewed patterns that name a cause
     GET  /ops/certifications?state=&limit=   bits-manifests certifications and their
@@ -1225,9 +1226,11 @@ async def list_failures(request: Request, pipeline: int = 0, community: str = ""
     if community.strip() and not admin:
         raise HTTPException(403, "%s is neither an admin nor a developer of %s"
                             % (data["user"], community.strip()))
-    out = await run_in_threadpool(_read, failures.list_failures, communities=mine,
-                                  pipeline=pipeline or None, limit=limit)
-    return JSONResponse({"failures": out}, headers={"Cache-Control": "no-store"})
+    out = {"failures": await run_in_threadpool(_read, failures.list_failures, communities=mine,
+                                               pipeline=pipeline or None, limit=limit)}
+    if not pipeline:   # builds GitLab never started: no pipeline, so no failure of one
+        out["refused"] = await run_in_threadpool(_read, build_queue.refused, communities=mine)
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/ops/signatures")

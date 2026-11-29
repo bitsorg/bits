@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Improvement]** Orchestrator: a build GitLab refuses to start (a CI configuration it rejects, say) is a warning in the worker's log and is listed in `GET /ops/failures` as `refused`, with why (redacted), for a week: it has no pipeline, so it was in no failure record, and a night whose every build was refused left nothing in either.
 - **[Improvement]** Orchestrator: a refused build in the queue can be dismissed (`POST /ops/queue/{id}/dismiss`, by an admin of its community, a `queue.dismissed` event): it leaves the queue's listing, where it stayed for a day. Database migration 36.
 - **[Feature]** `bits cvmfs-publish --require-signed-installed`: a publish to the final destination (no `{day}` in its path) stops before sending anything when a package an earlier run installed or packed on this host has no signed entry; one this run built or fetched still goes on its build manifest's `tarball_sha256`, and a nightly's dated path is as before. An earlier uncertified build's tree or tarball (a commit's CI build on the same host, say) was taken on its own build manifest's word. The build manifest records `packed_earlier` for such a tarball and `cvmfs_templates.day` for a dated path.
 - **[Fix]** `bits prune` gives every install tree without a sentinel one, as if used now: a family's or another effective architecture's tree whose sentinel an older bits wrote elsewhere was never evicted (until built or reused again).

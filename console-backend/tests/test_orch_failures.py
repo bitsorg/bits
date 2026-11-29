@@ -511,6 +511,23 @@ class ApiTest(_DB):
             for u in ("erin", "bob"):
                 self.assertEqual(self._get(u, "/ops/sbom/names").status_code, 200)
         self.assertEqual(asked, [set(), {"atlas"}])
+        # builds GitLab refused to start: in the communities' answer too, with why
+        from console_backend.orch import build_queue
+        with db.transaction(self.conn):
+            for community, why in (("atlas", "GitLab 400: script config should be a string"), ("lcg", "x")):
+                self.conn.execute(
+                    "INSERT INTO build_queue (batch, community, requested_by, ref, name, variables, digest,"
+                    " target, certify, state, reason, created_ms, updated_ms) VALUES (?,?,?,?,?,?,?,?,0,"
+                    "'refused',?,?,?)", ("b-" + community, community, "bob", "main", "ROOT (el9)",
+                                         '[{"key": "PACKAGE", "value": "ROOT"}]', "d", "bits-build-x86_64",
+                                         why, db.now_ms(), db.now_ms()))
+        with self.assertLogs("bits_orchestrator.queue", "WARNING"):
+            build_queue._refuse(self.conn, build_queue.get(self.conn, 1), "GitLab 400: again")
+        got = self._get("bob", "/ops/failures").json()["refused"]
+        self.assertEqual([(r["community"], r["package"], r["reason"][:10]) for r in got],
+                         [("atlas", "ROOT", "GitLab 400")])
+        self.assertEqual(len(self._get("carol", "/ops/failures").json()["refused"]), 2)
+        self.assertNotIn("refused", self._get("carol", "/ops/failures?pipeline=3").json())
         sigs = self._get("dave", "/ops/signatures").json()["signatures"]
         self.assertEqual(len(sigs), len(failures.SEEDS))
         self.assertEqual(self.client.get("/ops/issues").status_code, 401)
