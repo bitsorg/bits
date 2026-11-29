@@ -618,6 +618,8 @@ a copy of the passkeys of its own is planned.
 --group`, a build job's, a store-admin action's, with what the action is for) is a
 `store.token` event in the audit chain, written before the token is handed out: when
 it cannot be written, there is no token (503, with the reason; a build job then fails).
+One event per token, so every build needs the chain (`BITS_ORCH_DB`) writable to start:
+a full disk or a locked database stops the builds, not only the audit.
 An admin's read of the store's views is not, nor the worker's own minute tokens for
 `PUT /_admin/written` and the problems read (logged, `principal=worker`). Logins,
 builds started and refusals are log lines (`audit.py`), not chained.
