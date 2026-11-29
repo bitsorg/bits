@@ -401,20 +401,24 @@ def _refuse(conn, r, reason):
     log.warning("build %s (%s) refused: %s", r["id"], r["batch"], reason[:500])
 
 
-_missing = {}                      # entry id -> when its host or arch was first missing (ms)
-
-
 def _wait_or_refuse(conn, r, why):
     """Its host or architecture is not among GitLab's runners: a runner being
-    registered again or retagged comes back, so it waits HOST_GONE_MS first."""
-    first = _missing.setdefault(r["id"], db.now_ms())
-    if db.now_ms() - first > HOST_GONE_MS:
-        _missing.pop(r["id"], None)
+    registered again or retagged comes back, so it waits HOST_GONE_MS first
+    (since host_missing_ms: a restart does not start the wait again)."""
+    now = db.now_ms()
+    if r["host_missing_ms"] and now - r["host_missing_ms"] > HOST_GONE_MS:
         _refuse(conn, r, why)
-    elif r["reason"] != why:
+    elif r["reason"] != why or not r["host_missing_ms"]:
         with db.transaction(conn):
-            conn.execute("UPDATE build_queue SET reason = ?, updated_ms = ? WHERE id = ?"
-                         " AND state = 'queued'", (why[:500], db.now_ms(), r["id"]))
+            conn.execute("UPDATE build_queue SET reason = ?, updated_ms = ?, host_missing_ms ="
+                         " CASE host_missing_ms WHEN 0 THEN ? ELSE host_missing_ms END"
+                         " WHERE id = ? AND state = 'queued'", (why[:500], now, now, r["id"]))
+
+
+def _host_found(conn, r):
+    if r["host_missing_ms"]:
+        with db.transaction(conn):
+            conn.execute("UPDATE build_queue SET host_missing_ms = 0 WHERE id = ?", (r["id"],))
 
 
 def _dispatched(conn, entry_id, pipeline_id, then=None, sha=""):
@@ -603,7 +607,7 @@ def dispatch(conn, forge, hs, then=None):
                 _wait_or_refuse(conn, r, "%s is not a build host (no runner of the project has"
                                 " the tag)" % r["target"])
                 continue
-            _missing.pop(r["id"], None)
+            _host_found(conn, r)
             pick = by_tag[r["target"]] if by_tag[r["target"]]["name"] not in busy | offline else None
             arch = pick["arch"] if pick else ""
         else:
@@ -612,7 +616,7 @@ def dispatch(conn, forge, hs, then=None):
                 _wait_or_refuse(conn, r, "no build host of architecture %s (a runner tagged %s%s"
                                 " and %s<name>)" % (arch, ARCH_TAG, arch, HOST_TAG))
                 continue
-            _missing.pop(r["id"], None)
+            _host_found(conn, r)
             pick = (free(arch) or [None])[0]
         # A pipeline routed to this architecture and not on a runner yet will
         # take one of its free hosts: those stay free for it.

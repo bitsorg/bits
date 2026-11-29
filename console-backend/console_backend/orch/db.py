@@ -774,6 +774,11 @@ MIGRATIONS = [
         "ALTER TABLE actions ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE actions ADD COLUMN deferred_ms INTEGER NOT NULL DEFAULT 0",
     ],
+    # 38: since when a queued build's host or architecture is missing from GitLab
+    # (build_queue._wait_or_refuse), so that a restart does not start the wait again.
+    [
+        "ALTER TABLE build_queue ADD COLUMN host_missing_ms INTEGER NOT NULL DEFAULT 0",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

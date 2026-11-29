@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** Orchestrator: a queued build whose host or architecture is missing from GitLab is refused an hour after it went missing, restarts or not: the time was kept in memory, so every restart of the worker gave it another hour (migration 38).
 - **[Improvement]** Orchestrator: the build queue is fair between communities: the one with the fewest builds running goes next, and a re-run goes first only among its own community's builds. One community's large request, or its re-runs, held every other community's builds until they had all started.
 
 - **[Improvement]** bits-console backend: `GET /ops/schedules/files-left?community=` (an admin of the community) counts the old schedule files the GitLab nightly fan-out still runs (`communities/<dir>/pipelines/*.json`), read with the console's token: the Schedules page read them from GitLab itself, which the private project no longer allows.

@@ -75,7 +75,6 @@ class _Queue(unittest.TestCase):
         self.forge = FakeForge()
         bq._named.clear()
         bq._hosts_cache.clear()
-        bq._missing.clear()
 
     def _queue(self, *builds, community="lcg"):
         return bq.add(self.conn, community, "alice", "main", list(builds))[1]
@@ -269,8 +268,13 @@ class QueueTest(_Queue):
         self.assertEqual([s[1] for s in self._states()], ["queued", "queued", "dispatched"])
         self.assertIn("bits-host-gone is not a build host", bq.get(self.conn, a)["reason"])
         bq.dispatch(self.conn, self.forge, self.hosts)       # waiting for a host is not missing one
-        for k in bq._missing:
-            bq._missing[k] -= bq.HOST_GONE_MS + 1            # an hour since they went missing
+        missing = {r["id"]: r["host_missing_ms"] for r in bq.in_turn(self.conn)}
+        self.assertEqual(sorted(k for k, v in missing.items() if v), [a, b])
+        bq.dispatch(self.conn, self.forge, self.hosts)       # the wait goes on from the first pass
+        self.assertEqual({r["id"]: r["host_missing_ms"] for r in bq.in_turn(self.conn)}, missing)
+        with db.transaction(self.conn):                      # an hour since: a restart does not matter
+            self.conn.execute("UPDATE build_queue SET host_missing_ms = host_missing_ms - ?"
+                              " WHERE host_missing_ms > 0", (bq.HOST_GONE_MS + 1,))
         bq.dispatch(self.conn, self.forge, self.hosts)
         self.assertEqual([s[1] for s in self._states()], ["refused", "refused", "dispatched"])
         with self.assertRaises(ValueError):

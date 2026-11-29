@@ -142,7 +142,8 @@ only builds pinned to it). Their tags are read from each runner's details
 (a Maintainer of the project, or of the group for a group runner); a runner it
 cannot see is left out and logged. While GitLab cannot be read, the hosts it last
 gave are kept. A build whose host or architecture is not among them waits an hour
-(a runner registered again comes back), then is refused. A build pinned to
+(a runner registered again comes back; a restart of the worker does not start
+the hour again), then is refused. A build pinned to
 a host (`BITS_RUNNER_TAG=bits-host-<name>`) waits for it; one routed by
 architecture (`bits-build-<arch>`) takes the first free host of that arch and is
 pinned to it. A host is busy while a build pipeline runs on it, the queue's or
