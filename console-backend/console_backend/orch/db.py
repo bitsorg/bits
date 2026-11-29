@@ -768,6 +768,12 @@ MIGRATIONS = [
     [
         "ALTER TABLE build_queue ADD COLUMN dismissed_ms INTEGER NOT NULL DEFAULT 0",
     ],
+    # 37: how many times in a row an action was deferred, since when (actions.defer):
+    # a repeat writes no events, and one deferred past MAX_DEFER_MS fails.
+    [
+        "ALTER TABLE actions ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE actions ADD COLUMN deferred_ms INTEGER NOT NULL DEFAULT 0",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

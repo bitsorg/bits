@@ -3,6 +3,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 ---
 # Unreleased
 
+- **[Fix]** Orchestrator: a deferred action (a withdrawal waiting for a repair, a CLI build whose BOMs have not arrived) writes an event only when the reason for waiting changes, not two every round, and fails once it has been deferred for 7 days: one stuck withdrawal wrote some 2,900 events a day for as long as it lasted. Database migration 37.
 - **[Improvement]** Orchestrator: a worker that certifies (`BITS_ORCH_CERTIFY`) without an outside audit copy (`BITS_ORCH_AUDIT_URL`) says so: a warning when it starts, and `configured: false` with a `warning` in `GET /ops/outside`. Its chain was then checked only against itself and signing was never held, silently.
 - **[Fix]** Orchestrator: when GitLab does not give a pipeline's variables, a build the queue started is recorded with the queued build's variables (checked by the console), not with what its name says: an admin of one community naming a build `[other] …` had it listed under the other during a GitLab hiccup, its logs readable by that community's developers. A pipeline the queue did not start still falls back to its name.
 - **[Fix]** Orchestrator: with the build queue (`BITS_ORCH_QUEUE`), a pipeline the queue did not start (started by hand in GitLab, with variables the console never checked) is not certified, pre-approved or not: GitLab's project roles, not the console's policy, decided who could start it. Turning the queue on also refuses the certification of builds started before it, still waiting.

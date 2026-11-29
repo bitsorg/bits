@@ -238,6 +238,27 @@ class ActionsTest(_DB):
         self.assertIn("busy", state["error"])
         self.assertEqual(self._kinds().count("action.retrying"), actions.MAX_ATTEMPTS - 1)
 
+    def test_a_deferral_is_recorded_once_per_reason_and_ends(self):
+        row, _ = self._req()
+        run = lambda: actions.defer(self.conn, actions.claim_next(self.conn), self.why, 0)
+        for self.why in ("waiting for a repair",) * 3 + ("waiting for the store",):
+            run()
+        kinds = self._kinds()
+        self.assertEqual((kinds.count("action.started"), kinds.count("action.deferred")), (1, 2))
+        got = actions.get(self.conn, row["id"])
+        self.assertEqual((got["state"], got["attempts"], got["deferrals"]), ("approved", 0, 4))
+        self.conn.execute("UPDATE actions SET created_ms = created_ms - ?", (actions.MAX_DEFER_MS + 1,))
+        run()
+        self.assertEqual(actions.get(self.conn, row["id"])["state"], "approved")   # requested long ago
+        self.conn.execute("UPDATE actions SET deferred_ms = deferred_ms - ?", (actions.MAX_DEFER_MS + 1,))
+        run()
+        got = actions.get(self.conn, row["id"])
+        self.assertEqual(got["state"], "failed")
+        self.assertIn("deferred for more than 7 days: waiting for the store", got["error"])
+        failed = [e for e in events.since(self.conn, limit=1000) if e["kind"] == "action.failed"]
+        self.assertEqual(failed[-1]["payload"]["deferrals"], 5)
+        self.assertEqual(events.verify(self.conn)[1], None)
+
     def test_backoff_delays_the_next_attempt(self):
         self.forge.fail["retry"] = forge_ops.ForgeError(0, "timeout")
         self._req()
