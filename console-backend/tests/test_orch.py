@@ -425,7 +425,33 @@ class WorkerTest(_DB):
         w._collected -= worker.STALE_S + 1          # a call that hangs: said
         w.run_once()
         failed = [e["payload"] for e in events.since(self.conn) if e["kind"] == "worker.step_failed"]
-        self.assertEqual(failed, [{"step": "collectors", "error": "no pass for over 15 minutes"}])
+        self.assertEqual(failed, [{"step": "collectors", "error": "no step of theirs ended for over 60 minutes"}])
+
+    def test_each_collector_step_that_ends_is_progress(self):
+        """A long pass (a first backfill) is not a hung one while its steps end."""
+        import threading
+        w = worker.Worker(self.conn, self.settings, path=self.path)
+        w._collected = 0
+        w.collectors = threading.Thread(target=lambda: w._run([("phases", lambda: None)]))
+        w.collectors.start()
+        w.collectors.join()
+        self.assertGreater(w._collected, 0)
+
+    def test_a_collectors_thread_that_keeps_stopping_is_left_stopped(self):
+        import threading
+        dead = threading.Thread(target=lambda: None)
+        dead.start()
+        dead.join()
+        w = worker.Worker(self.conn, self.settings, path=self.path)
+        started = []
+        w._start_collectors = lambda: started.append(1)
+        w.collectors = dead
+        for _ in range(worker.RESTARTS + 2):
+            w._watch_collectors()
+        self.assertEqual(len(started), worker.RESTARTS)
+        errors = [e["payload"]["error"] for e in events.since(self.conn) if e["kind"] == "worker.step_failed"]
+        self.assertEqual(len(errors), 2)              # once each, not every pass
+        self.assertIn("again an hour after the first", errors[-1])
 
     def test_the_collectors_use_their_threads_connection(self):
         import threading

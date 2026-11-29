@@ -40,7 +40,8 @@ log = logging.getLogger("bits_orchestrator")
 # no other step waits for them.
 COLLECTORS = ("collect", "nightly_results", "backfill", "store_problems", "phases", "trace", "scan",
               "history")
-STALE_S = 900                      # the collectors without a pass this long: a failing step
+STALE_S = 3600                     # the collectors with no step ended this long: a failing step
+RESTARTS = 3                       # their thread stopped this often in an hour: not started again
 
 
 class Worker:
@@ -55,7 +56,9 @@ class Worker:
         self.certifier = None
         self.collectors = None
         self._local = threading.local()      # the collectors thread's connection
-        self._collected = time.monotonic()   # and its last pass
+        self._collected = time.monotonic()   # and when a step of theirs last ended
+        self._restarts = []                  # when their thread was started again
+        self._errors_lock = threading.Lock()
         self.deps = kinds.Deps(settings)
         self.authorize = authority.checker(settings)
         # Actions first, so an approved cancel never waits behind a long catch-up.
@@ -196,9 +199,10 @@ class Worker:
         changes, so a step failing every pass does not flood the log. *conn*:
         the connection of the thread the step runs on. Redacted: the chain keeps it."""
         error = None if error is None else failures.redact(error)
-        if self._errors.get(step) == error:
-            return
-        self._errors[step] = error
+        with self._errors_lock:          # the collectors' thread and the certifier's note too
+            if self._errors.get(step) == error:
+                return
+            self._errors[step] = error
         conn = conn or self._c()
         try:
             with db.transaction(conn):
@@ -217,14 +221,20 @@ class Worker:
             os.replace(self.heartbeat + ".new", self.heartbeat)
 
     def _watch_collectors(self):
-        """Their thread started again if it stopped; one with no pass for STALE_S (a call
-        that hangs) is a failing step."""
-        late = max(STALE_S, 10 * self.interval)
+        """Their thread started again if it stopped, at most RESTARTS times an hour; no step
+        of theirs ended for STALE_S (a call that hangs) is a failing step."""
+        late, now = max(STALE_S, 10 * self.interval), time.monotonic()
         if not self.collectors.is_alive() and not self._stop.is_set():
+            self._restarts = [t for t in self._restarts if now - t < 3600]
+            if len(self._restarts) >= RESTARTS:
+                self._note("collectors", "their thread stopped %d times in an hour; started"
+                           " again an hour after the first" % RESTARTS)
+                return
+            self._restarts.append(now)
             self._note("collectors", "their thread stopped; started again")
             self._start_collectors()
-        elif time.monotonic() - self._collected > late:
-            self._note("collectors", "no pass for over %d minutes" % (late // 60))
+        elif now - self._collected > late:
+            self._note("collectors", "no step of theirs ended for over %d minutes" % (late // 60))
         elif self._errors.get("collectors"):
             self._note("collectors", None)
 
@@ -240,6 +250,9 @@ class Worker:
             else:
                 if self._errors.get(name):
                     self._note(name, None)
+            finally:
+                if threading.current_thread() is self.collectors:
+                    self._collected = time.monotonic()    # progress: a step of theirs ended
 
     def _collect(self):
         """The COLLECTORS, on this thread with a connection of its own, every interval."""
@@ -254,7 +267,6 @@ class Worker:
                 while not self._stop.is_set():
                     began = time.monotonic()
                     self._run([s for s in self.steps if s[0] in COLLECTORS])
-                    self._collected = time.monotonic()
                     self._stop.wait(max(1.0, self.interval - (time.monotonic() - began)))
             finally:
                 self._local.conn.close()

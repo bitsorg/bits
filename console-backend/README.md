@@ -91,8 +91,9 @@ and which of its steps fail since when, from those events; the errors only to
 overall admins. The steps that only record what the outside world says (failed
 jobs' logs, the nightly results, the store's problems, timelines, traces, scans:
 `worker.COLLECTORS`) run on a thread of their own, so a slow one never delays
-actions or dispatch; the worker starts the thread again if it stops, and one with
-no pass for 15 minutes is a failing step (`collectors`).
+actions or dispatch; the worker starts the thread again if it stops (three times an
+hour at most), and one where no step has ended for an hour is a failing step
+(`collectors`).
 
 Each pass first **reconciles** builds (`orch/reconcile.py`), trusting GitLab and
 S3 rather than what jobs report: it lists the build project's pipelines updated
