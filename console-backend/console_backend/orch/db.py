@@ -249,9 +249,9 @@ MIGRATIONS = [
     # 6 (M5): the certified set. boms holds each certified BOM's exact bytes,
     # named by their sha256 and never changed; certified places them in the set
     # (added and removed by versions of the set); a version is one step of it,
-    # for now one bits-manifests main pipeline's commit. They cannot be rebuilt
-    # from GitLab once bits-manifests is retired: backed up, and every change is
-    # an event.
+    # before the switch one bits-manifests main pipeline's commit. After it the
+    # worker's own (bits-manifests is then their mirror): backed up, and every
+    # change is an event.
     [
         """CREATE TABLE boms (
             sha256    TEXT PRIMARY KEY,

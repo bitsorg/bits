@@ -201,7 +201,8 @@ O(10⁴) users, plus any project deploying software via CVMFS.
   store, failures deduplicated into issues, a hash-chained audit log with an
   outside copy, a build queue across build hosts, and certification by the
   worker itself, which now owns the certified set and writes the signed,
-  numbered manifests (bits-manifests is its mirror).
+  numbered manifests (bits-manifests is its mirror: the account and a backup copy
+  of every change to the set, not signed there).
 - **Supply-chain analysis**: SBOMs carry CPEs and purls scanners can match and
   the versions of system packages; every published build is scanned, findings
   are triaged by community admins, and upgrade plans, licence and dependency

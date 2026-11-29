@@ -280,11 +280,12 @@ admins. It signs, commits and writes nothing, runs on a thread of its own, and
 remembers the sha256 of store objects so only new ones are hashed.
 
 **The certified set** (`orch/certified.py`, M5): the worker keeps its own record
-of which BOMs are certified, so that bits-manifests can be retired. Each
+of which BOMs are certified, so that bits-manifests no longer decides it (it stays as
+the set's mirror: below). Each
 certified BOM's exact bytes are kept in the database, named by their sha256;
-the set is a sequence of versions, for now one per bits-manifests main pipeline
-(the first imports the whole tree), each adding and removing BOMs as that
-commit did. Every addition and removal is an event (`certified.added`,
+the set is a sequence of versions, until the switch below one per bits-manifests
+main pipeline (the first imports the whole tree), each adding and removing BOMs as
+that commit did; after it, the worker's own. Every addition and removal is an event (`certified.added`,
 `certified.removed`) with the path, group, architecture, build and sha256. Each
 BOM is also matched to its build's copy in the store, ignoring the
 `certified_by` certification adds (`same`, `differs`, `absent`). The shadow
@@ -352,7 +353,12 @@ default `MANIFESTS/common-manifest`) and is the only signer; `bits sign`'s
 (`sequence`, after the one in the store, which is never overwritten by a lower
 number), so build nodes refuse an older one put back. `orch/mirror.py` commits
 every version of the set to bits-manifests (`BITS_FORGE_MIRROR_TOKEN`, or the
-credentials proxy's `gitlab-mirror` route), and `MANIFESTS/orchestrator.json`
+credentials proxy's `gitlab-mirror` route): bits-manifests is then no longer where
+manifests are signed or merged; it stays as the account of the certified set: every
+change to it is a commit there, a backup copy of all the manifests that cannot be
+easily altered (its `main` takes only the mirror bot's pushes, and git keeps every
+earlier version).
+`MANIFESTS/orchestrator.json`
 in the store tells bits clients that the worker owns the set (`bits certify`
 then stops after the pre-approval and `bits sign` refuses the store). A
 community admin takes builds out of the set with `decertify` (the requesting

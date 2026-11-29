@@ -326,6 +326,13 @@ itself without it, so the builds' other packages stay certified). Signing a stor
 without bits-orchestrator again removes the marker, once the worker no longer owns
 the set (it would write it again): `bits store rm --raw MANIFESTS/orchestrator.json --force`.
 
+The manifests repository (bits-manifests at CERN) is then the certified set's mirror,
+no longer where anything is signed or merged: bits-orchestrator commits every change
+to the set there, an account and a backup copy of all the manifests that cannot be
+easily altered (only its bot pushes to `main`, and git keeps every earlier version).
+The repository's merge requests and sign pipeline below are for a store
+bits-orchestrator does not own.
+
 `--group` and `--console` default from the active
 defaults' `system:` block (`--console` after `$BITS_CONSOLE_URL`), and `--console`
 last from the site configuration's `console.backend_url` (`https://bits.cern.ch`
@@ -442,7 +449,7 @@ the store confirms none or more than one of the claims. `bits store ls
 least one of which it contradicts; `rm --stale-boms` removes them and `verify
 --stale-boms` exits 1 while any exist. `--manifests-dir DIR` checks the files of
 a local bits-manifests checkout — the copy certify reads, so removing them there
-(commit + MR) is what clears the conflict — instead of the store's `MANIFESTS/`
+(commit + MR, on a store bits-orchestrator does not own) is what clears the conflict — instead of the store's `MANIFESTS/`
 copies. A BOM is never selected when any of its entries still matches the store
 or cannot be checked, or when its objects are merely absent.
 
@@ -1981,8 +1988,8 @@ that lists a restricted package again without it, once it verifies: only the
 entries its signer could certify stay and nothing is added (the BOMs in the
 store are not approvals); one bits-orchestrator numbered is refused. Without
 `--key` the next CI certification self-heals.
-It prints the matching `bits-manifests` repo files to prune, since CI
-re-derives the signed manifests from the repo. Requires S3 write credentials
+On a store bits-orchestrator does not own it prints the matching `bits-manifests`
+repo files to prune, since CI re-derives the signed manifests from the repo. Requires S3 write credentials
 (`--dry-run` does not). Always dry-run first.
 
 ---
