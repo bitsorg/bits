@@ -3079,12 +3079,15 @@ def build_one_package(p, ctx):
     # for it (hash AND sha256). Otherwise it is quarantined and the package built.
     spec.pop("_tarball_vouched", None)   # packed here or certified: its listing is skipped
     spec.pop("_checked_tarball", None)
+    # an earlier run's on this host, as an installed tree is (the manifest says so)
+    spec["_packed_earlier"] = bool(spec["cachedTarball"] and not cfg.require_signed_reuse
+                                   and packed_ledger.packed_here(workDir, spec["cachedTarball"]))
     for _attempt in (1, 2):
       _tarball = spec["cachedTarball"]
       if not (_tarball and cfg.require_signed_reuse):
         break
       if packed_ledger.packed_here(workDir, _tarball):
-        spec["_tarball_vouched"] = True
+        spec["_tarball_vouched"] = spec["_packed_earlier"] = True
         break
       _idx = trusted_reuse_index(args, workDir)
       _key = (effective_arch(spec, args.architecture), spec["hash"])
@@ -3960,6 +3963,8 @@ def doBuild(args, parser):
           dieOnError(True, "CVMFS %s template: %s" % (_k, exc))
     # The release (path form, "" on the main line): a release view needs one.
     args.cvmfsTemplates["release"] = _release_path
+    if _day:   # a dated (nightly) path: cvmfs-publish tells it from the final destination
+      args.cvmfsTemplates["day"] = _day
 
   # Global build-time network policy for the recipe sandbox. Precedence:
   #   explicit --sandbox-network  >  defaults system.sandbox_network  >  "on".

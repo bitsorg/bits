@@ -611,6 +611,8 @@ class BuildManifest:
             "hash":                   spec.get("hash", ""),
             "commit_hash":            spec.get("commit_hash", ""),
             "outcome":                outcome,
+            **({"packed_earlier": True} if outcome == "from_store" and spec.get("_packed_earlier")
+               else {}),
             "tarball":                os.path.basename(tarball_path) if tarball_path else None,
             # Prefer the checksum of the object actually in the remote store
             # (recorded on the spec by the upload path). The store object is

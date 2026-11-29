@@ -1441,6 +1441,19 @@ class SignedIndex(dict):
         self.unverified = {}
 
 
+INSTALLED_UNSIGNED = ("installed or packed by an earlier build on this host, and no signed "
+                      "manifest lists it: not published to the final destination. Certify that "
+                      "build, or remove its install tree and tarball and build again")
+
+
+def _installed_unsigned(spec, ctx):
+    """Whether --require-signed-installed refuses *spec*: not this run's own, no signed entry."""
+    arch = spec.get("effective_architecture") or ctx["arch"]
+    earlier = spec.get("outcome") == "already_installed" or spec.get("packed_earlier")
+    return bool(ctx.get("require_signed_installed") and earlier
+                and not (ctx.get("signed") or {}).get((arch, spec.get("hash"))))
+
+
 class NotCertified(SystemExit):
     """A package not published: its message, and *reason* for the caller ("no_sha256": nothing
     records its tarball's; "no_store": no store has the object certified)."""
@@ -1468,6 +1481,8 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
         raise NotCertified("%s: no signed entry, and its architecture's signed manifest (%s) does "
                            "not verify: not published on the build manifest alone"
                            % (label, ", ".join(broken)), "unverified")
+    if not signed and _installed_unsigned(spec, ctx):
+        raise NotCertified("%s: %s" % (label, INSTALLED_UNSIGNED), "installed_unsigned")
     want = signed or spec.get("tarball_sha256")
     if not want:
         raise NotCertified("%s: neither a signed manifest nor the build manifest records the "
@@ -1865,6 +1880,10 @@ def main(argv=None, token=None):
                     help="signed manifests whose sha256 a package's tarball must have when "
                          "they list it (comma-separated; default: the store's, as a build "
                          "finds them; 'none': only the build manifest's)")
+    ap.add_argument("--require-signed-installed", action="store_true",
+                    help="publishing to the final destination (not a nightly's dated path), "
+                         "refuse it all when a package an earlier run installed or packed here "
+                         "has no signed entry")
     ap.add_argument("--tmpl-prefix", default="")
     ap.add_argument("--prefix-fallback", default=os.environ.get("CVMFS_PREFIX_FALLBACK", ""))
     ap.add_argument("--stratum0-url", default=os.environ.get("BITS_STRATUM0_URL", ""))
@@ -1949,6 +1968,8 @@ def main(argv=None, token=None):
     # prepub refuses these combinations with a 400; say so before any upload.
     if a.object_list and not (a.publish_path in INGEST_PATHS and a.direct_s3):
         ap.error("--object-list requires --publish-path ingest or ingest-batch, and --direct-s3")
+    if a.require_signed_installed and a.trust_manifest == "none":
+        ap.error("--require-signed-installed needs the signed manifests (not --trust-manifest none)")
     if a.prewarm and not a.object_list:
         ap.error("--prewarm requires --object-list")
 
@@ -2007,6 +2028,9 @@ def main(argv=None, token=None):
            "replace_on_conflict": a.replace_on_conflict, "publish_path": a.publish_path,
            "direct_s3": a.direct_s3, "object_list": a.object_list,
            "prewarm": a.prewarm,
+           # the final destination only: a nightly's dated path takes the build manifest
+           "require_signed_installed": a.require_signed_installed
+                                       and not (templates or {}).get("day"),
            "submit": not a.dry_run, "tmp_dir": os.path.join(
                os.environ.get("BITS_WORK_DIR", "/tmp"), "tmp")}
     os.makedirs(ctx["tmp_dir"], exist_ok=True)
@@ -2038,6 +2062,11 @@ def main(argv=None, token=None):
             return False
         return True
     publishable = [s for s in pkgs if _publishable(s)]
+    refused = ["%s@%s" % (s.get("package"), s.get("version")) for s in publishable
+               if _installed_unsigned(s, ctx)       # with a tarball to send (an overlay's: none)
+               and os.path.isfile(tar_path(s, ctx["tars_root"], ctx["arch"]))]
+    if refused:   # before anything is sent: no release with some of its packages
+        raise SystemExit("[publish] %s: %s" % (", ".join(refused), INSTALLED_UNSIGNED))
 
     if a.release_view and a.one:
         ap.error("--release-view publishes a whole release; it cannot be combined with --one")

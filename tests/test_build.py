@@ -1224,6 +1224,7 @@ class PackedHereTest(unittest.TestCase):
             record(work_dir, path)
             spec = self._run(work_dir)
             self.assertEqual((spec["cachedTarball"], spec.get("_tarball_vouched")), (path, True))
+            self.assertTrue(spec["_packed_earlier"])            # the manifest says it is not this run's
             self._tarball(work_dir, b"replaced")
             self.assertEqual(self._run(work_dir)["cachedTarball"], "")
 
@@ -1253,6 +1254,7 @@ class PrivateReuseTest(unittest.TestCase):
         spec = self._run(good)
         self.assertTrue(spec["cachedTarball"])
         self.assertTrue(spec["_tarball_vouched"])               # its listing is not read again
+        self.assertFalse(spec["_packed_earlier"])               # fetched, not an earlier run's here
         self.assertEqual(spec["store_tarball_by"], "alice")                       # whose upload
         spec = self._run("sha256:" + "0" * 64)
         self.assertEqual((spec["cachedTarball"], spec.get("store_tarball_by")), ("", None))  # other bytes

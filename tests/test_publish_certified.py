@@ -221,6 +221,50 @@ class CertifiedTest(unittest.TestCase):
       got = cp.signed_index("", self.t, ["tc"], ",".join(urls[:2]))          # given by name
       self.assertEqual(got.unverified, {urls[1]: None})
 
+  def test_the_final_destination_takes_an_installed_package_only_signed(self):
+    sha = checksum_file(self.local)
+    ctx = lambda signed, **kw: dict(kw, store="", arch="el9", signed=cp.SignedIndex(signed))
+    for outcome in ("already_installed", "built_from_source", "from_store"):
+      spec = dict(self.spec(sha), outcome=outcome)
+      with mock.patch("sys.stderr"):
+        self.assertEqual(cp.certified_tarball(spec, ctx({}), self.local, self.t), self.local)
+        self.assertEqual(cp.certified_tarball(spec, ctx({("tc", H): sha}, require_signed_installed=True),
+                                              self.local, self.t), self.local)
+        if outcome != "already_installed":
+          self.assertEqual(cp.certified_tarball(spec, ctx({}, require_signed_installed=True),
+                                                self.local, self.t), self.local)
+          continue
+        with self.assertRaisesRegex(SystemExit, "earlier build on this host") as e:
+          cp.certified_tarball(spec, ctx({}, require_signed_installed=True), self.local, self.t)
+        self.assertEqual(e.exception.reason, "installed_unsigned")
+    with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+      cp.main(["--require-signed-installed", "--trust-manifest", "none", "--manifest", "m", "--repo", "r"])
+    packed = dict(self.spec(sha), outcome="from_store", packed_earlier=True)   # its tarball, not tree
+    self.assertTrue(cp._installed_unsigned(packed, ctx({}, require_signed_installed=True)))
+
+  def test_the_final_destination_refuses_it_all_before_sending_anything(self):
+    pkgs = [dict(self.spec(None), package=p, outcome=o)
+            for p, o in (("A", "built_from_source"), ("B", "already_installed"), ("C", "already_installed"))]
+    for p in ("A", "B"):                                                # C: no tarball (an overlay's)
+      make_tar(cp.tar_path(dict(pkgs[0], package=p), os.path.join(self.t, "TARS"), "tc"), b"x")
+    sent = []
+    for day, refused in ((None, True), ("Mon", False)):
+      m = os.path.join(self.t, "m.json")
+      with open(m, "w") as fh:
+        json.dump({"packages": pkgs, "cvmfs_templates": {"path": "/p/{pkg}", "day": day}}, fh)
+      argv = ["--manifest", m, "--repo", "r", "--arch", "tc", "--store", "b3://b",
+              "--require-signed-installed", "--tars-root", os.path.join(self.t, "TARS")]
+      with mock.patch.object(cp, "signed_index", lambda *a: cp.SignedIndex()), \
+           mock.patch.object(cp, "publish_one", lambda spec, ctx: sent.append(spec["package"]) or []), \
+           mock.patch("sys.stderr"):
+        if refused:
+          with self.assertRaisesRegex(SystemExit, r"\] B@14: installed or packed"):
+            cp.main(argv)
+          self.assertEqual(sent, [])                                     # not A either
+        else:
+          self.assertEqual(cp.main(argv), 0)                             # a nightly's dated path
+          self.assertEqual(sent, ["A", "B", "C"])
+
   def test_a_package_published_on_its_build_manifest_alone_says_so(self):
     for ctx, why in (({"signed": {}}, "no signed manifest certifies it yet"), ({}, "--trust-manifest none")):
       with mock.patch("sys.stderr") as err:

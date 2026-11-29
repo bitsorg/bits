@@ -134,6 +134,14 @@ class TestManifestInit(unittest.TestCase):
         self.assertEqual(pkgs[0]["view"], {"exclude": ["share/doc"]})
         self.assertNotIn("view", pkgs[1])
 
+    def test_a_tarball_an_earlier_run_packed_here_is_said(self):
+        m = _make_manifest(self.tmp)
+        spec = {"package": "ROOT", "version": "6", "revision": "1", "hash": "h", "_packed_earlier": True}
+        m.add_package(spec, "from_store")
+        m.add_package(dict(spec, package="zlib", _packed_earlier=False), "from_store")
+        m.add_package(dict(spec, package="xz"), "built_from_source")   # packed by this run
+        self.assertEqual([p.get("packed_earlier") for p in self._load(m)["packages"]], [True, None, None])
+
     def test_stored_by_recorded_only_when_another_wrote_it(self):
         m = _make_manifest(self.tmp)
         spec = {"package": "ROOT", "version": "6", "revision": "1", "hash": "h",
