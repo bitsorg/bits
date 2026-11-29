@@ -371,6 +371,16 @@ class GitLabForge:
         if r.status_code // 100 != 2:
             raise ForgeError(r.status_code, (r.text or "")[:200])
 
+    def tree(self, path, ref="main"):
+        """The entries of a directory of the project at *ref*; [] when there is none."""
+        try:
+            return self._get_all("/repository/tree?path=%s&ref=%s"
+                                 % (quote(path, safe=""), quote(ref, safe="")))
+        except ForgeError as e:
+            if e.status == 404:
+                return []
+            raise
+
     def file_raw(self, path, ref, max_bytes=1 << 20):
         """A repository file at *ref* (a commit), or None when it is not there."""
         return self._raw("/repository/files/%s/raw?ref=%s" % (self._seg(path), quote(ref, safe="")),

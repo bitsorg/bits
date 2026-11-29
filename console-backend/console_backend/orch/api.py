@@ -80,6 +80,8 @@
     GET  /ops/schedules?community=     the nightly schedules (and the heads of the branches
                                        they follow, `watching`) (any signed-in user, of the
                                        community named; the approval in force: admins)
+    GET  /ops/schedules/files-left?community=   how many old schedule files the GitLab
+                                       nightly fan-out still runs (an admin of the community)
     POST /ops/schedules                {community, name, package, platforms[], days, time,
                                        ...}: by an admin of the community (schedules.check)
     PUT  /ops/schedules/{id}           the same fields and the revision it changes
@@ -1559,6 +1561,28 @@ async def list_schedules(request: Request, community: str = ""):
             return [_schedule_out(conn, s, admin, tz, now) for s in schedules.listing(conn, mine)]
     return JSONResponse({"time_zone": tz.key, "schedules": await run_in_threadpool(read)},
                         headers={"Cache-Control": "no-store"})
+
+
+_COMMUNITY_DIR = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+@router.get("/ops/schedules/files-left")
+async def schedule_files_left(request: Request, community: str):
+    """communities/<community>/pipelines/*.json in the console project, read with the
+    console's token: the page cannot, the project being private."""
+    data = await _caller(request)
+    if not _COMMUNITY_DIR.fullmatch(community or ""):
+        raise HTTPException(400, "community: a directory name")
+    if not await run_in_threadpool(_may_act, data, community.lower()):
+        raise HTTPException(403, "not an admin of community %r" % community)
+    settings = _m().settings
+    try:
+        tree = await run_in_threadpool(kinds.Deps(settings).reader().tree,
+                                       "communities/%s/pipelines" % community)
+    except Exception as e:                                         # GitLab: not now
+        raise HTTPException(502, "the console project cannot be read: %s" % failures.redact(str(e))[:200])
+    n = sum(1 for f in tree if f.get("type") == "blob" and str(f.get("name", "")).endswith(".json"))
+    return {"files": n}
 
 
 async def _schedule_admin(data, sid):

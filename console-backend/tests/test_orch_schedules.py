@@ -202,6 +202,21 @@ class ApiTest(unittest.TestCase):
     def _do(self, method, user, path, body=None):
         return self.client.request(method, path, json=body, headers={"Authorization": "Bearer " + user})
 
+    def test_the_old_schedule_files_are_counted_for_an_admin(self):
+        asked = []
+
+        class Reader:
+            def tree(self, path, ref="main"):
+                asked.append(path)
+                return [{"type": "blob", "name": "a.json"}, {"type": "blob", "name": "x.md"},
+                        {"type": "tree", "name": "b.json"}]
+        with patch("console_backend.orch.kinds.Deps.reader", lambda self: Reader()):
+            r = self._do("GET", "alice", "/ops/schedules/files-left?community=LCG")
+            self.assertEqual((r.status_code, r.json()), (200, {"files": 1}))
+            self.assertEqual(asked, ["communities/LCG/pipelines"])
+            self.assertEqual(self._do("GET", "bob", "/ops/schedules/files-left?community=LCG").status_code, 403)
+            self.assertEqual(self._do("GET", "alice", "/ops/schedules/files-left?community=../x").status_code, 400)
+
     def test_admins_edit_a_communitys_schedules_and_anyone_reads_them(self):
         self.assertEqual(self._do("POST", "bob", "/ops/schedules", dict(_p(), community="lcg")).status_code, 403)
         self.assertEqual(self._do("POST", "alice", "/ops/schedules", dict(_p(time="9"), community="lcg"))
