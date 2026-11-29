@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** bits-console backend: a GitLab call that fails answers 502 with GitLab's reason only when GitLab refused the request (4xx), with only the status when GitLab failed or was not reached; the whole of it goes to the log. The writes to GitLab share one rule for its answers.
 - **[Change]** bits-console backend: `POST` and `DELETE /ops/file` (writing the old schedule files `communities/<dir>/pipelines/*.json` in GitLab) are gone: the console no longer calls them since schedules are the orchestrator's, and they overwrote a file another admin had just saved without a conflict.
 - **[Fix]** bits-console backend: a GitLab list longer than 5000 entries (a pipeline's jobs, the runners, a directory) is an error instead of its first 5000 taken as the whole list.
 - **[Improvement]** bits-console backend: a vulnerability left out because a slot builds the development head names who claimed it (`head_by`: the admin who turned *Development head* on; the served SBOM says "claimed by", the listings give `head_by`): any admin of the community can turn it on, and it changes what the report says (migration 39 takes it from the schedules' events).

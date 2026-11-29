@@ -324,7 +324,7 @@ async def ops_build(request: Request):
         result = await run_in_threadpool(forge.trigger_pipeline, ref, variables, name)
     except forge_ops.ForgeError as e:
         audit.record("ops_error", op="build", user=user, community=community, status=e.status)
-        raise HTTPException(502, "forge: %s" % e.message)
+        raise _forge_failed(e)
     audit.record("ops_build", user=user, community=community,
                  pipeline=result.get("id"), principal="human")
     return result
@@ -360,7 +360,7 @@ async def _ops_pipeline_ctx(request, pid, gone_ok=False):
         community = (await run_in_threadpool(_recorded_community, pid)
                      if gone_ok and e.status == 404 else None)
         if community is None:
-            raise HTTPException(502, "forge: %s" % e.message)
+            raise _forge_failed(e)
     user = data["user"]
     resolved = await run_in_threadpool(_resolved_policy, data["token"])
     # A pipeline whose community can't be resolved (no COMMUNITY var — a Pages/push
@@ -399,7 +399,7 @@ async def ops_cancel(pid: str, request: Request):
     try:
         await run_in_threadpool(forge.cancel_pipeline, pid)
     except forge_ops.ForgeError as e:
-        raise HTTPException(502, "forge: %s" % e.message)
+        raise _forge_failed(e)
     await _look_again(pid, "canceled")
     audit.record("ops_cancel", user=user, community=community, pipeline=pid, principal="human")
     return {"status": "canceled"}
@@ -411,7 +411,7 @@ async def ops_retry(pid: str, request: Request):
     try:
         await run_in_threadpool(forge.retry_pipeline, pid)
     except forge_ops.ForgeError as e:
-        raise HTTPException(502, "forge: %s" % e.message)
+        raise _forge_failed(e)
     await _look_again(pid, "retried")
     audit.record("ops_retry", user=user, community=community, pipeline=pid, principal="human")
     return {"status": "retried"}
@@ -427,7 +427,7 @@ async def ops_variables(pid: str, request: Request):
     try:
         variables = await run_in_threadpool(forge.pipeline_variables, pid)
     except forge_ops.ForgeError as e:
-        raise HTTPException(502, "forge: %s" % e.message)
+        raise _forge_failed(e)
     # Trigger-time variables only (never project/group CI variables): the console
     # sets them and passes no credentials that way. Keep it so.
     return JSONResponse(
@@ -445,10 +445,19 @@ async def ops_delete(pid: str, request: Request):
         await run_in_threadpool(forge.delete_pipeline, pid)
     except forge_ops.ForgeError as e:
         if e.status != 404:
-            raise HTTPException(502, "forge: %s" % e.message)
+            raise _forge_failed(e)
     await _look_again(pid, "deleted")
     audit.record("ops_delete", user=user, community=community, pipeline=pid, principal="human")
     return {"status": "deleted"}
+
+
+def _forge_failed(e):
+    """The 502 of a GitLab call that failed: GitLab's reason when it refused the
+    request (4xx), only the status otherwise; the whole of it to the log."""
+    log.warning("GitLab: %s %s", e.status, e.message)
+    if 400 <= e.status < 500:
+        return HTTPException(502, "GitLab %s: %s" % (e.status, e.message))
+    return HTTPException(502, "GitLab %s" % (e.status or "not reached"))
 
 
 async def _require_overall_admin(request):
@@ -488,7 +497,7 @@ async def ops_admin_ci_var(request: Request):
     try:
         await run_in_threadpool(forge.set_ci_variable, key, value)
     except forge_ops.ForgeError as e:
-        raise HTTPException(502, "forge: %s" % e.message)
+        raise _forge_failed(e)
     audit.record("ops_ci_var", user=user, key=key, principal="human")
     return {"status": "set"}
 
@@ -511,7 +520,7 @@ async def ops_admin_ci_var_read(request: Request, key: str = ""):
     try:
         value = await run_in_threadpool(forge.ci_variable, key)
     except forge_ops.ForgeError as e:
-        raise HTTPException(502, "forge: %s" % e.message)
+        raise _forge_failed(e)
     return {"key": key, "value": value}
 
 
@@ -533,7 +542,7 @@ async def ops_admin_refresh(request: Request):
     try:
         result = await run_in_threadpool(forge.trigger_pipeline, "main", variables, None)
     except forge_ops.ForgeError as e:
-        raise HTTPException(502, "forge: %s" % e.message)
+        raise _forge_failed(e)
     audit.record("ops_refresh", user=user, tag=tag or "*",
                  pipeline=result.get("id"), principal="human")
     return result

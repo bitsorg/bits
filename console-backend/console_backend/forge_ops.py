@@ -25,6 +25,20 @@ class ForgeError(Exception):
         self.message = message
 
 
+def _answer(r):
+    """A write's answer: its JSON ({} if none), or a ForgeError with GitLab's short reason."""
+    if r.status_code // 100 != 2:
+        try:
+            msg = (r.json() or {}).get("message") or r.text
+        except Exception:
+            msg = r.text or ""
+        raise ForgeError(r.status_code, str(msg)[:200])
+    try:
+        return r.json()
+    except Exception:
+        return {}
+
+
 class GitLabForge:
     """GitLab implementation. Holds an api-scope project access token and acts on
     one project (the shared build project)."""
@@ -81,17 +95,7 @@ class GitLabForge:
                               json=body, timeout=self._timeout)
         except requests.RequestException as e:
             raise ForgeError(0, str(e)[:200])
-        if r.status_code // 100 != 2:
-            msg = ""
-            try:
-                msg = (r.json() or {}).get("message") or r.text[:200]
-            except Exception:
-                msg = (r.text or "")[:200]
-            raise ForgeError(r.status_code, msg)
-        try:
-            return r.json()
-        except Exception:
-            return {}
+        return _answer(r)
 
     def _send(self, method, path):
         """POST/DELETE with no body (pipeline lifecycle actions)."""
@@ -100,17 +104,7 @@ class GitLabForge:
                                  headers={"PRIVATE-TOKEN": self._token}, timeout=self._timeout)
         except requests.RequestException as e:
             raise ForgeError(0, str(e)[:200])
-        if r.status_code // 100 != 2:
-            msg = ""
-            try:
-                msg = (r.json() or {}).get("message") or r.text[:200]
-            except Exception:
-                msg = (r.text or "")[:200]
-            raise ForgeError(r.status_code, msg)
-        try:
-            return r.json()
-        except Exception:
-            return {}
+        return _answer(r)
 
     def _get(self, path, project=True):
         base = "%s/projects/%s" % (self._api, self._project) if project else self._api
@@ -133,17 +127,7 @@ class GitLabForge:
                                  json=body, timeout=self._timeout)
         except requests.RequestException as e:
             raise ForgeError(0, str(e)[:200])
-        if r.status_code // 100 != 2:
-            msg = ""
-            try:
-                msg = (r.json() or {}).get("message") or r.text[:200]
-            except Exception:
-                msg = (r.text or "")[:200]
-            raise ForgeError(r.status_code, msg)
-        try:
-            return r.json()
-        except Exception:
-            return {}
+        return _answer(r)
 
     def _file_exists(self, path, ref):
         try:
@@ -357,8 +341,7 @@ class GitLabForge:
                              timeout=self._timeout)
         except requests.RequestException as e:
             raise ForgeError(0, str(e)[:200])
-        if r.status_code // 100 != 2:
-            raise ForgeError(r.status_code, (r.text or "")[:200])
+        _answer(r)
 
     def tree(self, path, ref="main"):
         """The entries of a directory of the project at *ref*; [] when there is none."""

@@ -35,5 +35,36 @@ class ListTest(unittest.TestCase):
         self.assertEqual(get.call_count, 2 + 3)
 
 
+
+class WriteTest(unittest.TestCase):
+    def test_one_rule_for_every_write(self):
+        f = _forge()
+        for call, target in ((lambda: f._post("/pipeline", {}), "post"),
+                             (lambda: f._send("POST", "/pipelines/1/retry"), "request"),
+                             (lambda: f._json("PUT", "/variables/X", {}), "request"),
+                             (lambda: f.put_generic_file("p", "1", "n", b"x"), "put")):
+            with patch("console_backend.forge_ops.requests." + target) as req:
+                req.return_value = Resp(400, {"message": {"base": ["no"]}})
+                with self.assertRaises(forge_ops.ForgeError) as e:
+                    call()
+                self.assertEqual((e.exception.status, e.exception.message), (400, "{'base': ['no']}"))
+                req.return_value = Resp(502, None, "<html>" + "x" * 500)
+                with self.assertRaises(forge_ops.ForgeError) as e:
+                    call()
+                self.assertEqual((e.exception.status, len(e.exception.message)), (502, 200))
+                req.return_value = Resp(201, None)
+                self.assertIn(call(), ({}, None))
+
+    def test_a_route_says_gitlabs_reason_only_for_a_refused_request(self):
+        from console_backend import main
+        with self.assertLogs("console_backend.main", "WARNING"):
+            self.assertEqual(main._forge_failed(forge_ops.ForgeError(400, "cannot retry")).detail,
+                             "GitLab 400: cannot retry")
+            self.assertEqual(main._forge_failed(forge_ops.ForgeError(503, "upstream gl-int-7 down")).detail,
+                             "GitLab 503")
+            self.assertEqual(main._forge_failed(forge_ops.ForgeError(0, "ConnectTimeout gl:443")).detail,
+                             "GitLab not reached")
+
+
 if __name__ == "__main__":
     unittest.main()
