@@ -325,6 +325,8 @@ BOMs of every group you administer (`decertify-package`: each BOM is replaced by
 itself without it, so the builds' other packages stay certified). Signing a store
 without bits-orchestrator again removes the marker, once the worker no longer owns
 the set (it would write it again): `bits store rm --raw MANIFESTS/orchestrator.json --force`.
+The marker is not signed: whoever can write that key in the store decides whether bits
+leaves signing to the orchestrator (with it) or a holder of a signing key signs (without).
 
 The manifests repository (bits-manifests at CERN) is then the certified set's mirror,
 no longer where anything is signed or merged: bits-orchestrator commits every change

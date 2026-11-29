@@ -621,3 +621,14 @@ stops the sending, is recorded as `outside.diverged` and shown by `GET
 copies event by event; `status` and `clear --by <user>` handle the alarm. A worker
 that certifies without one says so when it starts (a warning) and in `GET /ops/outside`
 (`configured: false`, `warning`): its chain is then checked only against itself.
+
+**What the database's own checks do not cover**: whatever can write `orch.db` can
+rewrite events and work out every hash again (no trigger refuses an UPDATE or DELETE on
+`events`): a change is found only against the outside copy. The alarm, the
+`outside.head` mark and `outside.behind` are rows of the same database: they guard
+against a file restored or edited, not against a process that writes it. So is the
+digest cache (`shadow.DigestCache`), which takes a store object's key, ETag and size
+for its bytes: an object replaced by one of the same ETag and size is not hashed
+again; the store's first writer per hash and the client's own check of the sha256
+stand behind it. Hence the approvals (above): the backend and the worker are inside
+the signing trust boundary.
