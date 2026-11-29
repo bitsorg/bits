@@ -71,6 +71,13 @@ class TestOpsAdmin(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(req.call_args.args[0], "POST")        # last call created it
 
+    def test_ci_var_value_is_a_git_ref(self):
+        for bad in ("-x", "a b", "a;rm", "../x", "a..b", "/x", ".x", "x" * 101, "v\n", "a/", "a.", "x.lock",
+                    "a//b", "a/.b"):
+            r = self.client.post("/ops/admin/ci-var", headers=self._hdr("carol"),
+                                 json={"key": "BITS_DESIRED_REF", "value": bad})
+            self.assertEqual(r.status_code, 400, bad)
+
     def test_ci_var_key_not_allowlisted(self):
         r = self.client.post("/ops/admin/ci-var", headers=self._hdr("carol"),
                              json={"key": "BITS_FORGE_OPS_TOKEN", "value": "steal"})

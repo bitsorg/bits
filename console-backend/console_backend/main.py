@@ -479,7 +479,9 @@ async def _require_overall_admin(request):
 
 # CI/CD variables the admin endpoint may set — an allowlist so this never becomes a
 # way to write arbitrary pipeline variables (e.g. tokens) through the backend.
-_OPS_ADMIN_VARS = {"BITS_DESIRED_REF"}
+# The value of each: BITS_DESIRED_REF is the git ref every build host follows (empty: none).
+_OPS_ADMIN_VARS = {"BITS_DESIRED_REF": re.compile(
+    r"(?![-/.])(?!.*(?:\.\.|//|/\.|\.lock$))[A-Za-z0-9._/-]{0,99}[A-Za-z0-9_-]|")}
 
 
 @app.post("/ops/admin/ci-var")
@@ -494,6 +496,8 @@ async def ops_admin_ci_var(request: Request):
         raise HTTPException(400, "expected {key, value}")
     if key not in _OPS_ADMIN_VARS:
         raise HTTPException(400, "variable %r is not allowed" % key)
+    if not _OPS_ADMIN_VARS[key].fullmatch(value):
+        raise HTTPException(400, "%s: not a git ref" % key)
     try:
         await run_in_threadpool(forge.set_ci_variable, key, value)
     except forge_ops.ForgeError as e:
