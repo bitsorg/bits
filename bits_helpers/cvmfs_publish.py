@@ -1406,7 +1406,9 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
     Empty when there are none; a SystemExit when some are there but none verifies: an
     attack, an expired manifest or a broken trust set-up, not "nothing certified yet".
     Its .unverified: {source there that does not verify: the architecture it is for, None
-    for every one (the shared one, one given by name)}; certified_tarball refuses on them."""
+    for every one (the shared one, one given by name)}; certified_tarball refuses on them.
+    Its .covered: the architectures a verified manifest is for (None: every one, given by
+    name); .orchestrated: a store has the orchestrator's marker, so each should have one."""
     from bits_helpers import build
     if sources is None:
         stores = ",".join(u.strip().split("::")[0] for u in (store or "").split(",") if u.strip())
@@ -1422,10 +1424,19 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
     index = SignedIndex(build.trusted_reuse_index(args, work_dir))
     leaves = [os.path.basename(p.strip()) + "-"
               for p in str(prefix or "MANIFESTS/common-manifest").split(",")]
-    for src in getattr(args, "_trustedReuseUnverified", []):
+
+    def arch_of(src):
         name = re.sub(r"\.json$", "", os.path.basename(src))
-        arch = next((name[len(l):] for l in leaves if name.startswith(l)), None)
+        return next((name[len(l):] for l in leaves if name.startswith(l)), None)
+    for src in getattr(args, "_trustedReuseUnverified", []):
+        arch = arch_of(src)
         index.unverified[src] = None if sources is not None or arch == "shared" else arch
+    if sources is None:
+        index.covered = {arch_of(s) for s in getattr(args, "_trustedReuseVerifiedSrcs", [])}
+        if "shared" in index.covered:                 # the noarch packages' manifest
+            index.covered.add(SHARED_ARCH)
+        if not set(arches) <= index.covered:
+            index.orchestrated = _orchestrated(stores, work_dir, arches[0])
     if index.unverified and not getattr(args, "_trustedReuseVerified", 0):
         raise SystemExit("signed manifests are there (%s) but none verifies: not published. Check "
                          "the trust keys, that they are not expired, and the store (cvmfs-publish "
@@ -1434,12 +1445,32 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
     return index
 
 
+def _orchestrated(stores, work_dir, arch):
+    """Whether a store in *stores* has the orchestrator's marker; one that cannot say
+    counts as having it (it only makes publishing refuse more)."""
+    from bits_helpers import orchestrated
+    for url in stores.split(","):
+        try:
+            if url and orchestrated.for_store(url, work_dir, arch) is not None:
+                return True
+        except orchestrated.Unknown as exc:
+            print("WARNING: %s: taken as the orchestrator's" % exc, file=sys.stderr)
+            return True
+    return False
+
+
 class SignedIndex(dict):
-    """signed_index's map, and the manifests there that did not verify."""
+    """signed_index's map, the manifests there that did not verify, and which
+    architectures a verified one is for (see signed_index)."""
 
     def __init__(self, *a):
         super().__init__(*a)
         self.unverified = {}
+        self.covered, self.orchestrated = None, False
+
+    def missing(self, arch):
+        """Whether *arch* should have a signed manifest here and has none."""
+        return self.orchestrated and self.covered is not None and arch not in self.covered
 
 
 INSTALLED_UNSIGNED = ("installed or packed by an earlier build on this host, and no signed "
@@ -1484,6 +1515,13 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
                            % (label, ", ".join(broken)), "unverified")
     if not signed and _installed_unsigned(spec, ctx):
         raise NotCertified("%s: %s" % (label, INSTALLED_UNSIGNED), "installed_unsigned")
+    built_here = spec.get("outcome") == "built_from_source" and not spec.get("packed_earlier")
+    missing = getattr(ctx.get("signed"), "missing", lambda a: False)(arch)
+    if not signed and missing and not built_here and not ctx.get("dated"):
+        raise NotCertified("%s: no signed entry, and its architecture has no signed manifest in a "
+                           "store the orchestrator certifies (none yet, or one removed): only a "
+                           "package the build being published built goes on its build manifest"
+                           % label, "manifest_missing")
     want = signed or spec.get("tarball_sha256")
     if not want:
         raise NotCertified("%s: neither a signed manifest nor the build manifest records the "
@@ -2034,6 +2072,7 @@ def main(argv=None, token=None):
            # the final destination only: a nightly's dated path takes the build manifest
            "require_signed_installed": a.require_signed_installed
                                        and not (templates or {}).get("day"),
+           "dated": bool((templates or {}).get("day")),
            "submit": not a.dry_run, "tmp_dir": os.path.join(
                os.environ.get("BITS_WORK_DIR", "/tmp"), "tmp")}
     os.makedirs(ctx["tmp_dir"], exist_ok=True)

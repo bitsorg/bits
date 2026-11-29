@@ -37,6 +37,9 @@ class CertifiedTest(unittest.TestCase):
     self.addCleanup(shutil.rmtree, self.t, True)
     self.local = make_tar(os.path.join(self.t, "TARS", NAME), b"local repack")
     self.stored = make_tar(os.path.join(self.t, "store-copy", NAME), b"certified")
+    self.markers = mock.patch.object(cp, "_orchestrated", lambda *a: False)   # no store asked
+    self.markers.start()
+    self.addCleanup(self.markers.stop)
 
   def spec(self, sha):
     s = {"package": "GCC", "version": "14", "revision": "1", "hash": H,
@@ -220,6 +223,58 @@ class CertifiedTest(unittest.TestCase):
       self.assertEqual(got.unverified, {urls[1]: "tc", urls[2]: None, urls[3]: None})
       got = cp.signed_index("", self.t, ["tc"], ",".join(urls[:2]))          # given by name
       self.assertEqual(got.unverified, {urls[1]: None})
+
+  def test_which_architectures_have_a_verified_manifest_and_whether_they_should(self):
+    urls = ["https://s/M/common-manifest-%s.json" % a for a in ("tc", "shared", "el8")]
+    load = lambda src, *a: (None, {}) if "-el8." in src else ("kid", {})
+    asked = []
+    marker = lambda url, work_dir, arch: asked.append(url) or {"issuer": "o"}
+    self.markers.stop()
+    with mock.patch("bits_helpers.build._load_trusted_index", load), \
+         mock.patch("bits_helpers.build.warning"), \
+         mock.patch("bits_helpers.orchestrated.for_store", marker), \
+         mock.patch("bits_helpers.build.stores_trust_manifest_srcs", lambda *a: (urls, set())):
+      got = cp.signed_index("b3://b", self.t, ["share", "tc"], prefix="M/common-manifest")
+      self.assertEqual((got.covered, got.orchestrated, asked), ({"tc", "shared", "share"}, False, []))
+      got = cp.signed_index("b3://b,b3://c", self.t, ["el8", "tc"], prefix="M/common-manifest")
+      self.assertEqual((got.orchestrated, asked), (True, ["b3://b"]))
+      self.assertEqual((got.missing("el8"), got.missing("tc")), (True, False))
+      got = cp.signed_index("", self.t, ["el8"], ",".join(urls[:1]))          # given by name
+      self.assertFalse(got.missing("el8"))
+    from bits_helpers import orchestrated
+
+    def unknown(url, *a):
+      raise orchestrated.Unknown("no")
+    with mock.patch("bits_helpers.orchestrated.for_store", unknown), mock.patch("sys.stderr"):
+      self.assertTrue(cp._orchestrated("b3://b", self.t, "tc"))             # taken as having it
+    self.markers.start()
+
+  def test_an_orchestrated_store_without_the_architectures_manifest_takes_only_this_builds(self):
+    # R6: a removed manifest is not "nothing certified yet" where the orchestrator certifies.
+    # NEGATIVE CONTROL: drop the manifest_missing refusal and from_store is published.
+    sha = checksum_file(self.local)
+    index = cp.SignedIndex()
+    index.covered, index.orchestrated = {"el8"}, True
+    for outcome, kw, refused in (("from_store", {}, True), ("already_installed", {}, True),
+                                 ("built_from_source", {"packed_earlier": True}, True),
+                                 ("built_from_source", {}, False), ("from_store", {"dated": True}, False)):
+      spec = dict(self.spec(sha), outcome=outcome, **{k: v for k, v in kw.items() if k != "dated"})
+      ctx = {"store": "", "arch": "el9", "signed": index, "dated": kw.get("dated", False)}
+      with mock.patch("sys.stderr"):
+        if not refused:
+          self.assertEqual(cp.certified_tarball(spec, ctx, self.local, self.t), self.local, outcome)
+          continue
+        with self.assertRaisesRegex(SystemExit, "no signed manifest in a store the orchestrator") as e:
+          cp.certified_tarball(spec, ctx, self.local, self.t)
+        self.assertEqual(e.exception.reason, "manifest_missing")
+    spec = dict(self.spec(sha), outcome="from_store")
+    index.covered.add("tc")                                             # its own is there
+    with mock.patch("sys.stderr"):
+      self.assertEqual(cp.certified_tarball(spec, {"store": "", "arch": "el9", "signed": index},
+                                            self.local, self.t), self.local)
+      index.covered, index.orchestrated = set(), False                   # no marker: as before
+      self.assertEqual(cp.certified_tarball(spec, {"store": "", "arch": "el9", "signed": index},
+                                            self.local, self.t), self.local)
 
   def test_the_final_destination_takes_an_installed_package_only_signed(self):
     sha = checksum_file(self.local)

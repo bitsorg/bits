@@ -461,7 +461,7 @@ def trusted_reuse_index(args, work_dir):
     warning("--require-signed-reuse set without --trust-manifest; "
             "no remote tarball will be reused.")
   guessed = getattr(args, "_guessedTrustManifests", None) or set()
-  absent, unverified, verified, fetched = [], [], 0, set()
+  absent, unverified, verified, fetched = [], [], [], set()
   conflicts = set()
   for src in sources:
     kid, part = _load_trusted_index(src, work_dir, accept_groups, fetched)
@@ -476,7 +476,7 @@ def trusted_reuse_index(args, work_dir):
       if src in fetched or src not in guessed:    # a guess is there only once read
         unverified.append(src)
       continue
-    verified += 1
+    verified.append(src)
     for key, sha in part.items():
       if key in conflicts:
         continue
@@ -505,7 +505,8 @@ def trusted_reuse_index(args, work_dir):
              "and the warnings above). If the store has no signed manifest yet, build with "
              "--no-require-signed-reuse." % ", ".join(sources))
   args._trustedReuseIndex = index
-  args._trustedReuseVerified, args._trustedReuseUnverified = verified, unverified
+  args._trustedReuseVerified, args._trustedReuseUnverified = len(verified), unverified
+  args._trustedReuseVerifiedSrcs = verified
   return index
 
 
