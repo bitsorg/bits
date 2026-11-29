@@ -544,6 +544,17 @@ class ReconcileTest(_DB):
                          (1, "lcg", "ROOT", "6.32.08", "x86_64-el9"))
         self.assertEqual(self._row(2)["is_build"], 0)
         self.assertEqual(reconcile._from_name("[ALICE] O2  (el9)")["VERSION"], "")
+        # one the queue started: its checked variables, whatever its name says
+        self.gl.add(3, community="lcg", package="ROOT", updated=DAY + "T10:02:00Z")
+        self.gl.pipelines[3]["name"] = "[ATLAS] ROOT 6 (el9)"
+        self.conn.execute(
+            "INSERT INTO build_queue (batch, community, requested_by, ref, name, variables, digest, target,"
+            " certify, state, pipeline_id, created_ms, updated_ms) VALUES ('b', 'lcg', 'alice', 'main',"
+            " 'n', ?, 'd', 't', 0, 'dispatched', 3, 0, 0)",
+            (json.dumps([{"key": "COMMUNITY", "value": "lcg"}, {"key": "PACKAGE", "value": "ROOT"}]),))
+        with self.assertLogs("bits_orchestrator", "WARNING"):
+            self._pass()
+        self.assertEqual((self._row(3)["community"], self._row(3)["package"]), ("lcg", "ROOT"))
 
     def test_variables_are_read_with_the_ops_token(self):
         s = config.Settings(env={"GITLAB_API_URL": "https://gl/api/v4", "BITS_FORGE_PROJECT": "42",

@@ -251,12 +251,17 @@ def record_pipeline(conn, reader, p):
     variables = {}
     if is_build:
         # Unreadable variables (no ops token, GitLab refusing) never hold up
-        # discovery: the pipeline's name carries what is needed to record it.
+        # discovery: the queue's, which the console checked, else the pipeline's
+        # name (which its requester chose).
         try:
             variables = _vars_dict(reader.pipeline_variables(pid))
         except Exception as exc:
-            log.warning("variables of pipeline %s: %s; using its name", pid, exc)
-            variables = _from_name(p.get("name"))
+            queued = conn.execute("SELECT variables FROM build_queue WHERE pipeline_id = ?"
+                                  " ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
+            log.warning("variables of pipeline %s: %s; using its %s", pid, exc,
+                        "queued build's" if queued else "name")
+            variables = _vars_dict(json.loads(queued["variables"])) if queued \
+                else _from_name(p.get("name"))
     is_build = is_build and bool(_var(variables, "PACKAGE"))
     text = json.dumps(variables, sort_keys=True)
     if len(text) > MAX_VARIABLES:
