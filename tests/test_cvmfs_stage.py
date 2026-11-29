@@ -643,6 +643,35 @@ class TestPrepareLock(unittest.TestCase):
             with cvmfs_stage_cmd.prepare_lock("r", spool=spool):
                 pass
 
+    def test_a_prepare_waiting_says_who_holds_the_lock(self):
+        from bits_helpers import cvmfs_stage_cmd
+        from bits_helpers.cvmfs_stage import StageError
+        spool = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, spool, True)
+        with cvmfs_stage_cmd.prepare_lock("r", spool=spool, holder="job 7 on host-a"):
+            with self.assertRaisesRegex(StageError, r"job 7 on host-a pid %d since " % os.getpid()):
+                with cvmfs_stage_cmd.prepare_lock("r", spool=spool, timeout=0):
+                    pass
+        with cvmfs_stage_cmd.prepare_lock("r", spool=spool, holder="job 8"):   # free again
+            pass
+
+
+class TestPrepareTimeout(unittest.TestCase):
+    def test_a_prepare_that_hangs_is_stopped(self):
+        """It would hold the host's prepare lock until the CI job's own timeout."""
+        import sys
+        import time as t
+        from bits_helpers import cvmfs_stage_cmd
+        from bits_helpers.cvmfs_stage import StageError
+        began = t.monotonic()
+        with self.assertRaisesRegex(StageError, "ran out of its time and was stopped"):
+            cvmfs_stage_cmd.run_prepare(
+                [sys.executable, "-c", "import time; print('ingesting', flush=True); time.sleep(60)"],
+                timeout=1)
+        self.assertLess(t.monotonic() - began, 15)
+        self.assertEqual(cvmfs_stage_cmd.run_prepare([sys.executable, "-c", "pass"], timeout=30),
+                         (0, set()))
+
 
 class TestMainWiring(unittest.TestCase):
     """Drives cvmfs_stage_cmd.main with the ingest stubbed out.
@@ -672,10 +701,11 @@ class TestMainWiring(unittest.TestCase):
         # earlier version stubbed subprocess.call and silently stopped
         # intercepting when the retry loop moved to Popen, leaving the test
         # asserting on a "cvmfs_swissknife not found" error instead.
-        self.prepared = []
+        self.prepared, self.timeouts = [], []
 
-        def fake_run(argv):
+        def fake_run(argv, timeout=None):
             self.prepared.append(list(argv))
+            self.timeouts.append(timeout)
             out = argv[argv.index("-o") + 1]
             with open(out, "w") as fh:
                 fh.write("C%s\nNbits.cern.ch\nS2\n" % self.ROOT)
@@ -763,6 +793,26 @@ class TestMainWiring(unittest.TestCase):
         self.assertEqual(entered, [], "the lock was entered despite --no-prepare-lock")
         self.assertIn("-n", self.prepared[-1])
 
+    def test_the_prepare_is_bounded_and_the_lock_names_its_job(self):
+        import io
+        spool = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, spool, True)
+        holders = []
+        self.cmd.prepare_lock = lambda *a, **k: (holders.append((k.get("holder"), k.get("timeout"))),
+                                                 contextlib.nullcontext())[1]
+
+        def not_found(url, timeout=30, expected=None):
+            raise IOError("HTTP Error 404: Not Found")
+        for extra, want in (([], self.cmd.PREPARE_TIMEOUT_S), (["--prepare-timeout", "90"], 90)):
+            r, sys.stderr = sys.stderr, io.StringIO()
+            try:
+                with _patched_fetch(not_found):
+                    self.cmd.main(self.argv(spool) + extra)
+            finally:
+                sys.stderr = r
+            self.assertAlmostEqual(self.timeouts[-1], want, delta=5)   # what is left of the run's
+            self.assertEqual(holders[-1], ("job 7 on h", want + self.cmd.LOCK_MARGIN_S))
+
     def test_a_bad_staging_url_is_caught_by_the_probe_not_the_walk(self):
         """NEGATIVE CONTROL: delete the probe_staged_object call from main()
         and this fails -- the run gets as far as the walk and reports "the
@@ -814,8 +864,9 @@ class TestMainWiring(unittest.TestCase):
 
         calls = []
 
-        def flaky(argv):
+        def flaky(argv, timeout=None):
             calls.append(list(argv))
+            self.timeouts.append(timeout)
             self.prepared_bases.append(argv[argv.index("-b") + 1])
             if len(calls) == 1:
                 return 3, {"stale_base"}   # base hash does not match manifest
@@ -856,6 +907,7 @@ class TestMainWiring(unittest.TestCase):
                          "the retry did not re-read the head")
         self.assertIn("base moved", err.getvalue())
         self.assertEqual(rc, 0)
+        self.assertLessEqual(self.timeouts[1], self.timeouts[0])   # one deadline for the run's prepares
 
 
     def test_a_failed_re_read_of_the_head_is_named_as_such(self):
@@ -874,7 +926,7 @@ class TestMainWiring(unittest.TestCase):
         real = self.cmd.fetch_published_root
         self.cmd.fetch_published_root = head
         self.addCleanup(setattr, self.cmd, "fetch_published_root", real)
-        self.cmd.run_prepare = lambda argv: (3, {"stale_base"})
+        self.cmd.run_prepare = lambda argv, timeout=None: (3, {"stale_base"})
         err = io.StringIO()
         real_stderr, sys.stderr = sys.stderr, err
         try:
@@ -898,7 +950,7 @@ class TestMainWiring(unittest.TestCase):
         import io
         spool = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spool, True)
-        self.cmd.run_prepare = lambda argv: (-6, {"path_exists"})
+        self.cmd.run_prepare = lambda argv, timeout=None: (-6, {"path_exists"})
         # The repository DOES have the path: this is the confirmed branch, and
         # only that branch is entitled to say "publish somewhere else".
         # H_FOUND is deliberately distinct from the --base-root ("b" * 40):
@@ -942,7 +994,7 @@ class TestMainWiring(unittest.TestCase):
         import io
         spool = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spool, True)
-        self.cmd.run_prepare = lambda argv: (-6, {"path_exists"})
+        self.cmd.run_prepare = lambda argv, timeout=None: (-6, {"path_exists"})
 
         def refuse(root, path, fetch):
             raise StageError("no catalog covers")
@@ -982,7 +1034,7 @@ class TestMainWiring(unittest.TestCase):
         import io
         spool = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spool, True)
-        self.cmd.run_prepare = lambda argv: (-6, {"path_exists"})
+        self.cmd.run_prepare = lambda argv, timeout=None: (-6, {"path_exists"})
 
         h_leaf = "e" * 40
         objects = {
@@ -1034,7 +1086,7 @@ class TestMainWiring(unittest.TestCase):
 
         def run(extra):
             self.prepared = []
-            self.cmd.run_prepare = lambda argv: (
+            self.cmd.run_prepare = lambda argv, timeout=None: (
                 self.prepared.append(list(argv)) or self._write_manifest(argv))
             with _patched_fetch(self._serve()):
                 self.cmd.main(self.argv(spool) + extra)
@@ -1059,7 +1111,7 @@ class TestMainWiring(unittest.TestCase):
 
         def run(extra):
             self.prepared = []
-            self.cmd.run_prepare = lambda argv: (
+            self.cmd.run_prepare = lambda argv, timeout=None: (
                 self.prepared.append(list(argv)) or self._write_manifest(argv))
             with _patched_fetch(self._serve()):
                 self.cmd.main(self.argv(spool) + extra)

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits cvmfs stage`: a prepare whose attempts (its base retries included) run over 30 minutes (`--prepare-timeout`) is stopped, the package failing with that said, and another prepare waits for the host's lock a minute longer than that: one that hung held the lock until the CI job's own timeout, and every other staged prepare on the host waited 30 minutes for it and failed. The lock file now names its holder (the job, host, pid and since when), which a prepare waiting for it prints.
 - **[Change]** bits-console backend: a build's SBOM (`GET /ops/builds/{p}/sbom`) is for its community's admins and developers (and overall admins): any signed-in user read it, an unpublished build's and a restricted package's included.
 - **[Improvement]** Orchestrator: a certification or a withdrawal writes out only the certified set's BOMs of the architectures it certifies, and a new version of the set reads only the BOMs it adds: each read and wrote the whole set. A BOM of another architecture that bits cannot certify no longer stops them.
 - **[Fix]** bits-admin: a request whose Content-Length is not a number is refused as too large instead of failing with 500 (the setup-code sign-in).
