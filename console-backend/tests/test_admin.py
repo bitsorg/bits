@@ -238,6 +238,15 @@ class AdminTest(unittest.TestCase):
         self.t[0] += admin.CHALLENGE_TTL + 1
         self.assertIn("ticket", self.client.post("/signin/options", json={}, headers={"Origin": ORIGIN}).json())
 
+    def test_no_name_in_the_app_is_defined_twice(self):
+        """A helper that rebinds a route's name works only by the order of definition."""
+        import collections
+        import inspect
+        import re
+        defs = collections.Counter(re.findall(r"^    (?:async )?def (\w+)\(",
+                                              inspect.getsource(admin.create_app), re.M))
+        self.assertEqual([n for n, c in defs.items() if c > 1], [])
+
     def test_a_length_that_is_not_a_number_is_refused_not_a_crash(self):
         r = self.client.post("/login", content="name=x&code=y", headers={
             "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded", "Content-Length": "x1"})

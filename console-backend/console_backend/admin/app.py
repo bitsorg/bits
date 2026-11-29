@@ -1008,7 +1008,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         audit(state.who(token), "admin.passphrase_stored", key_id)
         return JSONResponse({"ok": True}, headers=HEADERS)
 
-    async def touch_options(request, purpose, own=False):
+    async def touch_challenge(request, purpose, own=False):
         """Options to touch a key that holds the passphrase, for *purpose*; own: one of the
         signed-in admin's own keys."""
         token = session(request)
@@ -1056,7 +1056,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
 
     @app.post("/unlock/options")
     async def unlock_options(request: Request):
-        return await touch_options(request, "unlock")
+        return await touch_challenge(request, "unlock")
 
     @app.post("/unlock/box")
     async def unlock_box(request: Request):
@@ -1073,7 +1073,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
 
     @app.post("/secrets/options")
     async def secrets_options(request: Request):
-        return await touch_options(request, "secrets", own=True)
+        return await touch_challenge(request, "secrets", own=True)
 
     @app.post("/secrets/box")
     async def secrets_box(request: Request):
