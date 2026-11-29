@@ -36,7 +36,7 @@ class CliSignStore(_BoundedStore):
     approves it in the browser, the CLI polls the result. Entries are mutable
     (status/envelope updated in place)."""
 
-    def __init__(self, ttl_seconds=600, max_entries=64):
+    def __init__(self, ttl_seconds=600, max_entries=72):
         super().__init__(ttl_seconds, max_entries)
 
     def _exps(self):
@@ -64,10 +64,12 @@ class CliSignStore(_BoundedStore):
             return None
         return entry
 
-    def held_by(self, addr):
-        """How many unexpired requests from *addr* are still waiting for an approval."""
+    def held_by(self, addr, user=None):
+        """How many unexpired requests from *addr* (and the *user* they say, when given) are
+        still waiting for an approval."""
         now = time.time()
         return sum(1 for e in self._store.values() if e["exp"] >= now and e.get("addr") == addr
+                   and (user is None or (e.get("shown") or {}).get("user", "") == user)
                    and e.get("status") in ("pending", "approving"))
 
 

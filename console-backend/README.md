@@ -23,10 +23,13 @@ authenticated GitHub read proxy for package browsing — see `BITS_GITHUB_TOKEN`
 The cross-device requests of the CLI (`/store/cli/request` for `bits login`,
 `/sign/cli/request`, `/preapprove/cli/request` for `bits certify`) need no sign-in:
 the passkey approval is the authorization. Their stores are small and drop the
-oldest when full, so each client address may have `BITS_CLI_PENDING_PER_ADDRESS`
-(4; 0: no limit) of them waiting for an approval at a time, and a 429 refuses more.
-The backend must see the clients' own addresses, or every client shares the one
-limit: a Docker port published on a host reached over IPv6 shows the docker-proxy's
+oldest when full, so each user a client address names may have
+`BITS_CLI_PENDING_PER_ADDRESS` (4; 0: no limit) of them waiting for an approval at a
+time, and the address `BITS_CLI_PENDING_PER_HOST` (8, at most 8, for a shared login
+node; 0: no limit) in all; a 429 refuses more. The user is only what the client says,
+so the ceiling is what bounds one address: filling a store (72 pre-approvals or
+manifests to sign, 128 logins) takes more than 8 addresses. The backend must see the clients' own addresses,
+or every client shares the one limit: a Docker port published on a host reached over IPv6 shows the docker-proxy's
 (enable IPv6 on the network, or set 0). It makes pushing out others' requests cost
 more addresses; it does not prevent it.
 

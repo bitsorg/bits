@@ -45,8 +45,8 @@ cli_signs = session.CliSignStore()
 # Approved pre-approvals live in the orchestrator database when BITS_ORCH_DB is
 # set (they survive a restart; grants and uses are audit events), else in memory.
 preapprovals = orch_approvals.Preapprovals(lambda: settings)
-cli_preapprovals = session.CliSignStore(max_entries=32)   # pending CLI pre-approvals
-cli_store_tokens = session.CliSignStore(max_entries=32)   # pending `bits login`s
+cli_preapprovals = session.CliSignStore()   # pending CLI pre-approvals
+cli_store_tokens = session.CliSignStore(max_entries=128)  # pending `bits login`s
 stepups = session.CliSignStore(ttl_seconds=120, max_entries=128)     # step-ups waiting for the passkey
 stepup_grants = session.CliSignStore(ttl_seconds=120, max_entries=128)   # ... answered: one request each
 enroll_grants = session.EnrollmentGrantStore()
@@ -1162,7 +1162,7 @@ async def store_cli_request(request: Request):
         _require_webauthn()
     else:
         _require_store_cli()
-    addr = _caller_address(cli_store_tokens, request)
+    addr = _caller_address(cli_store_tokens, request, shown.get("user", ""))
     req_id, poll = secrets.token_urlsafe(24), secrets.token_urlsafe(32)
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
     digest = hashlib.sha256(json.dumps(["store-token" if group else "cli-session", group,
@@ -1295,13 +1295,13 @@ async def cli_request(request: Request):
     (the human approval is the authorization); bounded/expiring store limits abuse."""
     if not settings.webauthn_configured():
         raise HTTPException(503, "WebAuthn is not configured")
-    addr = _caller_address(cli_signs, request)
+    addr = _caller_address(cli_signs, request, "")      # it says no user
     body = await _read_capped(request, _CLI_MANIFEST_MAX)
     groups = _parse_manifest(body)
     digest = hashlib.sha256(body).digest()
     req_id = secrets.token_urlsafe(24)
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
-    _caller_address(cli_signs, request)     # again: other requests came in while it was read
+    _caller_address(cli_signs, request, "")     # again: other requests came in while it was read
     cli_signs.put(req_id, {"digest": digest, "challenge": _new_challenge(digest),
                            "groups": groups, "manifest": body, "code": code, "addr": addr,
                            "status": "pending", "envelope": None, "signed_by": None})
@@ -1590,15 +1590,17 @@ def _parse_cli_preapproval(payload):
         {k: _shown(payload.get(k)) for k in ("host", "user")}
 
 
-def _caller_address(store, request):
-    """The caller's address, while it has fewer than BITS_CLI_PENDING_PER_ADDRESS of
-    *store*'s requests waiting; else 429: one address cannot push out everyone else's
-    (S7). Call it again just before the put, with no await in between."""
+def _caller_address(store, request, user=None):
+    """The caller's address, while it has under BITS_CLI_PENDING_PER_HOST of *store*'s requests
+    waiting, and under BITS_CLI_PENDING_PER_ADDRESS of the *user* it says; else 429 (S7).
+    Call it again just before the put, with no await in between."""
     addr = request.client.host if request.client else ""
-    cap = settings.cli_pending_per_address
-    if cap and store.held_by(addr) >= cap:
-        raise HTTPException(429, "%d requests from this address are waiting: approve them "
-                                 "or let them expire (10 minutes)" % cap)
+    for cap, who, held in ((settings.cli_pending_per_host, "this address", store.held_by(addr)),
+                           (settings.cli_pending_per_address, "%r on this address" % user,
+                            store.held_by(addr, user) if user is not None else 0)):
+        if cap and held >= cap:
+            raise HTTPException(429, "%d requests of %s are waiting: approve them "
+                                     "or let them expire (10 minutes)" % (cap, who))
     return addr
 
 
@@ -1636,7 +1638,7 @@ async def cli_preapprove_request(request: Request):
         orch_approvals.preapproval_binding(build_id, groups, packages), nonce)
     req_id = secrets.token_urlsafe(24)
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
-    _caller_address(cli_preapprovals, request)   # again, after the awaits above
+    _caller_address(cli_preapprovals, request, shown.get("user", ""))   # again, after the awaits above
     cli_preapprovals.put(req_id, {"build_id": build_id, "groups": groups, "addr": addr,
                                   "packages": packages, "code": code, "shown": shown,
                                   "challenge": challenge, "nonce": nonce, "status": "pending",

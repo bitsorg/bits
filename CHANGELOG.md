@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** bits-console backend: the `BITS_CLI_PENDING_PER_ADDRESS` (4) cap on pending `bits login` and `bits certify` requests is per user an address names, with a ceiling of `BITS_CLI_PENDING_PER_HOST` (8, at most 8) per address: the users of a shared login node shared the 4, so one of them could lock out the others. The stores of pending pre-approvals and manifests to sign hold 72 (were 32 and 64), the logins' 128 (was 32), so 8 addresses fill none.
 - **[Fix]** `bits cvmfs publish`: a run outside CI takes a job id of its own (`local-<random>`, as `bits cvmfs stage` does), so two manual runs of one path by one user on one host no longer share a staging prefix (prepub removes a prefix once promoted).
 - **[Fix]** `bits cvmfs stage`: a prepare whose attempts (its base retries included) run over 30 minutes (`--prepare-timeout`) is stopped, the package failing with that said, and another prepare waits for the host's lock a minute longer than that: one that hung held the lock until the CI job's own timeout, and every other staged prepare on the host waited 30 minutes for it and failed. The lock file now names its holder (the job, host, pid and since when), which a prepare waiting for it prints.
 - **[Change]** bits-console backend: a build's SBOM (`GET /ops/builds/{p}/sbom`) is for its community's admins and developers (and overall admins): any signed-in user read it, an unpublished build's and a restricted package's included.

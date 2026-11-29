@@ -144,7 +144,8 @@ class StoreTokenCliTest(unittest.TestCase):
     def test_one_address_holds_a_few_requests(self):
         # S7: an address cannot push out everyone else's pending logins.
         # NEGATIVE CONTROL: BITS_CLI_PENDING_PER_ADDRESS=0 and the fifth is taken too.
-        post = lambda c: c.post("/store/cli/request", content=json.dumps({"group": "lcg"})).status_code
+        post = lambda c, u="alice": c.post("/store/cli/request", content=json.dumps(
+            {"group": "lcg", "user": u})).status_code
         for _ in range(4):
             self._request()
         self.assertEqual(post(self.client), 429)
@@ -157,6 +158,22 @@ class StoreTokenCliTest(unittest.TestCase):
         for e in list(main.cli_store_tokens._store.values())[:2]:
             e["status"] = "delivered"
         self.assertEqual(post(self.client), 200)
+
+    def test_a_shared_address_holds_a_few_requests_of_each_user(self):
+        # R1: other users of a login node still get theirs, up to the node's ceiling.
+        # NEGATIVE CONTROL: count all of the address's requests and bob's is 429.
+        post = lambda u: self.client.post("/store/cli/request", content=json.dumps(
+            {"group": "lcg", "user": u})).status_code
+        self.assertEqual([post("alice") for _ in range(5)], [200] * 4 + [429])
+        self.assertEqual(post("bob"), 200)
+        stores = (main.cli_store_tokens, main.cli_preapprovals, main.cli_signs)
+        self.assertTrue(all(s._max > 8 * 8 for s in stores))            # 8 addresses fill none
+        with self.assertRaises(ValueError):
+            config.Settings(env={"BITS_CLI_PENDING_PER_HOST": "9"})
+        main.settings.cli_pending_per_host = 6
+        self.assertEqual([post("carol"), post("dave")], [200, 429])
+        main.settings.cli_pending_per_host = 0
+        self.assertEqual(post("dave"), 200)
 
     def test_requests_arriving_together_are_counted_at_the_put(self):
         # The cap is checked again after the body is read: requests that came in
