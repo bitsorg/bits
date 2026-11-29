@@ -322,6 +322,20 @@ class CollectTest(_DB):
         self.conn.execute("UPDATE pipelines SET collected_ms = -1 WHERE id = 1")
         self.assertEqual(failures.collect(self.conn, self.gl), 1)
 
+    def test_a_reset_while_collecting_is_kept(self):
+        self._fail(1, forge_ops.ForgeError(502, "bad gateway"))
+        with self.assertLogs("bits_orchestrator", "WARNING"):
+            self._pass()
+        self.conn.execute("UPDATE pipelines SET collected_ms = -1 WHERE id = 1")   # due again
+        read = self.gl.job_log_tail
+
+        def reset_meanwhile(*a, **kw):              # reconcile, on the other thread: a job failed later
+            self.conn.execute("UPDATE pipelines SET collected_ms = 0 WHERE id = 1")
+            return read(*a, **kw)
+        self.gl.job_log_tail, self.gl.logs[10] = reset_meanwhile, bits_failure()
+        failures.collect(self.conn, self.gl)
+        self.assertEqual(self.conn.execute("SELECT collected_ms FROM pipelines WHERE id = 1").fetchone()[0], 0)
+
     def test_a_retry_that_fails_again_is_collected_again(self):
         self._fail(1, bits_failure())
         self._pass()

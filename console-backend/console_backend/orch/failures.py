@@ -454,7 +454,9 @@ def collect(conn, reader, budget=COLLECT_PER_PASS):
                         " (giving up)" if gave_up else "")
             mark = db.now_ms() if gave_up else -db.now_ms()
         with db.transaction(conn):
-            conn.execute("UPDATE pipelines SET collected_ms = ? WHERE id = ?", (mark, row["id"]))
+            # Not over a reset reconcile made meanwhile (a job failed later): collected again.
+            conn.execute("UPDATE pipelines SET collected_ms = ? WHERE id = ? AND collected_ms = ?",
+                         (mark, row["id"], row["collected_ms"]))
     return recorded
 
 

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** Orchestrator: the steps that only record what the outside world says (failed jobs' logs, the nightly results, the store's problems, timelines, traces, scans) run on a thread of their own, watched by the worker: a slow one, such as reading many failed jobs' logs, held up approved actions and the build queue for its whole length.
 - **[Fix]** Orchestrator: a queued build whose host or architecture is missing from GitLab is refused an hour after it went missing, restarts or not: the time was kept in memory, so every restart of the worker gave it another hour (migration 38).
 - **[Improvement]** Orchestrator: the build queue is fair between communities: the one with the fewest builds running goes next, and a re-run goes first only among its own community's builds. One community's large request, or its re-runs, held every other community's builds until they had all started.
 

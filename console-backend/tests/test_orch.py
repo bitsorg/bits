@@ -381,6 +381,54 @@ class WorkerTest(_DB):
         self.assertEqual(self.forge.calls, [("retry", "3")])
         self.assertTrue(os.path.exists(os.path.join(self.dir, "hb")))
 
+    def test_a_slow_collector_holds_up_no_action(self):
+        import threading
+        release, busy, seen = threading.Event(), threading.Event(), []
+
+        def slow():                                 # a failed job's log that takes long
+            seen.append((threading.current_thread().name, w._c()))
+            busy.set()
+            release.wait(10)
+        w = worker.Worker(self.conn, self.settings, interval=0.05, path=self.path)
+        w.deps.forge, w.authorize = (lambda: self.forge), (lambda actor, community: True)
+        w.steps = [("actions", w._run_actions), ("collect", slow)]
+        w.start()
+        self.addCleanup(lambda: (release.set(), w.stop(), w.collectors.join(5)))
+        self.assertTrue(busy.wait(5))
+        actions.request(self.conn, "pipeline.retry", {"pipeline": "3"}, ALICE, "testbed", True)
+        w.run_once()                                # while the collector waits
+        self.assertEqual(self.forge.calls, [("retry", "3")])
+        self.assertEqual(len(seen), 1)              # not run by the pass itself
+        self.assertEqual(seen[0][0], "collectors")
+        self.assertIsNot(seen[0][1], self.conn)     # its own connection
+        w._collected -= worker.STALE_S + 1          # a call that hangs: said
+        w.run_once()
+        failed = [e["payload"] for e in events.since(self.conn) if e["kind"] == "worker.step_failed"]
+        self.assertEqual(failed, [{"step": "collectors", "error": "no pass for over 15 minutes"}])
+
+    def test_the_collectors_use_their_threads_connection(self):
+        import threading
+        env = {"BITS_ORCH_QUEUE": "1", "BITS_ORCH_SCANNER_URL": "http://s:8080"}
+        w = worker.Worker(self.conn, config.Settings(env=env), path=self.path)
+        steps = [s for s in w.steps if s[0] in worker.COLLECTORS]
+        self.assertIn("nightly_results", [n for n, _ in steps])
+        for name, step in steps:                    # none names the worker's own
+            self.assertNotIn("conn", step.__code__.co_names, name)
+        errors = []
+
+        def run():                                  # nightly_results, as the thread runs it
+            w._local.conn = db.connect(self.path)
+            try:
+                dict(steps)["nightly_results"]()
+            except Exception as e:
+                errors.append(e)
+            finally:
+                w._local.conn.close()
+        t = threading.Thread(target=run)
+        t.start()
+        t.join(10)
+        self.assertEqual(errors, [])
+
     def test_a_failing_step_is_recorded_once_and_its_recovery(self):
         calls = []
 
