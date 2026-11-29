@@ -137,6 +137,16 @@ class ParseTest(unittest.TestCase):
             self.assertNotIn(secret, text, secret)
         self.assertIn("https://<redacted>@host/x", text)
         self.assertIn("undefined reference to `token_count'", text)   # code is left alone
+        from console_backend import store_token
+        from console_backend.orch import read_tokens
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        store = store_token.StoreTokenSigner("kid", Ed25519PrivateKey.generate(), "iss", "aud").sign(
+            "alice", "lcg", [("GET", "/store/**")], 60)
+        read = read_tokens.PREFIX + "eyJzdWIiOiJhIn0.c2ln"
+        for tok in (store, read):
+            got = failures.redact("curl -H 'X: %s' x\nTOK %s\n" % (tok, tok))
+            self.assertNotIn(tok.split(".")[-1], got)
+            self.assertNotIn(tok.split(".")[-2][-6:], got)
 
     def test_redaction_of_what_ci_logs_really_carry(self):
         lines = [

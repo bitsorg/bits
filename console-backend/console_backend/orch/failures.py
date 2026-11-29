@@ -55,6 +55,8 @@ _SECRETS = [
     (re.compile(r"\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"), r"\1_<redacted>"),
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), "github_pat_<redacted>"),
     (re.compile(r"\b(AKIA|ASIA)[A-Z0-9]{16}\b"), r"\1<redacted>"),
+    # bits' own: a read token (read_tokens.py); a store token is a JWT (its header {"alg"...)
+    (re.compile(r"\bbitsread\.v1\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?"), "bitsread.v1.<redacted>"),
     (re.compile(r"(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "<redacted-jwt>"),
     # Authorization: Bearer x, PRIVATE-TOKEN: x, Cookie: x
     (re.compile(r"(?i)\b(authorization|private-token|job-token|x-api-key|cookie|set-cookie)"
