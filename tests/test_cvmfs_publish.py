@@ -2371,3 +2371,25 @@ class PublishedStatesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JobIdBaseTest(unittest.TestCase):
+    def test_a_manual_run_has_a_job_id_of_its_own(self):
+        """Its staging prefix is named after it: two manual runs of one path by one
+        user on one host would otherwise share it, and prepub removes it once promoted."""
+        from unittest import mock
+        from bits_helpers import cvmfs_publish
+        seen = []
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        with mock.patch.object(cvmfs_publish, "publish_overlay_tars",
+                               lambda ctx, tars: seen.append(ctx["job_id_base"]) or []), \
+                mock.patch.dict(os.environ, {"BITS_WORK_DIR": d}):
+            os.environ.pop("CI_JOB_ID", None)
+            for _ in range(2):
+                cvmfs_publish.main(["--tar", "x.tar", "--repo", "r"])
+            os.environ["CI_JOB_ID"] = "99"
+            cvmfs_publish.main(["--tar", "x.tar", "--repo", "r"])
+        self.assertTrue(all(b.startswith("local-") for b in seen[:2]), seen)
+        self.assertNotEqual(seen[0], seen[1])
+        self.assertEqual(seen[2], "99")

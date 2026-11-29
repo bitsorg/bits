@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 from bits_helpers.arch import SHARED_ARCH
 
@@ -1893,7 +1894,9 @@ def main(argv=None, token=None):
     ap.add_argument("--platform", default=os.environ.get("PLATFORM", ""))
     ap.add_argument("--install-dir", default=os.environ.get("CVMFS_INSTALL_DIR", ""))
     ap.add_argument("--user", default="")
-    ap.add_argument("--job-id-base", default=os.environ.get("CI_JOB_ID", "local"))
+    # Outside CI: one of its own, so two manual runs never share a staging prefix.
+    ap.add_argument("--job-id-base", default=os.environ.get("CI_JOB_ID")
+                    or "local-" + uuid.uuid4().hex[:12])
     ap.add_argument("--build-id", default=os.environ.get("CI_PIPELINE_ID", ""))
     ap.add_argument("--base-root", default="",
                     help="pin the base revision for the prepare (else the current "
