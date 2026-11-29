@@ -555,6 +555,9 @@ and by `POST /ops/schedules/{id}/run {publish: true}` (Publish now). It publishe
 only under the schedule's standing approval in force when it fires, for its
 `certify_groups`, with a run left for each build: one that only publishes takes it
 then (not given back if it is canceled), one that also certifies when it starts.
+That is decided when it fires: revoking the approval before its builds start does not
+stop them publishing, and they build what the followed branches (`@ref`, the recipe
+repositories) hold then, which the approval covers as branch heads, not as commits.
 Else it builds only ("built, not published: no standing approval", or "... has N
 runs left"); `/approvals/standing/request` takes a schedule that certifies
 or publishes. A `PUT` without these fields keeps them as they are. At least one of `nightly`,
