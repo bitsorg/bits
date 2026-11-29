@@ -436,7 +436,11 @@ branch, and the site's `console.docs`, at CERN bits-console) every
 (SQLite FTS5) in this database; a section of a few lines comes with its subsections.
 The site's own GitLab (`GITLAB_API_URL`'s host) is read through its API with the
 console's read token, so a project kept private is read as the console reads it; its
-sections are then answered to any signed-in user of the chat.
+sections are then answered to any signed-in user of the chat. What the answers say is
+the model's, from what it read: whoever can commit markdown to those repositories
+writes them too, and a line of a build's log can still steer an explanation ("the fix
+is to run ..."), though it is marked as data. The console shows an answer as text
+(a few markdown forms, links only to its sources' hosts) and says it can be wrong.
 With `BITS_CHAT_EMBED_MODEL` (an Ollama embedding model, e.g. `embeddinggemma`) the
 worker also gives each section a vector, and a question finds sections by meaning as well
 as by its words (one embedding call per question; ten sections instead of six). Limits: one question at a time per user,

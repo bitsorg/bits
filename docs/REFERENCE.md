@@ -305,8 +305,10 @@ Three commands, one per step:
    `bits publish`);
 2. asks bits-console to pre-approve the build and prints a QR code, the approve
    link, and a short code. Open the link on your phone, check that the code
-   matches, and approve with your passkey. The approval binds the build's exact
-   package hashes;
+   matches, and approve with your passkey. The link and the code come together, so a
+   message that carries both proves nothing: check that the address and time the
+   page shows (the request as bits-console saw it) are yours. The approval binds the
+   build's exact package hashes;
 bits-orchestrator then certifies the build from its pre-approval, as soon as the
 build is in the store. If the approval is refused or times out, nothing is certified.
 
