@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import requests
+
 from console_backend.orch import approvals, db, events, nightlies as nl, schedules as sch, watches as w
 from test_orch_nightlies import Reader, _vars
 
@@ -46,7 +48,7 @@ ANSWER = (_pkt("%s refs/heads/main-old\n" % ("1" * 40))
 
 @patch("console_backend.orch.watches.socket.getaddrinfo", _addr("140.82.121.3"))
 class HeadTest(unittest.TestCase):
-    @patch("console_backend.orch.watches.requests.post")
+    @patch("console_backend.orch.watches.requests.Session.post")
     def test_the_branchs_own_line_of_a_protocol_v2_answer(self, post):
         post.return_value = Resp(200, ANSWER)
         self.assertEqual(w.head(REPO, "main"), "2" * 40)
@@ -62,7 +64,22 @@ class HeadTest(unittest.TestCase):
         w.head("https://gitlab.cern.ch/atlas/athena", "main")       # GitLab wants the .git
         self.assertEqual(post.call_args.args[0], "https://gitlab.cern.ch/atlas/athena.git/git-upload-pack")
 
-    @patch("console_backend.orch.watches.requests.post")
+    @patch("console_backend.orch.watches.requests.Session.post")
+    def test_it_connects_to_the_address_it_checked(self, post):
+        post.return_value = Resp(200, ANSWER)
+        w.head(REPO, "main")
+        self.assertEqual(post.call_args.kwargs["headers"]["Host"], "github.com")
+        with patch.dict(os.environ, {"https_proxy": "http://proxy:3128", "no_proxy": ""}):
+            self.assertNotIsInstance(w._session("140.82.121.3", REPO).get_adapter(REPO), w._Pinned)
+        with patch.dict(os.environ, {"no_proxy": "*"}):
+            s = w._session("140.82.121.3", REPO)
+        req = requests.Request("POST", REPO + "/git-upload-pack").prepare()
+        host, pool = s.get_adapter(req.url).build_connection_pool_key_attributes(req, True)
+        self.assertEqual((host["host"], pool["server_hostname"], pool["assert_hostname"]),
+                         ("140.82.121.3", "github.com", "github.com"))
+        self.assertEqual(w._public(REPO)[1], "140.82.121.3")
+
+    @patch("console_backend.orch.watches.requests.Session.post")
     def test_anything_but_a_whole_answer_is_an_error_not_no_branch(self, post):
         for bad in (Resp(401, b"Repository not found."), Resp(302), Resp(200, b"zzzz"), Resp(200, b""),
                     Resp(200, ANSWER[:-4]), Resp(200, ANSWER[:30]), Resp(200, _pkt("ERR upload-pack: not our ref") + b"0000"),
@@ -77,7 +94,7 @@ class HeadTest(unittest.TestCase):
             with self.assertRaisesRegex(w.WatchError, "no whole answer"):
                 w.head(REPO, "main")
 
-    @patch("console_backend.orch.watches.requests.post")
+    @patch("console_backend.orch.watches.requests.Session.post")
     def test_only_a_public_https_host(self, post):
         post.return_value = Resp(200, ANSWER)
         for ip in ("127.0.0.1", "10.1.2.3", "169.254.169.254", "::1", "fd00::1", "192.168.0.1"):
@@ -88,6 +105,60 @@ class HeadTest(unittest.TestCase):
             with self.assertRaises(w.WatchError):
                 w.head(url, "main")
         post.assert_not_called()
+
+
+def _tls_server(name, dir_):
+    """An HTTPS server on 127.0.0.1 with a certificate for *name*: (server, its cert file)."""
+    import datetime, http.server, ssl, threading
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, name)])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), False)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), True).sign(key, hashes.SHA256()))
+    cf, kf = os.path.join(dir_, "c.pem"), os.path.join(dir_, "k.pem")
+    open(cf, "wb").write(cert.public_bytes(serialization.Encoding.PEM))
+    open(kf, "wb").write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                           serialization.NoEncryption()))
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = self.headers["Host"].encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cf, kf)
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, cf
+
+
+class PinnedTest(unittest.TestCase):
+    def test_the_name_is_not_resolved_again_and_its_certificate_is_checked(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        srv, cf = _tls_server("repo.invalid", d)            # .invalid: never resolves
+        self.addCleanup(srv.shutdown)
+        url = "https://repo.invalid:%d/x.git/git-upload-pack" % srv.server_port
+        with patch.dict(os.environ, {"no_proxy": "*", "NO_PROXY": "*"}):
+            s = w._session("127.0.0.1", url)
+            r = s.post(url, data=b"x", verify=cf, timeout=5, headers={"Host": "repo.invalid"})
+            self.assertEqual((r.status_code, r.text), (200, "repo.invalid"))
+            with self.assertRaises(requests.exceptions.SSLError):      # another name: refused
+                s.post(url.replace("repo.invalid", "other.invalid"), data=b"x", verify=cf, timeout=5)
+            with self.assertRaises(requests.exceptions.ConnectionError):   # unpinned: no such host
+                requests.post(url, data=b"x", verify=cf, timeout=5)
 
 
 class _Watched(unittest.TestCase):

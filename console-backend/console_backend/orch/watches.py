@@ -20,6 +20,8 @@ import time
 import urllib.parse
 
 import requests
+import requests.adapters
+import requests.utils
 
 from . import db, events, nightlies, schedules
 
@@ -47,10 +49,31 @@ def _no_auth(r):                   # not the worker's ~/.netrc: these are anyone
     return r
 
 
+class _Pinned(requests.adapters.HTTPAdapter):
+    """Connects to *addr*, the address _public checked, and verifies the host's
+    certificate by its name: a name that resolves anew to an internal address is not reached."""
+
+    def __init__(self, addr):
+        self.addr = addr
+        super().__init__(max_retries=0)
+
+    def build_connection_pool_key_attributes(self, request, verify, cert=None):
+        host, pool = super().build_connection_pool_key_attributes(request, verify, cert)
+        return dict(host, host=self.addr), dict(pool, server_hostname=host["host"],
+                                                assert_hostname=host["host"])
+
+
+def _session(addr, url):
+    """Pinned to *addr*, unless a proxy is set for *url*: then the proxy resolves the name."""
+    s = requests.Session()
+    if not requests.utils.get_environ_proxies(url):
+        s.mount("https://", _Pinned(addr))
+    return s
+
+
 def _public(url):
-    """The upload-pack URL of *url*; WatchError unless its host is public (DNS is
-    read again on connect: this keeps out a mistyped or internal host, not a
-    rebinding one, which only sees an ls-refs request)."""
+    """(the upload-pack URL of *url*, the address to connect to); WatchError unless
+    every address of its host is public."""
     u = urllib.parse.urlsplit(url)
     try:
         port = u.port or 443
@@ -59,15 +82,18 @@ def _public(url):
     if u.scheme != "https" or not u.hostname:
         raise WatchError("%s: not an https URL" % url)
     try:
-        addrs = {a[4][0] for a in socket.getaddrinfo(u.hostname, port, proto=socket.IPPROTO_TCP)}
+        addrs = list(dict.fromkeys(a[4][0] for a in socket.getaddrinfo(u.hostname, port,
+                                                                       proto=socket.IPPROTO_TCP)))
     except (OSError, UnicodeError) as e:
         raise WatchError("%s: %s" % (url, e))
+    if not addrs:
+        raise WatchError("%s: no address" % url)
     for a in addrs:
         if not ipaddress.ip_address(a.split("%")[0]).is_global:
             raise WatchError("%s: %s is not a public address" % (url, a))
     path = u.path.rstrip("/")
     return urllib.parse.urlunsplit(("https", u.netloc, (path if path.endswith(".git") else path + ".git")
-                                    + "/git-upload-pack", "", ""))
+                                    + "/git-upload-pack", "", "")), addrs[0].split("%")[0]
 
 
 def _body(r, url):
@@ -109,20 +135,25 @@ def _refs(data, url):
 def head(url, branch):
     """The commit at the head of *branch* of the repository at *url* (https, a
     public host), or '' when it has no such branch."""
-    target, ref = _public(url), "refs/heads/" + branch
+    (target, addr), ref = _public(url), "refs/heads/" + branch
     body = _pkt("command=ls-refs\n") + b"0001" + _pkt("ref-prefix %s\n" % ref) + b"0000"
+    s = _session(addr, target)
     try:
-        r = requests.post(target, data=body, timeout=(5, 10), stream=True, allow_redirects=False,
-                          auth=_no_auth, headers={
-                              "Content-Type": "application/x-git-upload-pack-request",
-                              "Accept": "application/x-git-upload-pack-result", "Git-Protocol": "version=2",
-                              "Accept-Encoding": "identity", "User-Agent": "git/2 bits-orchestrator"})
-    except requests.RequestException as e:
-        raise WatchError("%s: %s" % (url, str(e)[:200]))
-    if r.status_code != 200:
-        r.close()
-        raise WatchError("%s: HTTP %s" % (url, r.status_code))
-    return _refs(_body(r, url), url).get(ref, "")
+        try:
+            r = s.post(target, data=body, timeout=(5, 10), stream=True, allow_redirects=False,
+                       auth=_no_auth, headers={
+                           "Host": urllib.parse.urlsplit(target).netloc,
+                           "Content-Type": "application/x-git-upload-pack-request",
+                           "Accept": "application/x-git-upload-pack-result", "Git-Protocol": "version=2",
+                           "Accept-Encoding": "identity", "User-Agent": "git/2 bits-orchestrator"})
+        except requests.RequestException as e:
+            raise WatchError("%s: %s" % (url, str(e)[:200]))
+        if r.status_code != 200:
+            r.close()
+            raise WatchError("%s: HTTP %s" % (url, r.status_code))
+        return _refs(_body(r, url), url).get(ref, "")
+    finally:
+        s.close()
 
 
 def _kv(conn, key):
