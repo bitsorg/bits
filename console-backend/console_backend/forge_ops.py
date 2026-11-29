@@ -164,18 +164,6 @@ class GitLabForge:
         return self._json("POST", "/repository/commits",
                           {"branch": branch, "commit_message": message, "actions": actions})
 
-    def put_file(self, path, branch, content_b64, message):
-        """Create or update a repo file (base64 content) on `branch`. Upsert: PUT
-        when it exists, else POST. Raises ForgeError on failure."""
-        p = "/repository/files/%s" % self._seg(path)
-        method = "PUT" if self._file_exists(path, branch) else "POST"
-        return self._json(method, p, {"branch": branch, "content": content_b64,
-                                      "encoding": "base64", "commit_message": message})
-
-    def delete_file(self, path, branch, message):
-        p = "/repository/files/%s" % self._seg(path)
-        return self._json("DELETE", p, {"branch": branch, "commit_message": message})
-
     def set_ci_variable(self, key, value):
         """Upsert a project CI/CD variable: PUT if it exists, else POST. Kept
         unprotected/unmasked (these are refs/flags, not secrets)."""
