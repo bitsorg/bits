@@ -227,7 +227,8 @@ def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
         warning("%s: variable %s is the number %r; quote it if it is a version",
                 spec["package"], k, v)
       v = str(v)
-    variables[k] = resolve_spec_data(spec, v, defaults, branch_basename, branch_stream)
+    variables[k] = resolve_spec_data(
+      spec, v, defaults, branch_basename, branch_stream, default_vars=default_vars)
   if "source" in spec:
     spec["source"] = resolve_spec_data(spec, spec["source"], defaults, branch_basename, branch_stream)
   if "sources" in spec:

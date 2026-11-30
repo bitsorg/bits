@@ -132,6 +132,24 @@ class TestRecipeLayout(unittest.TestCase):
             with self.subTest(ref=ref):
                 self.assertEqual(GitReader(f'dist:Foo@{ref}', root)().strip(), recipe(name).strip())
 
+    def test_generated_packages_can_opt_into_defaults_variables(self):
+        contextual = self.directory / 'contextual'
+        contextual.mkdir()
+        (contextual / 'packages.py').write_text(
+            'def getPackagesWithDefaults(registry, config_dir, variables):\n'
+            '    if variables.get("enabled"):\n'
+            '        registry["contextual"] = {"version": variables["version"]}\n')
+        legacy = self.directory / 'legacy'
+        legacy.mkdir()
+        (legacy / 'packages.py').write_text(
+            'def getPackages(registry, config_dir):\n'
+            '    registry["legacy"] = {"version": "1"}\n')
+
+        root = str(self.directory)
+        self.assertEqual(getGeneratedPackages(root)[root], {"legacy": {"version": "1"}})
+        self.assertEqual(getGeneratedPackages(root, {"enabled": True, "version": "2"})[root],
+                         {"legacy": {"version": "1"}, "contextual": {"version": "2"}})
+
     def test_generated_packages_and_includes_use_repo_root(self):
         primary = self.directory / 'primary'
         primary.mkdir()
