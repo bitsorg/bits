@@ -467,7 +467,7 @@ See: [File layout](REFERENCE.md#file-layout).
 
 ### A command in my Configure() hook failed but the build carried on as if nothing happened - why?
 
-Inside bits-recipe-tools hooks `set -e` does not apply: the include files run the hooks as one chain (`Prepare && Configure && Make && …`) and bash switches `set -e` off in functions called from such a chain. Only the last command of a hook decides whether it fails, so add `|| return 1` to every earlier command that can fail.
+With bits-recipe-tools older than 0.0.38: the include files ran the hooks as one chain (`Prepare && Configure && Make && …`), and bash switches `set -e` off in functions called from such a chain, so only the last command of a hook decided whether it failed. From 0.0.38 each hook runs as a plain command and `set -e` applies in it: the first failing command fails the build (add `|| true` where a failure is fine).
 
 See: [Error handling in recipes — how failures are detected](COOKBOOK.md#error-handling-in-recipes--how-failures-are-detected).
 

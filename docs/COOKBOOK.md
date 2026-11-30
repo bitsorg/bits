@@ -567,15 +567,16 @@ Run() {
 }
 ```
 
-**Inside bits-recipe-tools hooks, `set -e` does not apply.** The include files run the hooks as one chain (`Prepare && Configure && Make && …`), and bash switches `set -e` off inside functions called from such a chain. In `Prepare()`, `Configure()`, `Make()` and the other hooks only the **last** command decides whether the hook fails, so add `|| return 1` to every earlier command that can fail:
+**Inside bits-recipe-tools hooks, `set -e` applies** (bits-recipe-tools 0.0.38 and later): the include files run each hook as a plain command, so the first command that fails in `Prepare()`, `Configure()`, `Make()` or any other hook fails the build there, and with `pipefail` so does a pipeline any part of which fails (a `grep` matching nothing, a writer cut off by `| head`). A command whose failure is fine needs `|| true`:
 
 ```bash
 Make() {
-  wget "$url" || return 1
-  tar xf "$tarball" || return 1
+  rm -r "$stale_dir" || true     # may not be there
   make -j"$JOBS"
 }
 ```
+
+Before 0.0.38 the hooks ran as one chain (`Prepare && Configure && Make && …`), where bash switches `set -e` off, and only a hook's last command decided whether it failed; recipes written for that (`|| return 1` after each command) still work.
 
 **Pitfall 2 — `pipefail` turns a legitimately non-zero pipeline element into a build failure.** A common idiom such as `grep -rl PATTERN . | xargs sed ...` aborts the whole build when `grep` finds no match (exit 1) — even though "no match" is fine. Guard the element whose non-zero exit is acceptable:
 
