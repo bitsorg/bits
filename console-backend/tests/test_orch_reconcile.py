@@ -702,6 +702,18 @@ class WorkerStepsTest(_DB):
         names = [n for n, _ in w.steps]
         self.assertEqual(names[names.index("trace") + 1:names.index("trace") + 3], ["scan", "history"])
 
+    def test_an_owned_set_is_matched_against_the_store_by_a_collector(self):
+        w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_OWNS_SET": "1"}))
+        names = [n for n, _ in w.steps]
+        self.assertEqual(names[names.index("trace") + 1], "store_match")
+        self.assertIn("store_match", worker.COLLECTORS)
+        seen = []
+        w.deps.store = lambda: ("s3", "bkt")
+        with patch.object(worker.certified, "match_store", lambda conn, store: seen.append(store)):
+            dict(w.steps)["store_match"]()
+        self.assertEqual(seen, [("s3", "bkt")])
+        self.assertNotIn("store_match", [n for n, _ in worker.Worker(self.conn, config.Settings(env={})).steps])
+
     def test_the_cvmfs_status_step_follows_index_when_asked_for(self):
         w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_CVMFS_STATUS": "1"}))
         names = [n for n, _ in w.steps]

@@ -31,7 +31,7 @@ import threading
 import time
 
 from .. import config, store_admin
-from . import (actions, approvals, authority, build_queue, certifier, chat, cvmfs_status, db, events,
+from . import (actions, approvals, authority, build_queue, certified, certifier, chat, cvmfs_status, db, events,
                failures, kinds, mirror, nightlies, outside, phases, reconcile, sbom_history,
                sbom_scan, schedules, shadow, store_problems, trace, watches)
 
@@ -39,7 +39,7 @@ log = logging.getLogger("bits_orchestrator")
 # Steps that record what the outside world says, and the nightly results read from them:
 # no other step waits for them.
 COLLECTORS = ("collect", "nightly_results", "backfill", "store_problems", "phases", "trace", "scan",
-              "history")
+              "history", "store_match")
 STALE_S = 3600                     # the collectors with no step ended this long: a failing step
 RESTARTS = 3                       # their thread stopped this often in an hour: not started again
 
@@ -124,6 +124,10 @@ class Worker:
             # store says whose manifests these are.
             self.steps.insert(len(self.steps) - 3, ("mirror", self._mirror))
             self.steps.insert(len(self.steps) - 3, ("marker", self._marker))
+            # Each certified BOM against its build's copy in the store (shadow.py did it
+            # before M8b; without it the set stayed "unchecked").
+            at = [n for n, _ in self.steps].index("trace") + 1
+            self.steps.insert(at, ("store_match", lambda: certified.match_store(self._c(), self.deps.store())))
         if settings.chat_url:
             # The help chat's docs index, from GitHub.
             self.steps.insert(len(self.steps) - 2, ("chat_docs", lambda: chat.step(self.conn, settings)))

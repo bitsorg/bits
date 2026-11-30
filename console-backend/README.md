@@ -301,7 +301,8 @@ main pipeline (the first imports the whole tree), each adding and removing BOMs 
 that commit did; after it, the worker's own. Every addition and removal is an event (`certified.added`,
 `certified.removed`) with the path, group, architecture, build and sha256. Each
 BOM is also matched to its build's copy in the store, ignoring the
-`certified_by` certification adds (`same`, `differs`, `absent`). The shadow
+`certified_by` certification adds (`same`, `differs`, `absent`): by the shadow, and once
+the worker owns the set (`BITS_ORCH_OWNS_SET`) by its `store_match` collector. The shadow
 computes every certification from the set as well (sign runs of mode `set`);
 the two must agree. `GET /ops/certified` lists the set, `GET
 /ops/certified/bom/{sha256}` returns one BOM.

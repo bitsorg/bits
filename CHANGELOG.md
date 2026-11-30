@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** Orchestrator: once the worker owns the certified set (`BITS_ORCH_OWNS_SET`), each certified BOM is again matched to its build's copy in the store (`same`, `differs`, `absent`), by a collector step: only the shadow did it, which does not run then, so the set stayed `unchecked` and a store copy changed since went unseen.
 - **[Fix]** `bits enter`, `load`, `setenv`, `q`: without `-a`, the architectures of `sw/MODULES/` and of `sw/` are taken together, newest first: a `MODULES/<arch>` that an earlier `enter` made in an empty `sw` (the community's CVMFS arch) hid every arch built since, so their packages were not found.
 - **[Fix]** Orchestrator: a database marked as behind the outside audit copy (`outside.behind`) is cleared when the worker starts and the copy is no longer ahead (fixed, or the URL pointed at the right copy): only `outside recover` cleared it, so nothing, the console's included, could record an event again.
 - **[Feature]** bits-console backend: a community's admins can hide a release from the risk-over-time chart (`POST /ops/sbom/history/hidden`), a test package built once say, and show it again: it is still recorded meanwhile, and each change is an event. `GET /ops/sbom/history` lists the hidden ones under `hidden`.
