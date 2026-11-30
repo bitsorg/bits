@@ -289,15 +289,26 @@ class Worker:
             log.warning("cannot compare with the outside audit copy (%s); signing waits until"
                         " it is in step", e)
             return
-        if gap:
-            with db.transaction(self.conn):
-                self.conn.execute("INSERT INTO kv (key, value) VALUES ('outside.behind', ?)"
-                                  " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                                  (json.dumps({"seq": gap[0], "outside": gap[1]}),))
-            raise outside.OutsideError(
-                "this database ends at event %d, the outside audit copy at %d: it was restored"
-                " from an older copy. With the worker stopped, run `python -m"
-                " console_backend.orch.outside recover --by <you>`" % gap)
+        if not gap:      # an earlier start's mark: cleared once the copy is not ahead (fixed)
+            try:
+                clear = not outside.ahead(self.conn, self.outside)     # diverged: kept
+            except outside.OutsideError as e:
+                log.warning("cannot compare with the outside audit copy (%s)", e)
+                return
+            if clear:
+                with db.transaction(self.conn):
+                    if self.conn.execute("DELETE FROM kv WHERE key = 'outside.behind'").rowcount:
+                        log.warning("the outside audit copy is no longer ahead of this database:"
+                                    " events are recorded again")
+            return
+        with db.transaction(self.conn):
+            self.conn.execute("INSERT INTO kv (key, value) VALUES ('outside.behind', ?)"
+                              " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                              (json.dumps({"seq": gap[0], "outside": gap[1]}),))
+        raise outside.OutsideError(
+            "this database ends at event %d, the outside audit copy at %d: it was restored"
+            " from an older copy. With the worker stopped, run `python -m"
+            " console_backend.orch.outside recover --by <you>`" % gap)
 
     def start(self):
         self._check_outside()

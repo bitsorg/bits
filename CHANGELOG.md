@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** Orchestrator: a database marked as behind the outside audit copy (`outside.behind`) is cleared when the worker starts and the copy is no longer ahead (fixed, or the URL pointed at the right copy): only `outside recover` cleared it, so nothing, the console's included, could record an event again.
 - **[Feature]** bits-console backend: a community's admins can hide a release from the risk-over-time chart (`POST /ops/sbom/history/hidden`), a test package built once say, and show it again: it is still recorded meanwhile, and each change is an event. `GET /ops/sbom/history` lists the hidden ones under `hidden`.
 - **[Fix]** `bits cvmfs publish`: in a store the orchestrator certifies (`MANIFESTS/orchestrator.json`), a package without a signed entry whose architecture has no signed manifest is refused unless this run built it (a nightly's dated path still takes it): anyone who could delete the manifest from the store got the packages of that architecture published on the build manifest alone.
 - **[Fix]** bits-console backend: the `BITS_CLI_PENDING_PER_ADDRESS` (4) cap on pending `bits login` and `bits certify` requests is per user an address names, with a ceiling of `BITS_CLI_PENDING_PER_HOST` (8, at most 8) per address: the users of a shared login node shared the 4, so one of them could lock out the others. The stores of pending pre-approvals and manifests to sign hold 72 (were 32 and 64), the logins' 128 (was 32), so 8 addresses fill none.

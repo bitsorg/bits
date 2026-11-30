@@ -390,6 +390,9 @@ worker signs only while it is in step (checked within
 `BITS_ORCH_SIGN_OUTSIDE_MINUTES`, 10); `python -m
 console_backend.orch.outside recover --by <you> --mirror <bits-manifests checkout>`, with
 the worker stopped, brings a restored database up to the outside copy's events.
+A worker that starts and finds the copy no longer ahead (the copy fixed, or
+`BITS_ORCH_AUDIT_URL` pointed at the right one) clears that mark and records again;
+one ahead on another chain keeps it (the alarm says so), as does no copy set.
 
 **The CVMFS status document** (`orch/cvmfs_status.py`, with
 `BITS_ORCH_CVMFS_STATUS=1`): the worker writes the console's `cvmfs-status.json`

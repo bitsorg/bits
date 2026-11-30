@@ -315,6 +315,25 @@ class RecoverTest(_DB):
         with db.transaction(self.conn):
             events.append(self.conn, "worker.started", "worker", events.WORKER, {})
 
+    def test_a_start_whose_outside_copy_is_no_longer_ahead_records_again(self):
+        # NEGATIVE CONTROL: keep the mark when there is no gap and the append raises.
+        from types import SimpleNamespace
+        from console_backend.orch import worker
+        self.restored()
+        w = SimpleNamespace(outside=self.out, conn=self.conn)
+        with self.assertRaises(outside.OutsideError):
+            worker.Worker._check_outside(w)
+        r = dict(self.out.rows[1], payload='{"x":1}')      # ahead, but another chain: kept
+        self.out.rows[1] = dict(r, hash=events._digest(r["prev_hash"], r))
+        worker.Worker._check_outside(w)
+        with self.assertRaises(RuntimeError), db.transaction(self.conn):
+            events.append(self.conn, "worker.started", "worker", events.WORKER, {})
+        del self.out.rows[2:]                         # the copy re-pointed: not ahead now
+        with self.assertLogs("bits_orchestrator", "WARNING"):
+            worker.Worker._check_outside(w)
+        with db.transaction(self.conn):
+            events.append(self.conn, "worker.started", "worker", events.WORKER, {})
+
     def test_signing_waits_for_a_comparison_after_start(self):
         from types import SimpleNamespace
         from console_backend.orch import worker

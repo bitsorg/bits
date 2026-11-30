@@ -282,6 +282,12 @@ def behind(conn, client):
     return mine, theirs
 
 
+def ahead(conn, client):
+    """Whether the outside copy holds more events than this database (linked or not)."""
+    last = _last(conn)
+    return int(client.head().get("seq") or 0) > (last["seq"] if last else 0)
+
+
 def _well_formed(o):
     """An event as this database writes them (what events._public can read)."""
     try:
