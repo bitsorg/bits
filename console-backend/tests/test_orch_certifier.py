@@ -474,12 +474,21 @@ class _StoreBase(CertifierBase):
 
 class RecoveredTest(CertifierBase):
     def test_a_build_decertified_after_the_restored_copy_needs_a_new_approval(self):
+        # NEGATIVE CONTROL: without the refused builds' query, the new approval is not asked.
         self.approve()
         self.conn.execute("INSERT INTO kv (key, value) VALUES ('certify.decertified', ?)",
                           (json.dumps({"b2": db.now_ms() + 1000}),))
         self.certify()
-        self.assertIn("a new build certifies it", self.rows()["*"]["reason"])
+        self.assertIn("a new pre-approval certifies it", self.rows()["*"]["reason"])
         self.assertEqual(self.writer.puts, [])
+        self.certify()                                         # nothing newer: not again
+        self.assertEqual(self.kinds().count("certify.refused"), 1)
+        self.conn.execute("UPDATE kv SET value = ? WHERE key = 'certify.decertified'",
+                          (json.dumps({"b2": db.now_ms() - 5000}),))
+        self.conn.execute("UPDATE certify_runs SET updated_ms = updated_ms - 10000")
+        self.approve()                                         # approved again, after
+        self.certify()
+        self.assertEqual(self.rows()["el9"]["state"], "signed")
 
 
 class NumberInPlaceTest(_StoreBase):

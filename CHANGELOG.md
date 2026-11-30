@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** Orchestrator: a pipeline build whose certification was refused or failed is certified again once a newer console pre-approval of it is in force: its action's key left out the approval, so a new pre-approval was never asked, and a build decertified after a restored database's copy needed a whole new build.
 - **[Fix]** Orchestrator: once the worker owns the certified set (`BITS_ORCH_OWNS_SET`), each certified BOM is again matched to its build's copy in the store (`same`, `differs`, `absent`), by a collector step: only the shadow did it, which does not run then, so the set stayed `unchecked` and a store copy changed since went unseen.
 - **[Fix]** `bits enter`, `load`, `setenv`, `q`: without `-a`, the architectures of `sw/MODULES/` and of `sw/` are taken together, newest first: a `MODULES/<arch>` that an earlier `enter` made in an empty `sw` (the community's CVMFS arch) hid every arch built since, so their packages were not found.
 - **[Fix]** Orchestrator: a database marked as behind the outside audit copy (`outside.behind`) is cleared when the worker starts and the copy is no longer ahead (fixed, or the URL pointed at the right copy): only `outside recover` cleared it, so nothing, the console's included, could record an event again.

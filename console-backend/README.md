@@ -328,7 +328,9 @@ since the store content it vouches for is unchanged. With the build queue, only 
 the queue started is certified (one started in GitLab by hand is refused: its variables
 were never checked). Only the build's console pre-approval approves it: the
 worker requests a `certify` action already approved by it, and nobody can
-approve one in the console. It runs on a thread of its own: the build's BOMs
+approve one in the console. A build refused or failed is asked again once a newer
+pre-approval of it is in force (one decertified since a restored database's copy
+needs one). It runs on a thread of its own: the build's BOMs
 from the store, the certified set at its latest version as the baseline, bits'
 merge and store check, and per architecture: the approver an admin of the
 build's group (the set vouches for the rest), the key policy for every group, none being a refusal. The

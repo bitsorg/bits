@@ -180,7 +180,8 @@ def trigger(conn, settings, console):
     """Request a certification for each new build that asked for one. Returns
     how many were requested. A build waiting for a pre-approval is looked at
     again only once one is in force (or its wait is over), without reading
-    GitLab before that."""
+    GitLab before that; one refused or failed, when a pre-approval newer than
+    that decision is."""
     if not settings.orch_certify:
         return 0
     write_prefix(settings)
@@ -205,6 +206,12 @@ def trigger(conn, settings, console):
         " CAST(b.pipeline_id AS TEXT) AND a.created_ms <= ? AND a.expires_ms > ? AND"
         " (a.revoked_ms IS NULL OR a.revoked_ms > ?))) ORDER BY b.recorded_ms LIMIT ?",
         (since, now - WAIT_MS, now, now, now, PER_PASS)).fetchall()
+    rows += conn.execute(
+        base + "c.state IN ('refused', 'failed') AND EXISTS (SELECT 1 FROM approvals a WHERE"
+        " a.kind = 'preapproval' AND a.via = 'console' AND a.subject = CAST(b.pipeline_id AS"
+        " TEXT) AND a.created_ms > c.updated_ms AND a.created_ms <= ? AND a.expires_ms > ? AND"
+        " (a.revoked_ms IS NULL OR a.revoked_ms > ?)) ORDER BY b.recorded_ms LIMIT ?",
+        (since, now, now, now, PER_PASS)).fetchall()
     from .. import forge_ops
     n = 0
     for a in conn.execute(
@@ -300,9 +307,12 @@ def _consider(conn, settings, console, r):
     def signing(conn, _row):
         _upsert(conn, pid, bid, "*", "signing", "", approval_id=pre["id"],
                 approver=pre["approver"])
+    # One action a build; a refused or failed one is asked again under its newer approval.
+    again = r["decided"] in ("refused", "failed")
+    key = "certify:%d:%s" % (pid, bid) + (":%d" % pre["id"] if again else "")
     actions.request_preapproved(
         conn, KIND, {"pipeline": str(pid), "build_id": bid}, events.WORKER,
-        str(r["community"] or community).lower(), pre, "certify:%d:%s" % (pid, bid),
+        str(r["community"] or community).lower(), pre, key,
         cause="pipeline:%d" % pid, also=signing)
     return 1
 
@@ -739,9 +749,7 @@ def run(params, deps):
                                              " 'certify.decertified'").fetchone() or ["{}"])[0])
             if bid in since and a["created_ms"] < since[bid]:
                 raise Refused("build %s was decertified after the database copy it was"
-                              " recovered from: %s" % (bid, "a new pre-approval certifies it"
-                                                       if pid == NO_PIPELINE else
-                                                       "a new build certifies it"))
+                              " recovered from: a new pre-approval certifies it" % bid)
             rows = conn.execute("SELECT * FROM certify_runs WHERE pipeline_id = ? AND build_id = ?"
                                 " AND arch != '*' AND approval_id = ?", (pid, bid, a["id"])).fetchall()
             if not rows or any(_overtaken(r) for r in rows):
