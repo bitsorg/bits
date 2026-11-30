@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** bits-console backend: a community's admins can hide a release from the risk-over-time chart (`POST /ops/sbom/history/hidden`), a test package built once say, and show it again: it is still recorded meanwhile, and each change is an event. `GET /ops/sbom/history` lists the hidden ones under `hidden`.
 - **[Fix]** `bits cvmfs publish`: in a store the orchestrator certifies (`MANIFESTS/orchestrator.json`), a package without a signed entry whose architecture has no signed manifest is refused unless this run built it (a nightly's dated path still takes it): anyone who could delete the manifest from the store got the packages of that architecture published on the build manifest alone.
 - **[Fix]** bits-console backend: the `BITS_CLI_PENDING_PER_ADDRESS` (4) cap on pending `bits login` and `bits certify` requests is per user an address names, with a ceiling of `BITS_CLI_PENDING_PER_HOST` (8, at most 8) per address: the users of a shared login node shared the 4, so one of them could lock out the others. The stores of pending pre-approvals and manifests to sign hold 72 (were 32 and 64), the logins' 128 (was 32), so 8 addresses fill none.
 - **[Fix]** `bits cvmfs publish`: a run outside CI takes a job id of its own (`local-<random>`, as `bits cvmfs stage` does), so two manual runs of one path by one user on one host no longer share a staging prefix (prepub removes a prefix once promoted).

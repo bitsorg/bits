@@ -927,6 +927,16 @@ class ApiTest(_DB):
         self.assertEqual(got("carol", "?community=other&days=0"), ["other"])
         self.assertEqual(got("dave"), [])
         self.assertEqual(self.client.get("/ops/sbom/history").status_code, 401)
+        post = lambda u, body: self.client.post("/ops/sbom/history/hidden", json=body,
+                                                headers={"Authorization": "Bearer %s" % u})
+        top = self._get("alice", "/ops/sbom/history").json()["releases"][0]["top"]
+        hide = {"community": "testbed", "top": top, "hidden": True}
+        self.assertEqual(post("dave", hide).status_code, 403)
+        self.assertEqual(post("alice", dict(hide, hidden="yes")).status_code, 400)
+        self.assertEqual(post("alice", dict(hide, top="nope")).status_code, 404)
+        self.assertEqual(post("alice", hide).json(), {"hidden": True, "changed": True})
+        self.assertEqual(got("alice"), [])
+        self.assertEqual(self._get("alice", "/ops/sbom/history").json()["hidden"][0]["top"], top)
 
     def test_scans_are_those_of_ones_communities_and_their_findings_their_admins(self):
         from console_backend.orch import api, sbom_scan

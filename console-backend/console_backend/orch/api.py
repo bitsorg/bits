@@ -27,6 +27,8 @@
     GET  /ops/sbom/names?community=    the package names in them
     GET  /ops/sbom/history?community=&days=   each release's open findings and risk
                                        over time, and when its builds came out
+    POST /ops/sbom/history/hidden      {community, top, hidden}: a release off the
+                                       chart (a test package), or back: by its admins
     GET  /ops/sbom/vulnerabilities/{id}?community=&limit=   the builds it was found in
     GET  /ops/sbom/plan?community=     upgrade plans: per release line, and converged
                                        across those of the caller's communities
@@ -834,6 +836,31 @@ async def sbom_risk_history(request: Request, community: str = "", days: int = 9
     out = await run_in_threadpool(_read, sbom_history.history, communities=mine,
                                   days=max(0, min(int(days), 3660)))
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/ops/sbom/history/hidden")
+async def hide_sbom_release(request: Request):
+    """A release hidden from the risk chart, or shown again, by an admin of its community."""
+    data = await _caller(request)
+    p = await _body(request)
+    community, top = str(p.get("community") or "").strip().lower(), str(p.get("top") or "")
+    if not community or not await run_in_threadpool(_may_act, data, community):
+        raise HTTPException(403, "not an admin of community %r" % community)
+    hide = p.get("hidden")
+    if not isinstance(hide, bool):
+        raise HTTPException(400, "expected {community, top, hidden: true|false}")
+
+    def write():
+        with _open() as conn:
+            return sbom_history.set_hidden(conn, community, top, hide, data["user"])
+    try:
+        changed = await run_in_threadpool(write)
+    except sbom_history.Unknown as e:
+        raise HTTPException(404, str(e))
+    if changed:
+        audit.record("sbom_release_hidden" if hide else "sbom_release_shown", user=data["user"],
+                     community=community, top=top)
+    return {"hidden": hide, "changed": changed}
 
 
 @router.get("/ops/sbom/vulnerabilities/{vuln_id}")

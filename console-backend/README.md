@@ -417,6 +417,9 @@ scanned build; a release is a community's top-level package, whose compiler and
 build-type variants share their sources. A day with a build but no record
 (before the first record) gets that build's counts as they are when recorded. `GET /ops/sbom/history?community=&days=`
 serves it with today's point computed afresh (the Vulnerabilities page's chart).
+A community's admins may hide a release from it, a test package built once say
+(`POST /ops/sbom/history/hidden` `{community, top, hidden}`, an event each): it is
+then only listed (`hidden`), and still recorded, so shown again it has its history.
 
 **The help chat** (`orch/chat.py`, `orch/chat_docs.py`, with `BITS_CHAT_URL`, the
 address of Ollama on this host, e.g. `http://127.0.0.1:11434`, or from a container

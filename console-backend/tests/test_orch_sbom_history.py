@@ -158,7 +158,31 @@ class HistoryTest(unittest.TestCase):
         out = sbom_history.history(self.conn, communities={"lcg"}, days=20, now=_ms("2026-10-10"))
         self.assertEqual([p[0] for p in self._points(out, "LCG")], ["2026-10-01", "2026-10-10"])
         self.assertEqual(sbom_history.history(self.conn, communities=set()),
-                         {"releases": [], "builds": []})
+                         {"releases": [], "builds": [], "hidden": []})
+
+    def test_a_hidden_release_is_only_listed_and_still_recorded(self):
+        # NEGATIVE CONTROL: history() not filtering on hidden() and LCG stays charted.
+        now = _ms("2026-10-10")
+        sbom_history.snapshot(self.conn, now=now)
+        self.assertTrue(sbom_history.set_hidden(self.conn, "lcg", "LCG", True, "bob", now=now))
+        self.assertFalse(sbom_history.set_hidden(self.conn, "lcg", "LCG", True, "bob", now=now))
+        with self.assertRaises(sbom_history.Unknown):             # no such release of lcg
+            sbom_history.set_hidden(self.conn, "lcg", "O2Physics", True, "bob")
+        out = sbom_history.history(self.conn, days=0, now=now)
+        self.assertEqual([r["top"] for r in out["releases"]], ["O2Physics"])
+        self.assertEqual({m["top"] for m in out["builds"]}, {"O2Physics"})
+        self.assertEqual(out["hidden"], [{"community": "lcg", "top": "LCG", "by": "bob", "ms": now}])
+        self.assertEqual(sbom_history.history(self.conn, communities={"alice"}, now=now)["hidden"], [])
+        self.assertEqual(sbom_history.snapshot(self.conn, now=_ms("2026-10-11")), 2)   # still recorded
+        kinds = [r[0] for r in self.conn.execute("SELECT kind FROM events WHERE kind LIKE 'sbom.release%'")]
+        self.assertEqual(kinds, ["sbom.release_hidden"])
+        self.conn.execute("UPDATE sbom_scans SET db_built = '' WHERE build_id LIKE 'lcg%'")
+        self.assertTrue(sbom_history.set_hidden(self.conn, "lcg", "LCG", False, "bob"))   # not scanned: still
+        self.conn.execute("UPDATE sbom_scans SET db_built = 'd'")
+        out = sbom_history.history(self.conn, days=0, now=_ms("2026-10-11"))
+        self.assertEqual([p[0] for p in self._points(out, "LCG")],
+                         ["2026-09-01", "2026-10-01", "2026-10-10", "2026-10-11"])
+        self.assertEqual(out["hidden"], [])
 
 
 if __name__ == "__main__":

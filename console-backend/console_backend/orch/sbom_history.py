@@ -14,16 +14,20 @@ Once a day the worker records each release's counts and risk (sbom_history),
 so a build grows riskier as new vulnerabilities are published. A day with no
 record but a build of the release (before the first record, or the worker
 down) gets that build's counts as they are when it is recorded, the days of
-about BACKFILL builds a pass. Today's point is computed afresh."""
+about BACKFILL builds a pass. Today's point is computed afresh.
+
+A community's admins may hide a release from the chart (a test package built
+once, say): it is still recorded, so shown again it has its whole history."""
 
 import datetime
 import json
 
-from . import db, sbom_scan, vuln_triage
+from . import db, events, sbom_scan, vuln_triage
 from .sbom_plan import SEVERITY_RISK
 from .sbom_scan import FINDINGS_INDEX, SEVERITIES
 
 DAY_KEY = "sbom.history.day"       # kv: the day whose records are complete
+HIDDEN_KEY = "sbom.history.hidden" # kv: {community: {top: {by, ms}}}, the releases not charted
 BACKFILL = 50                      # earlier days' builds counted in one pass (one day at least)
 
 
@@ -155,18 +159,55 @@ def snapshot(conn, now=None):
     return len(rows) + len(back)
 
 
+def hidden(conn, communities=None):
+    """{community: {top: {by, ms}}}: the releases hidden from the chart."""
+    r = conn.execute("SELECT value FROM kv WHERE key = ?", (HIDDEN_KEY,)).fetchone()
+    doc = json.loads(r[0]) if r else {}
+    return {c: tops for c, tops in doc.items() if communities is None or c in communities}
+
+
+class Unknown(ValueError):
+    """No scanned build is of that release."""
+
+
+def set_hidden(conn, community, top, hide, by, now=None):
+    """Hide a release of *community* from the chart, or show it again (one no longer
+    scanned too); an event says who did. False when it already was so."""
+    now = db.now_ms() if now is None else now
+    if hide and not any(v[1] == top for v in _builds(conn, {community}).values()):
+        raise Unknown("%s has no release %r" % (community, top))
+    with db.transaction(conn):
+        doc = hidden(conn)
+        tops = doc.setdefault(community, {})
+        if hide == (top in tops):
+            return False
+        if hide:
+            tops[top] = {"by": by, "ms": now}
+        else:
+            del tops[top]
+        conn.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE"
+                     " SET value = excluded.value",
+                     (HIDDEN_KEY, json.dumps({c: t for c, t in doc.items() if t}, sort_keys=True)))
+        events.append(conn, "sbom.release_hidden" if hide else "sbom.release_shown",
+                      "release:%s/%s" % (community, top), events.Actor("person", by),
+                      {"community": community, "top": top})
+    return True
+
+
 def history(conn, communities=None, days=90, now=None):
     """{"releases": [{community, top, points: [{day, build_id, <severities>, risk, risks}]}],
-    "builds": [{community, top, build_id, day}]}: the releases of *communities*
-    (None: all) over the last *days* (0: all), oldest point first: the records,
-    and today's point afresh."""
+    "builds": [{community, top, build_id, day}], "hidden": [{community, top, by, ms}]}:
+    the releases of *communities* (None: all) over the last *days* (0: all), oldest
+    point first: the records, and today's point afresh; those hidden only listed."""
     now = db.now_ms() if now is None else now
     since = _day(now - days * 86400000) if days else ""
     today = _day(now)
-    builds = _builds(conn, communities)
+    off = hidden(conn, communities)
+    builds = {b: v for b, v in _builds(conn, communities).items() if v[1] not in off.get(v[0], {})}
     points = {}                                     # (community, top) -> {day: point}
     for r in conn.execute("SELECT * FROM sbom_history WHERE day >= ? AND day < ?", (since, today)):
-        if communities is None or r["community"] in communities:
+        if (communities is None or r["community"] in communities) \
+                and r["top"] not in off.get(r["community"], {}):
             points.setdefault((r["community"], r["top"]), {})[r["day"]] = dict(
                 {k: r[k] for k in SEVERITIES}, day=r["day"], build_id=r["build_id"], risk=r["risk"],
                 risks=json.loads(r["risks"] or "{}"))
@@ -181,4 +222,5 @@ def history(conn, communities=None, days=90, now=None):
     marks = sorted(({"community": c, "top": t, "build_id": b, "day": d}
                     for b, (c, t, d) in builds.items() if d >= since),
                    key=lambda m: (m["day"], m["build_id"]))
-    return {"releases": releases, "builds": marks}
+    gone = [dict(v, community=c, top=t) for c, tops in sorted(off.items()) for t, v in sorted(tops.items())]
+    return {"releases": releases, "builds": marks, "hidden": gone}

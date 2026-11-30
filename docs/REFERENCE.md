@@ -1717,7 +1717,9 @@ identify, and a build with none is not scannable: its zero findings say nothing.
 severity and their risk over time: a release is a community's top-level package
 (its compiler and build-type variants share their sources), recorded once a day
 from its newest scanned build (earlier builds at their publish days, with their
-counts when recorded).
+counts when recorded). A release its community's admins hid (`POST
+/ops/sbom/history/hidden` `{community, top, hidden: true}`; `false` shows it again)
+is left out of it and only listed under `hidden`; it is still recorded.
 
 A scan also indexes the SBOM, for the admins of the build's community:
 `GET /ops/sbom/packages?name=&version=` lists the scanned builds that contain a
