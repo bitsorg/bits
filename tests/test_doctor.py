@@ -838,7 +838,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
              patch("bits.commands.doctor.command.get_package_list", side_effect=fake_gpl), \
              patch("bits.commands.doctor.command.parse_defaults",
                    return_value=(None, {}, [], {})), \
-             patch("bits.commands.doctor.command.read_defaults", return_value={}), \
+             patch("bits.commands.doctor.command.read_defaults_with_variables", return_value={}), \
              patch("bits.commands.doctor.command.validate_defaults",
                    return_value=(True, "", ["release"])), \
              patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
@@ -876,7 +876,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
              patch("bits.commands.doctor.command.get_package_list", side_effect=fake_gpl), \
              patch("bits.commands.doctor.command.parse_defaults",
                    return_value=(None, {}, [], {})), \
-             patch("bits.commands.doctor.command.read_defaults", return_value={}), \
+             patch("bits.commands.doctor.command.read_defaults_with_variables", return_value={}), \
              patch("bits.commands.doctor.command.validate_defaults",
                    return_value=(True, "", ["release"])), \
              patch("bits.commands.doctor.command.banner") as banner:

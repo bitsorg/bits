@@ -246,13 +246,13 @@ def _apply_provider_override(spec, pkg, overrides, defaults, default_vars):
   return spec
 
 
-def _try_read_spec(pkg_lower: str, config_dir: str, taps: dict):
+def _try_read_spec(pkg_lower: str, config_dir: str, taps: dict, default_vars=None):
   """Try to locate and parse only the YAML header of *pkg_lower*.
 
   Returns an ``OrderedDict`` spec on success, ``None`` if the recipe is not
   found on the current ``BITS_PATH`` (without terminating the process).
   """
-  generated = get_generated_packages(config_dir)
+  generated = get_generated_packages(config_dir, default_vars)
   for pkg_dir in get_config_paths(config_dir):
     gen_pkgs_for_dir = generated.get(pkg_dir, {})
     if pkg_lower in gen_pkgs_for_dir:
@@ -952,7 +952,7 @@ def fetch_repo_providers_iteratively(
       if pkg in resolved:
         spec = resolved[pkg]
       else:
-        spec = _try_read_spec(pkg_lower, config_dir, taps)
+        spec = _try_read_spec(pkg_lower, config_dir, taps, default_vars)
         if spec is None:
           not_found.add(pkg)
           continue

@@ -153,7 +153,7 @@ class InitTestCase(unittest.TestCase):
     @patch("bits.commands.init.git")
     @patch("bits.commands.init.update_reference_repo_spec")
     @patch("bits.recipes.reader.open")
-    @patch("bits.commands.init.read_defaults")
+    @patch("bits.commands.init.read_defaults_with_variables")
     def test_doRealInit(self, mock_read_defaults, mock_open, mock_update_reference, mock_git, mock_os, mock_exists, mock_path,  mock_info, mock_banner) -> None:
       fake_dist = {"repo": "alisw/alidist", "ver": "master"}
       mock_open.side_effect = lambda x: {

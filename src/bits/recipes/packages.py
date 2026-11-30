@@ -186,7 +186,7 @@ def get_package_list(packages, specs, config_dir, prefer_system, no_system,
   taken_from_system = {}      # package -> (spec, check output), for system_info
   tracking_env_cache = {}
   packages = packages[:]
-  generated_packages = get_generated_packages(config_dir)
+  generated_packages = get_generated_packages(config_dir, (defaults_meta or {}).get("variables"))
   valid_defaults = []  # empty list: all OK; None: no valid default; non-empty list: list of valid ones
   if provider_dirs is None:
     provider_dirs = {}

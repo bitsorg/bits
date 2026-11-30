@@ -11,7 +11,8 @@ from bits.cmd import credential_free_env, getstatusoutput
 from bits.errors import BitsError
 from bits.scm.git import git, Git
 from bits.log import banner, debug, die_on_error, error, info, warning
-from bits.recipes.defaults import parse_defaults, read_defaults, validate_defaults, incompatible_flavor_defaults
+from bits.recipes.defaults import (
+    parse_defaults, read_defaults_with_variables, validate_defaults, incompatible_flavor_defaults)
 from bits.recipes.packages import get_package_list
 from bits.build.workarea import update_reference_repo_spec
 from bits.commands.shared_options import add_dry_run_help
@@ -291,7 +292,9 @@ def bits_init(args):
   # Use standard functions supporting overrides and taps. Ignore all disables
   # and system packages as they are irrelevant in this context
   specs = {}
-  defaults_reader = lambda: read_defaults(args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture)
+  defaults_reader = lambda: read_defaults_with_variables(
+    args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture,
+    getattr(args, "flavours", None))
   (err, overrides, taps, _defaults_meta) = parse_defaults([], defaults_reader, debug)
 
   # Native (provider) mode: make recipes in repository-providers reachable so a
@@ -319,7 +322,8 @@ def bits_init(args):
       fetch_repo_providers_iteratively(
         packages=[p["name"] for p in pkgs] + _seed, config_dir=args.configDir,
         work_dir=_wd, reference_sources=args.referenceSources,
-        fetch_repos=getattr(args, "fetchRepos", True), taps=taps)
+        fetch_repos=getattr(args, "fetchRepos", True), taps=taps,
+        default_vars=_defaults_meta.get("variables"))
     except Exception as _e:  # pylint: disable=broad-except
       debug("init: provider loading skipped (%r)", _e)
 
@@ -337,7 +341,8 @@ def bits_init(args):
                                          perform_validate_defaults=lambda spec : validate_defaults(spec, args.defaults),
                                          overrides=overrides,
                                          taps=taps,
-                                         log=debug)
+                                         log=debug,
+                                         defaults_meta=_defaults_meta)
   _bad_defaults, _missing_flavor = incompatible_flavor_defaults(valid_defaults, args.defaults, _defaults_meta)
   die_on_error(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +

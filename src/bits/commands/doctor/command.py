@@ -15,7 +15,7 @@ from bits.commands.shared_options import (
     _WarnAliasAction, _add_container_engine, _add_s3_connection_opts)
 from bits.cmd import DockerRunner, getstatusoutput
 from bits.recipes.defaults import (
-    incompatible_flavor_defaults, parse_defaults, read_defaults, validate_defaults)
+    incompatible_flavor_defaults, parse_defaults, read_defaults_with_variables, validate_defaults)
 from bits.errors import BitsError
 from bits.commands.doctor.checks import (
     CheckResult, FAIL, PASS, SKIP, WARN, _COLOUR, _RESET, _run_check_store_checks,
@@ -354,7 +354,8 @@ def bits_doctor(args, parser):
     system_info()
 
     specs = {}
-    defaults_reader = lambda: read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
+    defaults_reader = lambda: read_defaults_with_variables(
+      args.configDir, args.defaults, parser.error, args.architecture, getattr(args, "flavours", None))
     (err_def, overrides, taps, _defaults_meta) = parse_defaults(args.disable, defaults_reader, info)
     if err_def:
       raise BitsError(str(err_def))
@@ -379,7 +380,8 @@ def bits_doctor(args, parser):
                        perform_validate_defaults = perform_validate_defaults,
                        overrides               = overrides,
                        taps                    = taps,
-                       log                     = info)
+                       log                     = info,
+                       defaults_meta           = _defaults_meta)
 
   always_built = {x for x in specs} - from_system - own - failed
 

@@ -339,7 +339,7 @@ def parse_recipe(reader, generate_packages=None, visited=None):
   return err, spec, recipe
 
 
-def get_generated_packages(config_dir):
+def get_generated_packages(config_dir, default_vars=None):
   all_pkgs = {}
   pkg_dirs = get_config_paths(config_dir)
   def generated_in(directory, pkgdir):
@@ -353,7 +353,11 @@ def get_generated_packages(config_dir):
         die_on_error(True, "Failed to import generated-packages script %r: %s" % (packages_py, e))
         continue
       try:
-        pkg.getPackages(dir_pkgs, pkgdir)
+        with_defaults = getattr(pkg, "getPackagesWithDefaults", None)
+        if with_defaults is None:
+          pkg.getPackages(dir_pkgs, pkgdir)
+        else:
+          with_defaults(dir_pkgs, pkgdir, default_vars or {})
       except Exception as e:
         die_on_error(True, "Error running getPackages() in %r: %s" % (packages_py, e))
       sys.modules.pop("packages")
