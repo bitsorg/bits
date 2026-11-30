@@ -305,13 +305,61 @@ def package_write_paths(env: dict, workdir: str, build_workdir: str,
 
 
 def _sbpl_quote(path: str) -> str:
-    # SBPL string literals are delimited by double-quotes: a '"' in a path would
-    # end the literal and let the rest inject rules (e.g. write access to /etc).
-    if '"' in path:
+    # In an SBPL string a '"' ends it and a backslash escapes the next character
+    # (a final one, the closing quote): either would let the rest inject rules.
+    if '"' in path or "\\" in path:
         raise ValueError(
-            "path contains '\"' which cannot be safely embedded in an SBPL sandbox "
-            "profile: %r. Use a path without double-quote characters." % path)
+            "path contains '\"' or '\\' which cannot be safely embedded in an SBPL sandbox "
+            "profile: %r. Use a path without them." % path)
     return '"%s"' % path
+
+
+def check_paths(paths) -> None:
+    """Raise ValueError for a path a profile cannot hold, before the build starts
+    rather than at its first package built."""
+    for p in paths:
+        if p:
+            for d in _both(p):
+                _sbpl_quote(d)
+
+
+def refusal_at_start(opts) -> Optional[str]:
+    """Why the build's sandbox cannot run (the mode unavailable, a path its profile
+    cannot hold), or None: said before the build, not at its first package."""
+    try:
+        if resolve_sandbox_mode(opts.sandbox, bool(getattr(opts, "docker", False))) == "sandbox-exec":
+            dirs = [os.path.abspath(opts.workDir), os.environ.get("BITS_BUILD_WORK_DIR")]
+            check_paths(dirs + [os.environ.get("TMPDIR"), os.path.expanduser("~")]
+                        + list(getattr(opts, "sandboxAllowWrite", None) or ()))
+            return _tmpdir_overlap([d for d in dirs if d])
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def _tmpdir_overlap(workdirs) -> Optional[str]:
+    """Why $TMPDIR cannot be a write rule: it is the home or holds a work dir, or is
+    in one (every package's files would be writable); None when it can."""
+    t = (os.environ.get("TMPDIR") or "").rstrip("/")
+    if not os.path.isabs(t):
+        return None
+    t = os.path.realpath(t)
+    inside = lambda a, b: a == b or a.startswith(b.rstrip("/") + "/")
+    for d in [os.path.expanduser("~")] + list(workdirs):
+        d = os.path.realpath(d)
+        if inside(d, t) or (d != os.path.realpath(os.path.expanduser("~")) and inside(t, d)):
+            return ("$TMPDIR %s is or holds %s: a sandboxed build could write every package's"
+                    " files; set TMPDIR elsewhere" % (t, d))
+    return None
+
+
+def _tmpdir_rules(workdir) -> list:
+    """$TMPDIR, the compilers' temp dir, which may be elsewhere than the system's
+    (not when it is the home or overlaps the work dir: refused at the start)."""
+    t = (os.environ.get("TMPDIR") or "").rstrip("/")
+    if not os.path.isabs(t) or _tmpdir_overlap([workdir]):   # unset, relative, "/", or too wide
+        return []
+    return ["(allow file-write* (subpath %s))" % _sbpl_quote(d) for d in _both(t)]
 
 
 # Read anything but the credentials a recipe has no use for (a later rule wins).
@@ -374,6 +422,7 @@ def make_sbpl_profile(allow_network: bool, builddir: str, write=None, path=None,
         rules += ["(allow file-write-create file-write-mode file-write-owner file-write-times"
                   " file-write-flags (literal %s))" % _sbpl_quote(d)
                   for p in dirs for d in _both(p)]
+    rules += _tmpdir_rules(builddir)
     network_rule = "(allow network*)" if allow_network else ""
     content = _SBPL_TEMPLATE.format(
         read_deny_rules="\n".join(_credential_read_rules(builddir)),

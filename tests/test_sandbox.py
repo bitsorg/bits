@@ -516,6 +516,67 @@ class MakeSbplProfileTests(unittest.TestCase):
             os.unlink(path)
 
 
+    def test_tmpdir_is_writable_wherever_it_is(self):
+        # NEGATIVE CONTROL: without _tmpdir_rules a $TMPDIR in the home is denied.
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for value, rule in ((tmp + "/", '(subpath "%s")' % os.path.realpath(tmp)),
+                            ("rel/tmp", None), ("/", None)):
+            with patch.dict(os.environ, {"TMPDIR": value}):
+                path = make_sbpl_profile(allow_network=False, builddir="/sw")
+            with open(path) as fh:
+                content = fh.read()
+            os.unlink(path)
+            if rule:
+                self.assertIn(rule, content)
+            else:
+                self.assertNotIn('(subpath "/")', content)
+                self.assertNotIn("rel/tmp", content)
+
+    def test_a_quote_or_backslash_in_a_path_is_refused_before_the_build(self):
+        for bad in ('/sw/a"b', "/sw/a\\b", "/sw/end\\"):
+            with self.assertRaises(ValueError):
+                make_sbpl_profile(allow_network=False, builddir=bad)
+            with self.assertRaises(ValueError):
+                sandbox.check_paths(["/sw", bad])
+        sandbox.check_paths(["/sw", None, ""])
+
+    def test_the_build_says_so_before_its_first_package(self):
+        opts = types.SimpleNamespace(sandbox="sandbox-exec", docker=False, workDir='/sw/a"b')
+        with patch("bits_helpers.sandbox.sandbox_exec_available", return_value=True), \
+             patch("bits_helpers.sandbox.sandbox_exec_refusal", return_value=None):
+            self.assertIn("cannot be safely embedded", sandbox.refusal_at_start(opts))
+            opts.workDir = "/sw"
+            self.assertIsNone(sandbox.refusal_at_start(opts))
+        with patch("bits_helpers.sandbox.podman_available", return_value=False):
+            opts.sandbox = "podman"
+            self.assertIn("podman is not available", sandbox.refusal_at_start(opts))
+        opts.sandbox = "off"
+        self.assertIsNone(sandbox.refusal_at_start(opts))
+
+    def test_a_tmpdir_that_is_the_home_or_overlaps_the_work_dir_is_refused(self):
+        # NEGATIVE CONTROL: no overlap check and the home or work dir becomes writable.
+        home, work = tempfile.mkdtemp(), tempfile.mkdtemp()
+        for d in (home, work):
+            self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(work, "sw", "TMPX"))
+        opts = types.SimpleNamespace(sandbox="sandbox-exec", docker=False,
+                                     workDir=os.path.join(work, "sw"))
+        with patch("bits_helpers.sandbox.sandbox_exec_available", return_value=True), \
+             patch("bits_helpers.sandbox.sandbox_exec_refusal", return_value=None), \
+             patch.dict(os.environ, {"HOME": home}):
+            for tmp, refused in ((home, True), (work, True), (os.path.join(work, "sw", "TMPX"), True),
+                                 (os.path.join(home, "tmp"), False)):
+                with patch.dict(os.environ, {"TMPDIR": tmp}):
+                    why = sandbox.refusal_at_start(opts)
+                    self.assertEqual(bool(why), refused, (tmp, why))
+                    path = make_sbpl_profile(allow_network=False, builddir=opts.workDir)
+                    with open(path) as fh:
+                        rule = '(subpath "%s")' % os.path.realpath(tmp) in fh.read()
+                    os.unlink(path)
+                    self.assertEqual(rule, not refused, tmp)
+
+
 # ---------------------------------------------------------------------------
 # The macOS sandbox: one package's own files, nesting, the default
 # ---------------------------------------------------------------------------

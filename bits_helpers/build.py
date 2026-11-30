@@ -3978,6 +3978,12 @@ def doBuild(args, parser):
     from bits_helpers.sandbox import default_mode
     args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), _system_opt("sandbox", None),
                                 bool(getattr(args, "docker", False)))
+  # A sandbox that cannot run, or a path its profile cannot hold: said now, not at
+  # the first package built.
+  if not args.dryRun:
+    from bits_helpers.sandbox import refusal_at_start
+    _why = refusal_at_start(args)
+    dieOnError(bool(_why), "sandbox: %s" % _why)
   # The cache of sources builds download themselves (issue #129), if any.
   args.fetchCache = fetch_cache.cache_name(_system_opt("fetch_cache", None))
   # Tests of the top package (--run-tests, or run_tests: under system:). Not hashed.
