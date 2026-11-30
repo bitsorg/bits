@@ -585,6 +585,35 @@ class NumberInPlaceTest(_StoreBase):
                                           self.writer), 0)
 
 
+    def test_a_half_written_first_manifest_is_made_again_from_the_set(self):
+        # NEGATIVE CONTROL: only the store's .sig as the baseline and the re-sign is refused
+        # (no manifest to withdraw from), so the architecture stays without one that verifies.
+        aid = self.approve()
+        put = self.writer.put_object
+
+        def body_only(Bucket, Key, Body, ContentType=None):
+            if Key.endswith(".sig"):
+                raise OSError("down")
+            return put(Bucket, Key, Body, ContentType)
+        self.writer.put_object = body_only
+        self.certify()                                         # el9's first: bytes, no .sig
+        self.writer.put_object = put
+        key = "%s-el9.json" % certifier.write_prefix(self.settings)
+        self.assertNotIn(key + ".sig", self.s3.docs)
+        self.conn.execute("UPDATE approvals SET revoked_ms = ? WHERE id = ?", (db.now_ms(), aid))
+        self.conn.execute("UPDATE actions SET not_before_ms = 0")
+        actions.run_due(self.conn, self.deps, lambda a, c: True, kinds={certifier.KIND})
+        half = json.loads(self.s3.docs[key])                   # never published: no baseline
+        again = json.dumps(dict(half, sequence=half["sequence"] + 1)).encode()
+        self.assertIn("would add", certifier.removal_only(self.settings, self.deps.store(), "el9",
+                                                          again, self.conn))
+        self.assertEqual(certifier.repair(self.conn, self.settings, self.deps.store(),
+                                          self.writer), 1)
+        actions.run_due(self.conn, self.deps, lambda a, c: True, kinds={certifier.WITHDRAW})
+        self.assertEqual(trust.verify_bytes(self.s3.docs[key], json.loads(
+            self.s3.docs[key + ".sig"]), self.trusted), self.kid)
+        self.assertEqual(self.written()["packages"], [])       # from the set: without b2
+
     def test_a_manifest_written_in_full_is_recorded_not_rolled_back(self):
         self.approve()
         self.certify()                                         # sequence 1, written

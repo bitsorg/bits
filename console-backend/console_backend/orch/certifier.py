@@ -851,22 +851,47 @@ def removal_only(settings, store, arch, body, conn=None):
     the same group, and its sequence must follow that one's. With *conn*, an
     entry that only changed group is also kept when that group's own BOM in the
     set certifies it (one group stopped vouching for an object another one
-    certified too: the merge then names the other)."""
+    certified too: the merge then names the other). When the bytes in place do not
+    verify (half written, a first manifest's too), the baseline is the newest manifest
+    this database wrote for *arch*, none: empty; the sequence must follow both."""
     from bits_helpers import trust
     s3, bucket = store
     key = "%s-%s.json" % (write_prefix(settings), arch)
+    trusted = trust.load_trusted_keys()
     try:
         raw = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
-        env = json.loads(s3.get_object(Bucket=bucket, Key=key + ".sig")["Body"].read())
-    except ValueError:
-        return "the store's %s signature is not JSON" % arch
     except Exception as e:
         if shadow._missing(e):
             return "the store has no %s manifest to withdraw from" % arch
         raise
-    if trust.verify_bytes(raw, env, trust.load_trusted_keys()) is None:
+    try:
+        env = json.loads(s3.get_object(Bucket=bucket, Key=key + ".sig")["Body"].read())
+    except ValueError:
+        env = None
+    except Exception as e:
+        if not shadow._missing(e):
+            raise
+        env = None
+    old, floor = None, 0
+    if isinstance(env, dict) and trust.verify_bytes(raw, env, trusted):
+        old = json.loads(raw)
+    elif conn is not None:
+        # Not what is in place (never published, its approval maybe gone): what was.
+        prev = conn.execute("SELECT manifest, signature FROM certify_runs WHERE arch = ? AND"
+                            " written_ms IS NOT NULL AND manifest IS NOT NULL AND signature IS"
+                            " NOT NULL ORDER BY sequence DESC LIMIT 1", (arch,)).fetchone()
+        try:
+            if prev is None:
+                old = {"packages": []}
+            elif trust.verify_bytes(bytes(prev["manifest"]), json.loads(prev["signature"]), trusted):
+                old = json.loads(bytes(prev["manifest"]))
+            in_place = json.loads(raw).get("sequence")
+            floor = in_place if isinstance(in_place, int) and not isinstance(in_place, bool) else 0
+        except (ValueError, AttributeError):
+            old = None
+    if old is None:
         return "the store's %s manifest does not verify" % arch
-    old, new = json.loads(raw), json.loads(body)
+    new = json.loads(body)
     olds = [e for e in old.get("packages") or [] if isinstance(e, dict)]
     have, regroup = {_ident(e) for e in olds}, {_but_group(e) for e in olds}
     extra = [str(e.get("package") or e.get("hash")) for e in new.get("packages") or []
@@ -884,7 +909,7 @@ def removal_only(settings, store, arch, body, conn=None):
     if grown:
         return ("it would add approvals to %d entr(y/ies) (%s)"
                 % (len(grown), ", ".join(grown[:5])))
-    before = old.get("sequence") if isinstance(old.get("sequence"), int) else 0
+    before = max(old.get("sequence") if isinstance(old.get("sequence"), int) else 0, floor)
     if not isinstance(new.get("sequence"), int) or new["sequence"] <= before:
         return "its sequence does not follow the store's %d" % before
     return None

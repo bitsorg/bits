@@ -387,7 +387,9 @@ transaction; a certification overtaken by a withdrawal is made again; a
 half-written manifest is repaired on the next pass (it is written before its
 signature and refused until both are there; written in full: recorded;
 a withdrawal's: its signature put back; a certification's: the previous
-manifest back and a re-sign from the set). Every signature is an event, and the
+manifest back and a re-sign from the set; an architecture's first, with no previous:
+the re-sign from the set, checked against the newest manifest this database wrote for it, none:
+nothing to keep). Every signature is an event, and the
 daily limit counts them. With an outside copy (`BITS_ORCH_AUDIT_URL`), the
 worker signs only while it is in step (checked within
 `BITS_ORCH_SIGN_OUTSIDE_MINUTES`, 10); `python -m
