@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits compliance --enforce --key`: a signed manifest certified again between the check and the signing (its bytes up, its signature not yet) is waited for, up to 10 s, instead of failing the re-sign after the removals; one that still does not verify says it changed meanwhile and to run the command again.
 - **[Fix]** Orchestrator: an architecture whose first manifest was left half-written (its bytes, not its signature) is re-signed from the set at the next repair: when the manifest in place does not verify, the re-sign is checked against the newest one this database wrote for that architecture (none: it may keep nothing). It was refused (no manifest to withdraw from), and so was every withdrawal and refresh of that architecture until a new certification landed.
 - **[Change]** Docs: with bits-recipe-tools 0.0.38, `set -e` applies inside recipe hooks (`Prepare()`, `Configure()`, …): the first failing command fails the build; a failure that is fine needs `|| true`.
 - **[Fix]** `bits build` sandbox: under `sandbox-exec` a build may write to `$TMPDIR` wherever it is (only the system temp directories were allowed); a path with a backslash is refused like one with a double quote (it would escape the profile's string); and a sandbox that cannot run (`--sandbox=podman` without podman, `sandbox-exec` off macOS) or a path the profile cannot hold stops the build before it starts, not with a traceback at the first package built.

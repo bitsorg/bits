@@ -394,28 +394,57 @@ def _decertify_packages(console, groups, packages, dry_run):
     return failed
 
 
-def _resign_without(s3, bucket, keys, restricted, key_pem, dry_run, check=False):
+SIG_WAIT_TRIES, SIG_WAIT_S = 5, 2.0   # a manifest changed since the check: its .sig may follow
+
+
+def _resign_without(s3, bucket, keys, restricted, key_pem, dry_run, check=False, checked=None):
     """Sign each signed manifest in *keys* that lists a *restricted* package again
     without it, once it verifies; only entries its signer could certify stay. 1 on a failure.
-    *check*: the dry run's checks only, said only when one fails (before anything is deleted)."""
+    A certification writing between our manifest and our .sig leaves the two unmatched:
+    the manifest does not verify (fails closed) until it is signed again.
+    *check*: the dry run's checks only, said only when one fails (before anything is deleted).
+    *checked*: {key: sha256} the check fills in and the signing reads: a manifest changed
+    in between (a certification meanwhile) is waited for while it does not verify."""
+    import hashlib
     import shutil
     import tempfile
+    import time
     from bits_helpers import certify, trust
     signer = certify._LocalSigner(key_pem)
     kid, trusted, policy, rc = signer.key_id(), trust.load_trusted_keys(), trust.load_key_policy(), 0
     tmp = tempfile.mkdtemp(prefix="bits-enforce-")
     try:
         for key in sorted(keys):
+            changed = False
             try:
-                data = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
-                doc = json.loads(data)
-                pkgs = [e for e in doc.get("packages") or [] if isinstance(e, dict)]
+                for attempt in range(SIG_WAIT_TRIES + 1):
+                    data = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+                    doc = json.loads(data)
+                    pkgs = [e for e in doc.get("packages") or [] if isinstance(e, dict)]
+                    if not any(str(e.get("package", "")).lower() in restricted for e in pkgs):
+                        break
+                    sha = hashlib.sha256(data).hexdigest()
+                    if check and checked is not None:
+                        checked[key] = sha
+                    changed = changed or (not check and checked is not None
+                                          and checked.get(key) not in (None, sha))
+                    try:
+                        envelope = json.loads(s3.get_object(Bucket=bucket, Key=key + ".sig")["Body"].read())
+                    except Exception as exc:          # pylint: disable=broad-except
+                        from bits_helpers.orchestrated import _absent
+                        if not _absent(exc):
+                            raise                     # the store, not a .sig not up yet
+                        envelope = None
+                    signed_by = trust.verify_bytes(data, envelope, trusted)
+                    if signed_by or not changed or attempt == SIG_WAIT_TRIES:
+                        break
+                    time.sleep(SIG_WAIT_S)
                 if not any(str(e.get("package", "")).lower() in restricted for e in pkgs):
                     continue
-                envelope = json.loads(s3.get_object(Bucket=bucket, Key=key + ".sig")["Body"].read())
-                signed_by = trust.verify_bytes(data, envelope, trusted)
                 if not signed_by:
-                    raise ValueError("it does not verify against the trusted keys")
+                    raise ValueError("it does not verify against the trusted keys%s" % (
+                        " (it changed since the check: a certification meanwhile; run"
+                        " --enforce again, the removals are done)" if changed else ""))
                 if "sequence" in doc:
                     raise ValueError("bits-orchestrator numbered it; only it may sign it again")
                 kept = [e for e in pkgs if str(e.get("package", "")).lower() not in restricted
@@ -558,7 +587,9 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
     # the ones consumers read
     signed_keys = [k for k in keys if k.count("/") == 1 and k.endswith(".json")
                    and k.split("/")[-1].startswith("common-manifest")]
-    if key_pem and _resign_without(s3, bucket, signed_keys, restricted, key_pem, False, check=True):
+    checked = {}
+    if key_pem and _resign_without(s3, bucket, signed_keys, restricted, key_pem, False, check=True,
+                                   checked=checked):
         error("--enforce: nothing %s, as a signed manifest above could not be signed again",
               "would be removed" if dry_run else "removed")
         return 1
@@ -651,7 +682,8 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
                   "decertified; re-run this command (deletions are idempotent)")
             return 1
     elif key_pem:
-        return _resign_without(s3, bucket, signed_keys, restricted, key_pem, dry_run)
+        return _resign_without(s3, bucket, signed_keys, restricted, key_pem, dry_run,
+                               checked=checked)
     elif affected_archs and not dry_run:
         warning("no --key given: the signed manifests for %s still reference "
                 "the removed objects until the next certification (which drops "

@@ -309,6 +309,33 @@ class EnforceTestCase(unittest.TestCase):
                 self.assertFalse([c for c in said.call_args_list if " delete " in c.args[0]])
         self.assertNotIn(resolve_store_path("el9", "beef01") + "/Secret-1-1.el9.tar.gz", self.deleted)
 
+    def test_a_manifest_certified_again_meanwhile_is_waited_for(self):
+        # NEGATIVE CONTROL: no wait (SIG_WAIT_TRIES 0) and it is not signed again.
+        from bits_helpers import trust
+        pem, uploads = self.signed_store()
+        key = "MANIFESTS/common-manifest-el9.json"
+        new = json.dumps({"packages": [{"package": "Secret", "hash": "beef01"},
+                                       {"package": "New", "hash": "ee55"}]})
+        new_sig = json.dumps(trust.sign_bytes(new.encode(), trust.load_private_key(pem)))
+        objects, deleted = self.objects, self.deleted
+        before = objects[key], objects[key + ".sig"]
+
+        def delete_object(Bucket, Key):                    # after the check: certified again,
+            if not deleted:                                # its bytes first, the .sig later
+                objects[key] = new
+                del objects[key + ".sig"]
+            deleted.append(Key)
+        self.s3.delete_object = delete_object
+        with patch("time.sleep", lambda s: objects.__setitem__(key + ".sig", new_sig)), \
+             patch.object(compliance, "SIG_WAIT_S", 0):
+            self.assertEqual(self.enforce(pem), 0)
+        self.assertEqual(json.loads(uploads[key])["packages"], [{"package": "New", "hash": "ee55"}])
+        (objects[key], objects[key + ".sig"]), deleted[:] = before, []
+        with patch.object(compliance, "error") as said, patch("time.sleep"), \
+             patch.object(compliance, "SIG_WAIT_S", 0):    # the .sig never comes
+            self.assertEqual(self.enforce(pem), 1)
+        self.assertIn("changed since the check", str(said.call_args))
+
     def test_an_unusable_key_is_refused_before_anything_is_removed(self):
         with open(os.path.join(self.d, "bad.pem"), "w") as fh:
             fh.write("not a key")
