@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits enter`, `load`, `setenv`, `q`: without `-a`, the architectures of `sw/MODULES/` and of `sw/` are taken together, newest first: a `MODULES/<arch>` that an earlier `enter` made in an empty `sw` (the community's CVMFS arch) hid every arch built since, so their packages were not found.
 - **[Fix]** Orchestrator: a database marked as behind the outside audit copy (`outside.behind`) is cleared when the worker starts and the copy is no longer ahead (fixed, or the URL pointed at the right copy): only `outside recover` cleared it, so nothing, the console's included, could record an event again.
 - **[Feature]** bits-console backend: a community's admins can hide a release from the risk-over-time chart (`POST /ops/sbom/history/hidden`), a test package built once say, and show it again: it is still recorded meanwhile, and each change is an event. `GET /ops/sbom/history` lists the hidden ones under `hidden`.
 - **[Fix]** `bits cvmfs publish`: in a store the orchestrator certifies (`MANIFESTS/orchestrator.json`), a package without a signed entry whose architecture has no signed manifest is refused unless this run built it (a nightly's dated path still takes it): anyone who could delete the manifest from the store got the packages of that architecture published on the build manifest alone.

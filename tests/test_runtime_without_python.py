@@ -116,6 +116,20 @@ class RuntimeWithoutPythonTest(_Bits):
     self.assertFalse(self._python_ran())
 
 
+  def test_an_arch_built_after_an_enter_of_another_is_seen(self):
+    # NEGATIVE CONTROL: MODULES/ alone (the old detection) and A of el1 is listed.
+    shutil.rmtree(os.path.join(self.work, "sw", ARCH))
+    old, new = "x86_64-el1-gcc9-opt", "x86_64-el2-gcc9-opt"
+    _write(os.path.join(self.work, "sw", old, "A", "1-1", "etc", "modulefiles", "A"), "#%Module1.0\n")
+    os.makedirs(os.path.join(self.work, "sw", "MODULES", old))       # an earlier enter's
+    _write(os.path.join(self.work, "sw", new, "B", "1-1", "etc", "modulefiles", "B"), "#%Module1.0\n")
+    for d, t in ((os.path.join("MODULES", old), 1000), (old, 1000), (new, 2000)):
+      os.utime(os.path.join(self.work, "sw", d), (t, t))
+    r = self._bits("q")
+    self.assertEqual((r.returncode, r.stdout.split()), (0, ["B/1-1"]), r.stderr)
+    self.assertIn("several architectures", r.stderr)
+
+
 class WithoutWorkDirTest(_Bits):
   """A grid job: a community's CVMFS modules, no sw directory."""
 

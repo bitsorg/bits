@@ -979,13 +979,14 @@ if [[ -z "$_ARCH_GIVEN" ]]; then
   # reuse-from-modules overlays live under MODULES/<build_id>/<arch>, so MODULES/
   # can also hold <build_id> dirs with no CPU token — exclude those so an overlay
   # is never mistaken for an architecture.
+  # Those of MODULES/ and of the work dir together, newest first: a MODULES/<arch> an
+  # earlier enter made must not hide an arch built since.
   _present=()
-  [[ -n "$NO_WORK_DIR" ]] || for _d in "$WORK_DIR/MODULES" "$WORK_DIR"; do
-    for _a in $(ls -1t "$_d" 2> /dev/null); do
-      [[ -d "$_d/$_a" && "$_a" =~ (x86[-_]64|aarch64|arm64|ppc64le|ppc64|riscv64) ]] && _present+=("$_a")
-    done
-    (( ${#_present[@]} )) && break
-  done
+  [[ -n "$NO_WORK_DIR" ]] || while IFS= read -r _p; do
+    _a=${_p##*/}
+    [[ -d "$_p" && "$_a" =~ (x86[-_]64|aarch64|arm64|ppc64le|ppc64|riscv64) &&
+       " ${_present[*]} " != *" $_a "* ]] && _present+=("$_a")
+  done < <(ls -1td "$WORK_DIR"/MODULES/* "$WORK_DIR"/* 2> /dev/null)
   if [[ ${#_present[@]} -eq 1 ]]; then
     ARCHITECTURE="${_present[0]}"            # sole installed arch — no python spawn
   elif [[ ${#_present[@]} -gt 1 ]]; then
@@ -1007,7 +1008,7 @@ if [[ -z "$_ARCH_GIVEN" ]]; then
       for _m in "${ARGS[@]}"; do [[ "$_m" == -* ]] && continue; _want="${_m%%/*}"; break; done
       if [[ -n "$_want" ]]; then
         for _a in "${_present[@]}"; do
-          [[ -d "$WORK_DIR/MODULES/$_a/$_want" ]] && { ARCHITECTURE="$_a"; break; }
+          [[ -d "$WORK_DIR/MODULES/$_a/$_want" || -d "$WORK_DIR/$_a/$_want" ]] && { ARCHITECTURE="$_a"; break; }
         done
       fi
     fi
