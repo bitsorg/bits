@@ -1614,12 +1614,12 @@ It authenticates to bits-console with the session `bits login` keeps; without on
 ### bits login
 
 Logs this terminal in to bits-console and, with `--group`, gets the group's bits-store
-token. The console session goes to `~/.bits/console-session` (mode 0600), for 8 hours
+token. The console session goes to `~/.bits/console-session` (mode 0600), for 12 hours
 (`BITS_CLI_SESSION_TTL` on the console): it is what `bits compliance --enforce`,
 `bits store rm --stale-boms` and `bits trace` send to the console, which takes no
 GitLab token (`bits compliance --gitlab-token` is retired and ignored). The session reaches only what the CLI asks (`/me`, `/ops/certified`,
 `/ops/trace`, decertify actions); building, signing and administering stay with the
-console's own sign-in. When the console no longer knows it (it lasts 8 hours, and a
+console's own sign-in. When the console no longer knows it (it lasts 12 hours, and a
 console restart forgets it), the CLI says to run `bits login` again. The store token goes to `~/.bits/token` (mode 0600; `$BITS_STORE_TOKEN_FILE` when
 set, where bits then also reads it), so the store can be read and written without
 storage keys.

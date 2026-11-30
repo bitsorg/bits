@@ -282,7 +282,7 @@ class Settings:
         self.store_token_kid = e.get("BITS_STORE_TOKEN_KID", "")
         self.store_token_issuer = e.get("BITS_STORE_TOKEN_ISSUER", "")
         self.store_token_audience = e.get("BITS_STORE_TOKEN_AUDIENCE", "")
-        self.store_token_ttl = int(e.get("BITS_STORE_TOKEN_TTL", "28800") or "28800")
+        self.store_token_ttl = int(e.get("BITS_STORE_TOKEN_TTL", "43200") or "43200")  # 12 h
         # ... and the build jobs' (POST /ops/ci/store-token): a key of their own, signer
         # 'build' in bits-store's config, by its own proxy route (same proxy) or seed.
         self.store_build_token_sign_route = e.get("BITS_STORE_BUILD_TOKEN_SIGN_ROUTE", "")
@@ -317,7 +317,7 @@ class Settings:
         # ... and a token `bits login` gets (approved with a passkey): a day.
         self.store_cli_token_ttl = int(e.get("BITS_STORE_CLI_TOKEN_TTL", "86400") or "86400")
         # A terminal's console session (bits login): what its CLI sends instead of a GitLab token.
-        self.cli_session_ttl = int(e.get("BITS_CLI_SESSION_TTL", "28800") or "28800")
+        self.cli_session_ttl = int(e.get("BITS_CLI_SESSION_TTL", "43200") or "43200")  # 12 h
         # The pending CLI requests (bits login, sign, certify) of one user an address may
         # hold in each store, and of all its users (a shared login node): 0, no limit.
         self.cli_pending_per_address = int(e.get("BITS_CLI_PENDING_PER_ADDRESS", "4") or "4")

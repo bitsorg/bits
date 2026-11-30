@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** bits-console backend: a console session of `bits login` (`BITS_CLI_SESSION_TTL`) and a store token from the console's `POST /store/token` (`BITS_STORE_TOKEN_TTL`) last 12 hours by default (were 8): a working day and its evening. The store token of `bits login --group` keeps its day (`BITS_STORE_CLI_TOKEN_TTL`). A leaked token of the console's carries its group's admin capabilities for that long (revoked only by bits-store's `denied_jti`).
 - **[Fix]** `bits compliance --enforce --key`: a signed manifest certified again between the check and the signing (its bytes up, its signature not yet) is waited for, up to 10 s, instead of failing the re-sign after the removals; one that still does not verify says it changed meanwhile and to run the command again.
 - **[Fix]** Orchestrator: an architecture whose first manifest was left half-written (its bytes, not its signature) is re-signed from the set at the next repair: when the manifest in place does not verify, the re-sign is checked against the newest one this database wrote for that architecture (none: it may keep nothing). It was refused (no manifest to withdraw from), and so was every withdrawal and refresh of that architecture until a new certification landed.
 - **[Change]** Docs: with bits-recipe-tools 0.0.38, `set -e` applies inside recipe hooks (`Prepare()`, `Configure()`, …): the first failing command fails the build; a failure that is fine needs `|| true`.

@@ -102,5 +102,12 @@ class TestCORS(unittest.TestCase):
         self.assertIsNone(r.headers.get("access-control-allow-origin"))
 
 
+class TestLifetimes(unittest.TestCase):
+    def test_session_and_store_token_last_12_hours_by_default(self):
+        s = config.Settings(env={})
+        self.assertEqual((s.cli_session_ttl, s.store_token_ttl), (12 * 3600, 12 * 3600))
+        self.assertEqual(s.store_cli_token_ttl, 24 * 3600)
+
+
 if __name__ == "__main__":
     unittest.main()
