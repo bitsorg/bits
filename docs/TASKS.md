@@ -14,8 +14,7 @@ See: [Installing bits](USERGUIDE.md#installing-bits),
 ### Choose the platform to build for (`--architecture`)
 Pass a platform name such as `x86_64-el9`; the compiler and build type come from
 `--defaults`. Pick one with pre-built binaries to reuse them.
-See: [Before you start: pick the platform to build for](../README.md#before-you-start-pick-the-platform-to-build-for),
-[Platforms](USERGUIDE.md#platforms),
+See: [Platforms](USERGUIDE.md#platforms),
 [Finding a platform with pre-built binaries](USERGUIDE.md#finding-a-platform-with-pre-built-binaries).
 
 ### Build my community's software

@@ -13,8 +13,11 @@ markdown_extensions:
       permalink: true
   - pymdownx.superfences
 nav:
+  - Home: index.md
+  - Find what you need: TASKS.md
   - User Guide: USERGUIDE.md
   - Cookbook: COOKBOOK.md
   - Workflows: WORKFLOWS.md
+  - FAQ: FAQ.md
   - Reference: REFERENCE.md
   - Roadmap: ROADMAP.md
