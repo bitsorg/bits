@@ -314,9 +314,7 @@ build is in the store. If the approval is refused or times out, nothing is certi
 
 `bits certify` needs a store whose certified set bits-orchestrator owns: it has
 `MANIFESTS/orchestrator.json`. Any other store is refused before anything is
-uploaded; the certification merge request in a manifests repository is retired
-(`--manifests-remote`, `--ref`, `--gitlab-token` and `--certifier` are still accepted,
-with a warning, and ignored). In a store bits-orchestrator owns, `bits sign` refuses
+uploaded. In a store bits-orchestrator owns, `bits sign` refuses
 to sign, as it does in one whose marker cannot be read;
 `bits store rm --stale-boms --manifests-dir` and `bits compliance
 --enforce` request decertify actions from bits-console (`--console`, your
@@ -360,10 +358,8 @@ token goes to the console.
 
 `bits sign <manifests…> --key <ed25519.pem> -o common-manifest.json` merges
 published build manifests into one signed common manifest (the trust unit), after
-validating every hash against the S3 store (`--remote-store`; `--store` is the
-deprecated spelling). Instead of a local `--key`, CI can sign through a signing
-proxy (`--sign-via-proxy`; `--sign-via-service` is retired, as bits-console signs no
-more). An entry's group is its BOM's directory
+validating every hash against the S3 store (`--remote-store`). Instead of a local `--key`, CI can sign through a signing
+proxy (`--sign-via-proxy`). An entry's group is its BOM's directory
 (`manifests/<group>/`), else `--group`; an entry naming another is refused.
 `--no-store-check`
 does an offline dry merge. `--digest-cache FILE` keeps each store tarball's sha256
@@ -597,7 +593,7 @@ but are not enforced by CI.
 | `bits_helpers/init.py` | `bits init` — writable development checkouts |
 | `bits_helpers/doctor.py` | `bits doctor` — system-requirements checking |
 | `bits_helpers/clean.py` | `bits clean` — stale artifact removal from temporary build area |
-| `bits_helpers/cleanup.py` | `bits prune` (was `bits cleanup`) — LRU + disk-pressure eviction from persistent workDir; sentinel management |
+| `bits_helpers/cleanup.py` | `bits prune` — LRU + disk-pressure eviction from persistent workDir; sentinel management |
 | `bits_helpers/publish.py` | `bits publish` — copy, relocate and hand a package to cvmfs-prepub; bulk manifest upload to the S3 store; `bits certify` |
 | `bits_helpers/certify.py` | `bits sign` — merge BOMs, validate against the store, sign the common manifest |
 | `bits_helpers/trust.py` | Manifest signing and verification, trust-key directories, key policy (`trusted_index`) |
@@ -1084,7 +1080,7 @@ A command's own options come after it (`bits build -a ARCH PKG`, not `bits -a AR
 | Trust and compliance | [`certify`, `sign`](#bits-certify--bits-sign), [`verify`](#bits-verify), [`sbom`](#bits-sbom), [`compliance`](#bits-compliance) |
 | Binary store | [`store`](#bits-store--bits-cvmfs-admin--ci-groups) |
 
-Saved arguments from a `bits use` profile are inserted right after the sub-command, before your own (see [bits init](#bits-init)); `bits.rc` is no longer read.
+Saved arguments from a `bits use` profile are inserted right after the sub-command, before your own (see [bits init](#bits-init)).
 
 ---
 
@@ -1116,7 +1112,7 @@ Which packages, for which platform and defaults profiles, with which flavours an
 | `--annotate PACKAGE=COMMENT` | Store COMMENT in PACKAGE's build metadata when it is built or downloaded in this run. |
 | `--from-manifest FILE` | Rebuild the packages a manifest JSON file requested (`requested_packages`); versions and tarballs are resolved afresh, not pinned or checked against the manifest. `PACKAGE` is then optional: without it, the manifest's requested packages are built. See [§25 Build Manifest](#25-build-manifest). |
 | `--disable PACKAGE` | Do not build PACKAGE nor the dependencies only it needs (repeatable or comma-separated). |
-| `--prefer-system` | Always prefer system packages where supported. (`--always-prefer-system` is a kept alias.) |
+| `--prefer-system` | Always prefer system packages where supported. |
 | `--no-system [PACKAGES]` | Never use system packages for the comma-separated PACKAGES; bare, for any package. |
 | `--brew` | **macOS only.** Let a recipe that sources a system library from Homebrew run `brew install <formula>` on demand (during dependency resolution) when the formula is missing. Without it, such a recipe fails with a message naming the formula to install. Exported to recipe `prefer_system_check` scripts as `BITS_BREW=1`. See [macOS Homebrew system layer](#macos-homebrew-system-layer). |
 | `--no-auto-patch` | Do not apply recipe `patches:` automatically for any package in this build. The patch files are still staged in `$SOURCEDIR` and exported as `$PATCH0..$PATCH_COUNT`; each recipe must then apply them itself (e.g. with the `bits_apply_patches` helper). A single recipe or a defaults profile can also opt out with `auto_patch: false`. See [Controlling patch application](#controlling-patch-application). |
@@ -1162,7 +1158,7 @@ Build several packages at once, share the CPUs and memory between them, and watc
 | Option | Description |
 |--------|-------------|
 | `-j N`, `--jobs N` | Parallel compilation jobs per package. Default: CPU count. |
-| `--parallel [N]` | Number of packages to build at the same time. Bare `--parallel` uses 4; without it the build is serial (the default). With N>1 each build's `$JOBS` is divided across the builders so that together they do not oversubscribe the machine (see [Memory-aware parallelism](#memory-aware-parallelism)). `--builders` is a kept alias. |
+| `--parallel [N]` | Number of packages to build at the same time. Bare `--parallel` uses 4; without it the build is serial (the default). With N>1 each build's `$JOBS` is divided across the builders so that together they do not oversubscribe the machine (see [Memory-aware parallelism](#memory-aware-parallelism)). |
 | `--oversubscribe FACTOR` | CPU oversubscription factor (≥ 1.0) for the per-builder `-j` share: each package gets `ceil(jobs × FACTOR ÷ parallel)`, still clamped to `-j` and to the (unscaled) memory cap. Falls back to `build_oversubscribe:` in the active defaults, then 1.0. |
 | `--unleash-final` / `--no-unleash-final` | The final (top-level) package depends on all the others, so it always builds last and alone. Unleashing (on by default) gives it the full `-j` instead of the per-builder share; the `mem_per_job` cap still applies. `--no-unleash-final` keeps it on the per-builder share. Falls back to `build_unleash_final:` in the defaults `system:` block. Only affects `--parallel` > 1. |
 | `--critical-path-schedule` / `--no-critical-path-schedule` | Start ready `--parallel` jobs in order of their **critical path**: the longest chain, weighted by recorded build times, from the job to the final target, so the slowest chain starts as early as possible. Build times come from a previous run's `bits_build_stats.json`; without history, depth in the dependency graph is used. **On by default**; `--no-critical-path-schedule` starts jobs in the order they were queued. Falls back to `build_critical_path_schedule:` in the defaults `system:` block. Changes only the order, never what is built or any hash. |
@@ -1337,7 +1333,7 @@ bits deps [options] PACKAGE
 | `--defaults PROFILE` | Defaults profile(s); use `::` to combine (e.g. `release::myproject`). Default: `release`. |
 | `-a ARCH` | Architecture for dependency resolution. |
 | `--disable PACKAGE` | Assume PACKAGE, and the dependencies only it needs, are not built (repeatable or comma-separated). |
-| `--prefer-system` | Resolve as if system packages are used when compatible. (`--always-prefer-system` is a kept alias.) |
+| `--prefer-system` | Resolve as if system packages are used when compatible. |
 | `--no-system [PACKAGES]` | Never use system packages for PACKAGES (bare: any). |
 | `--neat` | Graph with transitive reduction. |
 | `--outdot FILE` | Keep the intermediate Graphviz dot file. |
@@ -1617,7 +1613,7 @@ Logs this terminal in to bits-console and, with `--group`, gets the group's bits
 token. The console session goes to `~/.bits/console-session` (mode 0600), for 12 hours
 (`BITS_CLI_SESSION_TTL` on the console): it is what `bits compliance --enforce`,
 `bits store rm --stale-boms` and `bits trace` send to the console, which takes no
-GitLab token (`bits compliance --gitlab-token` is retired and ignored). The session reaches only what the CLI asks (`/me`, `/ops/certified`,
+GitLab token. The session reaches only what the CLI asks (`/me`, `/ops/certified`,
 `/ops/trace`, decertify actions); building, signing and administering stay with the
 console's own sign-in. When the console no longer knows it (it lasts 12 hours, and a
 console restart forgets it), the CLI says to run `bits login` again. The store token goes to `~/.bits/token` (mode 0600; `$BITS_STORE_TOKEN_FILE` when
@@ -1968,7 +1964,7 @@ bits compliance --enforce [--dry-run] [--key PEM]     # admin
 | `PACKAGE ...` | _(none)_ | Group mode: audit exactly the resolved dependency closure of these roots (e.g. the group's meta-packages), discovering recipe repositories as `bits build` does (config dir, defaults profile, repository providers). |
 | `-c DIR`, `--search-path NAMES`, `-a ARCH`, `--defaults PROFILE`, `--disable PACKAGE` | as `bits build` | Group mode: how the closure is resolved. |
 | `--recipes DIR` | `.` | Without `PACKAGE`: recipe repository to audit (a directory of `*.sh` recipes). |
-| `--remote-store URL` | the site's `store.operations` (CERN: `lcgapp-bits-testing`) | S3 store to audit against the recipe flags (`https`, `b3://`, `s3://`). `$BITS_S3_STORE` changes the default. `--store` is the deprecated spelling. |
+| `--remote-store URL` | the site's `store.operations` (CERN: `lcgapp-bits-testing`) | S3 store to audit against the recipe flags (`https`, `b3://`, `s3://`). `$BITS_S3_STORE` changes the default. |
 | `--no-store-check` | off | Audit the recipes only. |
 | `--enforce` | off | ADMIN: purge non-compliant packages from the store (see below). |
 | `--dry-run` | off | With `--enforce`: print every action, touch nothing. |
@@ -2047,10 +2043,10 @@ bits init --dry-run --remote-store https://store.example.com/store
 | `-c DIR`, `--config-dir DIR` | `[build]` | Default recipe directory. |
 | `-w DIR`, `--work-dir DIR` | `[build]` | Default work/output directory. |
 | `--reference-sources DIR` | `[build]` | Default mirror directory. |
-| `--community NAME` | env only | Not saved; set `$BITS_COMMUNITY` or use `bits --community NAME build …` (the `aliBuild` wrapper sets it). `--organisation` is its former name. |
+| `--community NAME` | env only | Not saved; set `$BITS_COMMUNITY` or use `bits --community NAME build …` (the `aliBuild` wrapper sets it). |
 | `--providers URL` | env only | No build-time flag; set `$BITS_PROVIDERS`. |
 
-> **`bits.rc` has been retired.** Earlier versions read a `bits.rc` / `.bitsrc` / `~/.bitsrc` file; it is no longer read. Per-directory settings now live in a `bits use` profile (above); global settings come from environment variables: `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY`, `$BITS_PROVIDERS`, `$BITS_PATH` (recipe search path — see `--search-path`), `$BITS_S3_STORE`, `$BITS_PREREQUISITES_URL`, `$BITS_CVMFS_REPOS`. Display prefix and branding (`$BITS_PKG_PREFIX`, `$BITS_BRANDING`) are set by the `aliBuild` wrapper.
+> Per-directory settings live in a `bits use` profile (above). The `bits.rc` / `.bitsrc` / `~/.bitsrc` files of earlier versions are no longer read ([Renamed and removed](RENAMED.md)). Global settings come from environment variables: `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY`, `$BITS_PROVIDERS`, `$BITS_PATH` (recipe search path — see `--search-path`), `$BITS_S3_STORE`, `$BITS_PREREQUISITES_URL`, `$BITS_CVMFS_REPOS`. Display prefix and branding (`$BITS_PKG_PREFIX`, `$BITS_BRANDING`) are set by the `aliBuild` wrapper.
 
 **Saving frequently-used CLI args (`bits use`).** `bits use` records raw command-line arguments per directory so you don't retype them. `bits use --architecture x86_64-el9 --defaults gcc14::opt` saves to the `[common]` section (applied to every arch-aware command: `bits build` installs into the tree they make, and the commands that work on an installed tree, `q`, `enter`, `load`, `setenv`, `clean`, `prune`, `import`, `publish`, `certify` and `sign`, find it with them, see [bits enter](#bits-enter)); `bits use build --docker --sandbox off` saves to `[build]` (that command only). Saved args are injected right after the action and before your own args, so an explicit flag still wins. Saving a section replaces it, so give all of its args in one call. `bits use` (no args) shows the active profile and its source; `bits use --clear [SECTION]` clears it; `bits use --help` prints the forms (a `-h`/`--help` is never saved). Storage is two-tier: a local `./.bitsuse` when the directory is writeable and owned by you, otherwise a per-directory record under `~/.bits/use/` — so a choice persists even in a read-only checkout. A local `.bitsuse` is used only when you own it; otherwise it is ignored and the `~/.bits/use/` record applies. `.bitscmd`, the file's previous name, is still read as a fallback.
 
@@ -2076,7 +2072,7 @@ bits clean [options]
 
 ### bits prune
 
-Evict packages from a **persistent workDir** based on last-use age and/or available disk space. Intended for shared CI build caches where packages accumulate over time. (Formerly `bits cleanup`, which still works as a deprecated alias that warns.) See [User Guide §7 — bits prune](USERGUIDE.md#bits-prune--evict-packages-from-a-persistent-workdir) for full details.
+Evict packages from a **persistent workDir** based on last-use age and/or available disk space. Intended for shared CI build caches where packages accumulate over time. See [User Guide §7 — bits prune](USERGUIDE.md#bits-prune--evict-packages-from-a-persistent-workdir) for full details.
 
 ```bash
 bits prune [options]
@@ -2098,7 +2094,7 @@ Each run first gives an install tree without a sentinel (`.packages/<arch>/[<fam
 | `--disk-pressure-only` | — | Run only the disk-pressure pass; skip age-based eviction. |
 | `--retain` | off | Retention sweep over **all** architectures. Keeps the packages of the newest `--keep-builds` local build manifests per arch, and certified packages not yet on CVMFS. Evicts what is safe upstream (in the store, in the verified signed manifest **and** recorded as published to CVMFS), plus superseded attempts, orphan store tarballs, `BUILD/` dirs and dangling links. An arch whose signed manifest cannot be verified, or certifies nothing (a retired platform too), is skipped entirely. |
 | `--keep-builds N` | `2` | With `--retain`: build manifests to keep per architecture. |
-| `--remote-store URL` | _(none)_ | With `--retain`: store to derive the signed common manifests from, one per architecture on disk (`--store` is deprecated). |
+| `--remote-store URL` | _(none)_ | With `--retain`: store to derive the signed common manifests from, one per architecture on disk. |
 | `--trust-manifest PATH\|URL` | _(none)_ | With `--retain`: explicit signed common manifest(s), in addition to or instead of the store (repeatable). |
 | `--mark-published-from PATH\|URL` | _(none)_ | With `--retain`: backfill CVMFS publish markers (`.published/`) from a `cvmfs-status.json` record first, so released content becomes evictable. |
 | `--grace-days DAYS` | `1.0` | With `--retain`: never evict anything modified more recently. |
@@ -2299,12 +2295,12 @@ bits publish [--manifest [FILE]] [--remote-store URL]       # bulk S3 upload
 | `PACKAGE [VERSION]` | Package to publish; `VERSION` (optionally with revision) defaults to the latest build. |
 | `--cvmfs-target PATH` | Absolute CVMFS path the package will occupy. With `--release-view`, the CVMFS root the `Views/` tree lives under. |
 | `--module-target PATH` | CVMFS path of the separate modules tree; the package's `etc/modulefiles` are published there as an independent job. |
-| `--release-view NAME` | Publish the merged view of a release to `<cvmfs-target>/Views/NAME-<build_id>/<arch>/` instead of a package; the build id is read from the packages' `.meta.json`. (`--view` is the deprecated spelling.) |
+| `--release-view NAME` | Publish the merged view of a release to `<cvmfs-target>/Views/NAME-<build_id>/<arch>/` instead of a package; the build id is read from the packages' `.meta.json`. |
 | `--scratch-dir DIR` | Directory for the temporary CVMFS working copy (default: under the work directory's `TMP/`). |
 | `-w DIR`, `-a ARCH` | Work directory (default `sw`) and architecture. |
 | `-n`, `--dry-run` | Show what would be published, without submitting anything. |
 | `--manifest [FILE]`, `--from-manifest [FILE]` | Bulk-upload every package of a build manifest to the S3 store (`latest` by default). This is the mode when no `PACKAGE` is given. |
-| `--remote-store URL` | S3 store for the bulk upload, and the stores a package's tarball is fetched from when the work directory has none (default: `$BITS_S3_STORE`, else the built-in store). `--store` is the deprecated spelling. |
+| `--remote-store URL` | S3 store for the bulk upload, and the stores a package's tarball is fetched from when the work directory has none (default: `$BITS_S3_STORE`, else the built-in store). |
 | `--prepub-url URL` | cvmfs-prepub API base URL. Required for a CVMFS publish. |
 | `--prepub-token TOKEN` | API token (default `$PREPUB_API_TOKEN`). Each request is HMAC-signed and the secret never leaves the host; `--prepub-bearer-auth` sends it as an `Authorization: Bearer` header instead (only for a prepub running `auth_mode=bearer`). |
 | `--prepub-repo REPO`, `--prepub-path SUBPATH` | Repository and lease sub-path; derived from `--cvmfs-target` when omitted. |
@@ -2319,7 +2315,7 @@ Certification is asked for by `bits certify`, not
 
 ### bits certify / bits sign
 
-Make a build's binaries trusted for reuse: `bits certify` uploads what the store is missing, gets a passkey approval through bits-console, and bits-orchestrator certifies it; `bits sign` signs a build manifest (the former `bits certify`). Both are described, with their options, under [Publishing and certifying a build](#publishing-and-certifying-a-build--bits-publish-bits-certify) and [Signing — `bits sign`](#signing--bits-sign); `bits certify --help` and `bits sign --help` list every option.
+Make a build's binaries trusted for reuse: `bits certify` uploads what the store is missing, gets a passkey approval through bits-console, and bits-orchestrator certifies it; `bits sign` signs a build manifest. Both are described, with their options, under [Publishing and certifying a build](#publishing-and-certifying-a-build--bits-publish-bits-certify) and [Signing — `bits sign`](#signing--bits-sign); `bits certify --help` and `bits sign --help` list every option.
 
 ---
 
@@ -2358,8 +2354,7 @@ build: it scans the installed packages under `<work-dir>/<arch>` (including
 package-family directories; `<pkg>/latest` links are skipped), reads each
 package's `.meta.json`, and writes `LCG_<num><postfix>/LCG_externals_<platform>.txt`
 and `LCG_generators_<platform>.txt` under `--out` (all packages go into the externals
-file; the generators file is a placeholder, written because AtlasLCG requires both). It replaces `bits lcg-view`,
-which still works as a deprecated alias that warns. `bits overlay` with no format
+file; the generators file is a placeholder, written because AtlasLCG requires both). `bits overlay` with no format
 lists the available formats.
 
 ```bash
@@ -2398,7 +2393,7 @@ per-`build_id` overlay (modulefiles plus module-side `.meta.json`) that
 | `--aliases FILE` | JSON map of foreign → bits package names. |
 | `--label NAME` | `build_id` prefix (e.g. `LCG_109`; default `import`). |
 | `--out DIR` | Overlay root (default `<work-dir>/MODULES`). |
-| `--force-overwrite` | Stamp and write even if the release is not closed. (`--force` is the older spelling.) |
+| `--force-overwrite` | Stamp and write even if the release is not closed. |
 | `-w DIR`, `-a ARCH` | Work dir, and the architecture the deployment was built for. |
 
 ---
@@ -2432,9 +2427,9 @@ Two `bits <noun> <verb>` groups act on shared infrastructure rather than a local
 ```bash
 bits store ls                         # list manifests / store objects (default verb)
 bits store verify --arch <A>          # check signed manifests against the store
-bits store gc --trust-manifest <M>    # reachability GC (was `bits gc`)
-bits store stats                      # per-arch/per-build usage report (was `bits store-stats`)
-bits store upload <PKG>               # upload one built package to the store (was `publish --to s3`)
+bits store gc --trust-manifest <M>    # reachability GC
+bits store stats                      # per-arch/per-build usage report
+bits store upload <PKG>               # upload one built package to the store
 bits store rm <selection>             # delete objects (narrowed selection required)
 bits store cat <key>                  # dump a store object's bytes to stdout
 bits store add-source <URL> <FILE>    # an archive no build can download, by hand (sources store)
@@ -2453,8 +2448,8 @@ store only: bits-store keeps what is written.
 
 ```bash
 bits cvmfs platforms|show|summary     # inspect a deployed tree (read-only)
-bits cvmfs stage   …                  # producer-side staging (was `bits cvmfs-stage`)
-bits cvmfs publish …                  # producer-side publish of a build manifest (was `bits cvmfs-publish`)
+bits cvmfs stage   …                  # producer-side staging
+bits cvmfs publish …                  # producer-side publish of a build manifest
 bits cvmfs release --pipeline ID …    # make a release (links + merged view) from one build, any time
 ```
 
@@ -2641,9 +2636,7 @@ then `bits cvmfs publish --release-view --wait` publishes them and makes the
 release links and the view. BOMs written before they carried templates cannot be
 released this way: publish the build again with a current bits.
 
-The deprecated hyphenated names (`store-stats`, `cvmfs-stage`, `cvmfs-publish`) still
-work for one release and warn, as do `bits cleanup` (→ `bits prune`) and `bits lcg-view`
-(→ `bits overlay lcg`); `bits gc` and `bits publish --to s3` were removed outright.
+Earlier names of these commands are listed in [Renamed and removed](RENAMED.md#commands).
 
 ### Confusing command pairs
 
@@ -3199,7 +3192,7 @@ All sections are optional. `commits` maps a git `tag:` to the **pinned commit SH
 | `relocate_paths` | Paths to rewrite when relocating an installation. |
 | `variables` | Custom key-value pairs for `%(name)s` substitution in `version`, `tag`, `source`, `sources`, `patches` and the recipe body. Setting it (or `expand_recipe: true`, here or in the defaults) makes an unknown `%(name)s` in the body an error; otherwise only known variables are replaced there. Quote values that look like numbers (`"3.10"`): YAML reads `3.10` as 3.1. A recipe that requires `Python` also gets `python_major_version`, `python_minor_version`, `python_patch_version`, `python_major_minor` and `python_major_minor_str`, and is then expanded strictly; `Python` itself gets them too, its body still expanded softly. |
 | `from` | Recipe inheritance: names a recipe directory (relative to the recipes root) whose recipe with the same file name is the parent. The child's header keys replace the parent's and its body is placed before the parent's; `merge_policy:` (`remove`, `inherit`, `merge` key lists) adjusts this. |
-| `architecture` | Set to `share` to mark a package as architecture-independent (see [§19](#19-architecture-independent-shared-packages)). The older spelling `shared` is no longer recognised. |
+| `architecture` | Set to `share` to mark a package as architecture-independent (see [§19](#19-architecture-independent-shared-packages)). |
 | `own_hash` | Set to `true` for a package whose output does not depend on the community/build-type defaults — the compiler toolchain — so one build is reused across them. See [Shared toolchains](#shared-toolchains-own_hash) below. |
 | `consumer_hash_as` | `{version: "V", tag: "T"}` (quoted; `T` a git tag of the `source:`; not for tarball `sources:`): packages that depend on this one fold its hash as it was at version `V` and tag `T`, so a new version rebuilds only this package and the others are reused. Only for build-only tools such as bits-recipe-tools (reused dependants were built with the old one). It holds while the recipe body, environment, sources and dependencies are those of `V`; anything else changes the dependants' hashes as usual. Dependants built while the key is set are stored under the pinned hash too, though built with the new version. A development checkout of the package is not pinned, so its edits still rebuild dependants. Remove the key to go back to normal hashing; dependants then rebuild against the current version. |
 | `view` | How the package appears in a release's merged view (see [bits store / bits cvmfs](#bits-store--bits-cvmfs-admin--ci-groups)): `false` keeps it out; a mapping with `exclude:` / `include:` path lists shapes it. `true` also makes `bits enter` / `bits setenv` turn on `--view` automatically when the package is loaded. Hash-excluded (presentation only). |
@@ -3753,7 +3746,7 @@ The content-addressed store path (`TARS/<arch>/store/<h2>/<hash>/`) is unaffecte
 
 ### Site configuration
 
-To use bits outside CERN, with your own binary stores and bits-console instead of CERN's, change its site configuration. The defaults and assumptions an installation may change (stores, container images, the console, the providers repository, the SBOM namespace and a few paths) are in YAML files named `NN-<name>.yaml`; CERN's values, formerly built into bits, are in its `10-CERN.yaml`. The files are read from these directories in order:
+To use bits outside CERN, with your own binary stores and bits-console instead of CERN's, change its site configuration. The defaults and assumptions an installation may change (stores, container images, the console, the providers repository, the SBOM namespace and a few paths) are in YAML files named `NN-<name>.yaml`; CERN's values are in its `10-CERN.yaml`. The files are read from these directories in order:
 
 1. `bits_helpers/site.d/` in bits: `00-bits.yaml` (site-neutral) and `10-CERN.yaml` (CERN);
 2. `/etc/bits/site.d/` (a host, a runner);
@@ -3797,10 +3790,8 @@ store:
 
 Some packages — calibration databases, reference data files, pure-Python libraries, architecture-neutral scripts — produce identical output regardless of the build platform. Rebuilding them on every architecture wastes time and storage. The `architecture: share` recipe field tells bits to install such packages into a single, platform-neutral directory tree that all architectures can read.
 
-> **Renamed.** The sentinel was `shared` in earlier versions; it is now `share`
-> (`architecture: share`, installed under `sw/share/…`). A recipe still declaring
-> `architecture: shared` is no longer recognised as architecture-independent and
-> builds as an ordinary per-architecture package — update it.
+> The value is `share`. A recipe that says `architecture: shared`, the earlier
+> spelling, is no longer recognised and is built per architecture without a warning.
 
 ### Declaring a package as shared
 
@@ -3987,7 +3978,7 @@ For each built dependency `DEP`, bits also sets `${DEP_ROOT}` to its absolute in
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `BITS_BRANDING` | _(empty)_ | Cosmetic program-name branding; set by the `aliBuild` wrapper. |
-| `BITS_COMMUNITY` | _(empty)_ | Community whose registry entry (`<community>.bits.sh`) the bootstrap clones when `-c` names a missing recipe directory. Empty by default; the `aliBuild` wrapper sets `ALICE`. (`bits init --community` does not persist it; set the variable, or give `bits --community NAME` before the sub-command.) `BITS_ORGANISATION`, its former name, still works. |
+| `BITS_COMMUNITY` | _(empty)_ | Community whose registry entry (`<community>.bits.sh`) the bootstrap clones when `-c` names a missing recipe directory. Empty by default; the `aliBuild` wrapper sets `ALICE`. (`bits init --community` does not persist it; set the variable, or give `bits --community NAME` before the sub-command.) |
 | `BITS_PKG_PREFIX` | _(empty)_ | Display prefix for `bits q`. Empty prints native `PKG/VERSION`; when set (e.g. `VO_ALICE` via `aliBuild`) output becomes `PREFIX@PKG::VERSION`. |
 | `BITS_REPO_DIR` | `.` (`alidist` under the `aliBuild` wrapper) | Recipe directory (`-c`/`--config-dir` default): normally the community repository you run bits in. |
 | `BITS_WORK_DIR` | `sw` | Output and work directory (`ALICE_WORK_DIR` is accepted as a fallback). |
@@ -4156,7 +4147,7 @@ without contacting S3 — handy to check the package set and target before pushi
 `--remote-store` accepts an `https://<host>/<bucket>` URL (from which the boto3
 endpoint and path-style addressing are derived), or `b3://<bucket>` / `s3://<bucket>`.
 It is the canonical store flag across `publish`, `certify`, `sign`, `prune --retain`,
-`bits store` (`gc`/`stats`/`upload`) and `compliance`; the old `--store` spelling still works but is deprecated.
+`bits store` (`gc`/`stats`/`upload`) and `compliance`.
 The default is `$BITS_S3_STORE` if set, else the site's `store.operations` (at CERN
 `https://s3.cern.ch/lcgapp-bits-testing`, i.e. `b3://lcgapp-bits-testing`).
 A bulk publish also uploads a trimmed copy of the manifest (one per architecture)

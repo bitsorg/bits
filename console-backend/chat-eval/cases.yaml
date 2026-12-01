@@ -727,6 +727,7 @@
   question: My ~/.bitsrc settings are being ignored
   sources:
   - docs/REFERENCE.md#config-mode--record-persistent-settings-with-bits-use
+  - docs/RENAMED.md#environment-files-and-recipe-fields
   must:
   - bits.rc / .bitsrc is no longer read
   - use a `bits use` profile
@@ -1495,6 +1496,7 @@
   question: bits publish --to s3 doesn't work anymore. How do I upload a single package to the store?
   sources:
   - docs/REFERENCE.md#publishing-an-existing-local-build-to-s3-bits-publish
+  - docs/RENAMED.md#commands
   must:
   - use bits store upload PACKAGE
   - bits publish --to s3 was removed

@@ -31,6 +31,7 @@ passkey and certified by the store's orchestrator. See
 | `--view NAME` | `--release-view NAME` | `bits publish` | yes |
 | `--store URL` | `--remote-store URL` | `bits publish`, `certify`, `sign`, `compliance`, `prune`, `bits store upload` | yes |
 | `--organisation NAME` | `--community NAME` | `bits init` | yes |
+| `--force` | `--force-overwrite` | `bits import` | yes |
 | `--sign-via-service` | `--sign-via-proxy` | `bits sign` | accepted with a warning, ignored |
 | `--manifests-remote`, `--ref`, `--gitlab-token`, `--certifier` | nothing: certification no longer goes through a merge request | `bits certify` | accepted with a warning, ignored |
 | `--gitlab-token` | nothing: `bits login` gives the session | `bits compliance` | ignored |
