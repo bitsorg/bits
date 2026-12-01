@@ -123,6 +123,17 @@ tox                     # full suite on Linux (tox -e darwin on macOS)
 Sign off your commits (`git commit -s`). See the
 [developer guide](docs/REFERENCE.md#part-i--developer-guide).
 
+## Acknowledgements
+
+bits is a fork of [aliBuild](https://github.com/alisw/alibuild), the build tool of
+the ALICE collaboration at CERN. The recipe format, the dependency resolution, the
+build hashes, the remote binary store and the container builds all come from aliBuild,
+and the first recipes from [alidist](https://github.com/alisw/alidist).
+
+Parts of the code and of the documentation were written with the help of
+[Claude](https://claude.ai), an AI model made by Anthropic. Every change is reviewed
+and committed by the maintainers, who are responsible for it.
+
 ## Licensing
 
 The bits ecosystem spans several repositories under two licenses, chosen by
