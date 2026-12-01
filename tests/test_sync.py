@@ -541,6 +541,32 @@ class DualRemoteSyncTestCase(unittest.TestCase):
         helper = sync.remote_from_url("b3://bucket", "b3://bucket", ARCHITECTURE, "/work")
         self.assertIsInstance(helper, sync.Boto3RemoteSync)
 
+    def test_b3_write_prefix_uses_bucket_and_prefixed_keys(self):
+        helper = sync.remote_from_url("b3://bucket", "b3://bucket/WEEKLY",
+                                      ARCHITECTURE, "/work")
+        self.assertIsInstance(helper, sync.DualRemoteSync)
+        writer = helper.writer
+        self.assertEqual(writer.writeStore, "bucket")
+        self.assertEqual(writer._write_key("TARS/example"), "WEEKLY/TARS/example")
+        writer.s3 = MagicMock()
+        writer.writestore_has_tarball(GOOD_SPEC)
+        self.assertEqual(writer.s3.head_object.call_args.kwargs["Bucket"], "bucket")
+        self.assertTrue(writer.s3.head_object.call_args.kwargs["Key"].startswith("WEEKLY/TARS/"))
+        from botocore.exceptions import ClientError
+        writer.s3.head_object.side_effect = ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        writer.write_rev_marker(GOOD_SPEC)
+        self.assertTrue(writer.s3.put_object.call_args.kwargs["Key"].startswith("WEEKLY/MANIFESTS/"))
+
+    def test_b3_read_prefix_strips_prefix_from_listed_keys(self):
+        helper = sync.Boto3RemoteSync("b3://bucket/WEEKLY", "", ARCHITECTURE, "/work")
+        helper.s3 = MagicMock()
+        path = resolve_store_path(ARCHITECTURE, GOOD_HASH)
+        helper.s3.get_paginator.return_value.paginate.return_value = [
+            {"Contents": [{"Key": "WEEKLY/" + path + "/archive.tar.gz"}]}]
+        self.assertEqual(list(helper._s3_listdir(path)), [path + "/archive.tar.gz"])
+        self.assertEqual(helper.s3.get_paginator.return_value.paginate.call_args.kwargs["Prefix"],
+                         "WEEKLY/" + path + "/")
+
     def test_cern_s3_path_style_url_uses_swift(self):
         self.assertEqual(sync.normalise_store_url("https://s3.cern.ch/bkt"),
                          "https://s3.cern.ch/swift/v1/bkt")
