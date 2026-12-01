@@ -66,8 +66,7 @@ used only when a signed list of builds (a manifest) vouches for it. The communit
 fills the store, so a build on the CI's platform, in its container, reuses it.
 
 **Containers.** On Linux, `--docker` runs every build in the platform's builder image,
-which has the compilers, build tools and system libraries (ALICE uses its own images,
-see [Platforms](#platforms)). Without it, bits builds with what the machine has
+which has the compilers, build tools and system libraries. Without it, bits builds with what the machine has
 installed ([§2](#2-installation--prerequisites)).
 
 **The work directory.** `sw/` holds the sources (`SOURCES/`), the recipe repositories
@@ -114,8 +113,10 @@ a *build* needs depends on where it runs:
 - **On this machine**: the host must have the build tools and system `-devel`
   libraries the recipes expect. See [Building natively](#building-natively-what-to-install).
 
-Outside ALICE, only a container build reuses what the community's CI built: see
+Only a container build reuses what the community's CI built: see
 [Finding a platform with pre-built binaries](#finding-a-platform-with-pre-built-binaries).
+ALICE is the exception, here and in the names of its platforms: see
+[ALICE platforms and builder images](#alice-platforms-and-builder-images).
 
 ### Platforms
 
@@ -134,18 +135,27 @@ build type from the defaults (`append_arch`): `--architecture x86_64-el9 --defau
 gcc15::opt` installs under `sw/x86_64-el9-gcc15-opt/`. `bits architecture` prints the
 name bits gives this machine when no `--architecture` is given: `x86_64-el9` for
 RHEL, AlmaLinux and Rocky 9, `x86_64-ubuntu2404` for Ubuntu 24.04, `osx_arm64` on Apple
-silicon. To reuse what the CI built, build with `--docker` as well. Under the
-`aliBuild` wrapper (`BITS_LEGACY_ARCH=1`) it prints ALICE's names (below) instead.
+silicon. To reuse what the CI built, build with `--docker` as well.
 
 #### ALICE platforms and builder images
 
-ALICE is the exception: its platforms are built under these names (the last field of
-its `ui-config.yaml` platforms: `slc9_x86-64`, `slc9_aarch64`, `ubuntu2404_x86-64`, …),
-which the `aliBuild` wrapper detects,
-in its own images (`registry.cern.ch/alisw/<distro>-builder`), and read from ALICE's
-store. For ALICE, build with the `aliBuild` wrapper, which picks those images, or give
-`--docker-image registry.cern.ch/alisw/slc9-builder` (`--docker` alone would ask for
-`gitlab-registry.cern.ch/bits/containers/x86_64-slc9`, which does not exist).
+ALICE differs from the other communities in four ways:
+
+- **Names.** Its platforms are `slc9_x86-64`, `slc9_aarch64`, `ubuntu2404_x86-64`, …
+  (the last field of `platforms:` in its `ui-config.yaml`). Under the `aliBuild`
+  wrapper (`BITS_LEGACY_ARCH=1`), `bits architecture` detects and prints these names.
+- **Images.** It builds in its own images, `registry.cern.ch/alisw/<distro>-builder`.
+  Build with the `aliBuild` wrapper, which picks them, or give
+  `--docker-image registry.cern.ch/alisw/slc9-builder`. `--docker` alone would ask for
+  `gitlab-registry.cern.ch/bits/containers/x86_64-slc9`, which does not exist.
+- **Store.** Its architectures read ALICE's store.
+- **Native builds.** A build without a container, under ALICE's names, reuses what
+  ALICE's CI built.
+
+For every other community the reverse holds: a build under ALICE's name for the
+machine (`slc9_x86-64`) reuses nothing. Use `--docker --architecture x86_64-el9`.
+The commands for ALICE are in the
+[alice.bits README](https://github.com/bitsorg/alice.bits#readme).
 
 ### Building in a container
 
@@ -259,8 +269,7 @@ compiler toolchain and so for everything built with it, the builder image
 that names the CI's platform, uses its defaults and runs in its image:
 
 1. **List the community's platforms**: its console's Build dialog, or `platforms:` in
-   its `ui-config.yaml` (e.g. `x86_64-el9`; for ALICE the last field, e.g.
-   `slc9_x86-64`), and the defaults it builds with (e.g. `gcc15::opt`). On a machine
+   its `ui-config.yaml` (e.g. `x86_64-el9`), and the defaults it builds with (e.g. `gcc15::opt`). On a machine
    with CVMFS, `bits cvmfs platforms`, run in the recipe repository, lists what is
    published under its prefix (`cvmfs.yaml`), by full architecture
    (`x86_64-el9-gcc15-opt`); what is in the store can differ.
@@ -284,9 +293,9 @@ that names the CI's platform, uses its defaults and runs in its image:
    ```
 
 The store is the site's (at CERN `https://s3.cern.ch/lcgapp-bits-testing`, where the
-bits CI publishes; ALICE's architectures read ALICE's store); `--remote-store` names
-another. Outside ALICE, a native build, or one under ALICE's name for the machine
-(`slc9_x86-64`), hashes differently and builds everything.
+bits CI publishes); `--remote-store` names another. A native build, or one under
+the name `slc9_x86-64` for the machine, hashes differently and builds everything
+([ALICE](#alice-platforms-and-builder-images) is the exception).
 
 ### Installing Bits
 
