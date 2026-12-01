@@ -539,14 +539,10 @@ class RemoteSync:
 
 
 class MultiRemoteSync(RemoteSync):
-  """Read packages from several stores in order, upload freshly built ones to
-  every write store. Each store has its own helper (and, for b3://, its own
-  credentials: s3_settings).
+  """Read packages from several stores in order, upload to every write store.
 
-  Only freshly-built packages are uploaded. A package recalled from a read
-  store carries a non-empty ``spec["cachedTarball"]``; uploading it would
-  duplicate an artifact that already lives on a read store. This mirrors
-  build.py's own "built_from_source" vs "from_store" distinction.
+  Each writer checks its own store for the content object before uploading,
+  including when the tarball was recalled from a different read store.
   """
 
   def __init__(self, readers, writers) -> None:
@@ -569,10 +565,6 @@ class MultiRemoteSync(RemoteSync):
   def writeStore(self, value):
     for w in self.writers:
       w.writeStore = value
-
-  @staticmethod
-  def _was_recalled(spec) -> bool:
-    return bool(spec.get("cachedTarball"))
 
   def probe_url(self):
     return self.readers[0].probe_url() if len(self.readers) == 1 else None
@@ -660,12 +652,8 @@ class MultiRemoteSync(RemoteSync):
     return bool(self.writers) and all(w.writestore_has_tarball(spec, architecture)
                                       for w in self.writers)
 
-  # ── writes: every writer (freshly-built packages only) ────────────────────
+  # ── writes: every writer ────────────────────────────────────────────────────
   def upload_symlinks_and_tarball(self, spec):
-    if self._was_recalled(spec):
-      debug("Not uploading %s: recalled from a read store, not built this run.",
-            spec.get("package", "?"))
-      return None
     first, kept = None, None
     for w in self.writers:                 # the manifest describes the first store's object
       if w.upload_symlinks_and_tarball(spec) is False:
@@ -682,8 +670,6 @@ class MultiRemoteSync(RemoteSync):
     return kept
 
   def upload_shell_command(self, spec):
-    if self._was_recalled(spec):
-      return None
     commands = [c for c in (w.upload_shell_command(spec) for w in self.writers) if c]
     return " && ".join(commands) or None
 

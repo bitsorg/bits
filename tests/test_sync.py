@@ -625,13 +625,14 @@ class DualRemoteSyncTestCase(unittest.TestCase):
         dual.upload_symlinks_and_tarball(spec)
         dual.writer.upload_symlinks_and_tarball.assert_called_once_with(spec)
 
-    def test_recalled_package_is_not_uploaded(self):
+    def test_recalled_package_is_copied_to_write_store(self):
         dual = self._dual()
         spec = {"package": PACKAGE, "cachedTarball": "/work/TARS/.../zlib.tar.gz"}
         dual.upload_symlinks_and_tarball(spec)
-        dual.writer.upload_symlinks_and_tarball.assert_not_called()
-        self.assertIsNone(dual.upload_shell_command(spec))
-        dual.writer.upload_shell_command.assert_not_called()
+        dual.writer.upload_symlinks_and_tarball.assert_called_once_with(spec)
+        dual.writer.upload_shell_command.return_value = "upload"
+        self.assertEqual(dual.upload_shell_command(spec), "upload")
+        dual.writer.upload_shell_command.assert_called_once_with(spec)
 
     def test_writeStore_disable_propagates_to_writer(self):
         # build.py sets syncHelper.writeStore = "" to disable uploads for devel pkgs.
