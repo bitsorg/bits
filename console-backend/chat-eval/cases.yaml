@@ -312,7 +312,7 @@
   kind: docs
   question: What lint check should I run before submitting a patch to bits? Can I run ruff format?
   sources:
-  - docs/REFERENCE.md#10-setting-up-a-development-environment
+  - docs/DEVELOPING.md#setting-up-a-development-environment
   must:
   - ruff check .
   - do not run ruff format

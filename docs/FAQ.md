@@ -1261,4 +1261,4 @@ See: [CI and publishing](https://github.com/bitsorg/lcg.bits/blob/main/README.md
 
 CI runs `ruff check .` in check-only mode, configured under `[tool.ruff]` in `pyproject.toml`; install it with `pip install ruff` and run the same check. Do not run `ruff format` or `ruff check --fix`: the hand-aligned 2-space style is kept on purpose and `--fix` would strip deliberate import-availability probes.
 
-See: [10. Setting Up a Development Environment](REFERENCE.md#10-setting-up-a-development-environment).
+See: [Setting up a development environment](DEVELOPING.md#setting-up-a-development-environment).

@@ -121,7 +121,7 @@ tox                     # full suite on Linux (tox -e darwin on macOS)
 ```
 
 Sign off your commits (`git commit -s`). See the
-[developer guide](docs/REFERENCE.md#part-i--developer-guide).
+[Developing bits](docs/DEVELOPING.md).
 
 ## Acknowledgements
 
