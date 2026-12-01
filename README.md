@@ -9,7 +9,7 @@ and in the CI that publishes to CVMFS.
 - **CVMFS publishing**: each package is published once per platform; releases are views over them.
 - **Supply chain**: reproducible tarballs, SBOMs (CycloneDX, SPDX), source checksums.
 
-Documentation: [User Guide](docs/USERGUIDE.md) ·
+Documentation: [Your first build](docs/TUTORIAL.md) · [User Guide](docs/USERGUIDE.md) ·
 [Find what you need](docs/TASKS.md) · [Cookbook](docs/COOKBOOK.md) ·
 [FAQ](docs/FAQ.md) · [Reference](docs/REFERENCE.md)
 

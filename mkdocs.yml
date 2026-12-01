@@ -14,6 +14,7 @@ markdown_extensions:
   - pymdownx.superfences
 nav:
   - Home: index.md
+  - Your first build: TUTORIAL.md
   - Find what you need: TASKS.md
   - User Guide: USERGUIDE.md
   - Cookbook: COOKBOOK.md

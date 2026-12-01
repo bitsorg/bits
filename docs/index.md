@@ -8,6 +8,7 @@ The same command builds on a laptop and in the CI that publishes to CVMFS.
 
 | You want to | Read |
 |---|---|
+| Try bits for the first time | [Your first build](TUTORIAL.md) |
 | Build or use your community's software | [User Guide](USERGUIDE.md): [how bits works](USERGUIDE.md#how-bits-works), [install](USERGUIDE.md#2-installation--prerequisites), [quick start](USERGUIDE.md#3-quick-start) |
 | Do one particular thing | [Find what you need](TASKS.md), then the [Cookbook](COOKBOOK.md) |
 | Write or change a recipe | [Writing recipes](REFERENCE.md#12-writing-recipes), [recipe format](REFERENCE.md#17-recipe-format-reference) |
