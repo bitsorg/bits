@@ -16,6 +16,7 @@ The same command builds on a laptop and in the CI that publishes to CVMFS.
 | Publish to CVMFS, run nightly builds | [Workflows](WORKFLOWS.md) |
 | Get a short answer | [FAQ](FAQ.md) |
 | Know what a word means | [Glossary](GLOSSARY.md) |
+| Find the new name of an old command | [Renamed and removed](RENAMED.md) |
 
 ## Communities
 
