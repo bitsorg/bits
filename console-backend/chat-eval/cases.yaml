@@ -1931,7 +1931,7 @@
   kind: docs
   question: What should I pass to --architecture?
   sources:
-  - README.md#before-you-start-pick-the-platform-to-build-for
+  - docs/USERGUIDE.md#platforms
   - docs/USERGUIDE.md#finding-a-platform-with-pre-built-binaries
   must:
   - a platform name such as x86_64-el9
@@ -1949,7 +1949,6 @@
   question: bits architecture says slc9_x86-64 and my build rebuilds everything from scratch, why?
   sources:
   - docs/USERGUIDE.md#platforms
-  - README.md#before-you-start-pick-the-platform-to-build-for
   must:
   - slc9_x86-64 is ALICE's name, detected under the aliBuild wrapper or with BITS_LEGACY_ARCH=1
   - a build under it reuses nothing from CI
@@ -1979,7 +1978,6 @@
   question: Can I build aarch64 packages on my x86 laptop?
   sources:
   - docs/USERGUIDE.md#building-in-a-container
-  - README.md#docker--remote-builds
   must:
   - --docker --architecture aarch64-el9
   - needs QEMU binfmt handlers
@@ -2083,7 +2081,6 @@
   question: Where do the ~1100 LCG recipes come from if stacks.bits only has a few?
   sources:
   - docs/USERGUIDE.md#how-bits-works
-  - README.md#repositories-hierarchy-discovery--reuse
   must:
   - shared recipe pools such as lcg.bits
   - bits clones them itself from the bits-providers registry
@@ -2312,7 +2309,7 @@
   kind: docs
   question: What does bits doctor check?
   sources:
-  - README.md#validating-builds-and-deployments
+  - docs/REFERENCE.md#bits-doctor
   - docs/USERGUIDE.md#building-natively-what-to-install
   - docs/USERGUIDE.md#where-defaults-come-from
   must:
