@@ -41,6 +41,6 @@ passkey and certified by the store's orchestrator. See
 | Old | Now | Old one still works? |
 |---|---|---|
 | `$BITS_ORGANISATION` | `$BITS_COMMUNITY` | yes |
-| `bits.rc`, `.bitsrc`, `~/.bitsrc` | a `bits use` profile for per-directory settings, environment variables for global ones ([Configuration](USERGUIDE.md#4-configuration)) | no, the files are not read |
+| `bits.rc`, `.bitsrc`, `~/.bitsrc` | mostly nothing: a community's settings are in the `system:` section of its `defaults-release.sh`. Your own options for a directory are saved with `bits use` ([Configuration](USERGUIDE.md#4-configuration), [Where defaults come from](USERGUIDE.md#where-defaults-come-from)) | no, the files are not read |
 | `architecture: shared` in a recipe | `architecture: share` ([Shared packages](REFERENCE.md#19-architecture-independent-shared-packages)) | no: the package is built per architecture |
 | CERN's stores, images and console built into bits | the site file `10-CERN.yaml` ([Where defaults come from](USERGUIDE.md#where-defaults-come-from)) | — |

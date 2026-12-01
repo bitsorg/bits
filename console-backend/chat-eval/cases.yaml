@@ -731,11 +731,12 @@
   must:
   - bits.rc / .bitsrc is no longer read
   - use a `bits use` profile
-  - global settings via environment variables
+  - community settings are in the `system:` section of defaults-release.sh
   must_not: []
-  answer: '`bits.rc` has been retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read. Per-directory
-    settings now live in a `bits use` profile, and global settings come from environment variables such
-    as `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY` and `$BITS_PATH`.'
+  answer: '`bits.rc` has been retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read, and mostly
+    not needed. A community''s settings are in the `system:` section of its `defaults-release.sh`, and
+    your own options for a directory in a `bits use` profile; a few global settings can also come from
+    environment variables such as `$BITS_WORK_DIR`.'
 - id: init-writable-source-checkout
   kind: docs
   question: How do I get an editable checkout of a package's source to develop on?
@@ -2168,10 +2169,11 @@
   must:
   - bits.rc / .bitsrc / ~/.bitsrc are no longer read
   - use a `bits use` profile
-  - global settings via environment variables
+  - community settings are in the `system:` section of defaults-release.sh
   must_not: []
-  answer: '`bits.rc` is retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read. Move per-directory
-    settings into a `bits use` profile and global ones into environment variables such as `$BITS_WORK_DIR`.'
+  answer: '`bits.rc` is retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read, and mostly not
+    needed. A community''s settings are in the `system:` section of its `defaults-release.sh`; save your
+    own options for a directory with `bits use`.'
 - id: settings-precedence
   kind: docs
   question: Which wins, the command line, bits use, environment variables or site config?

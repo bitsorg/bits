@@ -387,7 +387,7 @@ bits init --work-dir /path/to/sw --remote-store https://s3.cern.ch/swift/v1/mybu
 
 The profile is `./.bitsuse` in the current directory, so it applies only to commands run in that directory, or a record under `~/.bits/use/` when the directory is not writeable or not owned by you. A local `.bitsuse` is only honoured when it is owned by you; otherwise the `~/.bits/use/` record is used. `bits use --help` lists these forms.
 
-> Upgrading? `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read, and some commands and options have new names: see [Renamed and removed](RENAMED.md).
+> Upgrading? `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read and mostly not needed: a community's settings are in the `system:` section of its `defaults-release.sh`, and your own are saved with `bits use`. Some commands and options have new names: see [Renamed and removed](RENAMED.md).
 
 Global settings come from environment variables:
 

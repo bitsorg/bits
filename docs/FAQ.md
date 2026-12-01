@@ -175,7 +175,7 @@ See: [4. Configuration](USERGUIDE.md#4-configuration).
 
 Also asked as: *My old .bitsrc settings stopped working after upgrading*
 
-`bits.rc` has been retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read. Per-directory settings now live in a `bits use` profile, and global settings come from environment variables such as `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY` and `$BITS_PATH`.
+`bits.rc` has been retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read, and mostly not needed. A community's settings are in the `system:` section of its `defaults-release.sh`; your own options for a directory are saved in a `bits use` profile; a few global settings can also come from environment variables such as `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY` and `$BITS_PATH`.
 
 See: [Config mode — record persistent settings with `bits use`](REFERENCE.md#config-mode--record-persistent-settings-with-bits-use), [4. Configuration](USERGUIDE.md#4-configuration), [Renamed and removed](RENAMED.md#environment-files-and-recipe-fields).
 
