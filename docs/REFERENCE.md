@@ -1825,8 +1825,12 @@ bits compliance --enforce [--dry-run] [--key PEM]     # admin
 | `--no-store-check` | off | Audit the recipes only. |
 | `--enforce` | off | ADMIN: purge non-compliant packages from the store (see below). |
 | `--dry-run` | off | With `--enforce`: print every action, touch nothing. |
-| `--key PEM` | _(none)_ | With `--enforce`: sign the signed manifests again without the restricted packages. Each is checked first (it verifies, the key may sign what stays, the orchestrator did not number it): when one fails, nothing is removed. One certified again meanwhile is read again, its signature waited for (10 s); if it never verifies, that one is not signed again and the run says so: run it again (the removals are done). |
+| `--key PEM` | _(none)_ | With `--enforce`: sign the signed manifests again without the restricted packages. |
 | `-w DIR`, `--work-dir DIR` | `sw` | Scratch for the store client. |
+
+More on these options:
+
+- **`--key**: each manifest is checked first (it verifies, the key may sign what stays, the orchestrator did not number it): when one fails, nothing is removed. One certified again meanwhile is read again, its signature waited for (10 s); if it never verifies, that one is not signed again and the run says so: run it again (the removals are done).
 
 The **audit** reports: recipes missing a `license:` field, unverified
 `LicenseRef-*` ids, `NOASSERTION` system shims, and the binaries-restricted /
@@ -1945,17 +1949,22 @@ Each run first gives an install tree without a sentinel (`.packages/<arch>/[<fam
 | `--min-free GIB` | _(none)_ | Evict packages until `GIB` GiB are free on the workDir filesystem: the day last used longest ago first, the biggest first within a day. A package's local store tarball goes with it when the write store has it (bits marks one it uploaded, or found there, `.in-store`). |
 | `--all-architectures` | — | Evict from every architecture under `.packages`, as one list (instead of `-a`'s). |
 | `--keep-recent DAYS` | `2.0` | Disk pressure never evicts a package used in the last `DAYS` days: it stops short of `--min-free` instead, with a warning. `0` for none. |
-| `--leftovers` | — | First remove what failed builds and jobs left behind: `BUILD/<hash>` and `INSTALLROOT/<hash>` whose build (its `BUILD/<hash>/log`) has not run, `tmp/` entries not written, and store tarballs (`TARS/<arch>/store/<h2>/<hash>`) the write store has of no installed package, in `--keep-recent` days (1 at least: a CI job runs 24 hours at most). A successful build removes its own; installed packages and `SOURCES/` are untouched. After it, and after evicting packages, links under `TARS/` (version links, `dist` trees) to tarballs no longer there go too, with the directories that leaves empty. |
+| `--leftovers` | — | First remove what failed builds and jobs left behind: build and install directories of builds that did not run, unwritten `tmp/` entries, and store tarballs of no installed package. |
 | `--stored-tarballs [DAYS]` | — | Remove every local store tarball the write store has, its package installed or not, once not used in `DAYS` days (without `DAYS`, `--keep-recent`'s; 1 at least), with its links: the installed tree and the store serve without it. A tarball only on this host stays. |
 | `--assume-stored` | — | Take every local store tarball as in the write store, also those bits has not marked (from before it marked them): for a host whose builds always upload. Otherwise a tarball only on this host is never removed. |
 | `--disk-pressure-only` | — | Run only the disk-pressure pass; skip age-based eviction. |
-| `--retain` | off | Retention sweep over **all** architectures. Keeps the packages of the newest `--keep-builds` local build manifests per arch, and certified packages not yet on CVMFS. Evicts what is safe upstream (in the store, in the verified signed manifest **and** recorded as published to CVMFS), plus superseded attempts, orphan store tarballs, `BUILD/` dirs and dangling links. An arch whose signed manifest cannot be verified, or certifies nothing (a retired platform too), is skipped entirely. |
+| `--retain` | off | Retention sweep over **all** architectures: keeps recent and not-yet-published packages, evicts what is safely upstream. |
 | `--keep-builds N` | `2` | With `--retain`: build manifests to keep per architecture. |
 | `--remote-store URL` | _(none)_ | With `--retain`: store to derive the signed common manifests from, one per architecture on disk. |
 | `--trust-manifest PATH\|URL` | _(none)_ | With `--retain`: explicit signed common manifest(s), in addition to or instead of the store (repeatable). |
 | `--mark-published-from PATH\|URL` | _(none)_ | With `--retain`: backfill CVMFS publish markers (`.published/`) from a `cvmfs-status.json` record first, so released content becomes evictable. |
 | `--grace-days DAYS` | `1.0` | With `--retain`: never evict anything modified more recently. |
 | `-n`, `--dry-run` | — | Show what would be evicted without removing anything. |
+
+More on these options:
+
+- **`--leftovers`**: removes `BUILD/<hash>` and `INSTALLROOT/<hash>` whose build (its `BUILD/<hash>/log`) has not run, `tmp/` entries not written, and store tarballs (`TARS/<arch>/store/<h2>/<hash>`) the write store has of no installed package, in `--keep-recent` days (1 at least: a CI job runs 24 hours at most). A successful build removes its own; installed packages and `SOURCES/` are untouched. After it, and after evicting packages, links under `TARS/` (version links, `dist` trees) to tarballs no longer there go too, with the directories that leaves empty.
+- **`--retain`**: keeps the packages of the newest `--keep-builds` local build manifests per arch, and certified packages not yet on CVMFS. Evicts what is safe upstream (in the store, in the verified signed manifest **and** recorded as published to CVMFS), plus superseded attempts, orphan store tarballs, `BUILD/` dirs and dangling links. An arch whose signed manifest cannot be verified, or certifies nothing (a retired platform too), is skipped entirely.
 
 ---
 
@@ -2619,9 +2628,13 @@ as JSON, anything else as text); the path is relative to the directory bits runs
 |-------|-------------|
 | `source` | Git or Sapling repository URL. The repository is cloned / updated into `$SOURCEDIR`. |
 | `tag` | Tag, branch, or commit to check out (default: `version`). May use the date substitutions (`%(year)s`, `%(month)s`, `%(day)s`, `%(hour)s`), other header fields such as `%(version)s`, and defaults or recipe `variables:`, whose values may name other variables (a `variables:` entry `lcg_branch` with value `"%(release)s"`; expanded in up to ten passes). |
-| `sources` | List of source archive URLs (or local `file://` paths) to download before the build. Each file is placed in `$SOURCEDIR` and exposed as `$SOURCE0`, `$SOURCE1`, … An entry may start with `(regex)` to apply only on matching architectures (e.g. `(?!osx)https://…`) and may carry an inline checksum (see [Checksum verification](#checksum-verification)). If a recipe declares both `source:` and `sources:`, the defaults choose which one is built: `source_mode: tar` (default) or `git`, under `system:` or `variables:`; `BITS_SOURCE_MODE` overrides it for one build. |
+| `sources` | List of source archive URLs (or local `file://` paths) to download before the build. Each file is placed in `$SOURCEDIR` and exposed as `$SOURCE0`, `$SOURCE1`, … |
 | `patches` | List of patch file names, relative to the `patches/` directory of the recipe repository. They are copied to `$SOURCEDIR`, exposed as `$PATCH0`, `$PATCH1`, …, and by default applied with `patch -p1` before the recipe body runs. Each entry may carry an inline checksum, a `strip=N` level and/or a conditional matcher — see [Conditional patches](#conditional-patches). |
 | `auto_patch` | Whether bits applies the `patches:` itself. Default `true`. With `false`, bits still stages the patch files in `$SOURCEDIR` and exports `$PATCH0`, … and `$PATCH_COUNT`, but the recipe body must apply them. The global `--no-auto-patch` flag or `auto_patch: false` in the active defaults turns it off for **every** package. See [Controlling patch application](#controlling-patch-application). |
+
+More on these fields:
+
+- **`sources`**: an entry may start with `(regex)` to apply only on matching architectures (e.g. `(?!osx)https://…`) and may carry an inline checksum (see [Checksum verification](#checksum-verification)). If a recipe declares both `source:` and `sources:`, the defaults choose which one is built: `source_mode: tar` (default) or `git`, under `system:` or `variables:`; `BITS_SOURCE_MODE` overrides it for one build.
 
 Metadata / publish-policy fields — all **hash-excluded** (editing them never
 rebuilds anything; see [Licence compliance and redistribution policy](#licence-compliance-and-redistribution-policy)):
@@ -2630,10 +2643,15 @@ rebuilds anything; see [Licence compliance and redistribution policy](#licence-c
 |-------|-------------|
 | `license` | SPDX licence identifier (`LicenseRef-*` for custom licences; `NOASSERTION` for system shims). Recorded in the build manifest, the publish BOM and the signed manifest; feeds the per-package and per-release `NOTICE` files and the `bits compliance` audit. |
 | `acknowledgment` | Attribution text required by the licence; written into the per-package `NOTICE`. |
-| `references` | Names of the package for vulnerability scanners: CPEs (`cpe:2.3:a:<vendor>:<product>:<version>:…`) and purls (`pkg:…`), with `%(version)s`, `%(name)s` and `%(tag)s` filled in. A leading `v` is dropped from a CPE's version. Written into the SBOMs: the first CPE and the purl on the CycloneDX component, further CPEs as `syft:cpe23` properties (as syft writes them, which grype reads), every CPE in SPDX. Hash-excluded. A `PythonPipRecipe` without a purl gets `pkg:pypi/…` automatically. |
-| `fetch_cache` | `true` for a recipe whose build downloads sources itself (Bazel externals, OpenLoops process lists, ATLAS externals). bits fills `$BITS_FETCH_CACHE` from the store before the build and saves what the build left there after a successful build, so a later build of the same version keeps working when upstream changes or disappears. Only honoured when the defaults name the cache under `system: fetch_cache: <name>`. The recipe points its tool at the directory, e.g. `bazel build ${BITS_FETCH_CACHE:+--repository_cache=$BITS_FETCH_CACHE}`. Each file is stored once by sha256 (under `SOURCES/cache/`, shared by all versions). The list of files of a version on an architecture is written once, by the first build that saves it; a later build restores exactly that list and warns about files it downloaded that are not in it. Not part of the package hash; nothing is saved without a write store or when `redistributable` forbids sources. File names with a newline or a backslash are not saved. |
+| `references` | Names of the package for vulnerability scanners: CPEs (`cpe:2.3:a:<vendor>:<product>:<version>:…`) and purls (`pkg:…`), with `%(version)s`, `%(name)s` and `%(tag)s` filled in. Hash-excluded. |
+| `fetch_cache` | `true` for a recipe whose build downloads sources itself (Bazel externals, OpenLoops process lists, ATLAS externals): bits keeps what it downloaded in the store and gives it back to later builds. Not part of the package hash. |
 | `redistributable` | Which forms may be redistributed: `all` (default), `binaries`, `sources`, `none`. Restricted binaries are never uploaded to the store (but bits-store's private `/restricted`) nor published to CVMFS; restricted sources are never mirrored to `SOURCES/cache/`. Legacy `true`/`false` = `all`/`none`; unknown values fail closed as `none`. |
 | `description`, `url`, `homepage`, `source_url` | Free-text metadata, also hash-excluded. |
+
+More on these fields:
+
+- **`references`**: a leading `v` is dropped from a CPE's version. They are written into the SBOMs: the first CPE and the purl on the CycloneDX component, further CPEs as `syft:cpe23` properties (as syft writes them, which grype reads), every CPE in SPDX. A `PythonPipRecipe` without a purl gets `pkg:pypi/…` automatically.
+- **`fetch_cache`**: bits fills `$BITS_FETCH_CACHE` from the store before the build and saves what the build left there after a successful build, so a later build of the same version keeps working when upstream changes or disappears. Only honoured when the defaults name the cache under `system: fetch_cache: <name>`. The recipe points its tool at the directory, e.g. `bazel build ${BITS_FETCH_CACHE:+--repository_cache=$BITS_FETCH_CACHE}`. Each file is stored once by sha256 (under `SOURCES/cache/`, shared by all versions). The list of files of a version on an architecture is written once, by the first build that saves it; a later build restores exactly that list and warns about files it downloaded that are not in it. Nothing is saved without a write store or when `redistributable` forbids sources. File names with a newline or a backslash are not saved.
 
 **Source archives detail.** When `sources:` is specified, bits downloads each file to `$SOURCEDIR` under its basename. Archives (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar.zst`, `.zip`) are then **unpacked in place**, with the top-level directory common to all their entries stripped, so `$SOURCEDIR` holds the source tree; other files are left as they are. `$SOURCE_COUNT` holds the number of entries:
 
@@ -2868,7 +2886,11 @@ define it in **both** `variables:` and `env:`.
 | `requires` | Runtime + build-time dependencies. |
 | `build_requires` | Build-time-only dependencies (e.g. `cmake`, `ninja`). |
 | `runtime_requires` | Not a recipe input: bits fills it from the resolved `requires:` list, so a value written in a recipe is ignored. |
-| `untracked_requires` | Runtime-linked dependencies **left out of this package's identity hash**: changing one rebuilds only the dependency itself (hashed normally), not this package or anything above it. Meant for iterating on a dependency you control. **You are responsible for ABI compatibility** — a reused consumer is not recompiled against the new dependency. Builds whose closure includes one are recorded as `provenance: loose` in `.meta.json` (still publishable). A reused consumer's `init.sh` names the dependency by the `<version>-<revision>` it was built with. With a fixed `force_revision` (`""` or a label) that path stays the same and reused consumers pick up the new build; without one bits warns, and a consumer set up on its own keeps its build-time revision unless the new one is set up first. |
+| `untracked_requires` | Runtime-linked dependencies **left out of this package's identity hash**: changing one rebuilds only the dependency, not this package or anything above it. **You are responsible for ABI compatibility.** |
+
+More on these fields:
+
+- **`untracked_requires`**: meant for iterating on a dependency you control; the dependency itself is hashed normally, and a reused consumer is not recompiled against the new dependency. Builds whose closure includes one are recorded as `provenance: loose` in `.meta.json` (still publishable). A reused consumer's `init.sh` names the dependency by the `<version>-<revision>` it was built with. With a fixed `force_revision` (`""` or a label) that path stays the same and reused consumers pick up the new build; without one bits warns, and a consumer set up on its own keeps its build-time revision unless the new one is set up first.
 
 Each entry in `requires` / `build_requires` is a string in one of these forms:
 
@@ -2895,10 +2917,14 @@ Only one version pin per dependency is allowed across the whole graph; conflicti
 |-------|-------------|
 | `prefer_system` | Architecture regex. When it matches (or with `--always-prefer-system`), bits runs `prefer_system_check`. |
 | `prefer_system_check` | Bash snippet (sees `$REQUESTED_VERSION`). Exit 0 to use the system package instead of building it; non-zero to build it. |
-| `system_package` | Name (or list of names) of the distribution package that provides a package taken from the system, for the SBOM; default: the recipe's name, lower-case, `-libs` and `lib` spellings. bits asks rpm and dpkg (once per build, for all such packages) for the installed package and records it in the SBOM under the distribution's name and version, with a `pkg:rpm/...` or `pkg:deb/...` purl, which vulnerability scanners match against the distribution's advisories. If none is installed, the version comes from the check's output: a `bits_system_version: X` line, else the first line that is only a version (as `xml2-config --version` prints); the recipe's `references:` are then filled with it. Also applies to a passing `system_requirement_check`. |
+| `system_package` | Name (or list of names) of the distribution package that provides a package taken from the system, for the SBOM. Default: the recipe's name, lower-case, with `-libs` and `lib` spellings. |
 | `system_requirement` | Architecture regex. When it matches, bits runs `system_requirement_check`; a non-zero exit aborts the build with a missing-requirement error. Such a recipe must have an empty body. |
 | `system_requirement_check` | Bash snippet that checks for the required system package. |
 | `system_requirement_missing` | Message (e.g. install instructions) printed by `bits doctor` when `system_requirement_check` fails. |
+
+More on these fields:
+
+- **`system_package`**: bits asks rpm and dpkg (once per build, for all such packages) for the installed package and records it in the SBOM under the distribution's name and version, with a `pkg:rpm/...` or `pkg:deb/...` purl, which vulnerability scanners match against the distribution's advisories. If none is installed, the version comes from the check's output: a `bits_system_version: X` line, else the first line that is only a version (as `xml2-config --version` prints); the recipe's `references:` are then filled with it. Also applies to a passing `system_requirement_check`.
 
 #### Repository provider
 
@@ -2946,7 +2972,11 @@ mem_utilisation: 0.80
 
 | Field | Description |
 |-------|-------------|
-| `sandbox_network` | Outgoing network access for the build script when it runs in a sandbox. `on` — network is **blocked**; `off` — network is **allowed** (for recipes that `pip install` or `gem install` at build time). Without the field, `--sandbox-network` or `sandbox_network:` under the defaults `system:` block decides, else `on`. May also be given under the recipe's `system:` block; the top-level field wins. Ignored when `--sandbox=off`. See [§22.1 Recipe Sandbox](#221-recipe-sandbox). |
+| `sandbox_network` | Outgoing network access for the build script when it runs in a sandbox: `on`, the network is **blocked**; `off`, it is **allowed** (for recipes that `pip install` or `gem install` at build time). See [§22.1 Recipe Sandbox](#221-recipe-sandbox). |
+
+More on these fields:
+
+- **`sandbox_network`**: without the field, `--sandbox-network` or `sandbox_network:` under the defaults `system:` block decides, else `on`. It may also be given under the recipe's `system:` block; the top-level field wins. Ignored when `--sandbox=off`.
 
 Example:
 
@@ -3047,12 +3077,17 @@ All sections are optional. `commits` maps a git `tag:` to the **pinned commit SH
 | `valid_defaults` | List of defaults profiles this recipe is compatible with. |
 | `incremental_recipe` | Bash snippet for fast incremental (development) rebuilds. |
 | `relocate_paths` | Paths to rewrite when relocating an installation. |
-| `variables` | Custom key-value pairs for `%(name)s` substitution in `version`, `tag`, `source`, `sources`, `patches` and the recipe body. Setting it (or `expand_recipe: true`, here or in the defaults) makes an unknown `%(name)s` in the body an error; otherwise only known variables are replaced there. Quote values that look like numbers (`"3.10"`): YAML reads `3.10` as 3.1. A recipe that requires `Python` also gets `python_major_version`, `python_minor_version`, `python_patch_version`, `python_major_minor` and `python_major_minor_str`, and is then expanded strictly; `Python` itself gets them too, its body still expanded softly. |
+| `variables` | Custom key-value pairs for `%(name)s` substitution in `version`, `tag`, `source`, `sources`, `patches` and the recipe body. Quote values that look like numbers (`"3.10"`): YAML reads `3.10` as 3.1. |
 | `from` | Recipe inheritance: names a recipe directory (relative to the recipes root) whose recipe with the same file name is the parent. The child's header keys replace the parent's and its body is placed before the parent's; `merge_policy:` (`remove`, `inherit`, `merge` key lists) adjusts this. |
 | `architecture` | Set to `share` to mark a package as architecture-independent (see [§19](#19-architecture-independent-shared-packages)). |
 | `own_hash` | Set to `true` for a package whose output does not depend on the community/build-type defaults — the compiler toolchain — so one build is reused across them. See [Shared toolchains](#shared-toolchains-own_hash) below. |
-| `consumer_hash_as` | `{version: "V", tag: "T"}` (quoted; `T` a git tag of the `source:`; not for tarball `sources:`): packages that depend on this one fold its hash as it was at version `V` and tag `T`, so a new version rebuilds only this package and the others are reused. Only for build-only tools such as bits-recipe-tools (reused dependants were built with the old one). It holds while the recipe body, environment, sources and dependencies are those of `V`; anything else changes the dependants' hashes as usual. Dependants built while the key is set are stored under the pinned hash too, though built with the new version. A development checkout of the package is not pinned, so its edits still rebuild dependants. Remove the key to go back to normal hashing; dependants then rebuild against the current version. |
+| `consumer_hash_as` | `{version: "V", tag: "T"}`: packages that depend on this one fold its hash as it was at version `V` and tag `T`, so a new version rebuilds only this package. Only for build-only tools such as bits-recipe-tools. |
 | `view` | How the package appears in a release's merged view (see [bits store / bits cvmfs](#bits-store--bits-cvmfs-admin--ci-groups)): `false` keeps it out; a mapping with `exclude:` / `include:` path lists shapes it. `true` also makes `bits enter` / `bits setenv` turn on `--view` automatically when the package is loaded. Hash-excluded (presentation only). |
+
+More on these fields:
+
+- **`variables`**: setting it (or `expand_recipe: true`, here or in the defaults) makes an unknown `%(name)s` in the body an error; otherwise only known variables are replaced there. A recipe that requires `Python` also gets `python_major_version`, `python_minor_version`, `python_patch_version`, `python_major_minor` and `python_major_minor_str`, and is then expanded strictly; `Python` itself gets them too, its body still expanded softly.
+- **`consumer_hash_as`**: the values are quoted; `T` is a git tag of the `source:`; not for tarball `sources:`. Reused dependants were built with the old version, which is why it suits only build-only tools. It holds while the recipe body, environment, sources and dependencies are those of `V`; anything else changes the dependants' hashes as usual. Dependants built while the key is set are stored under the pinned hash too, though built with the new version. A development checkout of the package is not pinned, so its edits still rebuild dependants. Remove the key to go back to normal hashing; dependants then rebuild against the current version.
 
 #### Shared toolchains (`own_hash`)
 
@@ -3174,7 +3209,7 @@ package_family:
 |-------|-------------|
 | `env` | Key-value pairs exported into every package's `init.sh` (via `defaults-release` auto-dependency). Equivalent to setting the same `env:` in every recipe. |
 | `disable` | List of package names to exclude from the dependency graph. |
-| `overrides` | Map keyed by package name or regex, matched against the whole name case-insensitively. Each field in an entry **replaces** that field of the recipe (lists and maps are not merged with the recipe's). A key may carry a `:matcher` suffix to apply only when it holds (e.g. `ROOT:osx`), or an `@ref` suffix to read the recipe from that git ref of the recipe repository. A list item `name = version` is shorthand for setting `version` and `tag`. |
+| `overrides` | Map keyed by package name or regex, matched against the whole name case-insensitively. Each field in an entry **replaces** that field of the recipe (lists and maps are not merged with the recipe's). |
 | `valid_defaults` | Restricts which profiles may be used. Each component of the `::` chain is checked, except `release` and profiles marked `valid_defaults_exempt: true`; bits aborts if one is not listed. |
 | `package_family` | Optional install grouping; see [Package families](#package-families) below. |
 | `qualify_arch` | Set to `true` to append **all** non-`release` default names to the install architecture string; see [Qualifying the install architecture](#qualifying-the-install-architecture) below. |
@@ -3188,6 +3223,10 @@ package_family:
 | `auto_patch` | `false` turns off automatic patch application for every package; see [Controlling patch application](#controlling-patch-application). |
 | `force_revision`, `revision_policy` | Revision labels for installed packages; see [Forcing or dropping the revision suffix](#forcing-or-dropping-the-revision-suffix-force_revision). |
 | `system` | Build-host and publishing settings, e.g. `remote_store`, `fetch_cache` (the name of the community's cache of downloaded sources, see the recipe field `fetch_cache`), `sandbox_network`, `mem_per_job_default`, `build_oversubscribe`, `build_unleash_final`, `source_mode`, `pip_build` and the CVMFS path templates (see [CVMFS layout](#cvmfs-layout)). |
+
+More on these fields:
+
+- **`overrides`**: a key may carry a `:matcher` suffix to apply only when it holds (e.g. `ROOT:osx`), or an `@ref` suffix to read the recipe from that git ref of the recipe repository. A list item `name = version` is shorthand for setting `version` and `tag`.
 
 
 ---
@@ -3851,11 +3890,15 @@ For each built dependency `DEP`, bits also sets `${DEP_ROOT}` to its absolute in
 | `BITS_PROVIDERS` | `https://github.com/bitsorg/bits-providers` (empty under the `aliBuild` wrapper) | URL of the repository-provider set; an `@<tag>` suffix pins a snapshot. Environment only (no build flag). |
 | `BITS_CVMFS_PREFIX` | _(unset)_ | A community's CVMFS prefix (e.g. `/cvmfs/bits.cern.ch/key4hep`): `bits q`, `enter`, `load`, `printenv`, `unload` and `setenv` also use its modules for the architecture, after the local ones (see [bits query](#bits-query--list--avail)). The bits entry point on CVMFS sets it for a community. Unset, a recipe repository's `cvmfs.yaml` gives the trees; empty turns them off. |
 | `BITS_CATALOG_LISTING` | _(unset)_ | `1`: list trees on CVMFS (module and install trees) from their serving catalog (the `bitsModules` helper) before walking the directory (see [bits query](#bits-query--list--avail)). |
-| `BITS_REUSE_FROM` | _(unset)_ | Default of `--reuse-from` for `bits build` (e.g. `cvmfs`); the bits entry point on CVMFS sets it for a community. Any `--reuse-from`, from the command line or a `bits use` profile, wins, and an empty one turns reuse off. When the recipes declare no CVMFS layout, or the modules tree it names does not exist, the default is skipped with a warning instead of stopping the build; an explicit `--reuse-policy` wins over its `::relaxed`/`::strict` suffix. |
+| `BITS_REUSE_FROM` | _(unset)_ | Default of `--reuse-from` for `bits build` (e.g. `cvmfs`); the bits entry point on CVMFS sets it for a community. Any `--reuse-from` wins, and an empty one turns reuse off. |
 | `REMOTE_STORE`, `WRITE_STORE` | _(unset)_ | Read and write store URLs when no flag is given; `BITS_REMOTE_STORE`/`BITS_WRITE_STORE` override them (see [§21](#21-remote-binary-store-backends)). |
 | `BITS_S3_STORE` | the site's `store.operations` | Default store for `bits publish`, `certify`, `sign`, `bits store` and `compliance`. |
 | `BITS_AWS_KEYS_FILE` | `~/.bits/s3keys` | Private file with S3 credentials, used when they are not in the environment. |
 | `BITS_STRICT_STORE_INTEGRITY` | _(unset)_ | `1` makes a recalled tarball with no integrity-ledger entry fatal (with `--store-integrity`). |
+
+More on these variables:
+
+- **`BITS_REUSE_FROM`**: a `--reuse-from` from the command line or a `bits use` profile wins. When the recipes declare no CVMFS layout, or the modules tree it names does not exist, the default is skipped with a warning instead of stopping the build; an explicit `--reuse-policy` wins over its `::relaxed`/`::strict` suffix.
 
 ### Environment module variables
 
