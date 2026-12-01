@@ -25,13 +25,13 @@ bits-console and the phone app answers from the same docs.
 
 Clone it with `git clone https://github.com/bitsorg/bits.git`, `cd bits`, add it to your PATH with `export PATH=$PWD:$PATH`, create and activate a virtual environment (`python3 -m venv .venv && source .venv/bin/activate`) and run `pip install -e .`. Activate the venv in every new shell; recent distributions refuse a system-wide pip install.
 
-See: [Installing Bits](USERGUIDE.md#installing-bits), [Installation](../README.md#installation).
+See: [Installing Bits](USERGUIDE.md#installing-bits), [Installation](https://github.com/bitsorg/bits#installation).
 
 ### What do I need installed to use bits?
 
 bits itself needs only Python 3.8+ and git. What a build needs depends on where it runs: in a container (`bits build --docker`, recommended on Linux) the host needs docker or rootless podman and the builder image brings compilers, build tools and system libraries; for a native build the host must have the build tools and system `-devel` libraries the recipes expect. `bits doctor` checks either setup.
 
-See: [2. Installation & Prerequisites](USERGUIDE.md#2-installation--prerequisites), [Installation](../README.md#installation).
+See: [2. Installation & Prerequisites](USERGUIDE.md#2-installation--prerequisites), [Installation](https://github.com/bitsorg/bits#installation).
 
 ### Should I build with --docker or natively on my Linux box?
 
@@ -75,7 +75,7 @@ Also asked as: *How do I check my machine is set up to run bits?*
 
 With no package, `bits doctor` checks that this machine is set up to run bits: Python modules, git and compiler, docker or rootless podman, disk and stores; it also lists the site configuration files in effect. `bits doctor <package>` checks that package's system requirements, and `bits doctor --runner` validates a full CI build-runner environment (Docker, podman, QEMU binfmt, CVMFS mounts, disk, store, prepub).
 
-See: [Validating Builds and Deployments](../README.md#validating-builds-and-deployments), [Building natively: what to install](USERGUIDE.md#building-natively-what-to-install), [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [bits doctor](REFERENCE.md#bits-doctor).
+See: [Validating Builds and Deployments](https://github.com/bitsorg/bits#validating-builds-and-deployments), [Building natively: what to install](USERGUIDE.md#building-natively-what-to-install), [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [bits doctor](REFERENCE.md#bits-doctor).
 
 ### Build stops before starting and complains about a missing system requirement
 
@@ -113,13 +113,13 @@ See: [Current limitations](REFERENCE.md#current-limitations).
 
 Name the platform (CPU and OS) the community's CI builds: `x86_64-el8`, `x86_64-el9`, `x86_64-el10`, `aarch64-el9`, `x86_64-ubuntu2204`, `x86_64-ubuntu2404` or `x86_64-ubuntu2604` (a community may build fewer; ALICE uses older names such as `slc9_x86-64`). To run the result on this machine, pick the one matching its OS and CPU; the compiler and build type come from `--defaults`. The community's console Build dialog or `platforms:` in its `ui-config.yaml` lists its platforms.
 
-See: [Before you start: pick the platform to build for](../README.md#before-you-start-pick-the-platform-to-build-for), [Finding a platform with pre-built binaries](USERGUIDE.md#finding-a-platform-with-pre-built-binaries).
+See: [Before you start: pick the platform to build for](https://github.com/bitsorg/bits#before-you-start-pick-the-platform-to-build-for), [Finding a platform with pre-built binaries](USERGUIDE.md#finding-a-platform-with-pre-built-binaries).
 
 ### bits architecture says slc9_x86-64 and my build rebuilds everything from scratch, why?
 
 `slc9_x86-64` (and `ubuntu2404_x86-64` on Ubuntu 24.04) is ALICE's name for the machine, which bits detects only under the `aliBuild` wrapper, or with `BITS_LEGACY_ARCH=1` in the environment; otherwise it detects the platform name, `x86_64-el9`. ALICE's names are not the other communities' CI platforms, so a build under them reuses nothing their CI built. Unset `BITS_LEGACY_ARCH` and build with `--docker --architecture x86_64-el9` and the community's defaults.
 
-See: [Platforms](USERGUIDE.md#platforms), [Before you start: pick the platform to build for](../README.md#before-you-start-pick-the-platform-to-build-for).
+See: [Platforms](USERGUIDE.md#platforms), [Before you start: pick the platform to build for](https://github.com/bitsorg/bits#before-you-start-pick-the-platform-to-build-for).
 
 ### I passed --architecture x86_64-el9 but stuff ends up in sw/x86_64-el9-gcc15-opt, is that right?
 
@@ -139,7 +139,7 @@ Also asked as: *Can I build aarch64 packages on my x86 laptop?*; *Can I build an
 
 Yes, with `--docker` and QEMU user-mode emulation. Register the QEMU binfmt handlers once on the host (e.g. `docker run --rm --privileged multiarch/qemu-user-static --reset -p yes`), then run e.g. `bits build MyAnalysis -a aarch64-el9 --docker`; bits injects the matching `--platform` automatically. Expect roughly 20-50 % of native speed, so it suits small analysis packages and validation builds, not full stacks like ROOT or Geant4.
 
-See: [22.2 Cross-compilation via QEMU](REFERENCE.md#222-cross-compilation-via-qemu), [Automatic platform injection](REFERENCE.md#automatic-platform-injection), [Performance expectations](REFERENCE.md#performance-expectations), [Building in a container](USERGUIDE.md#building-in-a-container), [Docker & Remote Builds](../README.md#docker--remote-builds), [Build for a different OS or architecture (Docker)](COOKBOOK.md#build-for-a-different-os-or-architecture-docker).
+See: [22.2 Cross-compilation via QEMU](REFERENCE.md#222-cross-compilation-via-qemu), [Automatic platform injection](REFERENCE.md#automatic-platform-injection), [Performance expectations](REFERENCE.md#performance-expectations), [Building in a container](USERGUIDE.md#building-in-a-container), [Docker & Remote Builds](https://github.com/bitsorg/bits#docker--remote-builds), [Build for a different OS or architecture (Docker)](COOKBOOK.md#build-for-a-different-os-or-architecture-docker).
 
 ### bits build --docker on an EL9 host tries to pull an x86_64-slc9 image that doesn't exist. What's going on?
 
@@ -403,7 +403,7 @@ Also asked as: *bits load ROOT/latest just prints stuff and my environment doesn
 
 `bits load` (alias `printenv`) only prints the shell commands; they must be `eval`'d: `eval "$(bits load MODULE)"`. Alternatively put `eval "$(bits shell-helper)"` in your `~/.bashrc`, `~/.zshrc` or `~/.kshrc`; after that `bits load` and `bits unload` change the current shell directly.
 
-See: [bits load / printenv](REFERENCE.md#bits-load--printenv), [bits shell-helper](REFERENCE.md#bits-shell-helper), [Load / unload in the current shell](USERGUIDE.md#load--unload-in-the-current-shell), [Basic Commands](../README.md#basic-commands).
+See: [bits load / printenv](REFERENCE.md#bits-load--printenv), [bits shell-helper](REFERENCE.md#bits-shell-helper), [Load / unload in the current shell](USERGUIDE.md#load--unload-in-the-current-shell), [Basic Commands](https://github.com/bitsorg/bits#basic-commands).
 
 ### How do I run a script with a published release's environment in a grid job?
 
@@ -675,7 +675,7 @@ See: [Qualifying the install architecture](REFERENCE.md#qualifying-the-install-a
 
 The community repository holds its settings and a few recipes and names the shared recipe repositories it builds on (`lcg.bits`, with about 1,100 LCG recipes; `alidist` for ALICE). bits finds those in its registry, bits-providers, and clones them itself on demand at the branch the community asks for, adding them to the search path.
 
-See: [How bits works](USERGUIDE.md#how-bits-works), [Repositories: hierarchy, discovery & reuse](../README.md#repositories-hierarchy-discovery--reuse).
+See: [How bits works](USERGUIDE.md#how-bits-works), [Repositories: hierarchy, discovery & reuse](https://github.com/bitsorg/bits#repositories-hierarchy-discovery--reuse).
 
 ### How do I use my own private recipes together with the public recipe repo?
 
