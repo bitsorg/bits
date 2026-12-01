@@ -2623,7 +2623,12 @@ def build_one_package(p, ctx):
   # this will result in a new package which has the same binary contents of
   # the old one but where the relocation will work for the new dictory. Here
   # we simply store the fact that we can reuse the contents of cachedTarball.
-  syncHelper.fetch_symlinks(spec)
+  # Not for a package the plan found installed: the revision scan below skips
+  # dangling links, so one naming a tarball that is not here changes nothing.
+  # Querying the store per package delayed a full pool's first build by ~90 s.
+  # On the s3cmd and rsync backends it also stops a --delete of the links dir.
+  if ctx.planned.get(p) != _plan.INSTALLED:
+    syncHelper.fetch_symlinks(spec)
 
   # Decide how it should be called, based on the hash and what is already
   # available.
