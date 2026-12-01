@@ -45,7 +45,8 @@ from bits_helpers import plan as _plan
 from bits_helpers import fetch_cache, packed_ledger
 from bits_helpers.build_progress import BuildProgress, package_info, package_label, set_package_progress
 from dataclasses import dataclass, field
-from bits_helpers.workarea import logged_scm, updateReferenceRepoSpec, checkout_sources
+from bits_helpers.workarea import (logged_scm, updateReferenceRepoSpec,
+                                   checkout_sources, fetch_window)
 try:
   from bits_helpers.resource_monitor import run_monitor_on_command
 except Exception:
@@ -894,6 +895,45 @@ def _list_store_manifest_srcs(store, prefix, endpoint, work_dir):
     debug("store manifest listing failed (%s); using name construction", exc)
     return []
 
+def wanted_refs(spec):
+  """The refs a build of *spec* must find in the mirror, or () if unknowable.
+
+  spec["tag"] is the obvious one. consumer_hash_as["tag"] is the other: hashing
+  dies outright when it is not among the source's tags, so a mirror missing it
+  must be fetched, not taken as current.
+
+  Only %(version)s is substituted here - prepare_hash_inputs has not run yet and
+  resolve_tag needs defaults it has not loaded. Anything still holding %(...)s
+  afterwards (a date keyword, a variables: entry) makes this return (), which
+  fetches. Erring that way is the point: a missed fetch is a broken build, an
+  extra fetch is only a slow one.
+  """
+  if spec.get("version_from"):
+    # apply_version_from rewrites version: before resolve_tag, so the tag this
+    # build wants is not the one derived from the version we can see here.
+    return ()
+  version = str(spec.get("version", ""))
+  out = []
+  for raw in (spec.get("tag") or spec.get("version"),
+              (spec.get("consumer_hash_as") or {}).get("tag")):
+    if not raw:
+      continue
+    ref = str(raw).replace("%(version)s", version)
+    if "%(" in ref:
+      return ()
+    out.append(ref)
+  return tuple(out)
+
+
+def force_fetch(args, _package):
+  """Whether --force-fetch was given: every mirror this build touches.
+
+  Per-repository scope comes from the command line - build the one package whose
+  tag moved - rather than from a list this flag would have to parse.
+  """
+  return bool(getattr(args, "forceFetch", False))
+
+
 def update_git_repos(args, specs, buildOrder):
     """Update and/or fetch required git repositories in parallel.
 
@@ -906,7 +946,9 @@ def update_git_repos(args, specs, buildOrder):
         # This function just updates the repository and fetches refs
         assert "scm" in specs[package], f"specs[{package!r}] has no scm key"
         updateReferenceRepoSpec(args.referenceSources, package, specs[package],
-                                fetch=args.fetchRepos, allowGitPrompt=git_prompt)
+                                fetch=args.fetchRepos, allowGitPrompt=git_prompt,
+                                wanted_refs=wanted_refs(specs[package]),
+                                fetch_window=0 if force_fetch(args, package) else fetch_window())
 
         # Retrieve git heads
         output = logged_scm(specs[package]["scm"], package, args.referenceSources,

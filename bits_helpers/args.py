@@ -1652,10 +1652,23 @@ def add_build_arguments(subparsers, ctx):
   build_parser.add_argument("-u", "--fetch-repos", dest="fetchRepos", action="store_true",
                             default=True,
                             help=("Fetch updates to repositories in MIRRORDIR, so a branch (tag: main) "
-                                  "builds its current commit (the default)."))
-  build_parser.add_argument("--no-fetch-repos", dest="fetchRepos", action="store_false",
+                                  "builds its current commit (the default). A mirror fetched within "
+                                  "the last 8 hours is left alone unless a tag this build needs is "
+                                  "not in it yet; $BITS_FETCH_TTL changes that window, 0 disables it."))
+  # Opposite instructions about the same mirrors, so asking for both is an error
+  # rather than a silent precedence. -u stays out of the group: it is the
+  # default, and `-u --no-fetch-repos` has always been accepted.
+  build_fetch = build_parser.add_mutually_exclusive_group()
+  build_fetch.add_argument("--no-fetch-repos", dest="fetchRepos", action="store_false",
                             help=("Do not fetch (offline): a branch builds the commit the local mirror "
                                   "has. Required but nonexistent repositories are still cloned."))
+  build_fetch.add_argument("--force-fetch", dest="forceFetch", action="store_true",
+                            default=False,
+                            help=("Fetch the mirrors now, ignoring the 8-hour window: for a tag moved "
+                                  "upstream, which nothing can notice without asking. Refreshes what "
+                                  "the mirror holds; it does not by itself rebuild a package, because "
+                                  "a tag build is identified by the tag name, not the commit. It "
+                                  "applies to every mirror this build touches."))
 
   build_parser.add_argument("--no-local", dest="noDevel", metavar="PACKAGE", default=[], action="append",
                             help=("Do not pick up the following packages from a local checkout. "
