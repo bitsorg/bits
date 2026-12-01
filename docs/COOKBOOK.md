@@ -383,7 +383,7 @@ bits prune --all-architectures --min-free 50 --disk-pressure-only
 bits prune --max-age 7 --min-free 100 -n
 ```
 
-Bits tracks a sentinel file for each installed package; `bits prune` (formerly `bits cleanup`) sorts by last-touched time and evicts the oldest entries first. Combine both flags to enforce both a time limit and a disk-space floor in a single pass. See [§7 Cleaning up](USERGUIDE.md#7-cleaning-up) for full options.
+Bits tracks a sentinel file for each installed package; `bits prune` sorts by last-touched time and evicts the oldest entries first. Combine both flags to enforce both a time limit and a disk-space floor in a single pass. See [§7 Cleaning up](USERGUIDE.md#7-cleaning-up) for full options.
 
 ### Verify a live deployment against a build manifest
 

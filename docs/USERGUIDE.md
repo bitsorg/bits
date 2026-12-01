@@ -387,13 +387,13 @@ bits init --work-dir /path/to/sw --remote-store https://s3.cern.ch/swift/v1/mybu
 
 The profile is `./.bitsuse` in the current directory, so it applies only to commands run in that directory, or a record under `~/.bits/use/` when the directory is not writeable or not owned by you. A local `.bitsuse` is only honoured when it is owned by you; otherwise the `~/.bits/use/` record is used. `bits use --help` lists these forms.
 
-> **`bits.rc` is retired.** Earlier versions read `bits.rc` / `.bitsrc` / `~/.bitsrc`; those files are no longer read. Move per-directory settings into a `bits use` profile and global ones into the environment variables below.
+> Upgrading? `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read, and some commands and options have new names: see [Renamed and removed](RENAMED.md).
 
 Global settings come from environment variables:
 
 | Variable | Related flag | Description |
 |----------|--------------|-------------|
-| `$BITS_COMMUNITY` | — | Community name (uppercase), e.g. `LHCB` (`$BITS_ORGANISATION`, its former name, still works). Used only when `-c`/`--config-dir` names a directory that does not exist: bits then clones that community's recipe repository from the registry and uses it. The `aliBuild` wrapper sets `ALICE`; `bits --community NAME <sub-command>` sets it too. |
+| `$BITS_COMMUNITY` | — | Community name (uppercase), e.g. `LHCB`. Used only when `-c`/`--config-dir` names a directory that does not exist: bits then clones that community's recipe repository from the registry and uses it. The `aliBuild` wrapper sets `ALICE`; `bits --community NAME <sub-command>` sets it too. |
 | `$BITS_WORK_DIR` | `-w` / `--work-dir` | Output directory for built packages (default: `sw`). |
 | `$BITS_REPO_DIR` | `-c` / `--config-dir` | Root directory for recipe repositories. |
 | `$BITS_PROVIDERS` | — | URL of the bits-providers registry, optionally `@tag` (default `https://github.com/bitsorg/bits-providers`; off under the `aliBuild` wrapper). |
@@ -418,7 +418,7 @@ A setting is taken from the first of these that gives it:
 
 The exception is `$BITS_PATH`, which, when set, overrides `--search-path`.
 
-The CERN stores, images and console URL, formerly built into bits, are in the site file `10-CERN.yaml`, shipped with bits next to `00-bits.yaml`. Files are read from bits' own `site.d/`, then `/etc/bits/site.d/` (a host or runner), `~/.config/bits/site.d/` and `$BITS_SITE_DIR`; a file replaces an earlier one of the same name, then all of them are merged by file name (not directory), the last winning. So:
+The CERN stores, images and console URL are in the site file `10-CERN.yaml`, shipped with bits next to `00-bits.yaml`. Files are read from bits' own `site.d/`, then `/etc/bits/site.d/` (a host or runner), `~/.config/bits/site.d/` and `$BITS_SITE_DIR`; a file replaces an earlier one of the same name, then all of them are merged by file name (not directory), the last winning. So:
 
 - **At CERN** there is nothing to do.
 - **Elsewhere**, an empty `10-CERN.yaml` in `/etc/bits/site.d/` switches CERN's values off, and a file of your own sets yours:
@@ -462,7 +462,7 @@ Bits resolves the full transitive dependency graph of each requested package, co
 | `--defaults PROFILE` | Defaults profile(s) to load, combined with `::`; `release` is always the base (`--defaults gcc15` means `release::gcc15`). Default: `release`. |
 | `--set NAME[=VALUE]` | Set a build-wide flavour variable (alias of `--flavour`); gates conditional `(?NAME)` requires/sources/patches and overrides a defaults `variables:` entry. |
 | `-j N`, `--jobs N` | Parallel compilation jobs per package. Default: CPU count. |
-| `--parallel [N]` | Number of packages to build simultaneously. Bare `--parallel` uses 4; omit it for serial (the default). With N>1 each build's `$JOBS` is divided across the builders (`-j ÷ N`) so the concurrent jobs together stay within one machine's worth of cores. (`--builders` is a kept alias.) |
+| `--parallel [N]` | Number of packages to build simultaneously. Bare `--parallel` uses 4; omit it for serial (the default). With N>1 each build's `$JOBS` is divided across the builders (`-j ÷ N`) so the concurrent jobs together stay within one machine's worth of cores. |
 | `--build-nice` | Stagger concurrent builders across OS priority levels so CPU contention degrades gracefully — one build runs at full speed, the others are backed off, and the freed top slot is taken over as builds finish. Native builds use `nice`; `--docker` builds use `docker run --cpu-shares`. Opt-in; only affects `--parallel > 1`. Memory is still capped separately. |
 | `--build-nice-step N` | Priority spread between concurrent build slots for `--build-nice` (slot *k* → nice `min(k×N, 19)`). `N=1` is a gentle ladder; larger separates slots more. Default: 5. |
 | `--prefetch-workers N` | Background threads that fetch remote tarballs and sources ahead of the build loop. Default: auto (`min(builders, 4)`); `0` disables. |
@@ -489,7 +489,7 @@ bits build --parallel ROOT          # 4 packages at a time
 bits build --parallel 8 -j 32 ROOT  # 8 builders sharing 32 compile jobs
 ```
 
-Without `--parallel` packages are built one after another, each with the full `-j`. With N builders each package gets a share of `-j`; the final top-level package, which builds alone, gets the full `-j` again. `--builders N` still works as an alias.
+Without `--parallel` packages are built one after another, each with the full `-j`. With N builders each package gets a share of `-j`; the final top-level package, which builds alone, gets the full `-j` again.
 
 ### Previewing a build: `--dry-run`
 
@@ -602,9 +602,6 @@ The default (non-aggressive) clean removes the `TMP/` and `INSTALLROOT/` staging
 
 ### bits prune — evict packages from a persistent workDir
 
-> **Renamed to `bits prune`.** `bits cleanup` still works as a deprecated alias that
-> warns and forwards; use `bits prune` in new scripts.
-
 `bits prune` manages a long-lived, shared workDir by evicting packages that have not been used recently or when disk space falls below a threshold. It is intended for **persistent CI build caches** where packages accumulate over time.
 
 ```bash
@@ -642,7 +639,7 @@ bits prune --max-age 7
 bits prune --max-age 3 --min-free 100 --dry-run
 ```
 
-For the full option list see [REFERENCE.md — bits prune](REFERENCE.md#bits-prune). To clean the shared **S3 store** rather than a local workDir, use `bits store gc` (formerly `bits gc`) — see [Confusing command pairs](REFERENCE.md#confusing-command-pairs).
+For the full option list see [REFERENCE.md — bits prune](REFERENCE.md#bits-prune). To clean the shared **S3 store** rather than a local workDir, use `bits store gc` — see [Confusing command pairs](REFERENCE.md#confusing-command-pairs).
 
 ---
 
@@ -657,13 +654,13 @@ Short recipes for the commands that act beyond your local build. Most are run by
 ```bash
 bits publish ROOT --cvmfs-target /cvmfs/sft.cern.ch/lcg/releases/ROOT/6.32.02/x86_64-el9 \
                   --prepub-url https://prepub.example.org:8080
-bits publish --release-view LCG_110 --cvmfs-target /cvmfs/sft.cern.ch/lcg   # merged view under Views/ (--view is deprecated)
+bits publish --release-view LCG_110 --cvmfs-target /cvmfs/sft.cern.ch/lcg   # merged view under Views/
 ```
 
 - With no PACKAGE, `bits publish` uploads every package of the latest build manifest to the S3 store (`--manifest FILE` picks another), together with the release's NOTICE, GPL source offer and SBOMs. To upload **one** package to the S3 store use `bits store upload PKG`.
 - When a `cvmfs_packages_template` is set, the pipeline's `bits cvmfs publish` sends each package's identity path and hash, so prepub skips a duplicate that is already queued or published. With `--replace-on-conflict` a package another build published (a different hash) is replaced, if prepub allows it (`replace_on_conflict`); bits checks before uploading. The ingest path also refuses up front a tarball larger than prepub's advertised `max_tar_size`.
 - A group that sets `cvmfs_packages_template` publishes each package once per build architecture; releases are then views over those packages (`cvmfs_releases_template`, and with `cvmfs_views_template` an LCG-style merged view with a self-locating `setup.sh`). Path templates may use `{arch}` and the nightly `{day}` token.
-- The producer-side commands are now grouped: `bits cvmfs stage` / `bits cvmfs publish` (formerly `bits cvmfs-stage` / `bits cvmfs-publish`) and `bits store stats` (formerly `bits store-stats`); the old names still work and warn.
+- The producer-side commands are grouped: `bits cvmfs stage`, `bits cvmfs publish` and `bits store stats`.
 
 See [REFERENCE.md — bits store / bits cvmfs](REFERENCE.md#bits-store--bits-cvmfs-admin--ci-groups) and [REFERENCE.md §26](REFERENCE.md#26-cvmfs-publishing-pipeline).
 
@@ -684,7 +681,7 @@ Pass the same `--set` / `--day` values as the build so `{release}` and `{day}` r
 bits certify            # latest build: upload what is missing, approve with a passkey, certify
 ```
 
-`bits certify` is what a user runs to sign (certify) a build, so that other builds reuse its binaries. `bits sign`, the command formerly called `certify`, merges build manifests into the signed common manifest in a store without bits-orchestrator (by its key holder or the manifests-repo CI); `bits certify` refuses such a store. See [REFERENCE.md — Publishing and certifying a build](REFERENCE.md#publishing-and-certifying-a-build--bits-publish-bits-certify) and [Signing — bits sign](REFERENCE.md#signing--bits-sign).
+`bits certify` is what a user runs to sign (certify) a build, so that other builds reuse its binaries. `bits sign` merges build manifests into the signed common manifest in a store without bits-orchestrator (by its key holder or the manifests-repo CI); `bits certify` refuses such a store. See [REFERENCE.md — Publishing and certifying a build](REFERENCE.md#publishing-and-certifying-a-build--bits-publish-bits-certify) and [Signing — bits sign](REFERENCE.md#signing--bits-sign).
 
 #### Sign a build from the command line (CLI): prerequisites
 
@@ -698,7 +695,7 @@ Run `bits certify` where the build was made. It needs:
 | bits-console | `--console URL`, else `$BITS_CONSOLE_URL`, `system: console_url:`, then the site's (`https://bits.cern.ch` at CERN). When the host's Python does not trust the console's CA (the CERN CA, outside CERN machines), add `--console-cafile PEM`. |
 | A passkey | Enrolled on bits-console's **Signing** tab (**Enrol / add a passkey**), on a phone or any device that can open a link. Your first passkey needs an enrolment grant from a bits admin; another one needs step-up with an existing passkey. |
 | An approver | The passkey's owner must be an admin of the group in bits-console: you, or another admin of the group. |
-| bits-orchestrator | The store's certified set is bits-orchestrator's (the store has `MANIFESTS/orchestrator.json`); any other store is refused before anything is uploaded (the certification merge request is retired). |
+| bits-orchestrator | The store's certified set is bits-orchestrator's (the store has `MANIFESTS/orchestrator.json`); any other store is refused before anything is uploaded. |
 
 bits checks the store, the group and the console URL before it asks for an approval, and stops naming what is missing.
 
@@ -755,7 +752,7 @@ bits overlay lcg -a x86_64-el9-gcc15 --platform x86_64-el9-gcc15-opt \
                  --version-number 110 --out /path/to/releases --build-view /path/to/view
 ```
 
-`bits lcg-view` is the deprecated former name. See `bits overlay lcg --help`.
+See `bits overlay lcg --help`.
 
 ---
 

@@ -2162,6 +2162,7 @@
   question: My old .bitsrc settings stopped working after upgrading
   sources:
   - docs/USERGUIDE.md#4-configuration
+  - docs/RENAMED.md#environment-files-and-recipe-fields
   must:
   - bits.rc / .bitsrc / ~/.bitsrc are no longer read
   - use a `bits use` profile
@@ -2850,6 +2851,7 @@
   sources:
   - docs/COOKBOOK.md#evict-old-packages-to-free-disk-space
   - docs/WORKFLOWS.md#clean-up-the-workdir
+  - docs/RENAMED.md#commands
   must:
   - '`bits cleanup` is now `bits prune` (old name a deprecated alias)'
   - '`--max-age` and `--min-free`'

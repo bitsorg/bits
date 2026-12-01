@@ -122,7 +122,7 @@ After iterating on several packages, the workDir accumulates stale build directo
 
 ```bash
 bits clean            # remove stale BUILD/ directories and TMP/ staging area
-bits prune --max-age 14   # evict packages not used in the last 14 days (was `bits cleanup`)
+bits prune --max-age 14   # evict packages not used in the last 14 days
 ```
 
 ---

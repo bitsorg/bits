@@ -177,7 +177,7 @@ Also asked as: *My old .bitsrc settings stopped working after upgrading*
 
 `bits.rc` has been retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read. Per-directory settings now live in a `bits use` profile, and global settings come from environment variables such as `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY` and `$BITS_PATH`.
 
-See: [Config mode — record persistent settings with `bits use`](REFERENCE.md#config-mode--record-persistent-settings-with-bits-use), [4. Configuration](USERGUIDE.md#4-configuration).
+See: [Config mode — record persistent settings with `bits use`](REFERENCE.md#config-mode--record-persistent-settings-with-bits-use), [4. Configuration](USERGUIDE.md#4-configuration), [Renamed and removed](RENAMED.md#environment-files-and-recipe-fields).
 
 ### Which wins, the command line, bits use, environment variables or site config?
 
@@ -379,7 +379,7 @@ Also asked as: *What's the difference between bits clean and bits prune?*; *Is t
 
 `bits clean` removes temporary build artifacts (`TMP/`, `INSTALLROOT/`, unreferenced `BUILD/` directories and installed versions no `latest*` symlink points to); `--aggressive-cleanup` also removes `SOURCES/` and the store tarballs, keeping `MIRROR/`. `bits prune` evicts packages from a persistent workDir, by age (`--max-age DAYS`, default 7) or until free space is reached (`--min-free GIB`); it is meant for persistent CI build caches. `bits cleanup` was renamed `bits prune`; the old name still works as a deprecated alias. Both take `-n`/`--dry-run` to show what would be removed.
 
-See: [bits clean — remove temporary build artifacts](USERGUIDE.md#bits-clean--remove-temporary-build-artifacts), [bits prune — evict packages from a persistent workDir](USERGUIDE.md#bits-prune--evict-packages-from-a-persistent-workdir), [Confusing command pairs](REFERENCE.md#confusing-command-pairs), [bits clean](REFERENCE.md#bits-clean), [bits prune](REFERENCE.md#bits-prune), [Evict old packages to free disk space](COOKBOOK.md#evict-old-packages-to-free-disk-space), [Clean up the workDir](WORKFLOWS.md#clean-up-the-workdir).
+See: [bits clean — remove temporary build artifacts](USERGUIDE.md#bits-clean--remove-temporary-build-artifacts), [bits prune — evict packages from a persistent workDir](USERGUIDE.md#bits-prune--evict-packages-from-a-persistent-workdir), [Confusing command pairs](REFERENCE.md#confusing-command-pairs), [bits clean](REFERENCE.md#bits-clean), [bits prune](REFERENCE.md#bits-prune), [Evict old packages to free disk space](COOKBOOK.md#evict-old-packages-to-free-disk-space), [Clean up the workDir](WORKFLOWS.md#clean-up-the-workdir), [Renamed and removed](RENAMED.md#commands).
 
 ## Using what you built
 
