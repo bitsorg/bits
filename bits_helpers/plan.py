@@ -404,8 +404,16 @@ def _foreseen(build_order, specs, args, raw_architecture, work_dir, write_store,
       spec, args.architecture, work_dir, store, True, write_store, signed, overlay, symlink)
     if state == DEVEL:
       write_store = False   # as the plan (and the build) do from here on
-    if state in (DEVEL, OVERLAY, SYMLINK, INSTALLED, LOCAL_TARBALL) or is_virtual_package(spec):
+    if state in (DEVEL, OVERLAY, SYMLINK) or is_virtual_package(spec):
       continue
+    if state in (INSTALLED, LOCAL_TARBALL) and (
+        getattr(args, "dryRun", False)
+        or not str(spec["revision"]).startswith("local")):
+      # --dry-run never runs the counter, and a plain revision is read off the
+      # local object name: neither asks the store (build._store_revision_records).
+      continue
+    # A localN reuse is the case that does ask: _revs ignores local names, so
+    # the counter lists every remote hash of a package already here.
     eff = effective_arch(spec, args.architecture)
     hashes = [spec["remote_revision_hash"]] if "force_revision" in spec else spec["remote_hashes"]
     keys += [(eff, h) for h in hashes]
