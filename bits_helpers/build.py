@@ -562,6 +562,23 @@ def trusted_reuse_records(args, work_dir):
   return records
 
 
+def _cached_store_listing(sync_helper, arch, pkg_hash):
+  """The store listing for (arch, hash), from the plan's if it listed that key.
+
+  The plan lists the keys this counter will need 16 at a time; asking again here
+  costs a connection each, ~110 ms per reused package. Only listings made live
+  in this run are published, and never when a write store makes our own uploads
+  change what the store holds.
+  """
+  cache = getattr(sync_helper, "_planListings", None)
+  if cache is None:
+    return sync_helper.list_store_tarballs(arch, pkg_hash)
+  key = (arch, pkg_hash)
+  if key not in cache:
+    cache[key] = sync_helper.list_store_tarballs(arch, pkg_hash)
+  return cache[key]
+
+
 def _store_revision_records(spec, spec_arch, work_dir, sync_helper):
   """``[(revision, hash), …]`` read from the NAMES of our own content objects.
 
@@ -617,7 +634,7 @@ def _store_revision_records(spec, spec_arch, work_dir, sync_helper):
     # listing is "unknown", not "absent".
     revs = _revs(local)
     if not revs:
-      revs = _revs(sync_helper.list_store_tarballs(spec_arch, pkg_hash))
+      revs = _revs(_cached_store_listing(sync_helper, spec_arch, pkg_hash))
     if revs:
       if len(revs) > 1:
         warning("Store holds %s revisions %s for %s %s under one hash (%s); "

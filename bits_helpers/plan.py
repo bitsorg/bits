@@ -304,6 +304,7 @@ class _Listings:
 
   def __init__(self, helper, kept=None, trusted=None):
     self.helper, self.cache, self.kept, self.trusted = helper, {}, kept, trusted
+    self.live = {}      # listed live this run: safe to reuse later in the run
     self.failed = set()                # not asked for again ahead, only when needed
 
   def _from_kept(self, key):
@@ -313,6 +314,7 @@ class _Listings:
 
   def _found(self, key, names):
     self.cache[key] = names
+    self.live[key] = names
     if self.kept is not None and self.trusted is not None and key in self.trusted:
       self.kept.put(key[0], key[1], names)
 
@@ -439,6 +441,10 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
     kept = StoreCache(work_dir, store_id(sync_helper))
     lister = _Listings(sync_helper, kept, trusted)
     try:
+      # The loop's revision counter asks for these same keys one at a time, a
+      # connection each; let it reuse what is listed in parallel here.
+      if not write_store:
+        sync_helper._planListings = lister.live
       # A package not in the store is built with its local hash, which changes
       # the hashes of all that need it: listed in the next round, not one by one.
       what = "Checking the remote store"
