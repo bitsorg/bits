@@ -8,3 +8,5 @@
 Setting up, where the code is, how to test and which document to update are in
 [Developing bits](docs/DEVELOPING.md). Licences are described in the
 [README](README.md#licensing).
+
+Security flaws are reported privately: see [SECURITY.md](SECURITY.md).
