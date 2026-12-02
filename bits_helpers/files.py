@@ -11,8 +11,9 @@ def write_atomic(path, data, mode=None):
   """Write *data* (str, or bytes-like) to *path*: another process or thread sees
   the old file or the new one, never a part. *mode* sets the permission bits;
   without it they are what open() would give. The directory must exist."""
+  # Part of the name only: a long file name must not make the temporary one too long.
   tmp = os.path.join(os.path.dirname(path) or ".",
-                     ".%s.%d.%s.tmp" % (os.path.basename(path), os.getpid(), os.urandom(4).hex()))
+                     ".%s.%d.%s.tmp" % (os.path.basename(path)[:40], os.getpid(), os.urandom(4).hex()))
   # O_EXCL: the name is ours alone. With a mode, private from the first instant.
   fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666 if mode is None else 0o600)
   try:

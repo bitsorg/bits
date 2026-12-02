@@ -48,6 +48,11 @@ class TestWriteAtomic(unittest.TestCase):
     write_atomic(self.path, "x", mode=0o755)
     self.assertEqual(self._mode(self.path), 0o755)
 
+  def test_a_name_as_long_as_the_filesystem_allows(self):
+    path = os.path.join(self.dir, "n" * 250)
+    write_atomic(path, "x")
+    self.assertEqual(os.listdir(self.dir), ["n" * 250])
+
   def test_setuid_survives_the_write(self):
     write_atomic(self.path, "x" * 10000, mode=0o4755)
     self.assertEqual(self._mode(self.path), 0o4755)
