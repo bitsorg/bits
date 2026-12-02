@@ -225,7 +225,7 @@ them. Behaviour changes only where the row says so.
 | Step | Helper | Replaces | Changes behaviour? |
 |---|---|---|---|
 | 2.1 | `files.write_atomic(path, data, mode)` with a temporary name of its own per writer. **Done** for `checksum`, `store_integrity`, `download` (both), `crates_registry`, `trust`, `store_cache`, `certify` (digest cache), `manifest` and `cvmfs_publish` (relocation; keeps the file's mode, setuid and setgid included) | the pattern in 14 files | the three fixed temporary names (`.sha256.tmp`, ledger `.tmp`, ETag `.part`) are gone |
-| 2.2 | `checksum.checksum_file` everywhere | 4 private copies, `hashlib` loops in 11 files | no |
+| 2.2 | `checksum.file_hexdigest(path)` is the one loop that hashes a file; `checksum_file` adds the `sha256:` prefix. **Done** for `fetch_cache`, `packed_ledger`, `prepub` (`sha256_file` removed) and the publish fingerprint. Not files, left as they are: the four loops that hash an S3 object as it is read (`certify`, `stale_boms`, `sync`, `bitsStore`) and everything that hashes a string | 3 private copies and 1 inline loop | no |
 | 2.3 | `safe_relpath(p)` | `_tar_tree` / `_list_tree` checks | `_list_tree` starts refusing `..` |
 | 2.4 | `tarballs.unpack_package` | unpacking in 5 files (one is a covered file) | every unpack gets the tar-slip guard |
 | 2.5 | `retry(...)` and `wait_until(...)` | `time.sleep` loops in 10 files | no; callers keep their numbers |
@@ -389,4 +389,4 @@ up that the list of rule 2 did not have.
 |---|---|---|---|
 | 0 | done 2026-12-02 | `6c31b93` | baseline in `notes/bits/reorganisation-baseline/` |
 | 1 | started 2026-12-02 | | done except 1.4b; 1.3 moved to 7.8 |
-| 2 | started 2026-12-02 | | 2.1 done: helper and ten call sites |
+| 2 | started 2026-12-02 | | 2.1 and 2.2 done |
