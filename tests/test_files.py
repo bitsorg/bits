@@ -48,6 +48,10 @@ class TestWriteAtomic(unittest.TestCase):
     write_atomic(self.path, "x", mode=0o755)
     self.assertEqual(self._mode(self.path), 0o755)
 
+  def test_setuid_survives_the_write(self):
+    write_atomic(self.path, "x" * 10000, mode=0o4755)
+    self.assertEqual(self._mode(self.path), 0o4755)
+
   def test_with_a_mode_the_file_is_never_wider_than_private(self):
     created = []
     real = os.open

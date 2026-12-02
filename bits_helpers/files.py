@@ -17,9 +17,11 @@ def write_atomic(path, data, mode=None):
   fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666 if mode is None else 0o600)
   try:
     with os.fdopen(fd, "w" if isinstance(data, str) else "wb") as fh:
+      fh.write(data)
+      fh.flush()
+      # After the data: a write by a non-root user clears setuid and setgid.
       if mode is not None and stat.S_IMODE(os.fstat(fh.fileno()).st_mode) != mode:
         os.fchmod(fh.fileno(), mode)
-      fh.write(data)
     os.replace(tmp, path)
   except BaseException:
     try:
