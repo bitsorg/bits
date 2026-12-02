@@ -224,7 +224,7 @@ them. Behaviour changes only where the row says so.
 
 | Step | Helper | Replaces | Changes behaviour? |
 |---|---|---|---|
-| 2.1 | `write_atomic(path, data, mode)` with a unique temporary name | the pattern in 14 files | fixes a fixed temp name in `manifest.py` |
+| 2.1 | `files.write_atomic(path, data, mode)` with a temporary name of its own per writer. **Done** for `checksum`, `store_integrity`, `download` (both), `crates_registry`, `trust`, `store_cache`, `certify` (digest cache). **Left:** `manifest.py` (written under its own lock) and `cvmfs_publish.py` (relocation, keeps the file's mode) | the pattern in 14 files | the three fixed temporary names (`.sha256.tmp`, ledger `.tmp`, ETag `.part`) are gone |
 | 2.2 | `checksum.checksum_file` everywhere | 4 private copies, `hashlib` loops in 11 files | no |
 | 2.3 | `safe_relpath(p)` | `_tar_tree` / `_list_tree` checks | `_list_tree` starts refusing `..` |
 | 2.4 | `tarballs.unpack_package` | unpacking in 5 files (one is a covered file) | every unpack gets the tar-slip guard |
@@ -232,6 +232,17 @@ them. Behaviour changes only where the row says so.
 | 2.6 | `http.get` / `get_json` | `urlopen` in 13 files, `requests` in 9 | yes: a timeout where there was none; said in each patch |
 | 2.7 | All commands through `cmd.py`, with a cleaned `env=` by default | `subprocess` in 24 files; the two environment cleaners | closes the leaked-environment findings; a test fails on a new direct `subprocess` call |
 | 2.8 | `s3_endpoint(...)`, `s3_client(...)`, `store_urls()` as the only parser | three S3 clients, the endpoint order written three times | no |
+
+Not `write_atomic`'s job, and left as they are: downloads streamed to a temporary
+file and renamed (`bits_store_sync`, `source_store`, `download.fetch_fresh`), moves
+(`fetch_cache`, `packed_ledger`, `rpm`), the signed manifest with its signature
+(`certify`), the `latest` link (`manifest`), and `store_login`, whose files are
+opened before they are written.
+
+Found while doing 2.1, not changed: `trust.check_sequence` treats an unreadable
+state file as "no state" and starts again, with a warning. A crash that leaves that
+file empty therefore switches the rollback check off for that key. `write_atomic`
+does not `fsync`; neither did the code it replaces.
 
 ## Phase 3 — One definition of each shared idea
 
@@ -378,3 +389,4 @@ up that the list of rule 2 did not have.
 |---|---|---|---|
 | 0 | done 2026-12-02 | `6c31b93` | baseline in `notes/bits/reorganisation-baseline/` |
 | 1 | started 2026-12-02 | | done except 1.4b; 1.3 moved to 7.8 |
+| 2 | started 2026-12-02 | | 2.1: helper and eight call sites; two left |
