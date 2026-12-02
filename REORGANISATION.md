@@ -45,7 +45,7 @@ produces, what a command prints, or its exit code, unless the step says so.
 | | Decision | Consequence |
 |---|---|---|
 | D-1 | **snake_case** for functions and variables | The 141 camelCase functions are renamed in phase 9. The `doX` entry points are renamed when phase 6 moves them (`do_build`), and option destinations when phase 4 replaces `args.X`. |
-| D-2 | **2 spaces everywhere** | Today 2 spaces: 45 files of `bits_helpers`, 32 of `tests`. 4 spaces: 61 of `bits_helpers`, 154 of `tests`, all 123 of `console-backend`. About 340 files are converted, one whitespace-only patch each (phase 8). |
+| D-2 | **2 spaces** in `bits_helpers` and in `console-backend`'s code; the tests are left as they are for now | To convert: 61 files of `bits_helpers` and the 63 of `console-backend/console_backend`, one whitespace-only patch each (phase 8). Not converted: `tests/` (154 files with 4 spaces, 32 with 2) and `console-backend/tests/` (60 with 4). A new test file uses 2 spaces. |
 | D-3 | Comments: 3 lines, 5 where an invariant needs it | Phase 9. |
 | D-4 | **Exit code 75** for "service unreachable" | Introduced in phase 7, only where no caller reads 1 today (the list of step 0.5). |
 | D-5 | **Keep `bits`; as few other scripts as possible** | Phase 9, step 9.5. `bitsenv` is already gone: no file and no mention of it is left in the repository. |
@@ -172,7 +172,7 @@ One package per patch: `git mv`, then the import lines, then a stub at each old 
 | 8.5 | `bits_helpers/compliance/` | `compliance`, `notice`, `sbom`, `spdx_ids` |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
 | 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
-| 8.8 | Indentation to 2 spaces (D-2): one file per patch, whitespace only, right after a merge of `optimisation` so no fix is in flight for that file. `bits_helpers` first, then `tests`, then `console-backend` |
+| 8.8 | Indentation to 2 spaces (D-2): one file per patch, whitespace only, right after a merge of `optimisation` so no fix is in flight for that file. `bits_helpers` first, then `console-backend/console_backend`. Test files are not converted |
 
 Proof for 8.8, per file: the syntax tree is the same before and after
 (`ast.dump` of both versions is equal), and the tests pass. Multi-line strings are
