@@ -23,7 +23,9 @@ produces, what a command prints, or its exit code, unless the step says so.
    when it is short, in this file when it is not.
 3. **Proof of "nothing changed"**, for every patch:
    - `python3 -m unittest discover -s tests` gives the same result as the baseline;
-   - `bits build --dry-run` of the reference package prints the same hashes;
+   - `bits status --json` of the reference package gives the same hashes on the
+     patched and the unpatched tree (a native `--dry-run` stops on the test machine
+     at a missing system requirement, before it prints any);
    - where a command's options were touched, its `--help` text is identical.
 4. **Covered files.** `build_template.sh`, `initdotsh.py`, `relativize-configs.sh`,
    `relocate-references.sh`, `reuse_symlinks.py`, `relocate-me.sh`, `view-list.sh`
@@ -113,7 +115,68 @@ change in the patch that renames the function, the name only.
 | 0.5 | List the exit codes and message texts that CI, bits-console and `console-backend` (`failures.py`) depend on | a table in this file |
 | 0.6 | Re-count the figures of the review at this commit; strike what the fixes since 26 November already did | this file is corrected |
 
-Baseline: *to fill in at step 0.2–0.4.*
+### Baseline (taken 2026-12-02 at `6c31b93`)
+
+The files are in the workspace, `notes/bits/reorganisation-baseline/`, with a README
+saying how each was made.
+
+| What | Result |
+|---|---|
+| bits tests, `python3 -m unittest discover -s tests` | 3,095 run, 8 errors, 41 skipped. The 8 are `PermissionError` on the test machine's `/tmp/tmp`, all in `test_cvmfs_publish.TestPackagesAndReleaseView` |
+| console-backend tests | 915 run, all pass, 1 skipped |
+| Reference hashes | ROOT, 39 packages: `bits status --json --defaults gcc15::opt -a x86_64-el9 ROOT` in `stacks.bits` at `661df38`, `lcg.bits` at `6b54c10666` |
+| `--help` texts | 44 files: 22 commands and the `store`, `cvmfs`, `use`, `overlay`, `preload`, `enter` groups, at `COLUMNS=100` |
+
+### What others depend on (step 0.5)
+
+bits-console's pipeline (`.gitlab/cvmfs-prepub-publish.yml`, `bits-certify.sh`,
+`.gitlab-ci.yml`, at `d1906ee`):
+
+| Command | How its result is used |
+|---|---|
+| `bits build` | its exit code becomes the job's; only zero or not is tested |
+| `bits cvmfs publish` | zero or not. Also `bits cvmfs publish --help` is searched for `--require-signed-installed` |
+| `bits cvmfs-path` | its output, and zero or not |
+| `bits certify` | zero or not; a failure is reported and the job goes on |
+| `bits prune` | ignored (`\|\| true`). One call passes `--store`, the old spelling |
+| `bits architecture` | its output |
+
+No caller reads a particular non-zero code, so 75 (D-4) can be used anywhere.
+
+Texts that are matched:
+
+| Reader | Text |
+|---|---|
+| `console-backend/…/orch/failures.py` | `BUILD FAILED: <package>@<version>`; a line `bits: <version>`; the log prefix `ERROR:` / `CRITICAL:` with an optional time; the block ends `Environment:`, `Development Packages:`, `Next Steps` |
+| bits-console's pipeline | drops log lines matching `:WARNING:.*Ignoring dangling` |
+| bits itself | the "missing system requirements" message tells the user to run `bitsDoctor` (`build.py`); it changes with step 9.5 |
+
+### The review's figures today (step 0.6)
+
+| Figure | 26 November | Now |
+|---|---|---|
+| `doBuild` | about 2,600 lines | 1,305; `build_one_package` (1,082) was split off since |
+| Functions above 150 lines | not counted | 22 |
+| `getattr(args, …)` | 369 | 380 in 24 files |
+| `dieOnError(` / `sys.exit(` / `raise SystemExit` / `parser.error(` | 112 / 70 / 54 / 86 | 113 / 69 / 62 / 85 |
+| `print(` | 148 | 153 in 22 files |
+| `except` handlers; `except Exception`; only `pass` or `continue` | 621; 215; 112 | 660; 219; 118 |
+| Exception classes | 16 | 18 |
+| `json.load(s)` | 49 in 29 files | 72 in 39 |
+| `hashlib.sha256(` | 11 files | 22 |
+| `os.replace(` | 14 files | 15 |
+| `subprocess.` | 24 files | 25 |
+| `doX` functions | 27 | 30 |
+| Comment blocks above 5 lines; docstrings above 5 | 140; 359 | 138; 352 |
+
+Already there, so the steps that name them start from an existing function:
+`checksum.checksum_file` (2.2), `cvmfs_publish.unpack_package` (2.4), `sync.store_urls`
+(2.8), `cmd.secret_free_env` and `cmd.credential_free_env` (2.7),
+`cvmfs_publish.certified_tarball` (3.1). Not there yet: `write_atomic`,
+`safe_relpath`, `retry`, `s3_endpoint`, `s3_client`, `BitsError`.
+
+Phase 5 is smaller than planned: half of `doBuild` is already a function of its own.
+Its steps apply to `doBuild` and to `build_one_package`.
 
 ## Phase 1 — One way to fail (small, in place)
 
@@ -284,4 +347,5 @@ up that the list of rule 2 did not have.
 
 | Phase | State | Commit range | Notes |
 |---|---|---|---|
-| 0 | not started | | |
+| 0 | done 2026-12-02 | `6c31b93` | baseline in `notes/bits/reorganisation-baseline/` |
+| 1 | next | | |
