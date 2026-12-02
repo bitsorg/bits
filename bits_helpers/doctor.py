@@ -646,6 +646,10 @@ def _run_runner_checks(args) -> List[CheckResult]:
     git_status, git_detail = _check_host_tool("git")
     checks.append(("git", git_status, git_detail))
 
+    # bits applies a recipe's patches itself, on the host, also for --docker builds.
+    patch_status, patch_detail = _check_host_tool("patch")
+    checks.append(("patch", patch_status, patch_detail))
+
     cxx_status, cxx_detail = _check_compiler()
     checks.append(("C++ compiler", cxx_status, cxx_detail))
 

@@ -419,6 +419,17 @@ class TestRunRunnerChecks(unittest.TestCase):
         names = [n for n, _, _ in checks]
         self.assertIn("git", names)
 
+    def test_patch_check_present(self):
+        checks = _run_runner_checks(self._args())
+        self.assertIn("patch", [n for n, _, _ in checks])
+
+    def test_patch_missing_is_a_failure(self):
+        real = _check_host_tool
+        with patch("bits_helpers.doctor._check_host_tool",
+                   side_effect=lambda t: (FAIL, "patch not found on PATH") if t == "patch" else real(t)):
+            checks = dict((n, (s, d)) for n, s, d in _run_runner_checks(self._args()))
+        self.assertEqual(checks["patch"], (FAIL, "patch not found on PATH"))
+
     def test_compiler_check_present(self):
         checks = _run_runner_checks(self._args())
         names = [n for n, _, _ in checks]

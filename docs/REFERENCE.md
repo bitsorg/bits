@@ -1235,6 +1235,7 @@ bits doctor --check-store PACKAGE ...        # pre-build store availability repo
 | Check performed | When included |
 |-----------------|---------------|
 | `git` on PATH | always |
+| `patch` on PATH (bits applies recipe patches on the host) | always |
 | C++ compiler (`c++`, `g++`, or `clang++`) | always |
 | Docker daemon reachable | always |
 | QEMU binfmt handler for the target architecture (`-a`) | always |
