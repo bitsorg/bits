@@ -44,11 +44,62 @@ produces, what a command prints, or its exit code, unless the step says so.
 
 | | Decision | Consequence |
 |---|---|---|
-| D-1 | **snake_case** for functions and variables | The 141 camelCase functions are renamed in phase 9. The `doX` entry points are renamed when phase 6 moves them (`do_build`), and option destinations when phase 4 replaces `args.X`. |
+| D-1 | **snake_case** for functions and variables | The 112 other camelCase functions are renamed in phase 9; the 30 `doX` functions as in the tables below, when phase 6 moves the commands; option destinations when phase 4 replaces `args.X`. |
 | D-2 | **2 spaces** in `bits_helpers` and in `console-backend`'s code; the tests are left as they are for now | To convert: 61 files of `bits_helpers` and the 63 of `console-backend/console_backend`, one whitespace-only patch each (phase 8). Not converted: `tests/` (154 files with 4 spaces, 32 with 2) and `console-backend/tests/` (60 with 4). A new test file uses 2 spaces. |
 | D-3 | Comments: 3 lines, 5 where an invariant needs it | Phase 9. |
 | D-4 | **Exit code 75** for "service unreachable" | Introduced in phase 7, only where no caller reads 1 today (the list of step 0.5). |
 | D-5 | **Keep `bits`; as few other scripts as possible** | Phase 9, step 9.5. `bitsenv` is already gone: no file and no mention of it is left in the repository. |
+
+### D-1 in detail: the `doX` functions
+
+A function behind a command is named `bits_` plus the command as typed, with spaces
+and hyphens as underscores: `bits build` is `bits_build`.
+
+| Today | Command | New name |
+|---|---|---|
+| `doBuild` | `bits build` | `bits_build` |
+| `doDeps` | `bits deps` | `bits_deps` |
+| `doDoctor` | `bits doctor` | `bits_doctor` |
+| `doStatus` | `bits status` | `bits_status` |
+| `doStats` | `bits stats` | `bits_stats` |
+| `doInit` | `bits init` | `bits_init` |
+| `doClean` | `bits clean` | `bits_clean` |
+| `doCleanup` | `bits prune` | `bits_prune` |
+| `doChecksums` | `bits checksums` | `bits_checksums` |
+| `doUpgrade` | `bits upgrade` | `bits_upgrade` |
+| `doBrew` | `bits brew` | `bits_brew` |
+| `doPublish` | `bits publish` | `bits_publish` |
+| `doCvmfsPath` | `bits cvmfs-path` | `bits_cvmfs_path` |
+| `doImport` | `bits import` | `bits_import` |
+| `doRpm` | `bits rpm` | `bits_rpm` |
+| `doCertify` | `bits certify` | `bits_certify` |
+| `doSign` | `bits sign` | `bits_sign` |
+| `doVerify` | `bits verify` | `bits_verify` |
+| `doSbom` | `bits sbom` | `bits_sbom` |
+| `doCompliance` | `bits compliance` | `bits_compliance` |
+| `doGc` | `bits store gc` | `bits_store_gc` |
+| `doStoreStats` | `bits store stats` | `bits_store_stats` |
+
+Functions with no command of their own keep a name close to the old one:
+
+| Today | Where | New name |
+|---|---|---|
+| `doMain` | `bitsBuild` | `build_main` |
+| `doInitConfig` | `init.py` | `init_config` |
+| `doPublishView` | `view_publish_cmd.py` | `publish_view` |
+| `doParseArgs` | `args.py` | `parse_args` |
+| `doDetectArch` | `arch.py` | `detect_arch` |
+| `_doCheckout` | `build.py` | `_checkout_sources` |
+| `doFinalSync` | `build.py` | `final_sync` |
+| `doSerial` | `scheduler.py` | `run_serial` |
+
+None of the new names exists today. One clash to settle before the rename:
+`arch.py` also has `detectArch()` (16 uses in `bits_helpers`, 11 in tests), which
+snake_case would turn into `detect_arch` as well. `doDetectArch` (3 uses, 8 in tests)
+is the function it calls with the facts read from the host.
+
+The tests name these functions 257 times and `bitsBuild` 23 times; those references
+change in the patch that renames the function, the name only.
 
 ## Phase 0 — Baseline (no change to bits)
 
