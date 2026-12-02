@@ -182,12 +182,27 @@ Its steps apply to `doBuild` and to `build_one_package`.
 
 Makes every later step safer: a failure becomes an exception the tests can see.
 
-| Step | Patch | Proof beyond rule 3 |
+| Step | Patch | State |
 |---|---|---|
-| 1.1 | `bits_helpers/errors.py`: `BitsError(message, exit_code=1, hint=None)`, `UsageError` (2), `Unavailable`, `Refused`. No caller yet | a test of the exit codes |
-| 1.2 | The dispatcher in `bitsBuild` catches `BitsError` once: logs, exits with its code; `KeyboardInterrupt` → 130; anything else → one line, traceback only with `--debug` | one failing command gives the same message and code as before |
-| 1.3 | `dieOnError` raises `BitsError` inside `log.py`; its 113 callers are untouched | same |
-| 1.4 | The existing exception classes get `BitsError` as base | tests unchanged |
+| 1.1 | `bits_helpers/errors.py`: `BitsError(message, exit_code=None, hint=None)`, `UsageError` (2), `Unavailable` (75), `Refused` (1); `report(exc)` logs it and returns the code. A code outside 1 to 255 is ignored | done |
+| 1.2 | The dispatcher in `bitsBuild` catches `BitsError`: message, hint, its exit code; the traceback goes to `--debug` | done |
+| 1.2a | Ctrl-C exits 130, not 1 | done |
+| 1.2b | Any other exception: today a traceback and exit 1. The review proposed one line, the traceback only with `--debug`, and exit 70 | **to decide**; left as it is |
+| 1.4 | The 18 existing exception classes get `BitsError` as base. One that escapes to the dispatcher then prints its message, not a traceback, so each class's message is read first | next |
+
+**Step 1.3 is moved to phase 7 (as 7.8).** `dieOnError` cannot raise `BitsError` yet.
+`BitsError` is an `Exception`; `dieOnError` today ends the program with `SystemExit`,
+which the 219 `except Exception` handlers do not catch. Changing it now would let
+those handlers swallow fatal errors, and 173 tests assert `SystemExit`. It becomes
+safe after steps 7.3 and 7.4 have gone through the handlers.
+
+For the same reason, a rule for every later patch: **where a `raise BitsError` is
+added, the call chain above it is checked for `except Exception`**, and for worker
+threads, which pass an exception on only when the caller asks for the result.
+`Refused` matters most: a broad handler that logs and goes on turns "no" into "yes".
+
+Noted for step 6.5: `doParseArgs()` runs before the dispatcher's `try`, so a
+`UsageError` raised while parsing would not be caught there.
 
 ## Phase 2 — One copy of each small helper
 
@@ -270,6 +285,7 @@ Extra proof for 6.1–6.3: `--help` of the command is identical.
 | 7.5 | `ValueError` / `RuntimeError` raised for failures the user reads → `BitsError` |
 | 7.6 | One end-of-run summary for per-package failures, used by build, publish, cleanup and sign |
 | 7.7 | A test that fails on a new `sys.exit`, `raise SystemExit`, `print(` or `except Exception` outside a shrinking list of files |
+| 7.8 | `dieOnError` raises `BitsError` (moved from phase 1); the tests that assert `SystemExit` for it change in the same patch |
 
 Security checks fail closed throughout: a check that cannot be made raises `Refused`
 or `Unavailable`; continuing needs an option whose name says so.
@@ -348,4 +364,4 @@ up that the list of rule 2 did not have.
 | Phase | State | Commit range | Notes |
 |---|---|---|---|
 | 0 | done 2026-12-02 | `6c31b93` | baseline in `notes/bits/reorganisation-baseline/` |
-| 1 | next | | |
+| 1 | started 2026-12-02 | | 1.1, 1.2, 1.2a done; 1.2b to decide; 1.4 next; 1.3 moved to 7.8 |
