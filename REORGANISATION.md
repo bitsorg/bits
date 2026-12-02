@@ -40,15 +40,15 @@ produces, what a command prints, or its exit code, unless the step says so.
    merge easily; phases 6 and 8 move code, and start only when no other patch series
    is open.
 
-## Decisions needed
+## Decisions (taken 2026-12-02)
 
-| | Question | Needed by | Note |
-|---|---|---|---|
-| D-1 | Function names: camelCase or snake_case | phase 9 | Today 11 snake_case to 1 camelCase. camelCase everywhere is about 1,540 renames and the naming lint off; snake_case with `doX` kept is about 110. Nothing before phase 9 depends on it. |
-| D-2 | Indentation: 2 or 4 spaces | phase 8 | Proposed: 4 for new and moved files; an old 2-space file is converted only in a patch that does nothing else. |
-| D-3 | Comment length | decided | 3 lines, 5 where an invariant needs it. |
-| D-4 | Exit code 75 for "service unreachable" | phase 7 | Only where no CI reads 1 today. |
-| D-5 | Which wrapper scripts stay (`bitsDeps`, `bitsDoctor`, `bitsModules`, `pb`, …) | phase 9 | Needs the list of callers first. |
+| | Decision | Consequence |
+|---|---|---|
+| D-1 | **snake_case** for functions and variables | The 141 camelCase functions are renamed in phase 9. The `doX` entry points are renamed when phase 6 moves them (`do_build`), and option destinations when phase 4 replaces `args.X`. |
+| D-2 | **2 spaces everywhere** | Today 2 spaces: 45 files of `bits_helpers`, 32 of `tests`. 4 spaces: 61 of `bits_helpers`, 154 of `tests`, all 123 of `console-backend`. About 340 files are converted, one whitespace-only patch each (phase 8). |
+| D-3 | Comments: 3 lines, 5 where an invariant needs it | Phase 9. |
+| D-4 | **Exit code 75** for "service unreachable" | Introduced in phase 7, only where no caller reads 1 today (the list of step 0.5). |
+| D-5 | **Keep `bits`; as few other scripts as possible** | Phase 9, step 9.5. `bitsenv` is already gone: no file and no mention of it is left in the repository. |
 
 ## Phase 0 — Baseline (no change to bits)
 
@@ -159,7 +159,7 @@ Extra proof for 6.1–6.3: `--help` of the command is identical.
 Security checks fail closed throughout: a check that cannot be made raises `Refused`
 or `Unavailable`; continuing needs an option whose name says so.
 
-## Phase 8 — Directories (needs a quiet branch; D-2)
+## Phase 8 — Directories and indentation (needs a quiet branch)
 
 One package per patch: `git mv`, then the import lines, then a stub at each old path.
 
@@ -172,20 +172,43 @@ One package per patch: `git mv`, then the import lines, then a stub at each old 
 | 8.5 | `bits_helpers/compliance/` | `compliance`, `notice`, `sbom`, `spdx_ids` |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
 | 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
+| 8.8 | Indentation to 2 spaces (D-2): one file per patch, whitespace only, right after a merge of `optimisation` so no fix is in flight for that file. `bits_helpers` first, then `tests`, then `console-backend` |
 
-8.4 moves five covered files: the checksum update and the "builds unchanged"
+Proof for 8.8, per file: the syntax tree is the same before and after
+(`ast.dump` of both versions is equal), and the tests pass. Multi-line strings are
+checked by eye, since their content is data. `reuse_symlinks.py` is a covered file
+with 4 spaces: its patch updates `COVERED_SHA256`. The conversion commits are listed
+in `.git-blame-ignore-revs` so `git blame` skips them. `AGENTS.md` and the comment in
+`pyproject.toml` already ask for 2 spaces; `ruff format` stays off.
+
+8.4 moves the covered files: the checksum update and the "builds unchanged"
 statement are in that patch.
 
-## Phase 9 — Style (D-1, D-5)
+## Phase 9 — Names, comments, scripts
 
 | Step | Patch |
 |---|---|
-| 9.1 | The naming and indentation rules, in `AGENTS.md`, a few lines each |
+| 9.1 | The naming rule (snake_case; classes CapWords; constants UPPER_SNAKE) in `AGENTS.md`, next to the indentation rule that is there |
 | 9.2 | Renames by area, one module per patch; an alias for one release where another repository imports the name |
 | 9.3 | Comments: the blocks above 5 lines first, longest first, one module per patch, comments only. Then the long docstrings. A test keeps new blocks short |
 | 9.4 | Lint, one rule at a time, each green before the next: `F401`, `F841`, then naming, blind `except`, `print` |
-| 9.5 | Wrapper scripts: keep those the documentation or other repositories call; remove the rest with a CHANGELOG line |
-| 9.6 | `bits` and `bitsStore` (bash): move to Python what is not environment set-up, one subcommand per patch |
+| 9.5 | Scripts: reduce to `bits` and `aliBuild` (table below), one script per patch, each with a CHANGELOG line |
+| 9.6 | `bitsStore` (bash, 1,264 lines): one subcommand per patch moves to Python behind `bits store`; the script goes when the last one has moved |
+| 9.7 | `bits` (bash, 1,295 lines): what is not environment set-up moves to Python, one subcommand per patch |
+
+Scripts today, and what happens to each (step 9.5):
+
+| Script | What it is | Used by | Plan |
+|---|---|---|---|
+| `bits` | bash entry point | everyone | stays |
+| `aliBuild` | bash, 45 lines: ALICE's names and defaults, then `bits` | ALICE; three other repositories mention it | stays |
+| `bitsBuild` | the Python dispatcher, 260 lines | `bits` (two calls), tests, docs | becomes `bits_helpers/cli.py` (step 6.5); `bits` then runs `python3 -m bits_helpers.cli`, and the script is removed |
+| `bitsModules` | Python, 24 lines | `bits` (two calls) | becomes a function of `cli.py`; removed |
+| `bitsDeps`, `bitsDoctor`, `pb` | 10 to 16 lines each: run `bitsBuild` | no other repository | removed; `bits deps`, `bits doctor`, `bits build` are the commands |
+| `bitsStore` | bash | `bits store`; one other repository mentions it | step 9.6 |
+
+Each removal also edits `script-files` in `pyproject.toml` and the Debian packaging,
+and is preceded by a search of the other repositories for the name.
 
 ## Phase 10 — Close
 
