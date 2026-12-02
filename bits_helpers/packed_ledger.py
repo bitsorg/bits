@@ -10,8 +10,9 @@ left by a store download, an interrupted run or another bits process is not. A
 tarball the gate refuses goes to ``QUARANTINE/``, kept but never unpacked.
 """
 
-import hashlib
 import os
+
+from bits_helpers.checksum import file_hexdigest
 
 LEDGER = "PACKED"
 QUARANTINE = "QUARANTINE"
@@ -19,14 +20,6 @@ QUARANTINE = "QUARANTINE"
 
 def _entry(work_dir, tarball):
   return os.path.join(work_dir, LEDGER, os.path.relpath(tarball, work_dir) + ".sha256")
-
-
-def _sha256(path):
-  h = hashlib.sha256()
-  with open(path, "rb") as f:
-    for block in iter(lambda: f.read(1 << 20), b""):
-      h.update(block)
-  return h.hexdigest()
 
 
 def _plain_file(path):
@@ -40,7 +33,7 @@ def packed_here(work_dir, tarball):
       want = f.read().strip()
   except OSError:
     return False
-  return _plain_file(tarball) and want == _sha256(tarball)
+  return _plain_file(tarball) and want == file_hexdigest(tarball)
 
 
 def quarantine(work_dir, tarball):

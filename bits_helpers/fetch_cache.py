@@ -24,6 +24,7 @@ import re
 import shutil
 import tempfile
 
+from bits_helpers.checksum import file_hexdigest
 from bits_helpers.log import debug, info, warning
 from bits_helpers.sync import source_sync_for, sources_redistributable
 
@@ -66,14 +67,6 @@ def _index_key(name, spec, arch):
       name, arch, spec["package"], spec["version"])).encode()).hexdigest()
 
 
-def _sha256(path):
-  h = hashlib.sha256()
-  with open(path, "rb") as f:
-    for chunk in iter(lambda: f.read(1 << 20), b""):
-      h.update(chunk)
-  return h.hexdigest()
-
-
 def _safe_path(rel):
   """*rel* if it is a plain relative path inside the cache, else None."""
   parts = rel.replace("\\", "/").split("/")
@@ -92,7 +85,7 @@ def _listed_file(directory, rel, sha):
   """Is *rel* a file of the cache itself (not a link, not reached out of it) with *sha*?"""
   path = os.path.join(directory, rel)
   return (not os.path.islink(path) and os.path.isfile(path) and _inside(directory, path)
-          and _sha256(path) == sha)
+          and file_hexdigest(path) == sha)
 
 
 def _scratch(work_dir):
@@ -144,7 +137,7 @@ def restore(spec, sync_helper, work_dir, name, arch):
           continue                       # left by an earlier build in this (trusted) work dir
         try:
           blob = _fetch(sync, sha, BLOB, tmp)
-          if blob is None or _sha256(blob) != sha:
+          if blob is None or file_hexdigest(blob) != sha:
             warning("Fetch cache of %s: %s is %s", spec["package"], rel,
                     "not in the store" if blob is None else "corrupt in the store; not used")
             continue

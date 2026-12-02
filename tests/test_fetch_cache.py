@@ -188,8 +188,8 @@ class FetchCacheTest(unittest.TestCase):
     self._build(spec(), {"a": b"1"})
     shutil.rmtree(os.path.join(self.work, "FETCH_CACHE"))
     hashed = []
-    real = fetch_cache._sha256
-    with unittest.mock.patch.object(fetch_cache, "_sha256",
+    real = fetch_cache.file_hexdigest
+    with unittest.mock.patch.object(fetch_cache, "file_hexdigest",
                                     side_effect=lambda p: hashed.append(os.path.basename(p)) or real(p)):
       self._build(spec(), {"b": b"2"})               # "a" restored, "b" new but not in the list
       self._build(spec("2.17"), {"c": b"3"})         # a first save: its file is checked
