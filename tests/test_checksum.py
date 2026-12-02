@@ -21,6 +21,7 @@ from bits_helpers.checksum import (
     SUPPORTED_ALGORITHMS,
     check_file,
     checksum_file,
+    file_hexdigest,
     enforcement_mode,
     parse_checksum,
     parse_entry,
@@ -168,6 +169,16 @@ class TestChecksumFile(unittest.TestCase):
     def test_unsupported_algorithm_raises(self):
         with self.assertRaises(ValueError):
             checksum_file(self.path, "blake3")
+
+    def test_file_hexdigest_is_the_bare_digest(self):
+        self.assertEqual(file_hexdigest(self.path), hashlib.sha256(self.data).hexdigest())
+        self.assertEqual(file_hexdigest(self.path, "SHA512"), hashlib.sha512(self.data).hexdigest())
+
+    def test_file_hexdigest_of_an_empty_file_and_of_one_larger_than_a_read(self):
+        for data in (b"", b"x" * ((1 << 20) + 7)):
+            path = _tmp_file(data)
+            self.addCleanup(os.unlink, path)
+            self.assertEqual(file_hexdigest(path), hashlib.sha256(data).hexdigest())
 
     def test_verify_file_match(self):
         expected = _sha256(self.data)

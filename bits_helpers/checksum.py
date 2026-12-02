@@ -148,10 +148,12 @@ def tarball_checksum(path: str) -> str:
 
 
 def checksum_file(path: str, algorithm: str = "sha256") -> str:
-    """Stream-hash *path* and return ``'algo:hexdigest'``.
+    """Hash *path* and return ``'algo:hexdigest'``. See file_hexdigest."""
+    return "%s:%s" % (algorithm.lower(), file_hexdigest(path, algorithm))
 
-    Uses fixed-size reads so that large tarballs are never loaded fully into
-    memory.
+
+def file_hexdigest(path: str, algorithm: str = "sha256") -> str:
+    """Hash *path* in fixed-size reads and return the bare hex digest.
 
     Raises ``ValueError`` for unsupported algorithms.
     """
@@ -169,9 +171,9 @@ def checksum_file(path: str, algorithm: str = "sha256") -> str:
     except TypeError:
       h = hashlib.new(algo)  # Python < 3.9
     with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
-    return "%s:%s" % (algo, h.hexdigest())
+    return h.hexdigest()
 
 
 def verify_file(path: str, expected: str) -> bool:
