@@ -187,7 +187,8 @@ Makes every later step safer: a failure becomes an exception the tests can see.
 | 1.1 | `bits_helpers/errors.py`: `BitsError(message, exit_code=None, hint=None)`, `UsageError` (2), `Unavailable` (75), `Refused` (1); `report(exc)` logs it and returns the code. A code outside 1 to 255 is ignored | done |
 | 1.2 | The dispatcher in `bitsBuild` catches `BitsError`: message, hint, its exit code; the traceback goes to `--debug` | done |
 | 1.2a | Ctrl-C exits 130, not 1 | done |
-| 1.2b | Any other exception: today a traceback and exit 1. The review proposed one line, the traceback only with `--debug`, and exit 70 | **to decide**; left as it is |
+| 1.2b | Any other exception keeps its traceback and exit 1 (decided 2026-12-02: in a job log the traceback is the clue) | decided; no change |
+| 1.2c | Ctrl-C never prints a traceback: `errors.quiet_interrupt()`, called first by `bitsBuild`, `bitsStore`, `bitsModules` and the ten Python one-liners of `bits` | done |
 | 1.4 | The 18 existing exception classes get `BitsError` as base. One that escapes to the dispatcher then prints its message, not a traceback, so each class's message is read first | next |
 
 **Step 1.3 is moved to phase 7 (as 7.8).** `dieOnError` cannot raise `BitsError` yet.
@@ -364,4 +365,4 @@ up that the list of rule 2 did not have.
 | Phase | State | Commit range | Notes |
 |---|---|---|---|
 | 0 | done 2026-12-02 | `6c31b93` | baseline in `notes/bits/reorganisation-baseline/` |
-| 1 | started 2026-12-02 | | 1.1, 1.2, 1.2a done; 1.2b to decide; 1.4 next; 1.3 moved to 7.8 |
+| 1 | started 2026-12-02 | | 1.1 to 1.2c done; 1.4 next; 1.3 moved to 7.8 |
