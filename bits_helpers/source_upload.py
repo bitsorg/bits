@@ -14,9 +14,10 @@ from bits_helpers import source_store
 from bits_helpers.bits_store_sync import SCHEME, BitsStoreSync
 from bits_helpers.checksum import parse_entry, verify_file
 from bits_helpers.download import fixUrl, getUrlChecksum
+from bits_helpers.errors import BitsError
 
 
-class SourceUploadError(Exception):
+class SourceUploadError(BitsError):
   pass
 
 

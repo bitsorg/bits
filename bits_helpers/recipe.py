@@ -20,11 +20,12 @@ from typing import Any, IO
 import yaml
 
 from bits_helpers.cmd import getoutput
+from bits_helpers.errors import BitsError
 from bits_helpers.git import git
 from bits_helpers.log import dieOnError
 from bits_helpers.paths import RECIPE_SUBDIR, checkForFilename, getConfigPaths, resolveFilename
 
-class SpecError(Exception):
+class SpecError(BitsError):
   pass
 
 

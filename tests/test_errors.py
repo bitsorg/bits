@@ -4,6 +4,7 @@
 """bits_helpers.errors: the exit codes, and what report() logs."""
 
 import os
+import pickle
 import signal
 import subprocess
 import sys
@@ -98,6 +99,40 @@ class TestQuietInterrupt(unittest.TestCase):
     self.assertTrue(one_liners)
     for line in one_liners:
       self.assertIn("quiet_interrupt(); from bits_helpers.", line)
+
+
+class TestKnownFailures(unittest.TestCase):
+  """The library's own failure classes are BitsErrors, built as before."""
+
+  def _classes(self):
+    from bits_helpers import (bits_store_sync, certify, cvmfs_release, orchestrated,
+                              recipe, scm, source_upload)
+    return (bits_store_sync.StoreWriteError, certify.CertifyError, certify.CertifyConflict,
+            cvmfs_release.ReleaseError, orchestrated.RequestError, recipe.SpecError,
+            scm.SCMError, source_upload.SourceUploadError)
+
+  def test_one_message_as_before(self):
+    for kind in self._classes():
+      exc = kind("what failed")
+      self.assertIsInstance(exc, errors.BitsError, kind.__name__)
+      self.assertEqual((str(exc), exc.args, exc.exit_code), ("what failed", ("what failed",), 1))
+      self.assertEqual(str(pickle.loads(pickle.dumps(exc))), "what failed")
+
+  def test_one_escaping_bitsBuild_is_a_line_not_a_traceback(self):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    script = ("import sys, runpy; sys.path.insert(0, %r)\n"
+              "import bits_helpers.deps as deps\n"
+              "from bits_helpers.scm import SCMError\n"
+              "def fail(args, parser): raise SCMError('Error 128 from git ls-remote X: not found')\n"
+              "deps.doDeps = fail\n"
+              "sys.argv = [%r, 'deps', 'zlib']\n"
+              "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+              % (root, os.path.join(root, "bitsBuild")))
+    p = subprocess.run([sys.executable, "-c", script], stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, universal_newlines=True)
+    self.assertEqual(p.returncode, 1)
+    self.assertNotIn("Traceback", p.stderr)
+    self.assertIn("Error 128 from git ls-remote X: not found", p.stderr)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-class SCMError(Exception):
+from bits_helpers.errors import BitsError
+
+class SCMError(BitsError):
   """Signal that an SCM-related error occurred."""
 
 

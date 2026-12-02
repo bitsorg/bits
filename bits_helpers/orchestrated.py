@@ -21,6 +21,8 @@ import json
 import os
 import time
 
+from bits_helpers.errors import BitsError
+
 MARKER = "MANIFESTS/orchestrator.json"
 
 
@@ -28,7 +30,7 @@ class Unknown(Exception):
     """The store could not say whether it has the marker."""
 
 
-class RequestError(Exception):
+class RequestError(BitsError):
     """bits-console did not take a request."""
 
 

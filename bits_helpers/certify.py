@@ -26,6 +26,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from bits_helpers import trust
+from bits_helpers.errors import BitsError
 from bits_helpers.log import debug, warning
 
 SCHEMA_VERSION = 1
@@ -57,7 +58,7 @@ _PKG_FIELDS = ("package", "version", "revision", "effective_architecture",
                "completed_at", "built_by")
 
 
-class CertifyError(Exception):
+class CertifyError(BitsError):
     """Certification cannot proceed (e.g. store validation failed)."""
 
 

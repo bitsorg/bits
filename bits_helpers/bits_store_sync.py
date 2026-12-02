@@ -30,6 +30,7 @@ import urllib3
 
 from bits_helpers import rev_index
 from bits_helpers.arch import effective_arch
+from bits_helpers.errors import BitsError
 from bits_helpers.log import debug, info, warning, dieOnError, ProgressPrint
 from bits_helpers.rev_index import REVISION_TOKEN_PATTERN
 from bits_helpers.source_store import store_token
@@ -53,7 +54,7 @@ BUSY_WAIT = 10             # seconds between completes while another promote run
 _UNSIGNED = "its signature does not verify"
 
 
-class StoreWriteError(Exception):
+class StoreWriteError(BitsError):
   pass
 
 

@@ -20,11 +20,12 @@ import shutil
 import sys
 import tempfile
 
+from bits_helpers.errors import BitsError
 from bits_helpers.log import error, info, warning
 from bits_helpers.provenance import leaf_pipeline
 
 
-class ReleaseError(Exception):
+class ReleaseError(BitsError):
     pass
 
 
