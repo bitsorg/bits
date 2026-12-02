@@ -110,7 +110,7 @@ See [Writing recipes](docs/REFERENCE.md#12-writing-recipes) and the
 
 A change follows one path: build and test locally, merge the recipe, and the
 community's CI builds, certifies and publishes it. [Workflows](docs/WORKFLOWS.md)
-walks through it; [Roadmap](docs/ROADMAP.md) says what is planned.
+walks through it.
 
 ## Contributing
 

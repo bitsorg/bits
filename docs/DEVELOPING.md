@@ -168,7 +168,6 @@ A selection of the main test files (`tests/` holds over 100):
 | Practical how-to examples for common tasks | `docs/COOKBOOK.md` |
 | CLI flags, recipe YAML fields, environment variables, architecture/store/Docker internals | `docs/REFERENCE.md` |
 | End-to-end development-to-CVMFS workflow | `docs/WORKFLOWS.md` |
-| Planned features, design decisions, known limitations | `docs/ROADMAP.md` |
 | A command, option or file renamed or removed | `docs/RENAMED.md` (not the page of the new name) |
 | A new term | `docs/GLOSSARY.md` |
 | A section added, renamed or moved | the links to it in `docs/TASKS.md` and `docs/FAQ.md`, and the `sources:` in `console-backend/chat-eval/cases.yaml` |

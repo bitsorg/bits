@@ -1,6 +1,6 @@
 # Bits — User Guide
 
-> **See also:** [Cookbook](COOKBOOK.md) · [Reference Manual](REFERENCE.md) · [Workflows](WORKFLOWS.md) · [Roadmap](ROADMAP.md)
+> **See also:** [Cookbook](COOKBOOK.md) · [Reference Manual](REFERENCE.md) · [Workflows](WORKFLOWS.md)
 
 ## Table of Contents
 1. [Introduction](#1-introduction)
@@ -772,4 +772,3 @@ See `bits overlay lcg --help`.
 - **[Cookbook](COOKBOOK.md)** — practical recipes for common tasks
 - **[Reference Manual](REFERENCE.md)** — command-line flags, recipe format, environment variables, Docker, stores, CVMFS pipeline, developer guide
 - **[Workflows](WORKFLOWS.md)** — development-to-deployment walkthrough
-- **[Roadmap](ROADMAP.md)** — planned features and priorities
