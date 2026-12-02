@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 CERN
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Failures the user should read. A library function raises one of these;
+only the dispatcher ends the program, with the exception's exit code."""
+
+import traceback
+
+from bits_helpers.log import debug, error
+
+
+class BitsError(Exception):
+  """The operation failed. *message* says what and on which object; *hint*,
+  when given, what to do about it."""
+  exit_code = 1
+
+  def __init__(self, message, exit_code=None, hint=None):
+    super().__init__(message)
+    self.message = message
+    self.hint = hint
+    # 0 would read as success, and the shell keeps only the low 8 bits.
+    if exit_code is not None and 1 <= exit_code <= 255:
+      self.exit_code = exit_code
+
+
+class UsageError(BitsError):
+  """The command line or the configuration is wrong."""
+  exit_code = 2
+
+
+class Unavailable(BitsError):
+  """A service could not be reached: trying again may help."""
+  exit_code = 75
+
+
+class Refused(BitsError):
+  """A security check said no. Not an Unavailable: a retry must not pass it."""
+
+
+def report(exc):
+  """Log a BitsError as the user sees it; return the exit code to end with."""
+  error("%s", exc.message)
+  if exc.hint:
+    error("%s", exc.hint)
+  debug("%s", "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+  return exc.exit_code

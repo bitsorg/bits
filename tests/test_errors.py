@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2026 CERN
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""bits_helpers.errors: the exit codes, and what report() logs."""
+
+import unittest
+from unittest import mock
+
+from bits_helpers import errors
+
+
+class TestExitCodes(unittest.TestCase):
+  def test_each_kind_has_its_code(self):
+    self.assertEqual(errors.BitsError("m").exit_code, 1)
+    self.assertEqual(errors.UsageError("m").exit_code, 2)
+    self.assertEqual(errors.Unavailable("m").exit_code, 75)
+    self.assertEqual(errors.Refused("m").exit_code, 1)
+
+  def test_a_code_given_wins(self):
+    self.assertEqual(errors.BitsError("m", exit_code=3).exit_code, 3)
+    self.assertEqual(errors.BitsError("m").exit_code, 1)   # the class is untouched
+
+  def test_a_code_that_is_not_a_failure_is_ignored(self):
+    for code in (0, -1, 256):
+      self.assertEqual(errors.Unavailable("m", exit_code=code).exit_code, 75)
+
+  def test_all_are_bits_errors_and_none_is_a_system_exit(self):
+    for kind in (errors.UsageError, errors.Unavailable, errors.Refused):
+      self.assertTrue(issubclass(kind, errors.BitsError))
+    self.assertFalse(issubclass(errors.BitsError, SystemExit))
+
+  def test_refused_is_not_unavailable(self):
+    self.assertFalse(issubclass(errors.Refused, errors.Unavailable))
+    self.assertFalse(issubclass(errors.Unavailable, errors.Refused))
+
+
+class TestReport(unittest.TestCase):
+  def test_message_then_hint_and_the_code(self):
+    with mock.patch.object(errors, "error") as log:
+      code = errors.report(errors.Unavailable("store: no answer", hint="try again later"))
+    self.assertEqual(code, 75)
+    self.assertEqual([c.args for c in log.call_args_list],
+                     [("%s", "store: no answer"), ("%s", "try again later")])
+
+  def test_no_hint_no_second_line(self):
+    with mock.patch.object(errors, "error") as log:
+      self.assertEqual(errors.report(errors.BitsError("failed")), 1)
+    self.assertEqual(log.call_count, 1)
+
+  def test_the_traceback_goes_to_debug(self):
+    try:
+      raise errors.BitsError("failed")
+    except errors.BitsError as exc:
+      with mock.patch.object(errors, "error"), mock.patch.object(errors, "debug") as dbg:
+        errors.report(exc)
+    self.assertIn("test_the_traceback_goes_to_debug", dbg.call_args.args[1])
+
+
+if __name__ == "__main__":
+  unittest.main()
