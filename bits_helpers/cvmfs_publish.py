@@ -24,6 +24,7 @@ import time
 import uuid
 
 from bits_helpers.arch import SHARED_ARCH
+from bits_helpers.files import write_atomic
 
 # ── pure helpers (unit-testable, no I/O) ─────────────────────────────────────
 
@@ -620,11 +621,7 @@ def relocate_dependencies(pkgroot, targets):
         if left.search(rx.sub(b"", data)):
             leftover.append(rel)
         if out != data:   # replace, as sed -i does: keeps the mode, breaks hard links
-            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(f), prefix=".reloc-")
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(out)
-            os.chmod(tmp, os.stat(f).st_mode & 0o7777)
-            os.replace(tmp, f)
+            write_atomic(f, out, mode=os.stat(f).st_mode & 0o7777)
     return leftover
 
 
