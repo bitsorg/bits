@@ -24,6 +24,7 @@ import time
 import uuid
 
 from bits_helpers.arch import SHARED_ARCH
+from bits_helpers.checksum import file_hexdigest
 from bits_helpers.files import write_atomic
 
 # ── pure helpers (unit-testable, no I/O) ─────────────────────────────────────
@@ -374,7 +375,7 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
         raise SystemExit("tar is %s, over prepub's per-package limit of %s"
                          " (max_tar_size_gib on the prepub node)"
                          % (_human(size), _human(limit)))
-    tar_sha256 = _pp.sha256_file(tar_file)
+    tar_sha256 = file_hexdigest(tar_file)
     # The signed set MUST equal the fields prepub parses, or the digest differs
     # and the publish 401s (reads as auth failure). tar itself is not signed —
     # its sha256 is, and prepub re-hashes the upload to bind them.

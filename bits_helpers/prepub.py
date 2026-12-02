@@ -48,7 +48,6 @@ A CVMFS target path of the form ``/cvmfs/<repo>/<subpath>`` is split into
 overridden explicitly with ``--prepub-repo`` and ``--prepub-path``.
 """
 
-import hashlib
 import os
 import time
 import uuid
@@ -59,6 +58,7 @@ import requests
 from requests.adapters import HTTPAdapter, Retry
 
 from bits_helpers import httpsig
+from bits_helpers.checksum import file_hexdigest
 from bits_helpers.log import debug, error, info
 
 
@@ -236,15 +236,6 @@ def _signed_uri(url: str) -> str:
     return uri
 
 
-def sha256_file(path: str) -> str:
-    """Return the lowercase hex SHA-256 digest of *path*."""
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def _cvmfs_repo_and_path(cvmfs_target: str):
     """Decompose ``/cvmfs/<repo>/<subpath>`` into ``(repo, subpath)``.
 
@@ -339,7 +330,7 @@ def submit_job(
         On HTTP errors, network failures, or malformed server responses.
     """
     url = f"{prepub_url.rstrip('/')}/api/v1/jobs"
-    digest = sha256_file(tar_path)
+    digest = file_hexdigest(tar_path)
     tar_size = os.path.getsize(tar_path)
 
     info("Submitting %s (%d MiB) to cvmfs-prepub …",

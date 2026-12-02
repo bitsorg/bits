@@ -110,33 +110,6 @@ class TestCvmfsRepoAndPath(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Unit tests — sha256_file
-# ---------------------------------------------------------------------------
-
-class TestSha256File(unittest.TestCase):
-
-    def test_known_digest(self):
-        from bits_helpers.prepub import sha256_file
-        data = b"hello prepub\n"
-        with tempfile.NamedTemporaryFile(delete=False) as fh:
-            fh.write(data)
-            path = fh.name
-        try:
-            self.assertEqual(sha256_file(path), _sha256(data))
-        finally:
-            os.unlink(path)
-
-    def test_empty_file(self):
-        from bits_helpers.prepub import sha256_file
-        with tempfile.NamedTemporaryFile(delete=False) as fh:
-            path = fh.name
-        try:
-            self.assertEqual(sha256_file(path), _sha256(b""))
-        finally:
-            os.unlink(path)
-
-
-# ---------------------------------------------------------------------------
 # Unit tests — resolve_token
 # ---------------------------------------------------------------------------
 
@@ -216,13 +189,14 @@ class TestSubmitJob(unittest.TestCase):
     def test_submit_signature_binds_the_fields_and_payload(self):
         """The signature must commit to the exact fields and tar sent."""
         from bits_helpers import httpsig
-        from bits_helpers.prepub import sha256_file, submit_job
+        from bits_helpers.checksum import file_hexdigest
+        from bits_helpers.prepub import submit_job
         tar = self._make_tar()
         try:
             submit_job(self.url, "my-secret-token", "software.cern.ch", "atlas/24.0", tar)
             parts = dict(kv.split("=", 1) for kv in
                          self.server.last_post_headers[httpsig.HEADER_NAME].split()[1:])
-            digest = sha256_file(tar)
+            digest = file_hexdigest(tar)
             self.assertEqual(parts["bh"], digest)
             self.assertEqual(parts["fd"], httpsig.fields_digest({
                 "repo": "software.cern.ch",
