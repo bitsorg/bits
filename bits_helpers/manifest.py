@@ -161,7 +161,6 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -172,6 +171,7 @@ except ImportError:
     __version__ = None
 
 from bits_helpers.build_epoch import BUILD_EPOCH
+from bits_helpers.files import write_atomic
 from bits_helpers.log import debug, warning
 
 
@@ -775,19 +775,8 @@ class BuildManifest:
         with self._io_lock:
             if seq <= self._written_seq:
                 return                      # a newer snapshot already landed
-            fd, tmp = tempfile.mkstemp(dir=self._manifest_dir,
-                                       prefix=".manifest-", suffix=".tmp")
-            try:
-                with os.fdopen(fd, "w") as fh:
-                    fh.write(payload)
-                os.replace(tmp, self._path)
-                self._written_seq = seq
-            except BaseException:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
-                raise
+            write_atomic(self._path, payload, mode=0o600)
+            self._written_seq = seq
 
             # Update the ``bits-manifest-latest.json`` symlink atomically.
             # The symlink lives alongside the timestamped files inside MANIFESTS/.
