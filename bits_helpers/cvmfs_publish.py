@@ -148,11 +148,7 @@ def tree_fingerprint(root):
             elif _stat.S_ISDIR(st.st_mode):
                 lines.append("%s\tD\t%s" % (rel, mode))
             elif _stat.S_ISREG(st.st_mode):
-                h = hashlib.sha256()
-                with open(p, "rb") as fh:
-                    for chunk in iter(lambda: fh.read(1 << 16), b""):
-                        h.update(chunk)
-                lines.append("%s\tF\t%s\t%d\t%s" % (rel, mode, st.st_size, h.hexdigest()))
+                lines.append("%s\tF\t%s\t%d\t%s" % (rel, mode, st.st_size, file_hexdigest(p)))
             else:
                 lines.append("%s\t?\t%s" % (rel, mode))
     lines.sort()
