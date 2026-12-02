@@ -93,10 +93,11 @@ Functions with no command of their own keep a name close to the old one:
 | `doFinalSync` | `build.py` | `final_sync` |
 | `doSerial` | `scheduler.py` | `run_serial` |
 
-None of the new names exists today. One clash to settle before the rename:
-`arch.py` also has `detectArch()` (16 uses in `bits_helpers`, 11 in tests), which
-snake_case would turn into `detect_arch` as well. `doDetectArch` (3 uses, 8 in tests)
-is the function it calls with the facts read from the host.
+None of the new names exists today. `arch.py` also has `detectArch()`, which reads
+the host and calls `doDetectArch`; plain snake_case would give both the same name.
+So `detectArch` becomes **`detect_host_arch`** (16 uses in `bits_helpers`, 11 in
+tests), and `doDetectArch` takes `detect_arch` (3 uses, 8 in tests). The two are
+renamed in one patch, so no state exists in which `detect_arch` means the other one.
 
 The tests name these functions 257 times and `bitsBuild` 23 times; those references
 change in the patch that renames the function, the name only.
