@@ -52,6 +52,21 @@ class ClassifyTest(unittest.TestCase):
     self._installed("2", RH)
     self.assertEqual(self._classify(), (plan.INSTALLED, RH, "2"))
 
+  def test_installed_without_tarball(self):
+    # A pruned tarball must not turn an existing install into a planned rebuild
+    # (issue #157): the build recognises the install dir before it looks in TARS.
+    self._installed("2", RH)
+    self.assertEqual(self._classify(), (plan.INSTALLED, RH, "2"))
+
+  def test_installed_without_tarball_with_write_store(self):
+    self._installed("2", RH)
+    self.assertEqual(self._classify(write_store=True), (plan.INSTALLED, RH, "2"))
+
+  def test_installed_without_tarball_wrong_hash_is_not_reused(self):
+    # A different hash's install tree must not be reported INSTALLED for this hash.
+    self._installed("2", LH)
+    self.assertEqual(self._classify()[0], plan.BUILD)
+
   def test_local_tarball(self):
     self._tarball(RH, "2")
     self.assertEqual(self._classify(), (plan.LOCAL_TARBALL, RH, "2"))

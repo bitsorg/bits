@@ -82,6 +82,24 @@ def _installed(spec, work_dir, eff, rev, h):
     return False
 
 
+def _installed_rev(spec, work_dir, eff, h, is_local, forced):
+  """Revision of an installed tree for *spec* at hash *h* with no tarball in TARS,
+  or None. The install dir's .build-hash must equal *h* (no symlink shortcut: with
+  no tarball only a real hash match proves reuse). Revision selection is
+  pick_revision's, applied to the matching dirs as if they were tarball names, so
+  the two paths agree on filtering and the lowest-revision tie-break."""
+  from bits_helpers.build import _pkg_install_path, readHashFile
+  pkg_dir = os.path.dirname(_pkg_install_path(work_dir, eff, dict(spec, revision="x")))
+  try:
+    entries = os.listdir(pkg_dir)
+  except OSError:
+    return None
+  names = ["{}-{}.{}.tar.gz".format(spec["package"], name, eff)
+           for name in entries
+           if readHashFile(os.path.join(pkg_dir, name, ".build-hash")) == h]
+  return pick_revision(names, spec, eff, local=is_local, forced=forced)
+
+
 def _local(spec, eff, work_dir, write_store):
   """(INSTALLED or LOCAL_TARBALL, hash, revision) of a tarball of *spec* in the
   local store, or None."""
@@ -98,6 +116,12 @@ def _local(spec, eff, work_dir, write_store):
       if rev is not None:
         state = INSTALLED if _installed(spec, work_dir, eff, rev, h) else LOCAL_TARBALL
         return state, h, rev
+      # No tarball in TARS, but the package may already be installed: the build
+      # recognises an existing install before it looks for a tarball (issue #157),
+      # so the plan must too, or a pruned tarball spuriously plans a rebuild.
+      rev = _installed_rev(spec, work_dir, eff, h, is_local, forced)
+      if rev is not None:
+        return INSTALLED, h, rev
   return None
 
 
