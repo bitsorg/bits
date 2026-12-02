@@ -28,6 +28,10 @@ class TestExitCodes(unittest.TestCase):
     for code in (0, -1, 256):
       self.assertEqual(errors.Unavailable("m", exit_code=code).exit_code, 75)
 
+  def test_only_the_message_is_positional(self):
+    with self.assertRaises(TypeError):
+      errors.BitsError("m", 3)
+
   def test_all_are_bits_errors_and_none_is_a_system_exit(self):
     for kind in (errors.UsageError, errors.Unavailable, errors.Refused):
       self.assertTrue(issubclass(kind, errors.BitsError))
