@@ -261,7 +261,10 @@ Reuse from the remote archive (tier 3) is controlled by these `bits build` optio
   used). An entry names an architecture and a hash, as the store keys its
   objects; an object two verified manifests certify with different sha256 is
   trusted by neither. Scope it with `--trust-groups`, or turn verification off
-  with `--no-require-signed-reuse`.
+  with `--no-require-signed-reuse`. A build writing through bits-store stops when
+  no signed manifest can be read (a wrong /MANIFESTS binding would hide the revision
+  markers too), unless none exists and the store's /MANIFESTS holds the orchestrator's
+  marker (`orchestrator.json`): an architecture's first build, which reuses nothing.
   Every build fetches the manifests afresh (an unchanged one is revalidated with
   its ETag, not downloaded again) and verifies and parses the same bytes; a
   manifest that cannot be fetched trusts nothing. Besides signature and expiry,

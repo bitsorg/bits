@@ -706,6 +706,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
                                      ("b3://bucket", True, False), ("", True, False)):
             with mock.patch("bits_helpers.build._load_trusted_index", return_value=(None, {})), \
                  mock.patch("bits_helpers.build._url_not_found", return_value=absent), \
+                 mock.patch("bits_helpers.build._orchestrator_marker", return_value=None), \
                  mock.patch("bits_helpers.build.warning"):
                 args = SimpleNamespace(trustManifest=url, trustGroups=None, writeStore=write,
                                        _guessedTrustManifests={url})
@@ -723,6 +724,52 @@ class TestCertifyEndToEnd(unittest.TestCase):
                                    writeStore="bits-store+https://bits.example.org:8444/store",
                                    _guessedTrustManifests={url, shared})
             self.assertEqual(build.trusted_reuse_index(args, self.tmp), {("a", "h"): "sha"})
+
+    def test_a_new_architecture_of_an_orchestrated_store_goes_on(self):
+        # None of its manifests exists, and the store's /MANIFESTS holds the orchestrator's
+        # marker: the binding is right, nothing is certified for it yet. A manifest there
+        # that does not verify, or a store without the marker, still stops.
+        from unittest import mock
+        from bits_helpers import build
+        url = "https://bits.example.org:8444/MANIFESTS/common-manifest-x86_64-ubuntu2404.json"
+        bs = "bits-store+https://bits.example.org:8444/store"
+        marked = {"issuer": "bits-orchestrator/site", "since": "2026-10-19"}
+        for absent, marker, stops in ((True, marked, False), (False, marked, True), (True, None, True)):
+            with mock.patch("bits_helpers.build._load_trusted_index", return_value=(None, {})), \
+                 mock.patch("bits_helpers.build._url_not_found", return_value=absent), \
+                 mock.patch("bits_helpers.build._orchestrator_marker", return_value=marker), \
+                 mock.patch("bits_helpers.build.warning") as warned:
+                args = SimpleNamespace(trustManifest=url, trustGroups=None, writeStore=bs,
+                                       _guessedTrustManifests={url})
+                if stops:
+                    with self.assertRaises(SystemExit):
+                        build.trusted_reuse_index(args, self.tmp)
+                else:
+                    self.assertEqual(build.trusted_reuse_index(args, self.tmp), {})
+                    said = " ".join(str(c.args) for c in warned.call_args_list)
+                    self.assertIn("bits-orchestrator/site, since 2026-10-19", said)
+        # its own manifest absent, the shared one there but not verifying: still stops
+        shared = url.replace("x86_64-ubuntu2404", "shared")
+        with mock.patch("bits_helpers.build._load_trusted_index", return_value=(None, {})), \
+             mock.patch("bits_helpers.build._url_not_found", side_effect=lambda u: u == url), \
+             mock.patch("bits_helpers.build._orchestrator_marker", return_value=marked), \
+             mock.patch("bits_helpers.build.warning"):
+            args = SimpleNamespace(trustManifest=url + "," + shared, trustGroups=None,
+                                   writeStore=bs, _guessedTrustManifests={url, shared})
+            with self.assertRaises(SystemExit):
+                build.trusted_reuse_index(args, self.tmp)
+
+    def test_the_orchestrator_marker_is_read_through_the_store(self):
+        from unittest import mock
+        from bits_helpers import build, orchestrated
+        with mock.patch("bits_helpers.orchestrated.for_store", return_value={"issuer": "o"}) as fs:
+            self.assertEqual(build._orchestrator_marker("bits-store+https://s/store::rw", self.tmp),
+                             {"issuer": "o"})
+            fs.assert_called_once_with("bits-store+https://s/store::rw", self.tmp)
+        with mock.patch("bits_helpers.orchestrated.for_store", return_value=None):
+            self.assertIsNone(build._orchestrator_marker("bits-store+https://s/store", self.tmp))
+        with mock.patch("bits_helpers.orchestrated.for_store", side_effect=orchestrated.Unknown("x")):
+            self.assertIsNone(build._orchestrator_marker("bits-store+https://s/store", self.tmp))
 
     def test_guessed_absent_manifest_is_not_warned(self):
         # A manifest name guessed by derive_trust_manifest_srcs that does not exist

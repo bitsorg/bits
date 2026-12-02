@@ -496,10 +496,20 @@ def trusted_reuse_index(args, work_dir):
   if sources and len(absent) == len(sources):
     warning("--require-signed-reuse: no signed manifest found in the store (%s); "
             "no remote tarball will be reused.", ", ".join(absent))
-  # Through bits-store, no manifest at all is most likely a /MANIFESTS binding pointing
-  # elsewhere: its revision markers would be missed too, and revisions handed out again.
-  dieOnError(sources and not verified and
-             any(w.startswith("bits-store+") for w in store_urls(getattr(args, "writeStore", ""))),
+  # Through bits-store, no manifest at all may be a /MANIFESTS binding pointing elsewhere:
+  # its revision markers would be missed too. One that holds the orchestrator's marker is
+  # right, and the architecture new: nothing certified for it yet.
+  through = [w for w in store_urls(getattr(args, "writeStore", "")) if w.startswith("bits-store+")]
+  marker = (sources and len(absent) == len(sources) and through
+            and _orchestrator_marker(through[0], work_dir))
+  if marker:
+    from bits_helpers import orchestrated
+    warning("--require-signed-reuse: nothing is certified for this architecture yet (its first "
+            "build?): nothing will be reused. The store's /MANIFESTS holds the marker of %s, "
+            "so the build goes on: check that is this store's orchestrator.",
+            orchestrated.describe(marker))
+    through = []
+  dieOnError(sources and not verified and through,
              "Stopping: the build writes through bits-store, but no signed manifest could be "
              "read (%s), so nothing would be reused and the store's revision markers may be "
              "out of reach too (check the store's /MANIFESTS binding, the trust manifests "
@@ -509,6 +519,17 @@ def trusted_reuse_index(args, work_dir):
   args._trustedReuseVerified, args._trustedReuseUnverified = len(verified), unverified
   args._trustedReuseVerifiedSrcs = verified
   return index
+
+
+def _orchestrator_marker(store_url, work_dir):
+  """The MANIFESTS/orchestrator.json the bits-store at *store_url* serves (its /MANIFESTS
+  binding is one an orchestrator certifies in); None when none, or unsure."""
+  from bits_helpers import orchestrated
+  try:
+    return orchestrated.for_store(store_url, work_dir)
+  except orchestrated.Unknown as exc:
+    debug("--require-signed-reuse: %s", exc)
+    return None
 
 
 def _url_not_found(url):

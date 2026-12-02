@@ -12,9 +12,9 @@ signs the manifests, and the certified set changes only through it:
   (``bits store rm --stale-boms --manifests-dir``, ``bits compliance --enforce``);
 * nothing in bits signs or writes the manifests (``bits sign`` refuses).
 
-The marker is not signed. It can only make bits do less (open no merge request,
-sign nothing), and only its presence is used: the console a token is sent to never
-comes from it.
+The marker is not signed. It makes bits do less (open no merge request, sign
+nothing), except that a build through bits-store of an architecture with no manifest
+yet goes on, reusing nothing (build.py). A console a token is sent to never comes from it.
 """
 
 import json
