@@ -1,0 +1,212 @@
+# Reorganising the bits code: the plan
+
+Working document of the `reorganisation` branch. It turns the review
+"code organisation, naming and style" of 2026-11-26 into ordered steps.
+**Delete this file before the branch is merged**: it is a plan, not documentation.
+
+State when written (2026-12-02, `1536fe4`, equal to `optimisation`):
+`bits_helpers/` has 108 Python files and 46,457 lines; `build.py` 5,054 and
+`args.py` 2,720 lines; 371 `getattr(args, …)`, 113 `dieOnError(`, 62
+`raise SystemExit`; `tests/` has 192 files.
+
+## The aim
+
+The same program, easier to read, test and change. No step changes what a build
+produces, what a command prints, or its exit code, unless the step says so.
+
+## Rules for every step
+
+1. **One behaviour per patch.** A move or rename patch changes no logic and says so.
+2. **Readers first.** Before a name or file moves, list everything that reads it:
+   `tests/`, `docs/`, the `bits` and `bitsStore` scripts, `console-backend/`,
+   bits-console's CI, the other repositories. The list goes in the commit message
+   when it is short, in this file when it is not.
+3. **Proof of "nothing changed"**, for every patch:
+   - `python3 -m unittest discover -s tests` gives the same result as the baseline;
+   - `bits build --dry-run` of the reference package prints the same hashes;
+   - where a command's options were touched, its `--help` text is identical.
+4. **Covered files.** `build_template.sh`, `initdotsh.py`, `relativize-configs.sh`,
+   `relocate-references.sh`, `reuse_symlinks.py`, `relocate-me.sh`, `view-list.sh`
+   are checked by `COVERED_SHA256` in `build_epoch.py`. A patch that moves or edits
+   one updates the checksum and states that builds are unchanged. A change to the
+   build script text in `build.py` is a `BUILD_EPOCH` decision, taken by review.
+5. **Review.** Every code patch gets an independent review, and a new check is seen
+   to fail once before it is trusted.
+6. **Stubs for importers.** `console-backend` imports `bits_helpers.provenance`,
+   `.cvmfs_release`, `.sync`, `.spdx_ids`, `.download` and others by name. A moved
+   module leaves a one-line stub at the old path for one release.
+7. **Other work goes on.** Fixes keep landing on `optimisation`. This branch takes
+   them by merge, before each phase starts. Phases 1 to 5 edit files in place and
+   merge easily; phases 6 and 8 move code, and start only when no other patch series
+   is open.
+
+## Decisions needed
+
+| | Question | Needed by | Note |
+|---|---|---|---|
+| D-1 | Function names: camelCase or snake_case | phase 9 | Today 11 snake_case to 1 camelCase. camelCase everywhere is about 1,540 renames and the naming lint off; snake_case with `doX` kept is about 110. Nothing before phase 9 depends on it. |
+| D-2 | Indentation: 2 or 4 spaces | phase 8 | Proposed: 4 for new and moved files; an old 2-space file is converted only in a patch that does nothing else. |
+| D-3 | Comment length | decided | 3 lines, 5 where an invariant needs it. |
+| D-4 | Exit code 75 for "service unreachable" | phase 7 | Only where no CI reads 1 today. |
+| D-5 | Which wrapper scripts stay (`bitsDeps`, `bitsDoctor`, `bitsModules`, `pb`, …) | phase 9 | Needs the list of callers first. |
+
+## Phase 0 — Baseline (no change to bits)
+
+| Step | What | Done when |
+|---|---|---|
+| 0.1 | Merge `optimisation`; record the commit | this file names it |
+| 0.2 | Run the test suite; record the count and the failures that come from the machine (no `botocore`, `docker`, `pytest`) | the numbers are written below |
+| 0.3 | Choose the reference package and record its `--dry-run` hashes | written below |
+| 0.4 | Save the `--help` text of every command | kept beside the baseline |
+| 0.5 | List the exit codes and message texts that CI, bits-console and `console-backend` (`failures.py`) depend on | a table in this file |
+| 0.6 | Re-count the figures of the review at this commit; strike what the fixes since 26 November already did | this file is corrected |
+
+Baseline: *to fill in at step 0.2–0.4.*
+
+## Phase 1 — One way to fail (small, in place)
+
+Makes every later step safer: a failure becomes an exception the tests can see.
+
+| Step | Patch | Proof beyond rule 3 |
+|---|---|---|
+| 1.1 | `bits_helpers/errors.py`: `BitsError(message, exit_code=1, hint=None)`, `UsageError` (2), `Unavailable`, `Refused`. No caller yet | a test of the exit codes |
+| 1.2 | The dispatcher in `bitsBuild` catches `BitsError` once: logs, exits with its code; `KeyboardInterrupt` → 130; anything else → one line, traceback only with `--debug` | one failing command gives the same message and code as before |
+| 1.3 | `dieOnError` raises `BitsError` inside `log.py`; its 113 callers are untouched | same |
+| 1.4 | The existing exception classes get `BitsError` as base | tests unchanged |
+
+## Phase 2 — One copy of each small helper
+
+Each row: add or pick the one function, replace the copies module by module, delete
+them. Behaviour changes only where the row says so.
+
+| Step | Helper | Replaces | Changes behaviour? |
+|---|---|---|---|
+| 2.1 | `write_atomic(path, data, mode)` with a unique temporary name | the pattern in 14 files | fixes a fixed temp name in `manifest.py` |
+| 2.2 | `checksum.checksum_file` everywhere | 4 private copies, `hashlib` loops in 11 files | no |
+| 2.3 | `safe_relpath(p)` | `_tar_tree` / `_list_tree` checks | `_list_tree` starts refusing `..` |
+| 2.4 | `tarballs.unpack_package` | unpacking in 5 files (one is a covered file) | every unpack gets the tar-slip guard |
+| 2.5 | `retry(...)` and `wait_until(...)` | `time.sleep` loops in 10 files | no; callers keep their numbers |
+| 2.6 | `http.get` / `get_json` | `urlopen` in 13 files, `requests` in 9 | yes: a timeout where there was none; said in each patch |
+| 2.7 | All commands through `cmd.py`, with a cleaned `env=` by default | `subprocess` in 24 files; the two environment cleaners | closes the leaked-environment findings; a test fails on a new direct `subprocess` call |
+| 2.8 | `s3_endpoint(...)`, `s3_client(...)`, `store_urls()` as the only parser | three S3 clients, the endpoint order written three times | no |
+
+## Phase 3 — One definition of each shared idea
+
+| Step | Patch | Order inside the step |
+|---|---|---|
+| 3.1 | `certified(ref, path, index, build_sha)` in the trust module: is this the certified tarball, and if not, why | `cvmfs_publish` (same behaviour), `publish PACKAGE` (new check), the reuse gate; a negative control per caller |
+| 3.2 | `package_ref.py`: one frozen dataclass per package with `version_dir()`, `tarball_name()`, `store_key()`, `dist_links()`, `install_dir()`, `sentinel_path()` | a table test taken from today's code first; then `cleanup`, `compliance`, `cvmfs_publish`, `publish`, `sync`, `build` |
+| 3.3 | Manifest loaders: `load_build_manifest`, `load_bom`, `load_common_manifest`, each validating once | one reader module per patch; the `isinstance` guards they make unnecessary are deleted |
+| 3.4 | Store backends on one base class with five transport methods (`get`, `put`, `exists`, `list`, `head`) | HTTP first, then boto3, bits-store, s3cmd, rsync |
+| 3.5 | `names.py` (group, architecture, build-id patterns) and the shared manifest helpers; `console-backend` imports them and drops its copies; `build_args.py` kept in one place or compared in CI | one function per patch |
+
+Done for 3.2 when `grep -n '"TARS"' bits_helpers` finds only `package_ref.py`.
+
+## Phase 4 — Settings objects instead of `args`
+
+| Step | Patch |
+|---|---|
+| 4.1 | Three dataclasses filled once at the end of `finaliseArgs`: store, trust, sandbox settings. A test: built from an empty command line they have the documented defaults |
+| 4.2 | `trusted_reuse_index` and `signed_index` take the trust settings (removes the `SimpleNamespace` stand-in) |
+| 4.3 | `sync.py` takes the store settings |
+| 4.4 | `sandbox.py` takes the sandbox settings |
+| 4.5 | Then module by module: each `getattr(args, "x", default)` is deleted as its module is converted. Target: none outside `args.py` and the command modules |
+
+## Phase 5 — `build.py`: `doBuild` as a list of calls
+
+One block per patch, each a function that takes what it reads and returns what it
+produces. No new module-level state.
+
+| Step | Block extracted |
+|---|---|
+| 5.1 | Trust set-up (`--require-signed-reuse`, sources, index) |
+| 5.2 | Store selection and the sync helper |
+| 5.3 | The preparation loop: the reuse decision per package |
+| 5.4 | Scheduler set-up and run |
+| 5.5 | Final report and manifest completion |
+| 5.6 | When three extracted functions belong together they move to a module (`build_trust.py`, `build_reuse.py`) |
+
+Target: no function above 150 lines. Extra proof: where the build script text could
+change, it is compared before and after.
+
+## Phase 6 — Commands (needs a quiet branch)
+
+Rule: the library in `x.py`, taking no `args`; the command in `x_cmd.py`, holding
+`doX(args, parser)` and its options, nothing reusable.
+
+| Step | Patch |
+|---|---|
+| 6.1 | `publish.py`: `doCertify` and `doPublish` to `publish_cmd.py` / `certify_cmd.py`, with their `add_*_arguments` from `args.py` |
+| 6.2 | `certify.py` (`doSign`), `sbom.py`, `compliance.py`, `cleanup.py`: the same, one command per patch |
+| 6.3 | The remaining commands, one per patch. `args.py` keeps the shared context, `doParseArgs` and `finaliseArgs` |
+| 6.4 | Every `doX` returns nothing and raises on failure; its line in the dispatcher becomes a plain call. First `doDeps`, `doCompliance`, `doVerify`, `doBuild` |
+| 6.5 | The dispatcher moves to `bits_helpers/cli.py`; `bitsBuild` becomes three lines calling `main()` |
+
+Extra proof for 6.1–6.3: `--help` of the command is identical.
+
+## Phase 7 — Finish error handling and reporting
+
+| Step | Patch |
+|---|---|
+| 7.1 | `raise SystemExit` and `sys.exit` in libraries → `BitsError` or `UsageError`: `cvmfs_publish.py` first, then `publish`, `certify`, `sync`. `parser.error` stays only where the command line is parsed |
+| 7.2 | `print(…, file=sys.stderr)`, `sys.stderr.write` and literal `"WARNING: …"` → the logger. A `print` that is the command's output stays, marked `# output` |
+| 7.3 | The handlers that only `pass` or `continue`: narrow the type, or log at debug, or keep with a one-line reason. Trust, store and publish code first |
+| 7.4 | `except Exception`: narrower, or kept at a boundary and logging the object |
+| 7.5 | `ValueError` / `RuntimeError` raised for failures the user reads → `BitsError` |
+| 7.6 | One end-of-run summary for per-package failures, used by build, publish, cleanup and sign |
+| 7.7 | A test that fails on a new `sys.exit`, `raise SystemExit`, `print(` or `except Exception` outside a shrinking list of files |
+
+Security checks fail closed throughout: a check that cannot be made raises `Refused`
+or `Unavailable`; continuing needs an option whose name says so.
+
+## Phase 8 — Directories (needs a quiet branch; D-2)
+
+One package per patch: `git mv`, then the import lines, then a stub at each old path.
+
+| Step | Package | Contents |
+|---|---|---|
+| 8.1 | `bits_helpers/store/` | the backends, `bits_store_sync`, `store_*`, `source_store`, `checksum_store`, `rev_index`, `packed_ledger` |
+| 8.2 | `bits_helpers/trust/` | `trust`, `certify`, `sign_console`, `orchestrated`, `httpsig`, `forge` |
+| 8.3 | `bits_helpers/cvmfs/` | the `cvmfs_*` modules without the prefix, `prepub` |
+| 8.4 | `bits_helpers/build/` | `build.py` and what phase 5 extracted, `workarea`, `sandbox`, `download`, `reuse_symlinks`; the shell scripts under `build/scripts/` |
+| 8.5 | `bits_helpers/compliance/` | `compliance`, `notice`, `sbom`, `spdx_ids` |
+| 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
+| 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
+
+8.4 moves five covered files: the checksum update and the "builds unchanged"
+statement are in that patch.
+
+## Phase 9 — Style (D-1, D-5)
+
+| Step | Patch |
+|---|---|
+| 9.1 | The naming and indentation rules, in `AGENTS.md`, a few lines each |
+| 9.2 | Renames by area, one module per patch; an alias for one release where another repository imports the name |
+| 9.3 | Comments: the blocks above 5 lines first, longest first, one module per patch, comments only. Then the long docstrings. A test keeps new blocks short |
+| 9.4 | Lint, one rule at a time, each green before the next: `F401`, `F841`, then naming, blind `except`, `print` |
+| 9.5 | Wrapper scripts: keep those the documentation or other repositories call; remove the rest with a CHANGELOG line |
+| 9.6 | `bits` and `bitsStore` (bash): move to Python what is not environment set-up, one subcommand per patch |
+
+## Phase 10 — Close
+
+| Step | What |
+|---|---|
+| 10.1 | Remove the stubs of rule 6, after `console-backend` and the tests import the new paths |
+| 10.2 | `docs/DEVELOPING.md`: the "Key source files" table follows the new layout |
+| 10.3 | Delete this file; merge |
+
+## Order and gates
+
+Phases 1 to 5 are independent of each other after phase 1 and can interleave with
+fixes. Within a phase the steps are in order. Each phase ends with a full run of
+rule 3 and a note here: what was done, what was left, and why.
+
+Stop and report, instead of adapting, when: a "no change" patch changes a hash or a
+`--help` text; a test must be edited to keep passing in a move patch; a reader turns
+up that the list of rule 2 did not have.
+
+## Progress
+
+| Phase | State | Commit range | Notes |
+|---|---|---|---|
+| 0 | not started | | |
