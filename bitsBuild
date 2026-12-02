@@ -56,6 +56,7 @@ try:
   from bits_helpers.status import doStatus
   from bits_helpers.stats import doStats
   from bits_helpers.log import debug, error, info, logger, warning
+  from bits_helpers.errors import BitsError, report as report_error
   from bits_helpers.arch import detectArch
 except ModuleNotFoundError as _exc:
   _missing_module(_exc)
@@ -240,6 +241,8 @@ if __name__ == "__main__":
 
     doMain(args, parser)
 
+  except BitsError as e:
+    sys.exit(report_error(e))
   except KeyboardInterrupt:
     info("Interrupted by user (Ctrl-C)")
     sys.exit(1)
