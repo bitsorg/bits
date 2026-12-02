@@ -245,7 +245,7 @@ if __name__ == "__main__":
     sys.exit(report_error(e))
   except KeyboardInterrupt:
     info("Interrupted by user (Ctrl-C)")
-    sys.exit(1)
+    sys.exit(130)
   except SystemExit as e:
     # SystemExit is NOT an Exception, so a bare sys.exit() deep in the setup path
     # (a malformed defaults / recipe file is the classic trigger) would otherwise
