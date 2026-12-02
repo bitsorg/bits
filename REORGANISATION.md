@@ -189,7 +189,19 @@ Makes every later step safer: a failure becomes an exception the tests can see.
 | 1.2a | Ctrl-C exits 130, not 1 | done |
 | 1.2b | Any other exception keeps its traceback and exit 1 (decided 2026-12-02: in a job log the traceback is the clue) | decided; no change |
 | 1.2c | Ctrl-C never prints a traceback: `errors.quiet_interrupt()`, called first by `bitsBuild`, `bitsStore`, `bitsModules` and the ten Python one-liners of `bits` | done |
-| 1.4 | The 18 existing exception classes get `BitsError` as base. One that escapes to the dispatcher then prints its message, not a traceback, so each class's message is read first | next |
+| 1.4 | Seven failure classes get `BitsError` as base: `StoreWriteError`, `CertifyError` (and `CertifyConflict`), `ReleaseError`, `RequestError`, `SpecError`, `SCMError`, `SourceUploadError`. One that escapes `bitsBuild` prints its message, not a traceback | done |
+| 1.4a | `BitsError` takes `exit_code` and `hint` by name only | done |
+| 1.4b | `MalformedUrl` (`download.py`): a failure nobody catches, with its own constructor and "ERROR:" in its text. To become a `BitsError` in a patch of its own | open |
+
+Not made `BitsError`s, on purpose:
+
+- **Signals, not failures:** `FastPathUnavailable`, `AlreadyPublished`, `Unsupported`,
+  `Unknown`, `NeedsHand`, `UntrackedChangesError`, `PartialDownloadError`. Each is
+  caught by its caller to choose another path; a later `except BitsError` must not
+  catch them.
+- **`StageError`** (and `PrepareTimeout`): `cvmfs_stage.py` is also imported on its
+  own, outside the package (`cvmfs-testbed` does), so it cannot depend on
+  `bits_helpers.errors`.
 
 **Step 1.3 is moved to phase 7 (as 7.8).** `dieOnError` cannot raise `BitsError` yet.
 `BitsError` is an `Exception`; `dieOnError` today ends the program with `SystemExit`,
@@ -365,4 +377,4 @@ up that the list of rule 2 did not have.
 | Phase | State | Commit range | Notes |
 |---|---|---|---|
 | 0 | done 2026-12-02 | `6c31b93` | baseline in `notes/bits/reorganisation-baseline/` |
-| 1 | started 2026-12-02 | | 1.1 to 1.2c done; 1.4 next; 1.3 moved to 7.8 |
+| 1 | started 2026-12-02 | | done except 1.4b; 1.3 moved to 7.8 |
