@@ -40,6 +40,8 @@ def _missing_module(exc):
 
 # Internal
 try:
+  from bits_helpers.errors import BitsError, quiet_interrupt, report as report_error
+  quiet_interrupt()   # early: covers the imports and the parsing below
   from bits_helpers import __version__, _VERSION_INFO
   from bits_helpers.version import version_line
   from bits_helpers.args import doParseArgs
@@ -56,7 +58,6 @@ try:
   from bits_helpers.status import doStatus
   from bits_helpers.stats import doStats
   from bits_helpers.log import debug, error, info, logger, warning
-  from bits_helpers.errors import BitsError, report as report_error
   from bits_helpers.arch import detectArch
 except ModuleNotFoundError as _exc:
   _missing_module(_exc)

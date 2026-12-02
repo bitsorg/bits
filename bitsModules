@@ -18,6 +18,8 @@ path unavailable (caller must fall back to its POSIX walk).
 """
 import sys
 
+from bits_helpers.errors import quiet_interrupt
+quiet_interrupt()
 from bits_helpers.cvmfs_catalog import main
 
 if __name__ == "__main__":

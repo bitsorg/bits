@@ -3,6 +3,10 @@
 
 """bits_helpers.errors: the exit codes, and what report() logs."""
 
+import os
+import signal
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -54,6 +58,42 @@ class TestReport(unittest.TestCase):
       with mock.patch.object(errors, "error"), mock.patch.object(errors, "debug") as dbg:
         errors.report(exc)
     self.assertIn("test_the_traceback_goes_to_debug", dbg.call_args.args[1])
+
+
+class TestQuietInterrupt(unittest.TestCase):
+  def _run(self, code):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, %r)\n"
+                           "from bits_helpers.errors import quiet_interrupt\n"
+                           "quiet_interrupt()\n%s" % (root, code)],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+
+  def test_ctrl_c_prints_one_line_and_no_traceback(self):
+    p = self._run("raise KeyboardInterrupt")
+    self.assertEqual(p.stderr, "Interrupted by user (Ctrl-C)\n")
+    self.assertEqual(p.returncode, -signal.SIGINT)
+
+  def test_another_exception_keeps_its_traceback(self):
+    p = self._run("raise RuntimeError('boom')")
+    self.assertIn("Traceback", p.stderr)
+    self.assertIn("RuntimeError: boom", p.stderr)
+
+  def test_a_hook_set_before_is_still_called(self):
+    with mock.patch.object(sys, "excepthook") as before:
+      errors.quiet_interrupt()
+      sys.excepthook(RuntimeError, RuntimeError("x"), None)
+      self.assertEqual(before.call_count, 1)
+
+  def test_every_entry_point_installs_it(self):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for name in ("bitsBuild", "bitsModules", "bitsStore"):
+      with open(os.path.join(root, name)) as f:
+        self.assertIn("quiet_interrupt()", f.read(), name)
+    with open(os.path.join(root, "bits")) as f:
+      one_liners = [line for line in f if "-c 'import os,sys" in line]
+    self.assertTrue(one_liners)
+    for line in one_liners:
+      self.assertIn("quiet_interrupt(); from bits_helpers.", line)
 
 
 if __name__ == "__main__":

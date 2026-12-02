@@ -77,6 +77,8 @@ import argparse, datetime, fnmatch, hashlib, json, os, sys, tempfile
 if sys.flags.ignore_environment:   # bits' own runtime: PYTHONPATH is not read
     sys.path.insert(0, os.environ["BITSSTORE_SELF"])
 
+from bits_helpers.errors import quiet_interrupt
+quiet_interrupt()
 from bits_helpers.publish import _normalize_s3_store
 from bits_helpers.sync import remote_from_url, resolve_and_export_s3_config
 resolve_and_export_s3_config()      # the keys file and environment, as bits build reads them

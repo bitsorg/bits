@@ -4,6 +4,7 @@
 """Failures the user should read. A library function raises one of these;
 only the dispatcher ends the program, with the exception's exit code."""
 
+import sys
 import traceback
 
 from bits_helpers.log import debug, error
@@ -44,3 +45,15 @@ def report(exc):
     error("%s", exc.hint)
   debug("%s", "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
   return exc.exit_code
+
+
+def quiet_interrupt():
+  """An uncaught Ctrl-C in the main thread prints one line, not a traceback.
+  Python then ends the process by SIGINT (a shell reports 130)."""
+  previous = sys.excepthook
+  def hook(kind, value, tb):
+    if issubclass(kind, KeyboardInterrupt):
+      sys.stderr.write("Interrupted by user (Ctrl-C)\n")
+    else:
+      previous(kind, value, tb)
+  sys.excepthook = hook
