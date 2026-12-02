@@ -29,6 +29,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey)
 
+from bits_helpers.files import write_atomic
+
 _ALG = "ed25519"
 
 
@@ -405,10 +407,7 @@ def check_sequence(data, raw, kid, state_path=None):
                   "another manifest with the same sequence %d was seen before" % seq)
       state[key] = {"sequence": seq, "sha256": digest}
       state[marker] = True
-      tmp = "%s.%d.tmp" % (path, os.getpid())
-      with open(tmp, "w") as fh:
-        json.dump(state, fh, indent=1, sort_keys=True)
-      os.replace(tmp, path)
+      write_atomic(path, json.dumps(state, indent=1, sort_keys=True))
   except OSError as exc:
     from bits_helpers.log import warning
     warning("trust: cannot record the manifest sequence in %s (%s); a rollback is not"

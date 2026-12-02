@@ -263,14 +263,7 @@ def fetch_current(url, dest_dir, name, work_dir=None):
         return path
     if status != 200 or body is None:
         raise OSError("HTTP %s for %s" % (status, url))
-    part = "%s.%d.%s.part" % (path, os.getpid(), os.urandom(4).hex())
-    try:
-        with open(part, "wb") as fh:
-            fh.write(body)
-        os.replace(part, path)
-    finally:
-        if os.path.exists(part):
-            unlink(part)
+    write_atomic(path, body)
     try:
         # A weak tag (W/"…") may be matched by a copy whose bytes differ.
         if new_tag and not new_tag.startswith("W/"):

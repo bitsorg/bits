@@ -18,9 +18,9 @@ unreadable file only means asking the store again.
 import hashlib
 import json
 import os
-import tempfile
 import time
 
+from bits_helpers.files import write_atomic
 from bits_helpers.log import debug
 
 PRUNE_DAYS = 60
@@ -99,13 +99,7 @@ class StoreCache:
     merged = {k: v for k, v in merged.items() if v["used"] >= oldest}
     try:
       os.makedirs(os.path.dirname(self.path), exist_ok=True)
-      fd, tmp = tempfile.mkstemp(dir=os.path.dirname(self.path), prefix=".tmp-")
-      try:
-        with os.fdopen(fd, "w") as f:
-          json.dump({"version": VERSION, "entries": merged}, f, separators=(",", ":"))
-        os.replace(tmp, self.path)
-      except BaseException:
-        os.unlink(tmp)
-        raise
+      write_atomic(self.path, json.dumps({"version": VERSION, "entries": merged},
+                                         separators=(",", ":")), mode=0o600)
     except OSError as exc:
       debug("could not write the store cache %s: %s", self.path, exc)

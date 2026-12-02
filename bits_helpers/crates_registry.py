@@ -16,6 +16,7 @@ import urllib.parse
 import requests
 
 from bits_helpers import site
+from bits_helpers.files import write_atomic
 from bits_helpers.log import info
 
 _answers = {}        # store root -> answers /health, asked once per run
@@ -57,8 +58,5 @@ def container_volume(work_dir):
     return None
   path = os.path.join(os.path.abspath(work_dir), ".bits", "cargo", "config.toml")
   os.makedirs(os.path.dirname(path), exist_ok=True)
-  tmp = "%s.%d" % (path, os.getpid())
-  with open(tmp, "w") as f:
-    f.write(cargo_config(url))
-  os.replace(tmp, path)
+  write_atomic(path, cargo_config(url))
   return "%s:/.cargo/config.toml:ro" % path

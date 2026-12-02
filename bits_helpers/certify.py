@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 
 from bits_helpers import trust
 from bits_helpers.errors import BitsError
+from bits_helpers.files import write_atomic
 from bits_helpers.log import debug, warning
 
 SCHEMA_VERSION = 1
@@ -711,18 +712,9 @@ class DigestFile:
     def save(self):
         if not self.changed:
             return
-        import tempfile
         try:
-            d = os.path.dirname(os.path.abspath(self.path))
-            os.makedirs(d, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=d, prefix=".digests-")
-            try:
-                with os.fdopen(fd, "w") as fh:
-                    json.dump(self.entries, fh)
-                os.replace(tmp, self.path)
-            except BaseException:
-                os.unlink(tmp)
-                raise
+            os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+            write_atomic(self.path, json.dumps(self.entries), mode=0o600)
         except OSError as exc:
             warning("certify: digest cache %s not saved: %s", self.path, exc)
 
