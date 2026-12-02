@@ -255,6 +255,21 @@ class ApplyPatchesTest(unittest.TestCase):
         _apply_patches(self._spec(patches=[]), self.source_dir)
         mock_run.assert_not_called()
 
+    @patch("bits_helpers.workarea.shutil.which", return_value=None)
+    @patch("subprocess.run", side_effect=FileNotFoundError(2, "No such file or directory: 'patch'"))
+    def test_no_patch_program_says_so(self, mock_run, mock_which):
+        with patch("bits_helpers.workarea.dieOnError", side_effect=SystemExit(1)) as die:
+            with self.assertRaises(SystemExit):
+                _apply_patches(self._spec(patches=["fix-a.patch"]), self.source_dir)
+        self.assertIn("patch(1) is not installed on this host", die.call_args[0][1])
+        self.assertIn("fix-a.patch", die.call_args[0][1])
+
+    @patch("bits_helpers.workarea.shutil.which", return_value="/usr/bin/patch")
+    @patch("subprocess.run", side_effect=FileNotFoundError(2, "No such file or directory: 'x'"))
+    def test_another_missing_file_is_not_blamed_on_patch(self, mock_run, mock_which):
+        with self.assertRaises(FileNotFoundError):
+            _apply_patches(self._spec(patches=["fix-a.patch"]), self.source_dir)
+
     @patch("subprocess.run")
     def test_sentinel_skips_reapplication(self, mock_run):
         """If .bits_patched already exists, patches must not be reapplied."""

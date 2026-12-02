@@ -722,6 +722,12 @@ def _apply_patches(spec, source_dir):
       if capture:
         debug("patch output for %s:\n%s", patch_name,
               result.stdout.decode(errors="replace"))
+    except FileNotFoundError:
+      if shutil.which("patch"):   # something else is missing: not ours to explain
+        raise
+      progress.end("failed", error=True)
+      dieOnError(True, "patch(1) is not installed on this host: cannot apply %s for %s. "
+                 "Install it and build again." % (patch_name, pkg_label))
     except subprocess.CalledProcessError as exc:
       patch_out = exc.output.decode(errors="replace") if exc.output else ""
       # Collect any .rej files left behind by patch so the developer can see
