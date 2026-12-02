@@ -20,6 +20,7 @@ from time import time, sleep
 from types import SimpleNamespace
 from bits_helpers.log import error, warning, debug, info
 from bits_helpers.checksum import check_file
+from bits_helpers.files import write_atomic
 import json
 
 
@@ -273,9 +274,7 @@ def fetch_current(url, dest_dir, name, work_dir=None):
     try:
         # A weak tag (W/"…") may be matched by a copy whose bytes differ.
         if new_tag and not new_tag.startswith("W/"):
-            with open(kept + ".part", "w") as fh:
-                fh.write("%s\n%s\n" % (new_tag, hashlib.sha256(body).hexdigest()))
-            os.replace(kept + ".part", kept)
+            write_atomic(kept, "%s\n%s\n" % (new_tag, hashlib.sha256(body).hexdigest()))
         elif os.path.exists(kept):
             unlink(kept)
     except OSError:

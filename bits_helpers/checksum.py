@@ -53,6 +53,7 @@ import hashlib
 import os
 import re
 
+from bits_helpers.files import write_atomic
 from bits_helpers.log import debug, warning, dieOnError  # noqa: E402
 
 # ── Constants ─────────────────────────────────────────────────────────────────
@@ -140,9 +141,7 @@ def tarball_checksum(path: str) -> str:
     now = os.stat(path)
     if (now.st_ino, now.st_size, now.st_mtime_ns) == (st.st_ino, st.st_size, st.st_mtime_ns):
         try:   # unchanged while it was read
-            with open(side + ".tmp", "w") as fh:
-                fh.write("%s %d\n" % (digest, st.st_size))
-            os.replace(side + ".tmp", side)
+            write_atomic(side, "%s %d\n" % (digest, st.st_size))
         except OSError as exc:
             debug("no checksum sidecar for %s: %s", path, exc)
     return digest

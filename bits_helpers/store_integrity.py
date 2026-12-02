@@ -55,6 +55,7 @@ compromised.
 import os
 
 from bits_helpers.checksum import checksum_file
+from bits_helpers.files import write_atomic
 from bits_helpers.log import debug, warning, error
 from bits_helpers.utilities import resolve_store_path, ver_rev
 from bits_helpers.arch import effective_arch
@@ -87,12 +88,7 @@ def _ledger_path(work_dir: str, arch: str, pkg_hash: str, tarball: str) -> str:
 def _write_ledger(ledger: str, digest: str) -> None:
     """Atomically write *digest* to *ledger*, creating parent dirs as needed."""
     os.makedirs(os.path.dirname(ledger), exist_ok=True)
-    # Write to a sibling temp file then rename for atomicity, so that a
-    # concurrent reader never sees a half-written digest.
-    tmp = ledger + ".tmp"
-    with open(tmp, "w") as fh:
-        fh.write(digest + "\n")
-    os.replace(tmp, ledger)
+    write_atomic(ledger, digest + "\n")
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
