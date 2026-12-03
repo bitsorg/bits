@@ -4887,6 +4887,94 @@ def resolve_hash_inputs(args, defaultsMeta, specs, buildOrder, branch_basename, 
   return untrackedFilesDirectories, buildTargets, develPackageBranch
 
 
+def load_defaults(args, parser, packages, workDir, branch_basename):
+  """Read the defaults, fetch the repositories they and the packages need, and read the
+  defaults again with those in place. Settles the init.sh mode on the way and stops when
+  a named defaults file exists nowhere. Returns the overrides, the taps, the defaults
+  themselves, the provider directories, and whether dependency roots go on
+  CMAKE_PREFIX_PATH."""
+  def defaultsReader():
+    meta, body = readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
+    # Resolve the `variables:` block into a flat map. Entries may be gated
+    # (`name: {value: V, when: MATCHER}`) on CLI flavours, the predefined
+    # architecture variables (osx/linux/arm64/...), or earlier entries; the CLI
+    # --flavour values are folded in as inputs. The resulting map feeds the
+    # (?NAME) conditional matchers that gate package requires and %(NAME)s recipe
+    # templating. CLI flavours override a defaults entry of the same name.
+    resolve_defaults_variables(meta, args, branch_basename)
+    # init.sh-from-modules (the default) publishes a build-mode marker through the
+    # defaults-release env. Routing it here is deliberate: the defaults env is
+    # (a) folded into every package's hash, so the mode yields a distinct,
+    # reproducible identity rather than silently colliding with legacy artifacts,
+    # and (b) exported into the build environment before each recipe is sourced, so
+    # bits_pythonpath_from_deps / CMakeRecipe can gate their now-redundant
+    # reconstruction on it. In legacy mode (--legacy-initdotsh) nothing is added,
+    # so its hashes are byte-identical to the pre-modules default (alidist tarballs
+    # stay reusable).
+    add_initdotsh_hash_marker(meta, getattr(args, "initdotshFromModules", False))
+    return meta, body
+  # Deriving the dependency env from the dependencies' modulefiles is the default.
+  # --legacy-initdotsh (CLI) or BITS_LEGACY_INITDOTSH=1 (the environment — the
+  # aliBuild wrapper sets it) selects the legacy build-time init.sh, which injects
+  # nothing above and so hashes byte-identically to the pre-modules default (bits
+  # can still reuse alidist tarballs). Resolved here, before parseDefaults runs the
+  # reader closure above that reads args.initdotshFromModules.
+  # Whether legacy mode was chosen EXPLICITLY (CLI flag or env var). Only then
+  # does it win over a defaults-file request below; the CLI flags set
+  # initdotshFromModules to True/False (None when absent), env is
+  # BITS_LEGACY_INITDOTSH.
+  _initdotsh_explicit = resolve_initdotsh_mode(args)
+  # Preserve the CLI-supplied disables: parseDefaults appends the config-dir
+  # disables to this list in place, so the re-parse below must start clean.
+  _cli_disable = list(args.disable)
+  (err, overrides, taps, defaultsMeta) = parseDefaults(args.disable,
+                                        defaultsReader, debug, args.architecture, args.configDir)
+  dieOnError(err, err)
+
+  # ── Repository-provider discovery (must precede the FULL defaults resolve) ──
+  # The parse above only saw the config dir, so it captured `requires:` (enough to
+  # seed discovery) but NOT the defaults that live INSIDE provider repos — the
+  # shared stacks base `defaults-release` and the compiler axes `defaults-gccNN`.
+  # Clone the providers now (seeded by those requires), extending BITS_PATH, THEN
+  # re-resolve the chain so every provider-supplied env / package_family / override
+  # / append_arch / system knob is merged before anything downstream consumes it.
+  # provider_policy is CLI-sourced, so discovery needs no BuildConfig yet.
+  # Discovery is transitive (fetch_repo_providers_iteratively re-reads each
+  # cloned provider's own requires), so the config-dir seed only needs the
+  # first hop and a single re-parse then covers the whole provider graph.
+  overrides, taps, defaultsMeta, provider_dirs, _fetched_dirs = providers_and_defaults(
+    args, packages, workDir, defaultsReader, _cli_disable, overrides, taps, defaultsMeta)
+  announce_providers(_fetched_dirs)
+  # A defaults name with no defaults-<name>.sh anywhere on the (now complete)
+  # search path is a typo or a missing repository, not a flavour: say so, rather
+  # than a misleading "not found"/"not compatible" later. 'release' is injected and optional.
+  _missing_defaults = [d for d in defaultsMeta.get("_missing_defaults", []) if d != "release"]
+  dieOnError(bool(_missing_defaults),
+             "No defaults-%s.sh found for --defaults %s. Searched:\n  %s\n"
+             "Check the name, or add the repository that provides it."
+             % ("/defaults-".join(_missing_defaults), "::".join(args.defaults),
+                "\n  ".join(getConfigPaths(args.configDir))))
+  # A defaults file may request the legacy (pre-modules) init.sh via
+  # `system: legacy_initdotsh: true` (top-level key also honoured) — this is how
+  # `--defaults alidist` makes bits reuse the alibuild-repo tarballs without any
+  # env var or the aliBuild wrapper. CLI/env still win.
+  if apply_defaults_legacy_initdotsh(args, defaultsMeta, _initdotsh_explicit):
+    info("defaults request the legacy init.sh (system.legacy_initdotsh) — using "
+         "pre-modules hashes so alidist tarballs stay reusable")
+  # Legacy/alidist builds may opt in to exporting dependency roots on the
+  # CMAKE_PREFIX_PATH environment variable in the generated init.sh (see
+  # generate_initdotsh). The knob deliberately lives in the defaults `env:`
+  # block — env: is a hashed input, so flipping it re-hashes the whole chain
+  # (build behaviour must never change under an unchanged hash), and the
+  # off-state init.sh stays byte-identical to aliBuild's.
+  _cmake_prefix_env = str((defaultsMeta.get("env") or {}).get(
+      "BITS_LEGACY_CMAKE_PREFIX_PATH", "")).strip().lower() in ("1", "true", "yes", "on")
+  if _cmake_prefix_env:
+    info("defaults env BITS_LEGACY_CMAKE_PREFIX_PATH: dependency roots will be "
+         "exported on CMAKE_PREFIX_PATH in each build's init.sh")
+  return overrides, taps, defaultsMeta, provider_dirs, _cmake_prefix_env
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5005,85 +5093,9 @@ def doBuild(args, parser):
 
   branch_basename, branch_stream = locate_recipes(args, workDir)
 
-  def defaultsReader():
-    meta, body = readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
-    # Resolve the `variables:` block into a flat map. Entries may be gated
-    # (`name: {value: V, when: MATCHER}`) on CLI flavours, the predefined
-    # architecture variables (osx/linux/arm64/...), or earlier entries; the CLI
-    # --flavour values are folded in as inputs. The resulting map feeds the
-    # (?NAME) conditional matchers that gate package requires and %(NAME)s recipe
-    # templating. CLI flavours override a defaults entry of the same name.
-    resolve_defaults_variables(meta, args, branch_basename)
-    # init.sh-from-modules (the default) publishes a build-mode marker through the
-    # defaults-release env. Routing it here is deliberate: the defaults env is
-    # (a) folded into every package's hash, so the mode yields a distinct,
-    # reproducible identity rather than silently colliding with legacy artifacts,
-    # and (b) exported into the build environment before each recipe is sourced, so
-    # bits_pythonpath_from_deps / CMakeRecipe can gate their now-redundant
-    # reconstruction on it. In legacy mode (--legacy-initdotsh) nothing is added,
-    # so its hashes are byte-identical to the pre-modules default (alidist tarballs
-    # stay reusable).
-    add_initdotsh_hash_marker(meta, getattr(args, "initdotshFromModules", False))
-    return meta, body
-  # Deriving the dependency env from the dependencies' modulefiles is the default.
-  # --legacy-initdotsh (CLI) or BITS_LEGACY_INITDOTSH=1 (the environment — the
-  # aliBuild wrapper sets it) selects the legacy build-time init.sh, which injects
-  # nothing above and so hashes byte-identically to the pre-modules default (bits
-  # can still reuse alidist tarballs). Resolved here, before parseDefaults runs the
-  # reader closure above that reads args.initdotshFromModules.
-  # Whether legacy mode was chosen EXPLICITLY (CLI flag or env var). Only then
-  # does it win over a defaults-file request below; the CLI flags set
-  # initdotshFromModules to True/False (None when absent), env is
-  # BITS_LEGACY_INITDOTSH.
-  _initdotsh_explicit = resolve_initdotsh_mode(args)
-  # Preserve the CLI-supplied disables: parseDefaults appends the config-dir
-  # disables to this list in place, so the re-parse below must start clean.
-  _cli_disable = list(args.disable)
-  (err, overrides, taps, defaultsMeta) = parseDefaults(args.disable,
-                                        defaultsReader, debug, args.architecture, args.configDir)
-  dieOnError(err, err)
+  overrides, taps, defaultsMeta, provider_dirs, _cmake_prefix_env = load_defaults(
+      args, parser, packages, workDir, branch_basename)
 
-  # ── Repository-provider discovery (must precede the FULL defaults resolve) ──
-  # The parse above only saw the config dir, so it captured `requires:` (enough to
-  # seed discovery) but NOT the defaults that live INSIDE provider repos — the
-  # shared stacks base `defaults-release` and the compiler axes `defaults-gccNN`.
-  # Clone the providers now (seeded by those requires), extending BITS_PATH, THEN
-  # re-resolve the chain so every provider-supplied env / package_family / override
-  # / append_arch / system knob is merged before anything downstream consumes it.
-  # provider_policy is CLI-sourced, so discovery needs no BuildConfig yet.
-  # Discovery is transitive (fetch_repo_providers_iteratively re-reads each
-  # cloned provider's own requires), so the config-dir seed only needs the
-  # first hop and a single re-parse then covers the whole provider graph.
-  overrides, taps, defaultsMeta, provider_dirs, _fetched_dirs = providers_and_defaults(
-    args, packages, workDir, defaultsReader, _cli_disable, overrides, taps, defaultsMeta)
-  announce_providers(_fetched_dirs)
-  # A defaults name with no defaults-<name>.sh anywhere on the (now complete)
-  # search path is a typo or a missing repository, not a flavour: say so, rather
-  # than a misleading "not found"/"not compatible" later. 'release' is injected and optional.
-  _missing_defaults = [d for d in defaultsMeta.get("_missing_defaults", []) if d != "release"]
-  dieOnError(bool(_missing_defaults),
-             "No defaults-%s.sh found for --defaults %s. Searched:\n  %s\n"
-             "Check the name, or add the repository that provides it."
-             % ("/defaults-".join(_missing_defaults), "::".join(args.defaults),
-                "\n  ".join(getConfigPaths(args.configDir))))
-  # A defaults file may request the legacy (pre-modules) init.sh via
-  # `system: legacy_initdotsh: true` (top-level key also honoured) — this is how
-  # `--defaults alidist` makes bits reuse the alibuild-repo tarballs without any
-  # env var or the aliBuild wrapper. CLI/env still win.
-  if apply_defaults_legacy_initdotsh(args, defaultsMeta, _initdotsh_explicit):
-    info("defaults request the legacy init.sh (system.legacy_initdotsh) — using "
-         "pre-modules hashes so alidist tarballs stay reusable")
-  # Legacy/alidist builds may opt in to exporting dependency roots on the
-  # CMAKE_PREFIX_PATH environment variable in the generated init.sh (see
-  # generate_initdotsh). The knob deliberately lives in the defaults `env:`
-  # block — env: is a hashed input, so flipping it re-hashes the whole chain
-  # (build behaviour must never change under an unchanged hash), and the
-  # off-state init.sh stays byte-identical to aliBuild's.
-  _cmake_prefix_env = str((defaultsMeta.get("env") or {}).get(
-      "BITS_LEGACY_CMAKE_PREFIX_PATH", "")).strip().lower() in ("1", "true", "yes", "on")
-  if _cmake_prefix_env:
-    info("defaults env BITS_LEGACY_CMAKE_PREFIX_PATH: dependency roots will be "
-         "exported on CMAKE_PREFIX_PATH in each build's init.sh")
   makedirs(join(workDir, "SPECS"), exist_ok=True)
 
   raw_architecture = resolve_architecture(args, defaultsMeta)
