@@ -4547,6 +4547,44 @@ def record_brewfile(args, cfg, provider_dirs, workDir):
 
 
 
+def plan_what_to_build(args, cfg, specs, buildOrder, syncHelper, workDir, raw_architecture,
+                       _plan_args):
+  """Decide where each package comes from and drop from the build order those not
+  needed (build-only dependencies of reused packages). Returns the order left, the
+  full order, the packages skipped and each package's planned state. When the plan
+  cannot be made, every package stays in the order."""
+  _full_order, _skipped, _states = list(buildOrder), set(), {}
+  try:
+    import copy
+    _planned = copy.deepcopy(specs)
+    _, _plan_states, _need = _plan.decide(
+        buildOrder, _planned, args, workDir, syncHelper, raw_architecture, cfg,
+        lambda: trusted_reuse_index(args, workDir), title="Build plan", **_plan_args)
+    _plan.adopt(specs, _planned, set(buildOrder) - _need)
+    _skipped, _states = set(buildOrder) - _need, _plan_states
+    buildOrder = [x for x in buildOrder if x in _need]
+  except Exception as exc:          # pylint: disable=broad-except
+    warning("Could not plan the build (%s): every package is fetched or built.", exc)
+  try:
+    from bits_helpers.cleanup import touch_sentinel as _touch
+    for d in _skipped:     # kept by bits cleanup: an older init.sh may still source them
+      if _states.get(d) == _plan.INSTALLED:
+        _touch(workDir, effective_arch(specs[d], args.architecture), d, ver_rev(specs[d]),
+               family=specs[d].get("pkg_family", ""))
+  except OSError as exc:
+    debug("Could not mark the installed packages not needed as used: %s", exc)
+  # Tell the progress reporter how many packages will be built, so it can post
+  # a percentage to the GitLab commit status as each one starts (no-op unless
+  # running under gitlab-runner). defaults-release is excluded, as in the plan.
+  try:
+    from bits_helpers import progress as _progress
+    _progress.set_total(len([x for x in buildOrder if x != "defaults-release"])
+                        - (1 if args.onlyDeps and len(buildOrder) > 1 else 0))
+  except Exception:
+    pass
+  return buildOrder, _full_order, _skipped, _states
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5100,35 +5138,8 @@ def doBuild(args, parser):
                      cfg, lambda: trusted_reuse_index(args, workDir), **_plan_args)
     info("--dry-run / -n specified. Not building.")
     return
-  _full_order, _skipped, _states = list(buildOrder), set(), {}
-  try:
-    import copy
-    _planned = copy.deepcopy(specs)
-    _, _plan_states, _need = _plan.decide(
-        buildOrder, _planned, args, workDir, syncHelper, raw_architecture, cfg,
-        lambda: trusted_reuse_index(args, workDir), title="Build plan", **_plan_args)
-    _plan.adopt(specs, _planned, set(buildOrder) - _need)
-    _skipped, _states = set(buildOrder) - _need, _plan_states
-    buildOrder = [x for x in buildOrder if x in _need]
-  except Exception as exc:          # pylint: disable=broad-except
-    warning("Could not plan the build (%s): every package is fetched or built.", exc)
-  try:
-    from bits_helpers.cleanup import touch_sentinel as _touch
-    for d in _skipped:     # kept by bits cleanup: an older init.sh may still source them
-      if _states.get(d) == _plan.INSTALLED:
-        _touch(workDir, effective_arch(specs[d], args.architecture), d, ver_rev(specs[d]),
-               family=specs[d].get("pkg_family", ""))
-  except OSError as exc:
-    debug("Could not mark the installed packages not needed as used: %s", exc)
-  # Tell the progress reporter how many packages will be built, so it can post
-  # a percentage to the GitLab commit status as each one starts (no-op unless
-  # running under gitlab-runner). defaults-release is excluded, as in the plan.
-  try:
-    from bits_helpers import progress as _progress
-    _progress.set_total(len([x for x in buildOrder if x != "defaults-release"])
-                        - (1 if args.onlyDeps and len(buildOrder) > 1 else 0))
-  except Exception:
-    pass
+  buildOrder, _full_order, _skipped, _states = plan_what_to_build(
+      args, cfg, specs, buildOrder, syncHelper, workDir, raw_architecture, _plan_args)
 
   # We now iterate on all the packages, making sure we build correctly every
   # single one of them. This is done this way so that the second time we run we
