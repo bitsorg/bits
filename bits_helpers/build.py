@@ -3829,6 +3829,40 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
       args.cvmfsTemplates["day"] = _day
 
 
+def resolve_run_options(args, defaultsMeta):
+  """Fill in, from the environment and the defaults, what the command line left open
+  about how packages are run: the sandbox and its network, the fetch cache, the tests
+  of the top package. Stops when the sandbox asked for cannot run."""
+  # Global build-time network policy for the recipe sandbox. Precedence:
+  #   explicit --sandbox-network  >  defaults system.sandbox_network  >  "on".
+  # A recipe's own sandbox_network field still overrides this per package
+  # (handled in sandbox.wrap_build_command). YAML parses bare on/off as bools,
+  # so normalise to the "on"/"off" strings the sandbox layer expects.
+  # The sandbox, when --sandbox is not given: $BITS_SANDBOX, else the defaults'
+  # `sandbox:` (on/off), turns on sandbox-exec for a macOS build outside Docker.
+  if getattr(args, "sandbox", None) is None:
+    from bits_helpers.sandbox import default_mode
+    args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), system_option(defaultsMeta, "sandbox", None),
+                                bool(getattr(args, "docker", False)))
+  # A sandbox that cannot run, or a path its profile cannot hold: said now, not at
+  # the first package built.
+  if not args.dryRun:
+    from bits_helpers.sandbox import refusal_at_start
+    _why = refusal_at_start(args)
+    dieOnError(bool(_why), "sandbox: %s" % _why)
+  # The cache of sources builds download themselves (issue #129), if any.
+  args.fetchCache = fetch_cache.cache_name(system_option(defaultsMeta, "fetch_cache", None))
+  # Tests of the top package (--run-tests, or run_tests: under system:). Not hashed.
+  if getattr(args, "runTests", None) is None:
+    args.runTests = str(system_option(defaultsMeta, "run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
+  args.testRunId = "%d-%d" % (time.time(), os.getpid())   # ties a result to this run
+  if getattr(args, "sandboxNetwork", None) is None:
+    _dn = system_option(defaultsMeta, "sandbox_network", "on")
+    if isinstance(_dn, bool):
+      _dn = "on" if _dn else "off"
+    args.sandboxNetwork = str(_dn).strip().lower()
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4181,34 +4215,7 @@ def doBuild(args, parser):
   # key is still honoured (system: wins).
   resolve_publish_templates(args, defaultsMeta, branch_basename)
 
-  # Global build-time network policy for the recipe sandbox. Precedence:
-  #   explicit --sandbox-network  >  defaults system.sandbox_network  >  "on".
-  # A recipe's own sandbox_network field still overrides this per package
-  # (handled in sandbox.wrap_build_command). YAML parses bare on/off as bools,
-  # so normalise to the "on"/"off" strings the sandbox layer expects.
-  # The sandbox, when --sandbox is not given: $BITS_SANDBOX, else the defaults'
-  # `sandbox:` (on/off), turns on sandbox-exec for a macOS build outside Docker.
-  if getattr(args, "sandbox", None) is None:
-    from bits_helpers.sandbox import default_mode
-    args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), system_option(defaultsMeta, "sandbox", None),
-                                bool(getattr(args, "docker", False)))
-  # A sandbox that cannot run, or a path its profile cannot hold: said now, not at
-  # the first package built.
-  if not args.dryRun:
-    from bits_helpers.sandbox import refusal_at_start
-    _why = refusal_at_start(args)
-    dieOnError(bool(_why), "sandbox: %s" % _why)
-  # The cache of sources builds download themselves (issue #129), if any.
-  args.fetchCache = fetch_cache.cache_name(system_option(defaultsMeta, "fetch_cache", None))
-  # Tests of the top package (--run-tests, or run_tests: under system:). Not hashed.
-  if getattr(args, "runTests", None) is None:
-    args.runTests = str(system_option(defaultsMeta, "run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
-  args.testRunId = "%d-%d" % (time.time(), os.getpid())   # ties a result to this run
-  if getattr(args, "sandboxNetwork", None) is None:
-    _dn = system_option(defaultsMeta, "sandbox_network", "on")
-    if isinstance(_dn, bool):
-      _dn = "on" if _dn else "off"
-    args.sandboxNetwork = str(_dn).strip().lower()
+  resolve_run_options(args, defaultsMeta)
 
   # CPU oversubscription factor for the per-builder -j share. Precedence:
   #   explicit --oversubscribe  >  defaults system.build_oversubscribe  >  1.0.
