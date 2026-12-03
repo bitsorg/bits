@@ -30,3 +30,12 @@ def write_atomic(path, data, mode=None):
     except OSError:
       pass
     raise
+
+
+def safe_relpath(path):
+  """Is *path* a relative path with no way up: a non-empty str, not absolute,
+  no ".." component, no NUL? A backslash counts as a separator. Links are not followed."""
+  if not isinstance(path, str) or not path or "\x00" in path:
+    return False
+  parts = path.replace("\\", "/").split("/")
+  return parts[0] != "" and ".." not in parts

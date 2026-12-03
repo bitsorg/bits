@@ -11,7 +11,7 @@ import threading
 import unittest
 from unittest import mock
 
-from bits_helpers.files import write_atomic
+from bits_helpers.files import safe_relpath, write_atomic
 
 
 class TestWriteAtomic(unittest.TestCase):
@@ -114,6 +114,18 @@ class TestWriteAtomic(unittest.TestCase):
     finally:
       os.chdir(here)
     self.assertTrue(os.path.isfile(os.path.join(self.dir, "bare")))
+
+
+class TestSafeRelpath(unittest.TestCase):
+  def test_paths_that_stay_inside(self):
+    for good in ("a", "a/b.c", "bin/a..b", "..a/b", "a/./b", "a//b", "a/", ".hidden", "lib/x y",
+                 "a\\b"):
+      self.assertTrue(safe_relpath(good), good)
+
+  def test_paths_that_do_not(self):
+    for bad in ("", None, "/", "/abs/x", "..", "../x", "a/../../x", "a/..", "a/\x00/b",
+                "\\abs", "a\\..\\b", "..\\x", 5, b"a", ["a"], {"a": 1}):
+      self.assertFalse(safe_relpath(bad), repr(bad))
 
 
 if __name__ == "__main__":
