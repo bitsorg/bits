@@ -3895,6 +3895,30 @@ def resolve_resource_options(args, defaultsMeta):
       args.memPerJobDefault = 2048
 
 
+def resolve_store_options(args, defaultsMeta):
+  """Take the stores from the defaults when the command line named none, and make a
+  write store given alone the read store too."""
+  # Binary store URL from the active defaults (system.remote_store). Under
+  # system: it is NOT hashed, so a stack-wide store never invalidates package
+  # hashes (unlike env:). Precedence: CLI/bits.rc/env > system.remote_store >
+  # built-in arch default. '::rw' shorthand is honoured as on the CLI.
+  if (not getattr(args, "remoteStoreExplicit", False)
+      and not getattr(args, "no_remote_store", False)):
+    _rs, _rw = defaults_store_url(defaultsMeta)
+    if _rs:
+      if _rw and not getattr(args, "writeStore", ""):
+        args.writeStore = _rs
+      args.remoteStore = _rs
+
+  for _old, _new in dict(getattr(args, "normalisedStores", None) or []).items():
+    debug("Store %s -> %s (bits lists CERN S3 stores via swift)", _old, _new)
+
+  # A write store alone is also the read store (as with ::rw). Set it here, not
+  # only in remote_from_url, so the signed-reuse checks below see that store.
+  if not getattr(args, "remoteStore", "") and getattr(args, "writeStore", ""):
+    args.remoteStore = args.writeStore
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4246,31 +4270,9 @@ def doBuild(args, parser):
   # them never triggers a rebuild. For backward compatibility a bare top-level
   # key is still honoured (system: wins).
   resolve_publish_templates(args, defaultsMeta, branch_basename)
-
   resolve_run_options(args, defaultsMeta)
-
   resolve_resource_options(args, defaultsMeta)
-
-  # Binary store URL from the active defaults (system.remote_store). Under
-  # system: it is NOT hashed, so a stack-wide store never invalidates package
-  # hashes (unlike env:). Precedence: CLI/bits.rc/env > system.remote_store >
-  # built-in arch default. '::rw' shorthand is honoured as on the CLI.
-  if (not getattr(args, "remoteStoreExplicit", False)
-      and not getattr(args, "no_remote_store", False)):
-    _rs, _rw = defaults_store_url(defaultsMeta)
-    if _rs:
-      if _rw and not getattr(args, "writeStore", ""):
-        args.writeStore = _rs
-      args.remoteStore = _rs
-
-  for _old, _new in dict(getattr(args, "normalisedStores", None) or []).items():
-    debug("Store %s -> %s (bits lists CERN S3 stores via swift)", _old, _new)
-
-  # A write store alone is also the read store (as with ::rw). Set it here, not
-  # only in remote_from_url, so the signed-reuse checks below see that store.
-  if not getattr(args, "remoteStore", "") and getattr(args, "writeStore", ""):
-    args.remoteStore = args.writeStore
-
+  resolve_store_options(args, defaultsMeta)
   if getattr(args, "docker", False) and os.environ.get("BITS_BUILD_WORK_DIR"):
     warning("BITS_BUILD_WORK_DIR is ignored with --docker: the container builds in the work dir")
   if getattr(args, "confineWorkDir", False) and not getattr(args, "docker", False):
