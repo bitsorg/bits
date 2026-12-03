@@ -596,8 +596,8 @@ class TestPublishOneLayout(unittest.TestCase):
 
     def test_modules_use_build_arch_and_hook_gets_templates(self):
         import subprocess
-        if "GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True,
-                                           text=True).stdout:
+        from bits_helpers.cvmfs_publish import gnu_tar
+        if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         from unittest import mock
         import bits_helpers.cvmfs_publish as cp
@@ -666,8 +666,8 @@ class TestPublishOneLayout(unittest.TestCase):
         # tree and modulefile get the time the build recorded the package.
         import subprocess
         import tarfile
-        if "GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True,
-                                           text=True).stdout:
+        from bits_helpers.cvmfs_publish import gnu_tar
+        if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         from unittest import mock
         import bits_helpers.cvmfs_publish as cp
@@ -679,7 +679,7 @@ class TestPublishOneLayout(unittest.TestCase):
         with open(os.path.join(root, ".meta.json"), "w") as fh:
             fh.write("{}")
         tar = os.path.join(t, "zlib-1.3-1.el9.tar.gz")
-        subprocess.run(["tar", "--mtime=@0", "-czf", tar, "-C", src, "el9"], check=True)
+        subprocess.run([gnu_tar(), "--mtime=@0", "-czf", tar, "-C", src, "el9"], check=True)
         ctx = {"repo": "r", "tars_root": t, "arch": "el9", "tmpl_prefix": "",
                "templates": {"prefix": "/cvmfs/r", "path": "{prefix}/{pkg}/{version}",
                              "modules": "{prefix}/Modules/{pkg}"},
@@ -762,8 +762,8 @@ class TestCompressedTars(unittest.TestCase):
         import tarfile
         from unittest import mock
         import bits_helpers.cvmfs_publish as cp
-        if "GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True,
-                                           text=True).stdout:
+        from bits_helpers.cvmfs_publish import gnu_tar
+        if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         src = os.path.join(t, "src"); root = os.path.join(src, "el9", "zlib", "1.3-1")
@@ -1153,8 +1153,8 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_replace_on_conflict_overrides_a_different_build(self):
         import subprocess
-        if "GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True,
-                                           text=True).stdout:
+        from bits_helpers.cvmfs_publish import gnu_tar
+        if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         from unittest import mock
         import bits_helpers.cvmfs_publish as cp

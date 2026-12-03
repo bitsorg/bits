@@ -44,6 +44,7 @@ class UnpackGuardTest(unittest.TestCase):
         t = self.publish(((member, b"x"),))
       self.assertFalse(os.path.exists("/tmp/escaped-abs"))
 
+  @unittest.skipUnless(cp.gnu_tar(), "publish packs with GNU tar --hard-dereference (not bsdtar)")
   def test_a_plain_one_is_published(self):
     self.publish((("tc/GCC/14-1/bin/..hidden", b"x"),))
 

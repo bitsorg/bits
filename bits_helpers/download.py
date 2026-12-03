@@ -523,7 +523,8 @@ def downloadPip(source, dest, work_dir):
         return False
     got = [f for f in os.listdir(dest) if "." in f and f != filename      # not download()'s own
            and not f.endswith((".downloading", ".tmp"))]
-    if not exists(join(dest, filename)) and len(got) == 1:
+    # by name, not exists(): on macOS's case-insensitive disk Flask-… "exists" as flask-…
+    if filename not in os.listdir(dest) and len(got) == 1:
         rename(join(dest, got[0]), join(dest, filename))      # as `mv *.* NAME` did
     return exists(join(dest, filename))
 

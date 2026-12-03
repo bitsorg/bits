@@ -167,8 +167,8 @@ class TestRelocateDependencies(unittest.TestCase):
         self.assertEqual(cp.dependency_targets(self.root, CTX), {})
 
     def test_publish_one_leaves_no_build_path(self):
-        if "GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True,
-                                           text=True).stdout:
+        from bits_helpers.cvmfs_publish import gnu_tar
+        if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         tar = os.path.join(self.t, "Athena.tar.gz")
         subprocess.run(["tar", "-czf", tar, "-C", os.path.join(self.t, "w"), A], check=True)

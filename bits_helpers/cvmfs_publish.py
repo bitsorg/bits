@@ -13,10 +13,12 @@ Increment 1 (this file): the SINGLE-package pipeline `publish_one`, proven to
 reproduce the CI's output (same staging prefix + catalog hash) for one package.
 The concurrent biggest-first driver is added next, on top of this.
 """
+import functools
 import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1569,6 +1571,25 @@ def fetch_store_tarball(spec, stores, arch, fetch_dir, want=None):
     return None
 
 
+@functools.lru_cache(maxsize=None)
+def gnu_tar():
+    """The GNU tar a published tree is packed with (--hard-dereference, --mtime): gtar,
+    else tar when it is GNU's (not macOS's bsdtar); None when there is none."""
+    for name in ("gtar", "tar"):
+        if shutil.which(name) and "GNU tar" in subprocess.run(
+                [name, "--version"], capture_output=True, text=True).stdout:
+            return name
+    return None
+
+
+def _pack_tar():
+    tar = gnu_tar()
+    if tar is None:
+        raise SystemExit("bits cvmfs publish packs with GNU tar, which this host has not:"
+                         " install it (macOS: brew install gnu-tar)")
+    return tar
+
+
 def refuse_old_relocation(script, label, target):
     """Stop unless the tarball's *script* (relocate-me.sh) can place a package at
     *target*: one from a bits before 2026-07-11 has no BITS_RELOCATE_STRIP_PP and
@@ -1749,7 +1770,7 @@ def publish_one(spec, ctx):
             _tfd, pkg_tar = tempfile.mkstemp(suffix=".tar.gz" if gz else ".tar",
                                              dir=ctx.get("tmp_dir") or None)
             os.close(_tfd)
-            _tar = ["tar", "-cf", "-" if gz else pkg_tar, "--hard-dereference",
+            _tar = [_pack_tar(), "-cf", "-" if gz else pkg_tar, "--hard-dereference",
                     "--mtime=@%d" % mtime, "-C", pkgroot, "."]
             if gz:
                 _pack_compressed(_tar, gz, pkg_tar)
@@ -1789,7 +1810,7 @@ def publish_one(spec, ctx):
                 _mstage = tempfile.mkdtemp(prefix="mod-", dir=ctx.get("tmp_dir") or None)
                 try:
                     shutil.copy2(modfile, os.path.join(_mstage, vdir))
-                    subprocess.run(["tar", "-cf", mod_tar, "--hard-dereference",
+                    subprocess.run([_pack_tar(), "-cf", mod_tar, "--hard-dereference",
                                     "--mtime=@%d" % mtime,
                                     "-C", _mstage, vdir], check=True)
                 finally:

@@ -38,6 +38,7 @@ class FingerprintTest(unittest.TestCase):
       cp.publish_one(spec, ctx)
     return fingerprint.call_count, seen
 
+  @unittest.skipUnless(cp.gnu_tar(), "publish packs with GNU tar --hard-dereference (not bsdtar)")
   def test_only_a_dry_run_reads_the_tree(self):
     self.assertEqual(self.publish(submit=True), (0, [None]))
     self.assertEqual(self.publish(submit=False), (1, ["FP"]))

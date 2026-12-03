@@ -393,6 +393,7 @@ class CertifiedTest(unittest.TestCase):
       cp.publish_one(self.spec(checksum_file(self.local)), ctx)
     sent.assert_not_called()
 
+  @unittest.skipUnless(cp.gnu_tar(), "publish packs with GNU tar --hard-dereference (not bsdtar)")
   def test_publish_one_publishes_the_certified_tree(self):
     tm = {"prefix": "/cvmfs/r/g", "path": "{prefix}/{pkg}/{version}/{arch}"}
     ctx = {"repo": "r", "tars_root": self.t, "arch": "el9", "tmpl_prefix": "", "templates": tm,
