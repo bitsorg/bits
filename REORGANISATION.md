@@ -248,13 +248,12 @@ does not `fsync`; neither did the code it replaces.
 
 | Step | Patch | Order inside the step |
 |---|---|---|
-| 3.1 | `certified(ref, path, index, build_sha)` in the trust module: is this the certified tarball, and if not, why | `cvmfs_publish` (same behaviour), `publish PACKAGE` (new check), the reuse gate; a negative control per caller |
-| 3.2 | `package_ref.py`: one frozen dataclass per package with `version_dir()`, `tarball_name()`, `store_key()`, `dist_links()`, `install_dir()`, `sentinel_path()` | a table test taken from today's code first; then `cleanup`, `compliance`, `cvmfs_publish`, `publish`, `sync`, `build` |
-| 3.3 | Manifest loaders: `load_build_manifest`, `load_bom`, `load_common_manifest`, each validating once | one reader module per patch; the `isinstance` guards they make unnecessary are deleted |
-| 3.4 | Store backends on one base class with five transport methods (`get`, `put`, `exists`, `list`, `head`) | HTTP first, then boto3, bits-store, s3cmd, rsync |
-| 3.5 | `names.py` (group, architecture, build-id patterns) and the shared manifest helpers; `console-backend` imports them and drops its copies; `build_args.py` kept in one place or compared in CI | one function per patch |
+| 3.1 | **No change.** `bits publish PACKAGE` now goes through `cvmfs_publish.certified_tarball`, so the unchecked path is closed. The build's reuse gate decides separately on purpose: other sources (packed ledger, a private store's signature) and another policy (discard and rebuild) | — |
+| 3.2 | **Done, reduced: no dataclass.** `utilities.tarball_name(spec, arch)` names a tarball; `store_integrity`, `build`, `sync`, `bits_store_sync`, `doctor` and `publish` use it. The store and links paths written by hand in `cleanup`, `sandbox`, `status`, `cvmfs_publish`, `doctor`, `publish` and `build` come from `resolve_store_path` / `resolve_links_path`. Left: names put together from parts that are not a spec (`rev_index`, `plan`, `publish PACKAGE`, the shell templates in `sync`), and globs and key prefixes (`cleanup`, `gc`, `clean`) | a table test first; one group of modules per patch |
+| 3.3 | **Postponed.** 73 `json.load` calls in 40 files, each reader checking different things: needs its own survey, reader by reader. Nothing later depends on it | — |
+| 3.4 | **Not done.** A base class with shared defaults exists (`RemoteSync`). Rewriting the five backends cannot be proven without running each against a real store | — |
+| 3.5 | **No change.** `build_args.py` lives only in the backend and bits-console's CI checks it. The copies left (`_groups_of`, `_norm_sha256`, `_GROUP_RE`) are small, and the two normalisers accept slightly different input | — |
 
-Done for 3.2 when `grep -n '"TARS"' bits_helpers` finds only `package_ref.py`.
 
 ## Phase 4 — Settings objects instead of `args`
 
@@ -389,4 +388,5 @@ up that the list of rule 2 did not have.
 |---|---|---|---|
 | 0 | done 2026-12-02 | `6c31b93` | baseline in `notes/bits/reorganisation-baseline/` |
 | 1 | started 2026-12-02 | | done except 1.4b; 1.3 moved to 7.8 |
-| 2 | started 2026-12-02 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test; 2.8 passed over, improvements noted |
+| 2 | done 2026-12-03 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test; 2.8 passed over, improvements noted |
+| 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
