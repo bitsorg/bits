@@ -22,7 +22,7 @@ from bits_helpers.cmd import credential_free_env
 from bits_helpers.sandbox import container_without_network, without_network, wrap_build_command
 from bits_helpers.container_engine import engine as container_engine
 from bits_helpers.utilities import prunePaths, symlink, call_ignoring_oserrors, topological_sort
-from bits_helpers.utilities import resolve_store_path, resolve_links_path, ver_rev, is_virtual_package, hook_names
+from bits_helpers.utilities import resolve_store_path, resolve_links_path, ver_rev, tarball_name, is_virtual_package, hook_names
 from bits_helpers.utilities import cli_environment
 from bits_helpers.arch import detectArch, effective_arch, SHARED_ARCH, compute_combined_arch, compute_own_hash_arch
 from bits_helpers.defaults import parseDefaults, readDefaults
@@ -433,7 +433,7 @@ def _record_package(args, spec, outcome, work_dir):
   one: its sha256 is what cvmfs-publish checks, for an installed package too."""
   arch = effective_arch(spec, args.architecture)
   tar = os.path.join(work_dir, resolve_store_path(arch, spec["hash"]),
-                     "%s-%s.%s.tar.gz" % (spec["package"], ver_rev(spec), arch))
+                     tarball_name(spec, arch))
   args.manifest.add_package(spec, outcome, tar if os.path.isfile(tar) else None,
                             effective_architecture=arch)
 
@@ -1050,9 +1050,8 @@ def _dist_links(spec, specs, arch, work_dir, repo_type, requires_key):
   for pkg in [spec["package"]] + list(spec[requires_key]):
     dep_spec = specs[pkg]
     dep_arch = effective_arch(dep_spec, arch)
-    dep_tarball = "../../../../../TARS/{arch}/store/{short_hash}/{hash}/{package}-{ver_rev}.{arch}.tar.gz" \
-      .format(arch=dep_arch, short_hash=dep_spec["hash"][:2],
-              ver_rev=ver_rev(dep_spec), **dep_spec)
+    dep_tarball = "../../../../../%s/%s" % (resolve_store_path(dep_arch, dep_spec["hash"]),
+                                           tarball_name(dep_spec, dep_arch))
     symlink(dep_tarball, target_dir)
 
 
@@ -1118,8 +1117,7 @@ def create_version_link(spec, arch, work_dir):
   eff = effective_arch(spec, arch)
   links_dir = os.path.join(work_dir, resolve_links_path(eff, spec["package"]))
   makedirs(links_dir, exist_ok=True)
-  tarball = "{package}-{ver_rev}.{arch}.tar.gz".format(
-      package=spec["package"], ver_rev=ver_rev(spec), arch=eff)
+  tarball = tarball_name(spec, eff)
   target = "../../{arch}/store/{short_hash}/{hash}/{tarball}".format(
       arch=eff, short_hash=spec["hash"][:2], hash=spec["hash"], tarball=tarball)
   symlink(target, os.path.join(links_dir, tarball))
@@ -2204,7 +2202,7 @@ def doFinalSync(spec, specs, args, syncHelper):
   if getattr(args, "aggressiveCleanup", False) and getattr(syncHelper, "writeStore", ""):
     _arch = effective_arch(spec, args.architecture)
     _tar = os.path.join(args.workDir, resolve_store_path(_arch, spec["hash"]),
-                        "{}-{}.{}.tar.gz".format(spec["package"], ver_rev(spec), _arch))
+                        tarball_name(spec, _arch))
     try:
       os.remove(_tar)
       # Its checksum sidecar goes with it: left behind, it could describe a
@@ -3039,7 +3037,7 @@ def build_one_package(p, ctx):
          and not spec.get("provides_repository") \
          and may_upload(syncHelper, spec):
         _eff_arch = effective_arch(spec, args.architecture)
-        _tarname  = "%s-%s.%s.tar.gz" % (spec["package"], ver_rev(spec), _eff_arch)
+        _tarname  = tarball_name(spec, _eff_arch)
         _local_tar = os.path.join(workDir, resolve_store_path(_eff_arch, spec["hash"]), _tarname)
         # Gate on the WRITE-store object itself (a HEAD), never the manifest or the
         # read store: after a store wipe the package is installed locally but the
@@ -3233,7 +3231,7 @@ def build_one_package(p, ctx):
     remote_eff = effective_arch(spec, args.architecture)
     remote_link = os.path.join(
         workDir, resolve_links_path(remote_eff, spec["package"]),
-        "{}-{}.{}.tar.gz".format(spec["package"], ver_rev(spec), remote_eff))
+        tarball_name(spec, remote_eff))
     remote_hash = spec["hash"]
     if apply_local_hash_fallback(
         spec, getattr(syncHelper, "writeStore", ""), spec["cachedTarball"]):
