@@ -291,10 +291,10 @@ def main(argv=None):
              manifest["build_id"], arch, len(packages),
              ", ".join(manifest["requested_packages"]) or "?")
         if a.trust_manifest:
-            from bits_helpers.build import trusted_reuse_index
-            ns = argparse.Namespace(trustManifest=a.trust_manifest,
-                                    trustGroups=a.trust_groups or None)
-            check_signed(packages, trusted_reuse_index(ns, work))
+            from bits_helpers.build import load_trusted_reuse_index
+            names = lambda v: [n.strip() for n in str(v or "").split(",") if n.strip()]
+            check_signed(packages, load_trusted_reuse_index(
+                names(a.trust_manifest), work, names(a.trust_groups) if a.trust_groups else None)[0])
         else:
             warning("no --trust-manifest: the build's certification is not checked")
         tars_root = os.path.join(work, "TARS")
