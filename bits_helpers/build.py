@@ -4585,6 +4585,67 @@ def plan_what_to_build(args, cfg, specs, buildOrder, syncHelper, workDir, raw_ar
   return buildOrder, _full_order, _skipped, _states
 
 
+def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, provider_dirs,
+                     defaultsMeta, extra_env):
+  """Fill *specs* with the recipes of *packages* and all they need, running the system
+  checks on the host or in the build container, and read the container's fingerprint
+  into args. Stops when the defaults do not fit the packages or a system requirement is
+  missing. Returns the packages taken from the system, those that will be built, the
+  system requirements found present and what their checks said about them."""
+  with DockerRunner(args.dockerImage, args.docker_extra_args, extra_env=extra_env,
+                    extra_volumes=[f"{os.path.abspath(args.configDir)}:/pkgdist.bits:ro"] if args.docker else [],
+                    platform=getattr(args, "dockerPlatform", None)) as getstatusoutput_docker:
+    def performPreferCheckWithTempDir(pkg, cmd):
+      with tempfile.TemporaryDirectory(prefix=f"bits_prefer_check_{pkg['package']}_") as temp_dir:
+        return getstatusoutput_docker(cmd, cwd=temp_dir)
+
+    _satisfied_reqs = set()   # system_requirement packages found present (SBOM)
+    _system_info = {}         # their versions and references, as their checks said
+    systemPackages, ownPackages, failed, validDefaults = \
+      getPackageList(packages                = packages,
+                     specs                   = specs,
+                     configDir               = args.configDir,
+                     preferSystem            = args.preferSystem,
+                     noSystem                = args.noSystem,
+                     architecture            = raw_architecture,
+                     disable                 = args.disable,
+                     force_rebuild           = args.force_rebuild,
+                     defaults                = args.defaults,
+                     performPreferCheck      = performPreferCheckWithTempDir,
+                     performRequirementCheck = performPreferCheckWithTempDir,
+                     performValidateDefaults = lambda spec: validateDefaults(spec, args.defaults),
+                     overrides               = overrides,
+                     taps                    = taps,
+                     log                     = debug,
+                     provider_dirs          = provider_dirs,
+                     defaults_meta           = defaultsMeta,
+                     satisfied_requirements  = _satisfied_reqs,
+                     system_info             = _system_info)
+
+    # Read the container fingerprint (only present in a bits-containers image), so
+    # own_hash packages can fold the build environment — bison/flex/glibc/binutils
+    # + base compiler versions, the inputs that pruned system_requirements hide
+    # Empty on non-container builds; best-effort inside the runner.
+    args.container_fingerprint = ""
+    try:
+      _fp_rc, _fp_out = getstatusoutput_docker(
+        "cat /opt/bits/container-fingerprint.hash 2>/dev/null || true")
+      if _fp_rc == 0 and _fp_out.strip():
+        args.container_fingerprint = _fp_out.strip()
+    except Exception:
+      pass
+
+  _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, defaultsMeta)
+  dieOnError(bool(_bad_defaults) or _missing_flavor,
+             "Specified default `%s' is not compatible with the packages you want to build.\n"
+             "Valid defaults:\n\n- %s" % ("::".join(args.defaults), "\n- ".join(sorted(validDefaults or []))))
+  dieOnError(failed,
+             "The following packages are system requirements and could not be found:\n\n- %s\n\n"
+             "Please run:\n\n\tbitsDoctor --defaults %s %s\n\nto get a full diagnosis." %
+             ("\n- ".join(sorted(failed)), "::".join(args.defaults), " ".join(args.pkgname)))
+  return systemPackages, ownPackages, _satisfied_reqs, _system_info
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4836,58 +4897,10 @@ def doBuild(args, parser):
 
   start_manifest(args, packages, provider_dirs, workDir)
 
-  with DockerRunner(args.dockerImage, args.docker_extra_args, extra_env=extra_env,
-                    extra_volumes=[f"{os.path.abspath(args.configDir)}:/pkgdist.bits:ro"] if args.docker else [],
-                    platform=getattr(args, "dockerPlatform", None)) as getstatusoutput_docker:
-    def performPreferCheckWithTempDir(pkg, cmd):
-      with tempfile.TemporaryDirectory(prefix=f"bits_prefer_check_{pkg['package']}_") as temp_dir:
-        return getstatusoutput_docker(cmd, cwd=temp_dir)
+  systemPackages, ownPackages, _satisfied_reqs, _system_info = resolve_packages(
+      args, packages, specs, raw_architecture, overrides, taps, provider_dirs, defaultsMeta,
+      extra_env)
 
-    _satisfied_reqs = set()   # system_requirement packages found present (SBOM)
-    _system_info = {}         # their versions and references, as their checks said
-    systemPackages, ownPackages, failed, validDefaults = \
-      getPackageList(packages                = packages,
-                     specs                   = specs,
-                     configDir               = args.configDir,
-                     preferSystem            = args.preferSystem,
-                     noSystem                = args.noSystem,
-                     architecture            = raw_architecture,
-                     disable                 = args.disable,
-                     force_rebuild           = args.force_rebuild,
-                     defaults                = args.defaults,
-                     performPreferCheck      = performPreferCheckWithTempDir,
-                     performRequirementCheck = performPreferCheckWithTempDir,
-                     performValidateDefaults = lambda spec: validateDefaults(spec, args.defaults),
-                     overrides               = overrides,
-                     taps                    = taps,
-                     log                     = debug,
-                     provider_dirs          = provider_dirs,
-                     defaults_meta           = defaultsMeta,
-                     satisfied_requirements  = _satisfied_reqs,
-                     system_info             = _system_info)
-
-    # Read the container fingerprint (only present in a bits-containers image), so
-    # own_hash packages can fold the build environment — bison/flex/glibc/binutils
-    # + base compiler versions, the inputs that pruned system_requirements hide
-    # Empty on non-container builds; best-effort inside the runner.
-    args.container_fingerprint = ""
-    try:
-      _fp_rc, _fp_out = getstatusoutput_docker(
-        "cat /opt/bits/container-fingerprint.hash 2>/dev/null || true")
-      if _fp_rc == 0 and _fp_out.strip():
-        args.container_fingerprint = _fp_out.strip()
-    except Exception:
-      pass
-
-  _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, defaultsMeta)
-  dieOnError(bool(_bad_defaults) or _missing_flavor,
-             "Specified default `%s' is not compatible with the packages you want to build.\n"
-             "Valid defaults:\n\n- %s" % ("::".join(args.defaults), "\n- ".join(sorted(validDefaults or []))))
-  dieOnError(failed,
-             "The following packages are system requirements and could not be found:\n\n- %s\n\n"
-             "Please run:\n\n\tbitsDoctor --defaults %s %s\n\nto get a full diagnosis." %
-             ("\n- ".join(sorted(failed)), "::".join(args.defaults), " ".join(args.pkgname)))
-  
   announce_build(args, defaultsMeta)
 
   # Resolve the effective auto-patch flag for every package. Default behaviour is
