@@ -521,5 +521,69 @@ class TestIdentifyRecipes(unittest.TestCase):
       self.identify(git)
 
 
+class TestPrepareEnvironment(unittest.TestCase):
+  def env(self, brewfile=False, **given):
+    args = Namespace(**dict(dict(docker=False, configDir="/recipes", environment=[], dryRun=False,
+                                 architecture="x86_64-el9"), **given))
+    cfg = mock.Mock(brew=given.get("_brew", False))
+    with mock.patch("subprocess.call", return_value=0) as bundle, \
+         mock.patch("os.path.isfile", return_value=brewfile), mock.patch.object(build, "info"):
+      return build.prepare_environment(args, cfg, "/w"), bundle
+
+  def test_the_recipes_directory_and_what_the_user_adds(self):
+    self.assertEqual(self.env()[0], {"BITS_CONFIG_DIR": "/recipes"})
+    self.assertEqual(self.env(docker=True, environment=["A=1", "B=x=y"])[0],
+                     {"BITS_CONFIG_DIR": "/pkgdist.bits", "A": "1", "B": "x=y"})
+
+  def test_brew_is_switched_on_for_the_checks(self):
+    env, bundle = self.env(_brew=True)
+    self.assertEqual(env["BITS_BREW"], "1")
+    bundle.assert_not_called()                     # not macOS
+
+  def test_a_kept_brewfile_is_installed_first_on_macos(self):
+    _, bundle = self.env(True, _brew=True, architecture="osx_arm64")
+    self.assertEqual(bundle.call_args[0][0][:3], ["brew", "bundle", "--file"])
+    self.env(True, _brew=True, architecture="osx_arm64", dryRun=True)[1].assert_not_called()
+    self.env(False, _brew=True, architecture="osx_arm64")[1].assert_not_called()
+
+
+class TestStartManifest(unittest.TestCase):
+  def test_it_is_started_with_the_providers_and_flushed_at_exit(self):
+    args = Namespace(architecture="a", defaults=["release"], configDir="/recipes",
+                     cvmfsTemplates={"prefix": "/cvmfs/x"})
+    with mock.patch("bits_helpers.manifest.BuildManifest") as made, \
+         mock.patch("atexit.register") as at_exit, \
+         mock.patch.dict("os.environ", {"BITS_DIST_HASH": "abc"}):
+      build.start_manifest(args, ["zlib", "ROOT"], ["/p1"], "/w")
+    self.assertIs(args.manifest, made.return_value)
+    told = made.call_args[1]
+    self.assertEqual((told["work_dir"], told["target"], told["config_commit"], told["architecture"],
+                      told["cvmfs_templates"]),
+                     ("/w", "ROOT", "abc", "a", {"prefix": "/cvmfs/x"}))
+    args.manifest.add_providers.assert_called_once_with(["/p1"])
+    at_exit.assert_called_once_with(build._flush_manifest, args.manifest)
+
+
+class TestAnnounceBuild(unittest.TestCase):
+  def said(self, meta=None, **given):
+    args = Namespace(**dict(dict(docker=False, dockerImage=None, configDir="/recipes"), **given))
+    with mock.patch.object(build, "banner") as banner, \
+         mock.patch.dict("os.environ", {"BITS_DIST_HASH": "0123456789abcdef", "BITS_PATH": "/p"}):
+      build.announce_build(args, meta or {})
+    return "\n".join(c[0][0] % c[0][1:] for c in banner.call_args_list)
+
+  def test_host_release_tool_and_recipes(self):
+    text = self.said()
+    for part in ("Build host: ", "Release: <not set>", "bits build tool: ", "(dist@0123456789)",
+                 "Configured directory:\n/recipes", "following order \n/p"):
+      self.assertIn(part, text)
+    self.assertNotIn("Building in container", text)
+
+  def test_the_release_and_the_container_are_named(self):
+    text = self.said({"variables": {"release": "LCG_108"}}, docker=True, dockerImage="img:1")
+    self.assertIn("Release: LCG_108", text)
+    self.assertIn("Building in container:\nimg:1", text)
+
+
 if __name__ == "__main__":
   unittest.main()
