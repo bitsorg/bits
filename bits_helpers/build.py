@@ -4780,6 +4780,23 @@ def announce_build_order(args, specs, buildOrder, develPkgs):
 
 
 
+def warn_untracked_dependencies(specs):
+  """Name the dependencies that are left out of the hash of what requires them, and
+  check their labels."""
+  # Check before storeHashes can inject a hash as force_revision.
+  untrackedTargets = sorted({d for s in specs.values()
+                             for d in s.get("untracked_requires", ()) if d in specs})
+  if untrackedTargets:
+    banner("Untracked dependencies (%s).\n"
+           "These are linked at runtime but excluded from the identity hash of the\n"
+           "packages that require them, so editing one does NOT rebuild the packages\n"
+           "above it. Builds whose closure includes one are marked loose-provenance\n"
+           "in .meta.json. You are responsible for keeping them ABI-compatible.",
+           ", ".join(untrackedTargets))
+    check_untracked_labels(specs, untrackedTargets)
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5046,17 +5063,7 @@ def doBuild(args, parser):
 
   announce_build_order(args, specs, buildOrder, develPkgs)
 
-  # Check before storeHashes can inject a hash as force_revision.
-  untrackedTargets = sorted({d for s in specs.values()
-                             for d in s.get("untracked_requires", ()) if d in specs})
-  if untrackedTargets:
-    banner("Untracked dependencies (%s).\n"
-           "These are linked at runtime but excluded from the identity hash of the\n"
-           "packages that require them, so editing one does NOT rebuild the packages\n"
-           "above it. Builds whose closure includes one are marked loose-provenance\n"
-           "in .meta.json. You are responsible for keeping them ABI-compatible.",
-           ", ".join(untrackedTargets))
-    check_untracked_labels(specs, untrackedTargets)
+  warn_untracked_dependencies(specs)
 
   # A recipe may declare BOTH a git source (source:/tag:) and cached tarball
   # sources (sources:); the group's source_mode (defaults-release.sh) picks which
