@@ -585,5 +585,112 @@ class TestAnnounceBuild(unittest.TestCase):
     self.assertIn("Building in container:\nimg:1", text)
 
 
+class TestStartHostMonitor(unittest.TestCase):
+  def start(self, system=None, env_url="", fails=False, **cfg):
+    cfg = mock.Mock(**dict(dict(monitor=None, monitor_url=None, monitor_instance=None,
+                                monitor_interval=None, monitor_disk_interval=None), **cfg))
+    with mock.patch("bits_helpers.monitor.start_monitor",
+                    side_effect=RuntimeError("no") if fails else None) as started, \
+         mock.patch("atexit.register"), mock.patch.object(build, "info"), \
+         mock.patch.object(build, "warning") as warned, \
+         mock.patch.dict("os.environ", {"METRICS_URL": env_url}):
+      got = build.start_host_monitor(Namespace(workDir="/w"), cfg, {"system": system or {}})
+    return got, started, warned
+
+  def test_off_without_a_url(self):
+    got, started, warned = self.start()
+    self.assertEqual(got, (None, False))
+    started.assert_not_called()
+    warned.assert_not_called()
+
+  def test_a_configured_url_turns_it_on(self):
+    got, started, _ = self.start(env_url="https://m")
+    self.assertEqual(got, ("https://m", True))
+    self.assertEqual(started.call_args[1]["url"], "https://m")
+    self.assertEqual((started.call_args[1]["interval"], started.call_args[1]["disk_interval"]),
+                     (15.0, 60.0))
+
+  def test_the_defaults_or_the_command_line_can_turn_it_off(self):
+    self.assertEqual(self.start({"monitor": "off"}, env_url="https://m")[0], ("https://m", False))
+    self.assertEqual(self.start(env_url="https://m", monitor=False)[0], ("https://m", False))
+
+  def test_asked_for_without_a_url_is_said(self):
+    got, started, warned = self.start(monitor=True)
+    self.assertEqual(got, (None, True))
+    started.assert_not_called()
+    warned.assert_called_once()
+
+  def test_a_monitor_that_does_not_start_never_stops_the_build(self):
+    got, _, warned = self.start(env_url="https://m", fails=True)
+    self.assertEqual(got, ("https://m", True))
+    warned.assert_called_once()
+
+
+class TestMakeScheduler(unittest.TestCase):
+  def make(self, order=("a", "b"), **given):
+    args = Namespace(**dict(dict(builders=2, resources=None, resourceMonitoring=False,
+                                 architecture="a"), **given))
+    cfg = mock.Mock(auto_resources=False, parallel_downloads=0, critical_path_schedule=True)
+    with mock.patch("bits_helpers.scheduler.Scheduler") as made, \
+         mock.patch("bits_helpers.nice_ladder.NiceLadder") as ladder, \
+         mock.patch("bits_helpers.nice_ladder.ReniceWatchdog") as watchdog, \
+         mock.patch.object(build, "info"):
+      return build.make_scheduler(args, cfg, list(order), "/w"), made, ladder, watchdog
+
+  def test_one_builder_or_nothing_to_build_needs_none(self):
+    self.assertIsNone(self.make(builders=1)[0])
+    self.assertIsNone(self.make(order=())[0])
+
+  def test_several_builders_get_one(self):
+    scheduler, made, ladder, _ = self.make(builders=3)
+    self.assertIs(scheduler, made.return_value)
+    self.assertEqual(made.call_args[0][0], 3)
+    self.assertEqual((made.call_args[1]["parallelDownloads"], made.call_args[1]["criticalPath"]),
+                     (1, True))
+    self.assertEqual((scheduler.buildFailures, scheduler.nice_ladder, scheduler.renice_watchdog),
+                     ([], None, None))
+    ladder.assert_not_called()
+
+  def test_build_nice_adds_the_ladder_and_its_watchdog(self):
+    scheduler, _, ladder, watchdog = self.make(buildNice=True)
+    self.assertIs(scheduler.nice_ladder, ladder.return_value)
+    self.assertEqual(ladder.call_args, mock.call(2, step=5))
+    self.assertIs(scheduler.renice_watchdog, watchdog.return_value.start.return_value)
+    self.assertIsNone(self.make(buildNice=True, buildNiceBoostAfter=0)[0].renice_watchdog)
+
+
+class TestStartPrefetch(unittest.TestCase):
+  def start(self, workers, wanted=(("a", True), ("b", False)), helper=None, **given):
+    args = Namespace(**dict(dict(builders=8, architecture="arch"), **given))
+    cfg = mock.Mock(prefetch_workers=workers)
+    specs = {"a": {"package": "a"}, "b": {"package": "b"}}
+    with mock.patch.object(build, "remove_stale_sentinels") as swept, \
+         mock.patch.object(build, "prefetch_wanted", return_value=list(wanted)), \
+         mock.patch("concurrent.futures.ThreadPoolExecutor") as pool:
+      got = build.start_prefetch(args, cfg, specs, ["a", "b"], {}, helper or object(), "/w", "raw")
+    swept.assert_called_once_with("/w")
+    return got, pool
+
+  def test_off_or_nothing_wanted_or_no_store_starts_nothing(self):
+    from bits_helpers.sync import NoRemoteSync
+    for got, pool in (self.start(0), self.start(2, wanted=()), self.start(2, helper=NoRemoteSync())):
+      self.assertEqual(got, (None, []))
+      pool.assert_not_called()
+
+  def test_each_wanted_package_is_submitted(self):
+    (executor, futures), pool = self.start(2)
+    self.assertIs(executor, pool.return_value)
+    self.assertEqual(pool.call_args[1]["max_workers"], 2)
+    self.assertEqual(len(futures), 2)
+    first = executor.submit.call_args_list[0]
+    self.assertEqual((first[0][0], first[0][1], first[0][3:], first[1]),
+                     (build._prefetch_package, {"package": "a"}, ("/w", "arch", "raw"),
+                      {"sources": True}))
+
+  def test_by_default_the_workers_follow_the_builders_up_to_four(self):
+    self.assertEqual(self.start(-1)[1].call_args[1]["max_workers"], 4)
+    self.assertEqual(self.start(-1, builders=2)[1].call_args[1]["max_workers"], 2)
+
+
 if __name__ == "__main__":
   unittest.main()
