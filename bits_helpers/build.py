@@ -4191,6 +4191,31 @@ def locate_recipes(args, workDir):
   return branch_basename, branch_stream
 
 
+def resolve_architecture(args, defaultsMeta):
+  """Set args.architecture to the one the defaults qualify it to, and
+  args.architecture_own_hash to the one of own-hash packages. Returns the architecture
+  as it was given."""
+  # When any loaded defaults file sets ``qualify_arch: true`` the install tree
+  # is placed under a combined architecture string, e.g. "slc7_x86-64-dev-gcc13"
+  # instead of "slc7_x86-64".  This lets multiple defaults combinations coexist
+  # in the same work directory.  The original raw architecture is preserved so
+  # that it can be passed as $ARCHITECTURE to the build script (where it is
+  # used, for example, to detect macOS via ${ARCHITECTURE:0:3}).
+  raw_architecture = args.architecture
+  args.architecture = compute_combined_arch(defaultsMeta, args.defaults, raw_architecture)
+  # own_hash packages (the toolchain) use a build-type-neutral arch so one compiler
+  # build serves every build type; identical to args.architecture until a defaults
+  # profile marks an append_arch own_hash_neutral (e.g. -opt/-dbg).
+  args.architecture_own_hash = compute_own_hash_arch(
+      defaultsMeta, args.defaults, raw_architecture)
+  for _a in (args.architecture, args.architecture_own_hash):   # a directory name in every path
+    check_architecture(_a)
+  if args.architecture != raw_architecture:
+    debug("qualify_arch active: using combined architecture %s (raw: %s)",
+          args.architecture, raw_architecture)
+  return raw_architecture
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4390,24 +4415,7 @@ def doBuild(args, parser):
          "exported on CMAKE_PREFIX_PATH in each build's init.sh")
   makedirs(join(workDir, "SPECS"), exist_ok=True)
 
-  # When any loaded defaults file sets ``qualify_arch: true`` the install tree
-  # is placed under a combined architecture string, e.g. "slc7_x86-64-dev-gcc13"
-  # instead of "slc7_x86-64".  This lets multiple defaults combinations coexist
-  # in the same work directory.  The original raw architecture is preserved so
-  # that it can be passed as $ARCHITECTURE to the build script (where it is
-  # used, for example, to detect macOS via ${ARCHITECTURE:0:3}).
-  raw_architecture = args.architecture
-  args.architecture = compute_combined_arch(defaultsMeta, args.defaults, raw_architecture)
-  # own_hash packages (the toolchain) use a build-type-neutral arch so one compiler
-  # build serves every build type; identical to args.architecture until a defaults
-  # profile marks an append_arch own_hash_neutral (e.g. -opt/-dbg).
-  args.architecture_own_hash = compute_own_hash_arch(
-      defaultsMeta, args.defaults, raw_architecture)
-  for _a in (args.architecture, args.architecture_own_hash):   # a directory name in every path
-    check_architecture(_a)
-  if args.architecture != raw_architecture:
-    debug("qualify_arch active: using combined architecture %s (raw: %s)",
-          args.architecture, raw_architecture)
+  raw_architecture = resolve_architecture(args, defaultsMeta)
 
   # ── CVMFS layout (templated dirs from defaults-release) ────────────────────
   # When defaults declare cvmfs_dir / install_dir / module_dir (templates that
