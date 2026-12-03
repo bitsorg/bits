@@ -3965,6 +3965,53 @@ def resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_ba
   return _reuse_from_policy
 
 
+def import_reuse_overlay(args, _cvmfs, workDir):
+  """Import the modules of the deployment at args.reuseFrom into the work directory and
+  set args.reuseOverlay, reuseBuildId and reuseCvmfsBase (None when nothing is reused or
+  the release is not closed). Also checks --symlink-packages-from."""
+  # Build the local, re-anchored overlay from the deployment named by
+  # --reuse-from, so reused deps can be set up via modules. The install base (the
+  # deployment's Packages root) comes from the layout — available for
+  # --reuse-from cvmfs. Dormant until packages are marked reused (next step): the
+  # overlay is produced and its path threaded to generate_initdotsh, but nothing
+  # is grafted yet, so the build is unchanged.
+  args.reuseOverlay = None
+  args.reuseBuildId = None
+  args.reuseCvmfsBase = None
+  if getattr(args, "symlinkPackagesFrom", None):
+    args.symlinkPackagesFrom = os.path.abspath(os.path.expanduser(args.symlinkPackagesFrom))
+    dieOnError(not os.path.isdir(args.symlinkPackagesFrom),
+               "--symlink-packages-from is not a directory: %s" %
+               args.symlinkPackagesFrom)
+    info("Symlink packages: %s (%s policy)", args.symlinkPackagesFrom,
+         getattr(args, "symlinkPolicy", "strict"))
+  if args.reuseFrom:
+    info("Reuse-from modules: %s", args.reuseFrom)
+    _install_base = _cvmfs.get("install_path") if _cvmfs else None
+    if not _install_base and "Modules/modulefiles" in args.reuseFrom:
+      # Explicit --reuse-from path, no layout: derive the Packages root by the
+      # deployment convention (the same Modules/modulefiles<->Packages map the
+      # BASE module uses).
+      _install_base = args.reuseFrom.replace("Modules/modulefiles", "Packages")
+    dieOnError(not _install_base,
+               "--reuse-from needs the deployment's Packages root; declare "
+               "install_dir / cvmfs_dir in the defaults system: layout, or point "
+               "--reuse-from at a .../Modules/modulefiles tree.")
+    from bits_helpers.cvmfs_import import import_trusted_release
+    _res = import_trusted_release(args.reuseFrom, _install_base, args.architecture,
+                                  os.path.join(workDir, "MODULES"))
+    if _res.get("build_id"):
+      args.reuseOverlay = _res["overlay_path"]   # host path, for reading
+      args.reuseBuildId = _res["build_id"]
+      args.reuseCvmfsBase = _install_base         # CVMFS Packages base for init.sh
+      info("Reuse overlay: %d module(s) -> %s",
+           len(_res["written"]), args.reuseOverlay)
+    else:
+      warning("Reuse overlay: release under %s is not closed (missing: %s); "
+              "no modules imported.", args.reuseFrom,
+              ", ".join(_res.get("dangling", [])))
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4229,49 +4276,9 @@ def doBuild(args, parser):
     info("CVMFS layout: install=%s  modules=%s  views=%s",
          _cvmfs["install_path"], _cvmfs["module_path"], _cvmfs["views_path"])
 
-  _reuse_from_policy = resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_basename)
-
-  # Build the local, re-anchored overlay from the deployment named by
-  # --reuse-from, so reused deps can be set up via modules. The install base (the
-  # deployment's Packages root) comes from the layout — available for
-  # --reuse-from cvmfs. Dormant until packages are marked reused (next step): the
-  # overlay is produced and its path threaded to generate_initdotsh, but nothing
-  # is grafted yet, so the build is unchanged.
-  args.reuseOverlay = None
-  args.reuseBuildId = None
-  args.reuseCvmfsBase = None
-  if getattr(args, "symlinkPackagesFrom", None):
-    args.symlinkPackagesFrom = os.path.abspath(os.path.expanduser(args.symlinkPackagesFrom))
-    dieOnError(not os.path.isdir(args.symlinkPackagesFrom),
-               "--symlink-packages-from is not a directory: %s" %
-               args.symlinkPackagesFrom)
-    info("Symlink packages: %s (%s policy)", args.symlinkPackagesFrom,
-         getattr(args, "symlinkPolicy", "strict"))
-  if args.reuseFrom:
-    info("Reuse-from modules: %s", args.reuseFrom)
-    _install_base = _cvmfs.get("install_path") if _cvmfs else None
-    if not _install_base and "Modules/modulefiles" in args.reuseFrom:
-      # Explicit --reuse-from path, no layout: derive the Packages root by the
-      # deployment convention (the same Modules/modulefiles<->Packages map the
-      # BASE module uses).
-      _install_base = args.reuseFrom.replace("Modules/modulefiles", "Packages")
-    dieOnError(not _install_base,
-               "--reuse-from needs the deployment's Packages root; declare "
-               "install_dir / cvmfs_dir in the defaults system: layout, or point "
-               "--reuse-from at a .../Modules/modulefiles tree.")
-    from bits_helpers.cvmfs_import import import_trusted_release
-    _res = import_trusted_release(args.reuseFrom, _install_base, args.architecture,
-                                  os.path.join(workDir, "MODULES"))
-    if _res.get("build_id"):
-      args.reuseOverlay = _res["overlay_path"]   # host path, for reading
-      args.reuseBuildId = _res["build_id"]
-      args.reuseCvmfsBase = _install_base         # CVMFS Packages base for init.sh
-      info("Reuse overlay: %d module(s) -> %s",
-           len(_res["written"]), args.reuseOverlay)
-    else:
-      warning("Reuse overlay: release under %s is not closed (missing: %s); "
-              "no modules imported.", args.reuseFrom,
-              ", ".join(_res.get("dangling", [])))
+  _reuse_from_policy = resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture,
+                                            branch_basename)
+  import_reuse_overlay(args, _cvmfs, workDir)
 
   # Build-host policy knobs live under a single `system:` entry in defaults.
   # These control *how* the build runs (network, CPU) — not *what* it produces —
