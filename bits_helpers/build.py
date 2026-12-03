@@ -3435,6 +3435,62 @@ def use_installed_or_clear(spec, args, workDir, buildWorkDir, syncHelper):
   return False
 
 
+def fetch_cached_tarball(spec, args, syncHelper, tar_hash_dir, _prefetch_executor):
+  """Ask the store for the package's tarball and set spec["cachedTarball"] to the
+  one to use, or "". Returns the tarballs that were here before the fetch (none
+  when the directory was pruned meanwhile)."""
+  # Mutual exclusion with the prefetch pool: while we hold its sentinel it
+  # downloads nothing here; if it holds it, we wait for its download to end.
+  # (Which tarballs the gate exempts no longer depends on it: packed_ledger.)
+  _hold_sentinel = False
+  if _prefetch_executor is not None:   # a prefetch pool actually started
+    from bits_helpers.download import (
+        _acquire_download as _acq, _sentinel_is_stale as _stale,
+        _sentinel_path as _spath, _wait_for_sentinel as _wfs)
+    # The sentinel lives NEXT TO the hash dir; make sure its parent exists
+    # before trying to create it (fresh work dirs).
+    os.makedirs(dirname(tar_hash_dir), exist_ok=True)
+    while not _acq(tar_hash_dir):
+      _wfs(tar_hash_dir)
+      _s = _spath(tar_hash_dir)
+      if os.path.exists(_s):
+        if _stale(_s):
+          try:
+            os.unlink(_s)
+          except OSError:
+            pass
+        else:
+          break                     # live owner past timeout: go on, the gate still checks
+    else:
+      _hold_sentinel = True
+  try:
+    _on_disk = set(glob(os.path.join(tar_hash_dir, "*gz")))   # before the fetch
+    if not spec.get("store_tarball_refused"):   # refused once this run: built instead
+      syncHelper.fetch_tarball(spec)
+    tarballs = [t for t in glob(os.path.join(tar_hash_dir, "*gz"))
+                if os.path.isfile(t)]  # skip dangling symlinks
+  finally:
+    if _hold_sentinel:
+      try:
+        os.unlink(os.path.join(tar_hash_dir + ".downloading"))
+      except OSError:
+        pass
+  spec["cachedTarball"] = _select_cached_tarball(
+    tarballs, spec, effective_arch(spec, args.architecture))
+  if spec["cachedTarball"]:
+    try:
+      os.utime(tar_hash_dir)        # in use: bits prune keeps one touched within a day
+    except OSError:                 # pruned this moment: from the store again (and its gate)
+      _on_disk = set()
+      syncHelper.fetch_tarball(spec)
+      tarballs = [t for t in glob(os.path.join(tar_hash_dir, "*gz")) if os.path.isfile(t)]
+      spec["cachedTarball"] = _select_cached_tarball(
+        tarballs, spec, effective_arch(spec, args.architecture))
+  debug("Found tarball in %s" % spec["cachedTarball"]
+        if spec["cachedTarball"] else "No cache tarballs found")
+  return _on_disk
+
+
 def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _prefetch_executor):
   """Set spec["cachedTarball"] to a tarball that may be unpacked instead of
   building, or to "". True when the package turned out to be installed already."""
@@ -3444,55 +3500,7 @@ def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _p
   # Virtual packages (provides_repository, defaults-release) are never in the
   # store: skip the fetch/select/trusted-reuse scan entirely and build locally.
   if not spec["is_devel_pkg"] and not is_virtual_package(spec):
-    # Mutual exclusion with the prefetch pool: while we hold its sentinel it
-    # downloads nothing here; if it holds it, we wait for its download to end.
-    # (Which tarballs the gate exempts no longer depends on it: packed_ledger.)
-    _hold_sentinel = False
-    if _prefetch_executor is not None:   # a prefetch pool actually started
-      from bits_helpers.download import (
-          _acquire_download as _acq, _sentinel_is_stale as _stale,
-          _sentinel_path as _spath, _wait_for_sentinel as _wfs)
-      # The sentinel lives NEXT TO the hash dir; make sure its parent exists
-      # before trying to create it (fresh work dirs).
-      os.makedirs(dirname(tar_hash_dir), exist_ok=True)
-      while not _acq(tar_hash_dir):
-        _wfs(tar_hash_dir)
-        _s = _spath(tar_hash_dir)
-        if os.path.exists(_s):
-          if _stale(_s):
-            try:
-              os.unlink(_s)
-            except OSError:
-              pass
-          else:
-            break                     # live owner past timeout: go on, the gate still checks
-      else:
-        _hold_sentinel = True
-    try:
-      _on_disk = set(glob(os.path.join(tar_hash_dir, "*gz")))   # before the fetch
-      if not spec.get("store_tarball_refused"):   # refused once this run: built instead
-        syncHelper.fetch_tarball(spec)
-      tarballs = [t for t in glob(os.path.join(tar_hash_dir, "*gz"))
-                  if os.path.isfile(t)]  # skip dangling symlinks
-    finally:
-      if _hold_sentinel:
-        try:
-          os.unlink(os.path.join(tar_hash_dir + ".downloading"))
-        except OSError:
-          pass
-    spec["cachedTarball"] = _select_cached_tarball(
-      tarballs, spec, effective_arch(spec, args.architecture))
-    if spec["cachedTarball"]:
-      try:
-        os.utime(tar_hash_dir)        # in use: bits prune keeps one touched within a day
-      except OSError:                 # pruned this moment: from the store again (and its gate)
-        _on_disk = set()
-        syncHelper.fetch_tarball(spec)
-        tarballs = [t for t in glob(os.path.join(tar_hash_dir, "*gz")) if os.path.isfile(t)]
-        spec["cachedTarball"] = _select_cached_tarball(
-          tarballs, spec, effective_arch(spec, args.architecture))
-    debug("Found tarball in %s" % spec["cachedTarball"]
-          if spec["cachedTarball"] else "No cache tarballs found")
+    _on_disk = fetch_cached_tarball(spec, args, syncHelper, tar_hash_dir, _prefetch_executor)
     # Verify the recalled tarball against the local integrity ledger.
     # Only active when --store-integrity is set (or store_integrity = true
     # in bits.rc); off by default for backward compatibility.
