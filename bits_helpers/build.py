@@ -3863,6 +3863,38 @@ def resolve_run_options(args, defaultsMeta):
     args.sandboxNetwork = str(_dn).strip().lower()
 
 
+def resolve_resource_options(args, defaultsMeta):
+  """Fill in, from the defaults, the CPU oversubscription factor the command line
+  left open, and set the memory assumed per job for recipes that state none."""
+  # CPU oversubscription factor for the per-builder -j share. Precedence:
+  #   explicit --oversubscribe  >  defaults system.build_oversubscribe  >  1.0.
+  # Memory budgeting is unaffected (see effective_jobs).
+  if getattr(args, "oversubscribe", None) is None:
+    try:
+      args.oversubscribe = float(system_option(defaultsMeta, "build_oversubscribe", 1.0))
+    except (TypeError, ValueError):
+      args.oversubscribe = 1.0
+
+  # Default per-job memory footprint for recipes that declare no mem_per_job
+  # (system: mem_per_job_default — NON-hashed build-host policy: -j never
+  # changes what a build produces). Defaults to 2 GiB so a hint-less recipe
+  # set (e.g. alidist: aliBuild has no mem_per_job) cannot OOM the host with a
+  # large -j (O2Physics at -j32). Set to 0/"off" to disable. Recipes with an
+  # explicit mem_per_job are unaffected. Combined with the cgroup-aware
+  # available_memory_mib(), this also makes builds self-throttle instead of
+  # being OOM-killed inside a --memory-limited container.
+  from bits_helpers.memory import parse_memory as _parse_mem
+  _mpjd = system_option(defaultsMeta, "mem_per_job_default", "2 GiB")
+  if str(_mpjd).strip().lower() in ("0", "off", "false", "no", "none", ""):
+    args.memPerJobDefault = 0
+  else:
+    try:
+      args.memPerJobDefault = _parse_mem(str(_mpjd))
+    except ValueError:
+      warning("Invalid system.mem_per_job_default %r — using 2 GiB", _mpjd)
+      args.memPerJobDefault = 2048
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4217,33 +4249,7 @@ def doBuild(args, parser):
 
   resolve_run_options(args, defaultsMeta)
 
-  # CPU oversubscription factor for the per-builder -j share. Precedence:
-  #   explicit --oversubscribe  >  defaults system.build_oversubscribe  >  1.0.
-  # Memory budgeting is unaffected (see effective_jobs).
-  if getattr(args, "oversubscribe", None) is None:
-    try:
-      args.oversubscribe = float(system_option(defaultsMeta, "build_oversubscribe", 1.0))
-    except (TypeError, ValueError):
-      args.oversubscribe = 1.0
-
-  # Default per-job memory footprint for recipes that declare no mem_per_job
-  # (system: mem_per_job_default — NON-hashed build-host policy: -j never
-  # changes what a build produces). Defaults to 2 GiB so a hint-less recipe
-  # set (e.g. alidist: aliBuild has no mem_per_job) cannot OOM the host with a
-  # large -j (O2Physics at -j32). Set to 0/"off" to disable. Recipes with an
-  # explicit mem_per_job are unaffected. Combined with the cgroup-aware
-  # available_memory_mib(), this also makes builds self-throttle instead of
-  # being OOM-killed inside a --memory-limited container.
-  from bits_helpers.memory import parse_memory as _parse_mem
-  _mpjd = system_option(defaultsMeta, "mem_per_job_default", "2 GiB")
-  if str(_mpjd).strip().lower() in ("0", "off", "false", "no", "none", ""):
-    args.memPerJobDefault = 0
-  else:
-    try:
-      args.memPerJobDefault = _parse_mem(str(_mpjd))
-    except ValueError:
-      warning("Invalid system.mem_per_job_default %r — using 2 GiB", _mpjd)
-      args.memPerJobDefault = 2048
+  resolve_resource_options(args, defaultsMeta)
 
   # Binary store URL from the active defaults (system.remote_store). Under
   # system: it is NOT hashed, so a stack-wide store never invalidates package
