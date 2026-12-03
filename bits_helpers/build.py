@@ -3123,6 +3123,31 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
   return develPrefix
 
 
+def schedule_package_build(p, spec, specs, args, cfg, scheduler, syncHelper, workDir, raw_architecture,
+                           buildTargets, build_command, cachedTarball, scriptDir, effective_checksum_mode):
+  """Hand the package over: built at once with one builder, otherwise queued
+  after the dependencies built in this run and, without a tarball, its download."""
+  buildTargets.append(p)
+  if args.builders == 1:
+    runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scriptDir, workDir, syncHelper)
+  else:
+    build_deps = ["build:%s" % d for d in specs[p]["full_requires"] if d in buildTargets]
+    # When the package must be built from source, register its checkout as a
+    # scheduler "download" task (capped by --parallel-downloads) and make the
+    # build wait on it.  The scheduler then compiles ready packages while
+    # other packages' sources are still downloading, removing the up-front
+    # serial download loop.  Packages restored from a cached tarball need no
+    # source download, so they get no fetch task.
+    if not cachedTarball:
+      fetch_id = "fetch:%s" % p
+      scheduler.parallel(fetch_id, [], "download", _doCheckout, spec, workDir,
+                         args.referenceSources, args.docker,
+                         _download_time_mode(effective_checksum_mode), syncHelper,
+                         cfg.parallel_sources, raw_architecture)
+      build_deps = build_deps + [fetch_id]
+    scheduler.parallel("build:%s" % p, build_deps, "build", runBuildCommand, scheduler, p, specs, args, build_command,cachedTarball, scriptDir, workDir, syncHelper)
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -3666,25 +3691,8 @@ def build_one_package(p, ctx):
   build_command = package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env,
                                         _cli_names, bits_dir, container_workDir, scriptDir)
 
-  buildTargets.append(p)
-  if args.builders == 1:
-    runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scriptDir, workDir, syncHelper)
-  else:
-    build_deps = ["build:%s" % d for d in specs[p]["full_requires"] if d in buildTargets]
-    # When the package must be built from source, register its checkout as a
-    # scheduler "download" task (capped by --parallel-downloads) and make the
-    # build wait on it.  The scheduler then compiles ready packages while
-    # other packages' sources are still downloading, removing the up-front
-    # serial download loop.  Packages restored from a cached tarball need no
-    # source download, so they get no fetch task.
-    if not cachedTarball:
-      fetch_id = "fetch:%s" % p
-      scheduler.parallel(fetch_id, [], "download", _doCheckout, spec, workDir,
-                         args.referenceSources, args.docker,
-                         _download_time_mode(effective_checksum_mode), syncHelper,
-                         cfg.parallel_sources, raw_architecture)
-      build_deps = build_deps + [fetch_id]
-    scheduler.parallel("build:%s" % p, build_deps, "build", runBuildCommand, scheduler, p, specs, args, build_command,cachedTarball, scriptDir, workDir, syncHelper)
+  schedule_package_build(p, spec, specs, args, cfg, scheduler, syncHelper, workDir, raw_architecture,
+                         buildTargets, build_command, cachedTarball, scriptDir, effective_checksum_mode)
 
 
 def enter_target(package, spec, build_family):
