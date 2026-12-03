@@ -4975,6 +4975,47 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   return overrides, taps, defaultsMeta, provider_dirs, _cmake_prefix_env
 
 
+def run_scheduled_builds(args, cfg, scheduler, monitoredDirs, workDir):
+  """Run the builds the loop queued on *scheduler* and report on them: refresh the
+  resource statistics when they were monitored, list what did not complete, write the
+  failure summary, and stop when a build failed. On a clean run it may suggest better
+  --builders and --oversubscribe values."""
+  _run_t0 = time.monotonic()
+  try:
+    scheduler.run()
+  finally:
+    # Always stop the straggler-renice watchdog, even if run() raised.
+    if getattr(scheduler, "renice_watchdog", None) is not None:
+      scheduler.renice_watchdog.stop()
+  _run_wall = time.monotonic() - _run_t0
+  # Refresh the self-tuning resource-stats file from this run's monitor traces
+  # so the next --builders invocation can schedule with up-to-date estimates (P3).
+  # Also estimate CPU utilisation and, when there is headroom, record/print a
+  # suggestion for --builders / --oversubscribe.
+  _tuning = None
+  if args.resourceMonitoring and monitoredDirs:
+    try:
+      from bits_helpers.build_stats import aggregate_and_write, tuning_report, default_stats_path
+      _tuning = tuning_report(monitoredDirs, _run_wall, args.builders, args.jobs,
+                              cfg.oversubscribe)
+      aggregate_and_write(workDir, monitoredDirs, tuning=_tuning, arch=args.architecture)
+    except Exception as exc:  # pylint: disable=broad-except
+      warning("Could not update build resource stats: %s", exc)
+  for (action, error) in scheduler.errors.items():
+    info("* The action \"{}\" was not completed successfully because {}".format(action, error))
+  # Write a concise failure summary plus a combined full error log, and tell
+  # the user where to find them and the individual per-package logs.
+  report_failure_summary(workDir, scheduler, args.architecture)
+  # End-of-run resource-tuning hint. Only on a clean build — the utilisation
+  # numbers are meaningless for a partial/failed run. The full report is in
+  # bits_build_stats.json under "tuning".
+  if _tuning and _tuning.get("headroom") and not scheduler.brokenJobs:
+    banner("Resource tuning (recorded in %s):\n  %s",
+           default_stats_path(workDir, args.architecture), _tuning["recommendation"])
+  if scheduler.brokenJobs:
+    dieOnError(True, "Please fix the above errors.")
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5264,40 +5305,7 @@ def doBuild(args, parser):
     buildWorkDir = ctx.build_work_dir
 
     if (args.builders > 1) and buildTargets:
-      _run_t0 = time.monotonic()
-      try:
-        scheduler.run()
-      finally:
-        # Always stop the straggler-renice watchdog, even if run() raised.
-        if getattr(scheduler, "renice_watchdog", None) is not None:
-          scheduler.renice_watchdog.stop()
-      _run_wall = time.monotonic() - _run_t0
-      # Refresh the self-tuning resource-stats file from this run's monitor traces
-      # so the next --builders invocation can schedule with up-to-date estimates (P3).
-      # Also estimate CPU utilisation and, when there is headroom, record/print a
-      # suggestion for --builders / --oversubscribe.
-      _tuning = None
-      if args.resourceMonitoring and monitoredDirs:
-        try:
-          from bits_helpers.build_stats import aggregate_and_write, tuning_report, default_stats_path
-          _tuning = tuning_report(monitoredDirs, _run_wall, args.builders, args.jobs,
-                                  cfg.oversubscribe)
-          aggregate_and_write(workDir, monitoredDirs, tuning=_tuning, arch=args.architecture)
-        except Exception as exc:  # pylint: disable=broad-except
-          warning("Could not update build resource stats: %s", exc)
-      for (action, error) in scheduler.errors.items():
-        info("* The action \"{}\" was not completed successfully because {}".format(action, error))
-      # Write a concise failure summary plus a combined full error log, and tell
-      # the user where to find them and the individual per-package logs.
-      report_failure_summary(workDir, scheduler, args.architecture)
-      # End-of-run resource-tuning hint. Only on a clean build — the utilisation
-      # numbers are meaningless for a partial/failed run. The full report is in
-      # bits_build_stats.json under "tuning".
-      if _tuning and _tuning.get("headroom") and not scheduler.brokenJobs:
-        banner("Resource tuning (recorded in %s):\n  %s",
-               default_stats_path(workDir, args.architecture), _tuning["recommendation"])
-      if scheduler.brokenJobs:
-        dieOnError(True, "Please fix the above errors.")
+      run_scheduled_builds(args, cfg, scheduler, monitoredDirs, workDir)
   finally:
     # The queued prefetches nobody needs any more: at exit Python would wait
     # for every one (a pool worker drains its queue before it stops).
