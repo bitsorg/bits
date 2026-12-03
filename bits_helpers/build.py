@@ -3435,105 +3435,9 @@ def use_installed_or_clear(spec, args, workDir, buildWorkDir, syncHelper):
   return False
 
 
-def build_one_package(p, ctx):
-  """Process one package from the build order: hash, resolve reuse, set up
-  the build command, and register its scheduler download/build tasks. A bare
-  return skips the package (the former loop-level continue)."""
-  args = ctx.args
-  cfg = ctx.cfg
-  specs = ctx.specs
-  workDir = ctx.workDir
-  syncHelper = ctx.syncHelper
-  scheduler = ctx.scheduler
-  mainPackage = ctx.mainPackage
-  raw_architecture = ctx.raw_architecture
-  develPackageBranch = ctx.develPackageBranch
-  defaultsMeta = ctx.defaultsMeta
-  buildTargets = ctx.buildTargets
-  _prefetch_executor = ctx.prefetch_executor
-  _cmake_prefix_env = ctx.cmake_prefix_env
-  specs_for_checksum_phase = ctx.specs_for_checksum_phase
-  monitoredDirs = ctx.monitoredDirs
-
-  spec = specs[p]
-  debug("%s: Preparing (checking installed packages and cache)", package_label(spec))
-  log_current_package(p, mainPackage, specs, getattr(args, "develPrefix", None))
-
-  compute_package_hashes(p, spec, specs, args, raw_architecture)
-
-  if reuse_from_symlinks(p, spec, cfg, args, workDir):
-    return
-
-  if reuse_from_overlay(spec, cfg, args, workDir):
-    return
-
-  warn_shared_with_arch_deps(spec, specs)
-
-  if spec["is_devel_pkg"] and getattr(syncHelper, "writeStore", None):
-    warning("Disabling remote write store from now since %s is a development package.", spec["package"])
-    syncHelper.writeStore = ""
-
-  # Since we can execute this multiple times for a given package, in order to
-  # ensure consistency, we need to reset things and make them pristine.
-  spec.pop("revision", None)
-
-  debug("Updating from tarballs")
-  # If we arrived here it really means we have a tarball which was created
-  # using the same recipe. We will use it as a cache for the build. This means
-  # that while we will still perform the build process, rather than
-  # executing the build itself we will:
-  #
-  # - Unpack it in a temporary place.
-  # - Invoke the relocation specifying the correct work_dir and the
-  #   correct path which should have been used.
-  # - Move the version directory to its final destination, including the
-  #   correct revision.
-  # - Repack it and put it in the store with the
-  #
-  # this will result in a new package which has the same binary contents of
-  # the old one but where the relocation will work for the new dictory. Here
-  # we simply store the fact that we can reuse the contents of cachedTarball.
-  # Not for a package the plan found installed: the revision scan below skips
-  # dangling links, so one naming a tarball that is not here changes nothing.
-  # Querying the store per package delayed a full pool's first build by ~90 s.
-  # On the s3cmd and rsync backends it also stops a --delete of the links dir.
-  if ctx.planned.get(p) != _plan.INSTALLED:
-    syncHelper.fetch_symlinks(spec)
-
-  develPrefix = pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageBranch)
-
-  # Hash-only store: rebuild this package's local version link from the graph now that
-  # its revision and hash are final. The version link
-  # (TARS/<eff>/<pkg>/<pkg>-<verrev>.<eff>.tar.gz -> the content-addressed
-  # store) used to come from the S3 version-link object — written by the upload
-  # for freshly-built packages, fetched by fetch_symlinks for reused ones. With
-  # the store keeping only hash-keyed tarballs (Phase 2d) it is reconstructed
-  # locally instead, so the single local artefact the CVMFS publish step reads
-  # is present for BOTH built and reused packages.
-  #
-  # Done for every package: a *reused*
-  # package would otherwise get no local link now that the S3 version link is
-  # gone (upload is hash-only and fetch_symlinks finds nothing). Recreating it
-  # here is idempotent for the built case (same symlink, same target).
-  # Best-effort: never abort the build over a link (a genuine miss surfaces as a
-  # publish skip, exactly as a system-provided package does).
-  try:
-    create_version_link(spec, args.architecture, workDir)
-  except Exception as exc:
-    debug("Could not reconstruct version link for %s: %s", spec["package"], exc)
-
-  # We do not use the override for devel packages, because we
-  # want to avoid having to rebuild things when the /tmp gets cleaned.
-  buildWorkDir = ctx.build_work_dir = build_work_dir(spec, args)
-
-  link_devel_builds(spec, args, workDir, buildWorkDir, develPrefix)
-
-  if devel_package_unchanged(spec, args, workDir):
-    return
-
-  if use_installed_or_clear(spec, args, workDir, buildWorkDir, syncHelper):
-    return
-
+def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _prefetch_executor):
+  """Set spec["cachedTarball"] to a tarball that may be unpacked instead of
+  building, or to "". True when the package turned out to be installed already."""
   tar_hash_dir = os.path.join(workDir, resolve_store_path(effective_arch(spec, args.architecture), spec["hash"]))
   debug("Looking for cached tarball in %s", tar_hash_dir)
   spec["cachedTarball"] = ""
@@ -3686,9 +3590,113 @@ def build_one_package(p, ctx):
           workDir, effective_arch(spec, args.architecture), spec)
       buildRoot = join(buildWorkDir, "BUILD", spec["hash"])
       if handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, local_hash_path):
-        return
+        return True
       own_install_dir(workDir, local_hash_path)
       shutil.rmtree(local_hash_path.encode("utf-8"), True)
+  return False
+
+
+def build_one_package(p, ctx):
+  """Process one package from the build order: hash, resolve reuse, set up
+  the build command, and register its scheduler download/build tasks. A bare
+  return skips the package (the former loop-level continue)."""
+  args = ctx.args
+  cfg = ctx.cfg
+  specs = ctx.specs
+  workDir = ctx.workDir
+  syncHelper = ctx.syncHelper
+  scheduler = ctx.scheduler
+  mainPackage = ctx.mainPackage
+  raw_architecture = ctx.raw_architecture
+  develPackageBranch = ctx.develPackageBranch
+  defaultsMeta = ctx.defaultsMeta
+  buildTargets = ctx.buildTargets
+  _prefetch_executor = ctx.prefetch_executor
+  _cmake_prefix_env = ctx.cmake_prefix_env
+  specs_for_checksum_phase = ctx.specs_for_checksum_phase
+  monitoredDirs = ctx.monitoredDirs
+
+  spec = specs[p]
+  debug("%s: Preparing (checking installed packages and cache)", package_label(spec))
+  log_current_package(p, mainPackage, specs, getattr(args, "develPrefix", None))
+
+  compute_package_hashes(p, spec, specs, args, raw_architecture)
+
+  if reuse_from_symlinks(p, spec, cfg, args, workDir):
+    return
+
+  if reuse_from_overlay(spec, cfg, args, workDir):
+    return
+
+  warn_shared_with_arch_deps(spec, specs)
+
+  if spec["is_devel_pkg"] and getattr(syncHelper, "writeStore", None):
+    warning("Disabling remote write store from now since %s is a development package.", spec["package"])
+    syncHelper.writeStore = ""
+
+  # Since we can execute this multiple times for a given package, in order to
+  # ensure consistency, we need to reset things and make them pristine.
+  spec.pop("revision", None)
+
+  debug("Updating from tarballs")
+  # If we arrived here it really means we have a tarball which was created
+  # using the same recipe. We will use it as a cache for the build. This means
+  # that while we will still perform the build process, rather than
+  # executing the build itself we will:
+  #
+  # - Unpack it in a temporary place.
+  # - Invoke the relocation specifying the correct work_dir and the
+  #   correct path which should have been used.
+  # - Move the version directory to its final destination, including the
+  #   correct revision.
+  # - Repack it and put it in the store with the
+  #
+  # this will result in a new package which has the same binary contents of
+  # the old one but where the relocation will work for the new dictory. Here
+  # we simply store the fact that we can reuse the contents of cachedTarball.
+  # Not for a package the plan found installed: the revision scan below skips
+  # dangling links, so one naming a tarball that is not here changes nothing.
+  # Querying the store per package delayed a full pool's first build by ~90 s.
+  # On the s3cmd and rsync backends it also stops a --delete of the links dir.
+  if ctx.planned.get(p) != _plan.INSTALLED:
+    syncHelper.fetch_symlinks(spec)
+
+  develPrefix = pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageBranch)
+
+  # Hash-only store: rebuild this package's local version link from the graph now that
+  # its revision and hash are final. The version link
+  # (TARS/<eff>/<pkg>/<pkg>-<verrev>.<eff>.tar.gz -> the content-addressed
+  # store) used to come from the S3 version-link object — written by the upload
+  # for freshly-built packages, fetched by fetch_symlinks for reused ones. With
+  # the store keeping only hash-keyed tarballs (Phase 2d) it is reconstructed
+  # locally instead, so the single local artefact the CVMFS publish step reads
+  # is present for BOTH built and reused packages.
+  #
+  # Done for every package: a *reused*
+  # package would otherwise get no local link now that the S3 version link is
+  # gone (upload is hash-only and fetch_symlinks finds nothing). Recreating it
+  # here is idempotent for the built case (same symlink, same target).
+  # Best-effort: never abort the build over a link (a genuine miss surfaces as a
+  # publish skip, exactly as a system-provided package does).
+  try:
+    create_version_link(spec, args.architecture, workDir)
+  except Exception as exc:
+    debug("Could not reconstruct version link for %s: %s", spec["package"], exc)
+
+  # We do not use the override for devel packages, because we
+  # want to avoid having to rebuild things when the /tmp gets cleaned.
+  buildWorkDir = ctx.build_work_dir = build_work_dir(spec, args)
+
+  link_devel_builds(spec, args, workDir, buildWorkDir, develPrefix)
+
+  if devel_package_unchanged(spec, args, workDir):
+    return
+
+  if use_installed_or_clear(spec, args, workDir, buildWorkDir, syncHelper):
+    return
+
+  if find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _prefetch_executor):
+    return
 
   # Planned as reused but built after all (e.g. its tarball failed the signed
   # manifest check): the build-only dependencies the plan skipped for it come
