@@ -3588,7 +3588,6 @@ def fall_back_to_local_hash(spec, args, workDir, buildWorkDir, syncHelper):
 
     local_hash_path = _pkg_install_path(
         workDir, effective_arch(spec, args.architecture), spec)
-    buildRoot = join(buildWorkDir, "BUILD", spec["hash"])
     if handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, local_hash_path):
       return True
     own_install_dir(workDir, local_hash_path)
