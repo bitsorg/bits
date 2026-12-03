@@ -4039,6 +4039,27 @@ def open_stores(args):
   return syncHelper
 
 
+def run_checksum_phase(args, defaultsMeta, specs_for_checksum_phase, workDir, raw_architecture):
+  """After the build: print or write the source checksums of the packages in
+  *specs_for_checksum_phase*, when the run asks for either."""
+  # ── Post-build checksum phase ──────────────────────────────────────────────
+  # Runs after all packages have been built (or confirmed up-to-date) so that
+  # output is consolidated and so that already-cached packages are covered.
+  # warn/enforce remain in checkout_sources (pre-build security gate);
+  # only print/write are handled here.
+  #
+  # The mode is resolved from the global config (CLI flags + defaults profile),
+  # not from the per-spec effective_checksum_mode of the last loop iteration.
+  _global_mode = checksum_enforcement_mode({}, args, defaultsMeta)
+  _do_print = (_global_mode == "print")
+  _do_write = write_checksums_enabled(args, defaultsMeta)
+  if (_do_print or _do_write) and specs_for_checksum_phase:
+    _run_post_build_checksum_phase(specs_for_checksum_phase, workDir,
+                                   do_print=_do_print, do_write=_do_write,
+                                   architecture=raw_architecture)
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5022,21 +5043,7 @@ def doBuild(args, parser):
   except Exception:
     pass
 
-  # ── Post-build checksum phase ──────────────────────────────────────────────
-  # Runs after all packages have been built (or confirmed up-to-date) so that
-  # output is consolidated and so that already-cached packages are covered.
-  # warn/enforce remain in checkout_sources (pre-build security gate);
-  # only print/write are handled here.
-  #
-  # The mode is resolved from the global config (CLI flags + defaults profile),
-  # not from the per-spec effective_checksum_mode of the last loop iteration.
-  _global_mode = checksum_enforcement_mode({}, args, defaultsMeta)
-  _do_print = (_global_mode == "print")
-  _do_write = write_checksums_enabled(args, defaultsMeta)
-  if (_do_print or _do_write) and specs_for_checksum_phase:
-    _run_post_build_checksum_phase(specs_for_checksum_phase, workDir,
-                                   do_print=_do_print, do_write=_do_write,
-                                   architecture=raw_architecture)
+  run_checksum_phase(args, defaultsMeta, specs_for_checksum_phase, workDir, raw_architecture)
 
   if not args.onlyDeps:
       # Resolve the main package's install root (sw/<arch>/<pkg>/<ver-rev>) so
