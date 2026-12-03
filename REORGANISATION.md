@@ -279,7 +279,8 @@ produces. No new module-level state.
 | 5.4 | `--reuse-from` → `resolve_reuse_source` (returns the policy given with it), `import_reuse_overlay`. The 15 lines that resolve the CVMFS layout stay in `doBuild` | 87 | done |
 | 5.5 | The store helper → `open_stores(args)`, which returns it. The settings object is one line and stays | 20 | done |
 | 5.6 | The end → `run_checksum_phase`, `report_build_done`, `finish_manifest`. The test report (3 lines) stays | 94 | done |
-| 5.7 | Monitoring, scheduler, prefetch; then development packages and hashes, the package list, the plan. They carry the most between them: reported again before starting | 562 | |
+| 5.7 | Nine blocks that move as they are → `locate_recipes`, `resolve_architecture`, `identify_recipes`, `prepare_environment`, `start_manifest`, `announce_build`, `start_host_monitor`, `make_scheduler`, `start_prefetch` | 261 | done |
+| 5.7b | Ten blocks that need a decision each before they can move: defaults and providers (a closure), the package list (inside a `with`), specs after the list, development packages, source mode, hashes (`nonlocal`), main package and macOS (`return`), plan and dry run (`return`), the loop context, the run | 552 | proposed one at a time |
 | 5.8 | `build_one_package` (1,082 lines): its own survey | | |
 | 5.9 | When three extracted functions belong together they move to a module (`build_trust.py`, `build_reuse.py`) | | |
 
@@ -399,4 +400,4 @@ up that the list of rule 2 did not have.
 | 2 | done 2026-12-03 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test; 2.8 passed over, improvements noted |
 | 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
 | 4 | done 2026-12-03 | | 4.2 done; 4.3 and 4.4 already so; 4.5 goes with phase 5 |
-| 5 | started 2026-12-03 | | 5.0 to 5.6 done; `doBuild` 1,305 → 892 lines. One test runs through its end without checking what is said; the functions have their own tests |
+| 5 | started 2026-12-03 | | 5.0 to 5.7 done; `doBuild` 1,305 → 639 lines, 22 functions taken out. One test runs through its end without checking what is said; the functions have their own tests |
