@@ -245,7 +245,8 @@ def package_own_paths(env: dict, workdir: str, build_workdir: str) -> list:
     INSTALLROOT, TMP, store tarball folder, installation, packed-here record (when it
     packs, not unpacks) and fetch cache."""
     h, w = env["PKGHASH"], workdir
-    store = os.path.join("TARS", env["EFFECTIVE_ARCHITECTURE"], "store", h[:2], h)
+    from bits_helpers.utilities import resolve_store_path
+    store = resolve_store_path(env["EFFECTIVE_ARCHITECTURE"], h)
     paths = [os.path.join(build_workdir, "BUILD", h), os.path.join(w, "INSTALLROOT", h),
              os.path.join(w, "TMP", h), os.path.join(w, store), os.path.join(w, _pkgpath(env))]
     if not env.get("CACHED_TARBALL"):        # packs its tarball: records it (packed_ledger)

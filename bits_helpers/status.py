@@ -42,6 +42,8 @@ from bits_helpers.log import debug, info, warning, banner
 from bits_helpers.packages import getPackageList
 from bits_helpers.utilities import (
     prunePaths,
+    resolve_links_path,
+    resolve_store_path,
     topological_sort,
     ver_rev,
     is_virtual_package,
@@ -182,7 +184,7 @@ def _scan_local_tars(spec: dict, work_dir: str, architecture: str) -> bool:
             arch=re.escape(spec_arch),
         )
     )
-    symlink_dir = join(work_dir, "TARS", spec_arch, spec["package"])
+    symlink_dir = join(work_dir, resolve_links_path(spec_arch, spec["package"]))
     try:
         entries = os.listdir(symlink_dir)
     except OSError:
@@ -275,10 +277,7 @@ def _classify(spec: dict, work_dir: str, architecture: str,
             try:
                 sync_helper.fetch_tarball(spec)
                 tar_hash_dir = join(
-                    work_dir,
-                    "TARS", effective_arch(spec, architecture),
-                    "store", spec["hash"][:2], spec["hash"],
-                )
+                    work_dir, resolve_store_path(effective_arch(spec, architecture), spec["hash"]))
                 tarballs = [t for t in glob(join(tar_hash_dir, "*gz"))
                             if os.path.isfile(t)]
                 if tarballs:

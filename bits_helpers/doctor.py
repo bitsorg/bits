@@ -50,7 +50,7 @@ from typing import List, Tuple
 
 from bits_helpers.cmd import DockerRunner, getstatusoutput
 from bits_helpers.log import banner, debug, error, info, logger, success, warning
-from bits_helpers.utilities import tarball_name
+from bits_helpers.utilities import resolve_store_path, tarball_name
 from bits_helpers.defaults import (parseDefaults, readDefaults, validateDefaults,
                                    incompatibleFlavorDefaults)
 from bits_helpers.packages import getPackageList
@@ -449,7 +449,7 @@ def _probe_tarball_in_store(spec: dict, arch: str, store_url: str,
     tarball  = tarball_name(spec, pkg_arch)
 
     for h in remote_hashes:
-        store_path = "TARS/%s/store/%s/%s/%s" % (pkg_arch, h[:2], h, tarball)
+        store_path = "%s/%s" % (resolve_store_path(pkg_arch, h), tarball)
 
         if store_url.startswith("http"):
             import urllib.request

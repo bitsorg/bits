@@ -2746,7 +2746,7 @@ def build_one_package(p, ctx):
     # can lead to false positives that trigger a warning below.
     spec_arch = effective_arch(spec, args.architecture)
     links_regex = tarball_link_regex(spec, spec_arch)
-    symlink_dir = join(workDir, "TARS", spec_arch, spec["package"])
+    symlink_dir = join(workDir, resolve_links_path(spec_arch, spec["package"]))
     try:
       packages = [join(symlink_dir, symlink_path)
                   for symlink_path in os.listdir(symlink_dir)

@@ -414,7 +414,8 @@ IN_STORE = ".in-store"       # in a TARS/<arch>/store/<h2>/<hash>/: the write st
 
 def mark_in_store(work_dir: str, architecture: str, spec_hash: str) -> None:
     """After an upload to the write store (or its finding the tarball there)."""
-    d = join(abspath(work_dir), "TARS", architecture, "store", spec_hash[:2], spec_hash)
+    from bits_helpers.utilities import resolve_store_path
+    d = join(abspath(work_dir), resolve_store_path(architecture, spec_hash))
     if os.path.isdir(d):
         try:
             with open(join(d, IN_STORE), "w"):

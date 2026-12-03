@@ -1563,7 +1563,8 @@ def fetch_store_tarball(spec, stores, arch, fetch_dir, want=None):
         except (Exception, SystemExit) as exc:   # pylint: disable=broad-except
             print("WARNING: %s: store %s: %s" % (label, url, exc), file=sys.stderr)
             continue
-        hash_dir = os.path.join(where, "TARS", arch, "store", spec["hash"][:2], spec["hash"])
+        from bits_helpers.utilities import resolve_store_path
+        hash_dir = os.path.join(where, resolve_store_path(arch, spec["hash"]))
         for got in sorted(glob.glob(os.path.join(hash_dir, "*.tar.gz" if want else name))):
             if not want or checksum_file(got) == want:
                 return got

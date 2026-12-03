@@ -27,6 +27,7 @@ from os.path import abspath, basename, exists, join
 
 from bits_helpers.log import debug, error, info, warning, banner
 from bits_helpers.arch import detectArch
+from bits_helpers.utilities import resolve_store_path
 
 _NO_STORE = ("no store: give --remote-store, set $BITS_S3_STORE, or store.operations "
              "in a site configuration file")
@@ -419,7 +420,6 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
         parser.error("no packages listed in manifest %s" % man)
     # bits-store as it is (the job's token); else the bucket with its own keys
     write_store = store_url if str(store_url).startswith("bits-store+") else _normalize_s3_store(store_url)
-    from bits_helpers.utilities import resolve_store_path
     from bits_helpers.checksum import checksum_file
     import glob as _glob
 
@@ -858,7 +858,7 @@ def _package_tarball(args, work_dir, installroot, package, version_dir, fetch_di
         sys.exit(1)
     package = basename(package)                 # a family's (externals/foo): foo
     name = "%s-%s.%s.tar.gz" % (package, version_dir, arch)
-    local = join(work_dir, "TARS", arch, "store", pkg_hash[:2], pkg_hash, name)
+    local = join(work_dir, resolve_store_path(arch, pkg_hash), name)
     if not fetch:
         return local if os.path.isfile(local) else None
     from bits_helpers.args import DEFAULT_S3_STORE
