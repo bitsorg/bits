@@ -152,16 +152,20 @@ class StartSiteTests(unittest.TestCase):
         # inside `if args.builders > 1`, so plain builds never pushed anything.
         import ast, inspect
         from bits_helpers import build
-        tree = ast.parse(inspect.getsource(build.doBuild))
-        def calls_start(node):
-            return any(isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "start_monitor"
-                       for n in ast.walk(node))
-        gated = [n for n in ast.walk(tree) if isinstance(n, ast.If)
-                 and any("builders" in (getattr(x, "attr", None), getattr(x, "id", None))
-                         for x in ast.walk(n.test))   # no ast.unparse: Python 3.8
-                 and calls_start(n)]
-        self.assertTrue(calls_start(tree))
-        self.assertEqual(gated, [])
+        # doBuild calls start_host_monitor, which calls start_monitor: neither under builders.
+        for function, called in ((build.doBuild, "start_host_monitor"),
+                                 (build.start_host_monitor, "start_monitor")):
+            tree = ast.parse(inspect.getsource(function))
+            def calls_start(node):
+                return any(isinstance(n, ast.Call)
+                           and called in (getattr(n.func, "attr", ""), getattr(n.func, "id", ""))
+                           for n in ast.walk(node))
+            gated = [n for n in ast.walk(tree) if isinstance(n, ast.If)
+                     and any("builders" in (getattr(x, "attr", None), getattr(x, "id", None))
+                             for x in ast.walk(n.test))   # no ast.unparse: Python 3.8
+                     and calls_start(n)]
+            self.assertTrue(calls_start(tree), called)
+            self.assertEqual(gated, [], called)
 
 
 class ModuleApiTests(unittest.TestCase):

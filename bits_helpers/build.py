@@ -4338,6 +4338,47 @@ def announce_build(args, defaultsMeta):
 
 
 
+def start_host_monitor(args, cfg, defaultsMeta):
+  """Start the build-host monitor when it is on and has a URL to push to. On: --monitor,
+  else the defaults' monitor:, else whenever a URL is configured. Returns the URL and
+  whether monitoring is on. Never stops a build."""
+  # Opt-in build-host monitor (--monitor / system 'monitor'): a best-effort
+  # background sampler of this runner (load / memory / build filesystem / sw
+  # size) and the building packages, pushed to --monitor-url. It never blocks
+  # or fails the build and is stopped at process exit. Runtime only — no hash
+  # impact. Runs for sequential and --builders builds alike.
+  _mon_url = (cfg.monitor_url or os.environ.get("METRICS_URL")
+              or system_option(defaultsMeta, "monitor_url", None))
+  _mon_on = cfg.monitor
+  if _mon_on is None:
+    _sys_mon = system_option(defaultsMeta, "monitor", None)
+    # Default ON when a metrics endpoint is configured (e.g. $METRICS_URL under
+    # bits-console) so no CLI flag is needed — a plain `bits build` with
+    # METRICS_URL set just works, and an older bits without --monitor is
+    # unaffected. Explicit --monitor/--no-monitor or system 'monitor' still win.
+    _mon_on = truthy(_sys_mon) if _sys_mon is not None else bool(_mon_url)
+  if _mon_on and _mon_url:
+    try:
+      from bits_helpers import monitor as _bits_monitor
+      _bits_monitor.start_monitor(
+          url=_mon_url,
+          instance=cfg.monitor_instance or system_option(defaultsMeta, "monitor_instance", None),
+          interval=float(cfg.monitor_interval or system_option(defaultsMeta, "monitor_interval", 15) or 15),
+          disk_interval=float(cfg.monitor_disk_interval or system_option(defaultsMeta, "monitor_disk_interval", 60) or 60),
+          sw_dir=abspath(args.workDir))
+      import atexit as _atexit
+      _atexit.register(_bits_monitor.stop_monitor)
+      info("build-host monitor: pushing per-runner metrics to %s", _mon_url)
+    except Exception as _mon_err:  # pylint: disable=broad-except
+      # Still never fails the build, but must be visible: a silently missing
+      # monitor is indistinguishable from an idle host on the dashboard.
+      warning("build-host monitor not started: %s: %s",
+              type(_mon_err).__name__, _mon_err)
+  elif cfg.monitor:   # explicit --monitor only; a system default may expect CI's URL
+    warning("build-host monitor requested but no URL (--monitor-url / $METRICS_URL)")
+  return _mon_url, _mon_on
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4992,40 +5033,7 @@ def doBuild(args, parser):
   # so we can distil per-package CPU/RAM stats at the end of the run (P3).
   monitoredDirs = {}
 
-  # Opt-in build-host monitor (--monitor / system 'monitor'): a best-effort
-  # background sampler of this runner (load / memory / build filesystem / sw
-  # size) and the building packages, pushed to --monitor-url. It never blocks
-  # or fails the build and is stopped at process exit. Runtime only — no hash
-  # impact. Runs for sequential and --builders builds alike.
-  _mon_url = (cfg.monitor_url or os.environ.get("METRICS_URL")
-              or system_option(defaultsMeta, "monitor_url", None))
-  _mon_on = cfg.monitor
-  if _mon_on is None:
-    _sys_mon = system_option(defaultsMeta, "monitor", None)
-    # Default ON when a metrics endpoint is configured (e.g. $METRICS_URL under
-    # bits-console) so no CLI flag is needed — a plain `bits build` with
-    # METRICS_URL set just works, and an older bits without --monitor is
-    # unaffected. Explicit --monitor/--no-monitor or system 'monitor' still win.
-    _mon_on = truthy(_sys_mon) if _sys_mon is not None else bool(_mon_url)
-  if _mon_on and _mon_url:
-    try:
-      from bits_helpers import monitor as _bits_monitor
-      _bits_monitor.start_monitor(
-          url=_mon_url,
-          instance=cfg.monitor_instance or system_option(defaultsMeta, "monitor_instance", None),
-          interval=float(cfg.monitor_interval or system_option(defaultsMeta, "monitor_interval", 15) or 15),
-          disk_interval=float(cfg.monitor_disk_interval or system_option(defaultsMeta, "monitor_disk_interval", 60) or 60),
-          sw_dir=abspath(args.workDir))
-      import atexit as _atexit
-      _atexit.register(_bits_monitor.stop_monitor)
-      info("build-host monitor: pushing per-runner metrics to %s", _mon_url)
-    except Exception as _mon_err:  # pylint: disable=broad-except
-      # Still never fails the build, but must be visible: a silently missing
-      # monitor is indistinguishable from an idle host on the dashboard.
-      warning("build-host monitor not started: %s: %s",
-              type(_mon_err).__name__, _mon_err)
-  elif cfg.monitor:   # explicit --monitor only; a system default may expect CI's URL
-    warning("build-host monitor requested but no URL (--monitor-url / $METRICS_URL)")
+  _mon_url, _mon_on = start_host_monitor(args, cfg, defaultsMeta)
 
   scheduler = None
   if (args.builders > 1) and buildOrder:
