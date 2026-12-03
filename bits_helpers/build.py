@@ -4060,6 +4060,74 @@ def run_checksum_phase(args, defaultsMeta, specs_for_checksum_phase, workDir, ra
 
 
 
+def report_build_done(args, specs, mainPackage, mainBuildFamily, raw_architecture, buildWorkDir,
+                      untrackedFilesDirectories):
+  """Say that the build of *mainPackage* is done: where it is installed and how to enter
+  it, the build directories of development packages, and the directories whose untracked
+  files caused rebuilds."""
+  if not args.onlyDeps:
+      # Resolve the main package's install root (sw/<arch>/<pkg>/<ver-rev>) so
+      # the success summary points at the package directory, not just the arch
+      # root -- mirroring the Install Root shown on failure.
+      _install_root_line = ""
+      _main_spec = specs.get(mainPackage)
+      if _main_spec is not None:
+        try:
+          _install_root_line = "\nThe %s install root is:\n\n  %s\n" % (
+            mainPackage,
+            abspath(_pkg_install_path(args.workDir,
+                                      effective_arch(_main_spec, args.architecture),
+                                      _main_spec)))
+        except Exception:  # pylint: disable=broad-except
+          _install_root_line = ""
+      # When --defaults qualified the architecture (qualify_arch), the install
+      # tree lives under the combined arch string, but `bits enter` auto-detects
+      # only the raw base arch -- so the suggested command must pass -a
+      # explicitly, otherwise it would look in the wrong sw/<arch>.
+      if args.architecture != raw_architecture:
+        _arch_flag = "-a %s " % args.architecture
+        _chain = "::".join(d for d in args.defaults if d != "release")
+        _arch_note = (
+            "\n\n(This build used the defaults-qualified architecture "
+            f"`{args.architecture}'; pass it with -a as above, or record the platform "
+            f"and defaults with `bits use --architecture {raw_architecture} --defaults {_chain}'.)")
+      else:
+        _arch_flag, _arch_note = "", ""
+      # A --docker build targets the container's OS: prefer_system deps
+      # (libxml2, ...) come from there, so `enter` must run inside a matching
+      # container, not the host. Point at the enter command shown above.
+      if getattr(args, "docker", False):
+        _container_note = (
+            "\n\nBuilt with --docker: run the `enter` command above inside a "
+            "matching container, not on the host (prefer_system deps such as "
+            "libxml2 come from the container's OS).")
+      else:
+        _container_note = ""
+      banner(f"Build of {mainPackage} successfully completed on `{socket.gethostname()}'.\n"
+             "Your software installation is at:"
+             f"\n\n  {abspath(join(args.workDir, args.architecture))}\n"
+             f"{_install_root_line}\n"
+             "You can use this package by loading the environment:"
+             f"\n\n  bits {_arch_flag}enter {enter_target(mainPackage, _main_spec, mainBuildFamily)}"
+             f"{latest_alias_note(mainPackage, _main_spec, mainBuildFamily)}"
+             f"{_arch_note}{_container_note}",
+             )
+  else:
+      banner("Successfully built dependencies for package %s on `%s'.\n",
+             mainPackage, socket.gethostname()
+            )
+  for spec in specs.values():
+    if spec["is_devel_pkg"]:
+      banner("Build directory for devel package %s:\n%s/BUILD/%s-latest%s/%s",
+             spec["package"], abspath(buildWorkDir), spec["package"],
+             ("-" + args.develPrefix) if "develPrefix" in args else "",
+             spec["package"])
+  if untrackedFilesDirectories:
+    banner("Untracked files in the following directories resulted in a rebuild of "
+           "the associated package and its dependencies:\n%s\n\nPlease commit or remove them to avoid useless rebuilds.", "\n".join(untrackedFilesDirectories))
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5045,66 +5113,8 @@ def doBuild(args, parser):
 
   run_checksum_phase(args, defaultsMeta, specs_for_checksum_phase, workDir, raw_architecture)
 
-  if not args.onlyDeps:
-      # Resolve the main package's install root (sw/<arch>/<pkg>/<ver-rev>) so
-      # the success summary points at the package directory, not just the arch
-      # root -- mirroring the Install Root shown on failure.
-      _install_root_line = ""
-      _main_spec = specs.get(mainPackage)
-      if _main_spec is not None:
-        try:
-          _install_root_line = "\nThe %s install root is:\n\n  %s\n" % (
-            mainPackage,
-            abspath(_pkg_install_path(args.workDir,
-                                      effective_arch(_main_spec, args.architecture),
-                                      _main_spec)))
-        except Exception:  # pylint: disable=broad-except
-          _install_root_line = ""
-      # When --defaults qualified the architecture (qualify_arch), the install
-      # tree lives under the combined arch string, but `bits enter` auto-detects
-      # only the raw base arch -- so the suggested command must pass -a
-      # explicitly, otherwise it would look in the wrong sw/<arch>.
-      if args.architecture != raw_architecture:
-        _arch_flag = "-a %s " % args.architecture
-        _chain = "::".join(d for d in args.defaults if d != "release")
-        _arch_note = (
-            "\n\n(This build used the defaults-qualified architecture "
-            f"`{args.architecture}'; pass it with -a as above, or record the platform "
-            f"and defaults with `bits use --architecture {raw_architecture} --defaults {_chain}'.)")
-      else:
-        _arch_flag, _arch_note = "", ""
-      # A --docker build targets the container's OS: prefer_system deps
-      # (libxml2, ...) come from there, so `enter` must run inside a matching
-      # container, not the host. Point at the enter command shown above.
-      if getattr(args, "docker", False):
-        _container_note = (
-            "\n\nBuilt with --docker: run the `enter` command above inside a "
-            "matching container, not on the host (prefer_system deps such as "
-            "libxml2 come from the container's OS).")
-      else:
-        _container_note = ""
-      banner(f"Build of {mainPackage} successfully completed on `{socket.gethostname()}'.\n"
-             "Your software installation is at:"
-             f"\n\n  {abspath(join(args.workDir, args.architecture))}\n"
-             f"{_install_root_line}\n"
-             "You can use this package by loading the environment:"
-             f"\n\n  bits {_arch_flag}enter {enter_target(mainPackage, _main_spec, mainBuildFamily)}"
-             f"{latest_alias_note(mainPackage, _main_spec, mainBuildFamily)}"
-             f"{_arch_note}{_container_note}",
-             )
-  else:
-      banner("Successfully built dependencies for package %s on `%s'.\n",
-             mainPackage, socket.gethostname()
-            )
-  for spec in specs.values():
-    if spec["is_devel_pkg"]:
-      banner("Build directory for devel package %s:\n%s/BUILD/%s-latest%s/%s",
-             spec["package"], abspath(buildWorkDir), spec["package"],
-             ("-" + args.develPrefix) if "develPrefix" in args else "",
-             spec["package"])
-  if untrackedFilesDirectories:
-    banner("Untracked files in the following directories resulted in a rebuild of "
-           "the associated package and its dependencies:\n%s\n\nPlease commit or remove them to avoid useless rebuilds.", "\n".join(untrackedFilesDirectories))
+  report_build_done(args, specs, mainPackage, mainBuildFamily, raw_architecture, buildWorkDir,
+                    untrackedFilesDirectories)
 
   if getattr(args, "runTests", False):
     from bits_helpers.test_results import report_tests
