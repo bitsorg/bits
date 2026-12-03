@@ -449,13 +449,10 @@ def trusted_reuse_index(args, work_dir):
   raw_groups = getattr(args, "trustGroups", None)
   accept_groups = ([g.strip() for g in raw_groups.split(",") if g.strip()]
                    if raw_groups else None)
-  index, verified, unverified = load_trusted_reuse_index(
+  args._trustedReuseIndex = load_trusted_reuse_index(
       sources, work_dir, accept_groups, getattr(args, "_guessedTrustManifests", None),
-      getattr(args, "writeStore", ""))
-  args._trustedReuseIndex = index
-  args._trustedReuseVerified, args._trustedReuseUnverified = len(verified), unverified
-  args._trustedReuseVerifiedSrcs = verified
-  return index
+      getattr(args, "writeStore", ""))[0]
+  return args._trustedReuseIndex
 
 
 def load_trusted_reuse_index(sources, work_dir, accept_groups=None, guessed=None, write_store=""):

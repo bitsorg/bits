@@ -1414,26 +1414,24 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
         srcs, guessed = [s.strip() for s in sources.split(",") if s.strip()], set()
     if not srcs:
         return SignedIndex()
-    import types
-    args = types.SimpleNamespace(trustManifest=",".join(srcs), trustGroups=None,
-                                 _guessedTrustManifests=guessed, writeStore="")
-    index = SignedIndex(build.trusted_reuse_index(args, work_dir))
+    found, verified, unverified = build.load_trusted_reuse_index(srcs, work_dir, guessed=guessed)
+    index = SignedIndex(found)
     leaves = [os.path.basename(p.strip()) + "-"
               for p in str(prefix or "MANIFESTS/common-manifest").split(",")]
 
     def arch_of(src):
         name = re.sub(r"\.json$", "", os.path.basename(src))
         return next((name[len(l):] for l in leaves if name.startswith(l)), None)
-    for src in getattr(args, "_trustedReuseUnverified", []):
+    for src in unverified:
         arch = arch_of(src)
         index.unverified[src] = None if sources is not None or arch == "shared" else arch
     if sources is None:
-        index.covered = {arch_of(s) for s in getattr(args, "_trustedReuseVerifiedSrcs", [])}
+        index.covered = {arch_of(s) for s in verified}
         if "shared" in index.covered:                 # the noarch packages' manifest
             index.covered.add(SHARED_ARCH)
         if not set(arches) <= index.covered:
             index.orchestrated = _orchestrated(stores, work_dir, arches[0])
-    if index.unverified and not getattr(args, "_trustedReuseVerified", 0):
+    if index.unverified and not verified:
         raise SystemExit("signed manifests are there (%s) but none verifies: not published. Check "
                          "the trust keys, that they are not expired, and the store (cvmfs-publish "
                          "--trust-manifest none publishes on the build manifest alone)."

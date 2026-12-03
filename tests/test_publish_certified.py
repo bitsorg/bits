@@ -152,11 +152,11 @@ class CertifiedTest(unittest.TestCase):
       seen.setdefault("stores", []).append((store, prefix, endpoint or None))
       return ["https://s/%s-tc.json" % prefix], set()
 
-    def index(args, work_dir):
-      seen["trust"] = args.trustManifest
-      return {("tc", H): "sha256:x"}
+    def index(sources, work_dir, guessed=None):
+      seen["trust"] = ",".join(sources)
+      return {("tc", H): "sha256:x"}, list(sources), []
     with mock.patch("bits_helpers.build.trust_manifest_srcs", srcs), \
-         mock.patch("bits_helpers.build.trusted_reuse_index", index):
+         mock.patch("bits_helpers.build.load_trusted_reuse_index", index):
       no_ep = {k: "" for k in ("BITS_S3_ENDPOINT_URL", "S3_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3",
                                "AWS_ENDPOINT_URL")}   # what another test's S3 setup exported
       with mock.patch.dict(os.environ, dict(no_ep, BITS_S3_B_ENDPOINT_URL="https://s3.b")):
