@@ -852,7 +852,12 @@ def doDoctor(args, parser):
         systemInfo()
 
         specs = {}
-        defaultsReader = lambda: readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
+        from bits_helpers.matchers import resolve_variables
+        def defaultsReader():
+            meta, body = readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
+            meta["variables"] = resolve_variables(meta.get("variables"), getattr(args, "flavours", None),
+                                                  args.architecture, args.defaults)
+            return meta, body
         (err_def, overrides, taps, _defaultsMeta) = parseDefaults(args.disable, defaultsReader, info)
         if err_def:
             error("%s", err_def)
@@ -878,7 +883,8 @@ def doDoctor(args, parser):
                            performValidateDefaults = performValidateDefaults,
                            overrides               = overrides,
                            taps                    = taps,
-                           log                     = info)
+                           log                     = info,
+                           defaults_meta           = _defaultsMeta)
 
     alwaysBuilt = {x for x in specs} - fromSystem - own - failed
 

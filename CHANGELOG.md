@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** Generated recipes can provide an in-process `generate` callable, with a visible warning and legacy `command` fallback on failure. Existing command-only generators are unchanged; generated text differences can rehash the generator's packages once.
 
 # 0.8.0 — 2026-12-02
 - **[Fix]** `bits build --dry-run` (and the prefetch planner): a package already installed is shown as installed even when its cached tarball has been pruned from `sw/TARS`; the plan recognises the install tree by its `.build-hash`, as the build itself does before it looks for a tarball, instead of planning a needless rebuild.

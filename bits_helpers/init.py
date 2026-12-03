@@ -288,7 +288,12 @@ def doInit(args):
   # Use standard functions supporting overrides and taps. Ignore all disables
   # and system packages as they are irrelevant in this context
   specs = {}
-  defaultsReader = lambda: readDefaults(args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture)
+  from bits_helpers.matchers import resolve_variables
+  def defaultsReader():
+    meta, body = readDefaults(args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture)
+    meta["variables"] = resolve_variables(meta.get("variables"), getattr(args, "flavours", None),
+                                          args.architecture, args.defaults)
+    return meta, body
   (err, overrides, taps, _defaultsMeta) = parseDefaults([], defaultsReader, debug)
 
   # Native (provider) mode: make recipes in repository-providers reachable so a
@@ -316,7 +321,8 @@ def doInit(args):
       fetch_repo_providers_iteratively(
         packages=[p["name"] for p in pkgs] + _seed, config_dir=args.configDir,
         work_dir=_wd, reference_sources=args.referenceSources,
-        fetch_repos=getattr(args, "fetchRepos", True), taps=taps)
+        fetch_repos=getattr(args, "fetchRepos", True), taps=taps,
+        default_vars=_defaultsMeta.get("variables"))
     except Exception as _e:  # pylint: disable=broad-except
       debug("init: provider loading skipped (%r)", _e)
 
@@ -334,7 +340,7 @@ def doInit(args):
                                          performValidateDefaults=lambda spec : validateDefaults(spec, args.defaults),
                                          overrides=overrides,
                                          taps=taps,
-                                         log=debug)
+                                         log=debug, defaults_meta=_defaultsMeta)
   _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, _defaultsMeta)
   dieOnError(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
