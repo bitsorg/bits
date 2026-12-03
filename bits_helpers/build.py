@@ -4797,6 +4797,41 @@ def warn_untracked_dependencies(specs):
 
 
 
+def set_sources(args, defaultsMeta, specs, develPkgs):
+  """Settle where each package's source comes from: its local checkout for a
+  development package, else git or tarballs as the defaults' source_mode says; then
+  the pip build mode, the version control used and a reference repository if there is
+  one."""
+  # A recipe may declare BOTH a git source (source:/tag:) and cached tarball
+  # sources (sources:); the group's source_mode (defaults-release.sh) picks which
+  # one every such recipe builds from. Applied before scm setup so the unused form
+  # is gone. Devel packages always build from their local checkout, so they are
+  # exempt (their source is forced just below).
+  _smode = _source_mode(defaultsMeta)
+  _pmode = _pip_build(defaultsMeta, args)
+  for pkg, spec in specs.items():
+    spec["is_devel_pkg"] = pkg in develPkgs
+    if spec["is_devel_pkg"]:
+      spec["source"] = str(Path.cwd() / pkg)
+    else:
+      _apply_source_mode(spec, _smode)
+    _apply_pip_build(spec, _pmode)
+
+    # Only initialize Sapling if it's in PATH and the repo uses it
+    use_sapling = False
+    if "source" in spec:
+        source_path = Path(spec["source"])
+        has_sapling = ( (source_path / ".sl").exists() or (source_path / ".git" / "sl").exists() )
+        if has_sapling and shutil.which("sl"):
+            use_sapling = True
+    spec["scm"] = Sapling() if use_sapling else Git()
+
+    reference_repo = join(os.path.abspath(args.referenceSources), pkg.lower())
+    if exists(reference_repo):
+      spec["reference"] = reference_repo
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5060,38 +5095,9 @@ def doBuild(args, parser):
   buildOrder = list(topological_sort(specs))
 
   develPkgs = find_devel_packages(args, buildOrder)
-
   announce_build_order(args, specs, buildOrder, develPkgs)
-
   warn_untracked_dependencies(specs)
-
-  # A recipe may declare BOTH a git source (source:/tag:) and cached tarball
-  # sources (sources:); the group's source_mode (defaults-release.sh) picks which
-  # one every such recipe builds from. Applied before scm setup so the unused form
-  # is gone. Devel packages always build from their local checkout, so they are
-  # exempt (their source is forced just below).
-  _smode = _source_mode(defaultsMeta)
-  _pmode = _pip_build(defaultsMeta, args)
-  for pkg, spec in specs.items():
-    spec["is_devel_pkg"] = pkg in develPkgs
-    if spec["is_devel_pkg"]:
-      spec["source"] = str(Path.cwd() / pkg)
-    else:
-      _apply_source_mode(spec, _smode)
-    _apply_pip_build(spec, _pmode)
-
-    # Only initialize Sapling if it's in PATH and the repo uses it
-    use_sapling = False
-    if "source" in spec:
-        source_path = Path(spec["source"])
-        has_sapling = ( (source_path / ".sl").exists() or (source_path / ".git" / "sl").exists() )
-        if has_sapling and shutil.which("sl"):
-            use_sapling = True
-    spec["scm"] = Sapling() if use_sapling else Git()
-
-    reference_repo = join(os.path.abspath(args.referenceSources), pkg.lower())
-    if exists(reference_repo):
-      spec["reference"] = reference_repo
+  set_sources(args, defaultsMeta, specs, develPkgs)
   del develPkgs
 
   # Clone/update repos
