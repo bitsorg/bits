@@ -175,5 +175,150 @@ class TestPrepareBuildScript(unittest.TestCase):
     self.assertEqual(self.monitored, {"zlib": script_dir})
 
 
+class TestComputePackageHashes(unittest.TestCase):
+  def hashes(self, raw_architecture, **more):
+    spec = a_spec(is_devel_pkg=False, remote_hashes=["r"], local_hashes=["l"], **more)
+    args = some_args(defaults=["release"])
+    with mock.patch.object(build, "storeHook") as hook, mock.patch.object(build, "storeHashes") as store:
+      build.compute_package_hashes("zlib", spec, {"zlib": spec}, args, raw_architecture)
+    hook.assert_called_once_with("zlib", {"zlib": spec}, "release")
+    return store.call_args
+
+  def test_relocation_counts_only_on_macos_and_not_for_shared_packages(self):
+    self.assertEqual(self.hashes("slc9_x86-64"), mock.call("zlib", mock.ANY, considerRelocation=False))
+    self.assertEqual(self.hashes("osx_arm64").kwargs, {"considerRelocation": True})
+    self.assertEqual(self.hashes("osx_arm64", architecture="share").kwargs, {"considerRelocation": False})
+
+
+class TestWarnSharedWithArchDeps(unittest.TestCase):
+  def warned(self, spec, **others):
+    specs = dict({"defaults-release": {}}, **others)
+    with mock.patch.object(build, "warning") as warning:
+      build.warn_shared_with_arch_deps(spec, specs)
+    return warning.call_args
+
+  def test_a_shared_package_with_an_architecture_dependency_is_reported(self):
+    shared = a_spec(architecture="share", requires=["defaults-release", "data", "gcc"])
+    got = self.warned(shared, data={"architecture": "share"}, gcc={})
+    self.assertEqual(got.args[1:], ("zlib", "gcc"))
+
+  def test_nothing_is_said_otherwise(self):
+    self.assertIsNone(self.warned(a_spec(requires=["defaults-release", "gcc"]), gcc={}))
+    shared = a_spec(architecture="share", requires=["defaults-release", "data"])
+    self.assertIsNone(self.warned(shared, data={"architecture": "share"}))
+
+
+class TestPickRevision(unittest.TestCase):
+  REMOTE, LOCAL, OTHER = "a" * 40, "b" * 40, "c" * 40
+
+  def setUp(self):
+    self.work = os.path.realpath(tempfile.mkdtemp())
+    self.addCleanup(shutil.rmtree, self.work, True)
+
+  def link(self, revision, tar_hash, dangling=False):
+    name = "zlib-1.3-%s.arch.tar.gz" % revision
+    store = os.path.join(self.work, "TARS", "arch", "store", tar_hash[:2], tar_hash)
+    links = os.path.join(self.work, "TARS", "arch", "zlib")
+    os.makedirs(store, exist_ok=True)
+    os.makedirs(links, exist_ok=True)
+    if not dangling:
+      open(os.path.join(store, name), "w").close()
+    os.symlink("../../arch/store/%s/%s/%s" % (tar_hash[:2], tar_hash, name), os.path.join(links, name))
+
+  def pick(self, write_store="", branch="", args=None, **more):
+    spec = dict(package="zlib", version="1.3", is_devel_pkg=False,
+                remote_hashes=[self.REMOTE], local_hashes=[self.LOCAL],
+                remote_revision_hash=self.REMOTE, local_revision_hash=self.LOCAL)
+    spec.update(more)
+    self.store = mock.Mock(writeStore=write_store)
+    with mock.patch.object(build, "_revision_index_records", return_value=[]), \
+         mock.patch.object(build, "reserve_revision", side_effect=lambda s, *a: s["revision"]) as self.reserve, \
+         mock.patch.object(build, "check_fixed_label") as self.fixed, \
+         mock.patch.object(build, "warning") as self.warning:
+      prefix = build.pick_revision("zlib", spec, args or some_args(defaults=["release"]), self.work,
+                                   self.store, "ROOT", branch)
+    return prefix, spec
+
+  def test_the_first_build_without_a_write_store_is_local1(self):
+    prefix, spec = self.pick()
+    self.assertEqual((prefix, spec["revision"], spec["hash"], spec["build_family"]),
+                     ("", "local1", self.LOCAL, "release"))
+    self.reserve.assert_not_called()
+
+  def test_with_a_write_store_the_number_is_reserved_in_it(self):
+    self.link("1", self.OTHER)
+    _, spec = self.pick(write_store="s3://bucket")
+    self.assertEqual((spec["revision"], spec["hash"]), ("2", self.REMOTE))
+    self.assertEqual(self.reserve.call_args.args[1:], ("arch", self.store, {1}))
+
+  def test_a_tarball_with_a_matching_hash_gives_its_revision(self):
+    self.link("1", self.OTHER)
+    self.link("3", self.REMOTE)
+    installed = os.path.join(self.work, "arch", "zlib")
+    os.makedirs(installed)
+    _, spec = self.pick()
+    self.assertEqual((spec["revision"], spec["hash"]), ("3", self.REMOTE))
+    self.assertEqual([os.readlink(os.path.join(installed, n)) for n in ("latest", "latest-release")],
+                     ["1.3-3", "1.3-3"])
+
+  def test_a_local_tarball_is_reused_only_without_a_write_store(self):
+    self.link("local1", self.LOCAL)
+    self.assertEqual(self.pick()[1]["revision"], "local1")
+    _, spec = self.pick(write_store="s3://bucket")
+    self.assertEqual((spec["revision"], spec["hash"]), ("1", self.REMOTE))
+
+  def test_taken_local_numbers_and_dangling_links_are_passed_over(self):
+    self.link("local1", self.OTHER)
+    self.link("5", self.REMOTE, dangling=True)        # its tarball is gone: nothing to reuse
+    self.assertEqual(self.pick()[1]["revision"], "local2")
+
+  def test_a_fixed_label_is_used_as_it_is(self):
+    self.link("3", self.REMOTE)
+    _, spec = self.pick(force_revision="stable")
+    self.assertEqual((spec["revision"], spec["hash"]), ("stable", self.REMOTE))
+    self.fixed.assert_called_once_with(spec, "arch", self.store, "")
+    self.warning.assert_not_called()
+    self.assertEqual(self.pick(force_revision="")[1]["revision"], "")
+    self.warning.assert_called_once()                 # an empty label is allowed, with a warning
+
+  def test_the_development_prefix_is_the_option_or_else_the_branch(self):
+    args = some_args(defaults=["o2", "dbg"], develPrefix="mine")
+    prefix, spec = self.pick(args=args, branch="main", is_devel_pkg=True)
+    self.assertEqual((prefix, spec["build_family"]), ("mine", "mine-o2_dbg"))
+    prefix, spec = self.pick(branch="main", is_devel_pkg=True)
+    self.assertEqual((prefix, spec["build_family"]), ("main", "main-release"))
+    prefix, spec = self.pick(branch="main")
+    self.assertEqual((prefix, spec["build_family"]), ("", "main-release"))
+
+
+class TestSchedulePackageBuild(unittest.TestCase):
+  def schedule(self, builders, tarball="", targets=None):
+    spec = a_spec(full_requires=["defaults-release", "gcc"])
+    self.targets = ["gcc"] if targets is None else targets
+    self.scheduler = mock.Mock()
+    with mock.patch.object(build, "runBuildCommand") as self.run:
+      build.schedule_package_build("zlib", spec, {"zlib": spec}, some_args(builders=builders), a_cfg(),
+                                   self.scheduler, mock.Mock(), "/w", "raw", self.targets,
+                                   "command", tarball, "/w/SPECS", "warn")
+
+  def test_one_builder_builds_at_once(self):
+    self.schedule(1)
+    self.assertEqual(self.run.call_args.args[1], "zlib")
+    self.scheduler.parallel.assert_not_called()
+    self.assertEqual(self.targets, ["gcc", "zlib"])
+
+  def test_more_builders_queue_the_download_and_then_the_build(self):
+    self.schedule(2)
+    self.run.assert_not_called()
+    fetch, queued = self.scheduler.parallel.call_args_list
+    self.assertEqual(fetch.args[:3], ("fetch:zlib", [], "download"))
+    self.assertEqual(queued.args[:4], ("build:zlib", ["build:gcc", "fetch:zlib"], "build", self.run))
+
+  def test_a_package_from_a_tarball_has_no_download_and_waits_only_for_what_is_built_here(self):
+    self.schedule(2, tarball="/w/TARS/t.tar.gz", targets=[])
+    self.scheduler.parallel.assert_called_once()
+    self.assertEqual(self.scheduler.parallel.call_args.args[:2], ("build:zlib", []))
+
+
 if __name__ == "__main__":
   unittest.main()
