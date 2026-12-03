@@ -3713,6 +3713,30 @@ def resolve_trust_options(args, defaultsMeta):
       debug("--require-signed-reuse: trust manifests -> %s", args.trustManifest)
 
 
+def resolve_scheduling_options(args, defaultsMeta):
+  """Fill in the two scheduling options the command line left open, from the defaults:
+  whether the final package gets the full -j, and critical-path order. Both on unless
+  said otherwise."""
+  # The final target builds alone (every other package is one of its
+  # already-finished dependencies), so the per-builder -j split needlessly
+  # starves the largest compile of the run. Let it use the full -j; the memory
+  # cap (mem_per_job) still applies. Non-hashed build-host policy like the knobs
+  # above — JOBS never feeds a package hash, so this changes wall time only.
+  # Precedence: --unleash-final/--no-unleash-final > system.build_unleash_final > on.
+  if getattr(args, "unleashFinal", None) is None:
+    _uf = system_option(defaultsMeta, "build_unleash_final", True)
+    args.unleashFinal = _uf if isinstance(_uf, bool) \
+        else str(_uf).strip().lower() in ("1", "true", "yes", "on")
+
+  # Critical-path scheduling order for --builders (non-hashed; affects dispatch
+  # order only, never build output). Precedence: explicit flag >
+  # system.build_critical_path_schedule > on.
+  if getattr(args, "criticalPathSchedule", None) is None:
+    _cp = system_option(defaultsMeta, "build_critical_path_schedule", True)
+    args.criticalPathSchedule = _cp if isinstance(_cp, bool) \
+        else str(_cp).strip().lower() in ("1", "true", "yes", "on")
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4198,24 +4222,7 @@ def doBuild(args, parser):
     warning("--confine-work-dir needs --docker: the build is not confined")
   resolve_trust_options(args, defaultsMeta)
 
-  # The final target builds alone (every other package is one of its
-  # already-finished dependencies), so the per-builder -j split needlessly
-  # starves the largest compile of the run. Let it use the full -j; the memory
-  # cap (mem_per_job) still applies. Non-hashed build-host policy like the knobs
-  # above — JOBS never feeds a package hash, so this changes wall time only.
-  # Precedence: --unleash-final/--no-unleash-final > system.build_unleash_final > on.
-  if getattr(args, "unleashFinal", None) is None:
-    _uf = system_option(defaultsMeta, "build_unleash_final", True)
-    args.unleashFinal = _uf if isinstance(_uf, bool) \
-        else str(_uf).strip().lower() in ("1", "true", "yes", "on")
-
-  # Critical-path scheduling order for --builders (non-hashed; affects dispatch
-  # order only, never build output). Precedence: explicit flag >
-  # system.build_critical_path_schedule > on.
-  if getattr(args, "criticalPathSchedule", None) is None:
-    _cp = system_option(defaultsMeta, "build_critical_path_schedule", True)
-    args.criticalPathSchedule = _cp if isinstance(_cp, bool) \
-        else str(_cp).strip().lower() in ("1", "true", "yes", "on")
+  resolve_scheduling_options(args, defaultsMeta)
 
   # Reuse policy (strict/relaxed) for the --reuse-from module overlay. Strict
   # reuses only on exact content-hash match (publishable); relaxed matches any
