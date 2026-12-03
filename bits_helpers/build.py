@@ -3348,6 +3348,33 @@ def reuse_from_overlay(spec, cfg, args, workDir):
   return False
 
 
+def link_devel_builds(spec, args, workDir, buildWorkDir, develPrefix):
+  """Read the hash of the last successful build and, for a development
+  package, point the latest links at this build."""
+  buildRoot = join(buildWorkDir, "BUILD", spec["hash"])
+
+  spec["old_devel_hash"] = readHashFile(join(
+    buildRoot, spec["package"], ".build_succeeded"))
+
+  # Recreate symlinks to this development package builds.
+  if spec["is_devel_pkg"]:
+    debug("Creating symlinks to builds of devel package %s", spec["package"])
+    # Ignore errors here, because the path we're linking to might not exist
+    # (if this is the first run through the loop). On the second run
+    # through, the path should have been created by the build process.
+    call_ignoring_oserrors(symlink, spec["hash"], join(buildWorkDir, "BUILD", spec["package"] + "-latest"))
+    if develPrefix:
+      call_ignoring_oserrors(symlink, spec["hash"], join(buildWorkDir, "BUILD", spec["package"] + "-latest-" + develPrefix))
+    # Last package built gets a "latest" mark.
+    call_ignoring_oserrors(symlink, ver_rev(spec),
+                           join(dirname(_pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)), "latest"))
+    # Latest package built for a given devel prefix gets a "latest-<family>" mark.
+    if spec["build_family"]:
+      call_ignoring_oserrors(symlink, ver_rev(spec),
+                             join(dirname(_pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)),
+                                  "latest-" + spec["build_family"]))
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -3439,28 +3466,7 @@ def build_one_package(p, ctx):
   # want to avoid having to rebuild things when the /tmp gets cleaned.
   buildWorkDir = ctx.build_work_dir = build_work_dir(spec, args)
 
-  buildRoot = join(buildWorkDir, "BUILD", spec["hash"])
-
-  spec["old_devel_hash"] = readHashFile(join(
-    buildRoot, spec["package"], ".build_succeeded"))
-
-  # Recreate symlinks to this development package builds.
-  if spec["is_devel_pkg"]:
-    debug("Creating symlinks to builds of devel package %s", spec["package"])
-    # Ignore errors here, because the path we're linking to might not exist
-    # (if this is the first run through the loop). On the second run
-    # through, the path should have been created by the build process.
-    call_ignoring_oserrors(symlink, spec["hash"], join(buildWorkDir, "BUILD", spec["package"] + "-latest"))
-    if develPrefix:
-      call_ignoring_oserrors(symlink, spec["hash"], join(buildWorkDir, "BUILD", spec["package"] + "-latest-" + develPrefix))
-    # Last package built gets a "latest" mark.
-    call_ignoring_oserrors(symlink, ver_rev(spec),
-                           join(dirname(_pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)), "latest"))
-    # Latest package built for a given devel prefix gets a "latest-<family>" mark.
-    if spec["build_family"]:
-      call_ignoring_oserrors(symlink, ver_rev(spec),
-                             join(dirname(_pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)),
-                                  "latest-" + spec["build_family"]))
+  link_devel_builds(spec, args, workDir, buildWorkDir, develPrefix)
 
   # Check if this development package needs to be rebuilt.
   if spec["is_devel_pkg"]:
