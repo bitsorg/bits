@@ -1050,5 +1050,63 @@ class TestLoadDefaults(unittest.TestCase):
     self.assertIs(self.load({"env": {"BITS_LEGACY_CMAKE_PREFIX_PATH": "0"}})[0][4], False)
 
 
+class TestRunScheduledBuilds(unittest.TestCase):
+  def run_builds(self, broken=(), errors=None, run_fails=False, monitored=None, tuning=None):
+    scheduler = mock.Mock(errors=errors or {}, brokenJobs=list(broken))
+    if run_fails:
+      scheduler.run.side_effect = RuntimeError("scheduler died")
+    self.watchdog = scheduler.renice_watchdog
+    args = Namespace(resourceMonitoring=bool(monitored), builders=4, jobs=8, architecture="a")
+    with mock.patch.object(build, "report_failure_summary") as summary, \
+         mock.patch("bits_helpers.build_stats.tuning_report", return_value=tuning) as report, \
+         mock.patch("bits_helpers.build_stats.aggregate_and_write") as written, \
+         mock.patch("bits_helpers.build_stats.default_stats_path", return_value="/w/stats.json"), \
+         mock.patch.object(build, "info") as info, mock.patch.object(build, "banner") as banner, \
+         mock.patch("bits_helpers.log.error"):
+      self.stopped = False
+      try:
+        build.run_scheduled_builds(args, mock.Mock(oversubscribe=1.0), scheduler,
+                                   monitored or {}, "/w")
+      except SystemExit:
+        self.stopped = True
+    return scheduler, summary, report, written, info, banner
+
+  def test_a_clean_run(self):
+    scheduler, summary, report, written, _, banner = self.run_builds()
+    scheduler.run.assert_called_once()
+    self.watchdog.stop.assert_called_once()
+    summary.assert_called_once_with("/w", scheduler, "a")
+    report.assert_not_called()                       # nothing was monitored
+    banner.assert_not_called()
+    self.assertFalse(self.stopped)
+
+  def test_a_failed_build_stops_after_the_summary(self):
+    summary = self.run_builds(broken=["ROOT"], errors={"build:ROOT": "exit 1"})[1]
+    self.assertTrue(self.stopped)
+    summary.assert_called_once()
+
+  def test_what_did_not_complete_is_listed(self):
+    info = self.run_builds(errors={"build:ROOT": "exit 1"})[4]
+    self.assertIn("build:ROOT", info.call_args[0][0])
+
+  def test_the_watchdog_is_stopped_even_when_the_scheduler_dies(self):
+    with self.assertRaises(RuntimeError):
+      self.run_builds(run_fails=True)
+    self.watchdog.stop.assert_called_once()
+
+  def test_monitored_builds_refresh_the_statistics_and_may_give_a_hint(self):
+    tuning = {"headroom": True, "recommendation": "try --builders 6"}
+    _, _, report, written, _, banner = self.run_builds(monitored={"ROOT": "/d"}, tuning=tuning)
+    self.assertEqual(report.call_args[0][2:], (4, 8, 1.0))
+    self.assertEqual(written.call_args[1], {"tuning": tuning, "arch": "a"})
+    self.assertEqual(banner.call_args[0][1:], ("/w/stats.json", "try --builders 6"))
+
+  def test_no_hint_after_a_failed_run(self):
+    tuning = {"headroom": True, "recommendation": "try --builders 6"}
+    banner = self.run_builds(broken=["ROOT"], monitored={"ROOT": "/d"}, tuning=tuning)[5]
+    self.assertTrue(self.stopped)
+    banner.assert_not_called()
+
+
 if __name__ == "__main__":
   unittest.main()
