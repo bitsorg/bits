@@ -3491,6 +3491,77 @@ def fetch_cached_tarball(spec, args, syncHelper, tar_hash_dir, _prefetch_executo
   return _on_disk
 
 
+def gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir, _on_disk):
+  """With signed reuse required, keep spec["cachedTarball"] only if it was packed
+  here or a verified signed manifest vouches for it; otherwise the package is
+  built. Always notes in the spec whether the tarball was packed here earlier."""
+  # Trusted-reuse gate (--require-signed-reuse): a tarball not packed here, as it
+  # is now (packed_ledger), is reused only if a verified signed manifest vouches
+  # for it (hash AND sha256). Otherwise it is quarantined and the package built.
+  spec.pop("_tarball_vouched", None)   # packed here or certified: its listing is skipped
+  spec.pop("_checked_tarball", None)
+  # an earlier run's on this host, as an installed tree is (the manifest says so)
+  spec["_packed_earlier"] = bool(spec["cachedTarball"] and not cfg.require_signed_reuse
+                                 and packed_ledger.packed_here(workDir, spec["cachedTarball"]))
+  for _attempt in (1, 2):
+    _tarball = spec["cachedTarball"]
+    if not (_tarball and cfg.require_signed_reuse):
+      break
+    if packed_ledger.packed_here(workDir, _tarball):
+      spec["_tarball_vouched"] = spec["_packed_earlier"] = True
+      break
+    _idx = trusted_reuse_index(args, workDir)
+    _key = (effective_arch(spec, args.architecture), spec["hash"])
+    # a restricted build: vouched for by bits-store's signature, checked on download
+    _sha, _by = _idx.get(_key), None
+    if _sha is None:                # vouched for by its upload's signature: whose upload
+      _sha = syncHelper.verified_private(*_key)
+      _by = _sha and (syncHelper.writer_of(*_key) or "unknown")
+    if _sha is None:
+      warning("Trusted reuse: %s@%s not vouched for by the signed manifest; "
+              "discarding the tarball and rebuilding.",
+              spec["package"], spec["hash"])
+      spec["cachedTarball"] = ""
+      spec["reuse_note"] = "store tarball not certified"
+    else:
+      _actual = compute_checksum_file(_tarball)
+      if _actual != _sha:
+        # A mismatched remote tarball is never reused, but that is not fatal:
+        # discard it and rebuild locally (same self-healing path as an
+        # unvouched hash). Warn loudly so the store inconsistency is visible.
+        warning("Trusted reuse: tarball %s does not match the signed "
+                "manifest (expected %s, got %s); discarding and rebuilding.",
+                os.path.basename(_tarball), _sha, _actual)
+        spec["cachedTarball"] = ""
+        spec["reuse_note"] = "store tarball differs from the certified one"
+      else:
+        debug("Trusted reuse: %s@%s verified against signed manifest",
+              spec["package"], spec["hash"])
+        spec.pop("reuse_note", None)
+        spec["_tarball_vouched"] = True
+        spec["_checked_tarball"] = (_file_id(_tarball), _actual)   # for the manifest
+        if _by:
+          spec["store_tarball_by"] = _by
+        break
+    if not _idx:                    # the manifests vouch for nothing (offline?): left in place
+      break
+    try:                            # kept aside, never unpacked
+      info("Trusted reuse: %s moved to %s", os.path.basename(_tarball),
+           packed_ledger.quarantine(workDir, _tarball))
+    except OSError as exc:
+      warning("Trusted reuse: could not move %s aside (%s)", _tarball, exc)
+      spec["store_tarball_refused"] = True
+      break
+    if _tarball not in _on_disk or _attempt == 2:
+      spec["store_tarball_refused"] = True   # the store's this run: built, not fetched again
+      break
+    # On disk before the fetch, which then kept it: the store's copy is asked for once.
+    syncHelper.fetch_tarball(spec)
+    spec["cachedTarball"] = _select_cached_tarball(
+      [t for t in glob(os.path.join(tar_hash_dir, "*gz")) if os.path.isfile(t)],
+      spec, effective_arch(spec, args.architecture))
+
+
 def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _prefetch_executor):
   """Set spec["cachedTarball"] to a tarball that may be unpacked instead of
   building, or to "". True when the package turned out to be installed already."""
@@ -3507,71 +3578,7 @@ def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _p
     if spec["cachedTarball"] and cfg.store_integrity:
       from bits_helpers.store_integrity import verify_tarball_checksum
       verify_tarball_checksum(spec, workDir, args.architecture, spec["cachedTarball"])
-    # Trusted-reuse gate (--require-signed-reuse): a tarball not packed here, as it
-    # is now (packed_ledger), is reused only if a verified signed manifest vouches
-    # for it (hash AND sha256). Otherwise it is quarantined and the package built.
-    spec.pop("_tarball_vouched", None)   # packed here or certified: its listing is skipped
-    spec.pop("_checked_tarball", None)
-    # an earlier run's on this host, as an installed tree is (the manifest says so)
-    spec["_packed_earlier"] = bool(spec["cachedTarball"] and not cfg.require_signed_reuse
-                                   and packed_ledger.packed_here(workDir, spec["cachedTarball"]))
-    for _attempt in (1, 2):
-      _tarball = spec["cachedTarball"]
-      if not (_tarball and cfg.require_signed_reuse):
-        break
-      if packed_ledger.packed_here(workDir, _tarball):
-        spec["_tarball_vouched"] = spec["_packed_earlier"] = True
-        break
-      _idx = trusted_reuse_index(args, workDir)
-      _key = (effective_arch(spec, args.architecture), spec["hash"])
-      # a restricted build: vouched for by bits-store's signature, checked on download
-      _sha, _by = _idx.get(_key), None
-      if _sha is None:                # vouched for by its upload's signature: whose upload
-        _sha = syncHelper.verified_private(*_key)
-        _by = _sha and (syncHelper.writer_of(*_key) or "unknown")
-      if _sha is None:
-        warning("Trusted reuse: %s@%s not vouched for by the signed manifest; "
-                "discarding the tarball and rebuilding.",
-                spec["package"], spec["hash"])
-        spec["cachedTarball"] = ""
-        spec["reuse_note"] = "store tarball not certified"
-      else:
-        _actual = compute_checksum_file(_tarball)
-        if _actual != _sha:
-          # A mismatched remote tarball is never reused, but that is not fatal:
-          # discard it and rebuild locally (same self-healing path as an
-          # unvouched hash). Warn loudly so the store inconsistency is visible.
-          warning("Trusted reuse: tarball %s does not match the signed "
-                  "manifest (expected %s, got %s); discarding and rebuilding.",
-                  os.path.basename(_tarball), _sha, _actual)
-          spec["cachedTarball"] = ""
-          spec["reuse_note"] = "store tarball differs from the certified one"
-        else:
-          debug("Trusted reuse: %s@%s verified against signed manifest",
-                spec["package"], spec["hash"])
-          spec.pop("reuse_note", None)
-          spec["_tarball_vouched"] = True
-          spec["_checked_tarball"] = (_file_id(_tarball), _actual)   # for the manifest
-          if _by:
-            spec["store_tarball_by"] = _by
-          break
-      if not _idx:                    # the manifests vouch for nothing (offline?): left in place
-        break
-      try:                            # kept aside, never unpacked
-        info("Trusted reuse: %s moved to %s", os.path.basename(_tarball),
-             packed_ledger.quarantine(workDir, _tarball))
-      except OSError as exc:
-        warning("Trusted reuse: could not move %s aside (%s)", _tarball, exc)
-        spec["store_tarball_refused"] = True
-        break
-      if _tarball not in _on_disk or _attempt == 2:
-        spec["store_tarball_refused"] = True   # the store's this run: built, not fetched again
-        break
-      # On disk before the fetch, which then kept it: the store's copy is asked for once.
-      syncHelper.fetch_tarball(spec)
-      spec["cachedTarball"] = _select_cached_tarball(
-        [t for t in glob(os.path.join(tar_hash_dir, "*gz")) if os.path.isfile(t)],
-        spec, effective_arch(spec, args.architecture))
+    gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir, _on_disk)
 
     # A hash-policy package first looks up the remote identity, so read-only
     # builds can reuse CI artifacts. Only after that lookup misses do we switch
