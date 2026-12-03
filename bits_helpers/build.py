@@ -4514,6 +4514,39 @@ def compute_full_requires(specs, buildOrder):
 
 
 
+def record_brewfile(args, cfg, provider_dirs, workDir):
+  """On macOS, write the Brewfile of this build's recipes under the work directory.
+  The first time, without --brew and outside a dry run, say how to install it and
+  exit with status 2: the system packages are not there yet."""
+  # Record the macOS Homebrew "system layer" as a local per-arch artifact at
+  # <work-dir>/<arch>/Brewfile. Scan recipes (config dir + provider repos), not
+  # resolved specs — on osx the homebrew_formula lives on the original recipe and
+  # is dropped when prefer_system replaces it. Runs for all plugins and dry runs.
+  if str(args.architecture).startswith("osx"):
+    from bits_helpers.brew import collect_homebrew, default_brewfile_path, write_brewfile
+    _formulae, _taps = collect_homebrew([args.configDir] + list(provider_dirs), args.architecture)
+    _brewfile = default_brewfile_path(workDir, args.architecture)
+    _brewfile_existed = os.path.isfile(_brewfile)
+    write_brewfile(_brewfile, _formulae, _taps, args.architecture)
+    info("brew: recorded %d formulae to %s", len(_formulae), _brewfile)
+    # First macOS run (no Brewfile, no --brew): system layer not provisioned.
+    # Stop with a non-zero exit (CI must not read "built nothing" as success)
+    # rather than failing later on a missing Homebrew library. --brew never
+    # stops; a later build finds the Brewfile and proceeds.
+    if not _brewfile_existed and not cfg.brew and not args.dryRun and _formulae:
+      banner("macOS system dependencies are not installed yet.\n\n"
+             "Generated the Homebrew manifest for this build (%d formulae):\n"
+             "  %s\n\n"
+             "Install them, then re-run your build:\n\n"
+             "\tbrew bundle --file %s\n\n"
+             "Or re-run with --brew to install them on demand during the build.",
+             len(_formulae), _brewfile, _brewfile)
+      # Exit 2: the one non-zero code bitsBuild does not wrap in a misleading
+      # "malformed defaults" message, so the banner above stands on its own.
+      sys.exit(2)
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5045,32 +5078,7 @@ def doBuild(args, parser):
 
   compute_full_requires(specs, buildOrder)
 
-  # Record the macOS Homebrew "system layer" as a local per-arch artifact at
-  # <work-dir>/<arch>/Brewfile. Scan recipes (config dir + provider repos), not
-  # resolved specs — on osx the homebrew_formula lives on the original recipe and
-  # is dropped when prefer_system replaces it. Runs for all plugins and dry runs.
-  if str(args.architecture).startswith("osx"):
-    from bits_helpers.brew import collect_homebrew, default_brewfile_path, write_brewfile
-    _formulae, _taps = collect_homebrew([args.configDir] + list(provider_dirs), args.architecture)
-    _brewfile = default_brewfile_path(workDir, args.architecture)
-    _brewfile_existed = os.path.isfile(_brewfile)
-    write_brewfile(_brewfile, _formulae, _taps, args.architecture)
-    info("brew: recorded %d formulae to %s", len(_formulae), _brewfile)
-    # First macOS run (no Brewfile, no --brew): system layer not provisioned.
-    # Stop with a non-zero exit (CI must not read "built nothing" as success)
-    # rather than failing later on a missing Homebrew library. --brew never
-    # stops; a later build finds the Brewfile and proceeds.
-    if not _brewfile_existed and not cfg.brew and not args.dryRun and _formulae:
-      banner("macOS system dependencies are not installed yet.\n\n"
-             "Generated the Homebrew manifest for this build (%d formulae):\n"
-             "  %s\n\n"
-             "Install them, then re-run your build:\n\n"
-             "\tbrew bundle --file %s\n\n"
-             "Or re-run with --brew to install them on demand during the build.",
-             len(_formulae), _brewfile, _brewfile)
-      # Exit 2: the one non-zero code bitsBuild does not wrap in a misleading
-      # "malformed defaults" message, so the banner above stands on its own.
-      sys.exit(2)
+  record_brewfile(args, cfg, provider_dirs, workDir)
 
    # Use the selected plugin to build, instead of the default behaviour, if a
   # plugin was selected.
