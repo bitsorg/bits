@@ -1452,6 +1452,9 @@ class TestPackagesAndReleaseView(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "leaves its package"):
                     cp._tar_tree(tar)
         self.assertEqual(cp._list_tree([["bin/a..b", "file", ""]])["bin/a..b"], ("file", ""))
+        for garbage in (5, ["x"], {"x": 1}):   # an unreadable list, not an escape
+            with self.assertRaises(TypeError):
+                cp._list_tree([[garbage, "file", ""]])
 
     def test_view_setup_locates_itself(self):
         import subprocess

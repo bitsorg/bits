@@ -21,6 +21,7 @@ final. This module is the pure, unit-testable core; the tool driver
 import json
 import os
 
+from bits_helpers.files import safe_relpath
 
 SPEC_NAME = "CVMFS_BUNDLE"
 SPEC_VERSION = "1.0.0"
@@ -52,13 +53,6 @@ def to_repo_absolute(abs_path, repo_root):
     if not root or abs_path == root or not abs_path.startswith(root + "/"):
         return None
     return abs_path[len(root):]            # keeps the leading '/'
-
-
-def _is_safe_rel(rel):
-    """True if *rel* is a plain, in-tree relative path (no abs, no ``..``, no NUL)."""
-    if not rel or rel.startswith("/") or "\x00" in rel:
-        return False
-    return ".." not in rel.split("/")
 
 
 def render_spec(dependencies):
@@ -111,7 +105,7 @@ def stage_bundle(staging_dir, tar_relpath, spec):
     written. The staging tree mirrors the repo layout so a single tar of it
     drops each bundle next to its trigger on publish.
     """
-    if not _is_safe_rel(tar_relpath):
+    if not safe_relpath(tar_relpath):
         raise ValueError("unsafe bundle path: %r" % (tar_relpath,))
     dest = os.path.join(staging_dir, tar_relpath)
     os.makedirs(os.path.dirname(dest) or staging_dir, exist_ok=True)

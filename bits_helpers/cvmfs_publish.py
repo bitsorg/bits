@@ -25,7 +25,7 @@ import uuid
 
 from bits_helpers.arch import SHARED_ARCH
 from bits_helpers.checksum import file_hexdigest
-from bits_helpers.files import write_atomic
+from bits_helpers.files import safe_relpath, write_atomic
 
 # ── pure helpers (unit-testable, no I/O) ─────────────────────────────────────
 
@@ -932,7 +932,9 @@ def _list_tree(entries):
     directories it lists only implicitly. A path out of the package fails the view."""
     tree = {}
     for p, k, t in entries:
-        if not p or os.path.isabs(p) or ".." in p.split("/"):
+        if p and not isinstance(p, str):
+            raise TypeError("not a path: %r" % (p,))   # the caller lists the tarball
+        if not safe_relpath(p):
             raise SystemExit("a .bits-view.json entry leaves its package: %r" % (p,))
         tree[p] = (k, t)
     for rel in list(tree):

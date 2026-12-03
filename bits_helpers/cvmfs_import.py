@@ -604,16 +604,6 @@ def corpus_from_manifest(manifest):
     return corpus
 
 
-def _unsafe_component(*comps):
-    """True if any path component would escape its parent (absolute or contains a
-    ``..`` segment) — a guard against path traversal via a hostile module id."""
-    for c in comps:
-        norm = (c or "").replace("\\", "/")
-        if not norm or norm.startswith("/") or ".." in norm.split("/"):
-            return True
-    return False
-
-
 def write_overlay(corpus, build_id, arch, out_root, alias=None,
                   package_hashes=None, abi_tag=""):
     """Write the per-build_id module+metadata overlay.
@@ -632,6 +622,7 @@ def write_overlay(corpus, build_id, arch, out_root, alias=None,
     """
     import json
     import os
+    from bits_helpers.files import safe_relpath
     alias = alias or AliasMap()
     package_hashes = package_hashes or {}
     arch_root = os.path.join(out_root, build_id, arch)
@@ -644,7 +635,7 @@ def write_overlay(corpus, build_id, arch, out_root, alias=None,
         vfile = ver or "default"
         # Refuse a module id whose name/version would write outside the overlay
         # (path traversal); the names come from foreign modulefiles / a manifest.
-        if _unsafe_component(name, vfile):
+        if not (safe_relpath(name) and safe_relpath(vfile)):
             continue
         dest = os.path.join(arch_root, name)
         os.makedirs(dest, exist_ok=True)
