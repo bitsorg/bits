@@ -270,14 +270,22 @@ does not `fsync`; neither did the code it replaces.
 One block per patch, each a function that takes what it reads and returns what it
 produces. No new module-level state.
 
-| Step | Block extracted |
-|---|---|
-| 5.1 | Trust set-up (`--require-signed-reuse`, sources, index) |
-| 5.2 | Store selection and the sync helper |
-| 5.3 | The preparation loop: the reuse decision per package |
-| 5.4 | Scheduler set-up and run |
-| 5.5 | Final report and manifest completion |
-| 5.6 | When three extracted functions belong together they move to a module (`build_trust.py`, `build_reuse.py`) |
+| Step | Block of `doBuild` (its 14 blocks, measured 2026-12-03) | Lines | State |
+|---|---|---|---|
+| 5.0 | `system_option` and `truthy` as module functions (five blocks used the closures) | | done |
+| 5.1 | Trust set-up → `resolve_trust_options(args, defaultsMeta)` | 52 | done |
+| 5.2 | Scheduling and reuse policy | 46 | |
+| 5.3 | Options from the defaults' `system:` section, probably two functions | 138 | |
+| 5.4 | CVMFS layout and `--reuse-from` | 102 | |
+| 5.5 | Settings object and the store helper | 28 | |
+| 5.6 | Checksums, final report, manifest end | 102 | |
+| 5.7 | Monitoring, scheduler, prefetch; then development packages and hashes, the package list, the plan. They carry the most between them: reported again before starting | 562 | |
+| 5.8 | `build_one_package` (1,082 lines): its own survey | | |
+| 5.9 | When three extracted functions belong together they move to a module (`build_trust.py`, `build_reuse.py`) | | |
+
+Each patch moves text as it is; a function takes `args` and what it reads. Proof beyond the
+usual: a dry run (`bits build --dry-run --debug cppgsl`) compared before and after, its log
+normalised for times, order and version. The dry run runs the blocks up to the plan for real.
 
 Target: no function above 150 lines. Extra proof: where the build script text could
 change, it is compared before and after.
@@ -391,3 +399,4 @@ up that the list of rule 2 did not have.
 | 2 | done 2026-12-03 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test; 2.8 passed over, improvements noted |
 | 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
 | 4 | done 2026-12-03 | | 4.2 done; 4.3 and 4.4 already so; 4.5 goes with phase 5 |
+| 5 | started 2026-12-03 | | 5.0 and 5.1 done; `doBuild` 1,305 → 1,250 lines |
