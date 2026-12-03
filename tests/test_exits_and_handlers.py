@@ -43,7 +43,7 @@ BROAD = {
   "cvmfs/preload.py": 3, "cvmfs/publish.py": 9, "cvmfs/release.py": 3, "cvmfs/stage.py": 5,
   "cvmfs/stage_cmd.py": 4, "files.py": 1, "manifest.py": 5, "monitoring/beacon.py": 2,
   "monitoring/commit_status.py": 2, "monitoring/host.py": 10, "overlay/__init__.py": 1,
-  "plan.py": 3, "publish.py": 10, "recipes/packages.py": 1, "recipes/reader.py": 2,
+  "plan.py": 3, "publish.py": 10, "recipes/packages.py": 1, "recipes/reader.py": 3,
   "recipes/repo_provider.py": 5, "status.py": 2, "store/bits_store_sync.py": 3,
   "store/checksum_store.py": 1, "store/gc.py": 1, "store/login.py": 1, "store/stale_boms.py": 2,
   "store/stats.py": 4, "store/sync.py": 13, "store/upload_cmd.py": 1, "trust/certify.py": 4,
