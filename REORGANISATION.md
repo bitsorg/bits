@@ -282,7 +282,8 @@ produces. No new module-level state.
 | 5.7 | Nine blocks that move as they are → `locate_recipes`, `resolve_architecture`, `identify_recipes`, `prepare_environment`, `start_manifest`, `announce_build`, `start_host_monitor`, `make_scheduler`, `start_prefetch` | 261 | done |
 | 5.7b | Between the three places where `doBuild` ends early (nothing to build, a build plugin, a dry run), which stay in `doBuild` → `compute_full_requires`, `record_brewfile`, `plan_what_to_build` | 84 | done |
 | 5.7c | The package list and what follows it → `resolve_packages` (the whole container block and the two stops after it), `prepare_specs` | 103 | done |
-| 5.7d | Six blocks left: defaults and providers (a closure), development packages, source mode, hashes (`nonlocal`), the loop context, the run | 300 | proposed one at a time |
+| 5.7d | Development packages, sources and hashes → `find_devel_packages`, `announce_build_order`, `warn_untracked_dependencies`, `set_sources`, `resolve_hash_inputs` (with its nested function; one line added so it can return the branch for an empty order) | 143 | done |
+| 5.7e | Three blocks left: defaults and providers (a closure), the loop context, the run. `identify_recipes` returns a value `doBuild` no longer uses | 150 | proposed one at a time |
 | 5.8 | `build_one_package` (1,082 lines): its own survey | | |
 | 5.9 | When three extracted functions belong together they move to a module (`build_trust.py`, `build_reuse.py`) | | |
 
@@ -402,4 +403,4 @@ up that the list of rule 2 did not have.
 | 2 | done 2026-12-03 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test; 2.8 passed over, improvements noted |
 | 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
 | 4 | done 2026-12-03 | | 4.2 done; 4.3 and 4.4 already so; 4.5 goes with phase 5 |
-| 5 | started 2026-12-03 | | 5.0 to 5.7c done; `doBuild` 1,305 → 462 lines, 27 functions taken out. One test runs through its end without checking what is said; the functions have their own tests |
+| 5 | started 2026-12-03 | | 5.0 to 5.7d done; `doBuild` 1,305 → 321 lines, 32 functions taken out. One test runs through its end without checking what is said; the functions have their own tests |
