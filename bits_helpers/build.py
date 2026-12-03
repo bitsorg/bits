@@ -439,16 +439,8 @@ def _record_package(args, spec, outcome, work_dir):
 
 
 def trusted_reuse_index(args, work_dir):
-  """Return the verified {(effective_architecture, hash): tarball_sha256} index
-  for --require-signed-reuse.
-
-  --trust-manifest may name several signed manifests (comma-separated), one per
-  architecture plus ``common-manifest-shared.json``; this merges their indexes.
-  Each is signature-verified independently. A hash alone is not unique (it does
-  not include the architecture), the stored object (architecture, hash) is.
-  Loaded once, memoised on *args*. An empty map means nothing is attested, so
-  every remote reuse fails closed.
-  """
+  """The index of load_trusted_reuse_index for this run's --trust-manifest and
+  --trust-groups, loaded once and kept on *args*."""
   cached = getattr(args, "_trustedReuseIndex", None)
   if cached is not None:
     return cached
@@ -457,11 +449,31 @@ def trusted_reuse_index(args, work_dir):
   raw_groups = getattr(args, "trustGroups", None)
   accept_groups = ([g.strip() for g in raw_groups.split(",") if g.strip()]
                    if raw_groups else None)
+  index, verified, unverified = load_trusted_reuse_index(
+      sources, work_dir, accept_groups, getattr(args, "_guessedTrustManifests", None),
+      getattr(args, "writeStore", ""))
+  args._trustedReuseIndex = index
+  args._trustedReuseVerified, args._trustedReuseUnverified = len(verified), unverified
+  args._trustedReuseVerifiedSrcs = verified
+  return index
+
+
+def load_trusted_reuse_index(sources, work_dir, accept_groups=None, guessed=None, write_store=""):
+  """Return the verified {(effective_architecture, hash): tarball_sha256} index
+  for --require-signed-reuse, with the sources that verified and those that did not.
+
+  *sources* may name several signed manifests, one per architecture plus
+  ``common-manifest-shared.json``; this merges their indexes.
+  Each is signature-verified independently. A hash alone is not unique (it does
+  not include the architecture), the stored object (architecture, hash) is.
+  An empty map means nothing is attested, so every remote reuse fails closed.
+  *guessed*: the sources whose names were guessed and may not exist.
+  """
   index = {}
   if not sources:
     warning("--require-signed-reuse set without --trust-manifest; "
             "no remote tarball will be reused.")
-  guessed = getattr(args, "_guessedTrustManifests", None) or set()
+  guessed = guessed or set()
   absent, unverified, verified, fetched = [], [], [], set()
   conflicts = set()
   for src in sources:
@@ -499,7 +511,7 @@ def trusted_reuse_index(args, work_dir):
   # Through bits-store, no manifest at all may be a /MANIFESTS binding pointing elsewhere:
   # its revision markers would be missed too. One that holds the orchestrator's marker is
   # right, and the architecture new: nothing certified for it yet.
-  through = [w for w in store_urls(getattr(args, "writeStore", "")) if w.startswith("bits-store+")]
+  through = [w for w in store_urls(write_store) if w.startswith("bits-store+")]
   marker = (sources and len(absent) == len(sources) and through
             and _orchestrator_marker(through[0], work_dir))
   if marker:
@@ -515,10 +527,7 @@ def trusted_reuse_index(args, work_dir):
              "out of reach too (check the store's /MANIFESTS binding, the trust manifests "
              "and the warnings above). If the store has no signed manifest yet, build with "
              "--no-require-signed-reuse." % ", ".join(sources))
-  args._trustedReuseIndex = index
-  args._trustedReuseVerified, args._trustedReuseUnverified = len(verified), unverified
-  args._trustedReuseVerifiedSrcs = verified
-  return index
+  return index, verified, unverified
 
 
 def _orchestrator_marker(store_url, work_dir):
