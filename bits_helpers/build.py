@@ -3258,6 +3258,56 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
   return False
 
 
+def reuse_from_symlinks(p, spec, cfg, args, workDir):
+  """Take the package from --symlink-packages-from when it is there: linked into
+  the work directory, or already installed from it. True when that settled it."""
+  # Direct deployment selection needs neither a modulefile nor an overlay.
+  # Resolve the effective architecture (including share) before looking up
+  # the package, and retain the selected revision even when it is empty.
+  from bits_helpers.reuse_symlinks import (
+      select_symlink_package, matching_local_install, stage_reused_package, stage_hook_scripts)
+  try:
+    _linked = select_symlink_package(
+        spec, cfg, args.architecture,
+        trusted=(trusted_reuse_index(args, workDir)
+                 if getattr(cfg, "symlink_packages_from", None) and cfg.require_signed_reuse
+                 else None))
+    if _linked:
+      _existing = matching_local_install(spec, _linked, workDir, args.architecture)
+      if _existing:
+        spec["revision"] = _linked["revision"]
+        spec["hash"] = _linked["hash"]
+        spec["cachedTarball"] = ""
+        spec.setdefault("deps_hash", "")
+        package_info("%s: Already installed at %s (%s)", package_label(spec), _existing,
+                     _linked["hash"][:12])
+        if getattr(args, "manifest", None) is not None:
+          _record_package(args, spec, "already_installed", workDir)
+        return True
+      _runtime_work = workDir
+      if args.docker:
+        _runtime_work = workDir if args.containerUseWorkDir else "/container/bits/sw"
+      _local_reuse = stage_reused_package(
+          spec, _linked["install_base"], workDir, args.architecture,
+          runtime_work_dir=_runtime_work, source_path=_linked["source"],
+          stage_hooks=stage_hook_scripts(spec, getattr(args, "configDir", "")))
+      spec["revision"] = _linked["revision"]
+      spec["hash"] = _linked["hash"]
+      spec["reuse_symlinked"] = True
+      spec["symlink_source"] = _linked["source"]
+      spec["symlink_policy"] = cfg.symlink_policy
+      spec["cachedTarball"] = ""
+      spec.setdefault("deps_hash", "")
+      package_info("%s: Linked from %s (%s policy) to %s", package_label(spec),
+                   _linked["source"], cfg.symlink_policy, _local_reuse)
+      if getattr(args, "manifest", None) is not None:
+        _record_package(args, spec, "already_installed", workDir)
+      return True
+  except (OSError, ValueError) as exc:
+    dieOnError(True, "Cannot symlink package %s: %s" % (p, exc))
+  return False
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -3284,50 +3334,8 @@ def build_one_package(p, ctx):
 
   compute_package_hashes(p, spec, specs, args, raw_architecture)
 
-  # Direct deployment selection needs neither a modulefile nor an overlay.
-  # Resolve the effective architecture (including share) before looking up
-  # the package, and retain the selected revision even when it is empty.
-  from bits_helpers.reuse_symlinks import (
-      select_symlink_package, matching_local_install, stage_reused_package, stage_hook_scripts)
-  try:
-    _linked = select_symlink_package(
-        spec, cfg, args.architecture,
-        trusted=(trusted_reuse_index(args, workDir)
-                 if getattr(cfg, "symlink_packages_from", None) and cfg.require_signed_reuse
-                 else None))
-    if _linked:
-      _existing = matching_local_install(spec, _linked, workDir, args.architecture)
-      if _existing:
-        spec["revision"] = _linked["revision"]
-        spec["hash"] = _linked["hash"]
-        spec["cachedTarball"] = ""
-        spec.setdefault("deps_hash", "")
-        package_info("%s: Already installed at %s (%s)", package_label(spec), _existing,
-                     _linked["hash"][:12])
-        if getattr(args, "manifest", None) is not None:
-          _record_package(args, spec, "already_installed", workDir)
-        return
-      _runtime_work = workDir
-      if args.docker:
-        _runtime_work = workDir if args.containerUseWorkDir else "/container/bits/sw"
-      _local_reuse = stage_reused_package(
-          spec, _linked["install_base"], workDir, args.architecture,
-          runtime_work_dir=_runtime_work, source_path=_linked["source"],
-          stage_hooks=stage_hook_scripts(spec, getattr(args, "configDir", "")))
-      spec["revision"] = _linked["revision"]
-      spec["hash"] = _linked["hash"]
-      spec["reuse_symlinked"] = True
-      spec["symlink_source"] = _linked["source"]
-      spec["symlink_policy"] = cfg.symlink_policy
-      spec["cachedTarball"] = ""
-      spec.setdefault("deps_hash", "")
-      package_info("%s: Linked from %s (%s policy) to %s", package_label(spec),
-                   _linked["source"], cfg.symlink_policy, _local_reuse)
-      if getattr(args, "manifest", None) is not None:
-        _record_package(args, spec, "already_installed", workDir)
-      return
-  except (OSError, ValueError) as exc:
-    dieOnError(True, "Cannot symlink package %s: %s" % (p, exc))
+  if reuse_from_symlinks(p, spec, cfg, args, workDir):
+    return
 
   # 4b: select reused packages from the module overlay. Consumers source init.sh
   # from the deployment. Local symlink staging is selected independently by
