@@ -3562,6 +3562,40 @@ def gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir
       spec, effective_arch(spec, args.architecture))
 
 
+def fall_back_to_local_hash(spec, args, workDir, buildWorkDir, syncHelper):
+  """When the remote identity found nothing to reuse and the policy allows it,
+  switch the package to its local hash. True when it is installed with that."""
+  # A hash-policy package first looks up the remote identity, so read-only
+  # builds can reuse CI artifacts. Only after that lookup misses do we switch
+  # the label and store path to the local identity for this build.
+  from bits_helpers.hashing import apply_local_hash_fallback
+  remote_eff = effective_arch(spec, args.architecture)
+  remote_link = os.path.join(
+      workDir, resolve_links_path(remote_eff, spec["package"]),
+      tarball_name(spec, remote_eff))
+  remote_hash = spec["hash"]
+  if apply_local_hash_fallback(
+      spec, getattr(syncHelper, "writeStore", ""), spec["cachedTarball"]):
+    if spec["hash"] != remote_hash:
+      call_ignoring_oserrors(unlink, remote_link)
+    create_version_link(spec, args.architecture, workDir)
+    local_hash_dir = os.path.join(
+        workDir, resolve_store_path(effective_arch(spec, args.architecture), spec["hash"]))
+    local_tarballs = [t for t in glob(os.path.join(local_hash_dir, "*gz"))
+                      if os.path.isfile(t)]
+    spec["cachedTarball"] = _select_cached_tarball(
+        local_tarballs, spec, effective_arch(spec, args.architecture))
+
+    local_hash_path = _pkg_install_path(
+        workDir, effective_arch(spec, args.architecture), spec)
+    buildRoot = join(buildWorkDir, "BUILD", spec["hash"])
+    if handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, local_hash_path):
+      return True
+    own_install_dir(workDir, local_hash_path)
+    shutil.rmtree(local_hash_path.encode("utf-8"), True)
+  return False
+
+
 def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _prefetch_executor):
   """Set spec["cachedTarball"] to a tarball that may be unpacked instead of
   building, or to "". True when the package turned out to be installed already."""
@@ -3580,34 +3614,8 @@ def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _p
       verify_tarball_checksum(spec, workDir, args.architecture, spec["cachedTarball"])
     gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir, _on_disk)
 
-    # A hash-policy package first looks up the remote identity, so read-only
-    # builds can reuse CI artifacts. Only after that lookup misses do we switch
-    # the label and store path to the local identity for this build.
-    from bits_helpers.hashing import apply_local_hash_fallback
-    remote_eff = effective_arch(spec, args.architecture)
-    remote_link = os.path.join(
-        workDir, resolve_links_path(remote_eff, spec["package"]),
-        tarball_name(spec, remote_eff))
-    remote_hash = spec["hash"]
-    if apply_local_hash_fallback(
-        spec, getattr(syncHelper, "writeStore", ""), spec["cachedTarball"]):
-      if spec["hash"] != remote_hash:
-        call_ignoring_oserrors(unlink, remote_link)
-      create_version_link(spec, args.architecture, workDir)
-      local_hash_dir = os.path.join(
-          workDir, resolve_store_path(effective_arch(spec, args.architecture), spec["hash"]))
-      local_tarballs = [t for t in glob(os.path.join(local_hash_dir, "*gz"))
-                        if os.path.isfile(t)]
-      spec["cachedTarball"] = _select_cached_tarball(
-          local_tarballs, spec, effective_arch(spec, args.architecture))
-
-      local_hash_path = _pkg_install_path(
-          workDir, effective_arch(spec, args.architecture), spec)
-      buildRoot = join(buildWorkDir, "BUILD", spec["hash"])
-      if handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, local_hash_path):
-        return True
-      own_install_dir(workDir, local_hash_path)
-      shutil.rmtree(local_hash_path.encode("utf-8"), True)
+    if fall_back_to_local_hash(spec, args, workDir, buildWorkDir, syncHelper):
+      return True
   return False
 
 
