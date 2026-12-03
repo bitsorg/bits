@@ -3919,6 +3919,52 @@ def resolve_store_options(args, defaultsMeta):
     args.remoteStore = args.writeStore
 
 
+def resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_basename):
+  """Settle args.reuseFrom, the modules tree packages are reused from: --reuse-from, else
+  $BITS_REUSE_FROM; "cvmfs" is the layout's (*_cvmfs*) or the templates' modules path.
+  Returns the policy given with it (::strict, ::relaxed), or None."""
+  # Resolve --reuse-from into an absolute modules-tree path ('cvmfs' -> the
+  # defaults system: layout module_path). Nothing consumes it yet (later step).
+  from bits_helpers.cvmfs_layout import (resolve_reuse_from, split_reuse_policy,
+                                         reuse_module_path_from_templates,
+                                         resolve_release, path_release, reuse_from_option)
+  # $BITS_REUSE_FROM is the default of --reuse-from (see reuse_from_option).
+  args.reuseFrom, _reuse_env = reuse_from_option(getattr(args, "reuseFrom", None))
+  # Sugar: a trailing '::relaxed'/'::strict' on --reuse-from sets the reuse
+  # policy alongside the source (reconciled with --reuse-policy below). An
+  # explicit --reuse-policy wins over the suffix of the env default.
+  _reuse_src, _reuse_from_policy = split_reuse_policy(getattr(args, "reuseFrom", None))
+  if _reuse_env and getattr(args, "reusePolicy", None) is not None:
+    _reuse_from_policy = None
+  # --reuse-from cvmfs prefers the system: layout module_path; if that is not
+  # declared, fall back to the group's cvmfs_modules_template (one declaration
+  # drives both publish and reuse). Expanded with raw_architecture — the DEPLOYED
+  # arch — not the build-qualified family, so it matches the deployment.
+  _reuse_layout = _cvmfs
+  if _reuse_src == "cvmfs" and not (_cvmfs and _cvmfs.get("module_path")):
+    _mp = reuse_module_path_from_templates(
+        defaultsMeta, raw_architecture, os.environ.get("BITS_CVMFS_PREFIX") or None,
+        path_release(resolve_release(defaultsMeta, branch_basename)),
+        arch=args.architecture)
+    if _mp:
+      _reuse_layout = dict(_cvmfs or {}, module_path=_mp)
+  try:
+    args.reuseFrom = resolve_reuse_from(_reuse_src, _reuse_layout)
+  except ValueError as exc:
+    # Only the env default 'cvmfs' for recipes without a CVMFS layout is skipped;
+    # an explicit --reuse-from, or a malformed default, still stops the build.
+    dieOnError(not (_reuse_env and _reuse_src == "cvmfs"), str(exc))
+    warning("BITS_REUSE_FROM=%s not used: %s", os.environ.get("BITS_REUSE_FROM"), exc)
+    args.reuseFrom, _reuse_from_policy = None, None
+  # Nor does the env default reuse from a tree that is not there (nothing deployed
+  # for this architecture, or a template bits cannot expand).
+  if _reuse_env and args.reuseFrom and not os.path.isdir(args.reuseFrom):
+    warning("BITS_REUSE_FROM=%s not used: %s is not a directory",
+            os.environ.get("BITS_REUSE_FROM"), args.reuseFrom)
+    args.reuseFrom, _reuse_from_policy = None, None
+  return _reuse_from_policy
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4183,45 +4229,8 @@ def doBuild(args, parser):
     info("CVMFS layout: install=%s  modules=%s  views=%s",
          _cvmfs["install_path"], _cvmfs["module_path"], _cvmfs["views_path"])
 
-  # Resolve --reuse-from into an absolute modules-tree path ('cvmfs' -> the
-  # defaults system: layout module_path). Nothing consumes it yet (later step).
-  from bits_helpers.cvmfs_layout import (resolve_reuse_from, split_reuse_policy,
-                                         reuse_module_path_from_templates,
-                                         resolve_release, path_release, reuse_from_option)
-  # $BITS_REUSE_FROM is the default of --reuse-from (see reuse_from_option).
-  args.reuseFrom, _reuse_env = reuse_from_option(getattr(args, "reuseFrom", None))
-  # Sugar: a trailing '::relaxed'/'::strict' on --reuse-from sets the reuse
-  # policy alongside the source (reconciled with --reuse-policy below). An
-  # explicit --reuse-policy wins over the suffix of the env default.
-  _reuse_src, _reuse_from_policy = split_reuse_policy(getattr(args, "reuseFrom", None))
-  if _reuse_env and getattr(args, "reusePolicy", None) is not None:
-    _reuse_from_policy = None
-  # --reuse-from cvmfs prefers the system: layout module_path; if that is not
-  # declared, fall back to the group's cvmfs_modules_template (one declaration
-  # drives both publish and reuse). Expanded with raw_architecture — the DEPLOYED
-  # arch — not the build-qualified family, so it matches the deployment.
-  _reuse_layout = _cvmfs
-  if _reuse_src == "cvmfs" and not (_cvmfs and _cvmfs.get("module_path")):
-    _mp = reuse_module_path_from_templates(
-        defaultsMeta, raw_architecture, os.environ.get("BITS_CVMFS_PREFIX") or None,
-        path_release(resolve_release(defaultsMeta, branch_basename)),
-        arch=args.architecture)
-    if _mp:
-      _reuse_layout = dict(_cvmfs or {}, module_path=_mp)
-  try:
-    args.reuseFrom = resolve_reuse_from(_reuse_src, _reuse_layout)
-  except ValueError as exc:
-    # Only the env default 'cvmfs' for recipes without a CVMFS layout is skipped;
-    # an explicit --reuse-from, or a malformed default, still stops the build.
-    dieOnError(not (_reuse_env and _reuse_src == "cvmfs"), str(exc))
-    warning("BITS_REUSE_FROM=%s not used: %s", os.environ.get("BITS_REUSE_FROM"), exc)
-    args.reuseFrom, _reuse_from_policy = None, None
-  # Nor does the env default reuse from a tree that is not there (nothing deployed
-  # for this architecture, or a template bits cannot expand).
-  if _reuse_env and args.reuseFrom and not os.path.isdir(args.reuseFrom):
-    warning("BITS_REUSE_FROM=%s not used: %s is not a directory",
-            os.environ.get("BITS_REUSE_FROM"), args.reuseFrom)
-    args.reuseFrom, _reuse_from_policy = None, None
+  _reuse_from_policy = resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_basename)
+
   # Build the local, re-anchored overlay from the deployment named by
   # --reuse-from, so reused deps can be set up via modules. The install base (the
   # deployment's Packages root) comes from the layout — available for
