@@ -513,6 +513,25 @@ class ApiTest(_DB):
                     if i["issue"] != shared][0]
         self.assertEqual(self._get("bob", "/ops/issues/%d" % only_lcg).status_code, 404)
 
+    def test_an_overall_admin_sees_the_certified_sets_on_a_community_page(self):
+        failures.record_certification(self.conn, "action:1", 0, failures.CERTIFIED_SET,
+                                      "withdraw failed: Refused: no key", "certify:withdraw", "el9")
+        pkgs = lambda u, q: sorted(i["package"] for i in self._get(u, "/ops/issues" + q).json()["issues"])
+        self.assertIn("certified-set", pkgs("carol", "?community=lcg"))
+        self.assertNotIn("certified-set", pkgs("alice", "?community=lcg"))
+        self.assertNotIn("certified-set", pkgs("alice", ""))
+        # A build's: its community's admins see that it was refused, not the certifier's text.
+        failures.record_certification(self.conn, "certify:1:b-1:refused:None", 1, None,
+                                      "certification refused: GitLab 500 at gitlab.internal",
+                                      "certify:refused")
+        cert = lambda u: [f["excerpt"] for f in self._get(u, "/ops/failures").json()["failures"]
+                          if f["source"] == "certify" and f["pipeline"] == 1]
+        self.assertEqual(cert("alice"), ["certify:refused: the reason is shown to overall admins"])
+        self.assertIn("gitlab.internal", cert("carol")[0])
+        (issue,) = [i for i in self._get("alice", "/ops/issues").json()["issues"]
+                    if i["source"] == "certify"]
+        self.assertNotIn("gitlab.internal", str(issue))
+
     def test_failures_and_signatures(self):
         got = self._get("bob", "/ops/failures").json()["failures"]
         self.assertEqual([f["pipeline"] for f in got], [2])

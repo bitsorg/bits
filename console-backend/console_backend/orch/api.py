@@ -1239,8 +1239,11 @@ async def list_issues(request: Request, community: str = "", package: str = "", 
     its full counts; its occurrences (GET /ops/issues/{id}) are only theirs."""
     data = await _caller(request)
     mine = await _communities(data, community, debug=True)
+    overall = await _debug_scope(data) is None
+    if community and overall:
+        mine = mine | {""}       # an overall admin's: also what is no community's (certified set)
     out = await run_in_threadpool(_read, failures.list_issues, communities=mine,
-                                  package=package or None, limit=limit)
+                                  package=package or None, limit=limit, reasons=overall)
     return JSONResponse({"issues": out}, headers={"Cache-Control": "no-store"})
 
 
@@ -1260,12 +1263,16 @@ async def list_failures(request: Request, pipeline: int = 0, community: str = ""
     """Failed jobs' records: of the communities the caller administers or is a
     developer of (all, for an overall admin); another community named is refused."""
     data = await _caller(request)
-    mine, admin = _reads(await _debug_scope(data), community)
+    scope = await _debug_scope(data)
+    mine, admin = _reads(scope, community)
     if community.strip() and not admin:
         raise HTTPException(403, "%s is neither an admin nor a developer of %s"
                             % (data["user"], community.strip()))
+    if community.strip() and scope is None:
+        mine = mine | {""}       # an overall admin's: also what is no community's (certified set)
     out = {"failures": await run_in_threadpool(_read, failures.list_failures, communities=mine,
-                                               pipeline=pipeline or None, limit=limit)}
+                                               pipeline=pipeline or None, limit=limit,
+                                               reasons=scope is None)}
     if not pipeline:   # builds GitLab never started: no pipeline, so no failure of one
         out["refused"] = await run_in_threadpool(_read, build_queue.refused, communities=mine)
     return JSONResponse(out, headers={"Cache-Control": "no-store"})

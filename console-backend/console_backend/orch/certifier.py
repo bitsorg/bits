@@ -47,7 +47,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import actions, build_queue, certified, db, events, outside, replay, shadow
+from . import actions, build_queue, certified, db, events, failures, outside, replay, shadow
 from .. import store_admin
 
 log = logging.getLogger("bits_orchestrator.certifier")
@@ -1083,17 +1083,20 @@ def run_withdraw(params, deps):
     return {"arch": arch, "set_version": version}
 
 
+def _cli_group(conn, build_id):
+    """The group a build of no pipeline acts for: the one its CLI pre-approval names."""
+    r = conn.execute("SELECT groups FROM approvals WHERE kind = 'preapproval' AND"
+                     " via = 'cli' AND subject = ? ORDER BY id DESC LIMIT 1", (build_id,)).fetchone()
+    groups = json.loads(r["groups"]) if r else []
+    return str(groups[0]).lower() if len(groups) == 1 else ""
+
+
 def _scope(params, deps):
     conn = getattr(deps, "conn", None)
     if conn is None:
         return ""
     if not params.get("pipeline"):
-        # A build of no pipeline acts for the group its CLI pre-approval names.
-        r = conn.execute("SELECT groups FROM approvals WHERE kind = 'preapproval' AND"
-                         " via = 'cli' AND subject = ? ORDER BY id DESC LIMIT 1",
-                         (params["build_id"],)).fetchone()
-        groups = json.loads(r["groups"]) if r else []
-        return groups[0] if len(groups) == 1 else ""
+        return _cli_group(conn, params["build_id"])
     r = conn.execute("SELECT community FROM pipelines WHERE id = ?",
                      (int(params["pipeline"]),)).fetchone()
     return (r["community"] if r else "") or ""
@@ -1321,7 +1324,7 @@ def repair(conn, settings, store, writer=None):
     for (arch,) in conn.execute("SELECT DISTINCT arch FROM certify_runs WHERE signature IS NOT"
                                 " NULL AND written_ms IS NULL AND sequence IS NOT NULL AND"
                                 " state != 'signing'").fetchall():
-        key = "%s-%s.json" % (write_prefix(settings), arch)
+        key, row = "%s-%s.json" % (write_prefix(settings), arch), None
         try:
             plan, row, prev = _repairable(conn, settings, store, arch)
             if plan is None:
@@ -1347,8 +1350,11 @@ def repair(conn, settings, store, writer=None):
                     writer.put_object(Bucket=store[1], Key=key, Body=bytes(prev["manifest"]),
                                       ContentType="application/json")
             store_admin.written(settings, store[1], [key, key + ".sig"])   # recorded too
-        except Exception:                         # pylint: disable=broad-except
+        except Exception as exc:                  # pylint: disable=broad-except
             log.exception("certifier: repairing the %s manifest", arch)
+            _report(conn, "repair:%s:%s" % (arch, row["sequence"] if row else "-"), NO_PIPELINE,
+                    failures.CERTIFIED_SET, "repairing the %s manifest: %s: %s"
+                    % (arch, type(exc).__name__, exc), "certify:repair", arch)
             continue
         with db.transaction(conn):
             if plan in ("recorded", "signature"):
@@ -1384,6 +1390,60 @@ def failed_actions(conn):
         _decide(conn, r["pipeline_id"], r["build_id"], "failed",
                 r["error"] or "the action failed", archs=True)
         n += 1
+    return n
+
+
+REPORT_LOOKBACK_MS = 7 * DAY_MS
+DEFERRED_REPORT_MS = DAY_MS            # an action deferred this long is reported, once
+
+
+def _report(conn, key, *args, **kw):
+    """failures.record_certification, never in the way of certifying: True when new."""
+    try:
+        return failures.record_certification(conn, key, *args, **kw)[0] is not None
+    except Exception:                         # pylint: disable=broad-except
+        log.exception("certifier: reporting %s as a failure", key)
+        return False
+
+
+def report_failures(conn, now=None):
+    """What went wrong in certifying, as failures (the Failures page), each once: a
+    build's refused or failed decision; a withdrawal or decertification whose action
+    failed, and any certifier action deferred for a day (no one build's: certified-set,
+    unless a certify one). Returns how many were recorded."""
+    now = now or db.now_ms()
+    n = 0
+    for r in conn.execute(
+            "SELECT c.pipeline_id, c.build_id, c.state, c.reason, c.approval_id, c.updated_ms,"
+            " p.package FROM certify_runs c LEFT JOIN pipelines p ON p.id = c.pipeline_id"
+            " WHERE c.arch = '*' AND c.state IN ('refused', 'failed') AND c.build_id NOT LIKE ?"
+            " AND c.updated_ms > ? ORDER BY c.updated_ms, c.id",
+            (WITHDRAWAL_PREFIX + "%", now - REPORT_LOOKBACK_MS)).fetchall():
+        key = "certify:%s:%s:%s:%s" % (r["pipeline_id"], r["build_id"], r["state"], r["approval_id"])
+        text = "certification %s: %s" % (r["state"], r["reason"] or "no reason given")
+        cli = r["pipeline_id"] == NO_PIPELINE
+        n += _report(conn, key, r["pipeline_id"], r["package"], text, "certify:" + r["state"],
+                     community=_cli_group(conn, r["build_id"]) if cli else "",
+                     when_ms=r["updated_ms"])
+    for a in conn.execute(
+            "SELECT * FROM actions WHERE kind IN (?, ?, ?, ?) AND ((state = 'failed' AND kind != ?"
+            " AND updated_ms > ?) OR (state = 'approved' AND deferrals > 0 AND deferred_ms < ?))"
+            " ORDER BY id", (KIND, WITHDRAW, DECERTIFY, DECERTIFY_PACKAGE, KIND,
+                             now - REPORT_LOOKBACK_MS, now - DEFERRED_REPORT_MS)).fetchall():
+        try:
+            params = json.loads(a["params"] or "{}")
+        except ValueError:
+            params = {}
+        params = params if isinstance(params, dict) else {}
+        deferred = a["state"] == "approved"
+        what = "deferred for over a day" if deferred else "failed"
+        pid = int(params.get("pipeline") or 0) if a["kind"] == KIND else NO_PIPELINE
+        n += _report(conn, "%s:%d" % ("deferred" if deferred else "action", a["id"]), pid,
+                     None if pid else failures.CERTIFIED_SET,
+                     "%s %s: %s" % (a["kind"], what, a["error"] or "no reason given"),
+                     "certify:%s%s" % (a["kind"], ":deferred" if deferred else ""),
+                     str(params.get("arch") or ""), a["community"],
+                     when_ms=a["deferred_ms"] if deferred else a["updated_ms"])
     return n
 
 
@@ -1492,6 +1552,10 @@ class Certifier(threading.Thread):
                         if not self.settings.orch_owns_set:
                             from . import canary
                             canary.match(conn, self.settings)
+                        try:                      # never in the way of certifying
+                            report_failures(conn)
+                        except Exception:         # pylint: disable=broad-except
+                            log.exception("certifier: reporting failures")
                     except Exception as exc:
                         log.exception("certifier step failed")
                         self.note(conn, "certifier", "%s: %s" % (type(exc).__name__, exc))

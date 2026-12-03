@@ -17,6 +17,8 @@ match   - active signatures (regular expressions over the excerpt and
           "reason:<failure_reason>") name an issue's cause and suggested action.
 backfill- with BITS_ORCH_BACKFILL_DAYS, a few of the older failed pipelines
           GitLab still has are recorded on every pass, newest first, until done.
+certify - what goes wrong in certifying (certifier.report_failures) is a failure too,
+          source 'certify', of the build's pipeline or of pipeline 0 (certified-set).
 
 Excerpts are untrusted text: stored capped, shown as text, never interpreted.
 Whole logs stay in GitLab and are linked.
@@ -343,7 +345,7 @@ def match(signatures, excerpt, reason):
 
 # --- recording ------------------------------------------------------------------
 
-def _record(conn, row, job, failure, signatures):
+def _record(conn, row, job, failure, signatures, issue_source="build"):
     """Insert one failure and fold it into its issue; returns (issue_id, new)."""
     package, version, excerpt, bits_version, source = failure
     reason = job.get("failure_reason") or ""
@@ -360,10 +362,10 @@ def _record(conn, row, job, failure, signatures):
             title = keys[0] if keys else ("reason: " + (reason or "unknown"))
             cur = conn.execute(
                 "INSERT INTO issues (fingerprint, package, title, excerpt, first_seen, last_seen,"
-                " count, communities, platforms, signature_id, created_ms)"
-                " VALUES (?,?,?,?,?,?,0,'[]','[]',?,?)",
+                " count, communities, platforms, signature_id, created_ms, source)"
+                " VALUES (?,?,?,?,?,?,0,'[]','[]',?,?,?)",
                 (fp, package, title[:300], excerpt, when, when,
-                 match(signatures, excerpt, reason), db.now_ms()))
+                 match(signatures, excerpt, reason), db.now_ms(), issue_source))
             issue = conn.execute("SELECT * FROM issues WHERE id = ?", (cur.lastrowid,)).fetchone()
         comms = sorted(set(json.loads(issue["communities"])) | ({row["community"]} - {""}))
         plats = sorted(set(json.loads(issue["platforms"])) | ({row["platform"]} - {""}))
@@ -386,6 +388,49 @@ def _record(conn, row, job, failure, signatures):
                       {"pipeline": row["id"], "job": job["id"], "package": package,
                        "community": row["community"], "issue": issue["id"], "source": source})
     return issue["id"], new
+
+
+# --- certification ---------------------------------------------------------------
+CERTIFIED_SET = "certified-set"          # the package of a failure that is no one build's
+
+
+def certify_job_id(key):
+    """The job of a certification failure, which no CI job had: negative, from *key*,
+    so one failure is recorded once."""
+    return -int(hashlib.sha256(key.encode()).hexdigest()[:13], 16)
+
+
+def record_certification(conn, key, pipeline, package, excerpt, reason, platform="", community="",
+                         when_ms=None):
+    """A certification failure (*reason* certify:<what>) at *when_ms* as a failure of its
+    build's pipeline, or of pipeline 0 (package certified-set: no one build's), once per
+    *key*. Its issue's source is 'certify'; *community*: one of pipeline 0's. Returns
+    (issue_id, new), (None, False) when recorded already."""
+    pid = int(pipeline or 0)
+    p = conn.execute("SELECT * FROM pipelines WHERE id = ?", (pid,)).fetchone()
+    if p is None or not pid:                     # no build of ours to name
+        pid, package = 0, CERTIFIED_SET
+        p = conn.execute("SELECT * FROM pipelines WHERE id = 0").fetchone()
+    package = package or (p["package"] if pid else "") or "certification"
+    if conn.execute("SELECT 1 FROM failures WHERE job_id = ? AND package = ?",
+                    (certify_job_id(key), package)).fetchone():
+        return None, False                       # (no write lock, no signatures compiled)
+    at = datetime.datetime.fromtimestamp((when_ms or db.now_ms()) / 1000, tz=datetime.timezone.utc)
+    when = at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    row = {"id": pid, "community": (p["community"] if pid else community or "").lower(),
+           "platform": platform or p["platform"], "finished_at": when, "updated_at": when}
+    job = {"id": certify_job_id(key), "name": "certify", "failure_reason": reason,
+           "finished_at": when, "web_url": p["web_url"]}
+    return _record(conn, row, job, (package, p["version"] if pid else "", excerpt, "", "certify"),
+                   _compiled(conn), "certify")
+
+
+def shown_excerpt(f, reasons):
+    """A failure's excerpt as its reader may see it: a certification's text only for an
+    overall admin (*reasons*), as /ops/certify gives it (it can hold internal errors)."""
+    if reasons or f["source"] != "certify":
+        return f["excerpt"]
+    return "%s: the reason is shown to overall admins" % f["failure_reason"]
 
 
 def _failures_of(reader, row, job):
@@ -556,17 +601,18 @@ def _in(communities, column):
     return " AND %s IN (%s)" % (column, ",".join("?" * len(names))), names
 
 
-def _scoped(conn, out, issue_id, communities):
+def _scoped(conn, out, issue_id, communities, reasons=False):
     """An issue as a community admin sees it: counts, where, and the excerpt
-    from their own communities' failures only."""
+    from their own communities' failures only (see shown_excerpt)."""
     clause, names = _in(communities, "community")
     occ = conn.execute("SELECT * FROM failures WHERE issue_id = ?%s ORDER BY id DESC" % clause,
                        [issue_id] + names).fetchall()
     if not occ:
         return None
     when = [f["failed_at"] for f in occ if f["failed_at"]]
-    keys = key_lines(occ[0]["excerpt"])
-    out.update(count=len(occ), excerpt=occ[0]["excerpt"],
+    excerpt = shown_excerpt(occ[0], reasons)
+    keys = key_lines(excerpt)
+    out.update(count=len(occ), excerpt=excerpt,
                communities=sorted({f["community"] for f in occ} - {""}),
                platforms=sorted({f["platform"] for f in occ} - {""}),
                first_seen=min(when) if when else out["first_seen"],
@@ -575,7 +621,7 @@ def _scoped(conn, out, issue_id, communities):
     return occ
 
 
-def list_issues(conn, communities=None, package=None, limit=100):
+def list_issues(conn, communities=None, package=None, limit=100, reasons=None):
     """Issues seen in the given communities (None = all), last seen first. For a
     scoped caller every field is from their communities' failures only."""
     q, args = "SELECT * FROM issues i WHERE 1=1", []
@@ -593,13 +639,13 @@ def list_issues(conn, communities=None, package=None, limit=100):
     out = []
     for r in conn.execute(q, args).fetchall():
         d = _issue_public(r, _sig(conn, r["signature_id"]))
-        if communities is not None and _scoped(conn, d, r["id"], communities) is None:
+        if communities is not None and _scoped(conn, d, r["id"], communities, reasons) is None:
             continue
         out.append(d)
     return out
 
 
-def get_issue(conn, issue_id, communities=None, limit=50):
+def get_issue(conn, issue_id, communities=None, limit=50, reasons=None):
     r = conn.execute("SELECT * FROM issues WHERE id = ?", (int(issue_id),)).fetchone()
     if r is None:
         return None
@@ -607,7 +653,7 @@ def get_issue(conn, issue_id, communities=None, limit=50):
     if communities is not None:
         if not communities:
             return None
-        occ = _scoped(conn, out, r["id"], communities)
+        occ = _scoped(conn, out, r["id"], communities, reasons)
         if occ is None:
             return None
         occ = occ[:int(limit)]
@@ -623,7 +669,7 @@ def get_issue(conn, issue_id, communities=None, limit=50):
     return out
 
 
-def list_failures(conn, communities=None, pipeline=None, limit=100):
+def list_failures(conn, communities=None, pipeline=None, limit=100, reasons=None):
     q, args = "SELECT * FROM failures WHERE 1=1", []
     if communities is not None:
         if not communities:
@@ -639,7 +685,7 @@ def list_failures(conn, communities=None, pipeline=None, limit=100):
     out = []
     for f in conn.execute(q, args):
         d = _failure_public(f)
-        d["excerpt"] = f["excerpt"]
+        d["excerpt"] = shown_excerpt(f, communities is None if reasons is None else reasons)
         out.append(d)
     return out
 

@@ -23,6 +23,7 @@ scans): a slow one never delays actions or dispatch.
     python -m console_backend.orch.worker      # BITS_ORCH_DB=/orch/orch.db
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -42,6 +43,8 @@ COLLECTORS = ("collect", "nightly_results", "backfill", "store_problems", "phase
               "history", "store_match")
 STALE_S = 3600                     # the collectors with no step ended this long: a failing step
 RESTARTS = 3                       # their thread stopped this often in an hour: not started again
+# The steps and thread that certify: their failures are certification failures too.
+CERTIFY_STEPS = ("certify", "withdraw", "certifier", "mirror", "marker")
 
 
 class Worker:
@@ -212,6 +215,12 @@ class Worker:
             with db.transaction(conn):
                 events.append(conn, "worker.step_failed" if error else "worker.step_recovered",
                               "worker", events.WORKER, {"step": step, "error": error})
+            if error and step in CERTIFY_STEPS:           # on the Failures page too, once a day
+                day = time.strftime("%Y-%m-%d", time.gmtime())
+                digest = hashlib.sha256(failures.normalize(error).encode()).hexdigest()[:16]
+                certifier._report(
+                    conn, "step:%s:%s:%s" % (step, day, digest), 0, failures.CERTIFIED_SET,
+                    "the worker's %s step failed: %s" % (step, error), "certify:step")
         except Exception:
             log.exception("cannot record step state for %s", step)
 

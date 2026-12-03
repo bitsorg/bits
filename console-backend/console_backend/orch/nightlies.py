@@ -407,8 +407,8 @@ def _outcome(conn, pid):
         return None
     b = conn.execute("SELECT build_id FROM builds WHERE pipeline_id = ? ORDER BY build_id LIMIT 1",
                      (pid,)).fetchone()
-    f = conn.execute("SELECT package, job_name FROM failures WHERE pipeline_id = ? ORDER BY id LIMIT 1",
-                     (pid,)).fetchone()
+    f = conn.execute("SELECT package, job_name FROM failures WHERE pipeline_id = ? AND"
+                     " source != 'certify' ORDER BY id LIMIT 1", (pid,)).fetchone()
     state = {"running": "running", "success": "passed", "failed": "failed",
              "canceled": "not_run"}.get(p["outcome"], "running")
     where = "%s (%s)" % (f["package"], f["job_name"]) if f and state == "failed" else ""

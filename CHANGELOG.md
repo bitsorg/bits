@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** Orchestrator: what goes wrong in certifying is on the Failures page (`/ops/issues`, `/ops/failures`), once each, as source `certify`: a build's certification refused or failed (as a failure of its pipeline), a certifier action deferred for over a day, and a failed withdrawal, decertification, manifest repair or certifying step (package `certified-set`). It was only an event and the build's certification tag. An overall admin sees the `certified-set` ones on every community's page; a community's admins see that a certification was refused or failed, its reason only overall admins (as `/ops/certify`).
 
 # 0.8.0 — 2026-12-02
 - **[Fix]** `bits build --dry-run` (and the prefetch planner): a package already installed is shown as installed even when its cached tarball has been pruned from `sw/TARS`; the plan recognises the install tree by its `.build-hash`, as the build itself does before it looks for a tarball, instead of planning a needless rebuild.
