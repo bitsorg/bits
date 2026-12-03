@@ -4309,6 +4309,35 @@ def start_manifest(args, packages, provider_dirs, workDir):
 
 
 
+def announce_build(args, defaultsMeta):
+  """Say what is about to be built with what: the container, the host, the release,
+  the bits version and branch, the recipes directory and the recipe search path."""
+  if args.docker and getattr(args, "dockerImage", None):
+    banner("Building in container:\n%s", args.dockerImage)
+  # Make the release label and the bits build tool explicit up front — both are
+  # otherwise only embedded in the raw argument line. The release is the resolved
+  # {release} slot (an explicit "--set release=" wins); it drives the lcg.bits
+  # branch override and the CVMFS path, so surfacing it prevents silent
+  # mis-targeting from a copy-pasted command.
+  _release = (defaultsMeta.get("variables") or {}).get("release")
+  banner("Build host: %s", socket.gethostname())
+  banner("Release: %s", _release if _release else "<not set>")
+  try:
+    _bits_src = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    _bits_branch = subprocess.check_output(
+        ["git", "-C", _bits_src, "rev-parse", "--abbrev-ref", "HEAD"],
+        stderr=subprocess.DEVNULL).decode().strip()
+  except Exception:
+    _bits_branch = ""
+  banner("bits build tool: %s%s (dist@%s)",
+         __version__ or "unknown",
+         " on branch %s" % _bits_branch if _bits_branch and _bits_branch != "HEAD" else "",
+         (os.environ.get("BITS_DIST_HASH") or "?")[:10])
+  banner("Configured directory:\n%s", os.path.abspath(args.configDir))
+  banner("Package Recipe will be searched in the following order \n%s", os.environ.get("BITS_PATH"))
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4612,29 +4641,8 @@ def doBuild(args, parser):
              "Please run:\n\n\tbitsDoctor --defaults %s %s\n\nto get a full diagnosis." %
              ("\n- ".join(sorted(failed)), "::".join(args.defaults), " ".join(args.pkgname)))
   
-  if args.docker and getattr(args, "dockerImage", None):
-    banner("Building in container:\n%s", args.dockerImage)
-  # Make the release label and the bits build tool explicit up front — both are
-  # otherwise only embedded in the raw argument line. The release is the resolved
-  # {release} slot (an explicit "--set release=" wins); it drives the lcg.bits
-  # branch override and the CVMFS path, so surfacing it prevents silent
-  # mis-targeting from a copy-pasted command.
-  _release = (defaultsMeta.get("variables") or {}).get("release")
-  banner("Build host: %s", socket.gethostname())
-  banner("Release: %s", _release if _release else "<not set>")
-  try:
-    _bits_src = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    _bits_branch = subprocess.check_output(
-        ["git", "-C", _bits_src, "rev-parse", "--abbrev-ref", "HEAD"],
-        stderr=subprocess.DEVNULL).decode().strip()
-  except Exception:
-    _bits_branch = ""
-  banner("bits build tool: %s%s (dist@%s)",
-         __version__ or "unknown",
-         " on branch %s" % _bits_branch if _bits_branch and _bits_branch != "HEAD" else "",
-         (os.environ.get("BITS_DIST_HASH") or "?")[:10])
-  banner("Configured directory:\n%s", os.path.abspath(args.configDir))
-  banner("Package Recipe will be searched in the following order \n%s", os.environ.get("BITS_PATH"))
+  announce_build(args, defaultsMeta)
+
   # Resolve the effective auto-patch flag for every package. Default behaviour is
   # unchanged: patches are applied automatically. A recipe opts out individually
   # with `auto_patch: false` in its header (already in spec via YAML); the global
