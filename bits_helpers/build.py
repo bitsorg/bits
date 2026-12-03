@@ -2782,6 +2782,122 @@ def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _c
   return build_command
 
 
+def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, workDir,
+                         raw_architecture, develPrefix, _cmake_prefix_env, monitoredDirs,
+                         specs_for_checksum_phase):
+  """Write build.sh and the recipe copy of package *p* into its SPECS directory. On the
+  way: fetch its sources when it is built from source by a single builder, add it to the
+  checksum phase, and write the relocation table of reused packages. Returns the tarball
+  to reuse as the build sees it, the work directory inside the container, the checksum
+  mode, the script directory and the relocation table's path."""
+  # The actual build script.
+  with open(dirname(realpath(__file__)) + "/build_template.sh") as fp:
+    cmd_raw = fp.read()
+
+  container_workDir = ""
+  cachedTarball = spec["cachedTarball"]
+  if args.docker:
+    if not args.containerUseWorkDir:
+      container_workDir = "/container/bits/sw"
+      cachedTarball = re.sub("^" + re.escape(workDir), container_workDir, cachedTarball)
+    else:
+      container_workDir = workDir
+
+  # Resolve the effective checksum mode for this package, taking into account
+  # CLI flags, per-recipe enforce_checksums, and the defaults-profile
+  # checksum_mode field (via defaultsMeta).
+  effective_checksum_mode = checksum_enforcement_mode(spec, args, defaultsMeta)
+
+  if not cachedTarball:
+    # During download only apply warn/enforce — these are security gates that
+    # must fire before compilation.  print/write are deferred to the
+    # post-build phase so they work for already-cached packages too.
+    #
+    # In --builders mode (args.builders > 1) we defer the checkout:
+    # it is registered below as a scheduler "download" task (fetch:<pkg>) that
+    # the build task depends on, so source downloads overlap compilation
+    # instead of running serially here before any build starts.  Only the
+    # single-builder path still checks out inline.
+    if args.builders == 1:
+      try:
+        checkout_sources(spec, workDir, args.referenceSources, args.docker,
+                         enforce_mode=_download_time_mode(effective_checksum_mode),
+                         sync_helper=syncHelper,
+                         parallel_sources=cfg.parallel_sources,
+                         architecture=raw_architecture)
+      except OSError as e:
+        dieOnError(True, "Failed to fetch sources for %s@%s: %s" % (
+          spec.get("package", "?"), spec.get("version", "?"), e))
+
+  # Collect every processed spec for the post-build checksum phase.
+  # This includes specs whose tarball was cached (cachedTarball != "").
+  specs_for_checksum_phase.append(spec)
+
+  family = spec.get("pkg_family", "")
+  # ver_rev(spec) is used so that the SPECS directory name matches the actual
+  # install path when force_revision is set (e.g. "" drops the revision suffix).
+  scriptDir = join(workDir, "SPECS", effective_arch(spec, args.architecture),
+                   *([family] if family else []),
+                   spec["package"],
+                   ver_rev(spec))
+
+  init_workDir = container_workDir if args.docker else args.workDir
+  # Reused deps are set up by sourcing their deployed init.sh from the CVMFS
+  # Packages base (an absolute /cvmfs path, identical on host and in the
+  # container once /cvmfs is mounted).
+  _reuse_cvmfs_base = cfg.reuse_cvmfs_base
+  _reuse_relocations = {}
+  _reuse_relocations_text = ""
+  if cfg.symlink_packages_from:
+    from bits_helpers.reuse_symlinks import serialize_relocation_table
+    for _reused_spec in specs.values():
+      if _reused_spec.get("reuse_symlinked"):
+        _reuse_relocations.update(_reused_spec.get("reuse_reference_paths", {}))
+    if _reuse_relocations:
+      # Exact package mappings above preserve families and effective arches.
+      # The fallback maps other paths under the deployment's Packages root.
+      _reuse_relocations[cfg.symlink_packages_from.rstrip("/")] = abspath(init_workDir)
+    try:
+      _reuse_relocations_text = serialize_relocation_table(_reuse_relocations)
+    except ValueError as exc:
+      dieOnError(True, str(exc))
+  makedirs(scriptDir, exist_ok=True)
+  _reuse_relocations_file = ""
+  if _reuse_relocations_text:
+    _map_name = "reuse-relocations.tsv"
+    writeAll(join(scriptDir, _map_name), _reuse_relocations_text + "\n")
+    _reuse_relocations_file = join(
+        abspath(init_workDir), os.path.relpath(scriptDir, abspath(args.workDir)),
+        _map_name)
+  # Remember where the resource monitor will write this package's trace so we
+  # can aggregate build stats once the run finishes (P3).
+  if args.resourceMonitoring:
+    monitoredDirs[p] = scriptDir
+  writeAll("{}/{}.sh".format(scriptDir, spec["package"]), spec["recipe"])
+  hook_params_locals = hook_params_exports(spec["package"], spec.get("hook_params", {}))
+  writeAll("%s/build.sh" % scriptDir, cmd_raw % {
+    "provenance": create_provenance_info(spec["package"], specs, args),
+    "initdotsh_deps": generate_initdotsh(p, specs, args.architecture, workDir=init_workDir, post_build=False,
+                                         from_modules=getattr(args, "initdotshFromModules", False),
+                                         cmake_prefix_env=_cmake_prefix_env,
+                                         reuse_cvmfs_base=_reuse_cvmfs_base),
+    "initdotsh_full": generate_initdotsh(p, specs, args.architecture, workDir=init_workDir, post_build=True,
+                                         from_modules=getattr(args, "initdotshFromModules", False),
+                                         cmake_prefix_env=_cmake_prefix_env,
+                                         reuse_cvmfs_base=_reuse_cvmfs_base),
+    "develPrefix": develPrefix,
+    "workDir": workDir,
+    "configDir": abspath(args.configDir),
+    "incremental_recipe": spec.get("incremental_recipe", ":"),
+    "requires": " ".join(spec["requires"]),
+    "build_requires": " ".join(spec["build_requires"]),
+    "runtime_requires": " ".join(spec["runtime_requires"]),
+    "BITS_HOOK_PARAMS": hook_params_locals,
+    "notice_block": _notice_block(spec),
+  })
+  return cachedTarball, container_workDir, effective_checksum_mode, scriptDir, _reuse_relocations_file
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -3520,112 +3636,10 @@ def build_one_package(p, ctx):
   if not spec["cachedTarball"] and not spec.get("reuse_note"):
     spec["reuse_note"] = _rebuild_reason(spec, syncHelper)
 
-  # The actual build script.
-  
-  with open(dirname(realpath(__file__)) + "/build_template.sh") as fp:
-    cmd_raw = fp.read()
-
-  container_workDir = ""
-  cachedTarball = spec["cachedTarball"]
-  if args.docker:
-    if not args.containerUseWorkDir:
-      container_workDir = "/container/bits/sw"
-      cachedTarball = re.sub("^" + re.escape(workDir), container_workDir, cachedTarball)
-    else:
-      container_workDir = workDir
-
-  # Resolve the effective checksum mode for this package, taking into account
-  # CLI flags, per-recipe enforce_checksums, and the defaults-profile
-  # checksum_mode field (via defaultsMeta).
-  effective_checksum_mode = checksum_enforcement_mode(spec, args, defaultsMeta)
-
-  if not cachedTarball:
-    # During download only apply warn/enforce — these are security gates that
-    # must fire before compilation.  print/write are deferred to the
-    # post-build phase so they work for already-cached packages too.
-    #
-    # In --builders mode (args.builders > 1) we defer the checkout:
-    # it is registered below as a scheduler "download" task (fetch:<pkg>) that
-    # the build task depends on, so source downloads overlap compilation
-    # instead of running serially here before any build starts.  Only the
-    # single-builder path still checks out inline.
-    if args.builders == 1:
-      try:
-        checkout_sources(spec, workDir, args.referenceSources, args.docker,
-                         enforce_mode=_download_time_mode(effective_checksum_mode),
-                         sync_helper=syncHelper,
-                         parallel_sources=cfg.parallel_sources,
-                         architecture=raw_architecture)
-      except OSError as e:
-        dieOnError(True, "Failed to fetch sources for %s@%s: %s" % (
-          spec.get("package", "?"), spec.get("version", "?"), e))
-
-  # Collect every processed spec for the post-build checksum phase.
-  # This includes specs whose tarball was cached (cachedTarball != "").
-  specs_for_checksum_phase.append(spec)
-
-  family = spec.get("pkg_family", "")
-  # ver_rev(spec) is used so that the SPECS directory name matches the actual
-  # install path when force_revision is set (e.g. "" drops the revision suffix).
-  scriptDir = join(workDir, "SPECS", effective_arch(spec, args.architecture),
-                   *([family] if family else []),
-                   spec["package"],
-                   ver_rev(spec))
-
-  init_workDir = container_workDir if args.docker else args.workDir
-  # Reused deps are set up by sourcing their deployed init.sh from the CVMFS
-  # Packages base (an absolute /cvmfs path, identical on host and in the
-  # container once /cvmfs is mounted).
-  _reuse_cvmfs_base = cfg.reuse_cvmfs_base
-  _reuse_relocations = {}
-  _reuse_relocations_text = ""
-  if cfg.symlink_packages_from:
-    from bits_helpers.reuse_symlinks import serialize_relocation_table
-    for _reused_spec in specs.values():
-      if _reused_spec.get("reuse_symlinked"):
-        _reuse_relocations.update(_reused_spec.get("reuse_reference_paths", {}))
-    if _reuse_relocations:
-      # Exact package mappings above preserve families and effective arches.
-      # The fallback maps other paths under the deployment's Packages root.
-      _reuse_relocations[cfg.symlink_packages_from.rstrip("/")] = abspath(init_workDir)
-    try:
-      _reuse_relocations_text = serialize_relocation_table(_reuse_relocations)
-    except ValueError as exc:
-      dieOnError(True, str(exc))
-  makedirs(scriptDir, exist_ok=True)
-  _reuse_relocations_file = ""
-  if _reuse_relocations_text:
-    _map_name = "reuse-relocations.tsv"
-    writeAll(join(scriptDir, _map_name), _reuse_relocations_text + "\n")
-    _reuse_relocations_file = join(
-        abspath(init_workDir), os.path.relpath(scriptDir, abspath(args.workDir)),
-        _map_name)
-  # Remember where the resource monitor will write this package's trace so we
-  # can aggregate build stats once the run finishes (P3).
-  if args.resourceMonitoring:
-    monitoredDirs[p] = scriptDir
-  writeAll("{}/{}.sh".format(scriptDir, spec["package"]), spec["recipe"])
-  hook_params_locals = hook_params_exports(spec["package"], spec.get("hook_params", {}))
-  writeAll("%s/build.sh" % scriptDir, cmd_raw % {
-    "provenance": create_provenance_info(spec["package"], specs, args),
-    "initdotsh_deps": generate_initdotsh(p, specs, args.architecture, workDir=init_workDir, post_build=False,
-                                         from_modules=getattr(args, "initdotshFromModules", False),
-                                         cmake_prefix_env=_cmake_prefix_env,
-                                         reuse_cvmfs_base=_reuse_cvmfs_base),
-    "initdotsh_full": generate_initdotsh(p, specs, args.architecture, workDir=init_workDir, post_build=True,
-                                         from_modules=getattr(args, "initdotshFromModules", False),
-                                         cmake_prefix_env=_cmake_prefix_env,
-                                         reuse_cvmfs_base=_reuse_cvmfs_base),
-    "develPrefix": develPrefix,
-    "workDir": workDir,
-    "configDir": abspath(args.configDir),
-    "incremental_recipe": spec.get("incremental_recipe", ":"),
-    "requires": " ".join(spec["requires"]),
-    "build_requires": " ".join(spec["build_requires"]),
-    "runtime_requires": " ".join(spec["runtime_requires"]),
-    "BITS_HOOK_PARAMS": hook_params_locals,
-    "notice_block": _notice_block(spec),
-  })
+  cachedTarball, container_workDir, effective_checksum_mode, scriptDir, _reuse_relocations_file = \
+      prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, workDir,
+                           raw_architecture, develPrefix, _cmake_prefix_env, monitoredDirs,
+                           specs_for_checksum_phase)
 
   buildEnvironment, bits_dir, _cli_names, _pkg_env = package_environment(
       spec, specs, args, cfg, syncHelper, mainPackage, raw_architecture, develPrefix,
