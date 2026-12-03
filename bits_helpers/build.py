@@ -4216,6 +4216,38 @@ def resolve_architecture(args, defaultsMeta):
   return raw_architecture
 
 
+def identify_recipes(args, workDir):
+  """Record the commit of the recipes checkout in $BITS_DIST_HASH (stops when it is not
+  a checkout) and install the git wrapper. Returns whether the checkout uses Sapling."""
+  # If the bits workdir contains a .sl directory (or .git/sl for git repos
+  # with Sapling enabled), we use Sapling as SCM. Otherwise, we default to git
+  # (without checking for the actual presence of .git). We mustn't check for a
+  # .git directory, because some tests use a subdirectory of the bits source
+  # tree as the "*.bits" checkout, and that won't have a .git directory.
+  config_path = Path(args.configDir)
+  has_sapling = (config_path / ".sl").exists() or (config_path / ".git" / "sl").exists()
+  if has_sapling and shutil.which("sl"):
+    scm = Sapling()
+  else:
+    scm = Git()
+  try:
+    checkedOutCommitName = scm.checkedOutCommitName(directory=args.configDir)
+  except SCMError:
+    # Usually not a recipe repository at all (plain `bits` in an empty dir).
+    dieOnError(True, no_recipes_hint(args.configDir)
+               if not glob(join(args.configDir, "defaults-*.sh"))
+               else "Cannot find SCM directory in %s." % args.configDir)
+  os.environ["BITS_DIST_HASH"] = checkedOutCommitName
+
+  debug("Building for architecture %s", args.architecture)
+  debug("Number of parallel builds: %d", args.jobs)
+  debug("Using bitsBuild from bits@%s recipes in dist@%s",
+        __version__ or "unknown", os.environ["BITS_DIST_HASH"])
+
+  install_wrapper_script("git", workDir)
+  return has_sapling
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4461,32 +4493,7 @@ def doBuild(args, parser):
 
   syncHelper = open_stores(args)
 
-  # If the bits workdir contains a .sl directory (or .git/sl for git repos
-  # with Sapling enabled), we use Sapling as SCM. Otherwise, we default to git
-  # (without checking for the actual presence of .git). We mustn't check for a
-  # .git directory, because some tests use a subdirectory of the bits source
-  # tree as the "*.bits" checkout, and that won't have a .git directory.
-  config_path = Path(args.configDir)
-  has_sapling = (config_path / ".sl").exists() or (config_path / ".git" / "sl").exists()
-  if has_sapling and shutil.which("sl"):
-    scm = Sapling()
-  else:
-    scm = Git()
-  try:
-    checkedOutCommitName = scm.checkedOutCommitName(directory=args.configDir)
-  except SCMError:
-    # Usually not a recipe repository at all (plain `bits` in an empty dir).
-    dieOnError(True, no_recipes_hint(args.configDir)
-               if not glob(join(args.configDir, "defaults-*.sh"))
-               else "Cannot find SCM directory in %s." % args.configDir)
-  os.environ["BITS_DIST_HASH"] = checkedOutCommitName
-
-  debug("Building for architecture %s", args.architecture)
-  debug("Number of parallel builds: %d", args.jobs)
-  debug("Using bitsBuild from bits@%s recipes in dist@%s",
-        __version__ or "unknown", os.environ["BITS_DIST_HASH"])
-
-  install_wrapper_script("git", workDir)
+  has_sapling = identify_recipes(args, workDir)
 
   extra_env = {"BITS_CONFIG_DIR": "/pkgdist.bits" if args.docker else os.path.abspath(args.configDir)}
   extra_env.update(dict([e.partition('=')[::2] for e in args.environment]))
