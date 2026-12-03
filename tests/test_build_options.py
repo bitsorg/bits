@@ -304,5 +304,39 @@ class TestImportReuseOverlay(unittest.TestCase):
       self.run_import(symlinkPackagesFrom="/not/there")
 
 
+class TestOpenStores(unittest.TestCase):
+  def open(self, down, left, **given):
+    from bits_helpers.sync import NoRemoteSync
+    args = Namespace(**dict(dict(remoteStore="https://s/x", writeStore="", architecture="a",
+                                 workDir="/w", trustManifest="https://s/x/m.json"), **given))
+    helper = object()
+    kept = NoRemoteSync() if left is None else helper
+    with mock.patch.object(build, "remote_from_url", return_value=helper) as made, \
+         mock.patch("bits_helpers.sync.drop_unreachable", return_value=(kept, down)), \
+         mock.patch.object(build, "warning") as warned:
+      got = build.open_stores(args)
+    self.assertEqual(made.call_args[0][:4], ("https://s/x", "", "a", "/w"))
+    return args, got is helper, warned
+
+  def test_stores_that_answer_are_used_as_they_are(self):
+    args, same, warned = self.open([], "all")
+    self.assertTrue(same)
+    warned.assert_not_called()
+    self.assertEqual(args.remoteStore, "https://s/x")
+
+  def test_one_store_down_is_said_and_the_rest_used(self):
+    args, _, warned = self.open([("https://s/y", "timed out")], "some")
+    warned.assert_called_once()
+    self.assertEqual((args.remoteStore, args.trustManifest), ("https://s/x", "https://s/x/m.json"))
+
+  def test_with_every_store_down_the_build_goes_on_without(self):
+    args, same, _ = self.open([("https://s/x", "timed out")], None, _trustFromStore=True)
+    self.assertFalse(same)
+    self.assertEqual((args.remoteStore, args.trustManifest), ("", None))
+    # a trust manifest the user named is not from that store: it stays
+    args, _, _ = self.open([("https://s/x", "timed out")], None)
+    self.assertEqual((args.remoteStore, args.trustManifest), ("", "https://s/x/m.json"))
+
+
 if __name__ == "__main__":
   unittest.main()
