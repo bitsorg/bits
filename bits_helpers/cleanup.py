@@ -39,6 +39,7 @@ those trees and their hashes. A file no process holds is stale and removed.
 Multiple concurrent build jobs from the same community are fully supported.
 """
 
+import atexit
 import fcntl
 import glob
 import os
@@ -132,6 +133,16 @@ _in_use_files = {}      # work dir -> this process's in-use file, held while it 
 _in_use_lock = threading.Lock()    # builder threads touch concurrently
 
 
+@atexit.register
+def _close_in_use() -> None:
+    """The in-use files closed at exit, their locks with them (not left to the collector)."""
+    with _in_use_lock:
+        files = list(_in_use_files.values())
+        _in_use_files.clear()
+    for fh in files:
+        fh.close()
+
+
 def _record_in_use(work_dir: str, rel: str) -> None:
     """Add *rel* (<arch>/[<family>/]<pkg>/<ver>) to this process's in-use file."""
     work = abspath(work_dir)
@@ -140,19 +151,25 @@ def _record_in_use(work_dir: str, rel: str) -> None:
 
 
 def _append_in_use(work: str, rel: str) -> None:
-    fh = _in_use_files.get(work)
+    fh, new = _in_use_files.get(work), None
     try:
         if fh is None:
             d = join(work, IN_USE)
             os.makedirs(d, exist_ok=True)
             fd, tmp = tempfile.mkstemp(dir=d, prefix=".new-")
-            fh = os.fdopen(fd, "a")
+            fh = new = os.fdopen(fd, "a")
             fcntl.flock(fh, fcntl.LOCK_SH)    # before it is named: never seen unheld
             os.rename(tmp, join(d, basename(tmp)[len(".new-"):]))
-            _in_use_files[work] = fh
+            _in_use_files[work], new = fh, None
         fh.write(rel + "\n")
         fh.flush()
     except OSError as exc:
+        if new is not None:                   # not kept: neither left open nor on disk
+            new.close()
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         warning("Could not record %s as in use: %s", rel, exc)
 
 

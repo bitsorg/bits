@@ -121,6 +121,9 @@ class EnforceTestCase(unittest.TestCase):
     """--enforce: purge offending objects, rewrite BOMs, delete emptied ones."""
 
     def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d, True)
         _recipe(self.d, "secret.sh",

@@ -54,10 +54,10 @@ PROG=$(basename "$0")
 # bitsStore lives next to the bits_helpers package (bits/), so it imports the
 # helpers from its own directory — no dependency on `bits` being on PATH.
 SELFDIR="$(cd "$(dirname "$0")" && pwd)"
-# bits' own runtime when this install brings one (see bits), else python3 from PATH.
-# The runtime ignores PYTHONPATH (-E -s), so it gets this directory as BITSSTORE_SELF.
-BITS_PY=(python3)
-[[ -x "$SELFDIR/runtime/bin/python3" ]] && BITS_PY=("$SELFDIR/runtime/bin/python3" -E -s)
+# $BITS_PYTHON when set, else bits' own runtime when this install brings one (see bits),
+# else python3 from PATH. The runtime ignores PYTHONPATH (-E -s): it gets BITSSTORE_SELF.
+BITS_PY=("${BITS_PYTHON:-python3}")
+[[ -z "${BITS_PYTHON:-}" && -x "$SELFDIR/runtime/bin/python3" ]] && BITS_PY=("$SELFDIR/runtime/bin/python3" -E -s)
 
 S3KEYS="${BITS_AWS_KEYS_FILE:-}"
 if [[ -z "$S3KEYS" ]]; then

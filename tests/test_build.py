@@ -286,6 +286,12 @@ def dummy_exists(x):
        new=MagicMock(return_value=["--filter=blob:none"]))
 @patch("bits_helpers.build.BASH", new="/bin/bash")
 class BuildTestCase(unittest.TestCase):
+    def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
     @patch("requests.Session.get", new=MagicMock())
     @patch("bits_helpers.build.pypi_index.build_environment", new=MagicMock(return_value=[]))  # no network
     @patch("bits_helpers.sync.execute", new=dummy_execute)

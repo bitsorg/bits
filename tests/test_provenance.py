@@ -91,6 +91,12 @@ class TestProvenanceRecord(unittest.TestCase):
     NEW_KEYS = ("build_id", "abi_tag", "reuse_policy", "provenance", "repro",
                 "cvmfs_layout")
 
+    def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
     def _record(self, args, **spec):
         specs = {"a": _spec("a", **spec)}
         os.environ["BITS_DIST_HASH"] = "deadbeef"
