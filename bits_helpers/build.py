@@ -4248,6 +4248,39 @@ def identify_recipes(args, workDir):
   return has_sapling
 
 
+def prepare_environment(args, cfg, workDir):
+  """The environment handed to the system checks and the container: the recipes
+  directory, --environment, and the --brew switch. With --brew on macOS, a Brewfile
+  kept from an earlier build is installed first."""
+  extra_env = {"BITS_CONFIG_DIR": "/pkgdist.bits" if args.docker else os.path.abspath(args.configDir)}
+  extra_env.update(dict([e.partition('=')[::2] for e in args.environment]))
+  # --brew lets prefer_system_check scripts run `brew install <formula>` when a
+  # Homebrew-sourced system package is missing (macOS dev platform). The checks
+  # run unsandboxed during resolution and read this from the environment; the
+  # sandboxed build phase only symlinks the (now-present) Homebrew prefix.
+  if cfg.brew:
+    extra_env["BITS_BREW"] = "1"
+
+  # Reuse a Brewfile recorded by a previous build (or `bits brew`): install it in
+  # one shot up front so the per-recipe on-demand `brew install` checks below are
+  # no-ops. Best-effort — per-recipe on-demand install remains the fallback.
+  if cfg.brew and not args.dryRun and str(args.architecture).startswith("osx"):
+    from bits_helpers.brew import default_brewfile_path as _bf_path
+    _brewfile = _bf_path(workDir, args.architecture)
+    if os.path.isfile(_brewfile):
+      info("brew: reusing %s (brew bundle) before resolution", _brewfile)
+      try:
+        _rc = subprocess.call(["brew", "bundle", "--file", _brewfile])
+      except OSError as _e:
+        _rc = 0  # brew absent: nothing bundled, per-recipe on-demand is the fallback
+        warning("brew: could not run 'brew bundle' (%s); using per-recipe "
+                "on-demand install.", _e)
+      if _rc != 0:
+        warning("brew: 'brew bundle --file %s' exited %d; falling back to "
+                "per-recipe on-demand install.", _brewfile, _rc)
+  return extra_env
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4495,32 +4528,8 @@ def doBuild(args, parser):
 
   has_sapling = identify_recipes(args, workDir)
 
-  extra_env = {"BITS_CONFIG_DIR": "/pkgdist.bits" if args.docker else os.path.abspath(args.configDir)}
-  extra_env.update(dict([e.partition('=')[::2] for e in args.environment]))
-  # --brew lets prefer_system_check scripts run `brew install <formula>` when a
-  # Homebrew-sourced system package is missing (macOS dev platform). The checks
-  # run unsandboxed during resolution and read this from the environment; the
-  # sandboxed build phase only symlinks the (now-present) Homebrew prefix.
-  if cfg.brew:
-    extra_env["BITS_BREW"] = "1"
+  extra_env = prepare_environment(args, cfg, workDir)
 
-  # Reuse a Brewfile recorded by a previous build (or `bits brew`): install it in
-  # one shot up front so the per-recipe on-demand `brew install` checks below are
-  # no-ops. Best-effort — per-recipe on-demand install remains the fallback.
-  if cfg.brew and not args.dryRun and str(args.architecture).startswith("osx"):
-    from bits_helpers.brew import default_brewfile_path as _bf_path
-    _brewfile = _bf_path(workDir, args.architecture)
-    if os.path.isfile(_brewfile):
-      info("brew: reusing %s (brew bundle) before resolution", _brewfile)
-      try:
-        _rc = subprocess.call(["brew", "bundle", "--file", _brewfile])
-      except OSError as _e:
-        _rc = 0  # brew absent: nothing bundled, per-recipe on-demand is the fallback
-        warning("brew: could not run 'brew bundle' (%s); using per-recipe "
-                "on-demand install.", _e)
-      if _rc != 0:
-        warning("brew: 'brew bundle --file %s' exited %d; falling back to "
-                "per-recipe on-demand install.", _brewfile, _rc)
   # ── Build manifest initialisation ─────────────────────────────────────────
   # The manifest is always written; it records every package, provider, and
   # checksum so the build can be reproduced later with --from-manifest.
