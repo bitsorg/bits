@@ -2898,6 +2898,23 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
   return cachedTarball, container_workDir, effective_checksum_mode, scriptDir, _reuse_relocations_file
 
 
+def compute_package_hashes(p, spec, specs, args, raw_architecture):
+  """Give *spec* its hashes. Called in build order, so the hashes of what it
+  depends on are already final."""
+  # Calculate the hashes. We do this in build order so that we can guarantee
+  # that the hashes of the dependencies are calculated first. Do this inside
+  # the main build loop to make sure that our dependencies have been assigned
+  # a single, definitive hash.
+  debug("Calculating hash.")
+  debug("develPkgs = %r", sorted(spec["package"] for spec in specs.values() if spec["is_devel_pkg"]))
+  storeHook(p, specs, args.defaults[0])
+  storeHashes(p, specs, considerRelocation=(
+    raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH
+  ))
+  debug("Hashes for recipe %s are %s (remote); %s (local)", p,
+        ", ".join(spec["remote_hashes"]), ", ".join(spec["local_hashes"]))
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -2923,18 +2940,7 @@ def build_one_package(p, ctx):
   debug("%s: Preparing (checking installed packages and cache)", package_label(spec))
   log_current_package(p, mainPackage, specs, getattr(args, "develPrefix", None))
 
-  # Calculate the hashes. We do this in build order so that we can guarantee
-  # that the hashes of the dependencies are calculated first. Do this inside
-  # the main build loop to make sure that our dependencies have been assigned
-  # a single, definitive hash.
-  debug("Calculating hash.")
-  debug("develPkgs = %r", sorted(spec["package"] for spec in specs.values() if spec["is_devel_pkg"]))
-  storeHook(p, specs, args.defaults[0])
-  storeHashes(p, specs, considerRelocation=(
-    raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH
-  ))
-  debug("Hashes for recipe %s are %s (remote); %s (local)", p,
-        ", ".join(spec["remote_hashes"]), ", ".join(spec["local_hashes"]))
+  compute_package_hashes(p, spec, specs, args, raw_architecture)
 
   # Direct deployment selection needs neither a modulefile nor an overlay.
   # Resolve the effective architecture (including share) before looking up
