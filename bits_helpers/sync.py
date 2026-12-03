@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from bits_helpers.cmd import execute
 from bits_helpers.log import debug, info, error, warning, dieOnError, ProgressPrint
-from bits_helpers.utilities import resolve_store_path, resolve_links_path, symlink, ver_rev
+from bits_helpers.utilities import resolve_store_path, resolve_links_path, symlink, tarball_name, ver_rev
 from bits_helpers.arch import effective_arch
 from bits_helpers.rev_index import REVISION_TOKEN_PATTERN
 from bits_helpers import site
@@ -1485,8 +1485,7 @@ class Boto3RemoteSync(RemoteSync):
     if not self.writeStore:
       return False
     arch = effective_arch(spec, architecture or self.architecture)
-    tarball = "{package}-{ver_rev}.{architecture}.tar.gz".format(
-        package=spec["package"], ver_rev=ver_rev(spec), architecture=arch)
+    tarball = tarball_name(spec, arch)
     tar_path = os.path.join(resolve_store_path(arch, spec["hash"]), tarball)
     return self._s3_key_exists(tar_path)
 
@@ -1808,8 +1807,7 @@ class Boto3RemoteSync(RemoteSync):
     # This removes the whole class of pointer-consistency bugs (one-sided state,
     # dist "Conflicts detected", orphan links) outright: an object either exists
     # at its hash or it does not.
-    tarball = "{package}-{ver_rev}.{architecture}.tar.gz".format(
-        package=spec["package"], ver_rev=ver_rev(spec), architecture=arch)
+    tarball = tarball_name(spec, arch)
     tar_path = os.path.join(resolve_store_path(arch, spec["hash"]), tarball)
 
     # Content-addressed dedup: if an object already exists at the designated

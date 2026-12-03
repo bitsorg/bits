@@ -35,7 +35,7 @@ from bits_helpers.log import debug, info, warning, dieOnError, ProgressPrint
 from bits_helpers.rev_index import REVISION_TOKEN_PATTERN
 from bits_helpers.source_store import store_token
 from bits_helpers.sync import RemoteSync, binary_redistributable, writer_name
-from bits_helpers.utilities import resolve_store_path, ver_rev
+from bits_helpers.utilities import resolve_store_path, tarball_name
 
 SCHEME = "bits-store+"
 RESTRICTED = "restricted"  # at the service's root: builds that may not be redistributed
@@ -351,7 +351,7 @@ class BitsStoreSync(RemoteSync):
     if not self.writeStore:
       return None
     arch = effective_arch(spec, self.architecture)
-    name = "{}-{}.{}.tar.gz".format(spec["package"], ver_rev(spec), arch)
+    name = tarball_name(spec, arch)
     if not (_NAME.fullmatch(name) and _NAME.fullmatch(spec["version"]) and _HASH.fullmatch(spec["hash"])):
       raise StoreWriteError("%s (%s): not a name bits-store takes" % (name, spec["hash"]))
     path = os.path.join(self.workdir, resolve_store_path(arch, spec["hash"]), name)
