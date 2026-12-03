@@ -3403,6 +3403,38 @@ def devel_package_unchanged(spec, args, workDir):
   return False
 
 
+def use_installed_or_clear(spec, args, workDir, buildWorkDir, syncHelper):
+  """True when the package is installed with the selected hash. Otherwise
+  whatever is in its install directory is removed."""
+  # Now that we have all the information about the package we want to build, let's
+  # check if it wasn't built / unpacked already.
+  hashPath = _pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)
+  own_install_dir(workDir, hashPath)     # removed below: never another's
+  hashFile = hashPath + "/.build-hash"
+  # If the folder is a symlink that resolves to an existing directory,
+  # we consider it to be on CVMFS and take the hash for good.
+  # We must also check os.path.isdir() (which follows symlinks) so that
+  # dangling symlinks — e.g. created by a previous interrupted run that
+  # wrote fetch_symlinks() entries before the actual tarball existed —
+  # are NOT mistaken for a successfully installed package.
+  # Development packages have their own rebuild-detection logic above.
+  # spec["hash"] is only useful here for regular packages.
+  if handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hashPath):
+    return True
+
+  if os.path.islink(hashPath) and os.path.isdir(hashPath):
+    fileHash = spec["hash"]
+  else:
+    fileHash = readHashFile(hashFile)
+  if fileHash != "0":
+    debug("Mismatch between local area (%s) and the one which I should build (%s). Redoing.",
+          fileHash, spec["hash"])
+  # shutil.rmtree under Python 2 fails when hashFile is unicode and the
+  # directory contains files with non-ASCII names, e.g. Golang/Boost.
+  shutil.rmtree(dirname(hashFile).encode("utf-8"), True)
+  return False
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -3499,32 +3531,8 @@ def build_one_package(p, ctx):
   if devel_package_unchanged(spec, args, workDir):
     return
 
-  # Now that we have all the information about the package we want to build, let's
-  # check if it wasn't built / unpacked already.
-  hashPath = _pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)
-  own_install_dir(workDir, hashPath)     # removed below: never another's
-  hashFile = hashPath + "/.build-hash"
-  # If the folder is a symlink that resolves to an existing directory,
-  # we consider it to be on CVMFS and take the hash for good.
-  # We must also check os.path.isdir() (which follows symlinks) so that
-  # dangling symlinks — e.g. created by a previous interrupted run that
-  # wrote fetch_symlinks() entries before the actual tarball existed —
-  # are NOT mistaken for a successfully installed package.
-  # Development packages have their own rebuild-detection logic above.
-  # spec["hash"] is only useful here for regular packages.
-  if handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hashPath):
+  if use_installed_or_clear(spec, args, workDir, buildWorkDir, syncHelper):
     return
-
-  if os.path.islink(hashPath) and os.path.isdir(hashPath):
-    fileHash = spec["hash"]
-  else:
-    fileHash = readHashFile(hashFile)
-  if fileHash != "0":
-    debug("Mismatch between local area (%s) and the one which I should build (%s). Redoing.",
-          fileHash, spec["hash"])
-  # shutil.rmtree under Python 2 fails when hashFile is unicode and the
-  # directory contains files with non-ASCII names, e.g. Golang/Boost.
-  shutil.rmtree(dirname(hashFile).encode("utf-8"), True)
 
   tar_hash_dir = os.path.join(workDir, resolve_store_path(effective_arch(spec, args.architecture), spec["hash"]))
   debug("Looking for cached tarball in %s", tar_hash_dir)
