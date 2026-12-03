@@ -2550,6 +2550,120 @@ def host_dirs_read_only(work_dir, container_work_dir, reference_sources):
   return out
 
 
+def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_architecture,
+                        develPrefix, cachedTarball, _reuse_relocations_file):
+  """The environment build.sh runs in for *spec*: its identity, dependencies, sources
+  and patches, hooks, the pip index and pin, --environment and its tracked variables.
+  Returns it as (name, value) pairs, the bits directory, the --environment names given
+  without a value (taken from bits' own environment), and the string values as a dict."""
+  # Define the environment so that it can be passed up to the
+  # actual build script
+  bits_dir = dirname(dirname(realpath(__file__)))
+  buildEnvironment = [
+    ("BITS_REUSE_RELOCATIONS_FILE", _reuse_relocations_file),
+    ("ARCHITECTURE", raw_architecture),
+    ("EFFECTIVE_ARCHITECTURE", effective_arch(spec, args.architecture)),
+    ("BUILD_REQUIRES", " ".join(spec["build_requires"])),
+    ("CACHED_TARBALL", cachedTarball),
+    ("BITS_TARBALL_VOUCHED", "1" if cachedTarball and spec.get("_tarball_vouched") else ""),
+    ("CAN_DELETE", args.aggressiveCleanup and "1" or ""),
+    # Whether a write store will need this package's tarball for upload. Under
+    # --aggressive-cleanup the build script otherwise skips creating the tarball
+    # (to save space), but doFinalSync still needs it to upload — so keep it when
+    # a write store is configured. The space is reclaimed after upload below.
+    ("BITS_HAS_WRITE_STORE", "1" if getattr(syncHelper, "writeStore", "") else ""),
+    ("COMMIT_HASH", short_commit_hash(spec)),
+    # The machine the build runs on (a container's hostname is not it): on top of the log.
+    ("BITS_BUILD_HOST", socket.gethostname()),
+    ("DEPS_HASH", spec.get("deps_hash", "")),
+    ("DEVEL_HASH", spec.get("devel_hash", "")),
+    ("DEVEL_PREFIX", develPrefix),
+    ("BUILD_FAMILY", spec["build_family"]),
+    ("GIT_COMMITTER_NAME", "unknown"),
+    ("GIT_COMMITTER_EMAIL", "unknown"),
+    ("INCREMENTAL_BUILD_HASH", spec.get("incremental_hash", "0")),
+    # The final (top-level) package builds alone once its dependencies finish,
+    # so give it the full -j instead of the per-builder share (builders=1).
+    # mainPackage is buildOrder[-1] (in --only-deps it is popped off and never
+    # built, so nothing matches and nothing is unleashed). No-op for
+    # --builders == 1, keeping the common path byte-identical.
+    ("JOBS", str(effective_jobs(
+      args.jobs, spec,
+      builders=(1 if (cfg.unleash_final
+                      and args.builders > 1
+                      and spec["package"] == mainPackage)
+                else args.builders),
+      oversubscribe=cfg.oversubscribe,
+      default_mem_per_job=cfg.mem_per_job_default))),
+    # bits-recipe-tools run UnitTest() for the top package only (TestRecipe).
+    ("BITS_RUN_TESTS", "1" if getattr(args, "runTests", False) and spec["package"] == mainPackage else ""),
+    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if spec["package"] == mainPackage else ""),
+    ("PKGFAMILY", spec.get("pkg_family", "")),
+    ("PKGHASH", spec["hash"]),
+    ("PKGNAME", spec["package"]),
+    ("PKGDIR", spec["pkgdir"]),
+    ("PKGREVISION", spec["revision"]),
+    ("PKGVERSION", spec["version"]),
+    ("BITS_MODULE_VIEW", "1" if spec.get("view") else ""),
+    ("RELOCATE_PATHS", " ".join(spec.get("relocate_paths", []))),
+    ("REQUIRES", " ".join(spec["requires"])),
+    ("RUNTIME_REQUIRES", " ".join(spec["runtime_requires"])),
+    ("FULL_RUNTIME_REQUIRES", " ".join(spec["full_runtime_requires"])),
+    ("FULL_BUILD_REQUIRES", " ".join(spec["full_build_requires"])),
+    ("FULL_REQUIRES", " ".join(spec["full_requires"])),
+    ("BITS_PREFER_SYSTEM_KEY", spec.get("key", "")),
+    ("BITS_SCRIPT_DIR", "/bits" if args.docker else bits_dir),
+    # In legacy mode (aliBuild/alidist) recipes patch their source in place;
+    # build_template.sh makes a private writable copy so the shared read-only
+    # SOURCES tree is never mutated. Empty (off) for modern out-of-tree builds.
+    ("BITS_PRIVATE_SOURCE", "1" if not getattr(args, "initdotshFromModules", True) else ""),
+    # fetch_cache: true (issue #129), relative to WORK_DIR; empty when off.
+    ("BITS_FETCH_CACHE", fetch_cache.relative_dir(spec, effective_arch(spec, args.architecture))
+     if fetch_cache.enabled(spec, getattr(args, "fetchCache", "")) else ""),
+  ]
+  if getattr(args, "confineWorkDir", False) and args.docker:
+    buildEnvironment.append(("BITS_CONFINE_WORK_DIR", "1"))   # build_template.sh: its own paths only
+  if "sources" in spec:
+    for idx, src in enumerate(spec["sources"]):
+      url, _ = parse_checksum_entry(src)   # strip any ,algo:digest suffix
+      buildEnvironment.append(("SOURCE%s" % idx, basename(url)))
+    buildEnvironment.append(("SOURCE_COUNT", str(len(spec["sources"]))))
+  else:
+    buildEnvironment.append(("SOURCE_COUNT", "0"))
+  if "patches" in spec:
+    for idx, src in enumerate(spec["patches"]):
+      patch_name, _ = parse_checksum_entry(src)  # strip any ,algo:digest suffix
+      buildEnvironment.append(("PATCH%s" % idx, basename(patch_name)))
+    buildEnvironment.append(("PATCH_COUNT", str(len(spec["patches"]))))
+  else:
+    buildEnvironment.append(("PATCH_COUNT", "0"))
+  # Add resolved hooks as environment variables (POST_INSTALL -> POST_INSTALL_HOOKS)
+  buildEnvironment.extend(hooks_env(spec.get("hook", {})))
+
+  # pip's index: the site's bits-store /pypi when it answers (before -e, which wins)
+  buildEnvironment += pypi_index.build_environment(bool(getattr(args, "docker", False)),
+                                                   getattr(args, "dockerImage", None))
+  if spec.get("pip_build"):
+    buildEnvironment.append(("BITS_PIP_BUILD", spec["pip_build"]))   # PythonPipRecipe reads it
+  if pip_recipe(spec.get("recipe")) and not cachedTarball:   # the file the first build installed (pip_pins)
+    _pin_key = pip_pins.key(spec, specs, effective_arch(spec, args.architecture))
+    spec["pip_pin"] = pip_pins.read(syncHelper, _pin_key)
+    if spec["pip_pin"]:
+      buildEnvironment.append(("BITS_PIP_PIN", "%(file)s %(sha256)s" % spec["pip_pin"]))
+
+  # Add the extra environment as passed from the command line.
+  _cli_env, _cli_names = cli_environment(args.environment)
+  buildEnvironment += _cli_env
+
+  # Add the computed track_env environment
+  buildEnvironment += [(key, value) for key, value in spec.get("track_env", {}).items()]
+
+
+  # What the macOS sandbox lets this package's build write is derived from it.
+  _pkg_env = {k: v for k, v in buildEnvironment if isinstance(v, str)}
+  return buildEnvironment, bits_dir, _cli_names, _pkg_env
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -3395,111 +3509,9 @@ def build_one_package(p, ctx):
     "notice_block": _notice_block(spec),
   })
 
-  # Define the environment so that it can be passed up to the
-  # actual build script
-  bits_dir = dirname(dirname(realpath(__file__)))
-  buildEnvironment = [
-    ("BITS_REUSE_RELOCATIONS_FILE", _reuse_relocations_file),
-    ("ARCHITECTURE", raw_architecture),
-    ("EFFECTIVE_ARCHITECTURE", effective_arch(spec, args.architecture)),
-    ("BUILD_REQUIRES", " ".join(spec["build_requires"])),
-    ("CACHED_TARBALL", cachedTarball),
-    ("BITS_TARBALL_VOUCHED", "1" if cachedTarball and spec.get("_tarball_vouched") else ""),
-    ("CAN_DELETE", args.aggressiveCleanup and "1" or ""),
-    # Whether a write store will need this package's tarball for upload. Under
-    # --aggressive-cleanup the build script otherwise skips creating the tarball
-    # (to save space), but doFinalSync still needs it to upload — so keep it when
-    # a write store is configured. The space is reclaimed after upload below.
-    ("BITS_HAS_WRITE_STORE", "1" if getattr(syncHelper, "writeStore", "") else ""),
-    ("COMMIT_HASH", short_commit_hash(spec)),
-    # The machine the build runs on (a container's hostname is not it): on top of the log.
-    ("BITS_BUILD_HOST", socket.gethostname()),
-    ("DEPS_HASH", spec.get("deps_hash", "")),
-    ("DEVEL_HASH", spec.get("devel_hash", "")),
-    ("DEVEL_PREFIX", develPrefix),
-    ("BUILD_FAMILY", spec["build_family"]),
-    ("GIT_COMMITTER_NAME", "unknown"),
-    ("GIT_COMMITTER_EMAIL", "unknown"),
-    ("INCREMENTAL_BUILD_HASH", spec.get("incremental_hash", "0")),
-    # The final (top-level) package builds alone once its dependencies finish,
-    # so give it the full -j instead of the per-builder share (builders=1).
-    # mainPackage is buildOrder[-1] (in --only-deps it is popped off and never
-    # built, so nothing matches and nothing is unleashed). No-op for
-    # --builders == 1, keeping the common path byte-identical.
-    ("JOBS", str(effective_jobs(
-      args.jobs, spec,
-      builders=(1 if (cfg.unleash_final
-                      and args.builders > 1
-                      and spec["package"] == mainPackage)
-                else args.builders),
-      oversubscribe=cfg.oversubscribe,
-      default_mem_per_job=cfg.mem_per_job_default))),
-    # bits-recipe-tools run UnitTest() for the top package only (TestRecipe).
-    ("BITS_RUN_TESTS", "1" if getattr(args, "runTests", False) and spec["package"] == mainPackage else ""),
-    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if spec["package"] == mainPackage else ""),
-    ("PKGFAMILY", spec.get("pkg_family", "")),
-    ("PKGHASH", spec["hash"]),
-    ("PKGNAME", spec["package"]),
-    ("PKGDIR", spec["pkgdir"]),
-    ("PKGREVISION", spec["revision"]),
-    ("PKGVERSION", spec["version"]),
-    ("BITS_MODULE_VIEW", "1" if spec.get("view") else ""),
-    ("RELOCATE_PATHS", " ".join(spec.get("relocate_paths", []))),
-    ("REQUIRES", " ".join(spec["requires"])),
-    ("RUNTIME_REQUIRES", " ".join(spec["runtime_requires"])),
-    ("FULL_RUNTIME_REQUIRES", " ".join(spec["full_runtime_requires"])),
-    ("FULL_BUILD_REQUIRES", " ".join(spec["full_build_requires"])),
-    ("FULL_REQUIRES", " ".join(spec["full_requires"])),
-    ("BITS_PREFER_SYSTEM_KEY", spec.get("key", "")),
-    ("BITS_SCRIPT_DIR", "/bits" if args.docker else bits_dir),
-    # In legacy mode (aliBuild/alidist) recipes patch their source in place;
-    # build_template.sh makes a private writable copy so the shared read-only
-    # SOURCES tree is never mutated. Empty (off) for modern out-of-tree builds.
-    ("BITS_PRIVATE_SOURCE", "1" if not getattr(args, "initdotshFromModules", True) else ""),
-    # fetch_cache: true (issue #129), relative to WORK_DIR; empty when off.
-    ("BITS_FETCH_CACHE", fetch_cache.relative_dir(spec, effective_arch(spec, args.architecture))
-     if fetch_cache.enabled(spec, getattr(args, "fetchCache", "")) else ""),
-  ]
-  if getattr(args, "confineWorkDir", False) and args.docker:
-    buildEnvironment.append(("BITS_CONFINE_WORK_DIR", "1"))   # build_template.sh: its own paths only
-  if "sources" in spec:
-    for idx, src in enumerate(spec["sources"]):
-      url, _ = parse_checksum_entry(src)   # strip any ,algo:digest suffix
-      buildEnvironment.append(("SOURCE%s" % idx, basename(url)))
-    buildEnvironment.append(("SOURCE_COUNT", str(len(spec["sources"]))))
-  else:
-    buildEnvironment.append(("SOURCE_COUNT", "0"))
-  if "patches" in spec:
-    for idx, src in enumerate(spec["patches"]):
-      patch_name, _ = parse_checksum_entry(src)  # strip any ,algo:digest suffix
-      buildEnvironment.append(("PATCH%s" % idx, basename(patch_name)))
-    buildEnvironment.append(("PATCH_COUNT", str(len(spec["patches"]))))
-  else:
-    buildEnvironment.append(("PATCH_COUNT", "0"))
-  # Add resolved hooks as environment variables (POST_INSTALL -> POST_INSTALL_HOOKS)
-  buildEnvironment.extend(hooks_env(spec.get("hook", {})))
-
-  # pip's index: the site's bits-store /pypi when it answers (before -e, which wins)
-  buildEnvironment += pypi_index.build_environment(bool(getattr(args, "docker", False)),
-                                                   getattr(args, "dockerImage", None))
-  if spec.get("pip_build"):
-    buildEnvironment.append(("BITS_PIP_BUILD", spec["pip_build"]))   # PythonPipRecipe reads it
-  if pip_recipe(spec.get("recipe")) and not cachedTarball:   # the file the first build installed (pip_pins)
-    _pin_key = pip_pins.key(spec, specs, effective_arch(spec, args.architecture))
-    spec["pip_pin"] = pip_pins.read(syncHelper, _pin_key)
-    if spec["pip_pin"]:
-      buildEnvironment.append(("BITS_PIP_PIN", "%(file)s %(sha256)s" % spec["pip_pin"]))
-
-  # Add the extra environment as passed from the command line.
-  _cli_env, _cli_names = cli_environment(args.environment)
-  buildEnvironment += _cli_env
-
-  # Add the computed track_env environment
-  buildEnvironment += [(key, value) for key, value in spec.get("track_env", {}).items()]
-
-
-  # What the macOS sandbox lets this package's build write is derived from it.
-  _pkg_env = {k: v for k, v in buildEnvironment if isinstance(v, str)}
+  buildEnvironment, bits_dir, _cli_names, _pkg_env = package_environment(
+      spec, specs, args, cfg, syncHelper, mainPackage, raw_architecture, develPrefix,
+      cachedTarball, _reuse_relocations_file)
 
   # In case the --docker options is passed, we setup a docker container which
   # will perform the actual build. Otherwise build as usual using bash.
