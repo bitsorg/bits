@@ -122,7 +122,11 @@ class TestOpsPipeline(unittest.TestCase):
         db.migrate(conn)
         get.return_value, req.return_value = _vars("testbed"), FakeResp(200, {})
         hints = lambda: conn.execute("SELECT pipeline_id, kind FROM hints").fetchall()
-        self.assertEqual(self.client.post("/ops/pipeline/15/cancel", headers=self._hdr("alice")).status_code, 200)
+        with patch("console_backend.orch.reconcile.settle_now") as now:
+            self.assertEqual(self.client.post("/ops/pipeline/15/retry", headers=self._hdr("alice")).status_code, 200)
+            self.assertEqual(now.call_args.args[2], "15")                # settled at once
+            self.assertEqual(self.client.post("/ops/pipeline/15/cancel", headers=self._hdr("alice")).status_code, 200)
+            self.assertEqual(now.call_count, 2)
         self.assertEqual([tuple(h) for h in hints()], [(15, "canceled")])
         self.assertEqual(self.client.delete("/ops/pipeline/15", headers=self._hdr("alice")).status_code, 200)
         self.assertEqual([tuple(h) for h in hints()], [(15, "deleted")])

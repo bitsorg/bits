@@ -381,12 +381,14 @@ async def _ops_pipeline_ctx(request, pid, gone_ok=False):
 log = logging.getLogger("console_backend.main")
 
 
-async def _look_again(pid, kind):
-    """The orchestrator looks at the pipeline on its next pass (its builds' list
-    follows a cancel, retry or delete then); best effort."""
+async def _look_again(pid, kind, forge=None):
+    """The orchestrator looks at the pipeline on its next pass; with *forge* (a cancel
+    or retry) its row is settled now too, so the console shows it at once. Best effort."""
     def write():
         with orch_api._open() as conn:
             orch_reconcile.add_hint(conn, int(pid), kind)
+            if forge is not None:
+                orch_reconcile.settle_now(conn, forge, pid)
     try:
         await run_in_threadpool(write)
     except Exception as e:                       # no orchestrator: nothing to tell
@@ -400,7 +402,7 @@ async def ops_cancel(pid: str, request: Request):
         await run_in_threadpool(forge.cancel_pipeline, pid)
     except forge_ops.ForgeError as e:
         raise _forge_failed(e)
-    await _look_again(pid, "canceled")
+    await _look_again(pid, "canceled", forge)
     audit.record("ops_cancel", user=user, community=community, pipeline=pid, principal="human")
     return {"status": "canceled"}
 
@@ -412,7 +414,7 @@ async def ops_retry(pid: str, request: Request):
         await run_in_threadpool(forge.retry_pipeline, pid)
     except forge_ops.ForgeError as e:
         raise _forge_failed(e)
-    await _look_again(pid, "retried")
+    await _look_again(pid, "retried", forge)
     audit.record("ops_retry", user=user, community=community, pipeline=pid, principal="human")
     return {"status": "retried"}
 

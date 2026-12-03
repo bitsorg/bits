@@ -359,9 +359,14 @@ def apply_hints(conn, reader):
 
 
 def _set_outcome(conn, r, outcome, jobs_json, extra=None):
+    """Record *outcome* for row *r*, unless another writer changed it since *r* was read
+    (the worker and the backend's settle_now): that one decided, and nothing is written."""
     with db.transaction(conn):
-        conn.execute("UPDATE pipelines SET outcome = ?, jobs = ?, checked_ms = ?"
-                     " WHERE id = ?", (outcome, jobs_json, db.now_ms(), r["id"]))
+        if not conn.execute("UPDATE pipelines SET outcome = ?, jobs = ?, checked_ms = ?"
+                            " WHERE id = ? AND outcome IS ? AND checked_ms IS ?",
+                            (outcome, jobs_json, db.now_ms(), r["id"], r["outcome"],
+                             r["checked_ms"])).rowcount:
+            return False
         if outcome == r["outcome"]:
             if outcome == "failed" and jobs_json != r["jobs"]:
                 # A job failed after the build did (an on_failure job): collect again;
@@ -437,6 +442,19 @@ def settle(conn, reader):
             extra["stale"] = True
         changed += _set_outcome(conn, r, outcome, json.dumps(summary), extra)
     return changed
+
+
+def settle_now(conn, reader, pid):
+    """Decide a recorded pipeline's outcome now, from its jobs: after a retry or cancel
+    from the console, its row shows it at once, not a pass later. False if unknown."""
+    r = conn.execute("SELECT * FROM pipelines WHERE id = ? AND is_build = 1", (int(pid),)).fetchone()
+    if r is None:
+        return False
+    jobs = reader.pipeline_jobs(r["id"])
+    summary = _with_host(None, job_summary(jobs), _old_jobs(r))   # no log read: the worker's
+    extra = {"failed_jobs": [j["name"] for j in summary
+                             if j.get("status") == "failed" and not j.get("allow_failure")]}
+    return _set_outcome(conn, r, outcome_from_jobs(r["gl_status"], jobs), json.dumps(summary), extra)
 
 
 # --- builds from the S3 index ---------------------------------------------

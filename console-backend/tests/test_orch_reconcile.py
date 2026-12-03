@@ -262,6 +262,29 @@ class ReconcileTest(_DB):
         self.assertEqual(len(self._kinds()), 3)
         self.assertEqual(events.verify(self.conn)[1], None)
 
+    def test_a_retry_is_settled_at_once(self):
+        self.gl.add(1, status="failed", jobs=[_job(10, "build", "failed")])
+        self._pass()
+        self.assertEqual(self._row(1)["outcome"], "failed")
+        # Retried from the console: GitLab has a new attempt, not started yet.
+        self.gl.jobs[1] = [_job(10, "build", "failed"), _job(11, "build", "pending")]
+        self.assertTrue(reconcile.settle_now(self.conn, self.gl, 1))
+        self.assertEqual(self._row(1)["outcome"], "running")
+        self.assertEqual(self._kinds()[-1], "pipeline.running")
+        self.assertFalse(reconcile.settle_now(self.conn, self.gl, 1))    # nothing new: no event
+        self.assertFalse(reconcile.settle_now(self.conn, self.gl, 99))   # not recorded: not asked
+        self.assertNotIn(("jobs", 99), self.gl.calls)
+
+    def test_a_settle_that_read_the_row_before_a_retry_does_not_undo_it(self):
+        self.gl.add(1, status="failed", jobs=[_job(10, "build", "failed")])
+        self._pass()
+        stale = self._row(1)                               # the worker read the row...
+        self.gl.jobs[1] = [_job(10, "build", "failed"), _job(11, "build", "pending")]
+        self.assertTrue(reconcile.settle_now(self.conn, self.gl, 1))   # ...then a retry landed
+        self.assertFalse(reconcile._set_outcome(self.conn, stale, "failed", "[]"))
+        self.assertEqual(self._row(1)["outcome"], "running")
+        self.assertEqual(self._kinds().count("pipeline.running"), 1)
+
     def test_variables_are_read_once_and_non_builds_are_kept_aside(self):
         self.gl.add(1)
         self.gl.add(2, source="push", package="")      # Pages / push pipeline
