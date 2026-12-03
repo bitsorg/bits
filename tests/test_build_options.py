@@ -1000,5 +1000,55 @@ class TestResolveHashInputs(unittest.TestCase):
       self.resolve(specs, ["a"])
 
 
+class TestLoadDefaults(unittest.TestCase):
+  def load(self, meta=None, parse_error=None, **given):
+    meta = meta if meta is not None else {}
+    args = Namespace(**dict(dict(disable=["cli"], architecture="a", configDir="/recipes",
+                                 defaults=["release", "gcc15"], initdotshFromModules=None),
+                            **given))
+    parser = mock.Mock()
+    with mock.patch.object(build, "parseDefaults",
+                           return_value=(parse_error, {"o": 1}, {"t": 1}, meta)) as parsed, \
+         mock.patch.object(build, "providers_and_defaults",
+                           return_value=({"o": 2}, {"t": 2}, meta, ["/p"], ["/p"])) as provided, \
+         mock.patch.object(build, "announce_providers") as announced, \
+         mock.patch.object(build, "getConfigPaths", return_value=["/recipes"]), \
+         mock.patch.object(build, "info"), mock.patch("bits_helpers.log.error"):
+      got = build.load_defaults(args, parser, ["ROOT"], "/w", "main")
+    return got, parsed, provided, announced, args, parser
+
+  def test_what_the_second_read_gives_is_returned(self):
+    got, parsed, provided, announced, _, _ = self.load()
+    self.assertEqual(got, ({"o": 2}, {"t": 2}, {}, ["/p"], False))
+    # the providers are told what the command line disabled, before the first read added to it
+    self.assertEqual(provided.call_args[0][4], ["cli"])
+    self.assertEqual(provided.call_args[0][5:7], ({"o": 1}, {"t": 1}))
+    announced.assert_called_once_with(["/p"])
+
+  def test_the_reader_resolves_variables_and_marks_the_init_mode(self):
+    _, parsed, _, _, args, parser = self.load()
+    reader = parsed.call_args[0][1]
+    with mock.patch.object(build, "readDefaults", return_value=({"m": 1}, "body")) as read, \
+         mock.patch.object(build, "resolve_defaults_variables") as resolved, \
+         mock.patch.object(build, "add_initdotsh_hash_marker") as marked:
+      self.assertEqual(reader(), ({"m": 1}, "body"))
+    self.assertEqual(read.call_args[0], ("/recipes", ["release", "gcc15"], parser.error, "a"))
+    resolved.assert_called_once_with({"m": 1}, args, "main")
+    marked.assert_called_once()
+
+  def test_defaults_that_cannot_be_read_stop_the_build(self):
+    with self.assertRaises(SystemExit):
+      self.load(parse_error="bad defaults")
+
+  def test_a_defaults_name_with_no_file_anywhere_stops_the_build(self):
+    with self.assertRaises(SystemExit):
+      self.load({"_missing_defaults": ["gcc15"]})
+    self.load({"_missing_defaults": ["release"]})      # injected, and optional
+
+  def test_dependency_roots_on_cmake_prefix_path_when_the_defaults_say_so(self):
+    self.assertIs(self.load({"env": {"BITS_LEGACY_CMAKE_PREFIX_PATH": " On "}})[0][4], True)
+    self.assertIs(self.load({"env": {"BITS_LEGACY_CMAKE_PREFIX_PATH": "0"}})[0][4], False)
+
+
 if __name__ == "__main__":
   unittest.main()
