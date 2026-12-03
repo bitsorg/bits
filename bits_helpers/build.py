@@ -2915,6 +2915,24 @@ def compute_package_hashes(p, spec, specs, args, raw_architecture):
         ", ".join(spec["remote_hashes"]), ", ".join(spec["local_hashes"]))
 
 
+def warn_shared_with_arch_deps(spec, specs):
+  """Warn when a package shared between architectures depends on one that is not."""
+  # Warn if a package declares architecture: share but has arch-specific
+  # deps — the shared label would be misleading in that case because its
+  # hash (and therefore install path) will differ across platforms.
+  if spec.get("architecture") == SHARED_ARCH:
+    arch_specific_deps = [
+      dep for dep in spec.get("requires", [])
+      if dep != "defaults-release" and specs[dep].get("architecture") != SHARED_ARCH
+    ]
+    if arch_specific_deps:
+      warning(
+        "Package %s declares 'architecture: share' but depends on "
+        "arch-specific package(s): %s. Its hash may differ across platforms.",
+        spec["package"], ", ".join(arch_specific_deps),
+      )
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -3022,20 +3040,7 @@ def build_one_package(p, ctx):
           _record_package(args, spec, "already_installed", workDir)
         return
 
-  # Warn if a package declares architecture: share but has arch-specific
-  # deps — the shared label would be misleading in that case because its
-  # hash (and therefore install path) will differ across platforms.
-  if spec.get("architecture") == SHARED_ARCH:
-    arch_specific_deps = [
-      dep for dep in spec.get("requires", [])
-      if dep != "defaults-release" and specs[dep].get("architecture") != SHARED_ARCH
-    ]
-    if arch_specific_deps:
-      warning(
-        "Package %s declares 'architecture: share' but depends on "
-        "arch-specific package(s): %s. Its hash may differ across platforms.",
-        spec["package"], ", ".join(arch_specific_deps),
-      )
+  warn_shared_with_arch_deps(spec, specs)
 
   if spec["is_devel_pkg"] and getattr(syncHelper, "writeStore", None):
     warning("Disabling remote write store from now since %s is a development package.", spec["package"])
