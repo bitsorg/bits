@@ -4448,6 +4448,36 @@ def make_scheduler(args, cfg, buildOrder, workDir):
   return scheduler
 
 
+def start_prefetch(args, cfg, specs, buildOrder, _states, syncHelper, workDir, raw_architecture):
+  """Remove the download claims a killed run left, then start fetching the tarballs
+  and sources the plan (*_states*) wants, in the background. Returns the pool and its
+  futures: (None, []) when prefetch is off, nothing is wanted or there is no store."""
+  # --- Stale sentinel cleanup -------------------------------------------------
+  # Before the prefetch pool starts: the claims a killed run left, not a live one's.
+  remove_stale_sentinels(workDir)
+
+  # --- Optional prefetch pool -------------------------------------------------
+  # Default (-1) means "auto": scale with the number of builders so that, on the
+  # serial preparation loop, downloads overlap instead of blocking — capped at 4
+  # to avoid hammering the store.  0 explicitly disables prefetch; N>0 forces N.
+  _prefetch_workers = cfg.prefetch_workers
+  if _prefetch_workers < 0:
+    _prefetch_workers = min(max(int(getattr(args, "builders", 1)), 1), 4)
+  _prefetch_executor, _prefetch_futures = None, []
+  _prefetch_order = prefetch_wanted(buildOrder, _states)
+  if _prefetch_workers > 0 and _prefetch_order and not isinstance(syncHelper, NoRemoteSync):
+    debug("Starting %d prefetch worker(s)", _prefetch_workers)
+    _prefetch_executor = concurrent.futures.ThreadPoolExecutor(
+        max_workers=_prefetch_workers,
+        thread_name_prefix="bits-prefetch",
+    )
+    _prefetch_futures = [
+        _prefetch_executor.submit(_prefetch_package, specs[_pkg], syncHelper, workDir,
+                                  args.architecture, raw_architecture, sources=_src)
+        for _pkg, _src in _prefetch_order]
+  return _prefetch_executor, _prefetch_futures
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5106,29 +5136,8 @@ def doBuild(args, parser):
 
   scheduler = make_scheduler(args, cfg, buildOrder, workDir)
 
-  # --- Stale sentinel cleanup -------------------------------------------------
-  # Before the prefetch pool starts: the claims a killed run left, not a live one's.
-  remove_stale_sentinels(workDir)
-
-  # --- Optional prefetch pool -------------------------------------------------
-  # Default (-1) means "auto": scale with the number of builders so that, on the
-  # serial preparation loop, downloads overlap instead of blocking — capped at 4
-  # to avoid hammering the store.  0 explicitly disables prefetch; N>0 forces N.
-  _prefetch_workers = cfg.prefetch_workers
-  if _prefetch_workers < 0:
-    _prefetch_workers = min(max(int(getattr(args, "builders", 1)), 1), 4)
-  _prefetch_executor, _prefetch_futures = None, []
-  _prefetch_order = prefetch_wanted(buildOrder, _states)
-  if _prefetch_workers > 0 and _prefetch_order and not isinstance(syncHelper, NoRemoteSync):
-    debug("Starting %d prefetch worker(s)", _prefetch_workers)
-    _prefetch_executor = concurrent.futures.ThreadPoolExecutor(
-        max_workers=_prefetch_workers,
-        thread_name_prefix="bits-prefetch",
-    )
-    _prefetch_futures = [
-        _prefetch_executor.submit(_prefetch_package, specs[_pkg], syncHelper, workDir,
-                                  args.architecture, raw_architecture, sources=_src)
-        for _pkg, _src in _prefetch_order]
+  _prefetch_executor, _prefetch_futures = start_prefetch(
+      args, cfg, specs, buildOrder, _states, syncHelper, workDir, raw_architecture)
 
   # Default build_family for the final banner, matching the in-loop formula
   # (build.py sets it per-package below). Needed so a reused/skipped MAIN package
