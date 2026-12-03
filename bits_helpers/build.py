@@ -3308,35 +3308,9 @@ def reuse_from_symlinks(p, spec, cfg, args, workDir):
   return False
 
 
-def build_one_package(p, ctx):
-  """Process one package from the build order: hash, resolve reuse, set up
-  the build command, and register its scheduler download/build tasks. A bare
-  return skips the package (the former loop-level continue)."""
-  args = ctx.args
-  cfg = ctx.cfg
-  specs = ctx.specs
-  workDir = ctx.workDir
-  syncHelper = ctx.syncHelper
-  scheduler = ctx.scheduler
-  mainPackage = ctx.mainPackage
-  raw_architecture = ctx.raw_architecture
-  develPackageBranch = ctx.develPackageBranch
-  defaultsMeta = ctx.defaultsMeta
-  buildTargets = ctx.buildTargets
-  _prefetch_executor = ctx.prefetch_executor
-  _cmake_prefix_env = ctx.cmake_prefix_env
-  specs_for_checksum_phase = ctx.specs_for_checksum_phase
-  monitoredDirs = ctx.monitoredDirs
-
-  spec = specs[p]
-  debug("%s: Preparing (checking installed packages and cache)", package_label(spec))
-  log_current_package(p, mainPackage, specs, getattr(args, "develPrefix", None))
-
-  compute_package_hashes(p, spec, specs, args, raw_architecture)
-
-  if reuse_from_symlinks(p, spec, cfg, args, workDir):
-    return
-
+def reuse_from_overlay(spec, cfg, args, workDir):
+  """Take the package as a module of the deployment overlay when the reuse
+  policy allows it. True when that settled it."""
   # 4b: select reused packages from the module overlay. Consumers source init.sh
   # from the deployment. Local symlink staging is selected independently by
   # --symlink-packages-from above.
@@ -3370,7 +3344,41 @@ def build_one_package(p, ctx):
         package_info("%s: Reusing CVMFS overlay module %s (not built)", package_label(spec), _mid)
         if getattr(args, "manifest", None) is not None:
           _record_package(args, spec, "already_installed", workDir)
-        return
+        return True
+  return False
+
+
+def build_one_package(p, ctx):
+  """Process one package from the build order: hash, resolve reuse, set up
+  the build command, and register its scheduler download/build tasks. A bare
+  return skips the package (the former loop-level continue)."""
+  args = ctx.args
+  cfg = ctx.cfg
+  specs = ctx.specs
+  workDir = ctx.workDir
+  syncHelper = ctx.syncHelper
+  scheduler = ctx.scheduler
+  mainPackage = ctx.mainPackage
+  raw_architecture = ctx.raw_architecture
+  develPackageBranch = ctx.develPackageBranch
+  defaultsMeta = ctx.defaultsMeta
+  buildTargets = ctx.buildTargets
+  _prefetch_executor = ctx.prefetch_executor
+  _cmake_prefix_env = ctx.cmake_prefix_env
+  specs_for_checksum_phase = ctx.specs_for_checksum_phase
+  monitoredDirs = ctx.monitoredDirs
+
+  spec = specs[p]
+  debug("%s: Preparing (checking installed packages and cache)", package_label(spec))
+  log_current_package(p, mainPackage, specs, getattr(args, "develPrefix", None))
+
+  compute_package_hashes(p, spec, specs, args, raw_architecture)
+
+  if reuse_from_symlinks(p, spec, cfg, args, workDir):
+    return
+
+  if reuse_from_overlay(spec, cfg, args, workDir):
+    return
 
   warn_shared_with_arch_deps(spec, specs)
 
