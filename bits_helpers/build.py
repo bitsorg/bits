@@ -3596,6 +3596,37 @@ def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _p
   return False
 
 
+def requeue_skipped_dependencies(p, spec, specs, args, workDir, syncHelper, ctx):
+  """A package planned as reused has to be built after all: put what it needs to
+  build, and then itself, back at the front of the build order (true when it did).
+  A tarball the store turned out not to have is forgotten in the store cache."""
+  # Planned as reused but built after all (e.g. its tarball failed the signed
+  # manifest check): the build-only dependencies the plan skipped for it come
+  # back first, then this package again. Its remote tarballs stay gated.
+  _back = []
+  if ctx.skipped and not spec["cachedTarball"] and ctx.planned.get(p) in _plan.REUSED:
+    _want = _plan.needed(ctx.full_order, specs, ctx.planned, [p], build_targets={p})
+    _back = [d for d in ctx.full_order if d in ctx.skipped and d in _want]
+  if ctx.planned.get(p) == _plan.REMOTE and not spec["cachedTarball"]:
+    try:                     # not in the store after all: asked for again next time
+      from bits_helpers.store_cache import StoreCache, store_id
+      _kept = StoreCache(workDir, store_id(syncHelper))
+      _kept.forget(effective_arch(spec, args.architecture), spec.get("remote_hashes") or ())
+      _kept.save()
+    except Exception as exc:          # pylint: disable=broad-except
+      debug("could not update the store cache: %s", exc)
+  if _back:
+    warning("%s is built after all: fetching or building first what it needs to build: %s",
+            p, ", ".join(_back))
+    ctx.skipped.difference_update(_back)
+    for d in _back:                          # their own loop pass decides afresh
+      for k in ("hash", "revision", "not_needed"):
+        specs[d].pop(k, None)
+    ctx.build_order[0:0] = _back + [p]
+    return True
+  return False
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -3698,29 +3729,7 @@ def build_one_package(p, ctx):
   if find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _prefetch_executor):
     return
 
-  # Planned as reused but built after all (e.g. its tarball failed the signed
-  # manifest check): the build-only dependencies the plan skipped for it come
-  # back first, then this package again. Its remote tarballs stay gated.
-  _back = []
-  if ctx.skipped and not spec["cachedTarball"] and ctx.planned.get(p) in _plan.REUSED:
-    _want = _plan.needed(ctx.full_order, specs, ctx.planned, [p], build_targets={p})
-    _back = [d for d in ctx.full_order if d in ctx.skipped and d in _want]
-  if ctx.planned.get(p) == _plan.REMOTE and not spec["cachedTarball"]:
-    try:                     # not in the store after all: asked for again next time
-      from bits_helpers.store_cache import StoreCache, store_id
-      _kept = StoreCache(workDir, store_id(syncHelper))
-      _kept.forget(effective_arch(spec, args.architecture), spec.get("remote_hashes") or ())
-      _kept.save()
-    except Exception as exc:          # pylint: disable=broad-except
-      debug("could not update the store cache: %s", exc)
-  if _back:
-    warning("%s is built after all: fetching or building first what it needs to build: %s",
-            p, ", ".join(_back))
-    ctx.skipped.difference_update(_back)
-    for d in _back:                          # their own loop pass decides afresh
-      for k in ("hash", "revision", "not_needed"):
-        specs[d].pop(k, None)
-    ctx.build_order[0:0] = _back + [p]
+  if requeue_skipped_dependencies(p, spec, specs, args, workDir, syncHelper, ctx):
     return
 
   # Why this package is built here (the end-of-build reuse summary says).
