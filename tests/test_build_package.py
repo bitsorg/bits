@@ -320,5 +320,309 @@ class TestSchedulePackageBuild(unittest.TestCase):
     self.assertEqual(self.scheduler.parallel.call_args.args[:2], ("build:zlib", []))
 
 
+class Settled(unittest.TestCase):
+  """The steps that can settle a package: they return true and build_one_package stops."""
+  HASH, LOCAL = "a" * 40, "b" * 40
+
+  def setUp(self):
+    self.work = os.path.realpath(tempfile.mkdtemp())
+    self.addCleanup(shutil.rmtree, self.work, True)
+    self.args = some_args(workDir=self.work, autoCleanup=False)
+    self.store = mock.Mock(writeStore="")
+
+  def spec(self, **more):
+    return a_spec(**dict(dict(hash=self.HASH, is_devel_pkg=False), **more))
+
+  def installed(self, spec, build_hash=None):
+    path = build._pkg_install_path(self.work, "arch", spec)
+    os.makedirs(path)
+    if build_hash:
+      with open(os.path.join(path, ".build-hash"), "w") as fh:
+        fh.write(build_hash)
+    return path
+
+
+class TestReuseFromSymlinks(Settled):
+  LINKED = dict(revision="7", hash="c" * 40, install_base="/dep/arch", source="/dep/arch/zlib/1.3-7")
+
+  def reuse(self, linked, existing=None, stage=None):
+    spec = self.spec()
+    with mock.patch("bits_helpers.reuse_symlinks.select_symlink_package", return_value=linked), \
+         mock.patch("bits_helpers.reuse_symlinks.matching_local_install", return_value=existing), \
+         mock.patch("bits_helpers.reuse_symlinks.stage_reused_package", side_effect=stage,
+                    return_value="/w/arch/zlib/1.3-7") as self.stage, \
+         mock.patch("bits_helpers.reuse_symlinks.stage_hook_scripts", return_value=[]), \
+         mock.patch.object(build, "dieOnError") as self.die:
+      return build.reuse_from_symlinks("zlib", spec, a_cfg(symlink_policy="strict"), self.args, self.work), spec
+
+  def test_a_package_not_in_the_deployment_goes_on(self):
+    settled, spec = self.reuse(None)
+    self.assertFalse(settled)
+    self.assertEqual(spec["revision"], "1")
+
+  def test_one_installed_from_the_deployment_is_settled_without_staging(self):
+    settled, spec = self.reuse(self.LINKED, existing="/w/arch/zlib/1.3-7")
+    self.assertIs(settled, True)
+    self.assertEqual((spec["revision"], spec["hash"], spec["cachedTarball"]), ("7", "c" * 40, ""))
+    self.stage.assert_not_called()
+    self.assertNotIn("reuse_symlinked", spec)
+
+  def test_one_in_the_deployment_is_linked_and_settled(self):
+    settled, spec = self.reuse(self.LINKED)
+    self.assertIs(settled, True)
+    self.assertEqual((spec["revision"], spec["reuse_symlinked"], spec["symlink_source"], spec["symlink_policy"]),
+                     ("7", True, "/dep/arch/zlib/1.3-7", "strict"))
+
+  def test_a_link_that_cannot_be_made_stops_the_build(self):
+    settled, _ = self.reuse(self.LINKED, stage=OSError("read-only"))
+    self.die.assert_called_once()
+    self.assertIn("Cannot symlink package zlib: read-only", self.die.call_args.args[1])
+    self.assertFalse(settled)
+
+
+class TestReuseFromOverlay(Settled):
+  def reuse(self, module="zlib/1.3-7", spec=None, **cfg):
+    spec = spec or self.spec(remote_revision_hash="r" * 40)
+    cfg = a_cfg(**dict(dict(reuse_overlay="/overlay", build_local=None, reuse_policy="strict"), **cfg))
+    with mock.patch("bits_helpers.cvmfs_import.overlay_reuse_module", return_value=module) as self.asked:
+      return build.reuse_from_overlay(spec, cfg, self.args, self.work), spec
+
+  def test_a_module_of_the_overlay_settles_the_package(self):
+    settled, spec = self.reuse()
+    self.assertIs(settled, True)
+    self.assertEqual((spec["reuse_module_id"], spec["revision"], spec["hash"], spec["cachedTarball"]),
+                     ("zlib/1.3-7", "7", "r" * 40, ""))
+    self.assertEqual(self.asked.call_args.kwargs, {"want_hash": "r" * 40, "want_version": "1.3"})
+
+  def test_relaxed_reuse_asks_for_any_hash(self):
+    self.assertIs(self.reuse(reuse_policy="relaxed")[0], True)
+    self.assertIsNone(self.asked.call_args.kwargs["want_hash"])
+
+  def test_no_module_no_overlay_goes_on(self):
+    self.assertFalse(self.reuse(module=None)[0])
+    self.assertFalse(self.reuse(reuse_overlay=None)[0])
+    self.asked.assert_not_called()
+
+  def test_what_is_never_taken_from_the_overlay(self):
+    for spec, cfg in ((self.spec(remote_revision_hash="r", is_devel_pkg=True), {}),
+                      (self.spec(remote_revision_hash="r", package="defaults-release"), {}),
+                      (self.spec(remote_revision_hash="r"), {"build_local": "gcc,zlib"}),
+                      (self.spec(), {})):                       # strict, and no hash to ask for
+      self.assertFalse(self.reuse(spec=spec, **cfg)[0])
+      self.asked.assert_not_called()
+
+
+class TestDevelopmentPackage(Settled):
+  def test_only_a_development_build_is_linked_as_latest(self):
+    build_dir = os.path.join(self.work, "BUILD")
+    os.makedirs(build_dir)
+    spec = self.spec()
+    build.link_devel_builds(spec, self.args, self.work, self.work, "mine")
+    self.assertEqual((spec["old_devel_hash"], os.listdir(build_dir)), ("0", []))
+    spec = self.spec(is_devel_pkg=True)
+    os.makedirs(os.path.join(build_dir, self.HASH, "zlib"))
+    with open(os.path.join(build_dir, self.HASH, "zlib", ".build_succeeded"), "w") as fh:
+      fh.write("done\n")
+    build.link_devel_builds(spec, self.args, self.work, self.work, "mine")
+    self.assertEqual(spec["old_devel_hash"], "done")
+    self.assertEqual([os.readlink(os.path.join(build_dir, n)) for n in ("zlib-latest", "zlib-latest-mine")],
+                     [self.HASH, self.HASH])
+
+  def test_unchanged_only_with_the_same_hashes_and_its_install_directory(self):
+    spec = self.spec(is_devel_pkg=True, devel_hash="d", deps_hash="e", old_devel_hash="de")
+    self.assertFalse(build.devel_package_unchanged(spec, self.args, self.work))   # nothing installed
+    self.installed(spec)
+    self.assertIs(build.devel_package_unchanged(spec, self.args, self.work), True)
+    spec["old_devel_hash"] = "other"
+    self.assertFalse(build.devel_package_unchanged(spec, self.args, self.work))
+    spec.update(is_devel_pkg=False, old_devel_hash="de")
+    self.assertFalse(build.devel_package_unchanged(spec, self.args, self.work))
+
+
+class TestInstalled(Settled):
+  def test_installed_with_the_selected_hash(self):
+    spec = self.spec()
+    path = self.installed(spec, self.HASH)
+    self.assertIs(build.handle_already_installed(spec, self.args, self.work, self.work, self.store, path), True)
+    self.assertIs(build.use_installed_or_clear(spec, self.args, self.work, self.work, self.store), True)
+    self.assertTrue(os.path.isdir(path))
+
+  def test_another_hash_is_not_it_and_is_removed(self):
+    spec = self.spec()
+    path = self.installed(spec, "f" * 40)
+    self.assertIs(build.handle_already_installed(spec, self.args, self.work, self.work, self.store, path), False)
+    self.assertTrue(os.path.isdir(path))
+    self.assertFalse(build.use_installed_or_clear(spec, self.args, self.work, self.work, self.store))
+    self.assertFalse(os.path.exists(path))
+
+  def test_a_development_package_is_never_taken_as_installed(self):
+    spec = self.spec(is_devel_pkg=True)
+    path = self.installed(spec, self.HASH)
+    self.assertIs(build.handle_already_installed(spec, self.args, self.work, self.work, self.store, path), False)
+
+
+class TestFindReusableTarball(Settled):
+  def find(self, spec, fallback=False, **cfg):
+    self.cfg = a_cfg(**dict(dict(store_integrity=False), **cfg))
+    with mock.patch.object(build, "fetch_cached_tarball", return_value={"on disk"}) as self.fetch, \
+         mock.patch.object(build, "gate_tarball_by_signature") as self.gate, \
+         mock.patch.object(build, "fall_back_to_local_hash", return_value=fallback) as self.fallback, \
+         mock.patch("bits_helpers.store_integrity.verify_tarball_checksum") as self.integrity:
+      return build.find_reusable_tarball(spec, self.args, self.cfg, self.work, self.store, self.work, None)
+
+  def test_fetch_then_gate_then_fall_back(self):
+    spec = self.spec()
+    self.assertFalse(self.find(spec))
+    tar_dir = os.path.join(self.work, "TARS", "arch", "store", "aa", self.HASH)
+    self.fetch.assert_called_once_with(spec, self.args, self.store, tar_dir, None)
+    self.gate.assert_called_once_with(spec, self.args, self.cfg, self.work, self.store, tar_dir, {"on disk"})
+    self.integrity.assert_not_called()
+    self.assertIs(self.find(spec, fallback=True), True)   # installed with its local hash
+
+  def test_development_and_virtual_packages_have_no_tarball(self):
+    for spec in (self.spec(is_devel_pkg=True, cachedTarball="old"),
+                 self.spec(package="defaults-release", cachedTarball="old")):
+      self.assertFalse(self.find(spec))
+      self.assertEqual(spec["cachedTarball"], "")
+      self.fetch.assert_not_called()
+      self.fallback.assert_not_called()
+
+  def test_the_integrity_ledger_is_asked_only_when_it_is_on(self):
+    spec = self.spec()
+    self.fetch_sets = lambda s, *a: s.update(cachedTarball="/t.tar.gz") or set()
+    with mock.patch.object(build, "fetch_cached_tarball", side_effect=self.fetch_sets), \
+         mock.patch.object(build, "gate_tarball_by_signature"), \
+         mock.patch.object(build, "fall_back_to_local_hash", return_value=False), \
+         mock.patch("bits_helpers.store_integrity.verify_tarball_checksum") as integrity:
+      build.find_reusable_tarball(spec, self.args, a_cfg(store_integrity=False), self.work, self.store, self.work, None)
+      integrity.assert_not_called()
+      build.find_reusable_tarball(spec, self.args, a_cfg(store_integrity=True), self.work, self.store, self.work, None)
+      integrity.assert_called_once_with(spec, self.work, "arch", "/t.tar.gz")
+
+
+class TestFetchCachedTarball(Settled):
+  def fetch(self, spec, here=()):
+    tar_dir = os.path.join(self.work, "TARS", "arch", "store", "aa", self.HASH)
+    os.makedirs(tar_dir)
+    for name in here:
+      open(os.path.join(tar_dir, name), "w").close()
+    self.store.fetch_tarball.side_effect = lambda s: open(os.path.join(tar_dir, "new.tar.gz"), "w").close()
+    with mock.patch.object(build, "_select_cached_tarball", side_effect=lambda t, *a: sorted(t)[0] if t else ""):
+      return build.fetch_cached_tarball(spec, self.args, self.store, tar_dir, None), tar_dir
+
+  def test_the_store_is_asked_and_what_was_here_before_is_returned(self):
+    spec = self.spec()
+    before, tar_dir = self.fetch(spec)
+    self.assertEqual((before, spec["cachedTarball"]), (set(), os.path.join(tar_dir, "new.tar.gz")))
+
+  def test_a_store_tarball_refused_in_this_run_is_not_fetched_again(self):
+    spec = self.spec(store_tarball_refused=True)
+    before, tar_dir = self.fetch(spec, here=["mine.tar.gz"])
+    self.store.fetch_tarball.assert_not_called()
+    self.assertEqual((before, spec["cachedTarball"]),
+                     ({os.path.join(tar_dir, "mine.tar.gz")}, os.path.join(tar_dir, "mine.tar.gz")))
+
+
+class TestGateTarballBySignature(Settled):
+  TARBALL = "/w/TARS/arch/store/aa/t.tar.gz"
+
+  def gate(self, signed=True, packed=False, index=None, sha="good", on_disk=()):
+    spec = self.spec(cachedTarball=self.TARBALL)
+    self.store.verified_private.return_value = None
+    with mock.patch.object(build.packed_ledger, "packed_here", return_value=packed), \
+         mock.patch.object(build.packed_ledger, "quarantine", return_value="/aside") as self.aside, \
+         mock.patch.object(build, "trusted_reuse_index", return_value=index or {}), \
+         mock.patch.object(build, "compute_checksum_file", return_value=sha), \
+         mock.patch.object(build, "_file_id", return_value="id"), \
+         mock.patch.object(build, "warning"), mock.patch.object(build, "info"), \
+         mock.patch.object(build, "_select_cached_tarball", return_value=""):
+      build.gate_tarball_by_signature(spec, self.args, a_cfg(require_signed_reuse=signed), self.work,
+                                      self.store, os.path.dirname(self.TARBALL), set(on_disk))
+    return spec
+
+  def test_without_signed_reuse_the_tarball_stays(self):
+    spec = self.gate(signed=False, packed=True)
+    self.assertEqual((spec["cachedTarball"], spec["_packed_earlier"]), (self.TARBALL, True))
+    self.assertNotIn("_tarball_vouched", spec)
+
+  def test_packed_here_needs_no_manifest(self):
+    spec = self.gate(packed=True)
+    self.assertEqual((spec["cachedTarball"], spec["_tarball_vouched"]), (self.TARBALL, True))
+
+  def test_a_manifest_with_its_checksum_vouches_for_it(self):
+    spec = self.gate(index={("arch", self.HASH): "good"})
+    self.assertEqual((spec["cachedTarball"], spec["_tarball_vouched"], spec["_checked_tarball"]),
+                     (self.TARBALL, True, ("id", "good")))
+    self.aside.assert_not_called()
+
+  def test_another_checksum_or_no_entry_sets_it_aside(self):
+    for index, note in (({("arch", self.HASH): "other"}, "store tarball differs from the certified one"),
+                        ({("arch", "e" * 40): "good"}, "store tarball not certified")):
+      spec = self.gate(index=index)
+      self.assertEqual((spec["cachedTarball"], spec["reuse_note"], spec["store_tarball_refused"]), ("", note, True))
+      self.aside.assert_called_once_with(self.work, self.TARBALL)
+      self.assertNotIn("_tarball_vouched", spec)
+
+  def test_one_that_was_here_before_the_fetch_is_asked_from_the_store_once(self):
+    spec = self.gate(index={("arch", "e" * 40): "good"}, on_disk=[self.TARBALL])
+    self.store.fetch_tarball.assert_called_once_with(spec)
+    self.assertNotIn("store_tarball_refused", spec)
+
+
+class TestFallBackToLocalHash(Settled):
+  def fall_back(self, spec, installed=False):
+    with mock.patch.object(build, "create_version_link"), \
+         mock.patch.object(build, "handle_already_installed", return_value=installed) as self.handled:
+      return build.fall_back_to_local_hash(spec, self.args, self.work, self.work, self.store)
+
+  def policy_spec(self):
+    return self.spec(_revision_policy_hash_injected=True, local_revision_hash=self.LOCAL)
+
+  def test_nothing_changes_without_the_policy_or_with_a_tarball(self):
+    for spec in (self.spec(), dict(self.policy_spec(), cachedTarball="/t.tar.gz")):
+      self.assertFalse(self.fall_back(spec))
+      self.assertEqual(spec["hash"], self.HASH)
+      self.handled.assert_not_called()
+
+  def test_installed_with_the_local_hash_settles_the_package(self):
+    spec = self.policy_spec()
+    self.assertIs(self.fall_back(spec, installed=True), True)
+    self.assertEqual((spec["hash"], spec["revision"]), (self.LOCAL, self.LOCAL))
+
+  def test_otherwise_its_install_directory_is_cleared_and_it_is_built(self):
+    spec = self.policy_spec()
+    path = self.installed(dict(spec, revision=self.LOCAL), "old")
+    self.assertFalse(self.fall_back(spec))
+    self.assertEqual(self.handled.call_args.args[-1], path)
+    self.assertFalse(os.path.exists(path))
+
+
+class TestRequeueSkippedDependencies(Settled):
+  def requeue(self, planned, tarball="", skipped=("cmake",)):
+    spec = self.spec(cachedTarball=tarball, remote_hashes=["r"])
+    self.specs = {"zlib": spec, "cmake": dict(hash="h", revision="1", not_needed=True, package="cmake")}
+    self.ctx = Namespace(skipped=set(skipped), planned={"zlib": planned}, full_order=["cmake", "gcc", "zlib"],
+                         build_order=["ROOT"])
+    with mock.patch.object(build._plan, "needed", return_value={"cmake", "zlib"}), \
+         mock.patch("bits_helpers.store_cache.StoreCache") as self.cache, \
+         mock.patch("bits_helpers.store_cache.store_id", return_value="s"), \
+         mock.patch.object(build, "warning"):
+      return build.requeue_skipped_dependencies("zlib", spec, self.specs, self.args, self.work, self.store, self.ctx)
+
+  def test_what_the_plan_skipped_comes_back_before_the_package(self):
+    self.assertIs(self.requeue(build._plan.REMOTE), True)
+    self.assertEqual((self.ctx.build_order, self.ctx.skipped), (["cmake", "zlib", "ROOT"], set()))
+    self.assertEqual(self.specs["cmake"], {"package": "cmake"})
+    self.cache.return_value.forget.assert_called_once_with("arch", ["r"])   # asked for again next time
+
+  def test_nothing_comes_back_for_a_package_that_is_reused_or_was_to_be_built(self):
+    for planned, tarball, skipped in ((build._plan.REMOTE, "/t.tar.gz", ("cmake",)),
+                                      (build._plan.BUILD, "", ("cmake",)),
+                                      (build._plan.LOCAL_TARBALL, "", ())):
+      self.assertFalse(self.requeue(planned, tarball, skipped))
+      self.assertEqual(self.ctx.build_order, ["ROOT"])
+      self.cache.return_value.forget.assert_not_called()
+
+
 if __name__ == "__main__":
   unittest.main()
