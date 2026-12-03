@@ -493,7 +493,7 @@ def downloadPip(source, dest, work_dir):
 
     if isSourceDownload:
         debug("Looking for sources at https://pypi.org/pypi/"+pack.split('=')[0]+"/json")
-        fj=urlopen("https://pypi.org/pypi/"+pack.split('=')[0]+"/json")
+        fj=urlopen("https://pypi.org/pypi/"+pack.split('=')[0]+"/json", timeout=URL_TIMEOUT)
         data=json.load(fj)
         url=None
         if "releases" in data and pack.split('=')[2] in data["releases"]:

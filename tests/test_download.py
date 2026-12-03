@@ -60,6 +60,17 @@ class NoShellTest(unittest.TestCase):
     self.assertFalse(os.path.exists(os.path.join(self.work, "pwned")))
 
 
+  def test_the_pypi_lookup_of_a_pip_source_has_a_timeout(self):
+    asked = []
+
+    def opened(url, **kw):
+      asked.append((url, kw.get("timeout")))
+      raise OSError("offline")
+    with patch("bits_helpers.download.urlopen", side_effect=opened):
+      with self.assertRaises(OSError):
+        dl.downloadPip("pip://flask/3.1.1?output=/flask-3.1.1.tar.gz", self.work, self.work)
+    self.assertEqual(asked[-1], ("https://pypi.org/pypi/flask/json", dl.URL_TIMEOUT))
+
   def test_a_pip_source_runs_only_pip(self):
     import subprocess
     out = os.path.join(self.work, "out")
