@@ -692,5 +692,81 @@ class TestStartPrefetch(unittest.TestCase):
     self.assertEqual(self.start(-1, builders=2)[1].call_args[1]["max_workers"], 2)
 
 
+class TestComputeFullRequires(unittest.TestCase):
+  def test_the_sets_follow_the_dependencies(self):
+    def spec(requires=(), runtime=(), build=()):
+      return {"requires": list(requires), "runtime_requires": list(runtime),
+              "build_requires": list(build)}
+    specs = {"e": spec(), "x": spec(), "c": spec(),
+             "d": spec(["e"], ["e"]),                       # a build tool with a runtime dep
+             "b": spec(["c"], ["c"], ["x"]),
+             "a": spec(["b"], ["b"], ["d", "c"])}
+    build.compute_full_requires(specs, ["e", "x", "c", "d", "b", "a"])
+    a = specs["a"]
+    self.assertEqual(a["full_requires"], {"b", "c"})
+    self.assertEqual(a["full_runtime_requires"], {"b", "c"})
+    # d and what d needs; x, the build dep of the runtime dep b; not c, needed at run time
+    self.assertEqual(a["full_build_requires"], {"d", "e", "x"})
+    self.assertEqual(specs["e"]["full_requires"], set())
+
+
+class TestRecordBrewfile(unittest.TestCase):
+  def record(self, architecture="osx_arm64", existed=False, brew=False, formulae=("f",),
+             dry=False):
+    args = Namespace(architecture=architecture, configDir="/recipes", dryRun=dry)
+    with mock.patch("bits_helpers.brew.collect_homebrew", return_value=(list(formulae), [])), \
+         mock.patch("bits_helpers.brew.default_brewfile_path", return_value="/w/a/Brewfile"), \
+         mock.patch("bits_helpers.brew.write_brewfile") as written, \
+         mock.patch("os.path.isfile", return_value=existed), \
+         mock.patch.object(build, "info"), mock.patch.object(build, "banner"):
+      build.record_brewfile(args, mock.Mock(brew=brew), ["/p"], "/w")
+    return written
+
+  def test_only_on_macos(self):
+    self.record(architecture="x86_64-el9").assert_not_called()
+
+  def test_the_first_time_the_build_stops_with_status_2(self):
+    with self.assertRaises(SystemExit) as stopped:
+      self.record()
+    self.assertEqual(stopped.exception.code, 2)
+
+  def test_it_goes_on_when_there_is_nothing_to_install_or_it_is_handled(self):
+    for case in (dict(existed=True), dict(brew=True), dict(formulae=()), dict(dry=True)):
+      self.assertEqual(self.record(**case).call_args[0][0], "/w/a/Brewfile", case)
+
+
+class TestPlanWhatToBuild(unittest.TestCase):
+  def plan(self, decided=None, fails=False):
+    specs = {"a": {"package": "a", "version": "1", "revision": "1"},
+             "b": {"package": "b", "version": "2", "revision": "1"}}
+    args = Namespace(architecture="arch", onlyDeps=False)
+    with mock.patch.object(build._plan, "decide", side_effect=RuntimeError("no store") if fails
+                           else None, return_value=decided) as decide, \
+         mock.patch.object(build._plan, "adopt") as adopt, \
+         mock.patch("bits_helpers.cleanup.touch_sentinel") as touched, \
+         mock.patch("bits_helpers.progress.set_total") as total, \
+         mock.patch.object(build, "warning") as warned:
+      got = build.plan_what_to_build(args, mock.Mock(), specs, ["a", "b"], object(), "/w", "raw",
+                                     {"targets": ["b"]})
+    return got, decide, adopt, touched, total, warned
+
+  def test_what_is_not_needed_leaves_the_order(self):
+    states = {"a": build._plan.INSTALLED, "b": "build"}
+    got, decide, adopt, touched, total, _ = self.plan((None, states, {"b"}))
+    self.assertEqual(got, (["b"], ["a", "b"], {"a"}, states))
+    self.assertEqual(decide.call_args[1]["targets"], ["b"])
+    self.assertEqual(adopt.call_args[0][2], {"a"})
+    # the installed package that is skipped is marked as used, for bits cleanup
+    self.assertEqual(touched.call_args[0], ("/w", "arch", "a", "1-1"))
+    total.assert_called_once_with(1)
+
+  def test_when_no_plan_can_be_made_everything_stays(self):
+    got, _, _, touched, total, warned = self.plan(fails=True)
+    self.assertEqual(got, (["a", "b"], ["a", "b"], set(), {}))
+    warned.assert_called_once()
+    touched.assert_not_called()
+    total.assert_called_once_with(2)
+
+
 if __name__ == "__main__":
   unittest.main()
