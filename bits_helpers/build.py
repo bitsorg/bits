@@ -2664,6 +2664,124 @@ def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_arc
   return buildEnvironment, bits_dir, _cli_names, _pkg_env
 
 
+def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _cli_names,
+                          bits_dir, container_workDir, scriptDir):
+  """The command that runs build.sh for *spec* with its environment: inside the build
+  container with --docker, else with bash on the host; then wrapped in the sandbox the
+  build asks for."""
+  # In case the --docker options is passed, we setup a docker container which
+  # will perform the actual build. Otherwise build as usual using bash.
+  if args.docker:
+    _docker_platform = getattr(args, "dockerPlatform", None)
+    # Tripwire: mount the shared SOURCES tree read-only so a recipe that mutates
+    # its source in place (in-tree patching, codegen, in-tree downloads) fails
+    # loudly with EROFS instead of silently poisoning the reused tree for the
+    # next build/arch — or a build of the same package from a DIFFERENT recipe
+    # repo, since SOURCES is keyed by name+version+commit, not by hash. Modern
+    # bits recipes build out-of-tree so they never hit it. Legacy
+    # (aliBuild/alidist) recipes patch in place, so bits hands them a private
+    # writable copy of the source (BITS_PRIVATE_SOURCE below / build_template.sh)
+    # and the shared tree stays read-only for them too. Disable the tripwire
+    # with BITS_READONLY_SOURCES=0. It overlays the read-write workdir mount and
+    # the more-specific :ro mount wins. No chmod of the host tree.
+    _src_dir = os.path.join(abspath(args.workDir), "SOURCES")
+    _ro_enabled = os.environ.get("BITS_READONLY_SOURCES", "1").strip().lower() \
+                  not in ("0", "false", "no", "off", "")
+    _ro_sources = ("-v %s:%s/SOURCES:ro " % (quote(_src_dir), container_workDir)
+                   if _ro_enabled and os.path.isdir(_src_dir)
+                   else "")
+    # What the host uses later (its git repositories, LOGS/, MANIFESTS/): read-only
+    # too, or a recipe's hook, config or symlink there acts on the host.
+    _ro_sources += host_dirs_read_only(abspath(args.workDir), container_workDir,
+                                       getattr(args, "referenceSources", None))
+    # Run as the host uid so files in the mounted workdir stay the user's. Rootless
+    # podman cannot setresuid to the host uid (unmapped in its user namespace);
+    # --userns=keep-id maps it and runs as it.
+    # --user $(id -u):$(id -g) runs as the host uid, which usually has no
+    # passwd entry inside the image, so $HOME is unset and expands to "" — any
+    # recipe that writes under ~/ then targets the filesystem root and fails
+    # (e.g. gflags' CMake package registry -> //.cmake, IJulia's kernelspec ->
+    # /.local). Point HOME at the container-local /tmp (world-writable, and per
+    # container so concurrent builds never collide). HOME is not a hash input,
+    # so this changes no package hash.
+    # Same passwd-entry problem for SHELL: bash fills it in from the login shell
+    # of whatever account happens to own the host uid inside the image, which on
+    # EL is typically a system account with /sbin/nologin — every recipe running
+    # `$SHELL -c ...` then dies with "This account is currently not available".
+    # Pin it to bash. Not a hash input either.
+    # Stamp the container with the CI job id so a cancel can force-remove only
+    # THIS job's containers (a runner that kills just the shell — e.g. the
+    # gitlab-runner 19.1.x regression — otherwise orphans the container and the
+    # build keeps running). Label only; no hash impact.
+    _job_id = (os.environ.get("BITS_JOB_ID") or os.environ.get("CI_JOB_ID") or "").strip()
+    # --confine-work-dir: made in runBuildCommand, when the build starts.
+    spec["_own_paths"] = (own_paths(_pkg_env, abspath(args.workDir))
+                          if getattr(args, "confineWorkDir", False) else None)
+    build_command = (
+      "{engine} run --rm --entrypoint= {userArg}{jobLabel}"
+      "{platformArg}"
+      "{mounts}"
+      "{cvmfsMount}"
+      "{mirrorVolume} {develVolumes} {additionalEnv} {additionalVolumes} "
+      "-e HOME=/tmp -e SHELL=/bin/bash -e WORK_DIR_OVERRIDE={container_workDir} -e BITS_CONFIG_DIR_OVERRIDE=/pkgdist.bits {extraArgs} {image} bash -ex /build.sh"
+    ).format(
+      engine=container_engine(),
+      userArg=("--userns=keep-id " if getattr(args, "rootless_podman", False)
+               else "--user $(id -u):$(id -g) "),
+      jobLabel=("--label bits-job=%s " % quote(_job_id)) if _job_id else "",
+      # Mount /cvmfs read-only when reusing deployed components, so a reused
+      # dep's init.sh (and its files under /cvmfs) resolve inside the container.
+      cvmfsMount=(("-v /cvmfs:/cvmfs:ro " if cfg.reuse_cvmfs_base or
+                   (cfg.symlink_packages_from and
+                    (cfg.symlink_packages_from == "/cvmfs" or
+                     cfg.symlink_packages_from.startswith("/cvmfs/"))) else "") +
+                  "".join(
+                    "-v %s " % quote("%s:%s:ro" % (root, root))
+                    for root in dict.fromkeys((cfg.reuse_cvmfs_base,
+                                               cfg.symlink_packages_from))
+                    if cfg.symlink_packages_from and root and root.rstrip("/") != "/cvmfs"
+                    and not root.startswith("/cvmfs/"))),
+      platformArg="--platform %s " % quote(_docker_platform) if _docker_platform else "",
+      image=quote(args.dockerImage),
+      mounts=container_mounts(abspath(args.workDir), container_workDir, _ro_sources,
+                              abspath(args.configDir), scriptDir, bits_dir, spec["_own_paths"]),
+      container_workDir=container_workDir,
+      extraArgs=" ".join(map(quote, without_network(args.docker_extra_args)
+                             if container_without_network(spec, args, True)
+                             else args.docker_extra_args)),
+      additionalEnv=" ".join([shell_env(buildEnvironment, "-e ")] + ["-e " + quote(n) for n in _cli_names]),
+      # Used e.g. by O2DPG-sim-tests to find the O2DPG repository.
+      develVolumes=" ".join(
+        '-v "$PWD/$(readlink {pkg} || echo {pkg})":/{pkg}:rw'.format(pkg=quote(spec["package"]))
+        for spec in specs.values() if spec["is_devel_pkg"]),
+      # cargo's registry: the site's bits-store, by /.cargo/config.toml (crates_registry)
+      additionalVolumes=" ".join(
+        "-v %s" % quote(volume) for volume in
+        list(args.volumes) + [v for v in [crates_registry.container_volume(args.workDir)] if v]),
+      mirrorVolume=("-v %s:/mirror:ro" % quote(dirname(spec["reference"]))
+                    if "reference" in spec else ""),
+    )
+  else:
+    env_vars = shell_env(buildEnvironment)
+    build_command =  "env -- {} {} -e -x {}/build.sh 2>&1".format(env_vars, BASH, quote(scriptDir))
+
+  # Apply recipe sandbox (the build container / podman / sandbox-exec) if configured.
+  # sandbox=auto selects the best available mode; sandbox=off is a no-op.
+  # Per-recipe: sandbox_network: on (default) blocks outgoing network;
+  #             sandbox_network: off allows it.
+  build_command = wrap_build_command(
+      build_command,
+      spec,
+      args,
+      workdir=abspath(args.workDir),
+      docker_active=bool(getattr(args, "docker", False)),
+      pkg_env=_pkg_env,
+      build_workdir=abspath(build_work_dir(spec, args)),
+      script_dir=abspath(scriptDir),
+  )
+  return build_command
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -3513,117 +3631,8 @@ def build_one_package(p, ctx):
       spec, specs, args, cfg, syncHelper, mainPackage, raw_architecture, develPrefix,
       cachedTarball, _reuse_relocations_file)
 
-  # In case the --docker options is passed, we setup a docker container which
-  # will perform the actual build. Otherwise build as usual using bash.
-  if args.docker:
-    _docker_platform = getattr(args, "dockerPlatform", None)
-    # Tripwire: mount the shared SOURCES tree read-only so a recipe that mutates
-    # its source in place (in-tree patching, codegen, in-tree downloads) fails
-    # loudly with EROFS instead of silently poisoning the reused tree for the
-    # next build/arch — or a build of the same package from a DIFFERENT recipe
-    # repo, since SOURCES is keyed by name+version+commit, not by hash. Modern
-    # bits recipes build out-of-tree so they never hit it. Legacy
-    # (aliBuild/alidist) recipes patch in place, so bits hands them a private
-    # writable copy of the source (BITS_PRIVATE_SOURCE below / build_template.sh)
-    # and the shared tree stays read-only for them too. Disable the tripwire
-    # with BITS_READONLY_SOURCES=0. It overlays the read-write workdir mount and
-    # the more-specific :ro mount wins. No chmod of the host tree.
-    _src_dir = os.path.join(abspath(args.workDir), "SOURCES")
-    _ro_enabled = os.environ.get("BITS_READONLY_SOURCES", "1").strip().lower() \
-                  not in ("0", "false", "no", "off", "")
-    _ro_sources = ("-v %s:%s/SOURCES:ro " % (quote(_src_dir), container_workDir)
-                   if _ro_enabled and os.path.isdir(_src_dir)
-                   else "")
-    # What the host uses later (its git repositories, LOGS/, MANIFESTS/): read-only
-    # too, or a recipe's hook, config or symlink there acts on the host.
-    _ro_sources += host_dirs_read_only(abspath(args.workDir), container_workDir,
-                                       getattr(args, "referenceSources", None))
-    # Run as the host uid so files in the mounted workdir stay the user's. Rootless
-    # podman cannot setresuid to the host uid (unmapped in its user namespace);
-    # --userns=keep-id maps it and runs as it.
-    # --user $(id -u):$(id -g) runs as the host uid, which usually has no
-    # passwd entry inside the image, so $HOME is unset and expands to "" — any
-    # recipe that writes under ~/ then targets the filesystem root and fails
-    # (e.g. gflags' CMake package registry -> //.cmake, IJulia's kernelspec ->
-    # /.local). Point HOME at the container-local /tmp (world-writable, and per
-    # container so concurrent builds never collide). HOME is not a hash input,
-    # so this changes no package hash.
-    # Same passwd-entry problem for SHELL: bash fills it in from the login shell
-    # of whatever account happens to own the host uid inside the image, which on
-    # EL is typically a system account with /sbin/nologin — every recipe running
-    # `$SHELL -c ...` then dies with "This account is currently not available".
-    # Pin it to bash. Not a hash input either.
-    # Stamp the container with the CI job id so a cancel can force-remove only
-    # THIS job's containers (a runner that kills just the shell — e.g. the
-    # gitlab-runner 19.1.x regression — otherwise orphans the container and the
-    # build keeps running). Label only; no hash impact.
-    _job_id = (os.environ.get("BITS_JOB_ID") or os.environ.get("CI_JOB_ID") or "").strip()
-    # --confine-work-dir: made in runBuildCommand, when the build starts.
-    spec["_own_paths"] = (own_paths(_pkg_env, abspath(args.workDir))
-                          if getattr(args, "confineWorkDir", False) else None)
-    build_command = (
-      "{engine} run --rm --entrypoint= {userArg}{jobLabel}"
-      "{platformArg}"
-      "{mounts}"
-      "{cvmfsMount}"
-      "{mirrorVolume} {develVolumes} {additionalEnv} {additionalVolumes} "
-      "-e HOME=/tmp -e SHELL=/bin/bash -e WORK_DIR_OVERRIDE={container_workDir} -e BITS_CONFIG_DIR_OVERRIDE=/pkgdist.bits {extraArgs} {image} bash -ex /build.sh"
-    ).format(
-      engine=container_engine(),
-      userArg=("--userns=keep-id " if getattr(args, "rootless_podman", False)
-               else "--user $(id -u):$(id -g) "),
-      jobLabel=("--label bits-job=%s " % quote(_job_id)) if _job_id else "",
-      # Mount /cvmfs read-only when reusing deployed components, so a reused
-      # dep's init.sh (and its files under /cvmfs) resolve inside the container.
-      cvmfsMount=(("-v /cvmfs:/cvmfs:ro " if cfg.reuse_cvmfs_base or
-                   (cfg.symlink_packages_from and
-                    (cfg.symlink_packages_from == "/cvmfs" or
-                     cfg.symlink_packages_from.startswith("/cvmfs/"))) else "") +
-                  "".join(
-                    "-v %s " % quote("%s:%s:ro" % (root, root))
-                    for root in dict.fromkeys((cfg.reuse_cvmfs_base,
-                                               cfg.symlink_packages_from))
-                    if cfg.symlink_packages_from and root and root.rstrip("/") != "/cvmfs"
-                    and not root.startswith("/cvmfs/"))),
-      platformArg="--platform %s " % quote(_docker_platform) if _docker_platform else "",
-      image=quote(args.dockerImage),
-      mounts=container_mounts(abspath(args.workDir), container_workDir, _ro_sources,
-                              abspath(args.configDir), scriptDir, bits_dir, spec["_own_paths"]),
-      container_workDir=container_workDir,
-      extraArgs=" ".join(map(quote, without_network(args.docker_extra_args)
-                             if container_without_network(spec, args, True)
-                             else args.docker_extra_args)),
-      additionalEnv=" ".join([shell_env(buildEnvironment, "-e ")] + ["-e " + quote(n) for n in _cli_names]),
-      # Used e.g. by O2DPG-sim-tests to find the O2DPG repository.
-      develVolumes=" ".join(
-        '-v "$PWD/$(readlink {pkg} || echo {pkg})":/{pkg}:rw'.format(pkg=quote(spec["package"]))
-        for spec in specs.values() if spec["is_devel_pkg"]),
-      # cargo's registry: the site's bits-store, by /.cargo/config.toml (crates_registry)
-      additionalVolumes=" ".join(
-        "-v %s" % quote(volume) for volume in
-        list(args.volumes) + [v for v in [crates_registry.container_volume(args.workDir)] if v]),
-      mirrorVolume=("-v %s:/mirror:ro" % quote(dirname(spec["reference"]))
-                    if "reference" in spec else ""),
-    )
-  else:
-    env_vars = shell_env(buildEnvironment)
-    build_command =  "env -- {} {} -e -x {}/build.sh 2>&1".format(env_vars, BASH, quote(scriptDir))
-
-  # Apply recipe sandbox (the build container / podman / sandbox-exec) if configured.
-  # sandbox=auto selects the best available mode; sandbox=off is a no-op.
-  # Per-recipe: sandbox_network: on (default) blocks outgoing network;
-  #             sandbox_network: off allows it.
-  build_command = wrap_build_command(
-      build_command,
-      spec,
-      args,
-      workdir=abspath(args.workDir),
-      docker_active=bool(getattr(args, "docker", False)),
-      pkg_env=_pkg_env,
-      build_workdir=abspath(build_work_dir(spec, args)),
-      script_dir=abspath(scriptDir),
-  )
-
+  build_command = package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env,
+                                        _cli_names, bits_dir, container_workDir, scriptDir)
 
   buildTargets.append(p)
   if args.builders == 1:
