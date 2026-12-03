@@ -860,5 +860,145 @@ class TestPrepareSpecs(unittest.TestCase):
     self.prepare({"p": self.spec(own_hash=True)})    # not in a container: none is right
 
 
+class InDirectory(unittest.TestCase):
+  """Tests that run in a temporary current directory."""
+  def setUp(self):
+    self.dir = os.path.realpath(tempfile.mkdtemp())
+    self.addCleanup(shutil.rmtree, self.dir, True)
+    here = os.getcwd()
+    os.chdir(self.dir)
+    self.addCleanup(os.chdir, here)
+
+
+class TestFindDevelPackages(InDirectory):
+  def find(self, order, **given):
+    args = Namespace(**dict(dict(forceTracked=False, noDevel=[]), **given))
+    with mock.patch("bits_helpers.log.error"):
+      return build.find_devel_packages(args, order)
+
+  def test_a_checkout_named_like_a_package_makes_it_a_development_package(self):
+    os.mkdir("ROOT")
+    os.mkdir("unrelated")
+    self.assertEqual(self.find(["zlib", "ROOT"]), {"ROOT"})
+    self.assertEqual(self.find(["zlib", "ROOT"], noDevel=["ROOT"]), set())
+    self.assertEqual(self.find(["zlib", "ROOT"], forceTracked=True), set())
+
+  def test_a_directory_with_the_wrong_case_stops_the_build(self):
+    os.mkdir("root")
+    with self.assertRaises(SystemExit):
+      self.find(["zlib", "ROOT"])
+
+
+class TestAnnounceBuildOrder(unittest.TestCase):
+  SPECS = {"zlib": {"package": "zlib", "version": "1.3", "tag": "v%(version)s",
+                    "recipe_source": "lcg.bits@abc"},
+           "ROOT": {"package": "ROOT", "version": "6", "tag": "v6"}}
+
+  def said(self, order=("zlib", "ROOT"), devel=(), **given):
+    args = Namespace(**dict(dict(onlyDeps=False, plugin="legacy", defaults=["release"]), **given))
+    with mock.patch.object(build, "banner") as banner:
+      build.announce_build_order(args, self.SPECS, list(order), set(devel))
+    return [c[0][0] % c[0][1:] for c in banner.call_args_list]
+
+  def test_the_legacy_build_prints_its_own_plan(self):
+    self.assertEqual(self.said(), [])
+    self.assertEqual(self.said(order=()), [])
+
+  def test_a_plugin_build_lists_each_package_with_its_source(self):
+    (text,) = self.said(plugin="other", devel=["ROOT"])[:1]
+    self.assertIn("zlib/v1.3  [lcg.bits@abc]", text)        # the tag's template is expanded
+    self.assertIn("ROOT/v6    [development package]", text)
+
+  def test_a_single_package_has_no_dependencies_to_build(self):
+    self.assertEqual(self.said(order=["ROOT"]), ["No dependencies of package ROOT to build."])
+
+  def test_development_packages_are_named(self):
+    texts = self.said(devel=["ROOT"])
+    self.assertEqual(len(texts), 1)
+    self.assertIn("packages in development mode (ROOT)", texts[0])
+
+
+class TestWarnUntrackedDependencies(unittest.TestCase):
+  def warn(self, specs):
+    with mock.patch.object(build, "banner") as banner, \
+         mock.patch.object(build, "check_untracked_labels") as checked:
+      build.warn_untracked_dependencies(specs)
+    return banner, checked
+
+  def test_only_those_that_are_part_of_the_build_are_named(self):
+    banner, checked = self.warn({"a": {"untracked_requires": ["b", "elsewhere"]}, "b": {}})
+    self.assertEqual(banner.call_args[0][1], "b")
+    self.assertEqual(checked.call_args[0][1], ["b"])
+
+  def test_without_any_nothing_is_said(self):
+    banner, checked = self.warn({"a": {}, "b": {"untracked_requires": ["elsewhere"]}})
+    banner.assert_not_called()
+    checked.assert_not_called()
+
+
+class TestSetSources(InDirectory):
+  def test_development_packages_build_from_their_checkout(self):
+    os.makedirs(os.path.join("refs", "zlib"))
+    specs = {"ROOT": {"source": "https://example.org/root.git"}, "zlib": {"source": "https://z"}}
+    args = Namespace(referenceSources="refs")
+    with mock.patch.object(build, "_source_mode", return_value="git"), \
+         mock.patch.object(build, "_pip_build", return_value=None), \
+         mock.patch.object(build, "_apply_source_mode") as mode, \
+         mock.patch.object(build, "_apply_pip_build") as pip:
+      build.set_sources(args, {}, specs, {"ROOT"})
+    self.assertEqual((specs["ROOT"]["is_devel_pkg"], specs["ROOT"]["source"]),
+                     (True, os.path.join(self.dir, "ROOT")))
+    self.assertEqual((specs["zlib"]["is_devel_pkg"], specs["zlib"]["source"]), (False, "https://z"))
+    mode.assert_called_once_with(specs["zlib"], "git")      # not for the development package
+    self.assertEqual(pip.call_count, 2)
+    self.assertIsInstance(specs["zlib"]["scm"], build.Git)
+    self.assertEqual(specs["zlib"]["reference"], os.path.join(self.dir, "refs", "zlib"))
+    self.assertNotIn("reference", specs["ROOT"])
+
+
+class TestResolveHashInputs(unittest.TestCase):
+  def spec(self, devel, **more):
+    scm = mock.Mock(**{"checkedOutCommitName.return_value": "c0ffee\n",
+                       "branchOrRef.return_value": "feature/x"})
+    return dict(dict(source="/src", scm_refs={}, is_devel_pkg=devel, scm=scm), **more)
+
+  def resolve(self, specs, order, **given):
+    def hash_inputs(spec, *args, devel=None, **kw):
+      if spec["is_devel_pkg"]:
+        devel(spec)
+    args = Namespace(**dict(dict(defaults=["release"], configDir="/recipes"), **given))
+    with mock.patch.object(build, "prepare_hash_inputs", side_effect=hash_inputs) as prepared, \
+         mock.patch.object(build, "hash_local_changes", return_value=("+local", ["/src/a"])), \
+         mock.patch("bits_helpers.log.error"):
+      return build.resolve_hash_inputs(args, {}, specs, order, "main", ""), prepared
+
+  def test_nothing_to_build(self):
+    self.assertEqual(self.resolve({}, [])[0], ([], [], ""))
+
+  def test_a_development_package_takes_its_inputs_from_the_checkout(self):
+    specs = {"a": self.spec(True), "b": self.spec(False)}
+    (untracked, targets, branch), prepared = self.resolve(specs, ["b", "a"])
+    self.assertEqual((untracked, targets, branch), (["/src/a"], [], "feature-x"))
+    self.assertEqual((specs["a"]["commit_hash"], specs["a"]["devel_hash"], specs["a"]["tag"]),
+                     ("0", "c0ffee+local", "feature-x"))
+    self.assertEqual(prepared.call_count, 2)
+    self.assertEqual(prepared.call_args[1]["devel_version"], None)
+
+  def test_the_branch_returned_is_the_last_packages(self):
+    specs = {"a": self.spec(True), "b": self.spec(False)}
+    self.assertEqual(self.resolve(specs, ["a", "b"])[0][2], "")
+
+  def test_devel_prefix_names_the_tag_and_the_version(self):
+    specs = {"a": self.spec(True)}
+    _, prepared = self.resolve(specs, ["a"], develPrefix="mine")
+    self.assertEqual(specs["a"]["tag"], "mine")
+    self.assertEqual(prepared.call_args[1]["devel_version"], "mine")
+
+  def test_a_checkout_for_a_package_without_source_stops_the_build(self):
+    specs = {"a": {"is_devel_pkg": True}}
+    with self.assertRaises(SystemExit):
+      self.resolve(specs, ["a"])
+
+
 if __name__ == "__main__":
   unittest.main()
