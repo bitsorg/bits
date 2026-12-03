@@ -558,6 +558,9 @@ class ReuseSymlinksTest(unittest.TestCase):
     def test_stage_hooks_are_found_as_build_hooks_are(self):
         self.assertEqual(stage_hook_scripts(self.spec, "/nowhere"), [])
         self.assertEqual(self.scram_hook(), [str(self.root / "cms.bits/hooks/scram-project")])
+        listed = dict(self.spec, hook={"SYMLINK_STAGE": ["scram-project", "scram-project"]})
+        self.assertEqual(stage_hook_scripts(listed, self.root / "cms.bits"),
+                         [str(self.root / "cms.bits/hooks/scram-project")] * 2)   # a YAML list
         with patch.dict(os.environ, {"BITS_PATH": "other"}):
             with self.assertRaisesRegex(ValueError, "missing is in no hooks/ of other, cms"):
                 stage_hook_scripts(dict(self.spec, hook={"SYMLINK_STAGE": "missing"}),
@@ -646,6 +649,22 @@ class ReuseSymlinksTest(unittest.TestCase):
         (local / "etc/profile.d/init.sh").write_text(self.original)
         with self.assertRaisesRegex(ValueError, "incompatible existing content"):
             self.stage(stage_hooks=hooks)
+
+    def test_a_damaged_marker_is_staged_again(self):
+        for damaged in ('{"source": "/x", "layo', "[]", "\xff"):
+            local = self.stage(stage_hooks=self.scram_hook())
+            marker = local / ".bits-reuse-symlinks.json"
+            marker.write_bytes(damaged.encode("latin-1"))
+            self.assertEqual(self.stage(stage_hooks=self.scram_hook()), local)
+            self.assertIn("init_sha256", json.loads(marker.read_text()))
+
+    def test_stage_hooks_get_no_credentials(self):
+        hook = self.root / "env-hook"
+        hook.write_text('echo "${CI_JOB_TOKEN:-none} ${BITS_S3_X_SECRET_ACCESS_KEY:-none}'
+                        ' $PKGNAME" > "$PKG_ROOT/seen"\n')
+        with patch.dict(os.environ, {"CI_JOB_TOKEN": "t0k", "BITS_S3_X_SECRET_ACCESS_KEY": "k"}):
+            local = self.stage(stage_hooks=[str(hook)])
+        self.assertEqual((local / "seen").read_text(), "none none gcc\n")
 
     def test_failed_stage_hook_leaves_no_stage(self):
         hook = self.root / "fail"

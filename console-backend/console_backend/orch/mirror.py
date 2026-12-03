@@ -12,6 +12,7 @@ The marker (MANIFESTS/orchestrator.json in the store) tells bits clients that
 this store's manifests are the orchestrator's.
 """
 
+import base64
 import json
 import logging
 
@@ -59,10 +60,12 @@ def push(conn, settings, forge, limit=5):
             acts = []
             for path, body in sorted(adds.items()):
                 fp = "manifests/" + path
+                # base64: the exact bytes, UTF-8 or not (one that is not stopped the mirror)
+                content = {"file_path": fp, "content": base64.b64encode(body).decode(), "encoding": "base64"}
                 if not forge.file_exists(fp, branch):
-                    acts.append({"action": "create", "file_path": fp, "content": body.decode()})
+                    acts.append(dict(content, action="create"))
                 elif forge.file_raw(fp, branch) != body:
-                    acts.append({"action": "update", "file_path": fp, "content": body.decode()})
+                    acts.append(dict(content, action="update"))
                 # (already there as it is: pushed before a crash, nothing to commit)
             for path in sorted(gone):
                 fp = "manifests/" + path

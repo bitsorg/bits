@@ -412,28 +412,33 @@ class Boto3TestCase(unittest.TestCase):
         b3sync.s3.upload_file.assert_not_called()
         b3sync.s3.put_object.assert_not_called()
         self.assertEqual(good_spec["store_tarball_sha256"], remote_sha)
+        self.assertEqual(good_spec["store_tarball_by"], "unknown")    # not through bits-store
 
         # Ceph RGW returns the name as "Sha256": still found, nothing streamed.
         good_spec = dict(GOOD_SPEC)
         b3sync.s3.head_object = lambda Bucket, Key: {
-            "Metadata": {"Sha256": remote_sha}}
+            "Metadata": {"Sha256": remote_sha, "Bits-By": "build%3A7"}}
         b3sync.s3.get_object = lambda Bucket, Key, Range=None: (
             {"Body": MagicMock()} if Range else self.fail("streamed"))
         b3sync.s3.upload_file.reset_mock()
         b3sync.upload_symlinks_and_tarball(good_spec)
         b3sync.s3.upload_file.assert_not_called()
         self.assertEqual(good_spec["store_tarball_sha256"], remote_sha)
+        self.assertEqual(good_spec["store_tarball_by"], "build:7")    # bits-store's uploader
 
         # Listed and HEADed, but its data cannot be read (Ceph RGW, NoSuchKey on
         # GET): replaced with the local tarball, whose sha256 is then recorded.
         from botocore.exceptions import ClientError
         def gone(Bucket, Key, Range=None):
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        def replaced(Bucket, Key, Filename, ExtraArgs):   # the store then holds ours
+            b3sync.s3.head_object = lambda Bucket, Key: {"Metadata": ExtraArgs["Metadata"]}
         for head in ({"Metadata": {"Sha256": remote_sha}}, {}):   # recorded, legacy
             good_spec = dict(GOOD_SPEC)
             b3sync.s3.head_object = lambda Bucket, Key, head=head: head
             b3sync.s3.get_object = gone
             b3sync.s3.upload_file.reset_mock()
+            b3sync.s3.upload_file.side_effect = replaced
             b3sync.upload_symlinks_and_tarball(good_spec)
             b3sync.s3.upload_file.assert_called_once()
             self.assertEqual(good_spec["store_tarball_sha256"], shas[GOOD_SPEC["hash"]])
@@ -518,6 +523,12 @@ class Boto3TestCase(unittest.TestCase):
 @patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class DualRemoteSyncTestCase(unittest.TestCase):
     """Cross-backend stores: recall from an HTTP mirror, upload freshly-built to S3/B3."""
+    def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
 
     READ = "http://mirror.example/tars/"
     WRITE = "b3://bucketofpieces"

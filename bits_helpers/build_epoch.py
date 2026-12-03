@@ -47,7 +47,19 @@ COVERED = (
 # The build host on top of a package's log: the log is not packaged; BUILD_EPOCH unchanged.
 # init.sh sources prerequisites first and an own_hash package's names no defaults-release;
 # chmod u+w: existing tarballs stay valid, so BUILD_EPOCH is unchanged.
-COVERED_SHA256 = "60d16759877a4274981b611d6c28bdca3d94dbcee87cc6a7c09b54544782c4f4"
+# --confine-work-dir: its own trees emptied, its install copied, links by the host;
+# nothing changes without it and tarballs are the same, so BUILD_EPOCH is unchanged.
+# The packed-here record (PACKED/) is written beside, not into, the tarball: unchanged.
+# A SYMLINK_STAGE hook given as a YAML list is found; a string one as before: unchanged.
+# SYMLINK_STAGE hooks run without credentials; what they make is unchanged.
+# TMP/<hash> emptied before a reused tarball is unpacked: what is installed is the tarball's.
+# Unused gcc lookups removed from the preamble: builds are unchanged.
+# A damaged reuse-symlinks marker is staged again: the stage made is unchanged.
+# relocate-me.sh reads .bits-pkginfo instead of sourcing it: relocation is unchanged.
+# A reused tarball packed here or certified is not listed before it is unpacked: what is installed is unchanged.
+# relocate-me.sh refuses a .bits-relocate entry through a link out of the package: relocation is unchanged.
+# relocate-me.sh takes an entry's directory without forking dirname: relocation is unchanged.
+COVERED_SHA256 = "b72ae1e4f0218d585084936da45c627921fb004ae21cdd6c56ac74a2d03234d4"
 
 
 def covered_sha256(root=None):

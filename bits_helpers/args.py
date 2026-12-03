@@ -82,9 +82,13 @@ def _host_online_cpus():
 
 
 def _is_rootless_podman():
-  """True when `docker` is podman (podman-docker) run by a non-root user."""
+  """True when the container engine is podman (or `docker` is podman-docker), run
+  by a non-root user."""
+  from bits_helpers.container_engine import engine
   if platform.system() != "Linux" or os.geteuid() == 0:
     return False
+  if engine() == "podman":
+    return True
   try:
     out = commands.run(["docker", "--version"], capture_output=True,
                        text=True, timeout=30).stdout
@@ -159,6 +163,14 @@ DEFAULT_S3_STORE = os.environ.get("BITS_S3_STORE") or site.get("store.operations
 
 # Worker count assumed when --parallel/--builders is given with no number.
 BUILDERS_AUTO = 4
+
+
+class _RetiredAction(argparse.Action):
+  """An option kept only so saved command lines still parse: warned about, ignored.
+  *const* says why it is retired."""
+  def __call__(self, parser, namespace, values, option_string=None):
+    from bits_helpers.log import warning
+    warning("%s is retired and ignored: %s.", option_string, self.const)
 
 
 class _WarnAliasAction(argparse.Action):
@@ -380,7 +392,7 @@ def add_prune_arguments(subparsers, ctx):
   cleanup_parser.add_argument("--all-architectures", dest="allArchitectures", action="store_true",
                               default=False,
                               help=("Evict from every architecture under WORKDIR/.packages, as one "
-                                    "list (instead of -a's)."))
+                                    "list (instead of -a's): also shared (share) and own-hash packages."))
   cleanup_parser.add_argument("--leftovers", dest="leftovers", action="store_true", default=False,
                               help=("First remove what failed builds and jobs left: BUILD/<hash> and "
                                     "INSTALLROOT/<hash> whose build has not run, and tmp/ entries not "
@@ -482,6 +494,7 @@ def add_deps_arguments(subparsers, ctx):
   build's --docker option, it may be useful to resolve dependencies inside that
   container as well, as which system packages are picked up may differ.
   """)
+  _add_container_engine(deps_docker)
   deps_docker.add_argument("--docker", dest="docker", action="store_true",
                            help="Check for available system packages inside a Docker container.")
   deps_docker.add_argument("--docker-image", dest="dockerImage", metavar="IMAGE", default=None,
@@ -540,6 +553,7 @@ def add_doctor_arguments(subparsers, ctx):
   build's --docker option, it may be useful to resolve dependencies inside that
   container as well, as which system packages are picked up may differ.
   """)
+  _add_container_engine(doctor_docker)
   doctor_docker.add_argument("--docker", dest="docker", action="store_true",
                              help="Check for available system packages inside a Docker container.")
   doctor_docker.add_argument("--docker-image", dest="dockerImage", metavar="IMAGE", default=None,
@@ -858,6 +872,7 @@ def add_status_arguments(subparsers, ctx):
       title="Use a Docker container",
       description="As bits build --docker: the system packages and the container "
                   "fingerprint (in the toolchain's hash) come from the container.")
+  _add_container_engine(status_docker)
   status_docker.add_argument("--docker", dest="docker", action="store_true",
                              help="Check for system packages inside a Docker container.")
   status_docker.add_argument("--docker-image", dest="dockerImage", metavar="IMAGE", default=None,
@@ -1086,19 +1101,14 @@ def add_publish_arguments(subparsers, ctx):
                               help="CVMFS path of the separate modules tree. When given (prepub path), "
                                    "the package's etc/modulefiles are tar'd and published as an "
                                    "independent job here, since modulefiles live in a different tree "
-                                   "(module_dir) from the payload — so they are installed even with "
-                                   "--no-relocate.")
+                                   "(module_dir) from the payload.")
   ctx.work_dir(publish_parser,
                help="bits work directory containing the installed packages. Default: %(default)s.")
   ctx.architecture(publish_parser,
                    help="Target architecture. Default: %(default)s.")
   ctx.arch_defaults(publish_parser)
   publish_parser.add_argument("--scratch-dir", dest="scratchDir", default=None, metavar="DIR",
-                              help="Directory for the temporary CVMFS working copy. Defaults to a system temp dir.")
-  publish_parser.add_argument("--no-relocate", dest="noRelocate", action="store_true", default=False,
-                              help=("Skip the relocation step. Use this when the package was built "
-                                    "directly at its final CVMFS path (--cvmfs-prefix on bits build), "
-                                    "so all embedded paths are already correct."))
+                              help="Directory for the temporary CVMFS working copy. Defaults to the work dir's TMP/.")
   # `bits publish PACKAGE` is CVMFS-only. The single-package S3-store
   # write moved to `bits store upload`; the bulk `--from-manifest` S3 upload below
   # is unchanged. `--to`/`--write-store` were removed with the single-package s3 path.
@@ -1110,7 +1120,8 @@ def add_publish_arguments(subparsers, ctx):
                                     "manifest file path; 'latest' (default) uses the newest under "
                                     "WORKDIR/MANIFESTS. Use --store to pick the target."))
   ctx.remote_store(publish_parser, dest="publishStore",
-                   help=("S3 store URL/bucket for --from-manifest. Accepts an https URL "
+                   help=("S3 store URL/bucket for --from-manifest, and where PACKAGE's "
+                         "tarball is fetched from when the work dir has none. Accepts an https URL "
                          "(https://<host>/<bucket>), b3://<bucket>, or s3://<bucket>; "
                          "several, comma-separated, each get the build. Default: %(default)s"))
 
@@ -1125,7 +1136,8 @@ def add_publish_arguments(subparsers, ctx):
                              "https://prepub.example.org:8080.  Required for CVMFS publish."))
   _prepub.add_argument("--prepub-token", dest="prepubToken", default=None, metavar="TOKEN",
                        help=("Bearer token for the cvmfs-prepub API.  If omitted the value of the "
-                             "PREPUB_API_TOKEN environment variable is used."))
+                             "PREPUB_API_TOKEN environment variable is used; prefer it (on the "
+                             "command line the token shows in the process list)."))
   _prepub.add_argument("--prepub-repo", dest="prepubRepo", default=None, metavar="REPO",
                        help=("CVMFS repository name to pass to the API, e.g. software.cern.ch.  "
                              "Derived automatically from --cvmfs-target when not specified."))
@@ -1154,19 +1166,40 @@ def add_publish_arguments(subparsers, ctx):
   return publish_parser
 
 
+def add_rpm_arguments(subparsers, ctx):
+  rpm_parser = subparsers.add_parser("rpm", help="make RPMs of built packages")
+  rpm_parser.add_argument("package", metavar="PACKAGE")
+  rpm_parser.add_argument("version", metavar="VERSION", nargs="?", default=None)
+  ctx.work_dir(rpm_parser, help="Default: %(default)s.")
+  ctx.architecture(rpm_parser, help="Default: %(default)s.")
+  rpm_parser.add_argument("--prefix", dest="rpmPrefix", metavar="PATH", default="/opt/bits",
+                          help="Default: %(default)s.")
+  rpm_parser.add_argument("-o", "--output-dir", dest="rpmOutputDir", metavar="DIR",
+                          help="Default: WORKDIR/RPMS/<package RPM name>.")
+  rpm_parser.add_argument("--view", dest="rpmView", metavar="NAME",
+                          help="Also make bits-view-NAME_<arch>, which requires them all and links "
+                               "PREFIX/NAME/<pkg>/<version>/<arch> to each.")
+  rpm_parser.add_argument("--repo", dest="rpmRepo", metavar="DIR",
+                          help="Also publish them to the yum repository in DIR, with DIR/bits.repo.")
+  rpm_parser.add_argument("--repo-url", dest="rpmRepoUrl", metavar="URL",
+                          help="Where users reach DIR, for bits.repo. Default: file://DIR.")
+  rpm_parser.add_argument("--sign", dest="rpmSignKey", metavar="KEY",
+                          help="Sign the RPMs, and the repository, with this GPG key.")
+  return rpm_parser
+
+
 def add_certify_arguments(subparsers, ctx):
   """`bits certify` — make the latest (or a given) build trusted."""
   p = subparsers.add_parser(
       "certify",
-      help="make a build trusted: upload, approve with a passkey, open the certification MR",
+      help="make a build trusted: upload, approve with a passkey; bits-orchestrator certifies it",
       description=(
           "Make a build trusted for binary reuse. Uploads whatever is still missing "
-          "from the store (~/.bits/s3keys), asks bits-console for a passkey approval "
-          "of this build (QR code + a code to compare, approved on your phone), then "
-          "opens the certification merge request in the manifests repo "
-          "(~/.bits/gitlab-token). Its CI signs the manifest. Group, manifests repo "
-          "and console URL default from the defaults' `system:` block, so a "
-          "configured community just runs `bits certify`."
+          "from the store (~/.bits/s3keys) and asks bits-console for a passkey approval "
+          "of this build (QR code + a code to compare, approved on your phone). The "
+          "store's bits-orchestrator then certifies it. Group and console URL default "
+          "from the defaults' `system:` block, so a configured community just runs "
+          "`bits certify`."
       ),
   )
   p.add_argument("--manifest", "--from-manifest", dest="fromManifest", nargs="?",
@@ -1174,16 +1207,12 @@ def add_certify_arguments(subparsers, ctx):
                  help="Build manifest to certify: a file path, or 'latest' (default, newest under WORKDIR/MANIFESTS).")
   p.add_argument("--group", dest="certifyGroup", metavar="GROUP", default=None,
                  help="Group to certify for (manifests/<group>/). Default: `system: certify_group:`.")
-  p.add_argument("--manifests-remote", dest="manifestsRemote", metavar="GIT_URL", default=None,
-                 help=("Git remote of the bits-manifests project (only host + path are used, for the "
-                       "HTTPS API). Default: `system: manifests_remote:`."))
-  p.add_argument("--ref", dest="certifyRef", metavar="REF", default=None,
-                 help="Target branch of the MR. Default: `system: certify_ref:`, else the repo's default branch.")
-  p.add_argument("--gitlab-token", dest="gitlabToken", metavar="PAT", default=None,
-                 help="GitLab token for the MR (default: $BITS_CERTIFIER_TOKEN / $GITLAB_TOKEN / ~/.bits/gitlab-token).")
+  for retired in ("--manifests-remote", "--ref", "--gitlab-token", "--certifier"):
+    p.add_argument(retired, action=_RetiredAction, help=argparse.SUPPRESS,
+                   const="bits-orchestrator certifies, the merge request is retired")
   p.add_argument("--approval", dest="approval", choices=("passkey", "none"), default="passkey",
-                 help=("passkey (default): wait for a passkey approval via bits-console before the MR. "
-                       "none: open the MR only — for builds approved elsewhere (a console build; needs --certifier)."))
+                 help=("passkey (default): wait for a passkey approval via bits-console. "
+                       "none: only publish — for a build approved elsewhere (a console build)."))
   p.add_argument("--console", dest="console", metavar="URL", default=None,
                  help=("bits-console URL for the approval (default: $BITS_CONSOLE_URL, `system: console_url:`, "
                        "then the site's console.backend_url)."))
@@ -1191,9 +1220,6 @@ def add_certify_arguments(subparsers, ctx):
                  help="CA bundle for the console when it is not in this host's trust store (e.g. the CERN CA).")
   p.add_argument("--console-insecure", dest="consoleInsecure", action="store_true", default=False,
                  help="Allow http:// / skip TLS verification to the console (trusted testbed only).")
-  p.add_argument("--certifier", dest="certifier", metavar="USER", default=None,
-                 help=("Record USER as certified_by (when a bot opens the MR for a human already "
-                       "verified upstream, e.g. bits-console). Default: $GITLAB_USER_LOGIN."))
   ctx.remote_store(p, dest="publishStore",
                    help="S3 store the build is uploaded to / checked in; several, comma-"
                         "separated, each get it, the first is certified. Default: %(default)s")
@@ -1217,9 +1243,9 @@ def add_sign_arguments(subparsers, ctx):
       ),
   )
   # Options for the certify subcommand
-  certify_parser.add_argument("manifests", metavar="MANIFEST", nargs="*", default=None,
-                              help=("Build-manifest JSON files or directories to merge. A directory "
-                                    "is scanned recursively for *.json. Default: WORKDIR/MANIFESTS."))
+  certify_parser.add_argument("manifests", metavar="MANIFEST", nargs="+",
+                              help=("BOM JSON files or directories to merge (a manifests repository's "
+                                    "manifests/). A directory is scanned recursively for *.json."))
   certify_parser.add_argument("-o", "--out", dest="out", metavar="FILE", required=True,
                               help="Path to write the merged common manifest (its .sig is written alongside).")
   certify_parser.add_argument("--key", dest="key", metavar="PEM", required=False,
@@ -1236,24 +1262,16 @@ def add_sign_arguments(subparsers, ctx):
                               help=("security-proxy sign route, e.g. "
                                     "http://host:port/sign/bits. Falls back to "
                                     "BITS_SIGN_PROXY_URL."))
-  certify_parser.add_argument("--sign-via-service", dest="signViaService",
-                              action="store_true", default=False,
-                              help=("Sign via the console-backend signing service (M1): "
-                                    "no key or gate token in CI — the CI ID token (OIDC) "
-                                    "authenticates and the build's human pre-approval gates "
-                                    "the signature. URL from --sign-service-url or "
-                                    "BITS_SIGN_SERVICE_URL; CI token from BITS_SIGN_SERVICE_TOKEN."))
-  certify_parser.add_argument("--sign-service-url", dest="signServiceUrl", metavar="URL",
-                              default=None,
-                              help=("signing-service base URL, e.g. https://bits.cern.ch. "
-                                    "Falls back to BITS_SIGN_SERVICE_URL."))
-  certify_parser.add_argument("--build-id", dest="buildId", metavar="ID", default=None,
-                              help=("the pre-approved build's pipeline id (the build_id the "
-                                    "manifest is keyed on). Required with --sign-via-service; "
-                                    "falls back to BITS_BUILD_ID."))
+  certify_parser.add_argument("--sign-via-service", nargs=0, action=_RetiredAction,
+                              help=argparse.SUPPRESS,
+                              const="the orchestrator certifies; the service signs no more")
+  for retired in ("--sign-service-url", "--build-id"):
+    certify_parser.add_argument(retired, action=_RetiredAction, help=argparse.SUPPRESS,
+                                const="--sign-via-service is retired")
   certify_parser.add_argument("--group", dest="group", metavar="GROUP", default=None,
-                              help=("Tag entries that lack a group with GROUP, so the consumer trust filter "
-                                    "(--trust-groups) can scope reuse. Use 'common' for the shared base layer."))
+                              help=("The group of entries outside manifests/<group>/ (that directory gives "
+                                    "theirs; an entry naming another group is refused), so the consumer trust "
+                                    "filter (--trust-groups) can scope reuse. Use 'common' for the shared base layer."))
   certify_parser.add_argument("--require-approval", dest="requireApproval", action="store_true", default=False,
                               help=("Refuse to sign unless a listed group admin approved the merge request "
                                     "(read from the forge — GitLab CI env). Defence-in-depth over CODEOWNERS."))
@@ -1271,14 +1289,16 @@ def add_sign_arguments(subparsers, ctx):
                                     "BOMs are all gone gets an EMPTY signed manifest (revocation). "
                                     "Default: every architecture present in the manifests."))
   certify_parser.add_argument("--certifier", dest="certifier", metavar="USERNAME", default=None,
-                              help=("GitLab username of the already-authenticated initiator (default: "
-                                    "$GITLAB_USER_LOGIN, which GitLab sets for an API-triggered pipeline). "
-                                    "Must be an authorised admin; recorded as certified_by. No API call."))
+                              help=("GitLab username of the certifier, as a caller that authenticated "
+                                    "it gives it (the manifests CI: the merged merge request's author). "
+                                    "Must be an authorised admin; recorded as certified_by. No API call: "
+                                    "taken as given."))
   certify_parser.add_argument("--certifier-token", dest="certifierToken", metavar="PAT", default=None,
                               help=("A GitLab PAT that identifies the initiating admin (GET /user). When "
                                     "given (or $BITS_CERTIFIER_TOKEN), that authenticated identity must be "
                                     "an authorised admin and is recorded as certified_by, instead of "
-                                    "reading MR approvals."))
+                                    "reading MR approvals. Prefer the variable (on the command line the "
+                                    "token shows in the process list)."))
   certify_parser.add_argument("--valid-days", dest="validDays", type=int, default=None, metavar="DAYS",
                               help=("Stamp an 'expires' DAYS from now into the signed manifest; consumers "
                                     "fail closed once it is past (offline anti-replay). Default: no expiry."))
@@ -1290,6 +1310,11 @@ def add_sign_arguments(subparsers, ctx):
   certify_parser.add_argument("--no-store-check", dest="noStoreCheck", action="store_true", default=False,
                               help=("Skip validating each hash against the store before signing. "
                                     "Only for offline dry merges; a real certification must verify the store."))
+  certify_parser.add_argument("--digest-cache", dest="digestCache", metavar="FILE", default=None,
+                              help=("Remember each store tarball's sha256 in FILE (by key, ETag and size), "
+                                    "so an unchanged object is not downloaded and hashed again. Its entries "
+                                    "are trusted as signed: FILE must be writable by the signer only, never "
+                                    "in a CI cache other jobs restore."))
   ctx.work_dir(certify_parser,
                help="bits work directory (source of MANIFESTS when no MANIFEST is given). Default: %(default)s.")
   ctx.architecture(certify_parser,
@@ -1350,16 +1375,17 @@ def add_compliance_arguments(subparsers, ctx):
   compliance_parser.add_argument("--enforce", dest="enforce", action="store_true", default=False,
                                  help=("ADMIN: remove non-compliant packages from the store — delete their "
                                        "TARS objects, rev-index markers and SOURCES archives, rewrite the "
-                                       "per-build BOMs without them, and (with --key) re-certify the affected "
-                                       "architectures; in a store whose certified set bits-orchestrator owns, "
+                                       "per-build BOMs without them, and (with --key) sign the signed manifests "
+                                       "again without them; in a store whose certified set bits-orchestrator owns, "
                                        "ask it to take the packages out of the set's BOMs instead (--console, "
                                        "a GitLab token). Requires S3 write credentials. Combine with --dry-run "
                                        "to preview every action first."))
   compliance_parser.add_argument("--dry-run", dest="dryRun", action="store_true", default=False,
                                  help="With --enforce: print every deletion/rewrite without touching anything.")
   compliance_parser.add_argument("--key", dest="enforceKey", metavar="PEM", default=None,
-                                 help=("With --enforce: Ed25519 release key to re-sign the affected "
-                                       "architectures' common manifests after the purge. Without it the next "
+                                 help=("With --enforce: Ed25519 release key to sign each signed manifest that "
+                                       "lists a restricted package again without it (nothing is added). "
+                                       "Without it the next "
                                        "CI certification heals them (removed objects are dropped as missing). "
                                        "Refused for a store whose manifests bits-orchestrator signs."))
   compliance_parser.add_argument("--console", dest="console", metavar="URL", default=None,
@@ -1370,10 +1396,10 @@ def add_compliance_arguments(subparsers, ctx):
                                  help="CA bundle for the console when it is not in this host's trust store.")
   compliance_parser.add_argument("--console-insecure", dest="consoleInsecure", action="store_true",
                                  default=False,
-                                 help="Allow http:// / skip TLS verification to the console (trusted testbed only).")
-  compliance_parser.add_argument("--gitlab-token", dest="gitlabToken", metavar="PAT", default=None,
-                                 help=("GitLab token the decertify requests are made with (default: "
-                                       "$BITS_CERTIFIER_TOKEN / $GITLAB_TOKEN / ~/.bits/gitlab-token)."))
+                                 help=("Skip TLS verification to the console (trusted testbed only); never "
+                                       "plain http, as the requests carry a token."))
+  compliance_parser.add_argument("--gitlab-token", action=_RetiredAction, help=argparse.SUPPRESS,
+                                 const="the console takes a bits login session: run bits login")
   return compliance_parser
 
 
@@ -1510,6 +1536,10 @@ def add_build_arguments(subparsers, ctx):
                    help=("Build as if on the specified architecture. When used with --docker, build "
                          "inside a Docker image for the specified architecture. Default is the current "
                          "system architecture, which is '%(default)s'."))
+  build_parser.add_argument("--run-tests", dest="runTests", action="store_true", default=None,
+                            help="Run the top package's UnitTest() (bits-recipe-tools) and report "
+                                 "its result; a test failure does not fail the build. Default: "
+                                 "run_tests under the defaults' system:.")
   build_parser.add_argument("--day", dest="day", metavar="DAY", default=None,
                             help="Value for the {day} nightly path slot (e.g. Fri). "
                                  "Default: bits auto-fills the UTC weekday when a "
@@ -1518,8 +1548,13 @@ def add_build_arguments(subparsers, ctx):
                             help="Build on this system, even if it doesn't have a supported architecture.")
   build_parser.add_argument("-z", "--devel-prefix", nargs="?", dest="develPrefix", default=argparse.SUPPRESS,
                             help="Version name to use for development packages. Defaults to branch name.")
+  build_parser.add_argument("--pip-build", dest="pipBuild", choices=("wheel", "source", "all"), default=None,
+                            help=("How PythonPipRecipe packages install, for this build: wheel (prebuilt "
+                                  "where there is one), source (each from its sdist) or all (its build "
+                                  "tools too). Default: the defaults' system.pip_build, else wheel."))
   build_parser.add_argument("-e", dest="environment", action="append", default=[],
-                            help="KEY=VALUE binding to add to the build environment. May be specified multiple times.")
+                            help=("KEY=VALUE binding to add to the build environment, or KEY alone: the build script "
+                                  "gets its value here, as with docker run -e (not on a command line). Repeatable."))
   build_parser.add_argument("-j", "--jobs", dest="jobs", type=int, default=multiprocessing.cpu_count(),
                             help=("The number of parallel compilation processes to run. "
                                   "Default for this system: %(default)d."))
@@ -1617,10 +1652,23 @@ def add_build_arguments(subparsers, ctx):
   build_parser.add_argument("-u", "--fetch-repos", dest="fetchRepos", action="store_true",
                             default=True,
                             help=("Fetch updates to repositories in MIRRORDIR, so a branch (tag: main) "
-                                  "builds its current commit (the default)."))
-  build_parser.add_argument("--no-fetch-repos", dest="fetchRepos", action="store_false",
+                                  "builds its current commit (the default). A mirror fetched within "
+                                  "the last 8 hours is left alone unless a tag this build needs is "
+                                  "not in it yet; $BITS_FETCH_TTL changes that window, 0 disables it."))
+  # Opposite instructions about the same mirrors, so asking for both is an error
+  # rather than a silent precedence. -u stays out of the group: it is the
+  # default, and `-u --no-fetch-repos` has always been accepted.
+  build_fetch = build_parser.add_mutually_exclusive_group()
+  build_fetch.add_argument("--no-fetch-repos", dest="fetchRepos", action="store_false",
                             help=("Do not fetch (offline): a branch builds the commit the local mirror "
                                   "has. Required but nonexistent repositories are still cloned."))
+  build_fetch.add_argument("--force-fetch", dest="forceFetch", action="store_true",
+                            default=False,
+                            help=("Fetch the mirrors now, ignoring the 8-hour window: for a tag moved "
+                                  "upstream, which nothing can notice without asking. Refreshes what "
+                                  "the mirror holds; it does not by itself rebuild a package, because "
+                                  "a tag build is identified by the tag name, not the commit. It "
+                                  "applies to every mirror this build touches."))
 
   build_parser.add_argument("--no-local", dest="noDevel", metavar="PACKAGE", default=[], action="append",
                             help=("Do not pick up the following packages from a local checkout. "
@@ -1658,6 +1706,7 @@ def add_build_arguments(subparsers, ctx):
   system: docker_tag, containers.tag. BITS_LEGACY_REGISTRY=1 (set by the aliBuild
   wrapper) uses containers.legacy_image. Images are fetched if unavailable.
   """)
+  _add_container_engine(build_docker)
   build_docker.add_argument("--docker", dest="docker", action="store_true",
                             help="Build inside a Docker container.")
   build_docker.add_argument("--docker-image", dest="dockerImage", metavar="IMAGE", default=None,
@@ -1670,22 +1719,15 @@ def add_build_arguments(subparsers, ctx):
                             help=("Command-line arguments to pass to 'docker run'. "
                                   "Passed through verbatim -- separate multiple arguments "
                                   "with spaces, and make sure quoting is correct! Implies --docker. "
-                                  "bits always appends --network=host and, unless already present, "
+                                  "bits appends --network=host unless a network is given here "
+                                  "(--network=none for a recipe the sandbox keeps offline) and, "
+                                  "unless already present, "
                                   "--cpuset-cpus=<host-online-CPUs> so that make -j "
                                   "see the full host core count. Pass --cpuset-cpus=... explicitly "
                                   "to override the automatic value."))
   build_docker.add_argument("--container-use-workdir", dest="containerUseWorkDir", action="store_true", default=False,
                             help="Use the host work directory inside container. "
                                  "By default it uses /container/bits/sw directory inside container.")
-  build_docker.add_argument("--cvmfs-prefix", dest="cvmfsPrefix", default=None, metavar="PATH",
-                            help=("When set, bind-mount the host workDir at PATH inside the container "
-                                  "so that packages are compiled with PATH as their install prefix. "
-                                  "PATH should be the community's CVMFS releases path "
-                                  "(e.g. /cvmfs/sft.cern.ch/lcg/releases). "
-                                  "With this option the relocation step in 'bits publish' is not needed "
-                                  "because the embedded paths are already correct for CVMFS. "
-                                  "Implies --container-use-workdir behaviour for the CVMFS mount. "
-                                  "Use --no-relocate on 'bits publish' to skip relocation when publishing."))
   build_docker.add_argument("--docker-platform", dest="dockerPlatform", metavar="PLATFORM", default=None,
                             help=("Docker --platform argument for cross-compilation "
                                   "(e.g. linux/arm64, linux/amd64, linux/ppc64le). "
@@ -1696,6 +1738,11 @@ def add_build_arguments(subparsers, ctx):
                                   "the daemon-default (host-native) image variant. "
                                   "Requires QEMU binfmt handlers to be registered on the Docker host; "
                                   "see the cross-compilation section in the reference manual."))
+  build_docker.add_argument("--confine-work-dir", dest="confineWorkDir", action="store_true", default=False,
+                            help=("Mount the work directory read-only in the build container, but for "
+                                  "the package's own paths (its BUILD, INSTALLROOT, TMP, tarball folder, "
+                                  "installation and fetch cache), so that a build cannot change another "
+                                  "package's files. For shared build hosts; needs --docker."))
   build_docker.add_argument("-v", dest="volumes", action="append", default=[],
                             help=("Additional volume to be mounted inside the Docker container, if one is used. "
                                   "May be specified multiple times. Passed verbatim to 'docker run'."))
@@ -1703,10 +1750,10 @@ def add_build_arguments(subparsers, ctx):
   build_sandbox = build_parser.add_argument_group(title="Recipe sandbox", description="""\
   Run each recipe build script inside an isolated sandbox to limit the impact
   of malicious or buggy recipes.  On macOS, the built-in sandbox-exec is used
-  (no VM, no overhead).  On Linux, podman (rootless) is used only when --docker
-  is active (a nested podman container inside the builder image) or when
-  requested explicitly with --sandbox=podman; a plain local Linux build is not
-  sandboxed and never invokes podman. In the macOS sandbox a build may write
+  (no VM, no overhead).  With --docker the build container is the sandbox: it
+  sees only its mounts and runs without network unless the recipe allows it.
+  On Linux without --docker, podman (rootless) is used only when requested with
+  --sandbox=podman; a plain local Linux build is not sandboxed and never invokes podman. In the macOS sandbox a build may write
   only its own files in the work dir, the temp dirs and a few caches.
   """)
   build_sandbox.add_argument(
@@ -1717,10 +1764,9 @@ def add_build_arguments(subparsers, ctx):
           "'off' (default): no sandboxing, unless $BITS_SANDBOX=1 or `sandbox: on` "
           "in the active defaults asks for sandbox-exec on a macOS build without "
           "--docker ($BITS_SANDBOX=0 overrides the defaults). "
-          "'auto': sandbox-exec on macOS, nested podman when --docker is active "
-          "and podman is present in the builder image (else off), and off on a "
-          "local Linux build. "
-          "'podman': always use podman (requires --docker or --sandbox-image). "
+          "'auto': sandbox-exec on macOS, the build container (no network unless "
+          "the recipe allows it) with --docker, and off on a local Linux build. "
+          "'podman': as auto with --docker, else podman with --sandbox-image. "
           "'sandbox-exec': macOS only."
       ),
   )
@@ -1732,8 +1778,7 @@ def add_build_arguments(subparsers, ctx):
       "--sandbox-image", dest="sandboxImage", metavar="IMAGE", default=None,
       help=(
           "Container image to use for --sandbox=podman when not using --docker. "
-          "Implies --sandbox=podman. "
-          "Defaults to the --docker image when --docker is set."
+          "Implies --sandbox=podman."
       ),
   )
   build_sandbox.add_argument(
@@ -1786,8 +1831,9 @@ def add_build_arguments(subparsers, ctx):
   build_remote.add_argument("--require-signed-reuse", dest="requireSignedReuse", action="store_true", default=None,
                             help=("Fail-closed: only reuse remote tarballs vouched for by a verified signed "
                                   "manifest (see --trust-manifest, auto-derived from the store when unset). "
-                                  "This is the DEFAULT — reusing an untrusted remote store is unsafe. Local "
-                                  "and CVMFS artifacts are unaffected."))
+                                  "This is the DEFAULT — reusing an untrusted remote store is unsafe. A "
+                                  "tarball packed in this work dir (PACKED/) and CVMFS artifacts are "
+                                  "unaffected; a refused tarball is moved to QUARANTINE/."))
   build_remote.add_argument("--no-require-signed-reuse", dest="requireSignedReuse", action="store_false",
                             help=("Disable the signed-reuse gate and reuse any remote tarball unverified "
                                   "(insecure; for a store with no signed manifest yet, or bootstrap)."))
@@ -2049,6 +2095,7 @@ def doParseArgs():
   init_parser = add_init_arguments(subparsers, ctx)
   version_parser = add_version_arguments(subparsers, ctx)
   publish_parser = add_publish_arguments(subparsers, ctx)
+  add_rpm_arguments(subparsers, ctx)
   certify_parser = add_certify_arguments(subparsers, ctx)
   sign_parser = add_sign_arguments(subparsers, ctx)
   # `gc` and `store-stats` moved into the `store` group: they are now
@@ -2107,21 +2154,23 @@ def doParseArgs():
   # order): a mere option VALUE that happens to equal 'gc'/'cleanup' (a
   # package named gc, --disable gc, a path segment) appears after the real
   # subcommand and must not flip this guard — matching on set(rest) did.
-  _subcommand = next((x for x in rest if x in subparsers.choices), None)
+  # It is also the one token moved first (a value before it naming a subcommand fails).
+  _sub_at = next((i for i, x in enumerate(rest) if x in subparsers.choices), None)
+  _subcommand = rest[_sub_at] if _sub_at is not None else None
   _own_dry_run = _subcommand in ("prune", "compliance")
-  def optionOrder(x):
+  def optionOrder(item):
     # --debug/-d must come before any subcommand so the parent parser sees them.
     # --dry-run/-n is also a top-level flag (for build), BUT some subparsers
     # have their own (see _own_dry_run above).
+    i, x = item
     if x in ["--debug", "-d"]:
       return 0
     if x in ["-n", "--dry-run"]:
       return 3 if _own_dry_run else 0   # their own -n goes after them
-#   if x in ["build", "init", "clean", "analytics", "doctor", "deps"]:
-    if x in ["build", "init", "clean", "doctor", "deps"]:
-      return 1
+    if i == _sub_at and x in ["build", "init", "clean", "doctor", "deps"]:
+      return 1   # the subcommand only: `--disable clean` keeps its value
     return 2
-  rest.sort(key=optionOrder)
+  rest = [x for _i, x in sorted(enumerate(rest), key=optionOrder)]
   sys.argv = [prog] + rest
   if "upgrade" in sys.argv[1:4]:        # its plan.csv may follow the options: put it first
     k = sys.argv.index("upgrade") + 1
@@ -2143,7 +2192,14 @@ def doParseArgs():
       # short flags: -w, -a, -C, -z
       _init_explicit_flags.add(_tok[1:])
 
-  args = finaliseArgs(parser.parse_args(), parser)
+  parsed = parser.parse_args()
+  from bits_helpers.log import warn_secret_option
+  for dest, option, env in (("s3SecretKey", "--s3-secret-key", "AWS_SECRET_ACCESS_KEY"),
+                            ("prepubToken", "--prepub-token", "PREPUB_API_TOKEN"),
+                            ("certifierToken", "--certifier-token", "BITS_CERTIFIER_TOKEN")):
+    if getattr(parsed, dest, None):   # only the command line sets these
+      warn_secret_option(option, env)
+  args = finaliseArgs(parsed, parser)
   # --search-path (CLI) seeds BITS_PATH, but never over an explicit $BITS_PATH
   # the user set in the environment.
   _sp = getattr(args, "searchPath", None)
@@ -2301,14 +2357,25 @@ def _with_release_base(defaults):
   return defaults
 
 
+def _add_container_engine(group):
+  group.add_argument("--container-engine", dest="containerEngine", choices=("docker", "podman"),
+                     default=None,
+                     help=("The engine containers run with (default: $BITS_CONTAINER_ENGINE, "
+                           "else docker). podman runs them rootless: no root daemon."))
+
+
 def _finalise_docker(args, parser):
   """The container options of build, doctor, deps and status: --docker implied by
   an image or extra args, the docker run arguments, the image and the platform."""
   if args.dockerImage or args.docker_extra_args:
     args.docker = True
+  from bits_helpers.container_engine import choose
+  choose(getattr(args, "containerEngine", None))
 
   args.docker_extra_args = shlex.split(args.docker_extra_args)
-  args.docker_extra_args.append("--network=host")
+  if not any(a in ("--network", "--net") or a.startswith(("--network=", "--net="))
+             for a in args.docker_extra_args):   # one given here is the one used
+    args.docker_extra_args.append("--network=host")
   # Pin the build container to the full set of online host CPUs so that
   # make -j sees the real core count rather than the cgroup
   # quota inherited from the GitLab runner process.
@@ -2354,8 +2421,9 @@ def _finalise_docker(args, parser):
   if args.docker and args.architecture.startswith("osx"):
     parser.error("cannot use `-a %s` and --docker" % args.architecture)
 
-  if args.docker and commands.getstatusoutput("which docker")[0]:
-    parser.error("cannot use --docker as docker executable is not found")
+  from bits_helpers.container_engine import engine
+  if args.docker and commands.getstatusoutput("which %s" % engine())[0]:
+    parser.error("cannot use --docker as %s executable is not found" % engine())
 
   # If specified, used the docker image requested, otherwise, if running
   # in docker the docker image is given by the first part of the
@@ -2446,7 +2514,7 @@ def finaliseArgs(args, parser):
     args.disable       = normalise_multiple_options(args.disable)
     args.force_rebuild = normalise_multiple_options(args.force_rebuild)
     args.flavours      = _parse_flavours(getattr(args, "flavours", None))
-    args.referenceSources = args.referenceSources % {"workDir": args.workDir}
+    args.referenceSources = args.referenceSources.replace("%(workDir)s", args.workDir)
     # Repository-provider configuration, mirroring the general path below:
     # `bits status` reports what `bits build` WOULD do, so it must resolve
     # recipes through the same provider repositories — without this it
@@ -2510,10 +2578,13 @@ def finaliseArgs(args, parser):
         _manifest_data = json.load(_fh)
     except (ValueError, OSError) as _exc:
       parser.error("--from-manifest: cannot read manifest: %s" % _exc)
+    if not isinstance(_manifest_data, dict):
+      parser.error("--from-manifest: %s is not a build manifest (not a JSON object)" % from_manifest)
     # If no packages were given on the command line, fill them in from the
     # manifest so the user can just say: bits build --from-manifest FILE
     if not getattr(args, "pkgname", None):
-      args.pkgname = list(_manifest_data.get("requested_packages", []))
+      _req = _manifest_data.get("requested_packages")
+      args.pkgname = [p for p in _req if isinstance(p, str)] if isinstance(_req, list) else []
       if not args.pkgname:
         parser.error("--from-manifest: manifest has no 'requested_packages'")
     # Keep the loaded manifest on args (currently only requested_packages is used).
@@ -2552,7 +2623,7 @@ def finaliseArgs(args, parser):
     args.force_rebuild = normalise_multiple_options(args.force_rebuild)
 
   if args.action in ["build", "init"]:
-    args.referenceSources = args.referenceSources % {"workDir": args.workDir}
+    args.referenceSources = args.referenceSources.replace("%(workDir)s", args.workDir)
     # Do this cleanup as early as possible to avoid false positives due to
     # stale git logs from previous invocations.
     cleanup_git_log(args.referenceSources)

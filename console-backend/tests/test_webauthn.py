@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from console_backend import config, credentials, main, webauthn_rp
+from bearer_sessions import BearerSessions
 
 RP_ID = "example.org"
 ORIGIN = "https://example.org"
@@ -77,7 +78,7 @@ class TestEnrollEndpoints(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         path = os.path.join(self.dir, "creds.json")
         main.settings = _settings(path)
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         main.reg_challenges = main.session.RegChallengeStore()
         main.credstore = credentials.CredentialStore(path)
         self.client = TestClient(main.app, follow_redirects=False)
@@ -126,6 +127,26 @@ class TestStore(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+    def test_an_unreadable_file_is_never_written_over(self):
+        # B4. NEGATIVE CONTROL: read it as empty and the add below writes over it.
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "creds.json")
+        for text in ("{truncated", "[1, 2]"):
+            with open(path, "w") as fh:
+                fh.write(text)
+            with self.assertRaisesRegex(credentials.StoreError, "passkey file"):
+                credentials.CredentialStore(path)
+            with open(path) as fh:
+                self.assertEqual(fh.read(), text)
+        os.unlink(path)
+        s = credentials.CredentialStore(path)
+        s.add("alice", {"id": "x", "public_key": "p", "sign_count": 0})
+        s.add("bob", {"id": "y", "public_key": "q", "sign_count": 0})
+        s.update_sign_count("bob", "y", 5)                          # no backup of its own
+        with open(path + ".bak") as fh:
+            self.assertEqual(list(json.load(fh)), ["alice"])      # the file before the last enrolment
+
 
 class TestDigestBinding(unittest.TestCase):
     def test_assertion_binds_to_the_digest(self):
@@ -159,6 +180,13 @@ class TestDigestBinding(unittest.TestCase):
         webauthn_rp.verify_authentication(s_nouv, assertion, digest, cred)   # UV off: ok
         with self.assertRaises(Exception):
             webauthn_rp.verify_authentication(s_uv, assertion, digest, cred)  # UV on: reject
+
+    def test_verification_is_asked_as_it_is_checked(self):
+        # B3: "preferred" let a key skip the PIN, then verification refused it.
+        for env, want in (({}, "required"), ({"BITS_WEBAUTHN_REQUIRE_UV": "0"}, "preferred")):
+            s = config.Settings(env=dict({"BITS_WEBAUTHN_RP_ID": RP_ID, "BITS_WEBAUTHN_ORIGIN": ORIGIN}, **env))
+            got = json.loads(webauthn_rp.authentication_options(s, b"c" * 32, []))
+            self.assertEqual(got["userVerification"], want)
 
 
 class TestRegChallengeStore(unittest.TestCase):

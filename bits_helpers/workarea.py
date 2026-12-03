@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tarfile as _tarfile_mod
 import tempfile
+import time
 import zipfile
 from glob import glob
 from collections import OrderedDict
@@ -84,7 +85,8 @@ def logged_scm(scm, package, referenceSources,
 
 
 def updateReferenceRepoSpec(referenceSources, p, spec,
-                            fetch=True, usePartialClone=True, allowGitPrompt=True):
+                            fetch=True, usePartialClone=True, allowGitPrompt=True,
+                            wanted_refs=(), fetch_window=0):
   """
   Update source reference area whenever possible, and set the spec's "reference"
   if available for reading.
@@ -95,13 +97,119 @@ def updateReferenceRepoSpec(referenceSources, p, spec,
   @fetch            : whether to fetch updates: if False, only clone if not found
   """
   spec["reference"] = updateReferenceRepo(referenceSources, p, spec, fetch,
-                                          usePartialClone, allowGitPrompt)
+                                          usePartialClone, allowGitPrompt,
+                                          wanted_refs, fetch_window)
   if not spec["reference"]:
     del spec["reference"]
 
 
+FETCH_SENTINEL = ".bits-last-fetch"
+FETCH_WINDOW_SEC = 8 * 3600      # BITS_FETCH_TTL overrides; 0 means always fetch
+
+
+def fetch_window():
+  """Seconds a mirror is taken as current. 0 (or junk) means always fetch."""
+  try:
+    return int(os.environ.get("BITS_FETCH_TTL", FETCH_WINDOW_SEC))
+  except ValueError:
+    return FETCH_WINDOW_SEC
+
+
+def _mirror_refs(reference_repo):
+  """{ref: sha} of the mirror, read off disk: loose files and packed-refs.
+
+  No git subprocess at all. Asking git whether a ref is there looks obvious and
+  is not: bits clones with --filter=tree:0, so a mirror is a promisor repo where
+  rev-parse will FETCH a missing object to answer - over the network, inside a
+  decision whose whole purpose is to avoid it, and remote.origin.promisor=false
+  does not stop it. Reading the refs is local by construction.
+  """
+  refs = {}
+  for root, _dirs, files in os.walk(os.path.join(reference_repo, "refs")):
+    for name in files:
+      path = os.path.join(root, name)
+      key = os.path.relpath(path, reference_repo)
+      try:
+        with open(path) as fh:
+          refs[key] = fh.read().strip()
+      except OSError:
+        continue
+  try:
+    with open(os.path.join(reference_repo, "packed-refs")) as fh:
+      for line in fh:
+        if line.startswith(("#", "^")):
+          continue
+        sha, _, ref = line.strip().partition(" ")
+        if ref:
+          refs.setdefault(ref, sha)
+  except OSError:
+    pass
+  return refs
+
+
+def _ref_in_mirror(scm, reference_repo, wanted_refs):
+  """True if every ref this build wants is in the mirror and means what it will.
+
+  A name is only taken as cached when it is a tag and NOT also a branch: the
+  build resolves refs/heads/<tag> first (build.py, commit_hash), so for a repo
+  carrying both - a release branch and a release tag of one name - the commit is
+  a branch tip that moves, and a skipped fetch would build a stale one. A plain
+  branch is never cached for the same reason. git only: for any other SCM we
+  cannot read the refs this way, so say no and fetch.
+  """
+  if not wanted_refs or getattr(scm, "name", "") != "Git":
+    return False
+  refs = _mirror_refs(reference_repo)
+  for wanted in wanted_refs:
+    if "refs/heads/" + wanted in refs:
+      return False
+    if "refs/tags/" + wanted in refs:
+      continue
+    # A full commit id counts when its loose object is here. A packed one we
+    # cannot see without reading the pack index, so it fetches.
+    if re.fullmatch(r"[0-9a-f]{40}", wanted) and os.path.exists(
+        os.path.join(reference_repo, "objects", wanted[:2], wanted[2:])):
+      continue
+    return False
+  return True
+
+
+def _needs_fetch(scm, reference_repo, wanted_refs, window):
+  """Whether the mirror must be fetched, decided without the network.
+
+  Fetch when it has not been fetched inside *window*, and whatever the window
+  says, when the ref this build wants is not in the mirror yet - that is the
+  recipe whose version was just bumped, and it must not be left to the window.
+  """
+  if not window:
+    return True
+  sentinel = os.path.join(reference_repo, FETCH_SENTINEL)
+  try:
+    fetched_ago = time.time() - os.path.getmtime(sentinel)
+  except OSError:
+    return True                      # never fetched by a bits that records it
+  if not 0 <= fetched_ago < window:   # negative: stamped by a clock ahead of ours
+    return True
+  if not _ref_in_mirror(scm, reference_repo, wanted_refs):
+    debug("%s: mirror fetched %ds ago but has not all of %s yet: fetching",
+          os.path.basename(reference_repo), int(fetched_ago), ",".join(wanted_refs))
+    return True
+  debug("%s: mirror fetched %ds ago and has %s: not fetching",
+        os.path.basename(reference_repo), int(fetched_ago), ",".join(wanted_refs))
+  return False
+
+
+def _record_fetch(reference_repo):
+  """Stamp the mirror as fetched now. Best-effort: a read-only or shared
+  mirror area simply keeps fetching, as it does today."""
+  call_ignoring_oserrors(lambda path: open(path, "a").close(),
+                         os.path.join(reference_repo, FETCH_SENTINEL))
+  call_ignoring_oserrors(os.utime, os.path.join(reference_repo, FETCH_SENTINEL), None)
+
+
 def updateReferenceRepo(referenceSources, p, spec,
-                        fetch=True, usePartialClone=True, allowGitPrompt=True):
+                        fetch=True, usePartialClone=True, allowGitPrompt=True,
+                        wanted_refs=(), fetch_window=0):
   """
   Update source reference area, if possible.
   If the area is already there and cannot be written, assume it maintained
@@ -151,7 +259,8 @@ def updateReferenceRepo(referenceSources, p, spec,
   if not repo_valid:
     cmd = scm.cloneReferenceCmd(spec["source"], referenceRepo, usePartialClone)
     logged_scm(scm, p, referenceSources, cmd, ".", allowGitPrompt)
-  elif fetch:
+    _record_fetch(referenceRepo)      # just cloned: no reason to fetch it again
+  elif fetch and _needs_fetch(scm, referenceRepo, wanted_refs, fetch_window):
     ref_match_rule = asList(spec.get("ref_match_rule", ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"]))
     cmd = scm.fetchCmd(spec["source"], *ref_match_rule)
     # A mirror that cannot be updated (offline, server down) still has what it
@@ -159,6 +268,8 @@ def updateReferenceRepo(referenceSources, p, spec,
     if logged_scm(scm, p, referenceSources, cmd, referenceRepo, allowGitPrompt,
                   fatal=False) is None:
       warning("%s: could not fetch updates; using the commits its mirror already has.", p)
+    else:
+      _record_fetch(referenceRepo)
 
   return referenceRepo  # reference is read-write
 
@@ -314,8 +425,9 @@ def _resolve_source_entry(entry, architecture):
 
   # --- Inline bash evaluation: $(bash_expr) ---
   if entry.startswith("$(") and entry.endswith(")"):
+    from bits_helpers.cmd import credential_free_env
     expr = entry[2:-1]
-    env = dict(os.environ)
+    env = credential_free_env()     # recipe code, on the host: no tokens or keys
     env["ARCHITECTURE"] = architecture
     try:
       result = subprocess.check_output(
@@ -515,9 +627,11 @@ def _wipe_source_if_patchset_changed(spec, source_dir):
 
     * ``.bits_patched`` records a DIFFERENT patch-set fingerprint than the current
       patches — i.e. a patch file was edited (a legacy/empty sentinel has no
-      fingerprint and counts as different, so old trees self-heal); or
-    * there is NO ``.bits_patched`` sentinel but the tree was already extracted
-      (``.bits_extracted`` present).  That means a previous patch run did not
+      fingerprint and counts as different, so old trees self-heal; with no patches
+      left, any sentinel, or the recipe's own ``.bits_applied_patches``: the tree
+      still carries the dropped ones); or
+    * the recipe has patches, there is NO ``.bits_patched`` sentinel but the tree
+      was already extracted (``.bits_extracted`` present).  That means a previous patch run did not
       complete (``.bits_patched`` is only written on full success), leaving a
       partially/already-patched tree.  Re-running ``patch`` on it yields
       "Reversed (or previously applied) patch detected" and corruption, so the
@@ -533,12 +647,14 @@ def _wipe_source_if_patchset_changed(spec, source_dir):
         recorded = json.loads(f.read()).get("patchset")
     except Exception:
       recorded = None   # legacy empty sentinel, or unreadable → treat as changed
-    if recorded == current:
+    if recorded == current and current is not None:
       return            # already patched with the same patch set: reuse as-is
     reason = "patch set changed (recorded %r, now %r)" % (recorded, current)
-  elif os.path.exists(extracted):
+  elif os.path.exists(extracted) and current is not None:   # never patched: as it is
     reason = ("source was extracted but not successfully patched "
               "(no .bits_patched); a previous patch run likely failed partway")
+  elif current is None and os.path.exists(os.path.join(source_dir, ".bits_applied_patches")):
+    reason = "patched by its recipe (bits_apply_patches), and it has no patches now"
   else:
     return              # pristine / not yet extracted: nothing to wipe
   debug("Wiping %s for %s to re-extract and re-patch from pristine sources: %s",
@@ -668,10 +784,8 @@ def _extract_source_archives(source_dir, expected_names=None):
   if not os.path.isdir(source_dir):
     return
 
-  # Compute the strip depths we would use for every archive present now.
-  # We do this before consulting the sentinel so we can compare.
   expected = set(expected_names) if expected_names is not None else None
-  archives = []
+  found = []
   for entry in sorted(os.listdir(source_dir)):
     filepath = os.path.join(source_dir, entry)
     if not os.path.isfile(filepath):
@@ -683,10 +797,20 @@ def _extract_source_archives(source_dir, expected_names=None):
     lower = entry.lower()
     if any(lower.endswith(ext) for ext in _TAR_EXTENSIONS) or \
        any(lower.endswith(ext) for ext in _ZIP_EXTENSIONS):
-      archives.append((entry, filepath, _archive_prefix_depth(filepath)))
+      found.append((entry, filepath))
 
-  if not archives:
+  if not found:
     return  # nothing to extract
+  # The archives extracted before, unchanged since (size, mtime): nothing to read.
+  stats = {entry: _file_stat(filepath) for entry, filepath in found}
+  try:
+    with open(sentinel) as f:
+      if json.loads(f.read()).get("stats") == stats:
+        return
+  except (OSError, ValueError, AttributeError):
+    pass
+  # The strip depth of each archive, to compare with the one the sentinel records.
+  archives = [(entry, filepath, _archive_prefix_depth(filepath)) for entry, filepath in found]
 
   # Check whether a sentinel already exists and whether its recorded strips
   # match what we would use today.  A mismatch means the previous extraction
@@ -700,8 +824,13 @@ def _extract_source_archives(source_dir, expected_names=None):
     except (OSError, ValueError, KeyError):
       recorded_strips = {}
     current_strips = {entry: strip for entry, _, strip in archives}
-    if recorded_strips == current_strips:
-      return  # sentinel is valid; skip re-extraction
+    if recorded_strips == current_strips:   # valid; skip re-extraction, read nothing next time
+      try:
+        with open(sentinel, "w") as fh:
+          json.dump(dict(recorded, stats=stats), fh)
+      except (OSError, TypeError, ValueError):
+        pass
+      return
     debug("Stale extraction sentinel for %s (recorded strips %s, now %s): re-extracting",
           source_dir, recorded_strips, current_strips)
     os.unlink(sentinel)
@@ -734,7 +863,12 @@ def _extract_source_archives(source_dir, expected_names=None):
   strips_map = {entry: strip for entry, _, strip in archives}
   digests = {entry: checksum_file(filepath) for entry, filepath, _ in archives}
   with open(sentinel, "w") as fh:
-    json.dump({"strips": strips_map, "digests": digests}, fh)
+    json.dump({"strips": strips_map, "digests": digests, "stats": stats}, fh)
+
+
+def _file_stat(path):
+  st = os.stat(path)
+  return [st.st_size, st.st_mtime_ns]
 
 
 def _wipe_source_if_local_archive_changed(source_dir, entries):
@@ -812,7 +946,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
   # For tarball sources, if this shared source tree was already patched with a
   # different patch set, wipe it so it is re-extracted and re-patched cleanly.
   # (Scoped to tarball sources; git checkouts handle their own working tree.)
-  if spec.get("sources") and spec.get("patches") and os.path.isdir(source_dir):
+  if spec.get("sources") and os.path.isdir(source_dir):
     _wipe_source_if_patchset_changed(spec, source_dir)
   _arch = architecture or os.environ.get("ARCHITECTURE", "")
   if spec.get("sources") and os.path.isdir(source_dir):

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import db, read_tokens
+from bearer_sessions import BearerSessions
 from test_orch_failures import _DB, bits_failure
 
 KEY = "k" * 40
@@ -17,14 +18,19 @@ KEY = "k" * 40
 
 class _Tokens(_DB):
     ENV = {"GITLAB_API_URL": "https://gl/api/v4", "BITS_ADMINS_POLICY": "lcg @alice\n* @carol",
-           "BITS_FORGE_PROJECT": "42", "BITS_READ_TOKEN_KEY": KEY}
+           "BITS_DEVELOPERS_POLICY": "lcg @erin", "BITS_FORGE_PROJECT": "42", "BITS_READ_TOKEN_KEY": KEY}
 
     def setUp(self):
         super().setUp()
         main.settings = config.Settings(env=dict(self.ENV, BITS_ORCH_DB=self.path))
-        self.gitlab = []
-        p = patch.object(main.identity, "verify_gitlab_token",
-                         lambda a, t, *x, **k: self.gitlab.append(t) or t or None)
+        self.looked_up = []
+        seen = self.looked_up
+
+        class Recorded(BearerSessions):
+            def get(self, token):
+                seen.append(token)
+                return super().get(token)
+        p = patch.object(main, "sessions", Recorded())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)
@@ -69,7 +75,7 @@ class ReadTokenTest(_Tokens):
                              headers={"Authorization": "Bearer %s" % every})
         self.assertEqual(r.status_code, 403)
         self.assertEqual(self._get(every, "/ops/pipeline/1/variables").status_code, 401)
-        self.assertEqual(self.gitlab, [])                 # never sent to GitLab
+        self.assertFalse([t for t in self.looked_up if t.startswith(read_tokens.PREFIX)])
 
     def test_what_is_not_a_token(self):
         good = self._mint(["lcg"])
@@ -134,6 +140,9 @@ class JobLogTest(_Tokens):
         self.assertEqual(self._get("carol", "/ops/builds/2/jobs/20/log").status_code, 200)
         self.assertEqual(self._get("alice", "/ops/builds/2/jobs/20/log").status_code, 403)
         self.assertEqual(self._get("dave", "/ops/builds/1/jobs/10/log").status_code, 403)
+        self.assertEqual(self._get("erin", "/ops/builds/1/jobs/10/log").status_code, 200)   # lcg's developer
+        self.assertEqual(self._get("erin", "/ops/builds/2/jobs/20/log").status_code, 403)
+        self.assertNotIn("variables", self._get("erin", "/ops/builds/1").json())           # still admins'
 
     def test_the_bits_logs_and_what_is_not_there(self):
         r = self._get("carol", "/ops/builds/1/jobs/10/log?file=bits-build.log")
@@ -141,7 +150,13 @@ class JobLogTest(_Tokens):
         self.assertIn("building arrow", r.text)
         self.assertNotIn("hunter2", r.text)
         self.assertNotIn("abc123", r.text)
-        self.assertEqual(self._get("carol", "/ops/builds/2/jobs/20/log?file=bits-publish.log").status_code, 404)
+        r = self._get("carol", "/ops/builds/2/jobs/20/log?file=bits-publish.log")
+        self.assertEqual(r.status_code, 404)
+        self.assertIn("has no bits-publish.log (not written", r.text)
+        self.gl.logs.pop(20, None)
+        r = self._get("carol", "/ops/builds/2/jobs/20/log")
+        self.assertEqual(r.status_code, 404)
+        self.assertIn("no longer has the log of job 20", r.text)
         self.assertEqual(self._get("carol", "/ops/builds/1/jobs/10/log?file=../etc").status_code, 400)
         self.assertEqual(self._get("carol", "/ops/builds/1/jobs/20/log").status_code, 404)   # not its job
         self.assertEqual(self._get("carol", "/ops/builds/99/jobs/10/log").status_code, 404)

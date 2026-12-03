@@ -3,6 +3,7 @@
 """M8a: the worker certifies, signs and writes builds itself."""
 
 import hashlib
+import base64
 import json
 import os
 import tempfile
@@ -11,6 +12,7 @@ from unittest.mock import patch
 from bits_helpers import trust
 from console_backend import config
 from console_backend.orch import actions, certified, certifier, db, events
+from bearer_sessions import BearerSessions
 
 from test_orch_replay import FakeConsole, FakeS3
 from test_orch_shadow import SETTINGS, _Base, _bom, _pkg
@@ -106,6 +108,38 @@ class CertifierTest(CertifierBase):
         self.assertEqual((a["state"], a["approved_by_id"], a["requested_by_kind"]),
                          ("done", "alice", "worker"))
         self.assertIn("certify.signed", self.kinds())
+
+    def test_the_store_is_told_of_the_manifest_written(self):
+        told, put = [], self.writer.put_object
+
+        def no_sig(Bucket, Key, Body, ContentType=None):
+            if Key.endswith(".sig"):
+                raise OSError("down")
+            return put(Bucket, Key, Body, ContentType)
+        self.writer.put_object = no_sig
+        self.approve()
+        keys = ["CANARY/common-manifest-el9.json", "CANARY/common-manifest-el9.json.sig"]
+        with patch.object(certifier.store_admin, "written",
+                          lambda st, b, keys: told.append((b, keys, len(self.writer.puts)))):
+            self.certify()                                      # half written: told all the same
+            self.writer.put_object = put
+            self.conn.execute("UPDATE actions SET not_before_ms = 0")
+            actions.run_due(self.conn, self.deps, lambda a, c: True, kinds={certifier.KIND})
+        self.assertEqual(told, [("bucket", keys, 1), ("bucket", keys, 3)])   # after the puts
+
+    def test_with_the_queue_only_a_build_it_started_is_certified(self):
+        self.settings.orch_queue = True
+        self.approve()
+        certifier.trigger(self.conn, self.settings, self.console)              # started in GitLab
+        self.assertIn("not started by the console", self.rows()["*"]["reason"])
+        self.assertEqual(self.rows()["*"]["state"], "refused")
+        self.conn.execute("DELETE FROM certify_runs")
+        self.conn.execute(
+            "INSERT INTO build_queue (batch, community, requested_by, ref, name, variables, digest,"
+            " target, certify, state, pipeline_id, created_ms, updated_ms) VALUES ('b', 'lcg', 'alice',"
+            " 'main', 'q', '[]', 'd', 'bits-build-x86_64', 1, 'dispatched', 7, 0, 0)")
+        self.assertEqual(self.certify(), 1)                                     # the queue's
+        self.assertEqual(self.rows()["*"]["state"], "signed")
 
     def test_a_build_in_the_store_is_certified_while_its_pipeline_runs(self):
         self.conn.execute("UPDATE pipelines SET outcome = 'running'")    # publishing to CVMFS
@@ -366,7 +400,7 @@ class CertifierTest(CertifierBase):
         main.settings = config.Settings(env={"GITLAB_API_URL": "https://gl/api/v4",
                                              "BITS_ORCH_DB": self.path,
                                              "BITS_ADMINS_POLICY": "* @carol"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         r = TestClient(main.app).post("/ops/actions", headers={"Authorization": "Bearer carol"},
@@ -374,6 +408,22 @@ class CertifierTest(CertifierBase):
                                             "params": {"pipeline": "7", "build_id": "b2"}})
         self.assertEqual(r.status_code, 400)
         self.assertIn("not requested by a person", r.json()["detail"])
+
+    def test_a_bits_login_session_reaches_only_the_clis_requests(self):
+        # NEGATIVE CONTROL: put the session without via="cli" and the list is served.
+        from fastapi.testclient import TestClient
+        from console_backend import main
+        main.settings = config.Settings(env={"GITLAB_API_URL": "https://gl/api/v4",
+                                             "BITS_ORCH_DB": self.path,
+                                             "BITS_ADMINS_POLICY": "* @carol"})
+        main.sessions.put("cli-s", "carol", [], via="cli")
+        self.addCleanup(main.sessions.revoke, "cli-s")
+        client, h = TestClient(main.app), {"Authorization": "Bearer cli-s"}
+        self.assertEqual(client.get("/ops/actions", headers=h).status_code, 403)
+        self.assertEqual(client.get("/ops/actions/999", headers=h).status_code, 404)
+        r = client.post("/ops/actions", headers=h, json={"kind": "pipeline.cancel", "params": {}})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("only decertify", r.json()["detail"])
 
 
 class RawS3(FakeS3):
@@ -424,12 +474,21 @@ class _StoreBase(CertifierBase):
 
 class RecoveredTest(CertifierBase):
     def test_a_build_decertified_after_the_restored_copy_needs_a_new_approval(self):
+        # NEGATIVE CONTROL: without the refused builds' query, the new approval is not asked.
         self.approve()
         self.conn.execute("INSERT INTO kv (key, value) VALUES ('certify.decertified', ?)",
                           (json.dumps({"b2": db.now_ms() + 1000}),))
         self.certify()
-        self.assertIn("a new build certifies it", self.rows()["*"]["reason"])
+        self.assertIn("a new pre-approval certifies it", self.rows()["*"]["reason"])
         self.assertEqual(self.writer.puts, [])
+        self.certify()                                         # nothing newer: not again
+        self.assertEqual(self.kinds().count("certify.refused"), 1)
+        self.conn.execute("UPDATE kv SET value = ? WHERE key = 'certify.decertified'",
+                          (json.dumps({"b2": db.now_ms() - 5000}),))
+        self.conn.execute("UPDATE certify_runs SET updated_ms = updated_ms - 10000")
+        self.approve()                                         # approved again, after
+        self.certify()
+        self.assertEqual(self.rows()["el9"]["state"], "signed")
 
 
 class NumberInPlaceTest(_StoreBase):
@@ -513,15 +572,47 @@ class NumberInPlaceTest(_StoreBase):
         self.conn.execute("UPDATE approvals SET revoked_ms = ? WHERE id = ?", (db.now_ms(), aid))
         self.conn.execute("UPDATE actions SET not_before_ms = 0")
         actions.run_due(self.conn, self.deps, lambda a, c: True, kinds={certifier.KIND})
-        self.assertEqual(certifier.repair(self.conn, self.settings, self.deps.store(),
-                                          self.writer), 1)
+        told = []
+        with patch.object(certifier.store_admin, "written", lambda st, b, keys: told.append(keys)):
+            self.assertEqual(certifier.repair(self.conn, self.settings, self.deps.store(),
+                                              self.writer), 1)
         key = "%s-el9.json" % certifier.write_prefix(self.settings)
+        self.assertEqual(told, [[key, key + ".sig"]])          # the manifest put back
         self.assertEqual(trust.verify_bytes(self.s3.docs[key], json.loads(
             self.s3.docs[key + ".sig"]), self.trusted), self.kid)
         self.assertEqual(self.written(), before)               # without b3
         self.assertEqual(certifier.repair(self.conn, self.settings, self.deps.store(),
                                           self.writer), 0)
 
+
+    def test_a_half_written_first_manifest_is_made_again_from_the_set(self):
+        # NEGATIVE CONTROL: only the store's .sig as the baseline and the re-sign is refused
+        # (no manifest to withdraw from), so the architecture stays without one that verifies.
+        aid = self.approve()
+        put = self.writer.put_object
+
+        def body_only(Bucket, Key, Body, ContentType=None):
+            if Key.endswith(".sig"):
+                raise OSError("down")
+            return put(Bucket, Key, Body, ContentType)
+        self.writer.put_object = body_only
+        self.certify()                                         # el9's first: bytes, no .sig
+        self.writer.put_object = put
+        key = "%s-el9.json" % certifier.write_prefix(self.settings)
+        self.assertNotIn(key + ".sig", self.s3.docs)
+        self.conn.execute("UPDATE approvals SET revoked_ms = ? WHERE id = ?", (db.now_ms(), aid))
+        self.conn.execute("UPDATE actions SET not_before_ms = 0")
+        actions.run_due(self.conn, self.deps, lambda a, c: True, kinds={certifier.KIND})
+        half = json.loads(self.s3.docs[key])                   # never published: no baseline
+        again = json.dumps(dict(half, sequence=half["sequence"] + 1)).encode()
+        self.assertIn("would add", certifier.removal_only(self.settings, self.deps.store(), "el9",
+                                                          again, self.conn))
+        self.assertEqual(certifier.repair(self.conn, self.settings, self.deps.store(),
+                                          self.writer), 1)
+        actions.run_due(self.conn, self.deps, lambda a, c: True, kinds={certifier.WITHDRAW})
+        self.assertEqual(trust.verify_bytes(self.s3.docs[key], json.loads(
+            self.s3.docs[key + ".sig"]), self.trusted), self.kid)
+        self.assertEqual(self.written()["packages"], [])       # from the set: without b2
 
     def test_a_manifest_written_in_full_is_recorded_not_rolled_back(self):
         self.approve()
@@ -768,6 +859,18 @@ class CliBuildTest(CertifierBase):
         a = self.conn.execute("SELECT * FROM actions WHERE kind = 'certify'").fetchone()
         self.assertEqual((a["subject"], a["community"]), ("certify:cli:%s" % self.BID, "lcg"))
 
+    def test_a_ci_jobs_run_beside_a_cli_build_is_not_taken(self):
+        # Same hashes, sorted first, other licence: a job may name only its own files.
+        del self.s3.docs["MANIFESTS/%s/host-1.el9.json" % self.BID]
+        good = dict(_bom(self.BID, "el9", ("r", "h3")), source_pipeline_id=None)
+        self.s3.docs["MANIFESTS/%s/zz-host.el9.json" % self.BID] = good
+        self.s3.docs["MANIFESTS/%s/p77-run.el9.json" % self.BID] = dict(
+            good, packages=[dict(p, license="planted") for p in good["packages"]])
+        self.cli_approve()
+        self.assertEqual(self.certify(), 1)
+        m = json.loads(self.writer.puts[0][1])
+        self.assertEqual([p.get("license") for p in m["packages"]], [good["packages"][0].get("license")])
+
     def test_a_new_approval_signs_its_own_bytes(self):
         self.cli_approve()
         self.writer.fail = OSError("down")                     # signed, not written
@@ -804,6 +907,20 @@ class CliBuildTest(CertifierBase):
         self.conn.execute("UPDATE actions SET not_before_ms = 0")
         actions.run_due(self.conn, self.deps, lambda a, c: True, kinds={certifier.KIND})
         self.assertEqual(self.cli_rows()["*"]["state"], "refused")
+
+    def test_who_uploaded_is_as_approved(self):
+        doc = self.s3.docs["MANIFESTS/%s/host-1.el9.json" % self.BID]
+        doc["packages"][0]["stored_by"] = "mallory"
+        self.cli_approve(packages=[["el9", "h3", "sh3", "r", "1", "bob"]])
+        self.certify()
+        self.assertEqual(self.cli_rows()["*"]["state"], "signing")      # not what was approved
+        self.assertEqual(self.writer.puts, [])
+        doc["packages"][0]["stored_by"] = "bob"
+        self.conn.execute("UPDATE actions SET not_before_ms = 0")
+        actions.run_due(self.conn, self.deps, lambda a, c: True, kinds={certifier.KIND})
+        self.assertEqual(self.cli_rows()["el9"]["state"], "signed")
+        chain = json.loads(self.writer.puts[0][1])["packages"][0]["approvals"]
+        self.assertEqual([(a["as"], a["by"]) for a in chain], [("upload", "bob"), ("certify", "alice")])
 
     def test_the_approved_run_is_found_among_other_files(self):
         d = self.s3.docs
@@ -854,6 +971,34 @@ class OwnedSetTest(_StoreBase):
         v = self.conn.execute("SELECT * FROM set_versions ORDER BY version DESC").fetchone()
         self.assertEqual((v["source"], v["added"]), ("orchestrator", 1))
         self.assertIsNone(self.rows()["el9"]["set_body"])
+        # Each package carries who certified it, and the set's copy keeps it.
+        self.assertEqual({tuple(sorted(a)) for p in m["packages"] for a in p["approvals"]},
+                         {("as", "at", "by")})
+        self.assertEqual({a["by"] for p in m["packages"] for a in p["approvals"]}, {"alice"})
+        bom = json.loads(self.conn.execute("SELECT b.body FROM certified c JOIN boms b ON"
+                                           " b.sha256 = c.bom_sha256").fetchone()["body"])
+        self.assertEqual(bom["certified_by"], ["alice"])
+        self.assertIn("certified_at", bom)
+        # Certified again by carol: the set keeps who put it in, and when (carol signs).
+        (_a, body, f), = certifier.compute(self.conn, self.settings, self.console, self.deps.store(),
+                                           7, "b2", "carol", probe=self.probe, key_id=self.kid)
+        self.assertEqual(json.loads(body)["certified_by"], ["carol"])
+        self.assertEqual(json.loads(body)["packages"][0]["approvals"], m["packages"][0]["approvals"])
+        self.assertEqual((f["in_set"], f["set_body"]), (1, None))
+
+    def test_the_approver_administers_the_builds_group_only(self):
+        # lhcb's build is in the el9 set: alice (lcg's admin) certifies lcg's all the same.
+        # NEGATIVE CONTROL: check every group of the manifest and "not an admin for lhcb".
+        self.set_at("aaaa001", 5, {"lhcb/b1.el9.host-1.json": _bom("b1", "el9", ("p", "h1"))})
+        self.store[("el9", "h1")] = "sh1"
+        self.approve()
+        self.certify()
+        self.assertEqual(self.rows()["el9"]["state"], "signed", self.rows()["*"]["reason"])
+        self.assertEqual(self.rows()["el9"]["grp"], "lcg")
+        self.assertEqual({p["group"] for p in self.written()["packages"]}, {"lcg", "lhcb"})
+        with self.assertRaisesRegex(certifier.Refused, "bob .* is not an admin for lcg"):
+            certifier.compute(self.conn, self.settings, self.console, self.deps.store(),
+                              7, "b2", "bob", probe=self.probe, key_id=self.kid)
 
     def test_decertify_takes_the_build_out_and_its_manifest_is_withdrawn(self):
         self.approve()
@@ -1014,6 +1159,41 @@ class OwnedSetTest(_StoreBase):
         why = certifier.removal_only(self.settings, self.deps.store(), "el9", new, self.conn)
         self.assertIn("would add 1 entr", why)
 
+    def test_an_entry_naming_another_group_than_its_bom_vouches_for_none(self):
+        key = "%s-el9.json" % certifier.write_prefix(self.settings)
+        old = json.dumps({"packages": [dict(_pkg("Secret", "h5"), group="lcg")],
+                          "sequence": 1}).encode()
+        self.s3.docs[key] = old
+        self.s3.docs[key + ".sig"] = json.dumps(
+            trust.sign_bytes(old, trust.load_private_key(self.key))).encode()
+        bom = _bom("b8", "el9", ("Secret", "h5"))
+        bom["packages"] = [dict(e, group="ship") for e in bom["packages"]]
+        with db.transaction(self.conn):                    # under lcg/, saying ship
+            certified.change(self.conn, add={"lcg/b8.el9.host-1.json": json.dumps(bom).encode()})
+        new = json.dumps({"packages": [dict(_pkg("Secret", "h5"), group="ship")],
+                          "sequence": 2}).encode()
+        why = certifier.removal_only(self.settings, self.deps.store(), "el9", new, self.conn)
+        self.assertIn("would add 1 entr", why)
+
+    def test_a_withdrawal_adds_no_approvals(self):
+        key = "%s-el9.json" % certifier.write_prefix(self.settings)
+        alice, mallory = {"as": "certify", "by": "alice"}, {"as": "upload", "by": "mallory"}
+        for was, chain, why in (([alice], [alice, mallory], "would add approvals"), ([alice], [], None),
+                                ([alice], [alice], None), (None, [alice], None)):   # None: signed before chains
+            old = json.dumps({"packages": [dict(_pkg("Secret", "h5"), group="lcg",
+                                                **({"approvals": was} if was is not None else {}))],
+                              "sequence": 1}).encode()
+            self.s3.docs[key] = old
+            self.s3.docs[key + ".sig"] = json.dumps(
+                trust.sign_bytes(old, trust.load_private_key(self.key))).encode()
+            new = json.dumps({"packages": [dict(_pkg("Secret", "h5"), group="lcg", approvals=chain)],
+                              "sequence": 2}).encode()
+            got = certifier.removal_only(self.settings, self.deps.store(), "el9", new, self.conn)
+            if why:
+                self.assertIn(why, got or "")
+            else:
+                self.assertIsNone(got, (was, chain))
+
     def test_decertify_package_takes_out_a_bom_left_with_nothing(self):
         self.approve()
         self.certify()
@@ -1049,7 +1229,7 @@ class OwnedSetTest(_StoreBase):
                     if a["action"] == "delete":
                         self.files.pop(a["file_path"], None)
                     else:
-                        self.files[a["file_path"]] = a["content"].encode()
+                        self.files[a["file_path"]] = base64.b64decode(a["content"])
                 return {"id": "c%d" % len(self.commits)}
         forge = Forge()
         self.assertEqual(mirror.push(self.conn, self.settings, forge), 0)     # nothing yet
@@ -1066,6 +1246,12 @@ class OwnedSetTest(_StoreBase):
         self.conn.execute("UPDATE kv SET value = '1' WHERE key = 'mirror.version'")
         self.assertEqual(mirror.push(self.conn, self.settings, forge), 1)
         self.assertEqual(len(forge.commits), 1)
+        # A BOM that is not UTF-8 is committed as its bytes, not a stop.
+        self.conn.execute("UPDATE boms SET body = ?", (b'{"x": "\xff"}',))
+        self.conn.execute("UPDATE kv SET value = '1' WHERE key = 'mirror.version'")
+        self.assertEqual(mirror.push(self.conn, self.settings, forge), 1)
+        self.assertEqual((forge.commits[-1][1][0]["action"], forge.files["manifests/lcg/b2.el9.host-1.json"]),
+                         ("update", b'{"x": "\xff"}'))
 
     def test_the_store_says_whose_manifests_these_are(self):
         from console_backend.orch import mirror

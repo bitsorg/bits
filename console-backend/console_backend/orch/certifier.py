@@ -25,8 +25,9 @@ compares it with the bits-manifests CI's certification of the same build.
     latest version as the baseline, the build's BOMs at the paths the CI's
     merge request uses (or at their place in the set, when it holds them
     already); bits' own merge and store check (`certify.build_by_arch`); per
-    architecture the checks of the sign path (/sign/preapproved): the approver
-    an admin of every group, the signing key allowed for every group by the
+    architecture: the approver an admin of the build's group (the set vouches
+    for the rest), the signing key
+    allowed for every group by the
     key policy (none is a refusal). The bytes are kept before they are signed:
     a rerun signs the same bytes again (Ed25519 is deterministic), so there is
     one signature per pipeline, build and architecture. Each signature is
@@ -46,7 +47,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import actions, certified, db, events, outside, replay, shadow
+from . import actions, build_queue, certified, db, events, outside, replay, shadow
+from .. import store_admin
 
 log = logging.getLogger("bits_orchestrator.certifier")
 KIND = "certify"
@@ -178,7 +180,8 @@ def trigger(conn, settings, console):
     """Request a certification for each new build that asked for one. Returns
     how many were requested. A build waiting for a pre-approval is looked at
     again only once one is in force (or its wait is over), without reading
-    GitLab before that."""
+    GitLab before that; one refused or failed, when a pre-approval newer than
+    that decision is."""
     if not settings.orch_certify:
         return 0
     write_prefix(settings)
@@ -203,6 +206,12 @@ def trigger(conn, settings, console):
         " CAST(b.pipeline_id AS TEXT) AND a.created_ms <= ? AND a.expires_ms > ? AND"
         " (a.revoked_ms IS NULL OR a.revoked_ms > ?))) ORDER BY b.recorded_ms LIMIT ?",
         (since, now - WAIT_MS, now, now, now, PER_PASS)).fetchall()
+    rows += conn.execute(
+        base + "c.state IN ('refused', 'failed') AND EXISTS (SELECT 1 FROM approvals a WHERE"
+        " a.kind = 'preapproval' AND a.via = 'console' AND a.subject = CAST(b.pipeline_id AS"
+        " TEXT) AND a.created_ms > c.updated_ms AND a.created_ms <= ? AND a.expires_ms > ? AND"
+        " (a.revoked_ms IS NULL OR a.revoked_ms > ?)) ORDER BY b.recorded_ms LIMIT ?",
+        (since, now, now, now, PER_PASS)).fetchall()
     from .. import forge_ops
     n = 0
     for a in conn.execute(
@@ -259,6 +268,18 @@ def _consider(conn, settings, console, r):
     if str(variables.get("CERTIFY") or "").strip().lower() != "true":
         _decide(conn, pid, bid, "skipped", "certification not requested", event=False)
         return 0
+    # With the queue, the console starts every build: one started in GitLab by hand
+    # had variables the console never checked.
+    entry = build_queue.started(conn, {"id": pid, "variables": r["variables"]}) \
+        if settings.orch_queue else {}
+    if entry is None:
+        _decide(conn, pid, bid, "refused",
+                "pipeline %s was not started by the console's build queue" % pid)
+        return 0
+    if entry == "dispatching":
+        with db.transaction(conn):
+            _upsert(conn, pid, bid, "*", "waiting", "its start is not recorded yet")
+        return 0
     pre = replay.preapproval_at(conn, pid, db.now_ms())
     if pre is None:
         if db.now_ms() - r["recorded_ms"] > WAIT_MS:
@@ -286,9 +307,12 @@ def _consider(conn, settings, console, r):
     def signing(conn, _row):
         _upsert(conn, pid, bid, "*", "signing", "", approval_id=pre["id"],
                 approver=pre["approver"])
+    # One action a build; a refused or failed one is asked again under its newer approval.
+    again = r["decided"] in ("refused", "failed")
+    key = "certify:%d:%s" % (pid, bid) + (":%d" % pre["id"] if again else "")
     actions.request_preapproved(
         conn, KIND, {"pipeline": str(pid), "build_id": bid}, events.WORKER,
-        str(r["community"] or community).lower(), pre, "certify:%d:%s" % (pid, bid),
+        str(r["community"] or community).lower(), pre, key,
         cause="pipeline:%d" % pid, also=signing)
     return 1
 
@@ -391,8 +415,9 @@ def cli_boms(store, bid, approval):
         token = page.get("NextContinuationToken")
         if not page.get("IsTruncated") or not token:
             break
+    from bits_helpers.provenance import leaf_pipeline
     runs = {}                                        # run leaf -> {arch: (key, BOM)}
-    for key in sorted(keys):
+    for key in sorted(k for k in keys if leaf_pipeline(k) is None):   # not a CI job's
         try:
             doc = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
         except ValueError:
@@ -411,9 +436,12 @@ def cli_boms(store, bid, approval):
         if arch in run:
             raise Refused("two store BOMs of build %s for %s in one run" % (bid, arch))
         run[arch] = (key, doc)
-    bound = {(a, h, sha) for a, h, sha, *_rest in json.loads(approval["packages"] or "[]")}
+    # (arch, hash, sha256[, stored_by]): who uploaded each, when the approval bound it
+    bound = {(a, h, sha, *rest[2:3]) for a, h, sha, *rest in json.loads(approval["packages"] or "[]")}
+    by = all(len(t) == 4 for t in bound)
     for leaf in sorted(runs):
-        got = {(arch, str(e.get("hash")), certify.norm_sha(e.get("tarball_sha256")))
+        got = {(arch, str(e.get("hash")), certify.norm_sha(e.get("tarball_sha256")),
+                *([str(e.get("stored_by") or "")] if by else []))
                for arch, (_k, doc) in runs[leaf].items() for e in doc["packages"]
                if isinstance(e, dict)}
         if got != bound:
@@ -487,6 +515,19 @@ def _decertified(path):
     return {str(n).lower() for n in names} if isinstance(names, list) else set()
 
 
+def _set_stamp(path, stamp):
+    """The certified_by/certified_at of the set's copy at *path*, else *stamp*: the
+    set keeps who put a BOM in it (certified again, the set's copy is not changed)."""
+    try:
+        with open(path) as fh:
+            old = json.load(fh)
+    except (OSError, ValueError):
+        return stamp
+    if not isinstance(old, dict) or not isinstance(old.get("certified_by"), list):
+        return stamp
+    return {k: old[k] for k in ("certified_by", "certified_at") if k in old}
+
+
 def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_id=None,
             approval=None):
     """The rows to sign: [(arch, body bytes, fields)], computed from the set at
@@ -514,7 +555,7 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
         raise Refused("no key policy (key-policy.json): the worker fails closed")
     tmp = tempfile.mkdtemp(prefix="certify-")
     try:
-        root = certified.materialize(conn, version, os.path.join(tmp, "set"))
+        root = certified.materialize(conn, version, os.path.join(tmp, "set"), sorted(boms))
         in_set, set_files = {}, {}
         for arch, (key, doc) in sorted(boms.items()):
             path = live.get((bid, arch)) or _path(group, bid, arch, key)
@@ -532,7 +573,13 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
                 doc = dict(doc, packages=[e for e in doc.get("packages") or []
                                           if not (isinstance(e, dict) and str(
                                               e.get("package") or "").lower() in gone)])
-            text = json.dumps(dict(doc, certified_by=[approver]), indent=1)
+            # Who certified it and when, in the set's copy: each package's approval
+            # chain (bits certify). Certified again: the set's stamp, unchanged.
+            stamp = {"certified_by": [approver], "certified_at": certify.now_iso()}
+            if in_set[arch]:
+                stamp = _set_stamp(dest, stamp)
+            text = json.dumps(dict({k: v for k, v in doc.items() if k not in
+                                    ("certified_by", "certified_at")}, **stamp), indent=1)
             with open(dest, "w") as fh:
                 fh.write(text)
             if not in_set[arch]:
@@ -555,13 +602,11 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
         key_id = signproxy.call(settings, trust.proxy_pubkey)[0]
     resolved = authz.resolved_admin_policy(settings, None)
     out = []
+    if not authz.is_admin_for(approver, group, resolved):   # the set vouches for the rest
+        raise Refused("%s (who pre-approved %s) is not an admin for %s"
+                      % (approver, ("pipeline %s" % pid) if pid else "build %s" % bid, group))
     for arch, m in results:
         groups = replay._groups({arch: m})
-        denied = [g for g in groups if not authz.is_admin_for(approver, g, resolved)]
-        if denied:
-            raise Refused("%s (who pre-approved %s) is not an admin for %s"
-                          % (approver, ("pipeline %s" % pid) if pid else "build %s" % bid,
-                             ", ".join(denied)))
         bad = [g for g in groups if not trust.key_authorized(key_id, g, policy)]
         if bad:
             raise Refused("signing key %s is not allowed for %s" % (key_id, ", ".join(bad)))
@@ -574,6 +619,7 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
             "boms": json.dumps([[boms[arch][0], hashlib.sha256(json.dumps(
                 boms[arch][1], sort_keys=True).encode()).hexdigest()]] if arch in boms else []),
             "sha256": hashlib.sha256(body).hexdigest(), "key_id": key_id, "sequence": seq,
+            "grp": group,
             "set_path": set_files.get(arch, ("", None))[0],
             "set_body": set_files.get(arch, ("", None))[1]}))
     return out
@@ -621,7 +667,9 @@ def _sign_and_write(conn, settings, store, row, sign=None, writer=None):
                 raise Refused("not signed without a pre-approval: %s" % why)
         else:
             resolved = authz.resolved_admin_policy(settings, None)
-            denied = [g for g in groups if not authz.is_admin_for(row["approver"], g, resolved)]
+            # The build's group; a run made before it was recorded: every group, as then.
+            mine = [row["grp"]] if row["grp"] else groups
+            denied = [g for g in mine if not authz.is_admin_for(row["approver"], g, resolved)]
             if denied:
                 raise Refused("%s is no longer an admin for %s"
                               % (row["approver"], ", ".join(denied)))
@@ -661,9 +709,12 @@ def _sign_and_write(conn, settings, store, row, sign=None, writer=None):
         # The manifest first, then its signature. In between, a reader sees the
         # new manifest with the old signature, which does not verify: it fails
         # closed, never trusts other bytes.
-        writer.put_object(Bucket=bucket, Key=key, Body=body, ContentType="application/json")
-        writer.put_object(Bucket=bucket, Key=key + ".sig", Body=json.dumps(env).encode(),
-                          ContentType="application/json")
+        try:
+            writer.put_object(Bucket=bucket, Key=key, Body=body, ContentType="application/json")
+            writer.put_object(Bucket=bucket, Key=key + ".sig", Body=json.dumps(env).encode(),
+                              ContentType="application/json")
+        finally:                                  # half written too: bits-store looks at both
+            store_admin.written(settings, bucket, [key, key + ".sig"])
         written = db.now_ms()
     with db.transaction(conn):
         conn.execute("UPDATE certify_runs SET state = 'signed', written_ms = ?, reason = ?,"
@@ -698,9 +749,7 @@ def run(params, deps):
                                              " 'certify.decertified'").fetchone() or ["{}"])[0])
             if bid in since and a["created_ms"] < since[bid]:
                 raise Refused("build %s was decertified after the database copy it was"
-                              " recovered from: %s" % (bid, "a new pre-approval certifies it"
-                                                       if pid == NO_PIPELINE else
-                                                       "a new build certifies it"))
+                              " recovered from: a new pre-approval certifies it" % bid)
             rows = conn.execute("SELECT * FROM certify_runs WHERE pipeline_id = ? AND build_id = ?"
                                 " AND arch != '*' AND approval_id = ?", (pid, bid, a["id"])).fetchall()
             if not rows or any(_overtaken(r) for r in rows):
@@ -759,7 +808,7 @@ def run(params, deps):
 
 
 # What may differ between two copies of one entry: which build recorded it.
-_PROVENANCE = ("built_by", "completed_at", "bits_version", "bits_dist_hash")
+_PROVENANCE = ("built_by", "completed_at", "bits_version", "bits_dist_hash", "approvals")
 
 
 def _ident(e):
@@ -768,14 +817,18 @@ def _ident(e):
     return json.dumps({k: v for k, v in e.items() if k not in _PROVENANCE}, sort_keys=True)
 
 
+def _list(x):
+    return x if isinstance(x, list) else []
+
+
 def _but_group(e):
     return json.dumps({k: v for k, v in e.items() if k not in _PROVENANCE and k != "group"},
                       sort_keys=True)
 
 
 def _certified_by_group(conn, arch, e):
-    """Whether a BOM live in the set lists *e*'s object for *e*'s group (the
-    entry's own group, else its BOM's, as the merge reads it)."""
+    """Whether a BOM live in the set lists *e*'s object for *e*'s group (its BOM's
+    group, as the merge reads it: an entry naming another certifies nothing)."""
     group = str(e.get("group") or "").lower()
     for r in conn.execute("SELECT c.grp, b.body FROM certified c JOIN boms b ON"
                           " b.sha256 = c.bom_sha256 WHERE c.removed_version IS NULL AND"
@@ -786,7 +839,8 @@ def _certified_by_group(conn, arch, e):
             continue
         if any(isinstance(x, dict) and x.get("hash") == e.get("hash")
                and x.get("tarball_sha256") == e.get("tarball_sha256")
-               and str(x.get("group") or r["grp"]).lower() == group for x in entries):
+               and x.get("group") in (None, "", r["grp"]) and str(r["grp"]).lower() == group
+               for x in entries):
             return True
     return False
 
@@ -797,22 +851,47 @@ def removal_only(settings, store, arch, body, conn=None):
     the same group, and its sequence must follow that one's. With *conn*, an
     entry that only changed group is also kept when that group's own BOM in the
     set certifies it (one group stopped vouching for an object another one
-    certified too: the merge then names the other)."""
+    certified too: the merge then names the other). When the bytes in place do not
+    verify (half written, a first manifest's too), the baseline is the newest manifest
+    this database wrote for *arch*, none: empty; the sequence must follow both."""
     from bits_helpers import trust
     s3, bucket = store
     key = "%s-%s.json" % (write_prefix(settings), arch)
+    trusted = trust.load_trusted_keys()
     try:
         raw = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
-        env = json.loads(s3.get_object(Bucket=bucket, Key=key + ".sig")["Body"].read())
-    except ValueError:
-        return "the store's %s signature is not JSON" % arch
     except Exception as e:
         if shadow._missing(e):
             return "the store has no %s manifest to withdraw from" % arch
         raise
-    if trust.verify_bytes(raw, env, trust.load_trusted_keys()) is None:
+    try:
+        env = json.loads(s3.get_object(Bucket=bucket, Key=key + ".sig")["Body"].read())
+    except ValueError:
+        env = None
+    except Exception as e:
+        if not shadow._missing(e):
+            raise
+        env = None
+    old, floor = None, 0
+    if isinstance(env, dict) and trust.verify_bytes(raw, env, trusted):
+        old = json.loads(raw)
+    elif conn is not None:
+        # Not what is in place (never published, its approval maybe gone): what was.
+        prev = conn.execute("SELECT manifest, signature FROM certify_runs WHERE arch = ? AND"
+                            " written_ms IS NOT NULL AND manifest IS NOT NULL AND signature IS"
+                            " NOT NULL ORDER BY sequence DESC LIMIT 1", (arch,)).fetchone()
+        try:
+            if prev is None:
+                old = {"packages": []}
+            elif trust.verify_bytes(bytes(prev["manifest"]), json.loads(prev["signature"]), trusted):
+                old = json.loads(bytes(prev["manifest"]))
+            in_place = json.loads(raw).get("sequence")
+            floor = in_place if isinstance(in_place, int) and not isinstance(in_place, bool) else 0
+        except (ValueError, AttributeError):
+            old = None
+    if old is None:
         return "the store's %s manifest does not verify" % arch
-    old, new = json.loads(raw), json.loads(body)
+    new = json.loads(body)
     olds = [e for e in old.get("packages") or [] if isinstance(e, dict)]
     have, regroup = {_ident(e) for e in olds}, {_but_group(e) for e in olds}
     extra = [str(e.get("package") or e.get("hash")) for e in new.get("packages") or []
@@ -822,7 +901,15 @@ def removal_only(settings, store, arch, body, conn=None):
     if extra:
         return ("it would add %d entr(y/ies) (%s), or change more than the group of one"
                 % (len(extra), ", ".join(extra[:5])))
-    before = old.get("sequence") if isinstance(old.get("sequence"), int) else 0
+    # An entry kept as signed keeps its approvals or fewer (one signed before chains
+    # were: any; a regrouped one: its group's BOM in the set certifies it, with its chain).
+    chains = {_ident(e): _list(e["approvals"]) for e in olds if "approvals" in e}
+    grown = [str(e.get("package") or e.get("hash")) for e in new.get("packages") or []
+             if _ident(e) in chains and any(a not in chains[_ident(e)] for a in _list(e.get("approvals")))]
+    if grown:
+        return ("it would add approvals to %d entr(y/ies) (%s)"
+                % (len(grown), ", ".join(grown[:5])))
+    before = max(old.get("sequence") if isinstance(old.get("sequence"), int) else 0, floor)
     if not isinstance(new.get("sequence"), int) or new["sequence"] <= before:
         return "its sequence does not follow the store's %d" % before
     return None
@@ -913,7 +1000,7 @@ def compute_withdrawal(conn, settings, store, arch, version, probe=None, key_id=
         raise Refused("set version %d is not recorded" % version)
     tmp = tempfile.mkdtemp(prefix="withdraw-")
     try:
-        root = certified.materialize(conn, version, os.path.join(tmp, "set"))
+        root = certified.materialize(conn, version, os.path.join(tmp, "set"), [arch])
         if probe is None:
             s3, bucket = store
             probe = certify.s3_probe(s3, bucket, settings.orch_default_arch,
@@ -1259,6 +1346,7 @@ def repair(conn, settings, store, writer=None):
                 else:
                     writer.put_object(Bucket=store[1], Key=key, Body=bytes(prev["manifest"]),
                                       ContentType="application/json")
+            store_admin.written(settings, store[1], [key, key + ".sig"])   # recorded too
         except Exception:                         # pylint: disable=broad-except
             log.exception("certifier: repairing the %s manifest", arch)
             continue

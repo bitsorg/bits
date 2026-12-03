@@ -43,7 +43,9 @@ def _doc(text, short=140):
 
 
 def _editable(s):
-    return not s.get("secret") and s.get("origin") != "withheld"
+    """Not a secret, and not one the host helper takes only by hand (who and what the
+    site trusts: by_hand in its answer)."""
+    return not s.get("secret") and s.get("origin") != "withheld" and not s.get("by_hand")
 
 
 def _hint(s):
@@ -143,9 +145,10 @@ def render(answer):
            "<form method=post action=/settings/plan><input type=hidden name=base value=\"%s\">"
            "<p><button>Plan</button> (nothing changes before Apply)</p>"
            % (CSS, _s(answer.get("base")), _s(answer.get("base"))),
-           "<h2>Facts</h2><p class=doc>What the derived settings follow; one left empty keeps its value.</p><table class=set>%s</table>" % "".join(
-               "<tr><td class=k>%s</td><td><input name=\"fact:%s\" value=\"%s\" size=38></td></tr>"
-               % (_s(k), _s(k), _s(facts.get(k, ""))) for k in FACTS)]
+           "<h2>Facts</h2><p class=doc>What the derived settings follow. They decide who and what the site "
+           "trusts, so they change by hand on the host, in <code>.env</code>.</p><table class=set>%s</table>" % "".join(
+               "<tr><td class=k>%s</td><td><code>%s</code></td></tr>"
+               % (_s(k), _s(facts.get(k, ""))) for k in FACTS)]
     pf = answer.get("profile_file")
     if isinstance(pf, dict):
         if pf.get("error"):
@@ -162,7 +165,9 @@ def render(answer):
     for name in sorted(groups, key=lambda g: (g.startswith("used by") or g == "other", g)):
         rows = "".join(
             "<tr><td class=k>%s</td><td>%s</td><td class=\"o-%s\">%s</td><td>%s</td><td class=doc>%s</td></tr>"
-            % (_s(s["key"]), _input(s) if _editable(s) else _value(s), _s(s.get("origin")),
+            % (_s(s["key"]), _input(s) if _editable(s) else _value(s) + (
+                "<br><span class=doc>by hand on the host</span>" if s.get("by_hand") and not s.get("secret") else ""),
+               _s(s.get("origin")),
                _s(ORIGINS.get(s.get("origin"), s.get("origin"))),
                _s(", ".join(s.get("services") or [])), _doc(s.get("doc")))
             for s in sorted(groups[name], key=lambda s: s["key"]))

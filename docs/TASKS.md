@@ -14,8 +14,7 @@ See: [Installing bits](USERGUIDE.md#installing-bits),
 ### Choose the platform to build for (`--architecture`)
 Pass a platform name such as `x86_64-el9`; the compiler and build type come from
 `--defaults`. Pick one with pre-built binaries to reuse them.
-See: [Before you start: pick the platform to build for](../README.md#before-you-start-pick-the-platform-to-build-for),
-[Platforms](USERGUIDE.md#platforms),
+See: [Platforms](USERGUIDE.md#platforms),
 [Finding a platform with pre-built binaries](USERGUIDE.md#finding-a-platform-with-pre-built-binaries).
 
 ### Build my community's software
@@ -156,7 +155,7 @@ See: [Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds),
 
 ### Publish the latest version automatically, in its final destination
 A slot can also publish where a Production build goes, not in a per-day nightly
-directory: on each commit, at its own time, or by Publish now (e.g. bits itself).
+directory: at its own time, or by Publish now (e.g. bits itself).
 See: [Publish the latest version to its final destination](WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination),
 [Publishing the latest version](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#publishing-the-latest-version-to-its-final-destination).
 

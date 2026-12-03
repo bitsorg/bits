@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import certified, db, events, shadow
+from bearer_sessions import BearerSessions
 
 from test_orch_shadow import FakeManifests, FakeS3, _Base, _bom
 
@@ -88,6 +89,20 @@ class SetTest(_DB):
             self.assertEqual({k: shadow._read(p) for k, p in shadow._files(out).items()},
                              {k: shadow._read(p) for k, p in shadow._files(src).items()})
 
+    def test_a_certification_reads_its_architectures_only(self):
+        v1 = self.tree("v1", {"lcg/a.json": A, "alice/b.json": B, "lcg/c.json": C})
+        certified.apply_tree(self.conn, v1, 10, "c1")
+        out = certified.materialize(self.conn, 1, os.path.join(self.dir, "m"), ["el9"])
+        self.assertEqual(sorted(shadow._files(out)), ["lcg/a.json", "lcg/c.json"])
+        read = []
+        self.conn.set_trace_callback(lambda q: read.append(q) if "SELECT body" in q else None)
+        with db.transaction(self.conn):
+            certified.change(self.conn, {"lcg/d.json": json.dumps(_bom("b4", "el9", ("s", "h4"))).encode()},
+                             remove=["alice/b.json"])
+        self.conn.set_trace_callback(None)
+        self.assertEqual(read, [])                    # the members that stay: by their sha only
+        self.assertEqual(set(self.live()), {"lcg/a.json", "lcg/c.json", "lcg/d.json"})
+
     def test_an_unsafe_path_is_refused(self):
         v1 = self.tree("v1", {"lcg/a.json": A})
         certified.apply_tree(self.conn, v1, 10, "c1")
@@ -105,9 +120,21 @@ class SetTest(_DB):
         self.assertIn("mixes architectures", live["lcg/m.json"]["problem"])
         self.assertEqual(live["lcg/x.json"]["problem"], "not JSON")
 
-    def test_the_store_copy_is_matched_ignoring_certified_by(self):
+    def test_the_layout_problem_is_the_one_bits_has(self):
+        from bits_helpers import certify
+        root = os.path.join(self.dir, "repo", "manifests")
+        for path in ("lcg/a.json", "lcg/sub/a.json", "a.json"):
+            full = os.path.join(root, *path.split("/"))
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            open(full, "w").close()
+            bits_group = certify._directory_group(root, full)
+            self.assertEqual(bool(certified._layout_problem(path)), bits_group is None, path)
+            self.assertEqual(certified._group(path) or None, bits_group, path)
+        self.assertIn("does not read it", certified._layout_problem("lcg/a.txt"))
+
+    def test_the_store_copy_is_matched_ignoring_who_certified_it(self):
         store_a = dict(A)
-        git_a = dict(A, certified_by=["alice"])
+        git_a = dict(A, certified_by=["alice"], certified_at="2026-11-20T10:00:00Z")
         s3 = FakeS3({"MANIFESTS/b1/host.el9.json": json.dumps(store_a).encode(),
                      "MANIFESTS/b1/host.el9.json.sig": b"{}",
                      "MANIFESTS/b2/host.el10.json": json.dumps(dict(B, extra=1)).encode()})
@@ -204,7 +231,7 @@ class ApiTest(_DB):
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_ORCH_DB": os.path.join(self.dir, "orch.db"),
             "BITS_ADMINS_POLICY": "lcg @alice\n* @carol"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)

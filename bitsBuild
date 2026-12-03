@@ -139,12 +139,22 @@ def doMain(args, parser):
     sys.exit(0)
 
   if args.action == "build":
-    doBuild(args, parser)
+    try:
+      doBuild(args, parser)
+    except BaseException as exc:
+      if getattr(args, "manifest", None) is not None:
+        args.manifest.stopped(exc)   # an error or Ctrl-C does not leave it "in_progress"
+      raise
     sys.exit(0)
 
   if args.action == "publish":
     _rc = doPublish(args, parser)        # --release-view returns a bool; package path returns None
     sys.exit(0 if _rc is None or _rc else 1)
+
+  if args.action == "rpm":
+    from bits_helpers.rpm import doRpm
+    doRpm(args, parser)
+    sys.exit(0)
 
   if args.action == "certify":
     from bits_helpers.publish import doCertify

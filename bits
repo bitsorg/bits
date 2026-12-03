@@ -48,6 +48,7 @@ Building:
   use [SECTION] ARGS      save options for the commands run in this directory
   checksums               check (--write: record) a repository's checksums
   upgrade PACKAGE         set new versions of packages in the recipes
+  rpm PACKAGE             relocatable RPMs of built packages
   stats                   the resource report of a monitored build
   brew                    a Homebrew Brewfile from the recipes (macOS)
   clean                   remove temporary build trees and unused versions
@@ -73,6 +74,8 @@ Trust and compliance:
 
 Binary store:
   store SUBCOMMAND        ls, cat, verify, stats, upload, rm, gc
+  login [--group GROUP]   log in to bits-console (and get GROUP's store token)
+  logout                  end the bits-console login
 
 Documentation: https://github.com/bitsorg/bits/tree/main/docs
 EoF
@@ -744,6 +747,17 @@ if [[ "${1:-}" == "trace" ]]; then
   BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.trace import main; sys.exit(main())' "$@"
 fi
 
+# `bits login [--group G]`: a console session (~/.bits/console-session) and G's
+# bits-store token (~/.bits/token); `bits logout` ends the session. Backend only.
+if [[ "${1:-}" == "login" ]]; then
+  shift
+  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.store_login import main; sys.exit(main())' "$@"
+fi
+if [[ "${1:-}" == "logout" ]]; then
+  shift
+  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.store_login import logout_main; sys.exit(logout_main())' "$@"
+fi
+
 # `bits cvmfs {platforms,show,summary,stage,publish} …` → the CVMFS group.
 # platforms/show/summary read a deployed tree (no work dir); stage/publish are
 # the producer-side ops, delegated inside cvmfs_inspect.main to their
@@ -757,7 +771,7 @@ fi
 for arg in "$@"
 do
   case $arg in
-    architecture|brew|build|certify|checksums|clean|cleanup|prune|compliance|cvmfs-path|deps|doctor|import|init|publish|sbom|sign|stats|status|upgrade|verify|version|--debug|-d)
+    architecture|brew|build|certify|checksums|clean|cleanup|prune|compliance|cvmfs-path|deps|doctor|import|init|publish|rpm|sbom|sign|stats|status|upgrade|verify|version|--debug|-d)
         # (the same list in the unknown-command check below)
         # bitsBuild creates the work directory when a command runs (not for
         # --help, version or architecture).
@@ -851,7 +865,7 @@ case "$ACTION" in
   help) printHelp; exit 0 ;;
   "") [[ -z "$_HELP" ]] || { printHelp; exit 0; }
       usageError "no command given"; exit 1 ;;
-  architecture|brew|build|certify|checksums|clean|cleanup|prune|compliance|cvmfs-path|deps|doctor|import|init|publish|sbom|sign|stats|status|upgrade|verify|version|store|use|cvmfs|cvmfs-stage|cvmfs-publish|store-stats|preload|overlay|lcg-view)
+  architecture|brew|build|certify|checksums|clean|cleanup|prune|compliance|cvmfs-path|deps|doctor|import|init|publish|rpm|sbom|sign|stats|status|upgrade|verify|version|store|use|cvmfs|cvmfs-stage|cvmfs-publish|store-stats|preload|overlay|lcg-view)
       usageError "$ACTION takes its options after it: bits $ACTION [OPTIONS]"; exit 1 ;;
   *)  usageError "unknown command: $ACTION"; exit 1 ;;
 esac
@@ -965,13 +979,14 @@ if [[ -z "$_ARCH_GIVEN" ]]; then
   # reuse-from-modules overlays live under MODULES/<build_id>/<arch>, so MODULES/
   # can also hold <build_id> dirs with no CPU token — exclude those so an overlay
   # is never mistaken for an architecture.
+  # Those of MODULES/ and of the work dir together, newest first: a MODULES/<arch> an
+  # earlier enter made must not hide an arch built since.
   _present=()
-  [[ -n "$NO_WORK_DIR" ]] || for _d in "$WORK_DIR/MODULES" "$WORK_DIR"; do
-    for _a in $(ls -1t "$_d" 2> /dev/null); do
-      [[ -d "$_d/$_a" && "$_a" =~ (x86[-_]64|aarch64|arm64|ppc64le|ppc64|riscv64) ]] && _present+=("$_a")
-    done
-    (( ${#_present[@]} )) && break
-  done
+  [[ -n "$NO_WORK_DIR" ]] || while IFS= read -r _p; do
+    _a=${_p##*/}
+    [[ -d "$_p" && "$_a" =~ (x86[-_]64|aarch64|arm64|ppc64le|ppc64|riscv64) &&
+       " ${_present[*]} " != *" $_a "* ]] && _present+=("$_a")
+  done < <(ls -1td "$WORK_DIR"/MODULES/* "$WORK_DIR"/* 2> /dev/null)
   if [[ ${#_present[@]} -eq 1 ]]; then
     ARCHITECTURE="${_present[0]}"            # sole installed arch — no python spawn
   elif [[ ${#_present[@]} -gt 1 ]]; then
@@ -993,7 +1008,7 @@ if [[ -z "$_ARCH_GIVEN" ]]; then
       for _m in "${ARGS[@]}"; do [[ "$_m" == -* ]] && continue; _want="${_m%%/*}"; break; done
       if [[ -n "$_want" ]]; then
         for _a in "${_present[@]}"; do
-          [[ -d "$WORK_DIR/MODULES/$_a/$_want" ]] && { ARCHITECTURE="$_a"; break; }
+          [[ -d "$WORK_DIR/MODULES/$_a/$_want" || -d "$WORK_DIR/$_a/$_want" ]] && { ARCHITECTURE="$_a"; break; }
         done
       fi
     fi

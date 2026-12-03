@@ -17,15 +17,32 @@ class TestGitLabForge(unittest.TestCase):
         self.assertIsNone(forge.GitLabForge.from_env(
             {"CI_API_V4_URL": "u", "CI_PROJECT_ID": "1"}))  # missing iid/token
 
-    def test_from_env_builds_and_parses_open_mr_form(self):
-        gl = forge.GitLabForge.from_env({
-            "CI_API_V4_URL": "https://gl/api/v4",
-            "CI_PROJECT_ID": "42",
-            "CI_OPEN_MERGE_REQUESTS": "grp/proj!9,other!3",
-            "BITS_FORGE_TOKEN": "tok",
-        })
-        self.assertEqual(gl.mr_iid, "9")
-        self.assertEqual(gl.context(), "42 MR !9")
+    def test_an_open_mr_is_never_taken_from_the_environment(self):
+        # NEGATIVE CONTROL: read CI_OPEN_MERGE_REQUESTS again and this has an iid.
+        env = {"CI_API_V4_URL": "https://gl/api/v4", "CI_PROJECT_ID": "42",
+               "CI_OPEN_MERGE_REQUESTS": "grp/proj!9,other!3",
+               "CI_MERGE_REQUEST_IID": "9", "BITS_FORGE_TOKEN": "tok"}
+        self.assertIsNone(forge.GitLabForge.from_env(env))      # no commit: nothing
+        gl = forge.GitLabForge.from_env(dict(env, CI_COMMIT_SHA="deadbeef"))
+        self.assertIsNone(gl.mr_iid)                             # resolved from the commit
+
+    def test_a_given_mr_counts_only_once_merged(self):
+        gl = forge.GitLabForge("https://gl/api/v4", "42", "7", "tok")
+
+        class _Resp:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"iid": 7, "state": "opened"}
+
+        def _fake_get(url, headers=None, timeout=None):
+            if url.endswith("/merge_requests/7"):
+                return _Resp()
+            raise AssertionError("must not read approvals of an open MR: %s" % url)
+
+        with patch("requests.get", side_effect=_fake_get):
+            self.assertEqual(gl.list_approvers(), set())
 
     def test_list_approvers_parses_api_payload(self):
         gl = forge.GitLabForge("https://gl/api/v4", "42", "7", "tok")
@@ -35,7 +52,7 @@ class TestGitLabForge(unittest.TestCase):
                 pass
 
             def json(self):
-                return {"approved_by": [
+                return {"state": "merged", "approved_by": [
                     {"user": {"username": "alice"}},
                     {"user": {"username": "bob"}},
                     {"user": {}},          # tolerate malformed entry
@@ -53,7 +70,8 @@ class TestGitLabForge(unittest.TestCase):
         # No MR iid (post-merge main pipeline) -> resolve via the commit.
         gl = forge.GitLabForge.from_env({
             "CI_API_V4_URL": "https://gl/api/v4", "CI_PROJECT_ID": "42",
-            "CI_COMMIT_SHA": "deadbeef", "BITS_FORGE_TOKEN": "tok"})
+            "CI_COMMIT_SHA": "deadbeef", "CI_COMMIT_BRANCH": "main",
+            "BITS_FORGE_TOKEN": "tok"})
         self.assertIsNone(gl.mr_iid)
 
         class _Resp:
@@ -68,7 +86,14 @@ class TestGitLabForge(unittest.TestCase):
 
         def _fake_get(url, headers=None, timeout=None):
             if url.endswith("/repository/commits/deadbeef/merge_requests"):
-                return _Resp([{"iid": 5, "state": "merged"}])
+                return _Resp([
+                    # merged elsewhere, or contains the commit without merging it: not these
+                    {"iid": 3, "state": "merged", "target_branch": "dev",
+                     "merge_commit_sha": "deadbeef"},
+                    {"iid": 4, "state": "merged", "target_branch": "main",
+                     "merge_commit_sha": "0ldc0mm1t", "sha": "f00"},
+                    {"iid": 5, "state": "merged", "target_branch": "main",
+                     "merge_commit_sha": "deadbeef"}])
             if url.endswith("/merge_requests/5/approvals"):
                 return _Resp({"approved_by": [{"user": {"username": "alice"}}]})
             raise AssertionError("unexpected URL: %s" % url)
@@ -153,7 +178,21 @@ class TestAdminPolicy(unittest.TestCase):
         self.assertFalse(forge.approved_for_group(["mallory"], resolved, "lcg"))
 
     def test_gitlab_group_members_paginates(self):
-        pages = {1: [{"username": "a"}, {"username": "b"}], 2: []}
+        dev = {"state": "active", "access_level": 30}
+        pages = {1: [dict(dev, username="a"), dict(dev, username="b", access_level=50),
+                     dict(dev, username="guest", access_level=10),
+                     dict(dev, username="reporter", access_level=20),
+                     dict(dev, username="blocked", state="blocked"),
+                     dict(dev, username="expired", expires_at="2000-01-01"),
+                     dict(dev, username="later", expires_at="2999-01-01"),
+                     dict(dev, username="awaiting", membership_state="awaiting"),
+                     # not people: an access-token bot, a service account, one GitLab marks
+                     dict(dev, username="group_355494_bot_ab12", access_level=50),
+                     dict(dev, username="service_account_group_7_cd34", access_level=50),
+                     dict(dev, username="ci-helper", bot=True),
+                     dict(dev, username="project_7_bot"), dict(dev, username="project_7_bot2"),
+                     dict(dev, username="project_7_botany"),   # a person may be called so
+                     {"username": "unknown"}], 2: []}
 
         class _Resp:
             def __init__(self, page):
@@ -172,19 +211,15 @@ class TestAdminPolicy(unittest.TestCase):
         with patch("requests.get", side_effect=_get):
             # first page has <100 -> single request returns both
             self.assertEqual(forge.gitlab_group_members("https://gl/api/v4", "tok", "cern/admins"),
-                             {"a", "b"})
+                             {"a", "b", "later", "project_7_botany"})
+            pages[1] = [{"username": "g", "state": "active", "access_level": 10}]
+            with patch.object(forge, "warning") as said:
+                got = forge.gitlab_group_members("https://gl/api/v4", "tok", "cern/admins")
+            self.assertEqual(got, set())
+            self.assertIn("counts nobody", said.call_args[0][0])
 
 
 class TestTriggerPrimitives(unittest.TestCase):
-
-    def test_parse_git_remote_forms(self):
-        api, proj = forge.parse_git_remote("ssh://git@gitlab.cern.ch:7999/buncic/bits-manifests.git")
-        self.assertEqual((api, proj), ("https://gitlab.cern.ch/api/v4", "buncic/bits-manifests"))
-        self.assertEqual(forge.parse_git_remote("git@gitlab.cern.ch:buncic/bits-manifests.git"),
-                         ("https://gitlab.cern.ch/api/v4", "buncic/bits-manifests"))
-        self.assertEqual(forge.parse_git_remote("https://gitlab.cern.ch/buncic/bits-manifests.git"),
-                         ("https://gitlab.cern.ch/api/v4", "buncic/bits-manifests"))
-        self.assertEqual(forge.parse_git_remote("garbage"), (None, None))
 
     def test_resolve_token_precedence(self):
         with patch.dict(os.environ, {"BITS_CERTIFIER_TOKEN": "envtok"}, clear=False):
@@ -227,131 +262,6 @@ class TestTriggerPrimitives(unittest.TestCase):
         self.assertTrue(seen["url"].endswith("/projects/buncic%2Fbits-manifests/pipeline"))
         self.assertEqual(seen["ref"], "main")
         self.assertEqual(seen["token"], "tok")
-
-
-class TestMRPrimitives(unittest.TestCase):
-
-    class _Resp:
-        def __init__(self, payload):
-            self._p = payload
-
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return self._p
-
-    def test_create_commit_posts_actions(self):
-        seen = {}
-
-        def _post(url, headers=None, json=None, timeout=None):
-            seen.update(url=url, payload=json)
-            return self._Resp({"id": "abc"})
-
-        with patch("requests.post", side_effect=_post):
-            forge.gitlab_create_commit("https://gl/api/v4", "tok", "grp/proj",
-                                       "certify/x", "main", "manifests/ship/x.json",
-                                       '{"packages":[]}', "certify ship")
-        self.assertTrue(seen["url"].endswith("/projects/grp%2Fproj/repository/commits"))
-        self.assertEqual(seen["payload"]["branch"], "certify/x")
-        self.assertEqual(seen["payload"]["start_branch"], "main")
-        self.assertEqual(seen["payload"]["actions"][0]["file_path"], "manifests/ship/x.json")
-
-    def test_create_merge_request_returns_iid_url(self):
-        with patch("requests.post", return_value=self._Resp({"iid": 7, "web_url": "u"})):
-            out = forge.gitlab_create_merge_request("https://gl/api/v4", "tok", "grp/proj",
-                                                    "certify/x", "main", "Certify x")
-        self.assertEqual(out, {"iid": 7, "web_url": "u"})
-
-    def test_mr_author(self):
-        with patch("requests.get", return_value=self._Resp({"author": {"username": "buncic"}})):
-            self.assertEqual(forge.gitlab_mr_author("https://gl/api/v4", "tok", "p", 7), "buncic")
-
-    def test_mr_iid_for_commit_prefers_merged(self):
-        payload = [{"iid": 3, "state": "opened"}, {"iid": 5, "state": "merged"}]
-        with patch("requests.get", return_value=self._Resp(payload)):
-            self.assertEqual(forge.gitlab_mr_iid_for_commit("https://gl/api/v4", "t", "p", "sha"), 5)
-
-
-class TestGitLabMerge(unittest.TestCase):
-    """gitlab_merge_mr waits out GitLab's mergeability recheck, nothing else."""
-
-    class _R:
-        def __init__(self, code, payload=None):
-            self.status_code, self.ok, self._p = code, code < 400, payload or {}
-            self.reason, self.text = "", str(payload)
-
-        def json(self):
-            return self._p
-
-    def _merge(self, puts, gets, **kw):
-        calls = {"put": [], "sleep": []}
-        now = [0.0]
-
-        def put(url, headers=None, json=None, timeout=None):
-            calls["put"].append(json)
-            r = puts.pop(0)
-            if isinstance(r, Exception):
-                raise r
-            return r
-
-        def get(url, headers=None, timeout=None):
-            return gets.pop(0)
-
-        def sleep(s):
-            calls["sleep"].append(s)
-            now[0] += s
-        with patch("requests.put", side_effect=put), patch("requests.get", side_effect=get):
-            out = forge.gitlab_merge_mr("https://gl/api/v4", "t", "p", 294, sleep=sleep,
-                                        clock=lambda: now[0], **kw)
-        return out, calls
-
-    def test_a_recheck_is_waited_out(self):
-        R = self._R
-        out, calls = self._merge(
-            [R(405), R(405), R(200, {"state": "merged", "iid": 294})],
-            [R(200, {"state": "opened", "detailed_merge_status": "checking"}),
-             R(200, {"state": "opened", "detailed_merge_status": "unchecked"})],
-            sha="41a42723")
-        self.assertEqual(out["state"], "merged")
-        self.assertEqual(calls["sleep"], [3, 6])
-        self.assertEqual(calls["put"], [{"sha": "41a42723"}] * 3)     # the validated head only
-
-    def test_other_refusals_raise_at_once(self):
-        R = self._R
-        for status in ("conflict", "draft_status", "ci_still_running", "need_rebase"):
-            with self.subTest(status=status):
-                with self.assertRaisesRegex(RuntimeError, status):
-                    self._merge([R(405)], [R(200, {"state": "opened",
-                                                   "detailed_merge_status": status})])
-        with self.assertRaisesRegex(RuntimeError, "409"):
-            self._merge([R(409, {"message": "SHA does not match HEAD"})], [])
-
-    def test_already_merged_counts_only_for_the_validated_commit(self):
-        R = self._R
-        merged = {"state": "merged", "iid": 294, "sha": "41a42723"}
-        out, _calls = self._merge([R(405)], [R(200, merged)], sha="41a42723")
-        self.assertEqual(out["state"], "merged")
-        with self.assertRaisesRegex(RuntimeError, "not the validated"):
-            self._merge([R(405)], [R(200, merged)], sha="99999999")
-        with self.assertRaisesRegex(RuntimeError, "merged already"):
-            self._merge([R(405)], [R(200, merged)])
-
-    def test_locked_old_statuses_422_and_a_timed_out_put_are_looked_at(self):
-        import requests
-        R = self._R
-        out, calls = self._merge(
-            [R(422), R(405), requests.exceptions.Timeout()],
-            [R(200, {"state": "locked", "merge_status": "checking"}),
-             R(200, {"state": "opened", "merge_status": "cannot_be_merged_recheck"}),
-             R(200, {"state": "merged", "sha": "s1"})], sha="s1")
-        self.assertEqual((out["state"], calls["sleep"]), ("merged", [3, 6]))
-
-    def test_gives_up_after_the_wait(self):
-        R = self._R
-        pending = R(200, {"state": "opened", "detailed_merge_status": "checking"})
-        with self.assertRaisesRegex(RuntimeError, "still checking"):
-            self._merge([R(405)] * 20, [pending] * 20, wait=60)
 
 
 class TestGitLabSubgroups(unittest.TestCase):

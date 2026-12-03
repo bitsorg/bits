@@ -8,7 +8,10 @@ Sentinel files
 Every package installed by bits (or used as a dependency) is tracked via a
 sentinel file at::
 
-    workDir/.packages/<arch>/<package>/<version>
+    workDir/.packages/<arch>/[<family>/]<package>/<version>
+
+beside the install tree it stands for (workDir/<arch>/[<family>/]<package>/<version>,
+<arch> the effective one: share, an own-hash architecture).
 
 The sentinel's ``mtime`` records the last time the package was touched —
 either built from source or pulled in as a transitive dependency of a
@@ -28,22 +31,23 @@ The cleanup command supports two eviction modes, which may be combined:
 
 Concurrency safety
 ------------------
-A shared ``flock`` advisory lock is held on the sentinel file for the
-duration of any build job that uses the package.  The cleanup command
-requests an exclusive non-blocking lock before evicting; if it cannot
-acquire the lock the package is actively in use and is skipped.  The OS
-releases all flock locks automatically when a process exits (crash, kill, or
-OOM included), so stale locks never accumulate and no cleanup on job start is
-required.  Multiple concurrent build jobs from the same community are fully
-supported without any "one job at a time" restriction.
+A build records each tree it touches in its own file under ``workDir/.in-use/``,
+on which it holds a shared ``flock`` until it exits (crash, kill or OOM
+included: the OS releases it). Eviction takes an exclusive lock on the
+sentinel, then skips what a held in-use file lists; the retention sweep keeps
+those trees and their hashes. A file no process holds is stale and removed.
+Multiple concurrent build jobs from the same community are fully supported.
 """
 
+import atexit
 import fcntl
 import glob
 import os
 import re
 import shutil
 import sys
+import tempfile
+import threading
 import time
 from os.path import abspath, basename, dirname, exists, join
 from typing import List, NamedTuple, Optional
@@ -55,13 +59,15 @@ from bits_helpers.log import debug, error, info, warning
 # Sentinel helpers — used by both cleanup.py and build.py
 # ---------------------------------------------------------------------------
 
-def sentinel_path(work_dir: str, architecture: str, package: str, version: str) -> str:
-    """Return the canonical path of the sentinel file for *package*/*version*."""
-    return join(abspath(work_dir), ".packages", architecture, package, version)
+def sentinel_path(work_dir: str, architecture: str, package: str, version: str,
+                  family: str = "") -> str:
+    """The sentinel of the install tree <arch>/[<family>/]<package>/<version>."""
+    return join(abspath(work_dir), ".packages", architecture, *([family] if family else []),
+                package, version)
 
 
 def touch_sentinel(work_dir: str, architecture: str, package: str, version: str,
-                   record_size: bool = False) -> None:
+                   record_size: bool = False, family: str = "") -> None:
     """Create or update the sentinel for *package*/*version*.
 
     Updates the sentinel's ``mtime`` to *now* so that the cleanup command
@@ -79,24 +85,25 @@ def touch_sentinel(work_dir: str, architecture: str, package: str, version: str,
     Safe to call from multiple concurrent processes — the flock, the optional
     rewrite and the ``utime`` call are all done while holding the lock.
     """
-    path = sentinel_path(work_dir, architecture, package, version)
+    path = sentinel_path(work_dir, architecture, package, version, family)
     os.makedirs(dirname(path), exist_ok=True)
     try:
         with open(path, "a+") as fh:
             try:
                 fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
                 if record_size:
-                    # Compute du once, here, and cache it. pkg_dir mirrors the
-                    # flat <arch>/<pkg>/<ver> layout used by _list_sentinels.
-                    pkg_dir = join(abspath(work_dir), architecture, package, version)
+                    # Compute du once, here, and cache it.
+                    pkg_dir = _install_dir(path)
                     size_bytes = _du(pkg_dir) if exists(pkg_dir) else 0
                     fh.seek(0)
                     fh.truncate()
                     fh.write("%d\n" % size_bytes)
                     fh.flush()
                 os.utime(path, None)          # set mtime = now
+                _record_in_use(work_dir, _split_sentinel(path)[1])
                 fcntl.flock(fh, fcntl.LOCK_UN)
             except BlockingIOError:
+                _record_in_use(work_dir, _split_sentinel(path)[1])   # a cleanup may only be checking
                 # Cleanup is about to evict this package — log and carry on.
                 # The build will fail shortly with a "not found" error, which
                 # is the correct outcome when a package has been evicted.
@@ -121,33 +128,72 @@ def _read_cached_size(sentinel_file: str) -> Optional[int]:
         return None
 
 
-def acquire_build_lock(work_dir: str, architecture: str, package: str,
-                       version: str):
-    """Acquire a shared flock on the sentinel for the duration of a build.
+IN_USE = ".in-use"     # workDir/.in-use/<file>: one per running build
+_in_use_files = {}      # work dir -> this process's in-use file, held while it runs
+_in_use_lock = threading.Lock()    # builder threads touch concurrently
 
-    Returns an open file object that holds the lock.  The caller **must**
-    close it when the build (or use) of the package is complete::
 
-        lock_fh = acquire_build_lock(work_dir, arch, pkg, ver)
-        try:
-            ...  # build or use the package
-        finally:
-            lock_fh.close()   # releases the shared lock
-
-    The lock is *blocking*: if a cleanup is currently evicting this package
-    the call will wait until eviction is finished.  In practice eviction is
-    fast (``shutil.rmtree`` + ``unlink``), so the wait is negligible.
-    """
-    path = sentinel_path(work_dir, architecture, package, version)
-    os.makedirs(dirname(path), exist_ok=True)
-    fh = open(path, "a")
-    try:
-        fcntl.flock(fh, fcntl.LOCK_SH)   # blocking shared lock
-        os.utime(path, None)              # refresh mtime while holding lock
-    except OSError:
+@atexit.register
+def _close_in_use() -> None:
+    """The in-use files closed at exit, their locks with them (not left to the collector)."""
+    with _in_use_lock:
+        files = list(_in_use_files.values())
+        _in_use_files.clear()
+    for fh in files:
         fh.close()
-        raise
-    return fh
+
+
+def _record_in_use(work_dir: str, rel: str) -> None:
+    """Add *rel* (<arch>/[<family>/]<pkg>/<ver>) to this process's in-use file."""
+    work = abspath(work_dir)
+    with _in_use_lock:
+        _append_in_use(work, rel)
+
+
+def _append_in_use(work: str, rel: str) -> None:
+    fh, new = _in_use_files.get(work), None
+    try:
+        if fh is None:
+            d = join(work, IN_USE)
+            os.makedirs(d, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=d, prefix=".new-")
+            fh = new = os.fdopen(fd, "a")
+            fcntl.flock(fh, fcntl.LOCK_SH)    # before it is named: never seen unheld
+            os.rename(tmp, join(d, basename(tmp)[len(".new-"):]))
+            _in_use_files[work], new = fh, None
+        fh.write(rel + "\n")
+        fh.flush()
+    except OSError as exc:
+        if new is not None:                   # not kept: neither left open nor on disk
+            new.close()
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        warning("Could not record %s as in use: %s", rel, exc)
+
+
+def _in_use(work_dir: str, prune: bool = False) -> set:
+    """The trees running builds use (what their held in-use files list). With
+    *prune*, an in-use file no process holds is removed."""
+    d = join(abspath(work_dir), IN_USE)
+    live = set()
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if name.startswith("."):
+            continue
+        try:
+            fh = open(join(d, name), "r+")    # NFS grants LOCK_EX only on a writable fd
+        except OSError:
+            continue
+        with fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:               # held, or not lockable here: live either way
+                live.update(line.strip() for line in fh if line.strip())
+                continue
+            if prune:
+                _unlink_quiet(join(d, name))
+    return live
 
 
 # ---------------------------------------------------------------------------
@@ -189,31 +235,29 @@ def _du(path: str) -> int:
     return total
 
 
+def _split_sentinel(path: str):
+    """(work dir, path below .packages/) of a sentinel."""
+    marker = os.sep + ".packages" + os.sep
+    work, _, rel = path.rpartition(marker)
+    return work or os.sep, rel
+
+
+def _install_dir(path: str) -> str:
+    """The install tree a sentinel stands for: the same path, without .packages/."""
+    work, rel = _split_sentinel(path)
+    return join(work, rel)
+
+
 def _list_sentinels(work_dir: str, architecture: str) -> List[_SentinelEntry]:
     """Return all known packages sorted by mtime ascending (oldest first)."""
     sentinel_root = join(abspath(work_dir), ".packages", architecture)
-    if not exists(sentinel_root):
-        return []
-
     entries = []
-    try:
-        packages = sorted(os.listdir(sentinel_root))
-    except OSError:
-        return []
-
-    for package in packages:
-        pkg_sentinel_dir = join(sentinel_root, package)
-        if not os.path.isdir(pkg_sentinel_dir):
-            continue
-        try:
-            versions = sorted(os.listdir(pkg_sentinel_dir))
-        except OSError:
-            continue
-        for version in versions:
-            spath = join(pkg_sentinel_dir, version)
-            if not os.path.isfile(spath):
+    for root, dirs, files in os.walk(sentinel_root):   # [<family>/]<pkg>/<version>
+        dirs.sort()
+        for version in sorted(files):
+            spath = join(root, version)
+            if os.path.relpath(spath, sentinel_root).count(os.sep) not in (1, 2):
                 continue
-            pkg_dir = join(abspath(work_dir), architecture, package, version)
             try:
                 mtime = os.path.getmtime(spath)
             except OSError:
@@ -223,7 +267,7 @@ def _list_sentinels(work_dir: str, architecture: str) -> List[_SentinelEntry]:
             # evict, so we defer that to _resolve_size on the eviction path.
             entries.append(_SentinelEntry(
                 sentinel_path=spath,
-                pkg_dir=pkg_dir,
+                pkg_dir=_install_dir(spath),
                 mtime=mtime,
                 size_bytes=_read_cached_size(spath),
             ))
@@ -378,8 +422,8 @@ def _remove_leftovers(work_dir: str, keep_recent_days: float, dry_run: bool,
 # ---------------------------------------------------------------------------
 
 def _work_dir_of(entry: _SentinelEntry) -> str:
-    """WORK of WORK/.packages/<arch>/<pkg>/<ver>."""
-    return dirname(dirname(dirname(dirname(entry.sentinel_path))))
+    """WORK of WORK/.packages/<arch>/[<family>/]<pkg>/<ver>."""
+    return _split_sentinel(entry.sentinel_path)[0]
 
 
 IN_STORE = ".in-store"       # in a TARS/<arch>/store/<h2>/<hash>/: the write store has it
@@ -505,24 +549,24 @@ def _try_evict(entry: _SentinelEntry, dry_run: bool, assume_stored: bool = False
         fh.close()
         return None
 
-    # We hold the exclusive lock — safe to evict.
+    # We hold the exclusive lock: no build can record it in use meanwhile.
     try:
-        pkg_name = basename(dirname(entry.sentinel_path))
-        pkg_ver  = basename(entry.sentinel_path)
+        work, label = _split_sentinel(entry.sentinel_path)   # <arch>/[<family>/]<pkg>/<ver>
+        if label in _in_use(work):
+            debug("Skipping %s — a running build uses it", entry.pkg_dir)
+            return None
         age_days = (time.time() - entry.mtime) / 86400
-        tars = _package_tarballs(entry, assume_stored)
-        size_bytes = _resolve_size(entry) + sum(_du(t) for t in tars)
+        linked = os.path.islink(entry.pkg_dir)   # not its tree (an old sentinel at a bridge link)
+        tars = [] if linked else _package_tarballs(entry, assume_stored)
+        size_bytes = 0 if linked else _resolve_size(entry) + sum(_du(t) for t in tars)
         size_mib = size_bytes / 1e6
+        what = "the sentinel of linked %s" % label if linked else label
         if dry_run:
-            info("dry-run: would evict %s/%s/%s  (%.1f MiB, %.0f days old)",
-                 basename(dirname(dirname(entry.sentinel_path))), pkg_name, pkg_ver,
-                 size_mib, age_days)
+            info("dry-run: would evict %s  (%.1f MiB, %.0f days old)", what, size_mib, age_days)
             return size_bytes
 
-        info("Evicting %s/%s/%s  (%.1f MiB, %.0f days old)",
-             basename(dirname(dirname(entry.sentinel_path))), pkg_name, pkg_ver,
-             size_mib, age_days)
-        if exists(entry.pkg_dir):
+        info("Evicting %s  (%.1f MiB, %.0f days old)", what, size_mib, age_days)
+        if exists(entry.pkg_dir) and not linked:
             shutil.rmtree(entry.pkg_dir, ignore_errors=True)
         for t in tars:                       # the store has it; the local copy goes too
             shutil.rmtree(t, ignore_errors=True)
@@ -532,13 +576,13 @@ def _try_evict(entry: _SentinelEntry, dry_run: bool, assume_stored: bool = False
         except OSError:
             pass
         # Clean up empty parent directories.
-        pkg_sentinel_dir = dirname(entry.sentinel_path)
-        arch_sentinel_dir = dirname(pkg_sentinel_dir)
-        for d in (pkg_sentinel_dir, arch_sentinel_dir):
+        d, top = dirname(entry.sentinel_path), join(_work_dir_of(entry), ".packages")
+        while d != top and d.startswith(top + os.sep):
             try:
                 os.rmdir(d)
             except OSError:
-                pass   # not empty — fine
+                break   # not empty — fine
+            d = dirname(d)
         return size_bytes
     finally:
         fcntl.flock(fh, fcntl.LOCK_UN)
@@ -572,6 +616,7 @@ def _try_evict(entry: _SentinelEntry, dry_run: bool, assume_stored: bool = False
 
 _NON_ARCH_DIRS = {"TARS", "BUILD", "TMP", "INSTALLROOT", "SOURCES", "SPECS",
                   "MIRROR", "REPOS", "MANIFESTS", "LOGS", "MODULES", "FETCH_CACHE",
+                  "PACKED", "QUARANTINE",
                   "wrapper-scripts"}
 _HEX_HASH_RE = None   # compiled lazily (re imported locally)
 
@@ -628,6 +673,38 @@ def _iter_install_dirs(archdir, max_depth=3):
             dirs[:] = []
 
 
+def adopt_unsentinelled(work_dir, dry_run=False):
+    """Give every install tree without a sentinel one, used now: a bits before 2026-11-27
+    put a family's or another effective architecture's elsewhere, and such trees were never
+    evicted. Not touch_sentinel (it marks a tree in use), nor a tree a build may be writing."""
+    root, added = abspath(work_dir), 0
+    recent = time.time() - LEFTOVER_MIN_DAYS * 86400     # a CI job runs 24 h at most
+    for arch in sorted(_on_disk_arches(root)):
+        for tree in _iter_install_dirs(join(root, arch)):
+            rel = os.path.relpath(tree, root)
+            if rel.count(os.sep) not in (2, 3):         # <arch>/[<family>/]<pkg>/<version>
+                continue
+            spath = join(root, ".packages", rel)
+            try:
+                if exists(spath) or os.path.getmtime(join(tree, ".build-hash")) > recent:
+                    continue
+            except OSError:          # removed meanwhile
+                continue
+            try:
+                if not dry_run:
+                    os.makedirs(dirname(spath), exist_ok=True)
+                    os.close(os.open(spath, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+                added += 1
+            except FileExistsError:
+                pass
+            except OSError as exc:
+                warning("Could not write a sentinel for %s: %s", rel, exc)
+    if added:
+        info("%d install tree(s) without a sentinel %s one", added,
+             "would get" if dry_run else "got")
+    return added
+
+
 def _unlink_quiet(p):
     try:
         os.unlink(p)
@@ -659,20 +736,29 @@ def published_marker_path(work_dir, arch, pkg, verrev):
     return join(work_dir, ".published", arch, pkg, verrev)
 
 
-def record_published(work_dir, arch, pkg, verrev):
-    """Persist "this package build is on CVMFS" (idempotent)."""
+def record_published(work_dir, arch, pkg, verrev, into=None):
+    """Persist "this package build is on CVMFS" (idempotent); False when refused.
+    With *into* (a set, a dry run), the marker's path is added to it, not written."""
+    if any(not c or "/" in c or c in (".", "..") for c in (arch, pkg, verrev)):
+        warning("retention: %r/%r/%r is not a package build: no marker", arch, pkg, verrev)
+        return False   # the record is fetched: it must not name a path elsewhere
     p = published_marker_path(work_dir, arch, pkg, verrev)
+    if into is not None:
+        into.add(p)
+        return True
     os.makedirs(dirname(p), exist_ok=True)
     with open(p, "a"):
         pass
+    return True
 
 
-def mark_published_from(work_dir, src):
+def mark_published_from(work_dir, src, into=None):
     """Backfill publish markers from a cvmfs-status.json record (path/URL).
 
-    Record entries carry package/version/platform plus a pkg_id of the form
-    ``<package>-<version>-<revision>-<platform>`` — the revision is recovered
-    from it so markers are revision-precise. Returns the number recorded.
+    An entry names the build's architecture and <version>-<revision>
+    (``architecture``, ``version_dir``); an older one only package/version/platform
+    and a pkg_id ``<package>-<version>-<revision>-<platform>``, the revision taken
+    from it. Returns the number recorded (*into*: see record_published).
     """
     import json
     path = src
@@ -684,7 +770,11 @@ def mark_published_from(work_dir, src):
         data = json.load(fh)
     n = 0
     for e in data.get("packages") or []:
-        pkg  = str(e.get("package") or "")
+        pkg, vdir = str(e.get("package") or ""), str(e.get("version_dir") or "")
+        arch = str(e.get("architecture") or "")
+        if pkg and vdir and arch:   # the platform is the console's, not the build's
+            n += record_published(work_dir, arch, pkg, vdir, into)
+            continue
         ver  = str(e.get("version") or "")
         plat = str(e.get("platform") or "")
         if not (pkg and ver and plat):
@@ -693,9 +783,7 @@ def mark_published_from(work_dir, src):
         head, tail = "%s-%s-" % (pkg, ver), "-%s" % plat
         rev = pid[len(head):-len(tail)] \
             if pid.startswith(head) and pid.endswith(tail) else ""
-        record_published(work_dir, plat, pkg,
-                         "%s-%s" % (ver, rev) if rev else ver)
-        n += 1
+        n += record_published(work_dir, plat, pkg, "%s-%s" % (ver, rev) if rev else ver, into)
     info("retention: %d CVMFS publish marker(s) recorded from %s", n, src)
     return n
 
@@ -727,9 +815,8 @@ def retention_sweep(args, parser):
         released — this preserves the latest (possibly failed) iterations;
       * anything younger than --grace-days is never touched;
       * per-arch fail-closed: an architecture whose signed manifest cannot
-        be fetched/verified is skipped entirely.
+        be fetched/verified, or certifies nothing, is skipped entirely.
     """
-    import re
     from bits_helpers import trust
     from bits_helpers.build import derive_trust_manifest_srcs
     from bits_helpers.gc import _localize_manifest
@@ -739,13 +826,14 @@ def retention_sweep(args, parser):
     grace_s  = max(0.0, getattr(args, "graceDays", 1.0)) * 86400
     keep_n   = max(1, getattr(args, "keepBuilds", 2))
     now      = time.time()
-    hex_re   = re.compile(r"^[0-9a-f]{40,64}$")
+    hex_re   = _HASH       # a bits hash is SHA-1, as the leftovers sweep matches
 
     # 0. Publish record → markers.
     src = getattr(args, "markPublishedFrom", None)
+    dry_marks = set() if dry_run else None   # a dry run writes no markers
     if src:
         try:
-            mark_published_from(work_dir, src)
+            mark_published_from(work_dir, src, dry_marks)
         except Exception as exc:            # noqa: BLE001 — record only
             warning("retention: could not read publish record %s (%s) — "
                     "continuing; unpublished-looking content stays kept",
@@ -756,8 +844,8 @@ def retention_sweep(args, parser):
         if not install:
             return False
         arch = str(e.get("effective_architecture") or "")
-        return exists(published_marker_path(
-            work_dir, arch, str(e.get("package")), basename(install)))
+        marker = published_marker_path(work_dir, arch, str(e.get("package")), basename(install))
+        return exists(marker) or marker in (dry_marks or ())
 
     # 1. Certified sets, per architecture found on disk (plus explicit ones).
     #    Fail-closed PER ARCH: only arches with a verified manifest are swept.
@@ -785,6 +873,10 @@ def retention_sweep(args, parser):
             warning("retention: %s not available/verified — architecture "
                     "'%s' will NOT be swept", s, arch_hint or "?")
             continue
+        if not entries:   # a transiently empty certification must not evict everything
+            warning("retention: %s certifies nothing — architecture '%s' will NOT "
+                    "be swept", s, arch_hint or "?")
+            continue
         certified.extend(entries)
         verified_arches.update({str(e.get("effective_architecture") or "")
                                 for e in entries})
@@ -795,6 +887,17 @@ def retention_sweep(args, parser):
                 "has a verified certified set, nothing will be swept")
 
     keep_paths, keep_hashes, released_n = set(), set(), 0
+
+    def _keep_hash(root):
+        try:
+            with open(join(root, ".build-hash")) as fh:
+                keep_hashes.update(fh.read().split()[:1])
+        except OSError:
+            pass
+
+    for rel in _in_use(work_dir, prune=not dry_run):   # what running builds use stays
+        keep_paths.add(os.path.normpath(join(work_dir, rel)))
+        _keep_hash(join(work_dir, rel))
 
     def _keep(e):
         install, h = _entry_paths(work_dir, e)
@@ -853,6 +956,28 @@ def retention_sweep(args, parser):
         stats["evicted"] += 1
         stats["freed"]   += size
 
+    def _rm_unused(root):
+        """Remove an install tree unless a build has begun to use it since."""
+        rel = os.path.relpath(root, work_dir)
+        if dry_run:
+            if rel not in _in_use(work_dir):
+                _rm(root, "install")
+            return
+        sentinel = join(work_dir, ".packages", rel)   # locked: no touch meanwhile
+        try:
+            os.makedirs(dirname(sentinel), exist_ok=True)
+            fh = open(sentinel, "a")
+        except OSError:
+            return
+        with fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return _keep_hash(root)   # a build is touching it now
+            if rel in _in_use(work_dir):
+                return _keep_hash(root)
+            _rm(root, "install")
+
     # 4. Install trees — ALL architectures with a verified certified set.
     for arch in sorted(arches):
         if arch not in verified_arches:
@@ -863,7 +988,7 @@ def retention_sweep(args, parser):
         for root in list(_iter_install_dirs(archdir)):
             if os.path.normpath(root) in keep_paths or _young(root):
                 continue
-            _rm(root, "install")
+            _rm_unused(root)
         if not dry_run:
             _prune_empty_dirs(archdir)
 
@@ -882,7 +1007,7 @@ def retention_sweep(args, parser):
                 continue
             for h in sorted(os.listdir(sh)):
                 d = join(sh, h)
-                if (not hex_re.match(h) or h[:2] != shard
+                if (not hex_re.fullmatch(h) or h[:2] != shard
                         or not os.path.isdir(d) or h in keep_hashes
                         or _young(d)):
                     continue
@@ -895,10 +1020,10 @@ def retention_sweep(args, parser):
     for name in sorted(os.listdir(bdir) if exists(bdir) else []):
         p = join(bdir, name)
         if os.path.islink(p):
-            if not exists(p):
+            if not exists(p) and not dry_run:
                 _unlink_quiet(p)
             continue
-        if (hex_re.match(name) and name not in keep_hashes
+        if (hex_re.fullmatch(name) and name not in keep_hashes
                 and os.path.isdir(p) and not _young(p)):
             _rm(p, "build dir")
 
@@ -912,8 +1037,8 @@ def retention_sweep(args, parser):
         for root, _dirs, files in os.walk(pkroot):
             for n in files:
                 s = join(root, n)
-                rel = os.path.relpath(s, pkroot)   # <arch>/<pkg>/<version>
-                if not exists(join(work_dir, rel)):
+                tree = join(work_dir, os.path.relpath(s, pkroot))   # <arch>/[<family>/]<pkg>/<ver>
+                if (not exists(tree) or os.path.islink(tree)) and not dry_run:
                     _unlink_quiet(s)
         if not dry_run:
             _prune_empty_dirs(pkroot)
@@ -954,14 +1079,16 @@ def doCleanup(args, parser):
     stored_tarballs = getattr(args, "storedTarballs", None)
     if stored_tarballs is not None and stored_tarballs < 0:
         stored_tarballs = keep_recent             # --stored-tarballs without DAYS (its const)
+    _in_use(work_dir, prune=not dry_run)          # the in-use files of builds gone
+    adopt_unsentinelled(work_dir, dry_run)
     if leftovers or stored_tarballs is not None:
         before = _free_bytes(work_dir)
         n = _remove_leftovers(work_dir, keep_recent, dry_run, assume_stored, leftovers,
                               stored_tarballs)
-        info("Leftovers%s: %d %s, %.1f GiB freed",
+        info("Leftovers%s: %d %s",
              " and stored tarballs" if stored_tarballs is not None else " of failed builds and jobs", n,
-             "would be removed (dry-run)" if dry_run else "removed",
-             (_free_bytes(work_dir) - before) / 1024 ** 3)
+             "would be removed (dry-run)" if dry_run else "removed, %.1f GiB freed"
+             % ((_free_bytes(work_dir) - before) / 1024 ** 3))
         if not dry_run:
             _report_dangling(work_dir)
     entries = _list_all_sentinels(work_dir) if all_archs else _list_sentinels(work_dir, arch)
@@ -981,7 +1108,8 @@ def doCleanup(args, parser):
             info("Disk pressure: %.1f GiB free < %.1f GiB threshold — "
                  "evicting LRU packages", free / 1e9, min_free_gb)
             for entry in _pressure_order(entries, keep_recent):
-                free = _free_bytes(work_dir)
+                # a dry run frees nothing: count what it would have
+                free = _free_bytes(work_dir) + (freed if dry_run else 0)
                 if free >= threshold:
                     break
                 freed_bytes = _try_evict(entry, dry_run, assume_stored)

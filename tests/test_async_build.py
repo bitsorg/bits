@@ -433,6 +433,26 @@ class LocalArchiveCheckoutTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.source_dir, "old.txt")))
         self.assertEqual(self._read("added.txt"), "added\n")
 
+    def test_dropping_every_patch_extracts_again(self):
+        with open(os.path.join(self.recipes, "patches", "add.patch"), "w") as fh:
+            fh.write("--- /dev/null\n+++ b/added.txt\n@@ -0,0 +1 @@\n+added\n")
+        self._make_archive({"a.txt": "first\n"})
+        self._checkout(["add.patch"])
+        self.assertEqual(self._read("added.txt"), "added\n")
+        self._checkout()
+        self.assertFalse(os.path.exists(os.path.join(self.source_dir, "added.txt")))
+        self.assertFalse(os.path.exists(os.path.join(self.source_dir, ".bits_patched")))
+        self.assertEqual(self._read("a.txt"), "first\n")
+
+    def test_dropping_the_patches_a_recipe_applied_extracts_again(self):
+        self._make_archive({"a.txt": "first\n"})
+        self._checkout()
+        with open(os.path.join(self.source_dir, "a.txt"), "w") as fh:      # auto_patch: false
+            fh.write("patched by the recipe\n")
+        open(os.path.join(self.source_dir, ".bits_applied_patches"), "w").close()
+        self._checkout()
+        self.assertEqual(self._read("a.txt"), "first\n")
+
     def test_an_unchanged_archive_is_not_extracted_again(self):
         self._make_archive({"a.txt": "first\n"})
         self._checkout()
@@ -722,7 +742,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
                         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": override or args.workDir,
                                                      "BITS_DIST_HASH": "0123456789"}), \
                              patch("bits_helpers.build.execute",
-                                   side_effect=lambda cmd, printer: printer("bits:stage:recipe") or 7), \
+                                   side_effect=lambda cmd, printer, **kw: printer("bits:stage:recipe") or 7), \
                              patch("bits_helpers.build.detectArch", return_value=ARCH), \
                              patch("bits_helpers.monitor.note_build"):
                             if builders == 1:
@@ -739,6 +759,27 @@ class WriteFailureSummaryTest(unittest.TestCase):
                         self.assertIn("  " + log_path + "\n", message)
                         self.assertIn("error: fixture build failed", message)
 
+    def test_build_nice_gives_no_cpu_shares_without_the_cpu_controller(self):
+        from bits_helpers.build import runBuildCommand
+        for ctrls, shares in ((set(), False), ({"cpu", "memory"}, True), (None, True)):
+            args = Namespace(builders=2, workDir=self.dir, debug=False, resourceMonitoring=False,
+                             architecture=ARCH, docker=True, rootless_podman=True)
+            spec = dict(GOOD_SPEC, is_devel_pkg=False, requires=[])
+            sched = self._Sched([], {})
+            sched.buildFailuresLock = threading.Lock()
+            sched.log = MagicMock()
+            sched.nice_ladder = MagicMock(acquire=MagicMock(return_value=("t", 5)))
+            sched.renice_watchdog = None
+            ran = []
+            with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
+                 patch("bits_helpers.build.execute", side_effect=lambda cmd, printer, **kw: ran.append(cmd) or 7), \
+                 patch("bits_helpers.build.detectArch", return_value=ARCH), \
+                 patch("bits_helpers.args._rootless_podman_controllers", return_value=ctrls), \
+                 patch("bits_helpers.monitor.note_build"):
+                runBuildCommand(sched, "zlib", {"zlib": spec}, args,
+                                "podman run --rm img bash -ex /build.sh", None, self.dir, self.dir, None)
+            self.assertEqual("--cpu-shares" in ran[0], shares, (ctrls, ran[0]))
+
     def test_a_failure_before_the_recipe_shows_the_script_not_an_older_log(self):
         from bits_helpers.build import runBuildCommand
         args = Namespace(builders=2, workDir=self.dir, debug=False, resourceMonitoring=False,
@@ -749,7 +790,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
             log.write("error: an older build's log\n")
         printed = ["bits:stage:prepare", "init.sh: line 5: v1-1/init.sh: No such file or directory"]
 
-        def execute(cmd, printer):
+        def execute(cmd, printer, **kw):
             for line in printed:
                 printer(line)
             return 1

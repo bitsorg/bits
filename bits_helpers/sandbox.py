@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Recipe sandbox: wrap build commands with podman (Linux) or sandbox-exec (macOS).
+"""Recipe sandbox: the build container (--docker), podman (Linux) or sandbox-exec (macOS).
 
 Sandbox modes
 -------------
@@ -13,16 +13,14 @@ off
 auto  (default)
     Choose the best available sandbox automatically:
 
-    * **Docker mode** (``--docker``): nested podman inside the container,
-      if podman is available in the builder image.  Falls back to ``off``
-      with a warning.
+    * **Docker mode** (``--docker``): the build container itself: it sees only
+      its mounts, and runs with ``--network=none`` unless the recipe allows it.
     * **macOS, no Docker**: ``sandbox-exec`` (built-in, zero overhead).
-    * **Linux, no Docker**: podman (rootless) if available; ``off`` otherwise.
+    * **Linux, no Docker**: ``off`` (podman only when asked for, with ``--sandbox-image``).
 
 podman
-    Always use podman.  Requires ``--docker`` or ``--sandbox-image`` to
-    supply the container image.  Raises ``ValueError`` if podman is not
-    found.
+    With ``--docker``, as ``auto``. Otherwise podman on the host with the
+    ``--sandbox-image``. Raises ``ValueError`` if podman is not found.
 
 sandbox-exec
     macOS only.  Raises ``ValueError`` on any other platform.
@@ -50,34 +48,12 @@ import tempfile
 from shlex import quote
 from typing import Optional
 
-from bits_helpers.log import warning, debug
+from bits_helpers.log import debug, warning
 
 
 # ---------------------------------------------------------------------------
 # Detection helpers
 # ---------------------------------------------------------------------------
-
-def detect_dind() -> bool:
-    """Return True if the current process appears to be running inside a container.
-
-    Checks for ``/.dockerenv``, then inspects ``/proc/1/cgroup`` for
-    docker/kubernetes markers.  Returns False on macOS or when ``/proc``
-    is unavailable.
-    """
-    if sys.platform == "darwin":
-        return False
-    if os.path.exists("/.dockerenv"):
-        return True
-    try:
-        with open("/proc/1/cgroup") as fh:
-            return any(
-                kw in line
-                for line in fh
-                for kw in ("docker", "kubepods", "containerd")
-            )
-    except OSError:
-        return False
-
 
 def podman_available() -> bool:
     """Return True if a working podman executable is on PATH.
@@ -144,60 +120,27 @@ def default_mode(env_value, defaults_value, docker_active: bool) -> str:
     return "sandbox-exec"
 
 
-_PODMAN_IN_IMAGE_CACHE: dict = {}
-
-
-def podman_in_image(image: str, docker_cmd: str = "docker") -> bool:
-    """Return True if ``podman`` is on PATH inside the builder *image*.
-
-    The nested-podman sandbox runs ``podman`` INSIDE the builder image, so the
-    host having podman is irrelevant. Probe the image once (result cached).
-    Note: a transient docker failure caches a negative for the run.
-    """
-    if not image:
-        return False
-    if image in _PODMAN_IN_IMAGE_CACHE:
-        return _PODMAN_IN_IMAGE_CACHE[image]
-    ok = False
-    try:
-        result = subprocess.run(
-            [docker_cmd, "run", "--rm", "--entrypoint=", image,
-             "sh", "-c", "command -v podman"],
-            capture_output=True, timeout=60,
-        )
-        ok = result.returncode == 0
-    except Exception:
-        ok = False
-    _PODMAN_IN_IMAGE_CACHE[image] = ok
-    return ok
-
-
 # ---------------------------------------------------------------------------
 # Mode resolution
 # ---------------------------------------------------------------------------
 
-def resolve_sandbox_mode(requested: str, docker_active: bool, image=None) -> str:
+def resolve_sandbox_mode(requested: str, docker_active: bool) -> str:
     """Return the effective sandbox mode.
 
     :param requested: one of ``"off"``, ``"auto"``, ``"podman"``, ``"sandbox-exec"``
     :param docker_active: True when ``--docker`` was passed to ``bits build``
-    :param image: builder image name; under ``--docker`` podman must exist INSIDE
-        it (the nested-podman sandbox), so availability is probed in the image,
-        not on the host.
     :raises ValueError: when an explicitly requested mode is unavailable
     """
     if requested == "off":
         return "off"
 
-    if requested == "podman":
-        # Under --docker the nested podman runs in the image; otherwise it runs
-        # on the host (rootless podman driving --sandbox-image).
-        available = podman_in_image(image) if docker_active else podman_available()
-        if not available:
-            raise ValueError(
-                "--sandbox=podman requested but podman is not available %s"
-                % ("in the builder image" if docker_active else "on this system")
-            )
+    # The build container is the sandbox (rootless podman cannot nest in it).
+    if docker_active and requested in ("auto", "podman"):
+        return "container"
+
+    if requested == "podman":   # on the host, driving --sandbox-image
+        if not podman_available():
+            raise ValueError("--sandbox=podman requested but podman is not available on this system")
         return "podman"
 
     if requested == "sandbox-exec":
@@ -211,20 +154,6 @@ def resolve_sandbox_mode(requested: str, docker_active: bool, image=None) -> str
         return "sandbox-exec"
 
     # --- auto ---
-    if docker_active:
-        # The build already runs inside a Docker container; add an additional
-        # nested-podman layer for recipe isolation -- but only if podman is
-        # actually present in the builder image (probing the host would wrongly
-        # pick podman for an image that lacks it, then fail at build time).
-        if podman_in_image(image):
-            return "podman"
-        warning(
-            "sandbox=auto with --docker: podman not found in the builder image, "
-            "sandboxing disabled. Install podman in the image to enable recipe "
-            "sandboxing."
-        )
-        return "off"
-
     # Local build (no outer Docker)
     if sys.platform == "darwin":
         if not sandbox_exec_available():
@@ -237,7 +166,7 @@ def resolve_sandbox_mode(requested: str, docker_active: bool, image=None) -> str
 
     # Linux, no outer Docker: do NOT use — or even probe — podman here.  Recipe
     # sandboxing with podman is only meaningful when a container image is
-    # available, i.e. inside --docker (the nested-podman branch above) or when
+    # available, i.e. inside --docker (the build container above) or when
     # the user explicitly asks for it via --sandbox=podman / --sandbox-image
     # (handled by the requested == "podman" branch). Returning "off" here keeps
     # an ordinary `bits build` from invoking `podman info` and from depending on
@@ -255,6 +184,7 @@ _SBPL_TEMPLATE = """\
 (allow process*)
 (allow signal)
 (allow file-read*)
+{read_deny_rules}
 {builddir_rules}
 ; Temp dirs. On macOS /tmp and /var are symlinks to /private/tmp and
 ; /private/var, and SBPL subpath matching resolves symlinks, so the kernel
@@ -303,6 +233,28 @@ def _both(path: str, literal: bool = False) -> list:
     return [path] if real == path else [path, real]
 
 
+def _pkgpath(env: dict) -> str:
+    verrev = env["PKGVERSION"] + ("-" + env["PKGREVISION"] if env.get("PKGREVISION") else "")
+    family = env.get("PKGFAMILY") or ""
+    return os.path.join(env["EFFECTIVE_ARCHITECTURE"], family, env["PKGNAME"], verrev) if family \
+        else os.path.join(env["EFFECTIVE_ARCHITECTURE"], env["PKGNAME"], verrev)
+
+
+def package_own_paths(env: dict, workdir: str, build_workdir: str) -> list:
+    """The trees in the work dir that are this package's build's alone: its BUILD,
+    INSTALLROOT, TMP, store tarball folder, installation, packed-here record (when it
+    packs, not unpacks) and fetch cache."""
+    h, w = env["PKGHASH"], workdir
+    store = os.path.join("TARS", env["EFFECTIVE_ARCHITECTURE"], "store", h[:2], h)
+    paths = [os.path.join(build_workdir, "BUILD", h), os.path.join(w, "INSTALLROOT", h),
+             os.path.join(w, "TMP", h), os.path.join(w, store), os.path.join(w, _pkgpath(env))]
+    if not env.get("CACHED_TARBALL"):        # packs its tarball: records it (packed_ledger)
+      paths.append(os.path.join(w, "PACKED", store))
+    if env.get("BITS_FETCH_CACHE"):          # relative to the work dir
+        paths.append(os.path.join(w, env["BITS_FETCH_CACHE"]))
+    return paths
+
+
 def package_write_paths(env: dict, workdir: str, build_workdir: str,
                         extra=()) -> tuple:
     """What one package's build may write, as ``(subpaths, literals, dirs)``:
@@ -315,23 +267,12 @@ def package_write_paths(env: dict, workdir: str, build_workdir: str,
     build_template.sh gets it); *extra* are --sandbox-allow-write paths.
     """
     h, name = env["PKGHASH"], env["PKGNAME"]
-    arch = env["EFFECTIVE_ARCHITECTURE"]
-    verrev = env["PKGVERSION"] + ("-" + env["PKGREVISION"] if env.get("PKGREVISION") else "")
-    family = env.get("PKGFAMILY") or ""
-    pkgpath = os.path.join(arch, family, name, verrev) if family else \
-        os.path.join(arch, name, verrev)
+    pkgpath = _pkgpath(env)
     w, b = workdir, build_workdir
-    subpaths = [
-        os.path.join(b, "BUILD", h),
-        os.path.join(w, "INSTALLROOT", h),
-        os.path.join(w, "TMP", h),
-        os.path.join(w, "TARS", arch, "store", h[:2], h),
-        os.path.join(w, "TARS", arch, name),
-        os.path.join(w, pkgpath),
-        os.path.join(w, "SOURCES", name, env["PKGVERSION"], env.get("COMMIT_HASH") or "0"),
-    ]
-    if env.get("BITS_FETCH_CACHE"):          # relative to the work dir
-        subpaths.append(os.path.join(w, env["BITS_FETCH_CACHE"]))
+    own = package_own_paths(env, w, b)
+    subpaths = own[:4] + [os.path.join(w, "TARS", env["EFFECTIVE_ARCHITECTURE"], name), own[4],
+                          os.path.join(w, "SOURCES", name, env["PKGVERSION"],
+                                       env.get("COMMIT_HASH") or "0")] + own[5:]
     literals = [os.path.join(b, "BUILD", name + "-latest"),
                 os.path.join(w, os.path.dirname(pkgpath), "latest")]
     if env.get("DEVEL_PREFIX"):
@@ -364,13 +305,94 @@ def package_write_paths(env: dict, workdir: str, build_workdir: str,
 
 
 def _sbpl_quote(path: str) -> str:
-    # SBPL string literals are delimited by double-quotes: a '"' in a path would
-    # end the literal and let the rest inject rules (e.g. write access to /etc).
-    if '"' in path:
+    # In an SBPL string a '"' ends it and a backslash escapes the next character
+    # (a final one, the closing quote): either would let the rest inject rules.
+    if '"' in path or "\\" in path:
         raise ValueError(
-            "path contains '\"' which cannot be safely embedded in an SBPL sandbox "
-            "profile: %r. Use a path without double-quote characters." % path)
+            "path contains '\"' or '\\' which cannot be safely embedded in an SBPL sandbox "
+            "profile: %r. Use a path without them." % path)
     return '"%s"' % path
+
+
+def check_paths(paths) -> None:
+    """Raise ValueError for a path a profile cannot hold, before the build starts
+    rather than at its first package built."""
+    for p in paths:
+        if p:
+            for d in _both(p):
+                _sbpl_quote(d)
+
+
+def refusal_at_start(opts) -> Optional[str]:
+    """Why the build's sandbox cannot run (the mode unavailable, a path its profile
+    cannot hold), or None: said before the build, not at its first package."""
+    try:
+        if resolve_sandbox_mode(opts.sandbox, bool(getattr(opts, "docker", False))) == "sandbox-exec":
+            dirs = [os.path.abspath(opts.workDir), os.environ.get("BITS_BUILD_WORK_DIR")]
+            check_paths(dirs + [os.environ.get("TMPDIR"), os.path.expanduser("~")]
+                        + list(getattr(opts, "sandboxAllowWrite", None) or ()))
+            return _tmpdir_overlap([d for d in dirs if d])
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def _tmpdir_overlap(workdirs) -> Optional[str]:
+    """Why $TMPDIR cannot be a write rule: it is the home or holds a work dir, or is
+    in one (every package's files would be writable); None when it can."""
+    t = (os.environ.get("TMPDIR") or "").rstrip("/")
+    if not os.path.isabs(t):
+        return None
+    t = os.path.realpath(t)
+    inside = lambda a, b: a == b or a.startswith(b.rstrip("/") + "/")
+    for d in [os.path.expanduser("~")] + list(workdirs):
+        d = os.path.realpath(d)
+        if inside(d, t) or (d != os.path.realpath(os.path.expanduser("~")) and inside(t, d)):
+            return ("$TMPDIR %s is or holds %s: a sandboxed build could write every package's"
+                    " files; set TMPDIR elsewhere" % (t, d))
+    return None
+
+
+def _tmpdir_rules(workdir) -> list:
+    """$TMPDIR, the compilers' temp dir, which may be elsewhere than the system's
+    (not when it is the home or overlaps the work dir: refused at the start)."""
+    t = (os.environ.get("TMPDIR") or "").rstrip("/")
+    if not os.path.isabs(t) or _tmpdir_overlap([workdir]):   # unset, relative, "/", or too wide
+        return []
+    return ["(allow file-write* (subpath %s))" % _sbpl_quote(d) for d in _both(t)]
+
+
+# Read anything but the credentials a recipe has no use for (a later rule wins).
+CREDENTIAL_PATHS = (".bits", ".ssh", ".aws", ".netrc", ".gnupg",
+                    ".docker/config.json", "Library/Keychains", ".git-credentials",
+                    ".pypirc", ".npmrc", ".config/gh", ".kube", ".config/gcloud",
+                    ".cargo/credentials.toml", ".cargo/credentials")
+
+
+def _configured_credential_files() -> list:
+    """The key and token files bits is configured with, wherever they are."""
+    from bits_helpers.forge import DEFAULT_GITLAB_TOKEN_FILE
+    from bits_helpers.source_store import TOKEN_FILE
+    from bits_helpers.sync import _keys_file
+    gitlab = os.environ.get("BITS_GITLAB_TOKEN_FILE") or DEFAULT_GITLAB_TOKEN_FILE
+    store = os.environ.get("BITS_STORE_TOKEN_FILE") or TOKEN_FILE
+    return [os.path.abspath(os.path.expanduser(f)) for f in (_keys_file(), store, gitlab) if f]
+
+
+def _credential_read_rules(builddir: str) -> list:
+    import pwd                             # $HOME, and the account's home if HOME was changed
+    try:
+        account = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:                       # a uid with no passwd entry
+        account = os.path.expanduser("~")
+    homes = dict.fromkeys((os.path.expanduser("~"), account))
+    paths = [os.path.join(home, rel) for home in homes for rel in CREDENTIAL_PATHS]
+    rules = []
+    for p in dict.fromkeys(paths + _configured_credential_files()):
+        if (os.path.realpath(builddir) + os.sep).startswith(os.path.realpath(p) + os.sep):
+            continue                       # the build's own dir stays readable
+        rules += ["(deny file-read* (subpath %s))" % _sbpl_quote(d) for d in _both(p)]
+    return rules
 
 
 def make_sbpl_profile(allow_network: bool, builddir: str, write=None, path=None,
@@ -400,8 +422,10 @@ def make_sbpl_profile(allow_network: bool, builddir: str, write=None, path=None,
         rules += ["(allow file-write-create file-write-mode file-write-owner file-write-times"
                   " file-write-flags (literal %s))" % _sbpl_quote(d)
                   for p in dirs for d in _both(p)]
+    rules += _tmpdir_rules(builddir)
     network_rule = "(allow network*)" if allow_network else ""
     content = _SBPL_TEMPLATE.format(
+        read_deny_rules="\n".join(_credential_read_rules(builddir)),
         builddir_rules="\n".join(rules),
         network_rule=network_rule,
     )
@@ -436,62 +460,8 @@ def failure_hint(build_command: str) -> str:
 # Main entry point
 # ---------------------------------------------------------------------------
 
-def wrap_build_command(
-    build_command: str,
-    spec: dict,
-    opts,
-    *,
-    workdir: str,
-    docker_active: bool = False,
-    container_workdir: Optional[str] = None,
-    docker_image: Optional[str] = None,
-    pkg_env: Optional[dict] = None,
-    build_workdir: Optional[str] = None,
-    script_dir: Optional[str] = None,
-) -> str:
-    """Return *build_command* wrapped with the configured sandbox, or unchanged.
-
-    Network semantics (per-recipe):
-
-    * ``sandbox_network: on``  (default) — outgoing network is **blocked**
-    * ``sandbox_network: off``           — outgoing network is **allowed**
-
-    :param build_command:
-        The shell string that runs the recipe (either ``env … bash build.sh``
-        for local builds, or ``docker run … bash -ex /build.sh`` for Docker).
-    :param spec:
-        Parsed recipe dict.  Checked for the ``sandbox_network`` key.
-    :param opts:
-        Parsed CLI namespace.  Used for ``opts.sandbox`` (mode string) and
-        ``opts.sandboxImage`` (override image for podman).
-    :param workdir:
-        Absolute host path of the bits work directory.
-    :param docker_active:
-        True when ``bits build --docker`` is in effect.  Triggers nested-podman
-        mode instead of wrapping the host command.
-    :param container_workdir:
-        The workdir path *inside* the Docker container (e.g. ``/container/bits/sw``).
-        Required when *docker_active* is True.
-    :param docker_image:
-        The Docker image name.  Used as the nested podman image when no
-        ``--sandbox-image`` was given.
-    :param pkg_env:
-        The package's build environment. With it, sandbox-exec lets the build
-        write only the package's own files (:func:`package_write_paths`, in
-        *build_workdir* for BUILD); without it, anywhere in *workdir*.
-    :param script_dir:
-        The directory of the package's build.sh: its profile is kept there as
-        sandbox.sb. A temporary file without it.
-    """
-    # defaults-* packages (defaults-release, defaults-user, …) are pure
-    # configuration packages with no compiled build script — they inject
-    # default values into the build system and never run inside a sandbox.
-    # Skip silently so the "sandbox=podman requires a container image" warning
-    # is not emitted for every defaults package in the dependency tree.
-    pkg_name = spec.get("package", "")
-    if pkg_name.startswith("defaults-"):
-        return build_command
-
+def allows_network(spec: dict, opts) -> bool:
+    """Whether the recipe's build may reach the network in a sandbox."""
     # Semantics: sandbox_network is "is the network *restriction* on?".
     #   on  -> restriction on  -> network BLOCKED (allow_network False)
     #   off -> restriction off -> network ALLOWED (allow_network True)
@@ -511,20 +481,92 @@ def wrap_build_command(
     # "off"). Normalise both forms so quoted and unquoted recipes behave the
     # same and nobody silently keeps the network blocked by forgetting quotes.
     if isinstance(sandbox_network, bool):
-        allow_network = (sandbox_network is False)
-    else:
-        allow_network = (str(sandbox_network).strip().lower()
-                         in ("off", "false", "no", "0"))
+        return sandbox_network is False
+    return str(sandbox_network).strip().lower() in ("off", "false", "no", "0")
 
+
+def container_without_network(spec: dict, opts, docker_active: bool) -> bool:
+    """A --docker build whose container is the sandbox, of a recipe that may not reach
+    the network: its container gets --network=none (:func:`without_network`)."""
+    if not docker_active or spec.get("package", "").startswith("defaults-"):
+        return False
+    return (resolve_sandbox_mode(getattr(opts, "sandbox", "auto"), True) == "container"
+            and not allows_network(spec, opts))
+
+
+def without_network(docker_args: list) -> list:
+    """*docker_args* (an argument list) with --network=none instead of any network it
+    names (bits' own --network=host)."""
+    out, it = [], iter(docker_args)
+    for arg in it:
+        if arg in ("--network", "--net"):
+            next(it, None)
+        elif not arg.startswith(("--network=", "--net=")):
+            out.append(arg)
+    return out + ["--network=none"]
+
+
+def wrap_build_command(
+    build_command: str,
+    spec: dict,
+    opts,
+    *,
+    workdir: str,
+    docker_active: bool = False,
+    pkg_env: Optional[dict] = None,
+    build_workdir: Optional[str] = None,
+    script_dir: Optional[str] = None,
+) -> str:
+    """Return *build_command* wrapped with the configured sandbox, or unchanged.
+
+    Network semantics (per-recipe):
+
+    * ``sandbox_network: on``  (default) — outgoing network is **blocked**
+    * ``sandbox_network: off``           — outgoing network is **allowed**
+
+    :param build_command:
+        The shell string that runs the recipe (either ``env … bash build.sh``
+        for local builds, or ``docker run … bash -ex /build.sh`` for Docker).
+    :param spec:
+        Parsed recipe dict.  Checked for the ``sandbox_network`` key.
+    :param opts:
+        Parsed CLI namespace.  Used for ``opts.sandbox`` (mode string) and
+        ``opts.sandboxImage`` (the image for podman without --docker).
+    :param workdir:
+        Absolute host path of the bits work directory.
+    :param docker_active:
+        True when ``bits build --docker`` is in effect: the build container is
+        the sandbox; build.py gives it ``--network=none`` (container_without_network).
+    :param pkg_env:
+        The package's build environment. With it, sandbox-exec lets the build
+        write only the package's own files (:func:`package_write_paths`, in
+        *build_workdir* for BUILD); without it, anywhere in *workdir*.
+    :param script_dir:
+        The directory of the package's build.sh: its profile is kept there as
+        sandbox.sb. A temporary file without it.
+    """
+    # defaults-* packages (defaults-release, defaults-user, …) are pure
+    # configuration packages with no compiled build script — they inject
+    # default values into the build system and never run inside a sandbox.
+    # Skip silently so the "sandbox=podman requires a container image" warning
+    # is not emitted for every defaults package in the dependency tree.
+    pkg_name = spec.get("package", "")
+    if pkg_name.startswith("defaults-"):
+        return build_command
+
+    allow_network = allows_network(spec, opts)
     requested = getattr(opts, "sandbox", "auto")
-    image = getattr(opts, "sandboxImage", None) or docker_image
-    mode = resolve_sandbox_mode(requested, docker_active, image=image)
+    image = getattr(opts, "sandboxImage", None)
+    mode = resolve_sandbox_mode(requested, docker_active)
     debug(
-        "Sandbox mode for %s: %s (requested=%s, docker=%s, sandbox_network=%s)",
-        spec.get("package", "?"), mode, requested, docker_active, sandbox_network,
+        "Sandbox mode for %s: %s (requested=%s, docker=%s, network allowed=%s)",
+        spec.get("package", "?"), mode, requested, docker_active, allow_network,
     )
 
     if mode == "off":
+        return build_command
+
+    if mode == "container":   # its network: build.py, by container_without_network()
         return build_command
 
     if mode == "podman" and not image:
@@ -565,61 +607,30 @@ def wrap_build_command(
     # --- podman ---
     network_flag = "" if allow_network else "--network=none "
 
-    if docker_active:
-        # Nested podman: the Docker container runs a second-level podman
-        # container for the recipe script.  The outer container launches with
-        # ``bash -ex /build.sh`` as its command; we replace that with a nested
-        # ``podman run … bash -ex /build.sh``.
-        inner_workdir = container_workdir or workdir
-
-        if detect_dind():
-            warning(
-                "bits is already running inside a Docker container (DinD). "
-                "Nested podman requires the outer container to have been "
-                "started with --security-opt seccomp=unconfined (or equivalent "
-                "unprivileged user-namespace support). "
-                "If builds fail with 'user namespaces not supported', "
-                "disable sandboxing with --sandbox=off for this job."
-            )
-
-        nested_cmd = (
-            "podman run --rm --userns=keep-id "
-            "-v {wd}:{wd} "
-            "{net}"
-            "{img} "
-            "bash -ex /build.sh"
-        ).format(
-            wd=quote(inner_workdir),
-            net=network_flag,
-            img=quote(image),
-        )
-
-        # Replace only the last occurrence of the inner Docker entrypoint
-        marker = "bash -ex /build.sh"
-        idx = build_command.rfind(marker)
-        if idx == -1:
-            warning(
-                "sandbox: could not locate inner build entrypoint in Docker command; "
-                "sandbox not applied for package %s.",
-                spec.get("package", "?"),
-            )
-            return build_command
-        return build_command[:idx] + nested_cmd
-
-    else:
-        # Local (no Docker): wrap the entire build_command string with podman.
-        # The workdir is mounted at the same absolute path so that all embedded
-        # paths (scriptDir, WORK_DIR_OVERRIDE, etc.) resolve correctly inside
-        # the container.
-        return (
-            "podman run --rm --userns=keep-id "
-            "-v {wd}:{wd} "
-            "{net}"
-            "{img} "
-            "/bin/bash -c {cmd}"
-        ).format(
-            wd=quote(workdir),
-            net=network_flag,
-            img=quote(image),
-            cmd=quote(build_command),
-        )
+    # podman on the host (--sandbox-image): the work dir at its own path, so the build's
+    # paths resolve; bits (its real path, BITS_SCRIPT_DIR), the recipes, the git mirror
+    # and /cvmfs read-only; a development package's source read-write, as docker has it.
+    from bits_helpers.utilities import cli_environment   # -e NAME: podman takes it here
+    bits_dir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    config_dir = getattr(opts, "configDir", None)
+    mirror = os.path.dirname(spec["reference"]) if spec.get("reference") else None
+    read_only = "".join("-v %s " % quote("%s:%s:ro" % (d, d))
+                        for d in dict.fromkeys((bits_dir, config_dir and os.path.abspath(config_dir),
+                                                mirror, "/cvmfs"))
+                        if d and os.path.isdir(d))
+    if spec.get("is_devel_pkg") and os.path.isdir(spec.get("source") or ""):
+        read_only += "-v %s " % quote("%s:%s" % (spec["source"], spec["source"]))
+    return (
+        "podman run --rm --userns=keep-id "
+        "-v {wd}:{wd} {ro}"
+        "{net}{passed}"
+        "{img} "
+        "/bin/bash -c {cmd}"
+    ).format(
+        wd=quote(workdir),
+        ro=read_only,
+        net=network_flag,
+        passed="".join("-e %s " % quote(n) for n in cli_environment(getattr(opts, "environment", []))[1]),
+        img=quote(image),
+        cmd=quote(build_command),
+    )

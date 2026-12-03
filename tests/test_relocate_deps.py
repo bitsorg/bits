@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import bits_helpers
+from bits_helpers.checksum import checksum_file
 import bits_helpers.cvmfs_publish as cp
 
 W, A, PH = "/w/sw", "el9-gcc14-opt", "abc"
@@ -103,6 +104,19 @@ class TestRelocateDependencies(unittest.TestCase):
         self.assertEqual(os.stat(os.path.join(self.root, "bin", "tool")).st_mode & 0o777, 0o755)
         self.assertTrue(os.path.islink(os.path.join(self.root, "bin", "link")))
 
+    def test_not_through_a_directory_link_out_of_the_package(self):
+        outside = os.path.join(self.t, "outside")
+        os.makedirs(outside)
+        victim = os.path.join(outside, "victim")
+        with open(victim, "w") as fh:
+            fh.write("%s/%s/ROOT/6.36-1\n" % (W, A))
+        os.symlink(outside, os.path.join(self.root, "out"))
+        with open(os.path.join(self.root, "etc", "profile.d", ".bits-relocate"), "a") as fh:
+            fh.write("out/victim\n")
+        self._relocate()
+        self.assertEqual(_read(outside, "victim"), "%s/%s/ROOT/6.36-1\n" % (W, A))
+        self.assertNotIn(W + "/" + A + "/ROOT", _read(self.root, "env_setup.sh"))   # the rest
+
     def test_a_referenced_dependency_without_a_path_stops_the_publish(self):
         ctx = dict(CTX, templates=dict(TM, packages="{prefix}/{release}/{pkg}/{tag}"))
         with self.assertRaisesRegex(SystemExit, r"refers to .* no CVMFS path: unresolved \{release\}"):
@@ -164,7 +178,8 @@ class TestRelocateDependencies(unittest.TestCase):
             with tarfile.open(tarfn) as tf:
                 tf.extractall(out)
             return "J"
-        spec = {"package": "Athena", "version": "25.0.1", "revision": "1"}
+        spec = {"package": "Athena", "version": "25.0.1", "revision": "1",
+                "tarball_sha256": checksum_file(tar)}
         with mock.patch.object(cp, "tar_path", lambda s, r, a: tar), \
              mock.patch.object(cp, "_publish_tar", publish):
             cp.publish_one(spec, dict(CTX, tars_root=self.t, tmp_dir=self.t))

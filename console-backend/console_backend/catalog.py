@@ -35,6 +35,9 @@ _log = logging.getLogger("console_backend.catalog")
 #   /repos/{o}/{r}/tags            tags
 #   /repos/{o}/{r}/branches        branches
 _SHAPES = re.compile(r"^/repos/[^/]+/[^/]+(?:|/git/trees/.+|/git/blobs/.+|/tags|/branches)$")
+# Every segment as GitHub names it: no "%" (requests decodes it, then urllib3 drops
+# "%2e%2e" segments: CG1), no empty, "." or ".." segment, which would move the path.
+_SEGMENT = re.compile(r"[A-Za-z0-9._~:@+-]+")
 
 
 class CatalogCache:
@@ -58,7 +61,8 @@ class CatalogCache:
     def allowed(self, path):
         """`path` is the path portion (query stripped). Locked to the console's read
         shapes; rejects traversal; then, if an owner allowlist is set, the owner too."""
-        if ".." in path or not _SHAPES.match(path):
+        if not _SHAPES.match(path) or not all(
+                _SEGMENT.fullmatch(seg) and seg not in (".", "..") for seg in path.split("/")[1:]):
             return False
         owner = path.split("/")[2].lower()
         return (not self._owners) or (owner in self._owners)

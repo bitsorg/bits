@@ -52,6 +52,21 @@ class ClassifyTest(unittest.TestCase):
     self._installed("2", RH)
     self.assertEqual(self._classify(), (plan.INSTALLED, RH, "2"))
 
+  def test_installed_without_tarball(self):
+    # A pruned tarball must not turn an existing install into a planned rebuild
+    # (issue #157): the build recognises the install dir before it looks in TARS.
+    self._installed("2", RH)
+    self.assertEqual(self._classify(), (plan.INSTALLED, RH, "2"))
+
+  def test_installed_without_tarball_with_write_store(self):
+    self._installed("2", RH)
+    self.assertEqual(self._classify(write_store=True), (plan.INSTALLED, RH, "2"))
+
+  def test_installed_without_tarball_wrong_hash_is_not_reused(self):
+    # A different hash's install tree must not be reported INSTALLED for this hash.
+    self._installed("2", LH)
+    self.assertEqual(self._classify()[0], plan.BUILD)
+
   def test_local_tarball(self):
     self._tarball(RH, "2")
     self.assertEqual(self._classify(), (plan.LOCAL_TARBALL, RH, "2"))
@@ -302,6 +317,19 @@ class NeededTest(unittest.TestCase):
     self.assertNotIn("not checked", b.call_args[0][0] % b.call_args[0][1:])
 
 
+  def test_with_the_legacy_init_sh_a_missing_build_require_is_needed(self):
+    # O2 built on a reused abseil whose init.sh sources ninja: ninja gone, ninja needed.
+    specs = self._specs()
+    states = dict.fromkeys(self.ORDER, plan.INSTALLED)
+    states.update(app=plan.BUILD, gcc=plan.INSTALLED, **{"gcc-prerequisites": plan.REMOTE})
+    need = plan.needed(self.ORDER, specs, states, ["app"])
+    self.assertNotIn("gcc-prerequisites", need)
+    got = plan.sourced_needed(self.ORDER, specs, states, need)
+    self.assertEqual(got - need, {"gcc-prerequisites"})       # rocm-sources: installed, kept out
+    states["rocm-sources"] = plan.BUILD
+    self.assertEqual(plan.sourced_needed(self.ORDER, specs, states, need) - need,
+                     {"gcc-prerequisites", "rocm-sources"})
+
   def test_what_defaults_and_development_packages_require_is_needed(self):
     specs = self._specs()
     specs["defaults-release"]["requires"] = ["zlib"]
@@ -320,6 +348,12 @@ class NeededTest(unittest.TestCase):
         _, _, need = plan.decide(self.ORDER, specs, None, "/sw", None, "", cfg, None,
                                  targets=["app"])
       self.assertEqual(set(self.ORDER) - need, not_needed)
+    for modules, not_needed in ((True, {"cmake", "gcc-prerequisites", "rocm-sources"}), (False, set())):
+      cfg, args = SimpleNamespace(fetch_build_requires=False), SimpleNamespace(initdotshFromModules=modules)
+      with patch.object(plan, "plan", return_value=(states, set(), True)), \
+           patch.object(plan, "banner"):
+        _, _, need = plan.decide(self.ORDER, specs, args, "/sw", None, "", cfg, None, targets=["app"])
+      self.assertEqual(set(self.ORDER) - need, not_needed)   # legacy: none installed, all needed
 
   def test_not_needed_packages_adopt_the_planned_hash(self):
     specs, planned = self._specs(), self._specs()

@@ -10,6 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
+from bearer_sessions import BearerSessions
 
 
 class FakeResp:
@@ -30,7 +31,7 @@ def _configure():
         "BITS_FORGE_OPS_TOKEN": "optok",
         "BITS_FORGE_PROJECT": "42",
     })
-    main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+    main.sessions = BearerSessions()
 
 
 def _vars(community):
@@ -105,6 +106,40 @@ class TestOpsPipeline(unittest.TestCase):
         r = self.client.delete("/ops/pipeline/9", headers=self._hdr("carol"))
         self.assertEqual(r.status_code, 200)
         self.assertEqual(req.call_args.args[0], "DELETE")
+
+    @patch("console_backend.forge_ops.requests.request")
+    @patch("console_backend.forge_ops.requests.get")
+    def test_the_orchestrator_looks_again(self, get, req):
+        import os
+        import shutil
+        import tempfile
+        from console_backend.orch import db
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        main.settings.orch_db = os.path.join(d, "orch.db")
+        conn = db.connect(main.settings.orch_db)
+        self.addCleanup(conn.close)
+        db.migrate(conn)
+        get.return_value, req.return_value = _vars("testbed"), FakeResp(200, {})
+        hints = lambda: conn.execute("SELECT pipeline_id, kind FROM hints").fetchall()
+        self.assertEqual(self.client.post("/ops/pipeline/15/cancel", headers=self._hdr("alice")).status_code, 200)
+        self.assertEqual([tuple(h) for h in hints()], [(15, "canceled")])
+        self.assertEqual(self.client.delete("/ops/pipeline/15", headers=self._hdr("alice")).status_code, 200)
+        self.assertEqual([tuple(h) for h in hints()], [(15, "deleted")])
+        # One GitLab no longer has: deleted already, for its recorded community's admins.
+        with db.transaction(conn):
+            conn.execute("INSERT INTO pipelines (id, is_build, community, first_seen_ms)"
+                         " VALUES (16, 1, 'testbed', 0)")
+        get.return_value = FakeResp(404, {"message": "404 Not Found"})
+        req.return_value = FakeResp(404, {"message": "404 Not Found"})
+        self.assertEqual(self.client.delete("/ops/pipeline/16", headers=self._hdr("dave")).status_code, 403)
+        self.assertEqual(self.client.delete("/ops/pipeline/16", headers=self._hdr("alice")).status_code, 200)
+        self.assertIn((16, "deleted"), [tuple(h) for h in hints()])
+        self.assertEqual(self.client.delete("/ops/pipeline/17", headers=self._hdr("carol")).status_code, 502)
+        self.assertEqual(self.client.post("/ops/pipeline/16/cancel", headers=self._hdr("alice")).status_code, 502)
+        get.return_value, req.return_value = _vars("testbed"), FakeResp(200, {})
+        main.settings.orch_db = os.path.join(d, "none", "orch.db")             # no orchestrator: still done
+        self.assertEqual(self.client.post("/ops/pipeline/15/retry", headers=self._hdr("alice")).status_code, 200)
 
     @patch("console_backend.forge_ops.requests.get")
     def test_unresolvable_community_needs_overall_admin(self, get):

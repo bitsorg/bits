@@ -88,7 +88,6 @@ class TestOidcLogin(unittest.TestCase):
     def test_session_bearer_identifies_user(self):
         main.settings.__dict__  # ensure configured
         main.sessions.put("sesstok", "alice", ["testbed"])
-        main.identity.verify_gitlab_token = lambda *a, **k: None  # not a GitLab token
         r = self.client.get("/me", headers={"Authorization": "Bearer sesstok"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["user"], "alice")

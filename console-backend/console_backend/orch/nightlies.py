@@ -15,10 +15,13 @@ run. A platform whose previous night still waits or builds skips this one.
 A certifying schedule's builds certify under its standing approval in force
 (schedule:<id>@<content_sha256>); without one they build and certify nothing.
 
-A publishing run (fired_by publish; its trigger: time, commit or manual) builds
+A publishing run (fired_by publish; its trigger: time or manual) builds
 what a night does but publishes to the final destination: --day= collapses a
 template's {day}, as a Production build from the console. It publishes only
-under the schedule's standing approval in force; without one it only builds.
+under the schedule's standing approval in force, covering its groups, with a run
+left for each build (taken when it fires, not given back if it is canceled; a
+certifying build's when it starts);
+without one it only builds.
 Nights, commit runs and publishing runs do not hold each other.
 """
 
@@ -30,6 +33,7 @@ import secrets
 
 import yaml
 
+from ..build_args import problem as args_problem
 from . import approvals, build_queue, db, events, schedules
 
 log = logging.getLogger("bits_orchestrator.nightlies")
@@ -129,6 +133,9 @@ def build_args(s, platform_arch, image, max_jobs, day="", defaults=None):
         a += ["--set", "%s=%s" % (k, v)]
     if s["extra_build_args"]:
         a.append(" ".join(s["extra_build_args"].split()))
+    why = args_problem(" ".join(a).split(), image=image)     # a schedule saved before the check
+    if why:
+        raise Unbuildable("its bits build arguments: %s" % why)
     return " ".join(a)
 
 
@@ -206,37 +213,41 @@ def _still_open(conn, sid, cell, fired_by):
                         % ",".join("?" * len(kinds)), (sid,) + tuple(cell) + kinds).fetchone()
 
 
-def _certifier(conn, s, n):
-    """(who certifies *n* builds of the night, or None; why not)."""
-    if not s["certify"]:
-        return None, ""
+def _standing(conn, s, n):
+    """(the standing approval in force that covers *n* builds of *s*: its groups,
+    a run each; or None, why not). Certifying builds still waiting hold their runs."""
     a = approvals.standing_in_force(conn, subject(s["id"]), s["content_sha256"])
     if not a or not set(s["certify_groups"]) <= set(a["groups"]):
-        return None, "built, not certified: no standing approval"
+        return None, "no standing approval"
     # Each build's pre-approval takes a run when it starts: those still waiting count.
     waiting = conn.execute("SELECT COUNT(*) AS n FROM build_queue WHERE requested_by = ? AND certify = 1"
                            " AND state IN ('queued', 'dispatching')", (subject(s["id"]),)).fetchone()["n"]
     if a["runs_left"] - waiting < n:
-        return None, "built, not certified: the standing approval has %d runs left" % a["runs_left"]
-    return a["approver"], ""
+        return None, "the standing approval has %d runs left%s" % (
+            a["runs_left"], ", %d of them for builds still waiting" % waiting if waiting else "")
+    return a, ""
 
 
-def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", commits="", trigger=""):
+def _certifier(conn, s, n):
+    """(who certifies *n* builds of the night, or None; why not)."""
+    if not s["certify"]:
+        return None, ""
+    a, why_not = _standing(conn, s, n)
+    return (a["approver"], "") if a else (None, "built, not certified: " + why_not)
+
+
+def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", commits="", trigger="",
+               by=""):
     """Within the caller's transaction: queue *night*'s builds of *cells*
     [(platform, variant)] (a cell still waiting or building skips it, one that
     cannot be built is not run). *fired_by*: time, manual, commit or publish; a
-    commit run certifies and publishes nothing, a publishing run (*trigger*: time,
-    commit or manual) publishes to the final destination under the standing
-    approval; *commits*: the heads when it fired, JSON. Returns the runs' states
-    by cell_key."""
+    commit run certifies and publishes nothing, a publishing run (*trigger*: time
+    or manual) publishes to the final destination under the standing
+    approval; *commits*: the heads when it fired, JSON; *by*: who asked (Run now).
+    Returns the runs' states by cell_key."""
     note = ""
     if fired_by == "commit":
         s = dict(s, certify=False, cvmfs=False)
-    elif fired_by == "publish":
-        if approvals.standing_in_force(conn, subject(s["id"]), s["content_sha256"]):
-            s = dict(s, cvmfs=True)
-        else:
-            s, note = dict(s, cvmfs=False, certify=False), "built, not published: no standing approval"
     run = lambda c, attempt, state, reason="", entry=None: _run(  # noqa: E731
         conn, s, night, c, attempt, state, reason, entry, now, fired_by, commits, trigger)
     go, states = [], {}
@@ -255,6 +266,14 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
             states[key] = "not_run"
             continue
         go.append((c, attempt))
+    if fired_by == "publish" and go:
+        a, why_not = _standing(conn, s, len(go))
+        # A certifying build takes its run when it starts, one that only publishes now.
+        if a and not s["certify"] and not approvals.take_runs(
+                conn, a["id"], len(go), {"schedule": subject(s["id"]), "night": night, "trigger": trigger}):
+            a, why_not = None, "the standing approval has no runs left"
+        s, note = (dict(s, cvmfs=True), note) if a else \
+            (dict(s, cvmfs=False, certify=False), "built, not published: " + why_not)
     certifier, why_not = _certifier(conn, s, len(go))
     note = note or why_not
     if go:
@@ -270,7 +289,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
     events.append(conn, "schedule.fired", subject(s["id"]), events.WORKER,
                   {"night": night, "why": why, "runs": states, "certifier": certifier,
                    "fired_by": fired_by, "trigger": trigger or None,
-                   "commits": json.loads(commits) if commits else None})
+                   "commits": json.loads(commits) if commits else None, "requested_by": by or None})
     return states
 
 
@@ -305,8 +324,9 @@ def run_now(conn, sid, platforms, cfg, ref, tz, user, now=None, cells=None, publ
               or k in (cells or [])]
     if publish:
         return fire_night(conn, s, night, chosen, cfg, ref, "publish now by %s" % user, now,
-                          fired_by="publish", trigger="manual")
-    return fire_night(conn, s, night, chosen, cfg, ref, "run now by %s" % user, now, fired_by="manual")
+                          fired_by="publish", trigger="manual", by=user)
+    return fire_night(conn, s, night, chosen, cfg, ref, "run now by %s" % user, now, fired_by="manual",
+                      by=user)
 
 
 def _last(publish):
@@ -331,7 +351,7 @@ def step(conn, reader, ref, tz, now=None):
     """The worker step: fire every schedule's nightly or publishing that is due.
     Returns how many fired."""
     now = now or db.now_ms()
-    fired, cfgs, unread = 0, {}, []
+    fired, cfgs, unread = 0, {}, {}
     for s, publish, occ in due(conn, now, tz):
         last = _last(publish)
         night, ms = occ[-1]
@@ -345,7 +365,7 @@ def step(conn, reader, ref, tz, now=None):
                     cfgs[s["community_dir"]] = e
                 except Exception as e:                     # GitLab: this night again next pass
                     log.warning("schedule %s: the console's configuration: %s", s["id"], e)
-                    unread.append(s["id"])
+                    unread.setdefault(s["community_dir"], []).append(str(s["id"]))
                     continue
             cfg = cfgs[s["community_dir"]]
         with db.transaction(conn):
@@ -369,8 +389,8 @@ def step(conn, reader, ref, tz, now=None):
                 fired += 1
             conn.execute("UPDATE schedules SET %s = ? WHERE id = ?" % last, (now, s["id"]))
     if unread:
-        raise RuntimeError("the console's configuration could not be read for schedules %s"
-                           % ", ".join(map(str, unread)))
+        raise RuntimeError("the console's configuration could not be read for %s" % "; ".join(
+            "community %s (schedules %s)" % (c, ", ".join(ids)) for c, ids in sorted(unread.items())))
     return fired
 
 

@@ -32,6 +32,7 @@ from . import db, events
 STATES = ("proposed", "approved", "running", "done", "failed", "rejected")
 APPROVALS = ("requester", "approver", "preapproval")
 MAX_ATTEMPTS = 5
+MAX_DEFER_MS = 7 * 86400 * 1000   # an action still deferred this long after its first deferral fails
 MAX_PARAMS = 16 * 1024
 
 
@@ -349,24 +350,28 @@ def claim_next(conn, kinds=None, exclude=()):
         conn.execute("UPDATE actions SET state = 'running', attempts = attempts + 1,"
                      " updated_ms = ? WHERE id = ?", (now, r["id"]))
         row = get(conn, r["id"])
-        _event(conn, "started", row, events.WORKER, {"attempt": row["attempts"]})
+        if not row["deferrals"]:          # a deferred one's runs: its deferral says them
+            _event(conn, "started", row, events.WORKER, {"attempt": row["attempts"]})
     return row
 
 
 def finish(conn, row, result=None, error=None, retry=False):
     """Record how a run ended: done, failed, or (retry) approved again after a
-    backoff, until MAX_ATTEMPTS."""
+    backoff, until MAX_ATTEMPTS. The error is redacted: admins see it, the chain keeps it."""
+    from .failures import redact
+    error = None if error is None else redact(error)
     now = db.now_ms()
+    deferred = {"deferrals": row["deferrals"]} if row.get("deferrals") else {}
     with db.transaction(conn):
         if error is None:
             conn.execute("UPDATE actions SET state = 'done', result = ?, error = NULL,"
                          " updated_ms = ? WHERE id = ?",
                          (json.dumps(result) if result is not None else None, now, row["id"]))
-            _event(conn, "done", row, events.WORKER, {"result": result})
+            _event(conn, "done", row, events.WORKER, dict(deferred, result=result))
         elif retry and row["attempts"] < MAX_ATTEMPTS:
             delay = 30000 * 2 ** (row["attempts"] - 1)
             conn.execute("UPDATE actions SET state = 'approved', error = ?, not_before_ms = ?,"
-                         " updated_ms = ? WHERE id = ?",
+                         " deferrals = 0, updated_ms = ? WHERE id = ?",
                          (error[:1000], now + delay, now, row["id"]))
             _event(conn, "retrying", row, events.WORKER,
                    {"error": error[:1000], "attempt": row["attempts"], "in_ms": delay})
@@ -374,17 +379,26 @@ def finish(conn, row, result=None, error=None, retry=False):
             conn.execute("UPDATE actions SET state = 'failed', error = ?, updated_ms = ?"
                          " WHERE id = ?", (error[:1000], now, row["id"]))
             _event(conn, "failed", row, events.WORKER,
-                   {"error": error[:1000], "attempt": row["attempts"]})
+                   dict(deferred, error=error[:1000], attempt=row["attempts"]))
 
 
 def defer(conn, row, reason, delay_ms):
-    """Approved again after *delay_ms*, the attempt not counted."""
+    """Approved again after *delay_ms*, the attempt not counted; an event only when
+    the reason is new (not every few minutes), failed once deferred past MAX_DEFER_MS."""
+    from .failures import redact
+    reason = redact(reason)
     now = db.now_ms()
+    if row["deferrals"] and now - row["deferred_ms"] > MAX_DEFER_MS:
+        return finish(conn, row, error="deferred for more than %d days: %s"
+                      % (MAX_DEFER_MS // 86400000, reason))
+    again = row["deferrals"] and row["error"] == reason[:1000]
     with db.transaction(conn):
         conn.execute("UPDATE actions SET state = 'approved', attempts = MAX(0, attempts - 1),"
-                     " error = ?, not_before_ms = ?, updated_ms = ? WHERE id = ?",
-                     (reason[:1000], now + delay_ms, now, row["id"]))
-        _event(conn, "deferred", row, events.WORKER, {"reason": reason[:1000], "in_ms": delay_ms})
+                     " error = ?, not_before_ms = ?, deferrals = deferrals + 1, updated_ms = ?,"
+                     " deferred_ms = CASE deferrals WHEN 0 THEN ? ELSE deferred_ms END WHERE id = ?",
+                     (reason[:1000], now + delay_ms, now, now, row["id"]))
+        if not again:
+            _event(conn, "deferred", row, events.WORKER, {"reason": reason[:1000], "in_ms": delay_ms})
 
 
 def recover(conn):

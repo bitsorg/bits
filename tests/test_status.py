@@ -643,6 +643,9 @@ class TestDoStatus(unittest.TestCase):
     """Integration-level tests for doStatus using a minimal fake recipe repo."""
 
     def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
         self.tmp = tempfile.mkdtemp()
         self.arch = "slc9_x86-64"
         self.work_dir = os.path.join(self.tmp, "sw")

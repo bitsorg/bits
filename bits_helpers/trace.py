@@ -6,7 +6,7 @@ From the file: its package, the .meta.json above it (package, version, the build
 that compiled it, the recipes' commit, bits). From the console backend's
 orchestrator (GET /ops/trace): the pipelines that published and built it, who
 requested each and its passkey approval, with the approval's event in the
-orchestrator's audit chain. Needs a GitLab token, as bits certify does.
+orchestrator's audit chain. Needs a bits login session.
 """
 
 import argparse
@@ -63,7 +63,7 @@ def query(backend, token, repo, path, build_id, cafile=None, timeout=30):
     """The backend's answer for *path* (GET /ops/trace); exits with a message on failure."""
     host = urllib.parse.urlsplit(backend).hostname or ""
     if not backend.startswith("https://") and host not in ("localhost", "127.0.0.1", "::1"):
-        sys.exit("bits trace: %s: the GitLab token is sent over https only" % backend)
+        sys.exit("bits trace: %s: a token is sent over https only" % backend)
     url = "%s/ops/trace?%s" % (backend.rstrip("/"), urllib.parse.urlencode(
         {"repo": repo, "path": path, "build_id": build_id}))
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token,
@@ -75,7 +75,8 @@ def query(backend, token, repo, path, build_id, cafile=None, timeout=30):
             return json.load(resp)
     except urllib.error.HTTPError as e:
         e.close()
-        hint = {401: "the backend did not accept the GitLab token",
+        from bits_helpers.orchestrated import REFUSED
+        hint = {401: REFUSED,
                 404: "this backend has no /ops/trace (an older bits-console backend?)"}
         sys.exit("bits trace: %s: HTTP %s%s" % (backend, e.code,
                                                 ": " + hint[e.code] if e.code in hint else ""))
@@ -158,10 +159,10 @@ def main(argv=None):
     if not backend:
         note = "no backend: give --backend or set console.backend_url in a site configuration file"
     else:
-        from bits_helpers.forge import resolve_gitlab_token
-        token = resolve_gitlab_token(None)
+        from bits_helpers.orchestrated import console_session
+        token = console_session(backend)
         if not token:
-            note = "no GitLab token (~/.bits/gitlab-token or $BITS_GITLAB_TOKEN): package only"
+            note = "not logged in to the backend (bits login): package only"
         else:
             info = query(backend, token, where[0], where[1], (meta or {}).get("build_id", ""),
                          cafile=a.cafile)

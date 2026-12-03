@@ -26,6 +26,8 @@ class Settings:
         # Community-admin policy: a file path or inline text in the ADMINS format
         # that bits' `certify --admins` uses (same source of truth).
         self.admin_policy_source = e.get("BITS_ADMINS_POLICY", "")
+        # ... and the developers' (same format), who read their communities' logs and failures.
+        self.developer_policy_source = e.get("BITS_DEVELOPERS_POLICY", "")
         # A dedicated READ-ONLY GitLab token used to resolve `&group` admin refs,
         # so the admin set is deterministic and not observer-dependent. Falls back
         # to the caller's token if unset (dev).
@@ -38,9 +40,8 @@ class Settings:
         self.admins_group = e.get("BITS_ADMINS_GROUP", "")
 
         # The GitLab Pages frontend origin (scheme+host) allowed to call this API
-        # cross-origin (CORS). Humans authenticate by sending the GitLab token their
-        # browser already holds as a bearer; this backend verifies it (identity.py)
-        # instead of running its own OAuth/session.
+        # cross-origin (CORS). The page sends the backend session of its sign-in as
+        # the bearer.
         self.frontend_origin = e.get("BITS_FRONTEND_ORIGIN", "")
 
         # Catalog read cache (Phase C): a shared read-only GitHub token so the
@@ -87,9 +88,6 @@ class Settings:
         self.oidc_issuer = e.get("BITS_OIDC_ISSUER", "")            # e.g. https://gitlab.cern.ch
         self.oidc_ci_audience = e.get("BITS_OIDC_CI_AUDIENCE", "")  # required 'aud' claim
         self.jwks_url = e.get("BITS_OIDC_JWKS_URL", "")             # GitLab JWKS endpoint
-        # Which CI projects may sign which groups (ADMINS-like text: "<project> <g>...";
-        # "*" = any group). A file path or inline text.
-        self.ci_signers_source = e.get("BITS_CI_SIGNERS", "")
 
         # WebAuthn RP (Stage C) — the per-operation 2nd-factor approval. rp_id is a
         # registrable domain the ceremony's page origin is under. Set it to a shared
@@ -112,10 +110,6 @@ class Settings:
         # further passkey needs step-up with an existing one. ON by default; set 0
         # only for dev/transition (reverts to session-only self-enrolment).
         self.enrollment_authority = e.get("BITS_ENROLLMENT_AUTHORITY", "1") != "0"
-        # Require WebAuthn approval for ALL human signing (mandatory 2nd factor).
-        # OFF by default so you can roll out: enable WebAuthn, have admins enrol,
-        # then set 1 to enforce — otherwise a never-enrolled admin signs single-shot.
-        self.webauthn_required = e.get("BITS_WEBAUTHN_REQUIRED", "0") == "1"
 
         # The orchestrator (orch/): its SQLite database, shared by the worker (which
         # migrates and owns it) and this API (requests, approvals). Empty = the
@@ -273,6 +267,87 @@ class Settings:
         # ... and to explain a failure (on: slower, but it reasons better over logs).
         self.chat_explain_think = (e.get("BITS_CHAT_EXPLAIN_THINK", "1") or "").strip().lower() in (
             "1", "true", "yes")
+
+        # Store tokens (bits-store docs/TOKEN.md): signed by the security proxy's route
+        # (its key never here), else with a base64url seed (tests, development); the
+        # key's id in bits-store's config, its issuer and audience, and how long a
+        # token lasts. Off until a route or seed, and the other three, are set.
+        self.store_token_sign_route = e.get("BITS_STORE_TOKEN_SIGN_ROUTE", "")
+        self.store_token_sign_prefix = e.get("BITS_STORE_TOKEN_SIGN_PREFIX", "/sign/store")
+        # ... the proxy holding only that key (bits-services' store-token-signer):
+        # its agent socket and host; no socket: the manifest signer, at its host.
+        self.store_token_sign_socket = e.get("BITS_STORE_TOKEN_SIGN_SOCKET", "")
+        self.store_token_sign_host = e.get("BITS_STORE_TOKEN_SIGN_HOST", "")
+        self.store_token_key = e.get("BITS_STORE_TOKEN_KEY", "")
+        self.store_token_kid = e.get("BITS_STORE_TOKEN_KID", "")
+        self.store_token_issuer = e.get("BITS_STORE_TOKEN_ISSUER", "")
+        self.store_token_audience = e.get("BITS_STORE_TOKEN_AUDIENCE", "")
+        self.store_token_ttl = int(e.get("BITS_STORE_TOKEN_TTL", "43200") or "43200")  # 12 h
+        # ... and the build jobs' (POST /ops/ci/store-token): a key of their own, signer
+        # 'build' in bits-store's config, by its own proxy route (same proxy) or seed.
+        self.store_build_token_sign_route = e.get("BITS_STORE_BUILD_TOKEN_SIGN_ROUTE", "")
+        self.store_build_token_sign_prefix = e.get("BITS_STORE_BUILD_TOKEN_SIGN_PREFIX",
+                                                   "/sign/store-build")
+        self.store_build_token_key = e.get("BITS_STORE_BUILD_TOKEN_KEY", "")
+        self.store_build_token_kid = e.get("BITS_STORE_BUILD_TOKEN_KID", "")
+        # ... at most this long, else until the job's ID token expires (its timeout).
+        self.store_build_token_max_ttl = int(e.get("BITS_STORE_BUILD_TOKEN_MAX_TTL", "86400") or "86400")
+        # ... and bits-store's admin API (the Store page, overall admins): its address on
+        # an internal network, and its tokens' key (signer 'admin'), by route or seed.
+        self.store_admin_url = e.get("BITS_STORE_ADMIN_URL", "")
+        self.store_admin_token_sign_route = e.get("BITS_STORE_ADMIN_TOKEN_SIGN_ROUTE", "")
+        self.store_admin_token_sign_prefix = e.get("BITS_STORE_ADMIN_TOKEN_SIGN_PREFIX", "/sign/store-admin")
+        self.store_admin_token_key = e.get("BITS_STORE_ADMIN_TOKEN_KEY", "")
+        self.store_admin_token_kid = e.get("BITS_STORE_ADMIN_TOKEN_KID", "")
+        if self.store_admin_url and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?", self.store_admin_url):
+            raise ValueError("BITS_STORE_ADMIN_URL: http(s)://host[:port], bits-store's admin listener")
+        if self.store_admin_token_kid and self.store_admin_token_kid in (self.store_token_kid,
+                                                                       self.store_build_token_kid):
+            raise ValueError("BITS_STORE_ADMIN_TOKEN_KID: the admin key is neither the user nor the build key")
+        # ... and VictoriaMetrics (the Store page's history): its address on an internal network.
+        self.metrics_url = e.get("BITS_METRICS_URL", "")
+        if self.metrics_url and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?", self.metrics_url):
+            raise ValueError("BITS_METRICS_URL: http(s)://host[:port], VictoriaMetrics")
+        # ... and the Monitoring tab's snapshot that push-agent writes (a path; empty: off).
+        self.monitoring_snapshot = e.get("BITS_MONITORING_SNAPSHOT", "")
+        # ... and VictoriaLogs (the host journals build jobs send): its internal address.
+        self.logs_url = e.get("BITS_LOGS_URL", "")
+        if self.logs_url and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?", self.logs_url):
+            raise ValueError("BITS_LOGS_URL: http(s)://host[:port], VictoriaLogs")
+        # ... and a token `bits login` gets (approved with a passkey): a day.
+        self.store_cli_token_ttl = int(e.get("BITS_STORE_CLI_TOKEN_TTL", "86400") or "86400")
+        # A terminal's console session (bits login): what its CLI sends instead of a GitLab token.
+        self.cli_session_ttl = int(e.get("BITS_CLI_SESSION_TTL", "43200") or "43200")  # 12 h
+        # The pending CLI requests (bits login, sign, certify) of one user an address may
+        # hold in each store, and of all its users (a shared login node): 0, no limit.
+        self.cli_pending_per_address = int(e.get("BITS_CLI_PENDING_PER_ADDRESS", "4") or "4")
+        if not 0 <= self.cli_pending_per_address <= 64:
+            raise ValueError("BITS_CLI_PENDING_PER_ADDRESS: 0 (no limit) to 64")
+        # At most 8: the users' names are the client's, and 8 addresses must not fill a store.
+        self.cli_pending_per_host = int(e.get("BITS_CLI_PENDING_PER_HOST", "8") or "8")
+        if not 0 <= self.cli_pending_per_host <= 8:
+            raise ValueError("BITS_CLI_PENDING_PER_HOST: 0 (no limit) to 8")
+        if self.store_build_token_kid and self.store_build_token_kid == self.store_token_kid:
+            raise ValueError("BITS_STORE_BUILD_TOKEN_KID: the build key is not the user key")
+        for name, v in (("BITS_STORE_TOKEN_TTL", self.store_token_ttl),
+                        ("BITS_STORE_CLI_TOKEN_TTL", self.store_cli_token_ttl),
+                        ("BITS_CLI_SESSION_TTL", self.cli_session_ttl),
+                        ("BITS_STORE_BUILD_TOKEN_MAX_TTL", self.store_build_token_max_ttl)):
+            if not 60 <= v <= 7 * 86400:
+                raise ValueError("%s: 60 seconds to 7 days" % name)
+
+    def store_tokens_configured(self) -> bool:
+        return bool((self.store_token_sign_route or self.store_token_key) and self.store_token_kid
+                    and self.store_token_issuer and self.store_token_audience)
+
+    def store_build_tokens_configured(self) -> bool:
+        return bool((self.store_build_token_sign_route or self.store_build_token_key)
+                    and self.store_build_token_kid and self.store_token_issuer
+                    and self.store_token_audience)
+
+    def store_admin_configured(self) -> bool:
+        return bool(self.store_admin_url and (self.store_admin_token_sign_route or self.store_admin_token_key)
+                    and self.store_admin_token_kid and self.store_token_issuer and self.store_token_audience)
 
     def oidc_login_configured(self) -> bool:
         # Only issuer + client id + redirect are required. The authorize/token/jwks

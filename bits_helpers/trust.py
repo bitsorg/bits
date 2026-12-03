@@ -99,6 +99,13 @@ def load_trusted_keys(dirs=None) -> dict:
   return trusted
 
 
+def load_restricted_keys(dirs=None) -> dict:
+  """{key_id: pub} that sign bits-store's restricted builds: the keys under each
+  trust dir's restricted/, never taken for manifests (nor theirs for these)."""
+  return load_trusted_keys([os.path.join(d, "restricted")
+                            for d in (dirs if dirs is not None else default_trust_dirs())])
+
+
 def sign_bytes(data: bytes, priv: Ed25519PrivateKey) -> dict:
   """Detached signature envelope over *data*."""
   sig = priv.sign(data)
@@ -340,7 +347,8 @@ def check_sequence(data, raw, kid, state_path=None):
   """Anti-rollback: None if the manifest may be trusted, else why not.
 
   A numbered manifest (``sequence``) belongs to its issuer's numbering for its
-  architecture (``issuer``, else the signing key). This node remembers the
+  architecture (``issuer``, else the signing key), under the key that signed it:
+  one key cannot use up another's issuer. This node remembers the
   highest number it verified in each (``~/.bits/trust-sequence.json``, or
   BITS_TRUST_SEQUENCE_STATE, on the build user's persistent home): a lower one
   is an older manifest put back, the same one with other bytes a second
@@ -357,7 +365,9 @@ def check_sequence(data, raw, kid, state_path=None):
   if numbered and (not isinstance(seq, int) or isinstance(seq, bool) or seq < 1):
     return "its sequence %r is not a positive integer" % (seq,)
   issuer = data.get("issuer")
-  key = "%s %s" % (issuer if isinstance(issuer, str) and issuer else kid, arch)
+  issuer = issuer if isinstance(issuer, str) and issuer else kid
+  key = "%s by %s %s" % (issuer, kid, arch)
+  legacy = "%s %s" % (issuer, arch)     # before the key was part of it: carried over once
   marker = "numbered-by %s %s" % (kid, arch)
   digest = hashlib.sha256(raw).hexdigest()
   path = state_path or _sequence_state_path()
@@ -382,7 +392,8 @@ def check_sequence(data, raw, kid, state_path=None):
       if not numbered:
         return ("this key has signed numbered %s manifests, so an unnumbered one is older"
                 % (arch or "unnamed") if state.get(marker) else None)
-      seen = state.get(key) if isinstance(state.get(key), dict) else None
+      seen = state.get(key, state.get(legacy))
+      seen = seen if isinstance(seen, dict) else None
       if seen and not isinstance(seen.get("sequence"), int):
         seen = None                                   # a damaged entry: start it again
       if seen:
@@ -460,6 +471,9 @@ def trusted_object_index(manifest_path, sig_path=None, dirs=None, accept_groups=
   return kid, index
 
 
+_NO_EXPIRY_WARNED = set()
+
+
 def _verified_entries(manifest_path, sig_path, dirs, accept_groups, now):
   """Verify a signed manifest and return ``(key_id, [accepted package entries])``.
 
@@ -487,6 +501,13 @@ def _verified_entries(manifest_path, sig_path, dirs, accept_groups, now):
     return None, []
   if is_expired(data, now):
     return None, []
+  if not data.get("expires") and manifest_path not in _NO_EXPIRY_WARNED:
+    _NO_EXPIRY_WARNED.add(manifest_path)       # once per run: a node without a sequence takes any copy
+    from bits_helpers.log import warning
+    warning("trust: %s never expires: where no sequence is remembered (a fresh home, see "
+            "BITS_TRUST_SEQUENCE_STATE) an older signed copy put back is accepted. "
+            "Sign it with a validity period (bits certify --valid-days).",
+            os.path.basename(manifest_path))
   rolled_back = check_sequence(data, raw, kid)
   if rolled_back:
     from bits_helpers.log import warning

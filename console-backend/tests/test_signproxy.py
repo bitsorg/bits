@@ -35,7 +35,7 @@ class FakeAgent:
             with conn:
                 route = conn.makefile().readline().strip()
                 self.asked.append(route)
-                if route == "bits-manifest-sign":
+                if route in ("bits-manifest-sign", "bits-store-token-sign"):
                     resp = {"port": self.port, "host": "127.0.0.1",
                             "service": route, "token": self.token}
                 else:
@@ -68,6 +68,22 @@ class TestSignProxy(unittest.TestCase):
         self.assertEqual(signproxy.endpoint(self.s)[1], "t1")      # cached
         self.assertEqual(signproxy.endpoint(self.s, refresh=True)[1], "t2")
         self.assertEqual(self.agent.asked, ["bits-manifest-sign"] * 2)
+
+    def test_another_route(self):
+        self.assertEqual(signproxy.endpoint(self.s, route="bits-store-token-sign", prefix="/sign/store"),
+                         ("http://security-proxy:40001/sign/store", "t1"))
+        self.assertEqual(signproxy.endpoint(self.s), ("http://security-proxy:40001/sign/bits", "t1"))
+        self.assertEqual(self.agent.asked, ["bits-store-token-sign", "bits-manifest-sign"])
+        # another proxy's socket and host: the store tokens' own signer
+        other = config.Settings(env={"BITS_SIGN_PROXY_URL": "http://p/sign/bits"})
+        self.assertEqual(signproxy.endpoint(other, route="bits-store-token-sign", prefix="/sign/store",
+                                            agent_socket=self.sock, host="store-token-signer"),
+                         ("http://store-token-signer:40001/sign/store", "t1"))
+        static = config.Settings(env={"BITS_SIGN_PROXY_URL": "http://p/sign/bits"})
+        with patch.dict(os.environ, {static.sign_proxy_token_env: "t"}):
+            self.assertEqual(signproxy.endpoint(static)[0], "http://p/sign/bits")
+            with self.assertRaises(signproxy.Unavailable):          # the agent socket only
+                signproxy.endpoint(static, route="bits-store-token-sign", prefix="/sign/store")
 
     def test_call_refreshes_and_retries_after_restart(self):
         signproxy.endpoint(self.s)                     # cache port 40001 / t1
@@ -120,7 +136,8 @@ class TestSignProxy(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "agent socket"):
             signproxy.call(self.s, fn)
 
-    def test_sign_endpoint_retries_through_http_layer(self):
+    def test_the_backends_sign_retries_with_the_rotated_token(self):
+        import asyncio
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from bits_helpers import trust
         priv = Ed25519PrivateKey.generate()
@@ -133,21 +150,16 @@ class TestSignProxy(unittest.TestCase):
             if tok != "t2":
                 raise RuntimeError("sign proxy %s failed: HTTP 401 Unauthorized" % url)
             return trust.sign_bytes(data, priv)
-        st = config.Settings(env={"BITS_SIGN_PROXY_AGENT_SOCKET": self.sock,
-                                  "GITLAB_API_URL": "https://gitlab.example/api/v4",
-                                  "BITS_ADMINS_POLICY": "lcg @alice",
-                                  "BITS_SESSION_COOKIE_SECURE": "0"})
+        st = config.Settings(env={"BITS_SIGN_PROXY_AGENT_SOCKET": self.sock})
         body = json.dumps({"architecture": "a", "packages": [
             {"package": "A", "hash": "h1", "group": "lcg"}]}).encode()
         with patch.object(main, "settings", st), \
-                patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None), \
                 patch.object(main.trust, "sign_bytes_via_proxy", fake_sign), \
                 patch.object(main.trust, "proxy_pubkey",
                              lambda url, tok: (trust.key_id(priv.public_key()), priv.public_key())), \
                 patch.object(main.trust, "load_key_policy", return_value=None):
-            r = TestClient(main.app).post("/sign", content=body,
-                                          headers={"Authorization": "Bearer alice"})
-        self.assertEqual(r.status_code, 200, r.text)
+            out = asyncio.run(main._do_sign(body, ["lcg"], "alice", {"principal": "human"}))
+        self.assertEqual(out["signed_by"], "alice")
         self.assertEqual(seen, ["t1", "t2"])
 
     def test_agent_errors_are_runtime_errors(self):

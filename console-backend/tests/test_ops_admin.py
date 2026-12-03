@@ -10,6 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
+from bearer_sessions import BearerSessions
 
 
 class FakeResp:
@@ -30,7 +31,7 @@ def _configure():
         "BITS_FORGE_OPS_TOKEN": "optok",
         "BITS_FORGE_PROJECT": "42",
     })
-    main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+    main.sessions = BearerSessions()
 
 
 class TestOpsAdmin(unittest.TestCase):
@@ -69,6 +70,13 @@ class TestOpsAdmin(unittest.TestCase):
                              json={"key": "BITS_DESIRED_REF", "value": ""})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(req.call_args.args[0], "POST")        # last call created it
+
+    def test_ci_var_value_is_a_git_ref(self):
+        for bad in ("-x", "a b", "a;rm", "../x", "a..b", "/x", ".x", "x" * 101, "v\n", "a/", "a.", "x.lock",
+                    "a//b", "a/.b"):
+            r = self.client.post("/ops/admin/ci-var", headers=self._hdr("carol"),
+                                 json={"key": "BITS_DESIRED_REF", "value": bad})
+            self.assertEqual(r.status_code, 400, bad)
 
     def test_ci_var_key_not_allowlisted(self):
         r = self.client.post("/ops/admin/ci-var", headers=self._hdr("carol"),

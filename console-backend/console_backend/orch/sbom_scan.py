@@ -22,7 +22,8 @@ with none is not scannable, and its zero findings say nothing. The findings the
 admins' triage covers (vuln_triage) are left out of the effective counts, as are
 those of components not shipped with the stack (not_shipped): host tools (a
 recipe's `sbom: tool`), what only they use, and system packages nothing the
-release asks for uses at run time. Each
+release asks for uses at run time, nor those a slot's development-head claim
+covers (head_fix). Each
 package's licence, redistribution, runtime links and whether the release asks
 for it (top) are kept for the licence analysis (sbom_licences)."""
 
@@ -76,6 +77,23 @@ def _post(url, body):
     if r.status_code >= 400:
         raise Failed("scanner answered %d: %s" % (r.status_code, r.text[:200]))
     return r.json()
+
+
+MAX_SBOM = 32 << 20                # the sbom-scanner takes no more
+
+
+class TooLarge(Exception):
+    pass
+
+
+def read_sbom(s3, bucket, key):
+    """The object's bytes, TooLarge over MAX_SBOM: an SBOM is written by a build job."""
+    stream = s3.get_object(Bucket=bucket, Key=key)["Body"]
+    body = stream.read(MAX_SBOM + 1)
+    if len(body) > MAX_SBOM:
+        getattr(stream, "close", lambda: None)()
+        raise TooLarge("%s is over %d MiB" % (key, MAX_SBOM >> 20))
+    return body
 
 
 def _missing(e):
@@ -235,6 +253,20 @@ def index(doc, vulns):
     return len(packages), identified, packages, sorted(k + f for k, f in findings.items())
 
 
+def sbom_keys(conn, bid):
+    """Where a build's SBOM may be: named for one pipeline that recorded it (one whose
+    build was certified, else the first: a later record may be a job's claim), then
+    unprefixed (an older build, or not from CI); never another pipeline's."""
+    from bits_helpers.provenance import pipeline_prefix
+    pids = [r["pipeline_id"] for r in conn.execute(
+        "SELECT b.pipeline_id FROM builds b WHERE b.build_id = ? AND b.pipeline_id > 0"
+        " ORDER BY EXISTS (SELECT 1 FROM certify_runs c WHERE c.pipeline_id = b.pipeline_id"
+        " AND c.build_id = b.build_id AND c.state = 'signed') DESC, b.recorded_ms",
+        (bid,))]
+    return ["MANIFESTS/%s/%s%s" % (bid, pipeline_prefix(p), SBOM) for p in pids[:1]] + [
+        "MANIFESTS/%s/%s" % (bid, SBOM)]
+
+
 def due(conn, db_built, now, limit=None):
     """Build ids to scan, newest first: never scanned (recorded SETTLE_MS ago:
     a running pipeline's build is recorded before its SBOM is uploaded), last good
@@ -331,11 +363,21 @@ def step(conn, store, url, directory, get=_get, post=_post, clock=time.monotonic
     for bid in due(conn, db_built, db.now_ms()):
         if clock() - start > BUDGET_S:
             break
-        try:
-            body = s3.get_object(Bucket=bucket, Key="MANIFESTS/%s/%s" % (bid, SBOM))["Body"].read()
-        except Exception as e:            # pylint: disable=broad-except
-            if not _missing(e):
-                raise
+        body = None
+        for key in sbom_keys(conn, bid):
+            try:
+                body = read_sbom(s3, bucket, key)
+                break
+            except TooLarge as e:
+                body = e
+                break
+            except Exception as e:        # pylint: disable=broad-except
+                if not _missing(e):
+                    raise
+        if isinstance(body, TooLarge):
+            _failed(conn, bid, str(body))
+            continue
+        if body is None:
             _failed(conn, bid, "no %s in the store" % SBOM)
             continue
         try:
@@ -369,22 +411,78 @@ def _in(column, values):
     return "%s IN (%s)" % (column, ",".join("?" * len(values))), sorted(values)
 
 
+def heads(conn, build_ids):
+    """{build id: (package, slot name, who claimed it)} of the builds fired by a slot
+    that builds its package's development head (schedules.head)."""
+    out, ids = {}, sorted(set(build_ids) - {""})
+    for i in range(0, len(ids), 500):              # under SQLite's variable limit
+        cond, vals = _in("r.build_id", ids[i:i + 500])
+        for r in conn.execute("SELECT r.build_id, s.package, s.name, s.head_by FROM schedule_runs r"
+                              " JOIN schedules s ON s.id = r.schedule_id"
+                              " WHERE s.head = 1 AND s.deleted_ms = 0 AND " + cond + " ORDER BY r.id", vals):
+            out[r["build_id"]] = (r["package"], r["name"], r["head_by"])
+    return out
+
+
+def is_head(heads, bid, name, alias, top, version):
+    """Is the component a development head: the slot's package, a top package of
+    the build, at a branch (master), not a release version?"""
+    h = heads.get(bid)
+    return bool(h and top and h[0].lower() in {str(n).lower() for n in (name, alias) if n}
+                and not re.match(r"v?[0-9]", str(version or "")))
+
+
+def head_fix(heads, bid, name, alias, top, version, fixed_in):
+    """The versions fixing a finding of a development head (is_head): the head
+    has those fixes. [] if not one."""
+    if not is_head(heads, bid, name, alias, top, version):
+        return []
+    try:
+        fixed = json.loads(fixed_in or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [x for x in fixed if isinstance(x, str)] if isinstance(fixed, list) else []
+
+
+def head_claims(conn, bid):
+    """{(vuln id lowercase, ref): why} of build *bid*'s findings head_fix covers."""
+    hd = heads(conn, [bid])
+    if not hd:
+        return {}
+    out = {}
+    for f in conn.execute("SELECT f.vuln_id, f.ref, f.fixed_in, p.name, p.alias, p.top, p.version"
+                          " FROM sbom_findings f"
+                          " JOIN sbom_packages p ON p.build_id = f.build_id AND p.ref = f.ref"
+                          " WHERE f.build_id = ?", (bid,)):
+        fixed = head_fix(hd, bid, f["name"], f["alias"], f["top"], f["version"], f["fixed_in"])
+        if fixed:
+            out[(f["vuln_id"].lower(), f["ref"])] = (
+                "built from the development head by slot %s (claimed by %s), which has the fix"
+                " released in %s" % (hd[bid][1], hd[bid][2] or "an admin", ", ".join(fixed)))
+    return out
+
+
 def _findings(conn, community, rules):
     """Findings of the builds of *community* ({build id: its community}) as dicts,
-    each with the triage rule covering it (None if none), its package, version and
-    why it is not shipped ('' if it is)."""
+    each with the triage rule covering it (None if none), its package, version,
+    why it is not shipped ('' if it is) and whether head_fix covers it (head)."""
     if not community:
         return []
     cond, vals = _in("f.build_id", community)
     rows = conn.execute(
-        "SELECT f.build_id, f.vuln_id, f.ref, f.severity, f.risk, p.name, p.alias, p.version,"
-        " p.not_shipped FROM sbom_findings f JOIN sbom_packages p ON p.build_id = f.build_id AND p.ref = f.ref"
+        "SELECT f.build_id, f.vuln_id, f.ref, f.severity, f.risk, f.fixed_in, p.name, p.alias,"
+        " p.version, p.top, p.not_shipped FROM sbom_findings f"
+        " JOIN sbom_packages p ON p.build_id = f.build_id AND p.ref = f.ref"
         " WHERE " + cond, vals).fetchall()
+    hd = heads(conn, community)
     out = []
     for r in rows:
         d = dict(r)
         d["rule"] = rules.rule(community[d["build_id"]], d["vuln_id"], d["name"], d["version"],
                                d["alias"])
+        d["head"] = bool(head_fix(hd, d["build_id"], d["name"], d["alias"], d["top"], d["version"],
+                                  d["fixed_in"]))
+        d["head_by"] = hd[d["build_id"]][2] if d["head"] else ""
         out.append(d)
     return out
 
@@ -425,7 +523,7 @@ def listing(conn, communities=None, flagged=False, limit=200, now=None):
                               if r["build_id"] in indexed}, rules):
         if f["not_shipped"]:
             not_shipped[f["build_id"]] += 1
-        elif f["rule"]:
+        elif f["rule"] or f["head"]:
             suppressed[f["build_id"]] += 1
         else:
             effective[f["build_id"]][f["severity"]] += 1
@@ -489,8 +587,9 @@ def packages(conn, name, version="", communities=None, limit=500, now=None):
     by = {}
     for f in _findings(conn, {r["build_id"]: r["community"] for r in rows}, rules):
         by.setdefault((f["build_id"], f["ref"]), []).append(
-            {"id": f["vuln_id"], "severity": f["severity"],
-             "suppressed": f["rule"]["id"] if f["rule"] else None})
+            dict({"id": f["vuln_id"], "severity": f["severity"],
+                  "suppressed": f["rule"]["id"] if f["rule"] else "head" if f["head"] else None},
+                 **({"head_by": f["head_by"]} if f["head"] and not f["rule"] else {})))
     for r in rows:
         r["system"] = bool(r["system"])
         r["findings"] = sorted(by.get((r["build_id"], r["ref"]), []),
@@ -524,7 +623,7 @@ def affected(conn, vuln_id, communities=None, limit=500, now=None):
         where.append(cond)
         args += vals
     rows = [dict(r) for r in conn.execute(
-        "SELECT f.build_id, f.vuln_id, f.ref, f.severity, p.name, p.alias,"
+        "SELECT f.build_id, f.vuln_id, f.ref, f.severity, f.fixed_in, p.name, p.alias, p.top,"
         " p.version AS component_version,"
         " p.system, p.not_shipped, b.community, MAX(b.pipeline_id) AS pipeline_id, pl.package,"
         " pl.version, pl.platform, MAX(b.published_at) AS published_at"
@@ -534,9 +633,13 @@ def affected(conn, vuln_id, communities=None, limit=500, now=None):
         " GROUP BY f.build_id, f.ref ORDER BY published_at DESC, f.build_id DESC LIMIT ?",
         args + [int(limit)])]
     rules = vuln_triage.Rules.load(conn, {r["community"] for r in rows}, now=now)
+    hd = heads(conn, {r["build_id"] for r in rows})
     for r in rows:
         rule = rules.rule(r["community"], r["vuln_id"], r["name"], r["component_version"],
                           r["alias"])
+        head = head_fix(hd, r["build_id"], r["name"], r["alias"], r.pop("top"),
+                        r["component_version"], r.pop("fixed_in"))
         r["system"] = bool(r["system"])
-        r["suppressed"] = rule["id"] if rule else None
+        r["suppressed"] = rule["id"] if rule else "head" if head else None
+        r["head_by"] = hd[r["build_id"]][2] if head and not rule else ""
     return rows

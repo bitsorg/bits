@@ -16,6 +16,7 @@ a near-empty environment must still produce a value, never raise.
 
 import hashlib
 import os
+import re
 from types import SimpleNamespace
 
 
@@ -60,6 +61,19 @@ def _member_tuple(spec) -> tuple:
     )
 
 
+def pipeline_prefix(pipeline_id) -> str:
+  """The name prefix of what a CI pipeline writes beside a build's BOMs
+  (MANIFESTS/<build_id>/p<pipeline>-...): its store token reaches no other name."""
+  return "p%d-" % int(pipeline_id)
+
+
+def leaf_pipeline(key):
+  """The pipeline a file under MANIFESTS/<build_id>/ is named for (pipeline_prefix),
+  or None: an older file, or one not written by a CI pipeline."""
+  m = re.match(r"p([0-9]+)-", str(key).rsplit("/", 1)[-1])
+  return m.group(1) if m else None
+
+
 def compute_build_id(specs, args) -> str:
     """Return a deterministic build_id for the set of packages in *specs*.
 
@@ -96,6 +110,26 @@ def build_id_from_manifest(manifest) -> str:
             specs[e.get("package", "") or i] = e
     args = SimpleNamespace(defaults=manifest.get("defaults") or [])
     return compute_build_id(specs, args)
+
+
+def tarball_meta(tarball, member, max_members=256, max_size=4 << 20):
+  """The JSON object at *member* (<arch>/<pkg>/<ver-rev>/.meta.json) of *tarball*, or
+  None. Read streaming: packing sorts the members, so it comes among the first."""
+  import json
+  import tarfile
+  try:
+    with tarfile.open(tarball, "r|gz") as tf:
+      for n, entry in enumerate(tf):
+        if n >= max_members:
+          return None
+        if os.path.normpath(entry.name) == member:
+          if not entry.isfile() or entry.size > max_size:
+            return None
+          doc = json.loads(tf.extractfile(entry).read().decode())
+          return doc if isinstance(doc, dict) else None
+  except (OSError, EOFError, tarfile.TarError, ValueError):
+    return None
+  return None
 
 
 def recipe_tools_ref(specs) -> str:

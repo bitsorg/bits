@@ -30,6 +30,7 @@ from . import events, passkeys
 from . import hosts as hosts_page_view
 from . import service_secrets as secrets_page_view
 from . import settings as settings_page_view
+from . import store as store_page_view
 
 HELPER_SOCKET = os.environ.get("BITS_ADMIN_HELPER_SOCKET", "/run/bits-admin-helper/helper.sock")
 CODE_FILE = os.environ.get("BITS_ADMIN_CODE_FILE", "/run/bits-admin/setup-code")
@@ -49,6 +50,7 @@ SECURITY_KEYS_ONLY = _on(os.environ.get("BITS_ADMIN_SECURITY_KEYS_ONLY"))
 CODE_TTL, SESSION_TTL, CHALLENGE_TTL, GRANT_TTL = 1800, 12 * 3600, 300, 60
 SIGNINS = 32  # sign-ins in progress at once; anyone at the socket may start one
 INVITE_TTL, INVITES = 3600, 10  # an invite adds one admin's first key, within an hour
+STEP_UP_TTL = 60  # a touch of one's own key stands for the next step that needs one, within a minute
 FAILURES, WINDOW = 20, 600  # wrong setup codes per window (seconds); a new code clears them
 COOKIE = "bits_admin_session"
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
@@ -225,6 +227,12 @@ def ask_helper(request, path=HELPER_SOCKET):
         return {"ok": False, "error": "the host helper is not reachable (%s)" % type(e).__name__}
 
 
+def _needs_touch():
+    """The page for a step tried without the touch it needs (no JavaScript, or a stale page)."""
+    return _page("Confirm", "<p>This needs a touch of your own key first: go <a href=/>back</a> and use the "
+                 "button again, in a browser that has your key.</p>")
+
+
 def _page(title, body, head=""):
     return HTMLResponse(
         "<!doctype html><meta charset=utf-8>%s<title>%s</title>"
@@ -233,15 +241,21 @@ def _page(title, body, head=""):
         "</style><h1>bits-admin</h1>%s" % (head, html.escape(title), body), headers=HEADERS)
 
 
-def _keys_html(keys):
+def _keys_html(keys, me=None, touch=""):
+    """The keys; removing another admin's needs a touch of one's own (*touch*: the attribute's
+    start, the key's id follows)."""
     if not keys:
         return "<p>None yet.</p>"
     rows = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td><code>%s</code></td><td>%s</td><td>"
-                   "<form method=post action=/passkeys/delete><input type=hidden name=id value=\"%s\"><button>"
+                   "<form method=post action=/passkeys/delete%s><input type=hidden name=id value=\"%s\"><button>"
                    "Remove</button></form></td></tr>" % (html.escape(k.get("owner") or "–"), html.escape(k["label"]),
                                                     "synced passkey" if k.get("synced") else "device-bound",
-                                                    html.escape(k["added"]), html.escape(k["id"][:8]),
+                                                    html.escape(k["added"]) + (" with the setup code"
+                                                                               if k.get("added_by") else ""),
+                                                    html.escape(k["id"][:8]),
                                                     html.escape(k["box"]["stored"]) if k.get("box") else "–",
+                                                    "" if k.get("owner") == me or not touch else
+                                                    "%s\"delete:%s\"" % (touch, html.escape(k["id"])),
                                                     html.escape(k["id"]))
                    for k in keys)
     choices = "".join("<option value=\"%s\">%s</option>" % (html.escape(k["id"]), html.escape(k["label"]))
@@ -254,9 +268,15 @@ def _keys_html(keys):
             "<button>Store</button></form>" % (rows, choices))
 
 
+def _too_long(request, limit):
+    """Is the request's Content-Length over *limit*, or not a number?"""
+    n = request.headers.get("content-length") or "0"
+    return not n.isdigit() or int(n) > limit
+
+
 async def _body(request, limit):
     """The request body, or ValueError when it is larger than limit (chunked too)."""
-    if int(request.headers.get("content-length") or 0) > limit:
+    if _too_long(request, limit):
         raise ValueError("too large")
     body = b""
     async for chunk in request.stream():
@@ -364,15 +384,29 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         """The setup code: while no admin key can sign in, or for a while after a reset."""
         return not signers() or state.now() < reset_until
 
-    def admins_html(me):
+    def touch_attr(token):
+        """The start of the attribute a form whose step needs a touch of one's own key has
+        (D1; the step follows, quoted): none for a session of no key's (an invite, a setup code)."""
+        return " data-touch=" if own_keys(token) else ""
+
+    def stepped_up(request, step):
+        """Whether the admin touched their own key for *step* in the last minute (used up). A
+        session without a key goes without only if it began with an invite or the setup code."""
+        token = request.cookies.get(COOKIE)
+        if not own_keys(token):
+            return state.how(token) in ("invite", "setup code")
+        return state.take_challenge(token, "stepped-up") == step
+
+    def admins_html(me, touch=""):
         owners = {}
         for k in store.load():
             if k.get("owner"):
                 owners[k["owner"]] = owners.get(k["owner"], 0) + 1
         rows = "".join("<li>%s (%d key%s)%s</li>" % (
             html.escape(n), c, "" if c == 1 else "s", "" if n == me else
-            " <form method=post action=/admins/remove style=display:inline><input type=hidden name=name "
-            "value=\"%s\"><button>Remove</button></form>" % html.escape(n)) for n, c in sorted(owners.items()))
+            " <form method=post action=/admins/remove style=display:inline%s><input type=hidden name=name "
+            "value=\"%s\"><button>Remove</button></form>" % (
+                touch and "%s\"remove:%s\"" % (touch, html.escape(n)), html.escape(n))) for n, c in sorted(owners.items()))
         pending = "".join(
             "<li>%s, invited by %s, until %s UTC <form method=post action=/invites/cancel style=display:inline>"
             "<input type=hidden name=name value=\"%s\"><button>Cancel</button></form></li>"
@@ -381,7 +415,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         try:
             trail = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td><code>%s</code></td></tr>" % (
                 time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(e["ts_ms"] / 1000)), html.escape(e["actor_id"]),
-                html.escape(e["kind"]), html.escape(e["subject"][:24])) for e in reversed(chain.rows()[-20:]))
+                html.escape(e["kind"]), html.escape(e["subject"][:24])) for e in reversed(chain.last(20)))
         except Exception:  # never the whole page for it
             trail = ("<tr><td colspan=4>unreadable: run <code>python3 -m console_backend.admin.events "
                      "verify</code></td></tr>")
@@ -395,10 +429,10 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
                 ": " + html.escape(st["error"]) if st["error"] else "",
                 "" if not st.get("checked") else
                 " (checked %s UTC)" % time.strftime("%H:%M:%S", time.gmtime(st["checked"])))
-        return ("<h2>Admins</h2><ul>%s%s</ul><form method=post action=/invites><input name=name maxlength=40 "
+        return ("<h2>Admins</h2><ul>%s%s</ul><form method=post action=/invites%s><input name=name maxlength=40 "
                 "size=20 placeholder=\"their name\"> <button>Invite an admin</button></form>"
                 "<h2>Recent events</h2><p>%s</p><table><tr><th>UTC<th>Who<th>What<th>Subject</tr>%s</table>"
-                % (rows, pending, copy, trail))
+                % (rows, pending, touch and touch + '"invite:"', copy, trail))
 
     @app.get("/")
     def index(request: Request):
@@ -443,9 +477,10 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
                       "<button>Unlock</button></form>" % "".join(
                           "<option value=\"%s\">%s</option>" % (html.escape(k["id"]), html.escape(k["label"]))
                           for k in boxed))
-        return _page("Site", "<p>Signed in as %s (%s). <a href=/hosts>Hosts</a> &middot; <a href=/settings>Settings</a> &middot; <a href=/secrets>Secrets</a></p>"
+        return _page("Site", "<p>Signed in as %s (%s). <a href=/hosts>Hosts</a> &middot; <a href=/settings>Settings</a> &middot; <a href=/store>Store</a> &middot; "
+                     "<a href=/secrets>Secrets</a></p>"
                      "<h2>Host helper</h2><pre>%s</pre>%s"
-                     "<h2>Keys</h2><p>%s</p>%s<form id=enrol><input id=label maxlength=%d size=30 "
+                     "<h2>Keys</h2><p>%s</p>%s<form id=enrol%s><input id=label maxlength=%d size=30 "
                      "placeholder=\"e.g. YubiKey 5C, MacBook Touch ID\"> <button>Add key</button>"
                      "</form><p id=status></p>%s<form method=post action=/logout><button>Sign out"
                      "</button></form><script src=/admin.js></script>"
@@ -454,7 +489,9 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
                         html.escape(json.dumps(status, indent=1)), unlock,
                         "Security keys only (BITS_ADMIN_SECURITY_KEYS_ONLY)." if keys_only else
                         "Security keys (YubiKey) and synced passkeys (Touch ID, Face ID).",
-                        _keys_html(keys), passkeys.LABEL_MAX, admins_html(state.who(token))))
+                        _keys_html(keys, state.who(token), touch_attr(token)),
+                        "" if state.how(token) == "setup code" or not touch_attr(token) else touch_attr(token) + '"enrol"',
+                        passkeys.LABEL_MAX, admins_html(state.who(token), touch_attr(token))))
 
     def show_hosts(checks=None, at=None):
         answer = helper({"op": "hosts"})
@@ -516,8 +553,8 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         who = state.who(token)
         return [k for k in store.load() if k.get("owner") == who and not (keys_only and k.get("synced"))]
 
-    @app.post("/settings/apply/options")
-    def settings_apply_options(request: Request):
+    def apply_options(request, purpose):
+        """The options for the touch that confirms the admin's latest *purpose* plan."""
         token = session(request)
         if not token:
             return refuse("not signed in", 401)
@@ -525,25 +562,60 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         if not keys:
             return refuse("you have no key to confirm with")
         options, challenge = passkeys.authentication_options(rp, keys)
-        state.put_challenge(token, "settings-apply", challenge)
+        state.put_challenge(token, purpose + "-apply", challenge)
         return Response(options, media_type="application/json", headers=HEADERS)
 
-    @app.post("/settings/apply")
-    async def settings_apply(request: Request):
+    async def confirmed(request, purpose):
+        """(None, token, key, plan) once the admin's own key confirmed their latest *purpose*
+        plan, which is then used up; else (the refusal, None, None, None)."""
+        no = lambda message, status=400: (refuse(message, status), None, None, None)
         token = session(request)
         if not token:
-            return refuse("not signed in", 401)
+            return no("not signed in", 401)
         try:
             body = json.loads(await _body(request, 8192))
             credential, plan_id = body["credential"], str(body.get("plan", ""))
             key = next((k for k in own_keys(token) if k["id"] == credential.get("id")), None)
         except (ValueError, TypeError, KeyError, AttributeError):
-            return refuse("bad request")
-        challenge, planned = state.take_challenge(token, "settings-apply"), state.peek_challenge(token, "settings")
+            return no("bad request")
+        challenge, planned = state.take_challenge(token, purpose + "-apply"), state.peek_challenge(token, purpose)
         if not challenge or not planned:
-            return refuse("this expired; plan again")
+            return no("this expired; plan again")
         if planned["id"] != plan_id:  # planned again elsewhere since
-            return refuse("this is not your latest plan; plan again")
+            return no("this is not your latest plan; plan again")
+        if not key:
+            return no("confirm with one of your own keys")
+        try:
+            count = passkeys.verify_assertion(rp, origins, credential, challenge, key, security_keys_only=keys_only)
+        except passkeys.Refused as e:
+            return no(str(e))
+        except Exception as e:  # py_webauthn raises several types, all a failed check
+            log(request, "%s apply refused (%s)" % (purpose, type(e).__name__))
+            return no("the key's answer did not verify")
+        store.update(key["id"], sign_count=count)
+        if state.take_challenge(token, purpose) is not planned:
+            return no("this expired; plan again")
+        return None, token, key, planned
+
+    @app.post("/touch/options")
+    def touch_options(request: Request):
+        return apply_options(request, "touch")
+
+    @app.post("/touch")
+    async def touch_confirm(request: Request):
+        """A touch of the admin's own key, for the next step that needs one, within a minute."""
+        token = session(request)
+        if not token:
+            return refuse("not signed in", 401)
+        try:
+            body = json.loads(await _body(request, 8192))
+            credential, step = body["credential"], str(body["step"])[:200]
+            key = next((k for k in own_keys(token) if k["id"] == credential.get("id")), None)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return refuse("bad request")
+        challenge = state.take_challenge(token, "touch-apply")
+        if not challenge:
+            return refuse("this expired; again")
         if not key:
             return refuse("confirm with one of your own keys")
         try:
@@ -551,11 +623,21 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         except passkeys.Refused as e:
             return refuse(str(e))
         except Exception as e:  # py_webauthn raises several types, all a failed check
-            log(request, "settings apply refused (%s)" % type(e).__name__)
+            log(request, "touch refused (%s)" % type(e).__name__)
             return refuse("the key's answer did not verify")
         store.update(key["id"], sign_count=count)
-        if state.take_challenge(token, "settings") is not planned:
-            return refuse("this expired; plan again")
+        state.put_challenge(token, "stepped-up", step, ttl=STEP_UP_TTL)
+        return JSONResponse({"ok": True}, headers=HEADERS)
+
+    @app.post("/settings/apply/options")
+    def settings_apply_options(request: Request):
+        return apply_options(request, "settings")
+
+    @app.post("/settings/apply")
+    async def settings_apply(request: Request):
+        refusal, token, key, planned = await confirmed(request, "settings")
+        if refusal:
+            return refusal
         done = helper({"op": "settings-apply", "changes": planned["changes"], "base": planned["base"]})
         if not done.get("ok"):
             return refuse("not applied: %s" % done.get("error", "the host helper refused"))
@@ -568,6 +650,68 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
               profile_saved=not done.get("profile_error") if profile else None)
         return JSONResponse({"ok": True, "keys": keys, "backup": done.get("backup"), "profile": done.get("profile"),
                              "profile_error": done.get("profile_error")}, headers=HEADERS)
+
+    @app.get("/store")
+    def store_page(request: Request):
+        if not session(request):
+            return RedirectResponse("/", status_code=303, headers=HEADERS)
+        answer = helper({"op": "store"})
+        if not answer.get("ok"):
+            return _page("Store", "<p>The host helper could not say: %s</p>" % html.escape(str(answer.get("error", ""))))
+        return _page("Store", "<p><a href=/>Back</a></p>" + store_page_view.render(answer))
+
+    @app.post("/store/plan")
+    async def store_plan(request: Request):
+        token = session(request)
+        if not token:
+            return refuse("not signed in", 401)
+        try:
+            form = {k: v[0] for k, v in parse_qs((await _body(request, 262144)).decode(errors="replace")).items()}
+        except ValueError:
+            return refuse("bad request")
+        back = "<p><a href=/store>Back</a></p>"
+        answer = helper({"op": "store"})
+        if not answer.get("ok"):
+            return _page("Store", "<p>The host helper could not say: %s</p>%s" % (html.escape(str(answer.get("error"))), back))
+        if not answer.get("base") or form.get("base") != answer["base"]:  # it would undo what changed since
+            return _page("Store", "<p>The store's configuration changed since you opened this page. "
+                         "<a href=/store>Open it again</a> and redo your changes.</p>")
+        config, why = store_page_view.config_from(form, answer)
+        if why:
+            return _page("Store", "<p>Not possible: %s</p>%s" % (html.escape(why), back))
+        credentials = store_page_view.credentials_from(form)
+        planned = helper({"op": "store-plan", "config": config, "credentials": credentials})
+        if not planned.get("ok"):
+            return _page("Store", "<p>Not possible: %s</p>%s" % (html.escape(str(planned.get("error", ""))), back))
+        if planned.get("base") != answer["base"]:  # changed between the two questions
+            return _page("Store", "<p>The store's configuration changed since you opened this page. "
+                         "<a href=/store>Open it again</a> and redo your changes.</p>")
+        plan_id = secrets.token_hex(8)  # random, not a hash of the plan: it holds the keys' values
+        state.put_challenge(token, "store", {"config": config, "credentials": credentials,
+                                             "base": planned.get("base"), "id": plan_id})
+        return _page("Store", store_page_view.plan_html(planned, plan_id))
+
+    @app.post("/store/apply/options")
+    def store_apply_options(request: Request):
+        return apply_options(request, "store")
+
+    @app.post("/store/apply")
+    async def store_apply(request: Request):
+        refusal, token, key, planned = await confirmed(request, "store")
+        if refusal:
+            return refusal
+        done = helper({"op": "store-apply", "config": planned["config"], "credentials": planned["credentials"],
+                       "base": planned["base"]})
+        if not done.get("ok"):
+            return refuse("not applied: %s" % done.get("error", "the host helper refused"))
+        names = [str(n) for n in done.get("credentials") or []]
+        log(request, "applied the store's configuration: config.json %s; keys %s" % (
+            "written" if done.get("written") else "unchanged", ", ".join(names) or "unchanged"))
+        audit(state.who(token), "admin.store_applied", "bits-store", key=key["id"], keys=names,
+              written=bool(done.get("written")),
+              config_sha256=hashlib.sha256(json.dumps(planned["config"], sort_keys=True).encode()).hexdigest())
+        return JSONResponse({"ok": True, "written": bool(done.get("written")), "backup": done.get("backup"),
+                             "credentials": names, "restart": bool(done.get("restart"))}, headers=HEADERS)
 
     @app.get("/settings/site-profile.yaml")
     def settings_download(request: Request):
@@ -600,7 +744,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         if state.locked_out():
             return _page("Sign in", "<p>Too many wrong codes: try again in 10 minutes, "
                          "or restart bits-admin for a new code.</p>")
-        if int(request.headers.get("content-length") or 0) > 1024:
+        if _too_long(request, 1024):
             return _page("Sign in", "<p>Wrong or expired code.</p><p><a href=/>Again</a></p>")
         body = await request.body()
         if len(body) > 1024:
@@ -635,9 +779,12 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         if not session(request):
             return refuse("not signed in", 401)
         try:
-            name = passkeys.clean_name((await form(request)).get("name", ""))
+            given = (await form(request)).get("name", "")
+            name = passkeys.clean_name(given)
         except ValueError:
             return refuse("bad request")
+        if not stepped_up(request, "invite:" + given):
+            return _needs_touch()
         code = name and state.add_invite(name, state.who(request.cookies.get(COOKIE)),
                                          [k.get("owner") for k in store.load()])
         if not code:
@@ -668,12 +815,15 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         if not session(request):
             return refuse("not signed in", 401)
         try:
-            name = passkeys.clean_name((await form(request)).get("name", ""))
+            given = (await form(request)).get("name", "")
+            name = passkeys.clean_name(given)
         except ValueError:
             return refuse("bad request")
         if name == state.who(request.cookies.get(COOKIE)):
             return _page("Admins", "<p>You cannot remove yourself; another admin can.</p><p><a href=/>Back"
                          "</a></p>")
+        if not stepped_up(request, "remove:" + given):
+            return _needs_touch()
         if not any(k.get("owner") == name for k in store.load()):
             return _page("Admins", "<p>No such admin.</p><p><a href=/>Back</a></p>")
         state.close_sessions_of(name)  # first: none of theirs can add a key or sign in meanwhile
@@ -754,6 +904,8 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
             label = passkeys.clean_label(json.loads(await _body(request, 1024)).get("label", ""))
         except (ValueError, AttributeError):
             return refuse("bad request")
+        if state.how(token) != "setup code" and not stepped_up(request, "enrol"):  # a further key (D1)
+            return refuse("touch one of your keys first (lost them? sudo make admin-reset on the host)", 403)
         options, challenge = passkeys.registration_options(rp, label, store.load())
         state.put_challenge(token, "enrol", (challenge, label))
         return Response(options, media_type="application/json", headers=HEADERS)
@@ -774,6 +926,8 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
             key["owner"] = state.who(token)
             if not key["owner"]:
                 return refuse("not signed in", 401)
+            if state.how(token) == "setup code":   # its name is the one typed with the code
+                key["added_by"] = "setup code"
         except passkeys.Refused as e:
             return refuse(str(e))
         except Exception as e:  # py_webauthn raises several types, all a failed check
@@ -788,7 +942,8 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
             return refuse("bits-admin could not save the key (see its log)", 500)
         kind = "synced passkey" if key["synced"] else "device-bound"
         log(request, "key %s (%s, %s) enrolled" % (key["id"][:8], key["label"], kind))
-        audit(key["owner"], "admin.key_added", key["id"], label=key["label"], synced=key["synced"])
+        audit(key["owner"], "admin.key_added", key["id"], label=key["label"], synced=key["synced"],
+              **({"added_by": key["added_by"]} if key.get("added_by") else {}))
         if state.how(token) == "invite":  # done: from now on they sign in with the key
             state.close_session(token)
         return JSONResponse({"ok": True}, headers=HEADERS)
@@ -853,7 +1008,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
         audit(state.who(token), "admin.passphrase_stored", key_id)
         return JSONResponse({"ok": True}, headers=HEADERS)
 
-    async def box_options(request, purpose, own=False):
+    async def touch_challenge(request, purpose, own=False):
         """Options to touch a key that holds the passphrase, for *purpose*; own: one of the
         signed-in admin's own keys."""
         token = session(request)
@@ -901,7 +1056,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
 
     @app.post("/unlock/options")
     async def unlock_options(request: Request):
-        return await box_options(request, "unlock")
+        return await touch_challenge(request, "unlock")
 
     @app.post("/unlock/box")
     async def unlock_box(request: Request):
@@ -918,7 +1073,7 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
 
     @app.post("/secrets/options")
     async def secrets_options(request: Request):
-        return await box_options(request, "secrets", own=True)
+        return await touch_challenge(request, "secrets", own=True)
 
     @app.post("/secrets/box")
     async def secrets_box(request: Request):
@@ -998,6 +1153,9 @@ def create_app(state=None, helper=ask_helper, origins=None, store=None, security
             key_id = (parse_qs((await _body(request, 1024)).decode(errors="replace")).get("id") or [""])[0]
         except ValueError:
             return refuse("bad request")
+        theirs = next((k for k in store.load() if k["id"] == key_id), {}).get("owner")
+        if theirs != state.who(request.cookies.get(COOKIE)) and not stepped_up(request, "delete:" + key_id):
+            return _needs_touch()  # one's own goes without
         if store.remove(key_id):
             log(request, "key %s removed" % key_id[:8])
             audit(state.who(request.cookies.get(COOKIE)), "admin.key_removed", key_id)

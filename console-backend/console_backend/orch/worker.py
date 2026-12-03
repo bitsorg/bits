@@ -16,8 +16,9 @@ events to the outside copy of the audit chain), with BITS_CHAT_URL the help
 chat's docs index (chat.py), and the daily backup. Certification
 in shadow (shadow.py) runs on a thread of its own, since a first comparison
 hashes a whole architecture of the store; so do the worker's certifications
-(certifier.py, M8a: the "certify" step only requests them). Schedules are added by
-later milestones.
+(certifier.py, M8a: the "certify" step only requests them), and the COLLECTORS
+(failed jobs' logs, the nightly results, the store's problems, timelines, traces,
+scans): a slow one never delays actions or dispatch.
 
     python -m console_backend.orch.worker      # BITS_ORCH_DB=/orch/orch.db
 """
@@ -29,12 +30,18 @@ import signal
 import threading
 import time
 
-from .. import config
-from . import (actions, approvals, authority, build_queue, certifier, chat, cvmfs_status, db, events,
+from .. import config, store_admin
+from . import (actions, approvals, authority, build_queue, certified, certifier, chat, cvmfs_status, db, events,
                failures, kinds, mirror, nightlies, outside, phases, reconcile, sbom_history,
-               sbom_scan, schedules, shadow, trace, watches)
+               sbom_scan, schedules, shadow, store_problems, trace, watches)
 
 log = logging.getLogger("bits_orchestrator")
+# Steps that record what the outside world says, and the nightly results read from them:
+# no other step waits for them.
+COLLECTORS = ("collect", "nightly_results", "backfill", "store_problems", "phases", "trace", "scan",
+              "history", "store_match")
+STALE_S = 3600                     # the collectors with no step ended this long: a failing step
+RESTARTS = 3                       # their thread stopped this often in an hour: not started again
 
 
 class Worker:
@@ -47,6 +54,11 @@ class Worker:
         self.outside = outside.Client.from_settings(settings)
         self.shadow = None
         self.certifier = None
+        self.collectors = None
+        self._local = threading.local()      # the collectors thread's connection
+        self._collected = time.monotonic()   # and when a step of theirs last ended
+        self._restarts = []                  # when their thread was started again
+        self._errors_lock = threading.Lock()
         self.deps = kinds.Deps(settings)
         self.authorize = authority.checker(settings)
         # Actions first, so an approved cancel never waits behind a long catch-up.
@@ -58,19 +70,24 @@ class Worker:
             ("settle", lambda: reconcile.settle(self.conn, self.deps.reader())),
             ("index", lambda: reconcile.index(self.conn, self.deps.store())),
             ("index_cli", lambda: reconcile.index_cli(self.conn, self.deps.store())),
-            ("collect", lambda: failures.collect(self.conn, self.deps.reader())),
-            ("backfill", lambda: failures.backfill(self.conn, self.deps.reader(),
+            ("collect", lambda: failures.collect(self._c(), self.deps.reader())),
+            ("backfill", lambda: failures.backfill(self._c(), self.deps.reader(),
                                                    settings.orch_backfill_days,
                                                    settings.orch_lookback_days)),
             # What each finished build's job spent its time on (the timeline).
-            ("phases", lambda: phases.step(self.conn, self.deps.reader())),
+            ("phases", lambda: phases.step(self._c(), self.deps.reader())),
             # Which build published each CVMFS path (bits trace).
-            ("trace", lambda: trace.step(self.conn, settings.orch_prepub_urls)),
+            ("trace", lambda: trace.step(self._c(), settings.orch_prepub_urls)),
             ("ship", lambda: outside.ship(self.conn, self.outside)),
             # The help chat's votes and unanswered questions older than 90 days, chat on or off.
             ("chat_kept", lambda: chat.expire(self.conn)),
             ("backup", self._backup),
         ]
+        if settings.store_admin_configured():
+            # bits-store's warnings and errors, as issues beside the builds' (store_problems.py).
+            self.steps.insert(self.steps.index(next(s for s in self.steps if s[0] == "backfill")) + 1,
+                              ("store_problems", lambda: store_problems.collect(
+                                  self._c(), lambda since: store_admin.problems(settings, since))))
         if settings.orch_certify:
             # Request the certifications of new builds, after they are
             # recorded; the certifier thread runs them.
@@ -94,24 +111,32 @@ class Worker:
             self.steps.insert(at, ("schedules", self._schedules))
             # What became of their runs, once pipelines and failures are recorded.
             at = [n for n, _ in self.steps].index("collect") + 1
-            self.steps.insert(at, ("nightly_results", lambda: nightlies.results(self.conn)))
+            self.steps.insert(at, ("nightly_results", lambda: nightlies.results(self._c())))
         if settings.orch_scanner_url:
             # The published builds' SBOMs against the scanner's vulnerability database.
             at = [n for n, _ in self.steps].index("trace") + 1
             self.steps.insert(at, ("scan", lambda: sbom_scan.step(
-                self.conn, self.deps.store(), settings.orch_scanner_url, settings.orch_scans_dir)))
+                self._c(), self.deps.store(), settings.orch_scanner_url, settings.orch_scans_dir)))
             # Each release's risk, once a day (the Vulnerabilities page's chart).
-            self.steps.insert(at + 1, ("history", lambda: sbom_history.snapshot(self.conn)))
+            self.steps.insert(at + 1, ("history", lambda: sbom_history.snapshot(self._c())))
         if settings.orch_owns_set:
             # M8b: the set is the worker's; bits-manifests mirrors it, and the
             # store says whose manifests these are.
             self.steps.insert(len(self.steps) - 3, ("mirror", self._mirror))
             self.steps.insert(len(self.steps) - 3, ("marker", self._marker))
+            # Each certified BOM against its build's copy in the store (shadow.py did it
+            # before M8b; without it the set stayed "unchecked").
+            at = [n for n, _ in self.steps].index("trace") + 1
+            self.steps.insert(at, ("store_match", lambda: certified.match_store(self._c(), self.deps.store())))
         if settings.chat_url:
             # The help chat's docs index, from GitHub.
             self.steps.insert(len(self.steps) - 2, ("chat_docs", lambda: chat.step(self.conn, settings)))
         self._errors = {}                 # step -> last error text
         self._stop = threading.Event()
+
+    def _c(self):
+        """This thread's connection: the collectors' own, else the worker's."""
+        return getattr(self._local, "conn", None) or self.conn
 
     def _cvmfs_status(self):
         from .. import forge_ops
@@ -176,11 +201,13 @@ class Worker:
     def _note(self, step, error, conn=None):
         """Record a step's failure or recovery as an event, but only when it
         changes, so a step failing every pass does not flood the log. *conn*:
-        the connection of the thread the step runs on."""
-        if self._errors.get(step) == error:
-            return
-        self._errors[step] = error
-        conn = conn or self.conn
+        the connection of the thread the step runs on. Redacted: the chain keeps it."""
+        error = None if error is None else failures.redact(error)
+        with self._errors_lock:          # the collectors' thread and the certifier's note too
+            if self._errors.get(step) == error:
+                return
+            self._errors[step] = error
+        conn = conn or self._c()
         try:
             with db.transaction(conn):
                 events.append(conn, "worker.step_failed" if error else "worker.step_recovered",
@@ -189,7 +216,34 @@ class Worker:
             log.exception("cannot record step state for %s", step)
 
     def run_once(self):
-        for name, step in self.steps:
+        self._run([s for s in self.steps if self.collectors is None or s[0] not in COLLECTORS])
+        if self.collectors is not None:
+            self._watch_collectors()
+        if self.heartbeat:            # whole or not at all: the health check reads it
+            with open(self.heartbeat + ".new", "w") as fh:
+                fh.write(str(int(time.time())))
+            os.replace(self.heartbeat + ".new", self.heartbeat)
+
+    def _watch_collectors(self):
+        """Their thread started again if it stopped, at most RESTARTS times an hour; no step
+        of theirs ended for STALE_S (a call that hangs) is a failing step."""
+        late, now = max(STALE_S, 10 * self.interval), time.monotonic()
+        if not self.collectors.is_alive() and not self._stop.is_set():
+            self._restarts = [t for t in self._restarts if now - t < 3600]
+            if len(self._restarts) >= RESTARTS:
+                self._note("collectors", "their thread stopped %d times in an hour; started"
+                           " again an hour after the first" % RESTARTS)
+                return
+            self._restarts.append(now)
+            self._note("collectors", "their thread stopped; started again")
+            self._start_collectors()
+        elif now - self._collected > late:
+            self._note("collectors", "no step of theirs ended for over %d minutes" % (late // 60))
+        elif self._errors.get("collectors"):
+            self._note("collectors", None)
+
+    def _run(self, steps):
+        for name, step in steps:
             if self._stop.is_set():
                 break
             try:
@@ -200,9 +254,26 @@ class Worker:
             else:
                 if self._errors.get(name):
                     self._note(name, None)
-        if self.heartbeat:
-            with open(self.heartbeat, "w") as fh:
-                fh.write(str(int(time.time())))
+            finally:
+                if threading.current_thread() is self.collectors:
+                    self._collected = time.monotonic()    # progress: a step of theirs ended
+
+    def _collect(self):
+        """The COLLECTORS, on this thread with a connection of its own, every interval."""
+        while not self._stop.is_set():
+            try:
+                self._local.conn = db.connect(self.path)
+            except Exception:
+                log.exception("collectors: cannot open %s; trying again", self.path)
+                self._stop.wait(max(60.0, self.interval))
+                continue
+            try:
+                while not self._stop.is_set():
+                    began = time.monotonic()
+                    self._run([s for s in self.steps if s[0] in COLLECTORS])
+                    self._stop.wait(max(1.0, self.interval - (time.monotonic() - began)))
+            finally:
+                self._local.conn.close()
 
     def _check_outside(self):
         """Refuse to start on a database restored from a copy older than the
@@ -222,15 +293,26 @@ class Worker:
             log.warning("cannot compare with the outside audit copy (%s); signing waits until"
                         " it is in step", e)
             return
-        if gap:
-            with db.transaction(self.conn):
-                self.conn.execute("INSERT INTO kv (key, value) VALUES ('outside.behind', ?)"
-                                  " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                                  (json.dumps({"seq": gap[0], "outside": gap[1]}),))
-            raise outside.OutsideError(
-                "this database ends at event %d, the outside audit copy at %d: it was restored"
-                " from an older copy. With the worker stopped, run `python -m"
-                " console_backend.orch.outside recover --by <you>`" % gap)
+        if not gap:      # an earlier start's mark: cleared once the copy is not ahead (fixed)
+            try:
+                clear = not outside.ahead(self.conn, self.outside)     # diverged: kept
+            except outside.OutsideError as e:
+                log.warning("cannot compare with the outside audit copy (%s)", e)
+                return
+            if clear:
+                with db.transaction(self.conn):
+                    if self.conn.execute("DELETE FROM kv WHERE key = 'outside.behind'").rowcount:
+                        log.warning("the outside audit copy is no longer ahead of this database:"
+                                    " events are recorded again")
+            return
+        with db.transaction(self.conn):
+            self.conn.execute("INSERT INTO kv (key, value) VALUES ('outside.behind', ?)"
+                              " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                              (json.dumps({"seq": gap[0], "outside": gap[1]}),))
+        raise outside.OutsideError(
+            "this database ends at event %d, the outside audit copy at %d: it was restored"
+            " from an older copy. With the worker stopped, run `python -m"
+            " console_backend.orch.outside recover --by <you>`" % gap)
 
     def start(self):
         self._check_outside()
@@ -252,6 +334,13 @@ class Worker:
                 self.path, self.settings, lambda: kinds.Deps(self.settings), self.authorize,
                 self.interval, self._stop, lambda c, step, err: self._note(step, err, c))
             self.certifier.start()
+        if self.path:
+            self._start_collectors()
+
+    def _start_collectors(self):
+        self._collected = time.monotonic()
+        self.collectors = threading.Thread(target=self._collect, name="collectors", daemon=True)
+        self.collectors.start()
 
     def loop(self):
         self.start()
@@ -259,7 +348,7 @@ class Worker:
             began = time.monotonic()
             self.run_once()
             self._stop.wait(max(1.0, self.interval - (time.monotonic() - began)))
-        for t in (self.shadow, self.certifier):
+        for t in (self.shadow, self.certifier, self.collectors):
             if t is not None:
                 t.join(timeout=5)
         with db.transaction(self.conn):
@@ -278,7 +367,7 @@ def main():
     if problem:
         raise SystemExit(problem)
     path = settings.orch_db
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    db.private_dir(os.path.dirname(os.path.abspath(path)))
     try:
         with db.worker_lock(path):
             conn = db.connect(path)
@@ -289,6 +378,8 @@ def main():
             signal.signal(signal.SIGINT, w.stop)
             log.info("orchestrator worker on %s (schema %d, every %ss)",
                      path, db.SCHEMA_VERSION, settings.orch_interval)
+            if outside.missing(settings):
+                log.warning("%s", outside.missing(settings))
             w.loop()
     except db.LockedError as e:
         raise SystemExit("bits-orchestrator: %s; not starting a second worker" % e)

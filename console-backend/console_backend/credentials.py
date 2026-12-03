@@ -10,7 +10,12 @@ credential id (base64url), COSE public key (base64url), and the sign counter.
 
 import json
 import os
+import shutil
 import threading
+
+
+class StoreError(RuntimeError):
+    """The passkey file cannot be read: the backend does not start over it."""
 
 
 class CredentialStore:
@@ -21,19 +26,31 @@ class CredentialStore:
         self._load()
 
     def _load(self):
-        if self._path and os.path.isfile(self._path):
+        # Unreadable is an error, not "no passkeys": the next enrolment would write
+        # a file with one passkey over every other (B4).
+        if self._path and os.path.exists(self._path):
             try:
                 with open(self._path) as fh:
-                    self._data = json.load(fh)
-            except Exception:
-                self._data = {}
+                    data = json.load(fh)
+                if not (isinstance(data, dict) and all(isinstance(v, list) for v in data.values())):
+                    raise ValueError("not {user: [credential...]}")
+            except (OSError, ValueError) as e:
+                raise StoreError("cannot read the passkey file %s (%s): repair it, or put "
+                                 "back %s.bak" % (self._path, e, self._path))
+            self._data = data
 
-    def _save(self):
+    def _save(self, backup=False):
+        """Write the file whole and synced; with *backup* (an enrolment), the one it
+        replaces is kept as .bak."""
         if not self._path:
             return
         tmp = self._path + ".tmp"
         with open(tmp, "w") as fh:
             json.dump(self._data, fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if backup and os.path.exists(self._path):
+            shutil.copyfile(self._path, self._path + ".bak")
         os.replace(tmp, self._path)
 
     def add(self, user, cred):
@@ -42,7 +59,7 @@ class CredentialStore:
             if any(c["id"] == cred["id"] for c in creds):
                 return          # idempotent: same credential id
             creds.append(cred)
-            self._save()
+            self._save(backup=True)
 
     def get(self, user):
         with self._lock:

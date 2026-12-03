@@ -9,7 +9,6 @@ held still for SETTLE_MS (or have waited MAX_WAIT_MS) and none of its commit
 runs is still queued or running; nothing is cancelled. A branch first seen (or
 seen again) is not built: only a change is. Commit runs certify and publish
 nothing, and record the heads when they fired: a build reads its branches then.
-With on_commit=publish a change fires a publishing run instead (nightlies.py).
 """
 
 import datetime as dt
@@ -21,6 +20,8 @@ import time
 import urllib.parse
 
 import requests
+import requests.adapters
+import requests.utils
 
 from . import db, events, nightlies, schedules
 
@@ -48,10 +49,31 @@ def _no_auth(r):                   # not the worker's ~/.netrc: these are anyone
     return r
 
 
+class _Pinned(requests.adapters.HTTPAdapter):
+    """Connects to *addr*, the address _public checked, and verifies the host's
+    certificate by its name: a name that resolves anew to an internal address is not reached."""
+
+    def __init__(self, addr):
+        self.addr = addr
+        super().__init__(max_retries=0)
+
+    def build_connection_pool_key_attributes(self, request, verify, cert=None):
+        host, pool = super().build_connection_pool_key_attributes(request, verify, cert)
+        return dict(host, host=self.addr), dict(pool, server_hostname=host["host"],
+                                                assert_hostname=host["host"])
+
+
+def _session(addr, url):
+    """Pinned to *addr*, unless a proxy is set for *url*: then the proxy resolves the name."""
+    s = requests.Session()
+    if not requests.utils.get_environ_proxies(url):
+        s.mount("https://", _Pinned(addr))
+    return s
+
+
 def _public(url):
-    """The upload-pack URL of *url*; WatchError unless its host is public (DNS is
-    read again on connect: this keeps out a mistyped or internal host, not a
-    rebinding one, which only sees an ls-refs request)."""
+    """(the upload-pack URL of *url*, the addresses to connect to, in order); WatchError
+    unless every address of its host is public."""
     u = urllib.parse.urlsplit(url)
     try:
         port = u.port or 443
@@ -60,15 +82,18 @@ def _public(url):
     if u.scheme != "https" or not u.hostname:
         raise WatchError("%s: not an https URL" % url)
     try:
-        addrs = {a[4][0] for a in socket.getaddrinfo(u.hostname, port, proto=socket.IPPROTO_TCP)}
+        addrs = list(dict.fromkeys(a[4][0] for a in socket.getaddrinfo(u.hostname, port,
+                                                                       proto=socket.IPPROTO_TCP)))
     except (OSError, UnicodeError) as e:
         raise WatchError("%s: %s" % (url, e))
+    if not addrs:
+        raise WatchError("%s: no address" % url)
     for a in addrs:
         if not ipaddress.ip_address(a.split("%")[0]).is_global:
             raise WatchError("%s: %s is not a public address" % (url, a))
     path = u.path.rstrip("/")
     return urllib.parse.urlunsplit(("https", u.netloc, (path if path.endswith(".git") else path + ".git")
-                                    + "/git-upload-pack", "", ""))
+                                    + "/git-upload-pack", "", "")), [a.split("%")[0] for a in addrs]
 
 
 def _body(r, url):
@@ -110,20 +135,32 @@ def _refs(data, url):
 def head(url, branch):
     """The commit at the head of *branch* of the repository at *url* (https, a
     public host), or '' when it has no such branch."""
-    target, ref = _public(url), "refs/heads/" + branch
+    (target, addrs), ref = _public(url), "refs/heads/" + branch
     body = _pkt("command=ls-refs\n") + b"0001" + _pkt("ref-prefix %s\n" % ref) + b"0000"
+    for i, addr in enumerate(addrs):       # each checked address, as a socket would try them
+        s = _session(addr, target)
+        try:
+            r = s.post(target, data=body, timeout=(5, 10), stream=True, allow_redirects=False,
+                       auth=_no_auth, headers={
+                           "Host": urllib.parse.urlsplit(target).netloc,
+                           "Content-Type": "application/x-git-upload-pack-request",
+                           "Accept": "application/x-git-upload-pack-result", "Git-Protocol": "version=2",
+                           "Accept-Encoding": "identity", "User-Agent": "git/2 bits-orchestrator"})
+            break
+        except requests.ConnectionError as e:   # not reached: the next address
+            s.close()
+            if i == len(addrs) - 1 or requests.utils.get_environ_proxies(target):
+                raise WatchError("%s: %s" % (url, str(e)[:200]))
+        except requests.RequestException as e:
+            s.close()
+            raise WatchError("%s: %s" % (url, str(e)[:200]))
     try:
-        r = requests.post(target, data=body, timeout=(5, 10), stream=True, allow_redirects=False,
-                          auth=_no_auth, headers={
-                              "Content-Type": "application/x-git-upload-pack-request",
-                              "Accept": "application/x-git-upload-pack-result", "Git-Protocol": "version=2",
-                              "Accept-Encoding": "identity", "User-Agent": "git/2 bits-orchestrator"})
-    except requests.RequestException as e:
-        raise WatchError("%s: %s" % (url, str(e)[:200]))
-    if r.status_code != 200:
-        r.close()
-        raise WatchError("%s: HTTP %s" % (url, r.status_code))
-    return _refs(_body(r, url), url).get(ref, "")
+        if r.status_code != 200:
+            r.close()
+            raise WatchError("%s: HTTP %s" % (url, r.status_code))
+        return _refs(_body(r, url), url).get(ref, "")
+    finally:
+        s.close()
 
 
 def _kv(conn, key):
@@ -193,11 +230,6 @@ def read(conn, now=None, every_s=120, get_head=head):
     return changed
 
 
-def _fired_by(s):
-    """The run a commit fires: a commit run, or a publishing run (on_commit=publish)."""
-    return "publish" if s.get("on_commit") == "publish" else "commit"
-
-
 def ready(conn, s, now):
     """The heads to build (JSON) when *s* should fire a commit run now, else None."""
     want = set(schedules.watches(s))
@@ -210,7 +242,7 @@ def ready(conn, s, now):
             and now - min(r["moved_ms"] for r in moved) < MAX_WAIT_MS):
         return None                                   # still moving
     if conn.execute("SELECT 1 FROM schedule_runs WHERE schedule_id = ? AND fired_by = ?"
-                    " AND state IN ('queued', 'running') LIMIT 1", (s["id"], _fired_by(s))).fetchone():
+                    " AND state IN ('queued', 'running') LIMIT 1", (s["id"], "commit")).fetchone():
         return None                                   # one goes on: after it
     return json.dumps({"%s@%s" % (r["repo"], r["branch"]): r["sha"] for r in rows}, sort_keys=True)
 
@@ -240,8 +272,7 @@ def step(conn, reader, ref, tz, now=None, every_s=120, get_head=head):
                 continue
             night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
             nightlies.fire_night(conn, fresh, night, schedules.cells(fresh), cfgs[s["community_dir"]], ref,
-                                 "commit", now, fired_by=_fired_by(fresh), commits=heads,
-                                 trigger="commit" if _fired_by(fresh) == "publish" else "")
+                                 "commit", now, fired_by="commit", commits=heads)
             for w, sha in json.loads(heads).items():
                 repo, branch = w.rsplit("@", 1)
                 conn.execute("UPDATE schedule_watches SET built_sha = ?, moved_ms = 0 WHERE schedule_id = ?"

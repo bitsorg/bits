@@ -565,7 +565,7 @@ class TestProbeStagedObject(unittest.TestCase):
     def test_silent_when_the_object_is_there(self):
         seen = []
 
-        def ok(url, timeout=30):
+        def ok(url, timeout=30, expected=None):
             seen.append(url)
             return b"blob"
 
@@ -580,7 +580,7 @@ class TestProbeStagedObject(unittest.TestCase):
         """The whole reason this function exists. Without it a bad staging URL
         surfaces as find_subtree_catalog's "the prepare did not produce a
         subtree catalog for this path", which points at swissknife."""
-        def missing(url, timeout=30):
+        def missing(url, timeout=30, expected=None):
             raise IOError("HTTP Error 404: Not Found")
 
         with _patched_fetch(missing):
@@ -604,7 +604,7 @@ class TestProbeStagedObject(unittest.TestCase):
         """
         calls = []
 
-        def flaky(url, timeout=30):
+        def flaky(url, timeout=30, expected=None):
             calls.append(url)
             if len(calls) == 1:
                 raise IOError("Connection reset by peer")
@@ -623,12 +623,54 @@ class TestProbeStagedObject(unittest.TestCase):
         NEGATIVE CONTROL: move data_url_for_hash out of the try and this fails
         with FastPathUnavailable instead of StageError.
         """
-        def explode(url, timeout=30):
+        def explode(url, timeout=30, expected=None):
             raise AssertionError("must not fetch on a malformed hash")
 
         with _patched_fetch(explode):
             with self.assertRaises(StageError):
                 probe_staged_object("http://bucket.example/s", "ab")
+
+
+class TestPrepareLock(unittest.TestCase):
+    def test_a_lock_that_cannot_be_opened_is_named(self):
+        """Not reported as a missing cvmfs_swissknife (an OSError in main's try)."""
+        from bits_helpers import cvmfs_stage_cmd
+        from bits_helpers.cvmfs_stage import StageError
+        spool = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, spool, True)
+        os.makedirs(os.path.join(spool, "tmp", ".bits-cvmfs-stage.lock"))   # not a file
+        with self.assertRaisesRegex(StageError, "cannot open the prepare lock"):
+            with cvmfs_stage_cmd.prepare_lock("r", spool=spool):
+                pass
+
+    def test_a_prepare_waiting_says_who_holds_the_lock(self):
+        from bits_helpers import cvmfs_stage_cmd
+        from bits_helpers.cvmfs_stage import StageError
+        spool = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, spool, True)
+        with cvmfs_stage_cmd.prepare_lock("r", spool=spool, holder="job 7 on host-a"):
+            with self.assertRaisesRegex(StageError, r"job 7 on host-a pid %d since " % os.getpid()):
+                with cvmfs_stage_cmd.prepare_lock("r", spool=spool, timeout=0):
+                    pass
+        with cvmfs_stage_cmd.prepare_lock("r", spool=spool, holder="job 8"):   # free again
+            pass
+
+
+class TestPrepareTimeout(unittest.TestCase):
+    def test_a_prepare_that_hangs_is_stopped(self):
+        """It would hold the host's prepare lock until the CI job's own timeout."""
+        import sys
+        import time as t
+        from bits_helpers import cvmfs_stage_cmd
+        from bits_helpers.cvmfs_stage import StageError
+        began = t.monotonic()
+        with self.assertRaisesRegex(StageError, "ran out of its time and was stopped"):
+            cvmfs_stage_cmd.run_prepare(
+                [sys.executable, "-c", "import time; print('ingesting', flush=True); time.sleep(60)"],
+                timeout=1)
+        self.assertLess(t.monotonic() - began, 15)
+        self.assertEqual(cvmfs_stage_cmd.run_prepare([sys.executable, "-c", "pass"], timeout=30),
+                         (0, set()))
 
 
 class TestMainWiring(unittest.TestCase):
@@ -659,10 +701,11 @@ class TestMainWiring(unittest.TestCase):
         # earlier version stubbed subprocess.call and silently stopped
         # intercepting when the retry loop moved to Popen, leaving the test
         # asserting on a "cvmfs_swissknife not found" error instead.
-        self.prepared = []
+        self.prepared, self.timeouts = [], []
 
-        def fake_run(argv):
+        def fake_run(argv, timeout=None):
             self.prepared.append(list(argv))
+            self.timeouts.append(timeout)
             out = argv[argv.index("-o") + 1]
             with open(out, "w") as fh:
                 fh.write("C%s\nNbits.cern.ch\nS2\n" % self.ROOT)
@@ -727,7 +770,7 @@ class TestMainWiring(unittest.TestCase):
         self.cmd.prepare_lock = lambda *a, **k: (
             entered.append("x"), contextlib.nullcontext())[1]
 
-        def not_found(url, timeout=30):
+        def not_found(url, timeout=30, expected=None):
             raise IOError("HTTP Error 404: Not Found")
 
         def run(extra):
@@ -750,6 +793,26 @@ class TestMainWiring(unittest.TestCase):
         self.assertEqual(entered, [], "the lock was entered despite --no-prepare-lock")
         self.assertIn("-n", self.prepared[-1])
 
+    def test_the_prepare_is_bounded_and_the_lock_names_its_job(self):
+        import io
+        spool = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, spool, True)
+        holders = []
+        self.cmd.prepare_lock = lambda *a, **k: (holders.append((k.get("holder"), k.get("timeout"))),
+                                                 contextlib.nullcontext())[1]
+
+        def not_found(url, timeout=30, expected=None):
+            raise IOError("HTTP Error 404: Not Found")
+        for extra, want in (([], self.cmd.PREPARE_TIMEOUT_S), (["--prepare-timeout", "90"], 90)):
+            r, sys.stderr = sys.stderr, io.StringIO()
+            try:
+                with _patched_fetch(not_found):
+                    self.cmd.main(self.argv(spool) + extra)
+            finally:
+                sys.stderr = r
+            self.assertAlmostEqual(self.timeouts[-1], want, delta=5)   # what is left of the run's
+            self.assertEqual(holders[-1], ("job 7 on h", want + self.cmd.LOCK_MARGIN_S))
+
     def test_a_bad_staging_url_is_caught_by_the_probe_not_the_walk(self):
         """NEGATIVE CONTROL: delete the probe_staged_object call from main()
         and this fails -- the run gets as far as the walk and reports "the
@@ -760,7 +823,7 @@ class TestMainWiring(unittest.TestCase):
         spool = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spool, True)
 
-        def nothing_anywhere(url, timeout=30):
+        def nothing_anywhere(url, timeout=30, expected=None):
             raise IOError("HTTP Error 404: Not Found")
 
         err = io.StringIO()
@@ -794,15 +857,16 @@ class TestMainWiring(unittest.TestCase):
         # caught exactly that: mutating new_base = base left the test green.
         heads = ["c" * 40, "d" * 40]
         self.cmd.fetch_published_root = \
-            lambda url, timeout=30: heads[min(len(self.prepared_bases), 1)]
+            lambda url, timeout=30, expected=None: heads[min(len(self.prepared_bases), 1)]
         self.prepared_bases = []
         self.addCleanup(setattr, self.cmd, "fetch_published_root",
                         self.cmd.fetch_published_root)
 
         calls = []
 
-        def flaky(argv):
+        def flaky(argv, timeout=None):
             calls.append(list(argv))
+            self.timeouts.append(timeout)
             self.prepared_bases.append(argv[argv.index("-b") + 1])
             if len(calls) == 1:
                 return 3, {"stale_base"}   # base hash does not match manifest
@@ -824,7 +888,7 @@ class TestMainWiring(unittest.TestCase):
                 H_SUB: make_catalog("/p/1.0"),
             }
 
-            def serve(url, timeout=30):
+            def serve(url, timeout=30, expected=None):
                 seg = url.rstrip("/").split("/")
                 return objects[seg[-2] + seg[-1][:-1]]
 
@@ -843,7 +907,35 @@ class TestMainWiring(unittest.TestCase):
                          "the retry did not re-read the head")
         self.assertIn("base moved", err.getvalue())
         self.assertEqual(rc, 0)
+        self.assertLessEqual(self.timeouts[1], self.timeouts[0])   # one deadline for the run's prepares
 
+
+    def test_a_failed_re_read_of_the_head_is_named_as_such(self):
+        """Not as a missing cvmfs_swissknife: URLError is an OSError."""
+        import io
+        import urllib.error
+        spool = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, spool, True)
+        reads = []
+
+        def head(url, timeout=30, expected=None):
+            reads.append(url)
+            if len(reads) > 1:
+                raise urllib.error.URLError("no route to stratum0")
+            return "c" * 40
+        real = self.cmd.fetch_published_root
+        self.cmd.fetch_published_root = head
+        self.addCleanup(setattr, self.cmd, "fetch_published_root", real)
+        self.cmd.run_prepare = lambda argv, timeout=None: (3, {"stale_base"})
+        err = io.StringIO()
+        real_stderr, sys.stderr = sys.stderr, err
+        try:
+            rc = self.cmd.main([x for x in self.argv(spool) if x not in ("--base-root", "b" * 40)])
+        finally:
+            sys.stderr = real_stderr
+        self.assertNotEqual(rc, 0)
+        self.assertIn("cannot read the current root", err.getvalue())
+        self.assertNotIn("swissknife on PATH", err.getvalue())
 
     def test_an_existing_path_names_replace_instead_of_aborting(self):
         """swissknife ABORTS (SIGABRT, rc -6) with a C++ PANIC when the tar's
@@ -858,7 +950,7 @@ class TestMainWiring(unittest.TestCase):
         import io
         spool = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spool, True)
-        self.cmd.run_prepare = lambda argv: (-6, {"path_exists"})
+        self.cmd.run_prepare = lambda argv, timeout=None: (-6, {"path_exists"})
         # The repository DOES have the path: this is the confirmed branch, and
         # only that branch is entitled to say "publish somewhere else".
         # H_FOUND is deliberately distinct from the --base-root ("b" * 40):
@@ -902,7 +994,7 @@ class TestMainWiring(unittest.TestCase):
         import io
         spool = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spool, True)
-        self.cmd.run_prepare = lambda argv: (-6, {"path_exists"})
+        self.cmd.run_prepare = lambda argv, timeout=None: (-6, {"path_exists"})
 
         def refuse(root, path, fetch):
             raise StageError("no catalog covers")
@@ -942,7 +1034,7 @@ class TestMainWiring(unittest.TestCase):
         import io
         spool = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spool, True)
-        self.cmd.run_prepare = lambda argv: (-6, {"path_exists"})
+        self.cmd.run_prepare = lambda argv, timeout=None: (-6, {"path_exists"})
 
         h_leaf = "e" * 40
         objects = {
@@ -951,7 +1043,7 @@ class TestMainWiring(unittest.TestCase):
         }
         urls = []
 
-        def record(url, timeout=30):
+        def record(url, timeout=30, expected=None):
             urls.append(url)
             tail = url.rsplit("/data/", 1)[1]      # <2>/<rest>C
             h = tail.replace("/", "")[:-1]         # drop separator + C suffix
@@ -994,7 +1086,7 @@ class TestMainWiring(unittest.TestCase):
 
         def run(extra):
             self.prepared = []
-            self.cmd.run_prepare = lambda argv: (
+            self.cmd.run_prepare = lambda argv, timeout=None: (
                 self.prepared.append(list(argv)) or self._write_manifest(argv))
             with _patched_fetch(self._serve()):
                 self.cmd.main(self.argv(spool) + extra)
@@ -1019,7 +1111,7 @@ class TestMainWiring(unittest.TestCase):
 
         def run(extra):
             self.prepared = []
-            self.cmd.run_prepare = lambda argv: (
+            self.cmd.run_prepare = lambda argv, timeout=None: (
                 self.prepared.append(list(argv)) or self._write_manifest(argv))
             with _patched_fetch(self._serve()):
                 self.cmd.main(self.argv(spool) + extra)
@@ -1058,10 +1150,44 @@ class TestMainWiring(unittest.TestCase):
             self.ROOT: make_catalog("/", nested=[("/p/1.0", H_SUB)]),
             H_SUB: make_catalog("/p/1.0"),
         }
-        def serve(url, timeout=30):
+        def serve(url, timeout=30, expected=None):
             seg = url.rstrip("/").split("/")
             return objects[seg[-2] + seg[-1][:-1]]
         return serve
+
+
+class TestEveryFetchNamesItsObject(unittest.TestCase):
+    """fetch_and_decompress checks the bytes against `expected`; a caller that
+    passed another hash would verify the wrong thing."""
+
+    def test_each_caller_expects_the_hash_it_addresses(self):
+        import bits_helpers.cvmfs_stage as mod
+        seen = []
+
+        def record(url, timeout=30, expected=None):
+            seen.append((url.rsplit("/data/", 1)[1].replace("/", "")[:-1],
+                         expected))
+            if url.startswith("http://stage"):
+                raise IOError("HTTP Error 404: Not Found")
+            return b"blob"
+
+        h = "c" * 40
+        with _patched_fetch(record):
+            mod.http_fetcher("http://stage", "http://repo")(h)
+            mod.fetch_repo_catalog("http://repo", h)
+            probe_staged_object("http://repo/stage", h)
+        self.assertEqual(seen, [(h, h)] * 4)
+
+    def test_a_failed_fallback_keeps_the_staging_answer(self):
+        import bits_helpers.cvmfs_stage as mod
+
+        def answer(url, timeout=30, expected=None):
+            raise IOError("is not object" if url.startswith("http://stage")
+                          else "HTTP Error 404: Not Found")
+
+        with _patched_fetch(answer):
+            with self.assertRaisesRegex(Exception, "404.*staging: is not object"):
+                mod.http_fetcher("http://stage", "http://repo")("c" * 40)
 
 
 import contextlib  # noqa: E402

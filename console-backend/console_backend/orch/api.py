@@ -9,16 +9,17 @@
     POST /ops/actions/{id}/approve
     POST /ops/actions/{id}/reject      {reason?}
     GET  /ops/events?after=&limit=&wait=   the event log (overall admins), long-polled
-    GET  /ops/builds?community=&outcome=&pipelines=&limit=
-                                       build pipelines and their builds (and phases:
-                                       what each job spent its time on); any signed-in
-                                       user, of the community named (_reads)
+    GET  /ops/builds?community=&outcome=&pipelines=&limit=&progress=
+                                       build pipelines, their jobs and builds (and phases:
+                                       what each job spent its time on; with progress=1,
+                                       running ones' progress); any signed-in user, of
+                                       the community named (_reads)
     GET  /ops/builds/{pipeline}        one, with its jobs (variables and events: admins)
     GET  /ops/builds/{pipeline}/sbom?format=&build=&vulnerabilities=   the SBOM a build
-                                       published (CycloneDX or SPDX): any signed-in user;
-                                       with vulnerabilities=1 (CycloneDX, the admins of its
-                                       community), with its last good scan's findings and
-                                       their triage (VEX analysis)
+                                       published (CycloneDX or SPDX): its community's admins
+                                       and developers; with vulnerabilities=1 (CycloneDX, the
+                                       admins of its community), with its last good scan's
+                                       findings and their triage (VEX analysis)
     GET  /ops/sbom/scans?community=&flagged=&limit=   the builds' vulnerability scans,
                                        most severe first (the caller's communities)
     GET  /ops/sbom/packages?name=&version=&community=&limit=   the scanned builds that
@@ -26,6 +27,8 @@
     GET  /ops/sbom/names?community=    the package names in them
     GET  /ops/sbom/history?community=&days=   each release's open findings and risk
                                        over time, and when its builds came out
+    POST /ops/sbom/history/hidden      {community, top, hidden}: a release off the
+                                       chart (a test package), or back: by its admins
     GET  /ops/sbom/vulnerabilities/{id}?community=&limit=   the builds it was found in
     GET  /ops/sbom/plan?community=     upgrade plans: per release line, and converged
                                        across those of the caller's communities
@@ -37,10 +40,18 @@
     GET  /ops/trace?repo=&path=&build_id=   who built and approved a CVMFS path (bits trace)
     POST /ops/ci/published, /ops/ci/failed   {pipeline}: a CI job's hint to look
                                        at its pipeline now (GitLab CI ID token)
+    GET  /ops/cvmfs-status             what is on CVMFS (the worker's cvmfs-status.json): signed in
+    GET  /ops/monitoring?community=    the Monitoring tab's snapshot (push-agent's): whole for
+                                       the community's admins and developers, else its overview
+    POST /ops/ci/logs                  the build job's host journal (journalctl -o json lines,
+                                       its CI ID token) into VictoriaLogs (BITS_LOGS_URL)
+    POST /ops/ci/store-token           a store token for the build job (its CI ID token):
+                                       its pipeline's group and platform, until its ID token expires
     GET  /ops/issues?community=&package=&limit=   deduplicated failures, last seen first
     GET  /ops/issues/{id}              one, with its occurrences
-    GET  /ops/failures?pipeline=&community=&limit=   failed jobs' records, with excerpts
-                                       (any signed-in user, as /ops/builds)
+    GET  /ops/failures?pipeline=&community=&limit=   failed jobs' records, with excerpts, and
+                                       (without pipeline) the builds refused in the last week
+                                       (the admins of their community; overall admins all)
     GET  /ops/signatures               the reviewed patterns that name a cause
     GET  /ops/certifications?state=&limit=   bits-manifests certifications and their
                                        sign runs: the worker's shadow comparison
@@ -62,6 +73,7 @@
     GET  /ops/queue?community=&limit=  queued builds and those started in the last day
                                        (as /ops/builds), with the build hosts for admins
     POST /ops/queue/{id}/cancel        take a build that has not started out of the queue
+    POST /ops/queue/{id}/dismiss       take a refused build out of the listing
     GET  /ops/worker?community=        the worker's last pass and its failing steps (admins,
                                        see _reads; their errors: overall admins)
     GET  /ops/hosts/prune-targets?community=   the free space (GiB) each build host is
@@ -70,6 +82,8 @@
     GET  /ops/schedules?community=     the nightly schedules (and the heads of the branches
                                        they follow, `watching`) (any signed-in user, of the
                                        community named; the approval in force: admins)
+    GET  /ops/schedules/files-left?community=   how many old schedule files the GitLab
+                                       nightly fan-out still runs (an admin of the community)
     POST /ops/schedules                {community, name, package, platforms[], days, time,
                                        ...}: by an admin of the community (schedules.check)
     PUT  /ops/schedules/{id}           the same fields and the revision it changes
@@ -98,16 +112,17 @@ import os
 import re
 import secrets
 import sqlite3
+import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from .. import audit, authz, ci_auth, session
-from . import (actions, approvals, build_queue, canary, certified, certifier, db, events,
-               failures, hosts, kinds, nightlies, outside, phases, read_tokens, reconcile,
-               sbom_history, sbom_licences, sbom_plan, sbom_scan, schedules, shadow, trace,
-               vuln_triage, watches)
+from .. import audit, authz, ci_auth, session, store_series, store_token
+from . import (actions, approvals, build_progress, build_queue, canary, certified, certifier,
+               ci_logs, cvmfs_status, db, events, failures, hosts, kinds, monitoring, nightlies,
+               outside, phases, read_tokens, reconcile, replay, sbom_history, sbom_licences,
+               sbom_plan, sbom_scan, schedules, shadow, trace, vuln_triage, watches)
 
 log = logging.getLogger("bits_orchestrator.api")
 router = APIRouter()
@@ -205,6 +220,9 @@ async def request_action(request: Request):
         raise HTTPException(400, "expected {kind, params, idempotency_key?}")
     try:
         k = actions.kind(name)
+        if data.get("via") == "cli" and name not in _m().CLI_ACTIONS:
+            raise actions.ActionError("a bits login session requests only %s"
+                                      % ", ".join(_m().CLI_ACTIONS))
         if "person" not in k.requesters or k.approval == "preapproval":
             raise actions.ActionError("%s is not requested by a person" % name)
         actions.check_params(k, params)
@@ -221,6 +239,8 @@ async def request_action(request: Request):
                      community=community or "*", principal="human")
         raise HTTPException(403, "%s is not an admin for %s"
                             % (data["user"], community or "every community"))
+    if name in _m().STEPUP_ACTIONS:     # it empties or stops a build host: a passkey touch (H1)
+        _m().stepped_up(request, data, {"action": name, "params": params})
 
     def write():
         with _open() as conn:
@@ -231,7 +251,8 @@ async def request_action(request: Request):
     except actions.ActionError as e:
         raise HTTPException(400, str(e))
     audit.record("ops_action", kind=name, action=row["id"], user=data["user"],
-                 community=community or "*", principal="human")
+                 community=community or "*", principal="human", via=data.get("via"),
+                 session=_m()._short(data["session"]) if data.get("via") else None)
     return JSONResponse(_public(row), status_code=201 if created else 200)
 
 
@@ -397,7 +418,7 @@ async def certified_bom(sha256: str, request: Request):
 @router.get("/ops/outside")
 async def outside_status(request: Request):
     await _overall(request)
-    return await run_in_threadpool(_read, outside.status)
+    return await run_in_threadpool(_read, outside.status, _m().settings)
 
 
 # --- builds -------------------------------------------------------------------
@@ -412,8 +433,19 @@ async def _scope(data):
     return None if overall else {g.lower() for g in groups}
 
 
+async def _debug_scope(data):
+    """What a debugging read (logs, failures, issues, explaining a build) covers: as
+    _scope, and also the communities the caller is a developer of."""
+    mine = await _scope(data)
+    if mine is None or data.get("read_token"):
+        return mine
+    devs = await run_in_threadpool(lambda: authz.developer_groups(
+        data["user"], _m()._resolved_developers(data["token"])))
+    return mine | {g.lower() for g in devs}
+
+
 def _reads(mine, community):
-    """What a read of builds, failures or the queue covers, and whether as an admin.
+    """What a read of builds or the queue covers, and whether as an admin.
     Admins read their communities (*mine*; None = all), narrowed to *community*;
     any signed-in user reads the *community* named, read-only, and none without one."""
     c = community.strip().lower()
@@ -451,6 +483,17 @@ def _with_certify(conn, rows, reasons=False, approver=True):
     return rows
 
 
+def _with_requester(conn, rows):
+    """Each row the build queue started with who queued it (queued_by): for admins."""
+    ids = [int(r["pipeline"]) for r in rows]
+    found = dict(conn.execute("SELECT pipeline_id, requested_by FROM build_queue WHERE pipeline_id"
+                              " IN (%s)" % ",".join("?" * len(ids)), ids).fetchall()) if ids else {}
+    for r in rows:
+        if r["pipeline"] in found:
+            r["queued_by"] = found[r["pipeline"]]
+    return rows
+
+
 def _with_phases(conn, rows):
     """Each row with what its build job spent its time on, when recorded."""
     found = phases.for_pipelines(conn, [r["pipeline"] for r in rows])
@@ -460,12 +503,32 @@ def _with_phases(conn, rows):
     return rows
 
 
+async def _with_progress(rows):
+    """Each running build of *rows* with its progress, as its job pushes it
+    (build_progress.py); without, when that is off or does not answer."""
+    url = _m().settings.metrics_url
+    running = [r["pipeline"] for r in rows if r.get("outcome") in ("running", None)]
+    if not (url and running):
+        return rows
+    try:
+        found = await run_in_threadpool(build_progress.for_pipelines, url, running)
+    except store_series.Unreachable as e:
+        log.info("builds' progress not read: %s", e)
+        return rows
+    for r in rows:
+        if r["pipeline"] in found:
+            r["progress"] = found[r["pipeline"]]
+    return rows
+
+
 @router.get("/ops/builds")
 async def list_builds(request: Request, community: str = "", outcome: str = "",
-                      pipelines: str = "", limit: int = 50):
+                      pipelines: str = "", limit: int = 50, build: str = None,
+                      progress: bool = False):
     """Build pipelines newest first, with the builds they published (see _reads).
     *pipelines* is a comma-separated list of ids (the console asks for the rows
-    it shows)."""
+    it shows); *build* a build id, for those that published it, newest first (the
+    Store page; an empty one names none); with *progress*, running ones' progress."""
     data = await _caller(request)
     mine = await _scope(data)
     overall = mine is None
@@ -481,10 +544,13 @@ async def list_builds(request: Request, community: str = "", outcome: str = "",
 
     def read():
         with _open() as conn:
-            return _with_phases(conn, _with_certify(conn, reconcile.list_builds(
-                conn, communities=mine, outcome=outcome or None, pipelines=ids, limit=limit),
+            rows = _with_phases(conn, _with_certify(conn, reconcile.list_builds(
+                conn, communities=mine, outcome=outcome or None, pipelines=ids, limit=limit,
+                build=build),
                 reasons=overall, approver=admin))
-    return JSONResponse({"builds": await run_in_threadpool(read)},
+            return _with_requester(conn, rows) if admin else rows
+    rows = await run_in_threadpool(read)
+    return JSONResponse({"builds": await _with_progress(rows) if progress else rows},
                         headers={"Cache-Control": "no-store"})
 
 
@@ -505,12 +571,13 @@ async def get_build(pipeline: int, request: Request):
             if not admin:
                 b.pop("variables", None)
                 b.pop("events", None)
-            return _with_phases(conn, _with_certify(conn, [b], reasons=mine is None,
-                                                    approver=admin))[0]
+            rows = _with_phases(conn, _with_certify(conn, [b], reasons=mine is None,
+                                                    approver=admin))
+            return (_with_requester(conn, rows) if admin else rows)[0]
     b = await run_in_threadpool(read)
     if b is None:
         raise HTTPException(404, "no such build")
-    return JSONResponse(b, headers={"Cache-Control": "no-store"})
+    return JSONResponse((await _with_progress([b]))[0], headers={"Cache-Control": "no-store"})
 
 
 LOG_FILES = ("trace", "bits-build.log", "bits-publish.log")
@@ -522,12 +589,12 @@ async def get_job_log(pipeline: int, job_id: int, request: Request, file: str = 
                       size: int = Query(LOG_BYTES, alias="bytes")):
     """The end of one of the build's jobs' log, or of a bits log it kept
     (bits-build.log, bits-publish.log), cleaned and redacted, as text: for the
-    admins of the build's community (a read token: of its communities)."""
+    admins and developers of the build's community (a read token: of its communities)."""
     data = await _caller(request)
     if file not in LOG_FILES:
         raise HTTPException(400, "file is one of %s" % ", ".join(LOG_FILES))
     size = max(1024, min(int(size), LOG_BYTES_MAX))
-    mine = await _scope(data)
+    mine = await _debug_scope(data)
 
     def build():
         with _open() as conn:
@@ -538,7 +605,7 @@ async def get_job_log(pipeline: int, job_id: int, request: Request, file: str = 
     if not (mine is None or str(b["community"]).lower() in mine):
         if data.get("read_token"):
             raise HTTPException(404, "no such build")
-        raise HTTPException(403, "a build's logs are for its community's admins")
+        raise HTTPException(403, "a build's logs are for its community's admins and developers")
     if not any(str(j.get("id")) == str(job_id) for j in b.get("jobs") or ()):
         raise HTTPException(404, "no such job in pipeline %d" % pipeline)
 
@@ -556,7 +623,9 @@ async def get_job_log(pipeline: int, job_id: int, request: Request, file: str = 
         log.warning("log of job %d: %s", job_id, said)
         raise HTTPException(502, "GitLab did not give the log: %s" % said)
     if raw is None:
-        raise HTTPException(404, "job %d has no %s" % (job_id, "log" if file == "trace" else file))
+        raise HTTPException(404, "GitLab no longer has the log of job %d (its pipeline deleted?)"
+                            % job_id if file == "trace" else
+                            "job %d has no %s (not written, or its pipeline deleted)" % (job_id, file))
     if data.get("read_token"):
 
         def record():
@@ -565,7 +634,7 @@ async def get_job_log(pipeline: int, job_id: int, request: Request, file: str = 
                               events.Actor("person", data["user"]),
                               {"job": job_id, "file": file, "jti": data["read_token"]["jti"]})
         await run_in_threadpool(record)
-    lines = failures.redacted_tail(raw, cut=len(raw) >= size)
+    lines = await run_in_threadpool(failures.redacted_tail, raw, len(raw) >= size)
     return Response("\n".join(lines) + "\n",
                     media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
 
@@ -634,15 +703,20 @@ async def _published_sbom(pipeline, name, build):
     if store is None:
         raise HTTPException(503, "no store configured (BITS_ORCH_STORE)")
     s3, bucket = store
-    key = "MANIFESTS/%s/%s" % (builds[0], name)
-    try:
-        body = await run_in_threadpool(lambda: s3.get_object(Bucket=bucket, Key=key)["Body"].read())
-    except Exception as e:                    # pylint: disable=broad-except
-        if _no_such_key(e):
-            raise HTTPException(404, "build %s has no %s" % (builds[0], name))
-        log.warning("reading %s: %s", key, e)
-        raise HTTPException(502, "the store did not answer")
-    return builds[0], body
+    from bits_helpers.provenance import pipeline_prefix
+    for leaf in (pipeline_prefix(pipeline) + name, name):     # its own, else an older build's
+        key = "MANIFESTS/%s/%s" % (builds[0], leaf)
+        try:
+            body = await run_in_threadpool(sbom_scan.read_sbom, s3, bucket, key)
+        except sbom_scan.TooLarge as e:
+            raise HTTPException(413, str(e))
+        except Exception as e:                # pylint: disable=broad-except
+            if _no_such_key(e):
+                continue
+            log.warning("reading %s: %s", key, e)
+            raise HTTPException(502, "the store did not answer")
+        return builds[0], body
+    raise HTTPException(404, "build %s has no %s" % (builds[0], name))
 
 
 async def _with_findings(data, pipeline, bid, body):
@@ -674,7 +748,8 @@ async def _with_findings(data, pipeline, bid, body):
                 (bid,))}
             doc["vulnerabilities"] = vuln_triage.annotate(
                 vulns, {c.get("bom-ref"): c for c in comps if isinstance(c, dict)},
-                vuln_triage.Rules.load(conn, {community}), community, unshipped)
+                vuln_triage.Rules.load(conn, {community}), community, unshipped,
+                sbom_scan.head_claims(conn, bid))
         if not isinstance(doc.get("metadata"), dict):
             doc["metadata"] = {}
         props = doc["metadata"].get("properties")
@@ -691,14 +766,21 @@ async def _with_findings(data, pipeline, bid, body):
 async def build_sbom(pipeline: int, request: Request, format: str = "cyclonedx", build: str = "",
                      vulnerabilities: bool = False):
     """The SBOM a build published beside its BOMs (MANIFESTS/<build_id>/), as
-    published. It describes released software: any signed-in user may read it.
-    Its findings are for the admins of its community."""
+    published, for its community: its admins and developers (it names an unpublished
+    build's or a restricted package's contents too). Its findings: its admins."""
     data = await _caller(request)
     name = SBOM_FILES.get(format)
     if name is None:
         raise HTTPException(400, "format is one of: %s" % ", ".join(sorted(SBOM_FILES)))
     if vulnerabilities and format != "cyclonedx":
         raise HTTPException(400, "vulnerabilities come with the CycloneDX SBOM only")
+    # The pipeline's community (its builds' too) first: what it published is theirs to know.
+    mine = await _debug_scope(data)
+    community = await run_in_threadpool(_read, lambda conn: (conn.execute(
+        "SELECT community FROM pipelines WHERE id = ?", (pipeline,)).fetchone()
+        or {"community": ""})["community"] or "")
+    if mine is not None and community.strip().lower() not in mine:
+        raise HTTPException(403, "the SBOM is for the admins and developers of the build's community")
     bid, body = await _published_sbom(pipeline, name, build)
     if vulnerabilities:
         body = await _with_findings(data, pipeline, bid, body)
@@ -754,6 +836,31 @@ async def sbom_risk_history(request: Request, community: str = "", days: int = 9
     out = await run_in_threadpool(_read, sbom_history.history, communities=mine,
                                   days=max(0, min(int(days), 3660)))
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/ops/sbom/history/hidden")
+async def hide_sbom_release(request: Request):
+    """A release hidden from the risk chart, or shown again, by an admin of its community."""
+    data = await _caller(request)
+    p = await _body(request)
+    community, top = str(p.get("community") or "").strip().lower(), str(p.get("top") or "")
+    if not community or not await run_in_threadpool(_may_act, data, community):
+        raise HTTPException(403, "not an admin of community %r" % community)
+    hide = p.get("hidden")
+    if not isinstance(hide, bool):
+        raise HTTPException(400, "expected {community, top, hidden: true|false}")
+
+    def write():
+        with _open() as conn:
+            return sbom_history.set_hidden(conn, community, top, hide, data["user"])
+    try:
+        changed = await run_in_threadpool(write)
+    except sbom_history.Unknown as e:
+        raise HTTPException(404, str(e))
+    if changed:
+        audit.record("sbom_release_hidden" if hide else "sbom_release_shown", user=data["user"],
+                     community=community, top=top)
+    return {"hidden": hide, "changed": changed}
 
 
 @router.get("/ops/sbom/vulnerabilities/{vuln_id}")
@@ -884,8 +991,8 @@ async def _ci_claims(request, settings):
         raise HTTPException(401, "CI ID token required")
     aud = settings.orch_ci_audience
     if not aud or aud == settings.oidc_ci_audience:
-        raise HTTPException(503, "BITS_ORCH_CI_AUDIENCE must be set, and differ from the"
-                                 " signing audience")
+        raise HTTPException(503, "BITS_ORCH_CI_AUDIENCE must be set, and differ from"
+                                 " BITS_OIDC_CI_AUDIENCE")
     try:
         claims = await run_in_threadpool(ci_auth.verify_ci_token,
                                          auth[len("Bearer "):].strip(), settings, None, aud)
@@ -931,12 +1038,188 @@ async def ci_failed(request: Request):
     return await _hint(request, "failed")
 
 
+_logs_sent = {}   # job id → bytes taken (one backend process), for ci_logs.JOB_BYTES
+
+
+@router.get("/ops/cvmfs-status")
+async def get_cvmfs_status(request: Request):
+    """What is on CVMFS: the worker's cvmfs-status.json (orch/cvmfs_status.py), as
+    it last wrote it; any signed-in user."""
+    await _caller(request)
+    doc = await run_in_threadpool(_read, cvmfs_status.document)
+    if doc is None:
+        raise HTTPException(404, "the worker has not written the CVMFS status yet")
+    return JSONResponse(doc, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/ops/monitoring")
+async def monitoring_snapshot(request: Request, community: str = ""):
+    """The Monitoring tab's snapshot (orch/monitoring.py): whole for the admins and
+    developers of *community* (overall admins: always), else its overview."""
+    data = await _caller(request)
+    path = _m().settings.monitoring_snapshot
+    if not path:
+        raise HTTPException(503, "monitoring is off (BITS_MONITORING_SNAPSHOT)")
+    snap = await run_in_threadpool(monitoring.read, path)
+    if snap is None:
+        raise HTTPException(404, "no recent monitoring snapshot (push-agent)")
+    reads, c = await _debug_scope(data), community.strip().lower()
+    whole = reads is None or bool(c and c in reads)
+    return JSONResponse(snap if whole else monitoring.overview(snap),
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.post("/ops/ci/logs")
+async def ci_logs_post(request: Request):
+    """A build job's host journal, into VictoriaLogs' ops tenant (see orch/ci_logs.py):
+    any job of the build project with its CI ID token, also while it is being canceled
+    (after_script), so the job and pipeline each line carries are the token's."""
+    settings = _m().settings
+    if not settings.logs_url:
+        raise HTTPException(503, "logs are off (BITS_LOGS_URL)")
+    claims = await _ci_claims(request, settings)
+    try:
+        pid, job = int(str(claims["pipeline_id"])), int(str(claims["job_id"]))
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(403, "the CI ID token names no pipeline or job")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > ci_logs.MAX_BYTES:
+            raise HTTPException(413, "at most %d bytes a request" % ci_logs.MAX_BYTES)
+    if body.count(b"\n") > ci_logs.MAX_LINES:
+        raise HTTPException(413, "at most %d lines a request" % ci_logs.MAX_LINES)
+    sent = _logs_sent.pop(job, 0)                    # reserved now, before any await
+    if sent + len(body) > ci_logs.JOB_BYTES:
+        _logs_sent[job] = sent
+        raise HTTPException(429, "this job has sent its %d bytes" % ci_logs.JOB_BYTES)
+    _logs_sent[job] = sent + len(body)               # last: the most recent jobs are kept
+    if len(_logs_sent) > 10000:
+        for old in list(_logs_sent)[:5000]:
+            del _logs_sent[old]
+
+    def community():
+        with _open() as conn:
+            row = conn.execute("SELECT community FROM pipelines WHERE id = ?", (pid,)).fetchone()
+        return (row["community"] if row else "") or ""
+    stamp = {"job_id": str(job), "pipeline": str(pid), "runner_id": str(claims.get("runner_id", "")),
+             "community": await run_in_threadpool(community)}
+
+    def refund():
+        _logs_sent[job] = max(0, _logs_sent.get(job, 0) - len(body))
+    try:
+        lines = await run_in_threadpool(lambda: ci_logs.rows(body.decode("utf-8", "replace"), stamp))
+    except ValueError as e:
+        refund()
+        raise HTTPException(400, "not journal JSON lines: %s" % str(e)[:200])
+    if lines:
+        try:
+            await run_in_threadpool(ci_logs.write, settings.logs_url, lines)
+        except Exception as e:                       # VictoriaLogs: the job sends it again
+            refund()
+            log.warning("logs of job %d not written: %s", job, e)
+            raise HTTPException(502, "the logs were not written")
+    return {"accepted": len(lines)}
+
+
+class _Refused(Exception):
+    """A store token the policy refuses (403, audited)."""
+
+
+@router.post("/ops/ci/store-token")
+async def ci_store_token(request: Request):
+    """A store token for the build job asking (ADR 0004 C), never from the request:
+    its job running (GitLab's word) in a build pipeline the console dispatched; the
+    community queued (checked then), its platform's packages, until the job's ID token ends."""
+    m = _m()
+    settings = m.settings
+    if not settings.store_build_tokens_configured():
+        raise HTTPException(503, "build store tokens are not configured")
+    if not settings.orch_queue:
+        raise HTTPException(503, "build store tokens need the build queue (BITS_ORCH_QUEUE)")
+    claims = await _ci_claims(request, settings)
+    try:
+        pid, job, exp = int(str(claims["pipeline_id"])), int(str(claims["job_id"])), int(claims["exp"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(403, "the CI ID token names no pipeline, job or expiry")
+    who = {"user": "build:%d" % job, "pipeline": pid, "principal": "build",
+           "user_login": str(claims.get("user_login", "")), "ref": str(claims.get("ref", ""))}
+
+    def pipeline():
+        reader = kinds.Deps(settings).reader()
+        j = reader.get_job(job)
+        if j.get("status") != "running" or str((j.get("pipeline") or {}).get("id")) != str(pid):
+            raise _Refused("job %d is not running in pipeline %d" % (job, pid))
+        with _open() as conn:
+            row = conn.execute("SELECT * FROM pipelines WHERE id = ?", (pid,)).fetchone()
+            if row is None:                  # started before the worker's next pass
+                try:
+                    row = reconcile.record_pipeline(conn, reader, reader.get_pipeline(pid))
+                except sqlite3.IntegrityError:   # the worker recorded it meanwhile
+                    row = conn.execute("SELECT * FROM pipelines WHERE id = ?", (pid,)).fetchone()
+            return row, row and build_queue.started(conn, row)
+
+    def deny(why):
+        audit.record("store_token_denied", reason=why, **who)
+        return HTTPException(403, "pipeline %d: %s" % (pid, why))
+    try:
+        row, entry = await run_in_threadpool(pipeline)
+        who["group"] = group = row["community"]
+        if not (row["is_build"] and group):
+            raise _Refused("not a build pipeline of a community")
+        if entry == "dispatching":       # GitLab's answer lost: the worker's next pass adopts it
+            raise HTTPException(503, "pipeline %d is still being dispatched: retry the job" % pid)
+        # its variables name any community: only one the console checked counts
+        if entry is None:
+            raise _Refused("not a build the console dispatched")
+        if (entry["community"], entry["platform"]) != (group, row["platform"]):
+            raise _Refused("not the community and platform it was queued for")
+        arch = await run_in_threadpool(_build_arch, kinds.Deps(settings).reader(), row)
+        try:
+            caps = store_token.build_capabilities(row["platform"], pid, arch)
+        except ValueError as exc:
+            raise _Refused(str(exc))
+        ttl = min(exp - int(time.time()), settings.store_build_token_max_ttl)
+        if ttl < 60:
+            raise _Refused("the job's ID token expires within a minute")
+    except HTTPException:
+        raise
+    except kinds.NotConfigured as exc:
+        raise HTTPException(503, str(exc))
+    except _Refused as exc:
+        raise deny(str(exc))
+    except Exception as exc:
+        if reconcile._gone(exc):
+            raise deny("GitLab does not know the job or pipeline")
+        log.warning("store token for pipeline %s: %s", pid, exc)
+        raise HTTPException(502, "pipeline %d could not be read" % pid)
+    who.pop("user"), who.pop("principal"), who.pop("group")   # _sign_store_token's own
+    out = await run_in_threadpool(m._sign_store_token, "build:%d" % job, group, caps, ttl,
+                                  signer="build", platform=row["platform"], **who)
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
+def _build_arch(reader, row):
+    """The architecture a build pipeline writes: its platform's in the community's
+    ui-config.yaml, else config/platforms.yaml, at its commit (as the runner resolves
+    it); the platform itself when they cannot be read."""
+    if not row["sha"]:
+        return row["platform"]
+    try:
+        _, cfg = replay.community_config(reader, row)
+        platforms = nightlies._yaml(reader, "config/platforms.yaml", row["sha"]).get("platforms") or []
+        return nightlies.resolve_platform(row["platform"], platforms, cfg)[2]
+    except Exception as exc:
+        log.warning("store token for pipeline %s: its architecture: %s", row["id"], exc)
+        return row["platform"]
+
+
 # --- failures -------------------------------------------------------------------
 
-async def _communities(data, community):
+async def _communities(data, community, debug=False):
     """The communities a read covers: the caller's (None = all, for an overall
-    admin), narrowed to *community* when given."""
-    mine = await _scope(data)
+    admin; with *debug*, also those they develop), narrowed to *community* when given."""
+    mine = await (_debug_scope(data) if debug else _scope(data))
     if community:
         c = community.strip().lower()
         if mine is not None and c not in mine:
@@ -955,7 +1238,7 @@ async def list_issues(request: Request, community: str = "", package: str = "", 
     """Issues seen in the caller's communities. An issue seen in several shows
     its full counts; its occurrences (GET /ops/issues/{id}) are only theirs."""
     data = await _caller(request)
-    mine = await _communities(data, community)
+    mine = await _communities(data, community, debug=True)
     out = await run_in_threadpool(_read, failures.list_issues, communities=mine,
                                   package=package or None, limit=limit)
     return JSONResponse({"issues": out}, headers={"Cache-Control": "no-store"})
@@ -964,7 +1247,7 @@ async def list_issues(request: Request, community: str = "", package: str = "", 
 @router.get("/ops/issues/{issue_id}")
 async def get_issue(issue_id: int, request: Request):
     data = await _caller(request)
-    mine = await _scope(data)
+    mine = await _debug_scope(data)
     out = await run_in_threadpool(_read, failures.get_issue, issue_id, communities=mine)
     if out is None:
         raise HTTPException(404, "no such issue")
@@ -974,12 +1257,18 @@ async def get_issue(issue_id: int, request: Request):
 @router.get("/ops/failures")
 async def list_failures(request: Request, pipeline: int = 0, community: str = "",
                         limit: int = 100):
-    """Failed jobs' records (see _reads)."""
+    """Failed jobs' records: of the communities the caller administers or is a
+    developer of (all, for an overall admin); another community named is refused."""
     data = await _caller(request)
-    mine, _ = _reads(await _scope(data), community)
-    out = await run_in_threadpool(_read, failures.list_failures, communities=mine,
-                                  pipeline=pipeline or None, limit=limit)
-    return JSONResponse({"failures": out}, headers={"Cache-Control": "no-store"})
+    mine, admin = _reads(await _debug_scope(data), community)
+    if community.strip() and not admin:
+        raise HTTPException(403, "%s is neither an admin nor a developer of %s"
+                            % (data["user"], community.strip()))
+    out = {"failures": await run_in_threadpool(_read, failures.list_failures, communities=mine,
+                                               pipeline=pipeline or None, limit=limit)}
+    if not pipeline:   # builds GitLab never started: no pipeline, so no failure of one
+        out["refused"] = await run_in_threadpool(_read, build_queue.refused, communities=mine)
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/ops/signatures")
@@ -1044,28 +1333,35 @@ async def queue_builds(request: Request):
             raise HTTPException(400, "rerun_of is the id of the pipeline a build re-runs")
         checked.append((name, variables, rerun))
 
-    digests = [build_queue.digest(ref, n, v) for n, v, _ in checked
-               if build_queue.certifies(v)]
     # Without a passkey the builds are queued all the same; certifying them
     # waits for a pre-approval of each pipeline (the Certifications page).
-    creds, why = None, ""
-    if groups and digests:
+    creds, why, commit = None, "", ""
+    if groups and any(build_queue.certifies(v) for _n, v, _r in checked):
         if not m.settings.webauthn_configured():
             why = "WebAuthn is not configured"
         else:
             creds = m.credstore.get(data["user"])
             why = "" if creds else "no passkey enrolled; enrol first"
+    if creds:
+        # The ref's commit now, in what the passkey approves (Q1): GitLab starts the
+        # pipeline on the ref, and one started at another commit is not certified.
+        try:
+            commit = await run_in_threadpool(lambda: str(kinds.Deps(m.settings).reader().commit(ref)["id"]))
+        except Exception as e:
+            creds, why = None, "cannot read the commit of %s: %s" % (ref, failures.redact(str(e))[:200])
+    digests = [build_queue.digest(ref, n, v, commit) for n, v, _ in checked
+               if build_queue.certifies(v)]
 
     def write():
         with _open() as conn:
-            return build_queue.add(conn, community, data["user"], ref, checked)
+            return build_queue.add(conn, community, data["user"], ref, checked, commit)
     batch, ids = await run_in_threadpool(write)
     audit.record("queued", user=data["user"], community=community, batch=batch, entries=ids,
                  principal="human")
     out = {"batch": batch, "entries": ids, "approval": None, "approval_error": why}
     if creds:
         nonce = secrets.token_bytes(16)
-        challenge = approvals.standing_challenge(
+        challenge = approvals.bound_challenge(
             approvals.queue_binding(batch, community, groups, digests), nonce)
         req_id = secrets.token_urlsafe(24)
         _queue_pending.put(req_id, {"user": data["user"], "batch": batch,
@@ -1073,6 +1369,7 @@ async def queue_builds(request: Request):
                                        "digests": digests, "challenge": challenge,
                                        "nonce": nonce})
         out["approval"] = {"request_id": req_id, "builds": len(digests), "groups": groups,
+                           "ref": ref, "commit": commit,
                            "publicKey": json.loads(m.webauthn_rp.authentication_options(
                                m.settings, challenge, creds))}
     return out
@@ -1142,7 +1439,8 @@ async def list_queue(request: Request, community: str = "", limit: int = 200):
                 entries = [{k: v for k, v in e.items() if k != "requested_by"} for e in entries]
             return {"entries": entries,
                     "hosts": build_queue.host_status(conn) if admin else [],
-                    "paused": build_queue.paused(conn)}
+                    "paused": build_queue.paused(conn),
+                    "ci_held": build_queue.ci_held(conn)}
     return JSONResponse(await run_in_threadpool(read), headers={"Cache-Control": "no-store"})
 
 
@@ -1168,6 +1466,30 @@ async def cancel_queued(entry_id: int, request: Request):
         raise HTTPException(409, "build %d is no longer waiting" % entry_id)
     audit.record("queue_canceled", user=data["user"], entry=entry_id, principal="human")
     return {"status": "canceled", "entry": entry_id}
+
+
+@router.post("/ops/queue/{entry_id}/dismiss")
+async def dismiss_refused(entry_id: int, request: Request):
+    """By an admin of its community, as Cancel."""
+    data = await _caller(request)
+    _queue_on()
+
+    def read():
+        with _open() as conn:
+            return build_queue.get(conn, entry_id)
+    r = await run_in_threadpool(read)
+    if r is None:
+        raise HTTPException(404, "no such queued build")
+    if not await run_in_threadpool(_may_act, data, r["community"]):
+        raise HTTPException(403, "not authorized for queued build %d" % entry_id)
+
+    def write():
+        with _open() as conn:
+            return build_queue.dismiss(conn, entry_id, data["user"])
+    if not await run_in_threadpool(write):
+        raise HTTPException(409, "build %d is not refused, or already dismissed" % entry_id)
+    audit.record("queue_dismissed", user=data["user"], entry=entry_id, principal="human")
+    return {"status": "dismissed", "entry": entry_id}
 
 
 # --- the worker -----------------------------------------------------------------
@@ -1278,6 +1600,42 @@ async def list_schedules(request: Request, community: str = ""):
                         headers={"Cache-Control": "no-store"})
 
 
+_COMMUNITY_DIR = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+@router.get("/ops/schedules/files-left")
+async def schedule_files_left(request: Request, community: str):
+    """communities/<community>/pipelines/*.json in the console project, read with the
+    console's token: the page cannot, the project being private."""
+    data = await _caller(request)
+    if not _COMMUNITY_DIR.fullmatch(community or ""):
+        raise HTTPException(400, "community: a directory name")
+    if not await run_in_threadpool(_may_act, data, community.lower()):
+        raise HTTPException(403, "not an admin of community %r" % community)
+    settings = _m().settings
+    try:
+        tree = await run_in_threadpool(kinds.Deps(settings).reader().tree,
+                                       "communities/%s/pipelines" % community)
+    except Exception as e:                                         # GitLab: not now
+        raise HTTPException(502, "the console project cannot be read: %s" % failures.redact(str(e))[:200])
+    n = sum(1 for f in tree if f.get("type") == "blob" and str(f.get("name", "")).endswith(".json"))
+    return {"files": n}
+
+
+def _community_dir(community):
+    """The console project's communities/<dir> whose name is *community* in any case;
+    LookupError unless there is one only: admins go by the lowercase name."""
+    refs = _m().settings.forge_refs
+    tree = kinds.Deps(_m().settings).reader().tree("communities", "main" if "main" in refs else sorted(refs)[0])
+    names = [str(e["name"]) for e in tree
+             if e.get("type") == "tree" and str(e.get("name", "")).lower() == community]
+    if not names:
+        raise LookupError("community: the console has no directory communities/%s" % community)
+    if len(names) > 1:
+        raise LookupError("community: the directories %s differ only in case" % ", ".join(names))
+    return names[0]
+
+
 async def _schedule_admin(data, sid):
     """The schedule *sid*, or 404; 403 unless the caller administers its community."""
     s = await run_in_threadpool(_read, schedules.get, sid)
@@ -1323,7 +1681,13 @@ async def create_schedule(request: Request):
     if not community or not await run_in_threadpool(_may_act, data, community):
         raise HTTPException(403, "not an admin of community %r" % community)
     try:
-        s = schedules.check(p, str(p.get("community")))      # its directory name as given
+        directory = await run_in_threadpool(_community_dir, community)
+    except LookupError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:                                         # GitLab: not now
+        raise HTTPException(502, "the console project cannot be read: %s" % failures.redact(str(e))[:200])
+    try:
+        s = schedules.check(p, directory)
     except schedules.Invalid as e:
         raise HTTPException(400, str(e))
     await _certify_groups(data, s)
@@ -1470,9 +1834,9 @@ async def standing_request(request: Request):
     if not creds:
         raise HTTPException(400, "no passkey enrolled; enrol first")
     # The passkey signs exactly this binding (plus a fresh nonce); the record keeps
-    # both, so the approval can be checked again later (approvals.verify_standing).
+    # both, so the approval can be checked again later (approvals.verify_binding).
     nonce = secrets.token_bytes(16)
-    challenge = approvals.standing_challenge(
+    challenge = approvals.bound_challenge(
         approvals.standing_binding(schedule, sha, groups, runs, days), nonce)
     req_id = secrets.token_urlsafe(24)
     _standing_pending.put(req_id, {"user": data["user"], "schedule": schedule, "sha256": sha,

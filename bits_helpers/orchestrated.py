@@ -12,9 +12,9 @@ signs the manifests, and the certified set changes only through it:
   (``bits store rm --stale-boms --manifests-dir``, ``bits compliance --enforce``);
 * nothing in bits signs or writes the manifests (``bits sign`` refuses).
 
-The marker is not signed. It can only make bits do less (open no merge request,
-sign nothing), and only its presence is used: the console a token is sent to never
-comes from it.
+The marker is not signed. It makes bits do less (open no merge request, sign
+nothing), except that a build through bits-store of an architecture with no manifest
+yet goes on, reusing nothing (build.py). A console a token is sent to never comes from it.
 """
 
 import json
@@ -59,6 +59,10 @@ def read(s3, bucket):
         if _absent(exc) or _not_listed(s3, bucket):
             return None
         raise Unknown("cannot read %s from the store: %s" % (MARKER, exc))
+    return _marker(body)
+
+
+def _marker(body):
     try:
         doc = json.loads(body)
     except ValueError:
@@ -73,6 +77,8 @@ def s3_of(store_url, work_dir="sw", arch="x86_64"):
     """(s3 client, bucket) of *store_url*, or None for a store that is not S3."""
     from bits_helpers.publish import _normalize_s3_store
     from bits_helpers.sync import remote_from_url
+    if str(store_url or "").startswith("bits-store+"):
+        return None
     store = _normalize_s3_store(store_url)
     if not store.startswith(("b3://", "s3://")):
         return None
@@ -87,14 +93,43 @@ def s3_of(store_url, work_dir="sw", arch="x86_64"):
 
 
 def for_store(store_url, work_dir="sw", arch="x86_64"):
-    """The marker of the store at *store_url* (see :func:`read`); None for a store
-    that is not S3, which no orchestrator writes."""
+    """The marker of the store at *store_url* (see :func:`read`), read by name through
+    bits-store; None for a store that is neither, which no orchestrator writes."""
+    if str(store_url or "").startswith("bits-store+"):
+        from bits_helpers.bits_store_sync import BitsStoreSync
+        try:
+            body = BitsStoreSync(store_url.split("::")[0], arch, work_dir).get_key(MARKER)
+        except Exception as exc:          # pylint: disable=broad-except
+            raise Unknown("cannot read %s through %s: %s" % (MARKER, store_url, exc))
+        return None if body is None else _marker(body)
     client = s3_of(store_url, work_dir, arch)
     return read(*client) if client else None
 
 
 def describe(marker):
     return "%s, since %s" % (marker["issuer"], marker["since"])
+
+
+# Written by bits login: {console, session, user, expires}.
+SESSION_FILE = os.path.join(os.path.expanduser("~"), ".bits", "console-session")
+
+
+def console_session(url, path=None):
+    """The session bits login keeps for bits-console at *url*, while it lasts."""
+    try:
+        with open(path or SESSION_FILE) as fh:
+            d = json.load(fh)
+        if str(d["console"]).rstrip("/") == str(url).rstrip("/") \
+           and int(d["expires"]) > time.time() and isinstance(d["session"], str):
+            return d["session"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+# What a 401 from bits-console means to the CLI, which sends a bits login session.
+REFUSED = "the console no longer knows this terminal's session (it expired, or the " \
+          "console restarted): run bits login"
 
 
 def console_url(explicit=None, system=None):
@@ -106,8 +141,7 @@ def console_url(explicit=None, system=None):
 
 
 class Console:
-    """Requests to bits-console as the holder of *token* (a GitLab token, until
-    bits-console signs people in itself)."""
+    """Requests to bits-console as the holder of *token* (console_session)."""
 
     def __init__(self, url, token, cafile=None, insecure=False):
         self.base = url.rstrip("/")
@@ -119,7 +153,7 @@ class Console:
         """Raise RequestError for a URL a token must not be sent to (not https)."""
         from bits_helpers import sign_console
         try:
-            sign_console._check_console_url(self.base, self._tls[1])
+            sign_console._check_console_url(self.base, self._tls[1], secret=True)
         except SystemExit as exc:
             raise RequestError(str(exc))
 
@@ -127,12 +161,13 @@ class Console:
         if self._call is None:
             from bits_helpers import sign_console
             self.check()                                   # a token is sent
-            sign_console._set_tls(*self._tls)
-            self._call = sign_console._json_call
+            ctx = sign_console._tls_context(*self._tls)   # this console's, not a global
+            self._call = lambda url, obj, bearer: sign_console._json_call(url, obj, bearer, ctx)
         code, body = self._call(self.base + path, obj, bearer=self.token)
         if code not in (200, 201):
+            why = REFUSED if code == 401 else body.get("detail")
             raise RequestError("%s: HTTP %s%s" % (path, code or "unreachable",
-                                                  ": %s" % body["detail"] if body.get("detail") else ""))
+                                                  ": %s" % why if why else ""))
         return body
 
     def groups(self):
@@ -189,11 +224,15 @@ class Console:
     def settle(self, action, timeout=60):
         """Wait up to *timeout* seconds for *action* to finish; returns it as last seen."""
         deadline = time.monotonic() + timeout
+        try:
+            aid = int(action.get("id"))
+        except (TypeError, ValueError):   # without an id it cannot be asked again
+            return action
         while action.get("state") not in ("done", "failed", "rejected") \
                 and time.monotonic() < deadline:
             time.sleep(2)
             try:
-                action = self._json("/ops/actions/%s" % int(action["id"]))
+                action = self._json("/ops/actions/%s" % aid)
             except RequestError:
                 break
         return action

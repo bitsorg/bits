@@ -66,7 +66,9 @@ class Deps:
         read._timeout = 60
         return read
 
-    _store = None
+    # (how, endpoint, url) -> (client, bucket), for every Deps: the anonymous and the
+    # keyed client of one store apart. New store keys (not the proxy's): at a restart.
+    _stores = {}
     _store_lock = threading.Lock()     # the shadow thread shares it; boto3 clients
                                        # must not be created by two threads at once
 
@@ -83,11 +85,11 @@ class Deps:
             # A publicly readable store: unsigned requests, no keys anywhere.
             with self._store_lock:
                 key = ("anonymous", self.settings.orch_s3_endpoint, url)
-                if self._store is None or self._store[0] != key:
+                if key not in Deps._stores:
                     client = _anonymous_client(self.settings)
                     _check_bucket(client, bucket, anonymous=True)
-                    self._store = (key, client, bucket)
-                return self._store[1], self._store[2]
+                    Deps._stores[key] = (client, bucket)
+                return Deps._stores[key]
         if credproxy.proxied(self.settings):
             # Through the credentials proxy's s3 route: it holds the keys.
             client, new = credproxy.s3_client(self.settings)
@@ -95,13 +97,14 @@ class Deps:
                 _check_bucket(client, bucket)
             return client, bucket
         with self._store_lock:
-            if self._store is None or self._store[0] != url:
+            key = ("keys", self.settings.orch_s3_endpoint, url)
+            if key not in Deps._stores:
                 import tempfile
                 from bits_helpers.sync import remote_from_url
                 # Read only: no write store ("", not None, which the S3 backend cannot take).
                 r = remote_from_url(url, "", "", tempfile.gettempdir())
-                self._store = (url, r.s3, r.remoteStore)
-            return self._store[1], self._store[2]
+                Deps._stores[key] = (r.s3, r.remoteStore)
+            return Deps._stores[key]
 
 
 def _anonymous_client(settings):

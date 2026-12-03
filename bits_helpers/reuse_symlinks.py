@@ -18,7 +18,7 @@ import tempfile
 from bits_helpers.arch import effective_arch
 from bits_helpers.log import debug
 from bits_helpers.utilities import pkg_to_shell_id
-from bits_helpers.utilities import is_virtual_package
+from bits_helpers.utilities import hook_names, is_virtual_package
 
 
 SYMLINK_STAGE_HOOK = "SYMLINK_STAGE"   # hooks run on a staged package; not in its hash
@@ -28,7 +28,7 @@ def stage_hook_scripts(spec, config_dir):
     """The scripts of *spec*'s ``hook: {SYMLINK_STAGE: name[,name]}``, found as
     the build finds its hooks: hooks/<name> in the recipe repositories."""
     hooks = spec.get("hook") if isinstance(spec.get("hook"), dict) else {}
-    names = [n for n in str(hooks.get(SYMLINK_STAGE_HOOK) or "").replace(" ", "").split(",") if n]
+    names = hook_names(hooks.get(SYMLINK_STAGE_HOOK))
     if not names:
         return []
     config_dir = os.path.abspath(config_dir or ".")
@@ -322,9 +322,15 @@ def stage_reused_package(spec, install_base, work_dir, architecture,
     unfinished = False      # a stage of ours whose hooks were interrupted
     if os.path.lexists(destination):
         if not destination.is_symlink() and (destination / marker).is_file():
-            previous = json.loads((destination / marker).read_text())
-            unfinished = (previous.get("complete") is False
-                          and previous.get("source") == identity["source"])
+            try:
+                previous = json.loads((destination / marker).read_text())
+            except ValueError:
+                previous = None
+            if not isinstance(previous, dict):    # cut short while bits wrote it: stage again
+                previous, unfinished = {}, True
+            else:
+                unfinished = (previous.get("complete") is False
+                              and previous.get("source") == identity["source"])
             local_init = destination / "etc/profile.d/init.sh"
             private = all((not (destination / "etc").is_symlink(),
                            not local_init.parent.is_symlink(),
@@ -387,7 +393,8 @@ def stage_reused_package(spec, install_base, work_dir, architecture,
         (staged / marker).write_text(json.dumps(dict(identity, complete=False)) + "\n")
         backup = _install_stage(staged, destination, source, replace=unfinished)
         try:
-            env = dict(os.environ, PKG_ROOT=str(destination), SOURCE_ROOT=str(source),
+            from bits_helpers.cmd import credential_free_env   # on the host: no tokens or keys
+            env = dict(credential_free_env(), PKG_ROOT=str(destination), SOURCE_ROOT=str(source),
                        REFERENCE_ROOT=str(base.parent if base.name == arch else base),
                        WORK_DIR=str(runtime), ARCHITECTURE=architecture,
                        PKGNAME=package, PKGVERSION=spec["version"])

@@ -137,18 +137,21 @@ def packCheckout(tempdir, dest, *exports):
         where the code is checked out in a temporary directory and then tarred
         up.
     """
-    export = " ".join(['"%s"' % x for x in exports])
-    packCommand = """cd %(tempdir)s; tar -zcf "%(dest)s" %(export)s """
-    packCommand = packCommand % locals()
-    errorMessage = "Error while creating a tar archive for checked out area"
-    return executeWithErrorCheck(packCommand, errorMessage)
+    import subprocess      # no shell: dest and the export name come from the URL
+    r = subprocess.run(["tar", "-zcf", dest, "--"] + list(exports), cwd=tempdir,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.returncode:
+        info("Error while creating a tar archive for checked out area:\n%s",
+             r.stdout.decode(errors="replace"))
+        return False
+    return True
 
-# We have our own version rather than using the one from os
-# because the latter does not work seem to be thread safe.
 def makedirs(path):
-    returncode, out = getstatusoutput("mkdir -p {}".format(path))
-    if returncode != 0:
-        raise OSError("makedirs() failed (return: {}):\n{}".format(returncode, out))
+    # No shell: the path holds names taken from a source URL.
+    os.makedirs(path, exist_ok=True)
+
+URL_TIMEOUT = 120   # s without an answer, per connection or read
+
 
 def downloadUrllib2(source, destDir, work_dir, dest_filename=None):
     try:
@@ -157,23 +160,32 @@ def downloadUrllib2(source, destDir, work_dir, dest_filename=None):
         m = urlAuthRe.match(source)
         if m:
             source = m.group(1)+m.group(4)
-            headers['Authorization'] = "Basic %s" % base64.b64encode(m.group(3))
+            headers['Authorization'] = "Basic %s" % base64.b64encode(m.group(3).encode()).decode()
         req = Request(source, headers=headers)
-        s = urlopen(req)
+        s = urlopen(req, timeout=URL_TIMEOUT)   # a stalled server holds a worker and its sentinel
         tmpfile = "{}.{:f}.tmp".format(dest, time())
-        f = open(tmpfile, "wb")
-        # Read in blocks to avoid using too much memory.
-        block_sz = 8192 * 16
-        while True:
-            buffer = s.read(block_sz)
-            if not buffer:
-                break
-            f.write(buffer)
-        f.close()
-        if not exists(dest):
-            rename(tmpfile, dest)
-        else:
-            unlink(tmpfile)
+        try:
+            size = 0
+            with s, open(tmpfile, "wb") as f:
+                # Read in blocks to avoid using too much memory.
+                block_sz = 8192 * 16
+                while True:
+                    buffer = s.read(block_sz)
+                    if not buffer:
+                        break
+                    f.write(buffer)
+                    size += len(buffer)
+            expected = (getattr(s, "headers", None) or {}).get("Content-Length")
+            if expected is not None and int(expected) != size:
+                raise OSError("got %d of %s bytes" % (size, expected))   # cut short
+            if not exists(dest):
+                rename(tmpfile, dest)
+            else:
+                unlink(tmpfile)
+        except BaseException:
+            if exists(tmpfile):
+                unlink(tmpfile)
+            raise
     except URLError as e:
         debug("Error while downloading {}: {}".format(source, e))
         return False
@@ -339,23 +351,33 @@ def downloadGit(source, dest, work_dir):
                  "gitroot": gitroot, "dest": dest,
                  "exportpath": exportpath})
     makedirs(exportpath)
-    if "submodules" in args:
-        args["submodules"] = " git submodule update --recursive --init &&"
-    else:
-        args["submodules"] = ""
-    command = format("cd %(exportpath)s &&"
-                     "git init &&"
-                     "git pull --tags %(protocol)s%(gitroot)s refs/heads/%(branch)s &&"
-                     "git remote add origin %(protocol)s%(gitroot)s &&"
-                     "git reset --hard %(tag)s && %(submodules)s"
-                     "find . ! -path '%(filter)s' -delete &&"
-                     "rm -rf .git .gitattributes .gitignore", **args)
-    error, output = getstatusoutput(command % args)
-    if error:
-        warning("Error while downloading sources from %s using git.\n\n"
-            "%s\n\n"
-            "resulted in:\n%s" % (gitroot, command % args, output))
+    url = protocol + gitroot
+    # Argument lists, no shell: the URL's parts are not commands, nor options.
+    if any(str(x).startswith("-") for x in (url, args["branch"], args["tag"])):
+        warning("Refusing git source %s: a part of it starts with '-'", source)
         return False
+    steps = [["git", "init"],
+             ["git", "pull", "--tags", url, "refs/heads/" + args["branch"]],
+             ["git", "remote", "add", "origin", url],
+             ["git", "reset", "--hard", args["tag"], "--"]]
+    if "submodules" in args:
+        steps.append(["git", "submodule", "update", "--recursive", "--init"])
+    steps.append(["find", ".", "!", "-path", args["filter"], "-delete"])
+    import subprocess
+    for step in steps:
+        # bits' own git, not recipe code: the user's agent or credentials (private repositories)
+        r = subprocess.run(step, cwd=exportpath, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if r.returncode:
+            warning("Error while downloading sources from %s using git.\n\n%s\n\nresulted in:\n%s",
+                    gitroot, " ".join(step), r.stdout.decode(errors="replace"))
+            return False
+    for name in (".git", ".gitattributes", ".gitignore"):
+        target = join(exportpath, name)
+        if os.path.isdir(target) and not os.path.islink(target):
+            import shutil
+            shutil.rmtree(target)
+        elif os.path.lexists(target):
+            os.unlink(target)
     return packCheckout(args["tempdir"], args["dest"], args["export"])
 
 
@@ -492,9 +514,26 @@ def downloadPip(source, dest, work_dir):
 
     if not '--no-deps' in pip_opts: pip_opts = '--no-deps ' + pip_opts
     if not '--no-cache-dir' in pip_opts: pip_opts = '--no-cache-dir ' + pip_opts
-    comm = 'cd ' + dest + ";" + pip + ' download ' + pip_opts + ' --disable-pip-version-check -q -d . {}; [ -e {} ] || mv *.* {}; ls -l'.format(pack, filename, filename)
-    error, output = getstatusoutput(comm)
-    return not error
+    # No shell, and pip= names pip itself: the URL's options are not commands.
+    if not re.fullmatch(r"pip(3(\.[0-9]+)?)?", basename(pip)) or basename(pip) != pip and not os.path.isabs(pip):
+        warning("Refusing pip source %s: pip=%s is not pip, pip3 or an absolute path to one", source, pip)
+        return False
+    import shlex
+    import subprocess
+    from bits_helpers.cmd import credential_free_env   # an sdist's build code runs here
+    env = dict(credential_free_env(), **{k: v for k, v in os.environ.items()   # pip's own:
+               if k.startswith("PIP_") or k.lower() in ("http_proxy", "https_proxy", "no_proxy")})
+    r = subprocess.run([pip, "download"] + shlex.split(pip_opts) +
+                       ["--disable-pip-version-check", "-q", "-d", ".", "--", pack],
+                       cwd=dest, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+    if r.returncode:
+        debug("pip download of %s failed:\n%s", pack, r.stdout.decode(errors="replace"))
+        return False
+    got = [f for f in os.listdir(dest) if "." in f and f != filename      # not download()'s own
+           and not f.endswith((".downloading", ".tmp"))]
+    if not exists(join(dest, filename)) and len(got) == 1:
+        rename(join(dest, got[0]), join(dest, filename))      # as `mv *.* NAME` did
+    return exists(join(dest, filename))
 
 def downloadFile(source, dest, work_dir):
     import shutil
@@ -554,7 +593,7 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
         Optional sync-backend instance (any class from ``bits_helpers.sync``).
         When provided:
 
-        * A cache miss first attempts ``sync_helper.fetch_source()`` before
+        * A cache miss first attempts ``sync_helper.fetch_source_from()`` before
           hitting the upstream URL, so the remote store acts as a mirror
           that survives upstream disappearance.
         * A successful upstream download is immediately archived via
@@ -572,6 +611,7 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
     if source.startswith("file:/"):
         return _copy_local_source(source, dest, checksum, enforce_mode)
     url_checksum = getUrlChecksum(source)
+    keyed_url = source    # the URL url_checksum is of, for a store to fetch
 
     # Syntactic sugar to allow the following urls for tag collector:
     #
@@ -659,7 +699,7 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
                 debug("Trying remote store for source file: %s", filename)
                 if progress and getattr(sync_helper, "remoteStore", ""):
                     progress("{} (source: {})".format(sync_helper.remoteStore, source))
-                sync_helper.fetch_source(url_checksum, filename, downloadDir)
+                sync_helper.fetch_source_from(url_checksum, filename, downloadDir, keyed_url)
 
             if not exists(realFile):
                 debug("Trying to fetch source file: %s", source)
@@ -677,7 +717,13 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
     if exists(realFile):
         # Verify checksum against the cached copy (covers both fresh downloads
         # and cache hits so a corrupted cache entry is caught on the next use).
-        check_file(realFile, filename, checksum, enforce_mode)
+        try:
+            check_file(realFile, filename, checksum, enforce_mode)
+        except SystemExit:
+            from bits_helpers.checksum import verify_file
+            if checksum and not verify_file(realFile, checksum):
+                os.unlink(realFile)    # a copy failing its checksum is fetched anew next time
+            raise
         # Archive to the write store when the file came from the upstream URL
         # (i.e. it was not already in the local cache or the remote store).
         # This ensures every new download is preserved for future builds.
@@ -685,7 +731,12 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
             debug("Archiving source file %s to remote store", filename)
             sync_helper.upload_source(realFile, url_checksum, filename)
         if dest is not None:
-            executeWithErrorCheck("mkdir -p {dest}; cp {src} {dest}/".format(dest=dest, src=realFile), "Failed to move source")
+            import shutil      # no shell: the file is named by the URL's last segment
+            try:
+                os.makedirs(dest, exist_ok=True)
+                shutil.copy(realFile, dest)
+            except OSError as exc:   # else the build fails later, at the extraction
+                raise OSError("Could not copy source %s to %s: %s" % (realFile, dest, exc)) from exc
     else:
         raise OSError("Unable to download source {} in to {}".format(source, downloadDir))
     return realFile

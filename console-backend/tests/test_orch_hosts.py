@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, forge_ops, main
 from console_backend.orch import actions, db, events, hosts, kinds
+from bearer_sessions import BearerSessions
 
 CAROL = events.Actor("person", "carol")
 
@@ -159,9 +160,12 @@ class HostApiTest(_DB):
             "BITS_ADMINS_POLICY": "testbed @alice\n* @carol",
             "BITS_FORGE_OPS_TOKEN": "optok", "BITS_FORGE_PROJECT": "42",
             "BITS_ORCH_DB": self.path})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
+        s = patch.object(main, "stepped_up", lambda *a: None)   # the passkey's step: test_stepup.py
+        s.start()
+        self.addCleanup(s.stop)
         self.client = TestClient(main.app)
 
     def _post(self, user, body):

@@ -407,7 +407,7 @@ def clone_or_update_provider(
             fh.write(commit_hash + "\n")
 
         symlink(short_hash, join(cache_root, "latest"))
-        info("Provider '%s' ready at %s", package, checkout_dir)
+        banner("Provider '%s' ready at %s", package, checkout_dir)
         return checkout_dir, commit_hash
 
 

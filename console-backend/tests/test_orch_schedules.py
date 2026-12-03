@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, main
 from console_backend.orch import db, schedules as sch
+from bearer_sessions import BearerSessions
 
 ZURICH = ZoneInfo("Europe/Zurich")
 
@@ -40,11 +41,12 @@ class CheckTest(unittest.TestCase):
         s = sch.check(_p(), "LCG")
         self.assertEqual((s["nightly"], s["on_commit"], s["publish"], s["publish_days"], s["publish_time"],
                           s["release_view"]), (True, "", False, 0, "", False))
-        bits = sch.check(_p(nightly=False, publish=True, on_commit="publish", release_view=True,
+        bits = sch.check(_p(nightly=False, publish=True, on_commit="build", release_view=True,
                             watch="https://github.com/bitsorg/bits@main", publish_days=1, publish_time="05:30"), "Bits")
-        self.assertEqual((bits["on_commit"], bits["publish_days"], bits["publish_time"]), ("publish", 1, "05:30"))
+        self.assertEqual((bits["on_commit"], bits["publish_days"], bits["publish_time"]), ("build", 1, "05:30"))
         self.assertEqual(sch.check(_p(publish_days=1, publish_time="05:30"), "lcg")["publish_days"], 0)
-        for bad in (dict(nightly=False), dict(on_commit="build"), dict(on_commit="publish", watch="https://x.org/y@main"),
+        for bad in (dict(nightly=False), dict(on_commit="build"),
+                    dict(on_commit="publish", publish=True, watch="https://x.org/y@main"),   # N2: retired
                     dict(on_commit="deploy", watch="https://x.org/y@main"), dict(publish=True, publish_days=1),
                     dict(publish=True, publish_days=128, publish_time="01:00")):
             with self.assertRaises(sch.Invalid, msg=bad):
@@ -54,6 +56,10 @@ class CheckTest(unittest.TestCase):
                                                                 watch="https://x.org/y@main"), "lcg")))
         for more in (dict(publish=True), dict(release_view=True)):
             self.assertNotEqual(plain, sch.content_sha256(sch.check(_p(**more), "lcg")), more)
+        head = sch.check(_p(head=True), "lcg")             # a claim about scans, not what is built
+        self.assertEqual((s["head"], head["head"], sch.content_sha256(head)), (False, True, plain))
+        with self.assertRaises(sch.Invalid):
+            sch.check(_p(head="yes"), "lcg")
         self.assertEqual(sch.next_run_ms(bits, _ms(2026, 11, 2, 1, 0), ZURICH), None)        # no nightly
         self.assertEqual(sch.next_run_ms(bits, _ms(2026, 11, 2, 1, 0), ZURICH, publish=True),
                          _ms(2026, 11, 2, 5, 30, ZURICH))
@@ -80,8 +86,12 @@ class CheckTest(unittest.TestCase):
                     {"certify": "yes"}, {"extra_build_args": "--x '$(id)'"}, {"name": ""},
                     {"platforms": ["x86_64-el9\n"]}, {"set": {"k\n": "v"}}, {"set": {"k": "v\n"}},
                     {"extra_build_args": "--a\x1cb"}, {"extra_build_args": "--a\u2028b"},
-                    {"extra_repos": "https://h/p@-x"}, {"extra_build_args": "--keep-going --defaults x"},
-                    {"extra_build_args": "--defaults=x"}):
+                    {"extra_repos": "https://h/p@-x"}, {"extra_repos": "https://evil.example/x@main"}, {"extra_build_args": "--run-tests --defaults x"},
+                    {"extra_build_args": "--defaults=x"}, {"extra_build_args": "--run-tests --insecure"},
+                    {"extra_build_args": "--docker-extra-args=--privileged"},
+                    {"set": {"lcg.ver": "1"}}, {"set": {"release": "a/b"}}, {"set": {"release": ".."}},
+                    {"extra_build_args": "--day .."}, {"extra_build_args": "--docker"},
+                    {"extra_build_args": "--docker-image=x"}, {"extra_build_args": "-a x"}):
             with self.assertRaises(sch.Invalid, msg=bad):
                 sch.check(_p(**bad), "lcg")
 
@@ -145,8 +155,8 @@ class CheckTest(unittest.TestCase):
         self.assertNotEqual(h, sch.content_sha256(sch.check(_p(platforms=["x86_64-el9"]), "lcg")))
         self.assertNotEqual(h, sch.content_sha256(sch.check(_p(defaults="release"), "lcg")))
         self.assertEqual(h, sch.content_sha256(sch.check(_p(platforms=["aarch64-el9", "x86_64-el9"]), "lcg")))
-        r = sch.content_sha256(sch.check(_p(extra_repos="https://h/p@main"), "lcg"))
-        self.assertEqual(r, sch.content_sha256(sch.check(_p(extra_repos="https://h/p@main;"), "lcg")))
+        r = sch.content_sha256(sch.check(_p(extra_repos="https://github.com/o/p@main"), "lcg"))
+        self.assertEqual(r, sch.content_sha256(sch.check(_p(extra_repos="https://github.com/o/p@main;"), "lcg")))
 
 
 class WhenTest(unittest.TestCase):
@@ -183,14 +193,59 @@ class ApiTest(unittest.TestCase):
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_ORCH_DB": path,
             "BITS_ADMINS_POLICY": "lcg @alice\natlas @bob\n* @carol"})
-        for p in (patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None),
-                  patch.object(sch, "time_zone", lambda: ZURICH)):
+        self.dirs = ["LCG", "atlas", "README.md"]
+
+        class Console:                                  # the console project's communities/
+            def tree(_, path, ref="main"):
+                return [{"type": "blob" if "." in n else "tree", "name": n} for n in self.dirs]
+        for p in (patch.object(main, "sessions", BearerSessions()),
+                  patch.object(sch, "time_zone", lambda: ZURICH),
+                  patch("console_backend.orch.kinds.Deps.reader", lambda _: Console())):
             p.start()
             self.addCleanup(p.stop)
         self.client = TestClient(main.app)
 
     def _do(self, method, user, path, body=None):
         return self.client.request(method, path, json=body, headers={"Authorization": "Bearer " + user})
+
+    def test_the_old_schedule_files_are_counted_for_an_admin(self):
+        asked = []
+
+        class Reader:
+            def tree(self, path, ref="main"):
+                asked.append(path)
+                return [{"type": "blob", "name": "a.json"}, {"type": "blob", "name": "x.md"},
+                        {"type": "tree", "name": "b.json"}]
+        with patch("console_backend.orch.kinds.Deps.reader", lambda self: Reader()):
+            r = self._do("GET", "alice", "/ops/schedules/files-left?community=LCG")
+            self.assertEqual((r.status_code, r.json()), (200, {"files": 1}))
+            self.assertEqual(asked, ["communities/LCG/pipelines"])
+            self.assertEqual(self._do("GET", "bob", "/ops/schedules/files-left?community=LCG").status_code, 403)
+            self.assertEqual(self._do("GET", "alice", "/ops/schedules/files-left?community=../x").status_code, 400)
+
+    def test_whoever_turns_the_head_claim_on_is_named(self):
+        s = self._do("POST", "alice", "/ops/schedules", dict(_p(head=True), community="lcg")).json()
+        self.assertEqual(s["head_by"], "alice")
+        u = "/ops/schedules/%d" % s["id"]
+        for user, head, rev, want in (("carol", True, 1, "alice"), ("carol", False, 2, ""),
+                                      ("carol", True, 3, "carol")):
+            r = self._do("PUT", user, u, dict(_p(head=head), revision=rev))
+            self.assertEqual((r.status_code, r.json().get("head_by")), (200, want), r.text)
+        with db.transaction(self.conn):                  # migration 39, from the events
+            self.conn.execute("UPDATE schedules SET head_by = ''")
+            self.conn.execute(db.MIGRATIONS[38][1])
+        self.assertEqual(sch.get(self.conn, s["id"])["head_by"], "carol")
+
+    def test_a_schedule_takes_its_directory_name_from_the_console(self):
+        r = self._do("POST", "alice", "/ops/schedules", dict(_p(), community="lCg"))
+        self.assertEqual((r.status_code, r.json()["community_dir"]), (200, "LCG"), r.text)
+        self.dirs = ["LCG", "lcg"]
+        r = self._do("POST", "alice", "/ops/schedules", dict(_p(name="b"), community="lcg"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("differ only in case", r.json()["detail"])
+        self.dirs = ["README.md"]
+        self.assertIn("no directory communities/lcg", self._do(
+            "POST", "alice", "/ops/schedules", dict(_p(name="c"), community="lcg")).json()["detail"])
 
     def test_admins_edit_a_communitys_schedules_and_anyone_reads_them(self):
         self.assertEqual(self._do("POST", "bob", "/ops/schedules", dict(_p(), community="lcg")).status_code, 403)
@@ -251,9 +306,15 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self._do("POST", "alice", u, {"publish": "yes"}).status_code, 400)
         self.assertEqual(self._do("POST", "alice", u, {"publish": True}).status_code, 503)   # the queue is off
 
+    def test_publishing_on_a_commit_is_refused(self):
+        r = self._do("POST", "alice", "/ops/schedules", dict(_p(certify=False, nightly=False, publish=True,
+                     on_commit="publish", watch="https://x.org/y@main"), community="lcg"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("on_commit: publish is retired", r.text)
+
     def test_a_client_without_the_scenarios_keeps_them(self):
         r = self._do("POST", "alice", "/ops/schedules", dict(_p(certify=False, nightly=False, publish=True,
-                     on_commit="publish", watch="https://x.org/y@main", release_view=True), community="lcg"))
+                     on_commit="build", watch="https://x.org/y@main", release_view=True), community="lcg"))
         s = r.json()
         old = {k: v for k, v in _p(certify=False, watch="https://x.org/y@main", time="04:00").items()}
         r = self._do("PUT", "alice", "/ops/schedules/%d" % s["id"], dict(old, revision=1))

@@ -10,6 +10,7 @@ import requests
 from fastapi.testclient import TestClient
 
 from console_backend import config, forge_ops, main
+from bearer_sessions import BearerSessions
 
 
 class FakeResp:
@@ -23,14 +24,33 @@ class FakeResp:
 
 
 def _configure(policy):
-    # verify_gitlab_token stubbed so the bearer string IS the username.
+    # The bearer string IS the username (BearerSessions).
     main.settings = config.Settings(env={
         "GITLAB_API_URL": "https://gl/api/v4",
         "BITS_ADMINS_POLICY": policy,
         "BITS_FORGE_OPS_TOKEN": "optok",
         "BITS_FORGE_PROJECT": "42",
     })
-    main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+    main.sessions = BearerSessions()
+
+
+# A value each build variable may hold, as the console sends them (else "true").
+GOOD = {"PACKAGE": "ROOT", "VERSION": "6.32.02", "PLATFORM": "x86_64-el9", "RUNNER_ARCH": "x86_64",
+        "RUNNER_GROUP": "cern", "DEFAULTS": "release::lcg-106", "BITS_BUILD_ARGS": "--debug",
+        "BITS_PRIMARY_RECIPES": "https://github.com/bitsorg/lcg.bits.git",
+        "BITS_EXTRA_REPOS": "https://github.com/bitsorg/a.bits.git@main;https://gitlab.cern.ch/x/b@v1",
+        "CVMFS_INSTALL_DIR": "el9-x86_64", "CERTIFY_MANIFEST": "/build/sw/MANIFESTS/m.json",
+        "NIGHTLY_SUFFIX": " [nightly]", "PREPUB_URL_OVERRIDE": "https://prepub.cern.ch:8443/api",
+        "PREPUB_PUBLISH_PATH": "ingest-batch", "PREPUB_PREPARE_FANOUT": "4"}
+# ... and some it may not: another host, a git transport helper, a way out of the tree.
+BAD = (("BITS_EXTRA_REPOS", "https://evil.example/x.git@main"),
+       ("BITS_EXTRA_REPOS", "ext::sh -c id@main"), ("BITS_PRIMARY_RECIPES", "file:///etc"),
+       ("PREPUB_URL_OVERRIDE", "https://x/$(id)"), ("CVMFS_INSTALL_DIR", "../../atlas"),
+       ("CVMFS_INSTALL_DIR", "el9/../../x"), ("PACKAGE", "ROOT;id"), ("VERSION", "1 2"),
+       ("DEFAULTS", "release;x"), ("PUBLISH_CVMFS", "yes"), ("PREPUB_PUBLISH_PATH", "elsewhere"),
+       ("PREPUB_PREPARE_FANOUT", "0"), ("NIGHTLY_SUFFIX", "$(id)"), ("CVMFS_INSTALL_DIR", "/abs"),
+       ("CVMFS_INSTALL_DIR", "-x"), ("BITS_EXTRA_REPOS", "https://github.com/a/b@-x"),
+       ("BITS_EXTRA_REPOS", "https://github.com/a/b@main;;"))
 
 
 class TestOpsBuild(unittest.TestCase):
@@ -107,10 +127,50 @@ class TestOpsBuild(unittest.TestCase):
                        extra={"variables": [{"key": "COMMUNITY", "value": "Testbed"}]})
         self.assertEqual(r.status_code, 200)   # case-insensitive match
 
+    @patch("console_backend.forge_ops.requests.post")
+    def test_only_the_builds_variables(self, post):
+        post.return_value = FakeResp(201, {"id": 5, "web_url": "u", "status": "created"})
+        ok = [{"key": k, "value": GOOD.get(k, "true")}
+              for k in sorted(main.BUILD_VARIABLES - {"COMMUNITY", "BITS_RUNNER_TAG"})]
+        ok += [{"key": "COMMUNITY", "value": "testbed"}, {"key": "BITS_RUNNER_TAG", "value": "bits-host-mac01"},
+               {"key": "BITS_CERTIFIER", "value": "mallory"},
+               {"key": "PUBLISH_CVMFS", "value": "true", "variable_type": "env_var"}]
+        r = self._post("alice", extra={"variables": ok})
+        self.assertEqual(r.status_code, 200, r.text)
+        sent = post.call_args.kwargs["json"]["variables"]
+        self.assertEqual([v["value"] for v in sent if v["key"] == "BITS_CERTIFIER"], ["alice"])
+        for bad, says in (({"key": "PREPUB_URL", "value": "https://evil"}, "PREPUB_URL"),
+                          ({"key": "BITS_REPO", "value": "https://evil/bits.git"}, "BITS_REPO"),
+                          ({"key": "BITS_ORCH_URL", "value": "https://evil"}, "BITS_ORCH_URL"),
+                          ({"key": "package", "value": "ROOT"}, "package"),          # names are exact
+                          ({"key": "VERSION", "value": "1", "variable_type": "file"}, "VERSION"),
+                          ({"key": "VERSION", "value": 1}, "VERSION"),
+                          ({"key": "VERSION", "value": "1", "protected": True}, "VERSION"),
+                          ("VERSION=1", "?"),
+                          ({"key": ["VERSION"], "value": "1"}, "VERSION"),
+                          ({"key": "BITS_RUNNER_TAG", "value": "shared-docker"}, "BITS_RUNNER_TAG"),
+                          ({"key": "BITS_BUILD_ARGS", "value": "--debug --remote-store s3://x"}, "--remote-store"),
+                          ({"key": "CERTIFY_MANIFEST", "value": "/x/MANIFESTS/m.json"}, "re-publish"),
+                          *(({"key": k, "value": v}, k) for k, v in BAD)):
+            r = self._post("alice", extra={"variables": [{"key": "COMMUNITY", "value": "testbed"}, bad]})
+            self.assertEqual(r.status_code, 400, bad)
+            self.assertIn(says, r.json()["detail"], bad)
+        self.assertEqual(post.call_count, 1)
+        r = self._post("alice", extra={"variables": [{"key": "COMMUNITY", "value": "testbed"},
+                                                     {"key": "GIT_THROUGH_STORE", "value": "true"},
+                                                     {"key": "BITS_STRATUM0_URL", "value": "http://evil"}]})
+        self.assertEqual(r.status_code, 200, r.text)                    # an older build's: dropped
+        sent = [v["key"] for v in post.call_args.kwargs["json"]["variables"]]
+        self.assertNotIn("GIT_THROUGH_STORE", sent)
+        self.assertNotIn("BITS_STRATUM0_URL", sent)
+        empty = [{"key": k, "value": ""} for k in GOOD if k not in ("BITS_BUILD_ARGS", "CERTIFY_MANIFEST")]
+        r = self._post("alice", extra={"variables": [{"key": "COMMUNITY", "value": "testbed"}] + empty})
+        self.assertEqual(r.status_code, 200, r.text)                    # empty: unset
+
     def test_503_when_forge_unconfigured(self):
         main.settings = config.Settings(env={"GITLAB_API_URL": "https://gl/api/v4",
                                              "BITS_ADMINS_POLICY": "testbed @alice"})
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         self.assertEqual(self._post("alice").status_code, 503)
 
     @patch("console_backend.forge_ops.requests.post")

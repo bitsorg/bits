@@ -111,7 +111,7 @@ def resolve_group_specs(args, parser):
     conditional requires (``pkg:(?var)`` / arch gates) already evaluated for
     the selected --defaults/--architecture.
     """
-    from bits_helpers.cmd import getstatusoutput
+    from bits_helpers.cmd import credential_free_env, getstatusoutput
     from bits_helpers.repo_provider import (
         fetch_repo_providers_iteratively, load_always_on_providers)
     from bits_helpers.defaults import parseDefaults, readDefaults, validateDefaults
@@ -159,7 +159,7 @@ def resolve_group_specs(args, parser):
     provider_dirs.update(always_on)
 
     def performCheck(pkg, cmd):
-        return getstatusoutput(cmd)
+        return getstatusoutput(cmd, env=credential_free_env())   # recipe code: no tokens
 
     specs = {}
     system_pkgs, _own, failed, _valid = getPackageList(
@@ -262,6 +262,22 @@ def _s3_client(store_url):
     return boto3.client("s3", endpoint_url=endpoint, config=cfg, **keys), bucket, endpoint
 
 
+def _json_objects(s3, bucket, keys, what):
+    """(key, parsed JSON or None) for *keys*, in order: 8 fetched at a time, in
+    windows of 64 (not every document held at once)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def load(key):
+        try:
+            return json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+        except Exception as exc:          # pylint: disable=broad-except
+            warning("%s: unreadable manifest %s (%s)", what, key, exc)
+            return None
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for i in range(0, len(keys), 64):
+            yield from zip(keys[i:i + 64], pool.map(load, keys[i:i + 64]))
+
+
 def audit_store(store_url, restricted, work_dir):
     """Walk the store's manifests; return the store-side findings dict.
 
@@ -279,21 +295,9 @@ def audit_store(store_url, restricted, work_dir):
     for page in paginator.paginate(Bucket=bucket, Prefix="MANIFESTS/"):
         keys += [o["Key"] for o in page.get("Contents", []) or []]
 
-    def _load(key):
-        try:
-            return json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
-        except Exception as exc:          # pylint: disable=broad-except
-            warning("compliance: unreadable manifest %s (%s)", key, exc)
-            return None
-
-    for key in keys:
-        leaf = key.split("/")[-1]
-        if not leaf.endswith(".json"):
-            continue
-        if "/rev-index/" in key:
-            continue
-        signed = leaf.startswith("common-manifest")
-        doc = _load(key)
+    wanted = [k for k in keys if k.endswith(".json") and "/rev-index/" not in k]
+    for key, doc in _json_objects(s3, bucket, wanted, "compliance"):
+        signed = key.split("/")[-1].startswith("common-manifest")
         if not isinstance(doc, dict):
             continue
         found["signed" if signed else "boms"] += 1
@@ -390,6 +394,82 @@ def _decertify_packages(console, groups, packages, dry_run):
     return failed
 
 
+SIG_WAIT_TRIES, SIG_WAIT_S = 5, 2.0   # a manifest changed since the check: its .sig may follow
+
+
+def _resign_without(s3, bucket, keys, restricted, key_pem, dry_run, check=False, checked=None):
+    """Sign each signed manifest in *keys* that lists a *restricted* package again
+    without it, once it verifies; only entries its signer could certify stay. 1 on a failure.
+    A certification writing between our manifest and our .sig leaves the two unmatched:
+    the manifest does not verify (fails closed) until it is signed again.
+    *check*: the dry run's checks only, said only when one fails (before anything is deleted).
+    *checked*: {key: sha256} the check fills in and the signing reads: a manifest changed
+    in between (a certification meanwhile) is waited for while it does not verify."""
+    import hashlib
+    import shutil
+    import tempfile
+    import time
+    from bits_helpers import certify, trust
+    signer = certify._LocalSigner(key_pem)
+    kid, trusted, policy, rc = signer.key_id(), trust.load_trusted_keys(), trust.load_key_policy(), 0
+    tmp = tempfile.mkdtemp(prefix="bits-enforce-")
+    try:
+        for key in sorted(keys):
+            changed = False
+            try:
+                for attempt in range(SIG_WAIT_TRIES + 1):
+                    data = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+                    doc = json.loads(data)
+                    pkgs = [e for e in doc.get("packages") or [] if isinstance(e, dict)]
+                    if not any(str(e.get("package", "")).lower() in restricted for e in pkgs):
+                        break
+                    sha = hashlib.sha256(data).hexdigest()
+                    if check and checked is not None:
+                        checked[key] = sha
+                    changed = changed or (not check and checked is not None
+                                          and checked.get(key) not in (None, sha))
+                    try:
+                        envelope = json.loads(s3.get_object(Bucket=bucket, Key=key + ".sig")["Body"].read())
+                    except Exception as exc:          # pylint: disable=broad-except
+                        from bits_helpers.orchestrated import _absent
+                        if not _absent(exc):
+                            raise                     # the store, not a .sig not up yet
+                        envelope = None
+                    signed_by = trust.verify_bytes(data, envelope, trusted)
+                    if signed_by or not changed or attempt == SIG_WAIT_TRIES:
+                        break
+                    time.sleep(SIG_WAIT_S)
+                if not any(str(e.get("package", "")).lower() in restricted for e in pkgs):
+                    continue
+                if not signed_by:
+                    raise ValueError("it does not verify against the trusted keys%s" % (
+                        " (it changed since the check: a certification meanwhile; run"
+                        " --enforce again, the removals are done)" if changed else ""))
+                if "sequence" in doc:
+                    raise ValueError("bits-orchestrator numbered it; only it may sign it again")
+                kept = [e for e in pkgs if str(e.get("package", "")).lower() not in restricted
+                        and trust.key_authorized(signed_by, e.get("group"), policy)]
+                bad = sorted({e.get("group") or "common" for e in kept
+                              if not trust.key_authorized(kid, e.get("group"), policy)})
+                if bad:
+                    raise ValueError("the key may not sign group(s) " + ", ".join(bad))
+                if dry_run or check:
+                    if not check:
+                        info("  would sign %s again without %d entr(y/ies)", key, len(pkgs) - len(kept))
+                    continue
+                doc["packages"] = kept
+                op, sp = certify._write_signed(doc, signer, os.path.join(tmp, os.path.basename(key)))
+                s3.upload_file(op, bucket, key)
+                s3.upload_file(sp, bucket, key + ".sig")
+                info("  signed %s again without %d entr(y/ies)", key, len(pkgs) - len(kept))
+            except Exception as exc:      # pylint: disable=broad-except
+                error("enforce: %s not signed again: %s", key, exc)
+                rc = 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return rc
+
+
 def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
                   work_dir="sw", console=None):
     """Remove non-compliant packages from the store and its manifests.
@@ -402,11 +482,15 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
          empty is deleted);
       3. delete the restricted packages' ``SOURCES/cache/`` archives resolved
          from their recipes;
-      4. with *key_pem*, re-certify the affected architectures from the
-         rewritten BOMs (per-platform scoping; an arch left without packages
-         gets an EMPTY signed manifest — revocation). Without a key the next
-         CI certification self-heals (missing objects are dropped), but the
-         signed manifests are stale until then.
+      4. with *key_pem* (checked before 1), sign each signed manifest that lists
+         a restricted package again without it, once it verifies: only entries its
+         signer could certify stay, nothing is added; one bits-orchestrator
+         numbered is refused. Every manifest is checked so before 1: one that
+         cannot be signed again stops the enforcement with nothing removed.
+         Between a manifest's upload and its .sig's, it does not verify (a
+         consumer reuses nothing from it, fail-closed). Without a key the next CI certification
+         self-heals (missing objects are dropped), but the signed manifests
+         are stale until then.
 
     In a store whose certified set bits-orchestrator owns (orchestrated.py), 4 is
     a decertify-package request instead, for each restricted package found in a
@@ -437,10 +521,17 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
         error("--enforce: %s signs this store's manifests; drop --key, and the restricted "
               "packages are decertified instead", orchestrated.describe(marker))
         return 1
+    if key_pem and not marker:
+        from bits_helpers import trust
+        try:   # before anything is removed
+            trust.load_private_key(key_pem)
+        except Exception as exc:          # pylint: disable=broad-except
+            error("--enforce: cannot use --key %s: %s", key_pem, exc)
+            return 1
     if marker and console is None and not dry_run:
         error("--enforce: %s certifies this store: decertifying the restricted packages needs "
               "the bits-console URL (--console, $BITS_CONSOLE_URL, the site's console.backend_url) "
-              "and a GitLab token",
+              "and a login to it (bits login)",
               orchestrated.describe(marker))
         return 1
     groups = []
@@ -469,6 +560,20 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
                 n += 1
         return n
 
+    def _holds(prefix, e):
+        """Whether the build folder *prefix* holds tarballs of BOM entry *e*'s package and
+        version only (a BOM may say anything: foo's entry naming foo-bar's hash)."""
+        names = [o["Key"].rsplit("/", 1)[-1]
+                 for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
+                 for o in page.get("Contents", []) or []]
+        pkg = str(e.get("package"))
+        own = re.compile(r"%s-%s(-[^/]+)?\.%s\.tar\.gz" % (
+            re.escape(pkg), re.escape(str(e.get("version"))),
+            re.escape(str(e.get("effective_architecture") or ""))))
+        # A version may hold "-": foo's "bar-1.0" names foo-bar's tarball; refuse those.
+        longer = [p + "-" for p in known if p.startswith(pkg.lower() + "-")]
+        return all(own.fullmatch(n) and not n.lower().startswith(tuple(longer)) for n in names)
+
     from bits_helpers.utilities import resolve_store_path
     banner("Enforcing licence compliance on %s%s", bucket,
            " (dry run)" if dry_run else "")
@@ -478,8 +583,32 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
     keys = [o["Key"] for page in paginator.paginate(Bucket=bucket,
                                                     Prefix="MANIFESTS/")
             for o in page.get("Contents", []) or []]
-    affected_archs, remaining_boms, removed, repo_prune = set(), [], 0, []
+    affected_archs, removed, repo_prune = set(), 0, []
+    # the ones consumers read
+    signed_keys = [k for k in keys if k.count("/") == 1 and k.endswith(".json")
+                   and k.split("/")[-1].startswith("common-manifest")]
+    checked = {}
+    if key_pem and _resign_without(s3, bucket, signed_keys, restricted, key_pem, False, check=True,
+                                   checked=checked):
+        error("--enforce: nothing %s, as a signed manifest above could not be signed again",
+              "would be removed" if dry_run else "removed")
+        return 1
     found = set()                                  # restricted packages present
+    # Every package name first (the recipes', the BOMs', the rev-index's); only the BOMs
+    # with a restricted entry are kept for the loop below.
+    known, boms = set(rec.get("by_package", {})), {}
+    known |= {k.split("/")[3].lower() for k in keys
+              if k.startswith("MANIFESTS/rev-index/") and k.count("/") >= 4}
+    bom_keys = [k for k in keys if k.endswith(".json") and "/rev-index/" not in k
+                and not k.split("/")[-1].startswith("common-manifest")]
+    for key, doc in _json_objects(s3, bucket, bom_keys, "enforce"):
+        if doc is None:
+            continue
+        names = {str(e.get("package", "")).lower() for e in
+                 (doc.get("packages") or [] if isinstance(doc, dict) else []) if isinstance(e, dict)}
+        known |= names
+        if names & restricted:
+            boms[key] = doc
     for key in keys:
         leaf = key.split("/")[-1]
         if marker and leaf.startswith("common-manifest") and leaf.endswith(".json"):
@@ -492,27 +621,24 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
             except Exception as exc:      # pylint: disable=broad-except
                 warning("enforce: unreadable signed manifest %s (%s)", key, exc)
             continue
-        if (not leaf.endswith(".json") or "/rev-index/" in key
-                or leaf.startswith("common-manifest")):
-            continue
-        try:
-            doc = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
-        except Exception as exc:          # pylint: disable=broad-except
-            warning("enforce: unreadable manifest %s (%s)", key, exc)
+        doc = boms.get(key)
+        if not isinstance(doc, dict):
             continue
         pkgs = doc.get("packages") or []
         offending = [e for e in pkgs
                      if str(e.get("package", "")).lower() in restricted]
         if not offending:
-            remaining_boms.append(doc)
             continue
         for e in offending:
             arch = e.get("effective_architecture") or ""
             affected_archs.add(arch)
             found.add(str(e.get("package")))
-            removed += _delete_prefix(
-                resolve_store_path(arch, e.get("hash", "")) + "/",
-                "%s — redistributable: false" % e.get("package"))
+            folder = resolve_store_path(arch, e.get("hash", "")) + "/"
+            if not _holds(folder, e):
+                warning("enforce: %s says %s is in %s, which holds other builds: kept",
+                        key, e.get("package"), folder)
+                continue
+            removed += _delete_prefix(folder, "%s — redistributable: false" % e.get("package"))
             removed += _delete_prefix(
                 "MANIFESTS/rev-index/%s/%s/" % (arch, e.get("package")),
                 "rev-index marker")
@@ -525,7 +651,6 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
             if not dry_run:
                 s3.put_object(Bucket=bucket, Key=key,
                               Body=json.dumps(doc, indent=1).encode())
-            remaining_boms.append(doc)
         else:
             info("  %s delete %s (no packages left)", act, key)
             if not dry_run:
@@ -547,8 +672,8 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
                 "prune the matching BOM file(s) there too: %s",
                 ", ".join(sorted(repo_prune)))
 
-    # 4 — take the packages out of the orchestrator's set, or re-certify the
-    # affected platforms from the rewritten BOMs.
+    # 4 — take the packages out of the orchestrator's set, or out of each signed
+    # manifest, signed again: never a re-certification of the BOMs, unapproved ones too.
     if marker:
         # One spelling per package: the set matches names case-insensitively.
         names = {n.lower(): n for n in sorted(found, reverse=True)}
@@ -556,37 +681,9 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
             error("Restricted objects were removed, but not every package was "
                   "decertified; re-run this command (deletions are idempotent)")
             return 1
-    elif affected_archs and key_pem and not dry_run:
-        import tempfile
-        from bits_helpers import certify as _certify
-        out = os.path.join(tempfile.mkdtemp(prefix="bits-enforce-"),
-                           "common-manifest.json")
-        # The restricted objects are already deleted. Re-certification can still
-        # fail on a PRE-EXISTING manifest problem (e.g. two BOMs disagree on a
-        # package's tarball_sha256 — a non-reproducible build). Don't crash with a
-        # traceback: report that the purge succeeded but the signed manifests are
-        # now stale, and how to finish. Deletions are idempotent, so re-running
-        # after resolving the conflict completes the re-sign.
-        try:
-            outputs = _certify.certify_by_arch(
-                remaining_boms, key_pem, out,
-                probe=_certify.make_s3_probe(store_url, work_dir, "enforce"),
-                only_archs=sorted(affected_archs))
-        except Exception as exc:              # pylint: disable=broad-except
-            error("Restricted objects were removed, but RE-CERTIFICATION FAILED: %s",
-                  exc)
-            error("The signed manifests for %s still reference the removed objects. "
-                  "Resolve the conflict above (it is unrelated to the restricted "
-                  "packages — remove one of the two conflicting build manifests), "
-                  "then re-run this command (deletions are idempotent) or run "
-                  "`bits sign` to re-sign.", ", ".join(sorted(affected_archs)))
-            return 1
-        for op, sp, arch in outputs:
-            for src, dst in ((op, "MANIFESTS/common-manifest-%s.json" % arch),
-                             (sp, "MANIFESTS/common-manifest-%s.json.sig" % arch)):
-                s3.upload_file(src, bucket, dst)
-            info("  re-certified %s -> MANIFESTS/common-manifest-%s.json(.sig)",
-                 arch, arch)
+    elif key_pem:
+        return _resign_without(s3, bucket, signed_keys, restricted, key_pem, dry_run,
+                               checked=checked)
     elif affected_archs and not dry_run:
         warning("no --key given: the signed manifests for %s still reference "
                 "the removed objects until the next certification (which drops "
@@ -597,11 +694,11 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
 
 def _console(args):
     """The bits-console the decertify requests of --enforce go to, or None
-    without a URL or a GitLab token (needed only where the orchestrator owns
+    without a URL or a login (bits login; needed only where the orchestrator owns
     the set; enforce_store says so then)."""
-    from bits_helpers import forge, orchestrated
+    from bits_helpers import orchestrated
     url = orchestrated.console_url(getattr(args, "console", None))
-    token = forge.resolve_gitlab_token(getattr(args, "gitlabToken", None))
+    token = orchestrated.console_session(url) if url else None
     if not (url and token):
         return None
     return orchestrated.Console(url, token, cafile=getattr(args, "consoleCafile", None),

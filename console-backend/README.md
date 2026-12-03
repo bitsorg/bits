@@ -6,19 +6,32 @@ signing via the proxy, `forge`/authz for GitLab group policy). Runs on its **own
 origin** (e.g. `bits.cern.ch`), reached by the GitLab Pages frontend
 (`bits-console.web.cern.ch`); holds **no** signing key.
 
-Auth is **stateless**: the bits-console SPA logs the user in with GitLab (OAuth
-PKCE in the browser) and calls this API with `Authorization: Bearer <gitlab-token>`.
-The backend verifies that token against GitLab (`GET /user`, `identity.py`) — there
-is no server-side OAuth or session here. CI callers send a GitLab CI **ID token**
-on the same header. The Pages frontend is a different origin, allowed via CORS
+Auth is a **backend session**: the console signs the user in through the
+backend's OIDC login (`/auth/login`, `/auth/callback`), which issues an opaque
+session the SPA sends as `Authorization: Bearer <session>`; `bits login` gets one
+for a terminal, limited to the CLI's requests. A GitLab token is not taken. CI
+callers send a GitLab CI **ID token** on the same header. The Pages frontend is a different origin, allowed via CORS
 (`BITS_FRONTEND_ORIGIN`); the WebAuthn `rp_id`/origin are the **Pages** host, not
 this backend's.
 
-Endpoints: `/healthz`, `/me`, `/sign` (CI single-shot), `/sign/request` +
-`/sign/approve` (human passkey approval), `/sign/cli/*` (cross-device),
+Endpoints: `/healthz`, `/me`, `/sign/cli/*` (`bits sign`, cross-device; before the
+orchestrator owns the set), `/preapprove/*` (build pre-approvals),
 `/webauthn/*` (enrolment + bits-admin grant), and `/gh/{path}` (cached,
 authenticated GitHub read proxy for package browsing — see `BITS_GITHUB_TOKEN`,
 `BITS_CATALOG_OWNERS`, `BITS_CATALOG_TTL`).
+
+The cross-device requests of the CLI (`/store/cli/request` for `bits login`,
+`/sign/cli/request`, `/preapprove/cli/request` for `bits certify`) need no sign-in:
+the passkey approval is the authorization. Their stores are small and drop the
+oldest when full, so each user a client address names may have
+`BITS_CLI_PENDING_PER_ADDRESS` (4; 0: no limit) of them waiting for an approval at a
+time, and the address `BITS_CLI_PENDING_PER_HOST` (8, at most 8, for a shared login
+node; 0: no limit) in all; a 429 refuses more. The user is only what the client says,
+so the ceiling is what bounds one address: filling a store (72 pre-approvals or
+manifests to sign, 128 logins) takes more than 8 addresses. The backend must see the clients' own addresses,
+or every client shares the one limit: a Docker port published on a host reached over IPv6 shows the docker-proxy's
+(enable IPv6 on the network, or set 0). It makes pushing out others' requests cost
+more addresses; it does not prevent it.
 
 ## Part of bits
 
@@ -43,13 +56,28 @@ image, beside this API, and shares one SQLite database with it:
 
     BITS_ORCH_DB=/orch/orch.db python3 -m console_backend.orch.worker
 
-The worker owns the database: it takes a lock beside it (a second worker
-exits), applies the numbered migrations, and runs one pass every
+The worker owns the database: it creates its directory mode 0700 (an existing one
+that is not: a warning; the backend runs as the same user) and makes the backups'
+0700, takes a lock beside it
+(a second worker exits), applies the numbered migrations, and runs one pass every
 `BITS_ORCH_INTERVAL` seconds (default 30), touching `<db>.heartbeat` after each.
 The API only writes requests and decisions, and answers 503 until the worker
 has created and migrated the database. The worker has no user token, so when
 the admin policy names GitLab groups (`&group` lines or `BITS_ADMINS_GROUP`) it
-needs `BITS_ADMIN_RESOLVE_TOKEN`, and refuses to start without it.
+needs `BITS_ADMIN_RESOLVE_TOKEN`, and refuses to start without it; the API, whose
+callers are backend sessions, resolves it with the same token. A group's
+members count when active at Developer level or above (not Guest or Reporter).
+A change of the policy or of a group's members counts within 60 seconds; while
+GitLab cannot be read, the last policy read is used for up to 15 minutes, after
+which every request that needs it is refused.
+
+A community's **developers** read what debugging a build needs, as its admins do:
+its jobs' logs and bits logs, its failure records and issues, and explaining a failed
+build in the help chat (with the logs, without the build's variables). Nothing else:
+no actions, approvals, variables or vulnerability findings. They are the direct
+members of a `developers` subgroup of the community's subgroup in `BITS_ADMINS_GROUP`
+(`bits-admins/lcg/developers`), and `BITS_DEVELOPERS_POLICY` in the admins' format
+(`lcg @alice`, `lcg &group`); `GET /me` names their communities (`developer_groups`).
 
 Every change of state is an **action**, of a kind with a JSON schema
 (`GET /ops/actions/catalogue`). A person who administers the action's community
@@ -63,7 +91,12 @@ Everything that happens is an **event** (`GET /ops/events?after=&wait=`, overall
 admins): an append-only log whose hash chain is the audit trail.
 `GET /ops/worker` tells admins when the worker last passed (its heartbeat file)
 and which of its steps fail since when, from those events; the errors only to
-overall admins.
+overall admins. The steps that only record what the outside world says (failed
+jobs' logs, the nightly results, the store's problems, timelines, traces, scans:
+`worker.COLLECTORS`) run on a thread of their own, so a slow one never delays
+actions or dispatch; the worker starts the thread again if it stops (three times an
+hour at most), and one where no step has ended for an hour is a failing step
+(`collectors`).
 
 Each pass first **reconciles** builds (`orch/reconcile.py`), trusting GitLab and
 S3 rather than what jobs report: it lists the build project's pipelines updated
@@ -77,17 +110,39 @@ publishing to CVMFS) in
 (read_api) when set. `GET /ops/builds` and `GET /ops/builds/{pipeline}` serve
 what it recorded: to admins for their communities, and to any signed-in user,
 read-only, for the community named (`?community=`; without who approved a
-certification, a build without its variables and events). A build job may
+certification, a build without its variables and events; who queued it, `queued_by`, to
+its admins). A running build also
+carries its `progress` (`/ops/builds?progress=1`; packages `started` of `total`, the last
+`package` started, `ended` once bits is done, and `at`, when its job last reported), from
+the metrics its job pushes with `--monitor` (`BITS_METRICS_URL`; none when that is off or
+does not answer). `GET
+/ops/builds/{pipeline}/jobs/{job}/log?file=trace|bits-build.log|bits-publish.log&bytes=`
+gives the end (1 MiB, at most 4 MiB) of one of its jobs' log or bits logs, cleaned and
+redacted, to the build's community's admins and developers; GitLab must still have the job.
+`GET /ops/cvmfs-status` serves, to anyone signed in, what is on CVMFS: the worker's
+cvmfs-status.json as it last wrote it. `GET /ops/monitoring?community=` serves the
+Monitoring tab's snapshot, which bits-console's push-agent writes beside VictoriaMetrics every minute (`BITS_MONITORING_SNAPSHOT`, a path;
+404 when older than 10 minutes): whole to the community's admins and developers, to anyone
+else signed in its overview, the hosts unnamed and without their history. A build job may
 send a hint (`POST /ops/ci/published|failed {pipeline}`) with a CI ID token for
 the audience `BITS_ORCH_CI_AUDIENCE` (default `bits-orchestrator`), from the
 build project on a protected ref; the worker then looks at that pipeline on
-its next pass.
+its next pass. With the same token it sends its host's journal (`POST /ops/ci/logs`,
+`journalctl -o json --all` lines, at most 8 MiB and 20000 lines a request, 64 MiB a job),
+which the backend writes to VictoriaLogs (`BITS_LOGS_URL`, off when empty) in the ops
+tenant (overall admins): each message redacted (audit records, which hold command lines,
+left out) and cut to 32 KiB, a few journal fields (host, unit, priority, process) and the
+job, pipeline, runner and community from the token and the records. Only those four are
+proven: host, unit and time are what the job's host says. Also while the job is being
+canceled: no per-host setup.
 
 **The build queue** (`orch/build_queue.py`, with `BITS_ORCH_QUEUE=1`): the
 console queues its builds (`POST /ops/queue {community, ref?, builds[]}`, each
 checked as `/ops/build` checks one) instead of starting them, and the worker
-starts them, re-runs first (a build with `rerun_of`, a build pipeline of the
-same community it re-runs: someone is debugging), then oldest first, at most one per build host, so a long build never
+starts them: the community with the fewest builds running goes next (the older
+build on a tie), and within a community re-runs first (a build with `rerun_of`, a
+build pipeline of the same community it re-runs: someone is debugging), then oldest
+first. At most one per build host, so a long build never
 waits in GitLab (where its pending jobs count against the project's job limit)
 nor shares a host. The hosts are the build project's runners in GitLab (its own
 and its groups', not the instance's shared ones): one tagged `bits-host-<name>` is
@@ -97,7 +152,8 @@ only builds pinned to it). Their tags are read from each runner's details
 (a Maintainer of the project, or of the group for a group runner); a runner it
 cannot see is left out and logged. While GitLab cannot be read, the hosts it last
 gave are kept. A build whose host or architecture is not among them waits an hour
-(a runner registered again comes back), then is refused. A build pinned to
+(a runner registered again comes back; a restart of the worker does not start
+the hour again), then is refused. A build pinned to
 a host (`BITS_RUNNER_TAG=bits-host-<name>`) waits for it; one routed by
 architecture (`bits-build-<arch>`) takes the first free host of that arch and is
 pinned to it. A host is busy while a build pipeline runs on it, the queue's or
@@ -110,16 +166,20 @@ queued again, its pre-approval given back to the batch (a retry of the dropped
 pipeline would build it twice, and certify nothing). A host's runner is the one
 with its unique tag (`bits-host-<name>`), whatever its description; a host no
 runner carries the tag of is logged once. GitLab refusing a pipeline (its job limit) leaves the build in its place;
-refusing one build five times refuses it. `GET /ops/queue` lists the waiting
+refusing one build five times refuses it. A CI configuration GitLab rejects (a pipeline
+created failed with `yaml_errors`, or a 400 saying so) is its ref's: that ref's builds
+wait for a fix (the other refs' go on; `GET /ops/queue` gives them as `ci_held`), and a build still refused 6 hours after it was queued is refused for good. `GET /ops/queue` lists the waiting
 builds (to whom `/ops/builds` shows them; who queued them, to admins), the hosts
 (to admins) and the pause (GitLab refusing pipelines: why, until when), `POST /ops/queue/{id}/cancel` takes one out before it
-starts. A Retry of a pipeline restarts it at once, outside the queue. With
+starts, and `POST /ops/queue/{id}/dismiss` takes a refused one out of the listing. A Retry of a pipeline restarts it at once, outside the queue. With
 `certify_groups` the answer carries a passkey challenge over the builds that
-certify (by digest of ref, name and variables); `POST /ops/queue/approve
+certify (by digest of ref, the ref's commit then, name and variables); `POST /ops/queue/approve
 {request_id, assertion}` records it as the batch's standing approval (one run
 per build, 7 days), and each such build, as it starts, takes a run that becomes
 the console pre-approval of its pipeline (24 hours), which the worker's
-certification needs. Without a passkey the builds are queued all the same
+certification needs, unless the pipeline GitLab started is at another commit
+than the one approved (the ref moved: the entry says so, and the build is not
+certified). Without a passkey the builds are queued all the same
 (`approval_error` says why). Revoking the batch's approval revokes the
 pre-approvals it gave.
 
@@ -135,6 +195,17 @@ architecture, until sw has that much free. Such a pipeline starts when the
 host's runner takes it: not while it is paused. The app asks for the free space
 saved for the host (`PUT /ops/hosts/{host}/prune-target {min_free_gb}`, overall
 admins; 200 GiB when none is; `GET /ops/hosts/prune-targets`, admins).
+
+**Step-up** (`main.stepped_up`): a request that empties or stops a build host
+(`host.prune`, `host.pause`) or removes from the store (`/store-admin/delete`,
+`/store-admin/gc/apply`) needs, besides the session, a touch of an overall admin's
+own passkey for exactly that request: `POST /stepup/request {what}` gives a
+challenge over it (4 waiting per admin at most), `POST /stepup/approve {request_id,
+assertion}` a grant for two minutes, sent once as the `X-Bits-Stepup` header. `what`
+is `{action, params}` for an action, `{store, body_sha256}` (of the body as sent) for
+the store, and `{store: "delete", bodies: [...]}` (up to 100) for a bulk delete, each
+body once. Without it: 428. So these need WebAuthn configured and a console passkey;
+`host.prune` and `host.pause` are requested by people only.
 
 **Phases** (`orch/phases.py`): for each build pipeline finished in the last week,
 what its build job spent its time on, for the console's timeline: queued (from
@@ -174,10 +245,25 @@ action. Four signatures are seeded once. `BITS_ORCH_BACKFILL_DAYS` (default 0)
 reads that many days of older failed pipelines from GitLab, a page per pass,
 once. `GET /ops/issues`, `/ops/issues/{id}`, `/ops/failures` and
 `/ops/signatures` serve the record, limited to the caller's communities
-(`/ops/failures` also to any signed-in user for the community named; an
-issue seen in several shows a community admin only their own occurrences,
-counts and excerpt). A pipeline whose logs cannot be read is tried again every
-10 minutes for a day.
+(overall admins: all; another community named is refused; explaining a build
+in the help chat is for its community's admins too; an issue seen in several
+shows a community admin only their own occurrences, counts and excerpt).
+`/ops/failures` also lists, as `refused`, the builds of the last week GitLab never
+started (no pipeline, so no failure record; the worker logs each as a warning). A
+pipeline whose logs cannot be read is tried again every 10 minutes for a day.
+Where a build failed (the job, its phase) stays on /ops/builds and the nightlies.
+
+bits-store's **problems** (its warnings and errors, `GET /_admin/problems`) are
+issues too (`orch/store_problems.py`): with bits-store's admin API configured
+(`BITS_STORE_ADMIN_URL` and its admin key), the worker reads them every 5
+minutes with a minute's admin token allowed that view alone. An issue's `source`
+is `build` or `store` (package `bits-store`); a store issue's fingerprint is the
+problem's kind and its message without the subject (the key, volume or
+repository), so one fault on many objects is one issue, and signatures read the
+message and `reason:store:<kind>`. Store issues have no community: overall
+admins and read tokens of all communities see them, with their problems
+(`/ops/issues/{id}`: `problems`). Three are seeded (`disk_low`,
+`volume_unreachable`, `tag_moved`).
 
 **Approvals** are kept in the same database when `BITS_ORCH_DB` is set
 (`orch/approvals.py`): an approved pre-approval (console or CLI) is stored with
@@ -207,14 +293,16 @@ admins. It signs, commits and writes nothing, runs on a thread of its own, and
 remembers the sha256 of store objects so only new ones are hashed.
 
 **The certified set** (`orch/certified.py`, M5): the worker keeps its own record
-of which BOMs are certified, so that bits-manifests can be retired. Each
+of which BOMs are certified, so that bits-manifests no longer decides it (it stays as
+the set's mirror: below). Each
 certified BOM's exact bytes are kept in the database, named by their sha256;
-the set is a sequence of versions, for now one per bits-manifests main pipeline
-(the first imports the whole tree), each adding and removing BOMs as that
-commit did. Every addition and removal is an event (`certified.added`,
+the set is a sequence of versions, until the switch below one per bits-manifests
+main pipeline (the first imports the whole tree), each adding and removing BOMs as
+that commit did; after it, the worker's own. Every addition and removal is an event (`certified.added`,
 `certified.removed`) with the path, group, architecture, build and sha256. Each
 BOM is also matched to its build's copy in the store, ignoring the
-`certified_by` certification adds (`same`, `differs`, `absent`). The shadow
+`certified_by` certification adds (`same`, `differs`, `absent`): by the shadow, and once
+the worker owns the set (`BITS_ORCH_OWNS_SET`) by its `store_match` collector. The shadow
 computes every certification from the set as well (sign runs of mode `set`);
 the two must agree. `GET /ops/certified` lists the set, `GET
 /ops/certified/bom/{sha256}` returns one BOM.
@@ -236,20 +324,33 @@ to certify from is a sign run too (`refused`, `missing`). It signs nothing.
 the worker certifies each new build that asked for it (`CERTIFY=true`) itself,
 as soon as the build is in the store (its pipeline running or succeeded), not
 after its CVMFS publish; a certification stands if that publish fails later,
-since the store content it vouches for is unchanged. Only the build's console pre-approval approves it: the
+since the store content it vouches for is unchanged. With the build queue, only a build
+the queue started is certified (one started in GitLab by hand is refused: its variables
+were never checked). Only the build's console pre-approval approves it: the
 worker requests a `certify` action already approved by it, and nobody can
-approve one in the console. It runs on a thread of its own: the build's BOMs
+approve one in the console. A build refused or failed is asked again once a newer
+pre-approval of it is in force (one decertified since a restored database's copy
+needs one). It runs on a thread of its own: the build's BOMs
 from the store, the certified set at its latest version as the baseline, bits'
-merge and store check, and per architecture the sign path's checks (the
-approver an admin of every group, the key policy, none being a refusal). The
+merge and store check, and per architecture: the approver an admin of the
+build's group (the set vouches for the rest), the key policy for every group, none being a refusal. The
 bytes are kept before they are signed, so a rerun signs the same bytes again;
 signatures are verified, and written through the store writer
 (`BITS_STORE_WRITER_AGENT_SOCKET`, a security-proxy instance only the worker
-reaches), at most `BITS_ORCH_CERTIFY_DAILY_SIGNS` a day. Manifests are valid
+reaches), at most `BITS_ORCH_CERTIFY_DAILY_SIGNS` a day; with bits-store's admin API
+configured, the worker then tells it which keys it wrote (`PUT /_admin/written`), so they
+cause no `index_drift` there. Manifests are valid
 `BITS_ORCH_CERTIFY_VALID_DAYS` (30). `GET /ops/certify` (overall admins: with
 the reasons, and why a build still signing is retried; community admins: their
 pipelines' builds) and `/ops/certifications/summary` say whether the worker owns
 the certified set (`owns_set`).
+
+**What a console pre-approval means**: approving pipeline N certifies whatever N's
+jobs upload as their BOMs, approved before that content exists. The certifier checks
+that the BOMs are that pipeline's and that the bytes match; it cannot check that the
+runner built what was asked. The trust is in the build host and in the CI file on a
+protected ref. (A CLI pre-approval, `bits certify`, names the packages' hashes and
+tarball checksums.)
 
 **The canary** (`orch/canary.py`, M8a until M8b): the worker writes its
 manifests under `CANARY/` (`BITS_ORCH_CANARY_PREFIX`; production reads
@@ -262,12 +363,18 @@ deletes it.
 **The worker owns the certified set** (M8b, `BITS_ORCH_OWNS_SET=1`; unset it
 to go back to M8a): the set is no longer read from bits-manifests but kept by
 the worker, which writes the production manifests (`BITS_ORCH_MANIFEST_PREFIX`,
-default `MANIFESTS/common-manifest`) and is the only signer; the backend's
-`/sign` routes are gone. Each architecture's manifests are numbered
+default `MANIFESTS/common-manifest`) and is the only signer; `bits sign`'s
+`/sign/cli` answers 410 (the backend's own `/sign`, `/sign/request`, `/sign/approve` and
+`/sign/preapproved` are gone whatever the setting). Each architecture's manifests are numbered
 (`sequence`, after the one in the store, which is never overwritten by a lower
 number), so build nodes refuse an older one put back. `orch/mirror.py` commits
 every version of the set to bits-manifests (`BITS_FORGE_MIRROR_TOKEN`, or the
-credentials proxy's `gitlab-mirror` route), and `MANIFESTS/orchestrator.json`
+credentials proxy's `gitlab-mirror` route): bits-manifests is then no longer where
+manifests are signed or merged; it stays as the account of the certified set: every
+change to it is a commit there, a backup copy of all the manifests that cannot be
+easily altered (its `main` takes only the mirror bot's pushes, and git keeps every
+earlier version).
+`MANIFESTS/orchestrator.json`
 in the store tells bits clients that the worker owns the set (`bits certify`
 then stops after the pre-approval and `bits sign` refuses the store). A
 community admin takes builds out of the set with `decertify` (the requesting
@@ -277,14 +384,20 @@ replaced by itself without the package; `bits compliance --enforce` asks for
 these). The worker then requests `withdraw` itself: an architecture's manifest
 re-signed with fewer entries, never more. A decision and its architectures are one
 transaction; a certification overtaken by a withdrawal is made again; a
-half-written manifest is repaired on the next pass (written in full: recorded;
+half-written manifest is repaired on the next pass (it is written before its
+signature and refused until both are there; written in full: recorded;
 a withdrawal's: its signature put back; a certification's: the previous
-manifest back and a re-sign from the set). Every signature is an event, and the
+manifest back and a re-sign from the set; an architecture's first, with no previous:
+the re-sign from the set, checked against the newest manifest this database wrote for it, none:
+nothing to keep). Every signature is an event, and the
 daily limit counts them. With an outside copy (`BITS_ORCH_AUDIT_URL`), the
 worker signs only while it is in step (checked within
 `BITS_ORCH_SIGN_OUTSIDE_MINUTES`, 10); `python -m
 console_backend.orch.outside recover --by <you> --mirror <bits-manifests checkout>`, with
 the worker stopped, brings a restored database up to the outside copy's events.
+A worker that starts and finds the copy no longer ahead (the copy fixed, or
+`BITS_ORCH_AUDIT_URL` pointed at the right one) clears that mark and records again;
+one ahead on another chain keeps it (the alarm says so), as does no copy set.
 
 **The CVMFS status document** (`orch/cvmfs_status.py`, with
 `BITS_ORCH_CVMFS_STATUS=1`): the worker writes the console's `cvmfs-status.json`
@@ -302,8 +415,8 @@ scanner can identify (a CPE, or a purl of an ecosystem it knows). Findings of
 components the stack does not ship (host tools, what only they use, system
 packages only the build needs) are left out of the counts. `GET
 /ops/builds/{pipeline}/sbom?format=cyclonedx|spdx` serves a build's SBOM as
-published to any signed-in user, with its findings only for the admins of its
-community; `GET /ops/sbom/scans`, `/ops/sbom/packages?name=`, `/ops/sbom/names`
+published to its community's admins and developers (and overall admins), with its
+findings only for its admins; `GET /ops/sbom/scans`, `/ops/sbom/packages?name=`, `/ops/sbom/names`
 and `/ops/sbom/vulnerabilities/{id}` serve the admins' communities.
 
 **Risk over time** (`orch/sbom_history.py`): once a day the worker records each
@@ -312,6 +425,9 @@ scanned build; a release is a community's top-level package, whose compiler and
 build-type variants share their sources. A day with a build but no record
 (before the first record) gets that build's counts as they are when recorded. `GET /ops/sbom/history?community=&days=`
 serves it with today's point computed afresh (the Vulnerabilities page's chart).
+A community's admins may hide a release from it, a test package built once say
+(`POST /ops/sbom/history/hidden` `{community, top, hidden}`, an event each): it is
+then only listed (`hidden`), and still recorded, so shown again it has its history.
 
 **The help chat** (`orch/chat.py`, `orch/chat_docs.py`, with `BITS_CHAT_URL`, the
 address of Ollama on this host, e.g. `http://127.0.0.1:11434`, or from a container
@@ -330,9 +446,16 @@ marked as data never to be followed. The worker's `chat_docs` step
 reads the docs (`BITS_CHAT_DOCS`: a GitHub repository `owner/repo` or file
 `owner/repo/path`, a GitLab project `https://host/group/project` or a raw `…/file.md`;
 default every markdown file of the bits repositories on GitHub, each on its default
-branch, and the site's `console.docs`, at CERN bits-console and bits-manifests) every
+branch, and the site's `console.docs`, at CERN bits-console) every
 `BITS_CHAT_DOCS_REFRESH_S` (3600), when they changed, into a full-text index
 (SQLite FTS5) in this database; a section of a few lines comes with its subsections.
+The site's own GitLab (`GITLAB_API_URL`'s host) is read through its API with the
+console's read token, so a project kept private is read as the console reads it; its
+sections are then answered to any signed-in user of the chat. What the answers say is
+the model's, from what it read: whoever can commit markdown to those repositories
+writes them too, and a line of a build's log can still steer an explanation ("the fix
+is to run ..."), though it is marked as data. The console shows an answer as text
+(a few markdown forms, links only to its sources' hosts) and says it can be wrong.
 With `BITS_CHAT_EMBED_MODEL` (an Ollama embedding model, e.g. `embeddinggemma`) the
 worker also gives each section a vector, and a question finds sections by meaning as well
 as by its words (one embedding call per question; ten sections instead of six). Limits: one question at a time per user,
@@ -346,7 +469,8 @@ twice the time) or with `BITS_CHAT_THINK=1`. Nothing of a chat is kept except a 
 `GET /ops/chat/feedback` for overall admins; 50 a user a day), and a question the docs did
 not answer, without who asked, for 90 days (migration 28; 500 a day): none of the sections
 found, or an answer starting "The documentation does not cover this" (`not_covered`) or ending with "The
-documentation does not cover:" (`partly`). `GET /ops/chat/gaps?after=<id>&community=` lists
+documentation does not cover:" (`partly`); a question not about bits is kept as `off_topic`, not
+for the docs. `GET /ops/chat/gaps?after=<id>&community=` lists
 them oldest first for overall admins, so whoever improves the docs keeps the last id it read.
 The worker's `chat_kept` step expires both, chat on or off. `GET /ops/chat` says whether it
 is on and whether Ollama has the model. `chat-eval/run.py` measures the search on `chat-eval/cases.yaml` and,
@@ -354,11 +478,12 @@ with `--model` (and `--judge`, `--judge-model` for another model to check them),
 in the service's container it searches the docs index of `$BITS_ORCH_DB`, without the FAQ.
 
 **Read tokens** (`orch/read_tokens.py`): what a script or an agent reads the orchestrator
-with instead of a GitLab token, `bitsread.v1.<payload>.<signature>`, signed (HMAC-SHA256) with
+with instead of a session, `bitsread.v1.<payload>.<signature>`, signed (HMAC-SHA256) with
 `BITS_READ_TOKEN_KEY` (32 characters at least, e.g. `openssl rand -hex 32`; unset, no token is
 accepted; a new key voids every token). A token is good while its row in `read_tokens`
 (migration 29) is unrevoked and unexpired (90 days at most). It reads only by GET, only
-`/ops/failures`, `/ops/builds/{pipeline}`, `/ops/chat/gaps` and `/ops/chat/feedback`, and only
+`/ops/failures`, `/ops/builds/{pipeline}`, its jobs' logs (`/ops/builds/{pipeline}/jobs/{job}/log`),
+`/ops/chat/gaps` and `/ops/chat/feedback`, and only
 its communities: a community's token reads that community's failures and builds (403 for
 another), a token for `*` every community and the chat's records, as an overall admin.
 Everything else answers 403; the console's other routes do not take it, and it is never
@@ -378,6 +503,9 @@ a new platform or variant (a schedule without variants keeps the hash it had). `
 to any signed-in user (the approval in force to admins); a community's admins
 create, change (`PUT` with the `revision` it changes; 409 when another change came
 first), pause, resume and delete them, each change an event with before and after.
+A new schedule's community directory is the console project's `communities/<dir>`
+of that name in any case (refused when there is none, or two that differ only in
+case: admins go by the lowercase name).
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the
@@ -429,20 +557,27 @@ their matrix name, `<platform> <variant>`), today's night, each cell's next atte
 `days` and `time`; `on_commit` says what a change of its followed branches does:
 `""` nothing, `build` a commit run (as above; a schedule stored before keeps
 `build` when it follows branches, and a client that sends no `on_commit` gets
-`build` with a `watch` list), `publish` a publishing run. `publish` turns on
+`build` with a `watch` list). `on_commit` `publish` is refused: a commit never
+triggers a publish (migration 35 turned those schedules' commits into commit
+runs, and canceled their commit-fired publishing builds still queued). `publish` turns on
 **publishing to the final destination**: a publishing run (`fired_by` `publish`,
-`trigger` `time`, `commit` or `manual`) builds the night's cells with `--day=`, so
+`trigger` `time` or `manual`) builds the night's cells with `--day=`, so
 a template's `{day}` is left out and the builds go where a Production build of the
 console goes, with `PUBLISH_CVMFS`, `CVMFS_RELEASE_VIEW` when `release_view` (as a
-night that publishes, `cvmfs`, does), and `NIGHTLY_SUFFIX` ` [publish]`. It fires on a commit (`on_commit` `publish`), at
+night that publishes, `cvmfs`, does), and `NIGHTLY_SUFFIX` ` [publish]`. It fires at
 its own `publish_days` and `publish_time` (`last_published_ms`; 0 days: none),
 and by `POST /ops/schedules/{id}/run {publish: true}` (Publish now). It publishes
-only under the schedule's standing approval in force when it fires (it takes none of
-its runs: those are certified builds'), else it builds only ("built, not published:
-no standing approval"); `/approvals/standing/request` takes a schedule that certifies
+only under the schedule's standing approval in force when it fires, for its
+`certify_groups`, with a run left for each build: one that only publishes takes it
+then (not given back if it is canceled), one that also certifies when it starts.
+That is decided when it fires: revoking the approval before its builds start does not
+stop them publishing, and they build what the followed branches (`@ref`, the recipe
+repositories) hold then, which the approval covers as branch heads, not as commits.
+Else it builds only ("built, not published: no standing approval", or "... has N
+runs left"); `/approvals/standing/request` takes a schedule that certifies
 or publishes. A `PUT` without these fields keeps them as they are. At least one of `nightly`,
-`on_commit` and `publish` is on; `on_commit` `publish` needs `publish`. `publish`,
-`release_view` and `on_commit` `publish` enter `content_sha256` only when set, so
+`on_commit` and `publish` is on. `publish` and
+`release_view` enter `content_sha256` only when set, so
 older schedules keep their hash and turning publishing on needs a new approval.
 Nights, commit runs and publishing runs do not hold each other; `GET
 /ops/schedules` gives `next_publish_ms`, the approval in force to admins of a
@@ -480,6 +615,26 @@ the socket, `BITS_FORGE_OPS_TOKEN`, `BITS_FORGE_READ_TOKEN`,
 `BITS_ADMIN_RESOLVE_TOKEN` and the S3 keys are used as before. `BITS_ORCH_STORE_ANONYMOUS=1` reads a public
 store with unsigned requests (at `BITS_ORCH_S3_ENDPOINT`, https).
 
+**What an approval proves**: each approval record keeps the passkey assertion, the
+challenge it answered, and the binding and nonce the challenge was computed from
+(`approvals.verify_binding`): a pre-approval names its build and groups (a CLI one its
+packages too), a standing approval its schedule's content, a batch's its builds. The
+worker certifies on these rows of `orch.db`, which the backend writes, and does not
+check the assertions again: a backend taken over can write itself an approval. The
+backend is therefore inside the signing trust boundary, although it never holds the
+signer's or the store writer's credentials. The worker checking each assertion against
+a copy of the passkeys of its own is planned.
+
+**The backend's own records**: a store token it issues (`/store/token`, `bits login
+--group`, a build job's, a store-admin action's, with what the action is for) is a
+`store.token` event in the audit chain, written before the token is handed out: when
+it cannot be written, there is no token (503, with the reason; a build job then fails).
+One event per token, so every build needs the chain (`BITS_ORCH_DB`) writable to start:
+a full disk or a locked database stops the builds, not only the audit.
+An admin's read of the store's views is not, nor the worker's own minute tokens for
+`PUT /_admin/written` and the problems read (logged, `principal=worker`). Logins,
+builds started and refusals are log lines (`audit.py`), not chained.
+
 **The outside copy** (`orch/outside.py`, M4): with `BITS_ORCH_AUDIT_URL` and
 `BITS_ORCH_AUDIT_TOKEN`, the worker sends the event log to the audit-log service
 (bits-services `audit-log/`; on the same host for now, on another node later),
@@ -487,4 +642,17 @@ which keeps only what links onto its chain. Each pass it checks the service's he
 seq; a difference (a rewritten database, or one restored from an older copy)
 stops the sending, is recorded as `outside.diverged` and shown by `GET
 /ops/outside`. `python -m console_backend.orch.outside verify` compares the two
-copies event by event; `status` and `clear --by <user>` handle the alarm.
+copies event by event; `status` and `clear --by <user>` handle the alarm. A worker
+that certifies without one says so when it starts (a warning) and in `GET /ops/outside`
+(`configured: false`, `warning`): its chain is then checked only against itself.
+
+**What the database's own checks do not cover**: whatever can write `orch.db` can
+rewrite events and work out every hash again (no trigger refuses an UPDATE or DELETE on
+`events`): a change is found only against the outside copy. The alarm, the
+`outside.head` mark and `outside.behind` are rows of the same database: they guard
+against a file restored or edited, not against a process that writes it. So is the
+digest cache (`shadow.DigestCache`), which takes a store object's key, ETag and size
+for its bytes: an object replaced by one of the same ETag and size is not hashed
+again; the store's first writer per hash and the client's own check of the sha256
+stand behind it. Hence the approvals (above): the backend and the worker are inside
+the signing trust boundary.

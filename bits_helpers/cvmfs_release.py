@@ -21,6 +21,7 @@ import sys
 import tempfile
 
 from bits_helpers.log import error, info, warning
+from bits_helpers.provenance import leaf_pipeline
 
 
 class ReleaseError(Exception):
@@ -58,17 +59,22 @@ def find_boms(s3, bucket, pipeline=None, build_id=None):
     """The BOMs of one build, newest per effective architecture: by the
     pipeline that made it (its index under BUILDS/by-pipeline/), by its build
     id (MANIFESTS/<build_id>/), or by both (that build of that pipeline)."""
-    keys, indexed = None, False
+    keys, indexed, others = None, False, []
     if pipeline:
-        builds = {}
+        builds, bare = {}, set()
         for key in list_keys(s3, bucket, "BUILDS/by-pipeline/%s/" % pipeline):
             try:
                 index = get_json(s3, bucket, key)
             except Exception as exc:
                 raise ReleaseError("unreadable %s: %s" % (key, exc))
             builds[index.get("build_id", "")] = index.get("keys") or []
+            if index.get("compliance_files") is False:
+                bare.add(index.get("build_id", ""))
         if build_id:
             builds = {b: k for b, k in builds.items() if b == build_id}
+        for b in sorted(bare & set(builds)):
+            warning("build %s was published without its NOTICE and source offer "
+                    "(see its publish log)", b)
         if len(builds) > 1:
             raise ReleaseError("pipeline %s published several builds (%s): name one "
                                "with --build-id" % (pipeline, ", ".join(sorted(builds))))
@@ -80,8 +86,11 @@ def find_boms(s3, bucket, pipeline=None, build_id=None):
     if keys is None:
         if not build_id:
             raise ReleaseError("name the build with --pipeline or --build-id")
-        keys = [k for k in list_keys(s3, bucket, "MANIFESTS/%s/" % build_id)
-                if k.endswith(".json")]
+        listed = [k for k in list_keys(s3, bucket, "MANIFESTS/%s/" % build_id)
+                  if k.endswith(".json")]
+        # A pipeline's files only when it is named: anyone's job may name its own here.
+        keys = [k for k in listed if leaf_pipeline(k) in (None, pipeline and str(pipeline))]
+        others = sorted({leaf_pipeline(k) for k in listed} - {None, pipeline and str(pipeline)})
     newest = {}
     for key in keys:
         try:
@@ -93,12 +102,20 @@ def find_boms(s3, bucket, pipeline=None, build_id=None):
             continue
         if not is_bom(bom):
             continue   # NOTICE, SBOMs and other files beside the BOMs
+        named = leaf_pipeline(key)
+        if named is not None and named != str(bom.get("source_pipeline_id", "")):
+            warning("skipping %s: named for pipeline %s, of pipeline %s", key, named,
+                    bom.get("source_pipeline_id"))
+            continue
         if pipeline and str(bom.get("source_pipeline_id", "")) != str(pipeline):
             continue
         arch = bom["effective_architecture"]
         if arch not in newest or bom.get("published_at", "") > newest[arch].get("published_at", ""):
             newest[arch] = bom
     if not newest:
+        if keys is not None and not indexed and others:
+            raise ReleaseError("build %s was published by pipeline %s: name it with --pipeline"
+                               % (build_id, ", ".join(others)))
         raise ReleaseError("no BOM found for this build")
     return [newest[a] for a in sorted(newest)]
 
@@ -242,11 +259,16 @@ def main(argv=None):
                          "attested there. Without it certification is not checked.")
     ap.add_argument("--trust-groups", default="")
     ap.add_argument("--prepub-url", default=os.environ.get("PREPUB_URL", ""))
-    ap.add_argument("--token", default=os.environ.get("PREPUB_API_TOKEN", ""))
+    ap.add_argument("--token", default=None,
+                    help="prepub's token (default: $PREPUB_API_TOKEN, which is the place for it)")
     ap.add_argument("--bearer-auth", action="store_true")
     ap.add_argument("--work-dir", default="",
                     help="where to put fetched tarballs (default: a temporary directory)")
     a, rest = ap.parse_known_args(argv)
+    if a.token is not None:
+        from bits_helpers.log import warn_secret_option
+        warn_secret_option("--token", "PREPUB_API_TOKEN")
+    a.token = a.token or os.environ.get("PREPUB_API_TOKEN", "")
     if not (a.pipeline or a.bom_build_id):
         ap.error("name the build with --pipeline and/or --build-id")
 
@@ -289,14 +311,14 @@ def main(argv=None):
         from bits_helpers.cvmfs_publish import main as publish_main
         argv2 = ["--manifest", path, "--repo", a.repo, "--tars-root", tars_root,
                  "--arch", arch, "--release-view", "--wait",
-                 "--prepub-url", a.prepub_url, "--token", a.token,
+                 "--prepub-url", a.prepub_url,
                  "--tmpl-prefix", a.tmpl_prefix, "--prefix-fallback", a.prefix_fallback,
                  "--platform", a.platform, "--install-dir", a.install_dir, "--user", a.user,
                  "--build-id", str(a.pipeline or manifest["source_pipeline_id"]
                                    or manifest["build_id"])]
         if a.bearer_auth:
             argv2.append("--bearer-auth")
-        return publish_main(argv2 + rest)
+        return publish_main(argv2 + rest, token=a.token)
     except ReleaseError as exc:
         error("bits cvmfs release: %s", exc)
         return 1

@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 
 from fastapi.testclient import TestClient
@@ -49,14 +50,18 @@ class TestCliPreapprove(unittest.TestCase):
     def _request(self, groups=("lcg",), boms=None, build_id=BID):
         body = {"build_id": build_id, "groups": list(groups), "host": "lxplus9", "user": "alice",
                 "boms": boms if boms is not None else [_bom(), _bom("shared", pkgs=(("data", "h3"),))]}
-        return self.client.post("/preapprove/cli/request", content=json.dumps(body))
+        r = self.client.post("/preapprove/cli/request", content=json.dumps(body))
+        if r.status_code == 200:          # the code the terminal prints, typed on the page
+            self.__dict__.setdefault("codes", {})[r.json()["request_id"]] = r.json()["code"]
+        return r
 
-    def _approve(self, rid, assertion=None):
+    def _approve(self, rid, assertion=None, code=None):
         if assertion is None:
             pend = self.client.get("/preapprove/cli/" + rid).json()
             assertion = _assertion(self.device, pend["publicKey"])
         self.last = assertion
-        return self.client.post("/preapprove/cli/%s/approve" % rid, json={"assertion": assertion})
+        return self.client.post("/preapprove/cli/%s/approve" % rid, json={
+            "assertion": assertion, "code": code or self.codes.get(rid)})
 
     def test_full_flow_records_bound_preapproval(self):
         r = self._request()
@@ -66,7 +71,11 @@ class TestCliPreapprove(unittest.TestCase):
         self.assertEqual(r.json()["packages"], 3)
         self.assertEqual(self.client.get("/preapprove/cli/%s/result" % rid).json()["status"], "pending")
         pend = self.client.get("/preapprove/cli/" + rid).json()
-        self.assertEqual((pend["code"], pend["build_id"], pend["verified"]), (code, BID, False))
+        self.assertEqual((pend["build_id"], pend["verified"]), (BID, False))
+        self.assertNotIn(code, json.dumps(pend))           # typed by the approver, never shown
+        self.assertEqual(pend["seen"]["address"], "testclient")   # V7: as the server saw it
+        self.assertLess(abs(pend["seen"]["asked_ms"] / 1000 - time.time()), 60)
+        self.assertEqual(self._approve(rid, code="WRONG1").status_code, 403)
         self.assertEqual(sorted(pend["architectures"]), ["shared", "x86_64-el9-gcc14-opt"])
         self.assertEqual(self._approve(rid).status_code, 200)
         res = self.client.get("/preapprove/cli/%s/result" % rid).json()
@@ -74,10 +83,29 @@ class TestCliPreapprove(unittest.TestCase):
         pre = main.preapprovals.get(BID)
         self.assertEqual((pre["status"], pre["user"], pre["via"], pre["groups"]),
                          ("approved", "alice", "cli", ["lcg"]))
-        self.assertIn(("shared", "h3", SHA, "data", "1.0"), [tuple(p) for p in pre["packages"]])
+        self.assertIn(("shared", "h3", SHA, "data", "1.0", ""), [tuple(p) for p in pre["packages"]])
         # handled: a second approve is refused
         self.assertEqual(self._approve(rid, assertion=self.last).status_code, 400)
         self.assertEqual(self.client.get("/preapprove/cli/" + rid).json()["status"], "approved")
+
+    def test_uploads_by_people_are_shown_and_bound(self):
+        bom = _bom()
+        bom["packages"][0]["stored_by"] = "bob"           # kept bob's upload of ROOT
+        bom["packages"][1]["stored_by"] = "build:7"       # another build's: not a person's
+        bad = json.loads(json.dumps(bom))
+        bad["packages"][0]["stored_by"] = "bob\u202e"      # not printable: refused
+        self.assertEqual(self._request(boms=[bad]).status_code, 400)
+        other = _bom("shared", pkgs=(("data", "h3"),))
+        other["packages"][0]["stored_by"] = "unknown"     # the store did not say
+        rid = self._request(boms=[bom, other]).json()["request_id"]
+        pend = self.client.get("/preapprove/cli/" + rid).json()
+        self.assertEqual(pend["uploads"], [{"arch": "x86_64-el9-gcc14-opt", "package": "ROOT",
+                                            "version": "1.0", "by": "bob"}])
+        self.assertEqual(pend["uploads_unknown"], 1)
+        self.assertEqual(self._approve(rid).status_code, 200)
+        bound = {tuple(p)[:2] + tuple(p)[5:] for p in main.preapprovals.get(BID)["packages"]}
+        self.assertEqual(bound, {("x86_64-el9-gcc14-opt", "h1", "bob"), ("x86_64-el9-gcc14-opt", "h2", "build:7"),
+                                 ("shared", "h3", "unknown")})
 
     def test_non_admin_denied_nothing_recorded(self):
         rid = self._request(groups=("atlas",)).json()["request_id"]

@@ -5,10 +5,10 @@ which platforms, on which weekdays at what time of the bits instance's time zone
 
 A schedule (a slot) has three scenarios, each on or off: its nightly (days, time;
 it publishes, with cvmfs, by the CVMFS templates with {day} the night's weekday),
-what a commit to the branches it follows does (on_commit: build only, or build
-and publish), and publishing to the final destination (publish: the templates
-without {day}, as a Production build from the console does; on a commit with
-on_commit=publish, at its own publish_days/publish_time, or by Publish now).
+what a commit to the branches it follows does (on_commit: build, never publish:
+a commit is CI), and publishing to the final destination (publish: the templates
+without {day}, as a Production build from the console does; at its own
+publish_days/publish_time, or by Publish now).
 
 A schedule (a row of the nightly matrix) builds one package at one version, with
 one defaults chain and recipe repositories, on several platforms, and each of
@@ -17,6 +17,10 @@ hash covers what is built and where it goes, not when: a standing approval is
 bound to it (approvals.standing_subject("schedule:<id>", sha256)), so moving a
 nightly to another time keeps its approval and adding a platform needs a new one.
 Every change is an event with what it was before and after.
+
+A schedule with head builds its package's development head (master): the scans
+take its findings that a release fixes as not affecting it (sbom_scan.head_fix).
+It is a claim about the scans, not what is built, so not in the content hash.
 """
 
 import datetime as dt
@@ -25,6 +29,7 @@ import json
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .. import build_args
 from . import db, events
 
 # Matched whole (fullmatch), ASCII only: these become CI variables and bits arguments.
@@ -46,7 +51,7 @@ MAX_PLATFORMS = 32
 MAX_VARIANTS = 16
 MAX_CELLS = 64                     # platforms x variants: the builds of one night
 PUBLISH_PATHS = ("", "ingest", "ingest-batch", "staged")   # "": the build job's default, ingest
-ON_COMMIT = ("", "build", "publish")        # what a commit to a followed branch does
+ON_COMMIT = ("", "build")                   # what a commit to a followed branch does
 SCENARIO_FIELDS = ("nightly", "on_commit", "publish", "publish_days", "publish_time", "release_view")
 MAX_CHAIN = 160                    # a variant::defaults, leaving room for a community's overlay
 MAX_WATCHES = 8
@@ -107,8 +112,9 @@ def check(p, community):
     s["defaults"] = _text(p, "defaults", DEFAULTS_RE, "a defaults chain (a::b), or empty")
     repos = [r for r in _text(p, "extra_repos", _REPOS, "url@branch;...").split(";") if r]
     for r in repos:
-        if not _REPO.fullmatch(r):
-            raise Invalid("extra_repos: %r is not https://host/path[@branch]" % r)
+        if not build_args.RECIPE_REPO.fullmatch(r):
+            raise Invalid("extra_repos: %r is not https://github.com|gitlab.cern.ch|gitlab.com"
+                          "/path[@branch]" % r)
     s["extra_repos"] = ";".join(repos)
     watch = [w for w in _text(p, "watch", _REPOS, "url@branch;...").split(";") if w]
     for w in watch:
@@ -147,6 +153,17 @@ def check(p, community):
     s["extra_build_args"] = _text(p, "extra_build_args", _ARGS, "bits build arguments without quotes")
     if re.search(r"(^|\s)--defaults(=|\s|$)", s["extra_build_args"]):
         raise Invalid("extra_build_args: give the defaults in defaults (the build job resolves its CVMFS target with them)")
+    # What the nights' builds will give bits (nightlies.build_args), as their pipeline checks it
+    chains = ["::".join(filter(None, (c, s["defaults"]))) for c in s["variants"] or [""]]
+    words = [w for c in chains if c for w in ("--defaults", c)]
+    words += [w for k, v in s["set"].items() for w in ("--set", "%s=%s" % (k, v))] + s["extra_build_args"].split()
+    why = build_args.problem(words)
+    if why:
+        raise Invalid("its bits build arguments: %s" % why)
+    given = {w.split("=", 1)[0] for w in s["extra_build_args"].split()} \
+        & {"--docker", "--docker-image", "-a", "--architecture"}
+    if given:
+        raise Invalid("extra_build_args: %s come from the platform" % ", ".join(sorted(given)))
     days = p.get("days", EVERY_DAY)
     if isinstance(days, bool) or not isinstance(days, int) or not 0 < days <= EVERY_DAY:
         raise Invalid("days: a weekday mask, 1 (Monday) to 127 (every day)")
@@ -155,20 +172,21 @@ def check(p, community):
     s["nightly"] = _flag(p, "nightly", True)
     # A client that predates on_commit: a watch list builds, as it did.
     s["on_commit"] = p.get("on_commit", "build" if s["watch"] else "")
+    if s["on_commit"] == "publish":
+        raise Invalid("on_commit: publish is retired: a commit builds (build); publish at the"
+                      " schedule's own times or by Publish now")
     if s["on_commit"] not in ON_COMMIT:
-        raise Invalid("on_commit: build, publish, or empty for nothing")
+        raise Invalid("on_commit: build, or empty for nothing")
     if s["on_commit"] and not s["watch"]:
-        raise Invalid("watch: the branches whose commits %s" % (
-            "are built" if s["on_commit"] == "build" else "are built and published"))
+        raise Invalid("watch: the branches whose commits are built")
     s["publish"] = _flag(p, "publish")
-    if s["on_commit"] == "publish" and not s["publish"]:
-        raise Invalid("on_commit: publish needs publishing to the final destination on")
     pdays = p.get("publish_days", 0)
     if isinstance(pdays, bool) or not isinstance(pdays, int) or not 0 <= pdays <= EVERY_DAY:
         raise Invalid("publish_days: a weekday mask, 0 (no time of its own) to 127 (every day)")
     s["publish_days"] = pdays if s["publish"] else 0
     s["publish_time"] = _text(p, "publish_time", _TIME, "HH:MM") if s["publish_days"] else ""
     s["release_view"] = _flag(p, "release_view")
+    s["head"] = _flag(p, "head")
     if not (s["nightly"] or s["on_commit"] or s["publish"]):
         raise Invalid("nightly, on_commit, publish: turn on at least one")
     s["certify"], s["cvmfs"] = _flag(p, "certify"), _flag(p, "cvmfs")
@@ -199,15 +217,13 @@ _CONTENT = ("community", "package", "version", "defaults", "extra_repos", "set",
 
 def content_sha256(s):
     """What is built and where it goes, not when (days, time, the watch list), whether
-    (enabled) or by which route (publish_path, direct_s3). Variants, publishing on a
-    commit or to the final destination and the release view count only when set: a
-    schedule without keeps its hash."""
+    (enabled) or by which route (publish_path, direct_s3). Variants, publishing to the
+    final destination and the release view count only when set: a schedule without
+    keeps its hash."""
     content = {k: s[k] for k in _CONTENT}
     for k in ("variants", "publish", "release_view"):   # only when set: older schedules keep their hash
         if s.get(k):
             content[k] = s[k]
-    if s.get("on_commit") == "publish":
-        content["on_commit"] = "publish"
     text = json.dumps(content, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -284,7 +300,8 @@ def _row(r):
     d = dict(r)
     for k in ("set", "platforms", "certify_groups", "variants"):
         d[k] = json.loads(d.pop("set_vars") if k == "set" else d[k])
-    for k in ("rebuild", "debug", "certify", "cvmfs", "enabled", "nightly", "publish", "release_view"):
+    for k in ("rebuild", "debug", "certify", "cvmfs", "enabled", "nightly", "publish", "release_view",
+              "head"):
         d[k] = bool(d[k])
     return d
 
@@ -315,14 +332,15 @@ def _store(conn, s, sid=None):
             "platforms", "rebuild", "debug", "jobs", "extra_build_args", "days", "time", "certify",
             "cvmfs", "certify_groups", "enabled", "variants", "watch", "content_sha256",
             "publish_path", "direct_s3", "nightly", "on_commit", "publish", "publish_days",
-            "publish_time", "release_view")
+            "publish_time", "release_view", "head", "head_by")
     vals = (s["community"], s["community_dir"], s["name"], s["package"], s["version"], s["defaults"], s["extra_repos"],
             json.dumps(s["set"]), json.dumps(s["platforms"]), int(s["rebuild"]), int(s["debug"]),
             s["jobs"], s["extra_build_args"], s["days"], s["time"], int(s["certify"]),
             int(s["cvmfs"]), json.dumps(s["certify_groups"]), int(s["enabled"]),
             json.dumps(s["variants"]), s["watch"], content_sha256(s),
             s["publish_path"], s["direct_s3"], int(s["nightly"]), s["on_commit"], int(s["publish"]),
-            s["publish_days"], s["publish_time"], int(s["release_view"]))
+            s["publish_days"], s["publish_time"], int(s["release_view"]), int(s["head"]),
+            s.get("head_by", ""))
     return cols, vals
 
 
@@ -338,7 +356,7 @@ def create(conn, s, user):
     now = db.now_ms()
     with db.transaction(conn):
         _taken(conn, s)
-        cols, vals = _store(conn, s)
+        cols, vals = _store(conn, dict(s, head_by=user if s["head"] else ""))
         cur = conn.execute("INSERT INTO schedules (%s, revision, last_fired_ms, last_published_ms,"
                            " created_by, created_ms, updated_by, updated_ms) VALUES (%s, 1, ?, ?, ?, ?, ?, ?)"
                            % (", ".join(cols), ", ".join("?" * len(cols))),
@@ -365,7 +383,10 @@ def update(conn, sid, s, user, revision):
         if revision != old["revision"]:
             raise Conflict("changed since: revision %d, not %d" % (old["revision"], revision))
         _taken(conn, s, sid)
-        cols, vals = _store(conn, dict(s, enabled=old["enabled"], community_dir=old["community_dir"]))
+        # Who claims the development head: whoever turned it on (sbom_scan.head_claims says so).
+        head_by = (old["head_by"] if old["head"] else user) if s["head"] else ""
+        cols, vals = _store(conn, dict(s, enabled=old["enabled"], community_dir=old["community_dir"],
+                                       head_by=head_by))
         conn.execute("UPDATE schedules SET %s, revision = revision + 1, updated_by = ?, updated_ms = ?,"
                      " last_fired_ms = MAX(last_fired_ms, ?), last_published_ms = MAX(last_published_ms, ?)"
                      " WHERE id = ?" % ", ".join("%s = ?" % c for c in cols), vals + (user, now, now, now, int(sid)))

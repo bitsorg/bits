@@ -61,6 +61,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -125,26 +126,58 @@ _MARKERS = {
 }
 
 
-def run_prepare(cmd):
+# The prepares of one run (its base retries too) hold the host's lock at most this
+# long; the next prepare waits that and a minute more, so one that hangs is stopped
+# before the prepare waiting behind it gives up.
+PREPARE_TIMEOUT_S = 1800
+LOCK_MARGIN_S = 60
+
+
+class PrepareTimeout(StageError):
+    """The prepare ran out of its time and was stopped."""
+
+
+def run_prepare(cmd, timeout=PREPARE_TIMEOUT_S):
     """Run the prepare, streaming its output, and report what it printed.
 
-    Returns (exit_code, set_of_marker_names).
+    Returns (exit_code, set_of_marker_names); PrepareTimeout when it ran over
+    *timeout* seconds (it is stopped: TERM, then KILL).
 
     The child's output is streamed rather than captured-then-printed so a long
     ingest still shows progress in the job log as it happens. It goes to
     STDERR: this command's stdout is a contract -- the two assignments and
     nothing else, so `eval "$(bits cvmfs-stage)"` works.
     """
-    seen = set()
+    seen, stopped = set(), []
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    for raw in proc.stdout:
-        line = raw.decode("utf-8", errors="replace")
-        for name, marker in _MARKERS.items():
-            if marker in line:
-                seen.add(name)
-        sys.stderr.write(line)
-    sys.stderr.flush()
-    return proc.wait(), seen
+
+    def stop():
+        if proc.poll() is not None:       # it ended just now: not stopped
+            return
+        stopped.append(True)
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    timer = threading.Timer(timeout, stop)
+    timer.daemon = True
+    timer.start()
+    try:
+        for raw in proc.stdout:
+            line = raw.decode("utf-8", errors="replace")
+            for name, marker in _MARKERS.items():
+                if marker in line:
+                    seen.add(name)
+            sys.stderr.write(line)
+        sys.stderr.flush()
+        rc = proc.wait()
+    finally:
+        timer.cancel()
+        proc.stdout.close()
+    if stopped:
+        raise PrepareTimeout("the prepare ran out of its time and was stopped")
+    return rc, seen
 
 
 def find_s3_conf(repo, explicit=None):
@@ -181,7 +214,7 @@ def find_s3_conf(repo, explicit=None):
 
 
 @contextlib.contextmanager
-def prepare_lock(repo, spool=None, timeout=1800):
+def prepare_lock(repo, spool=None, timeout=PREPARE_TIMEOUT_S, holder=""):
     """Serialise prepares for one repository on this host.
 
     `cvmfs_server` holds a per-repository lock around a transaction. Calling
@@ -203,7 +236,8 @@ def prepare_lock(repo, spool=None, timeout=1800):
 
     This costs nothing that matters: the parallelism staged publishing buys is across the
     runner fleet, not within one host, and a prepare that waits is still off the
-    publisher's critical path.
+    publisher's critical path. The lock file names its holder (*holder*, the pid,
+    since when), which a prepare waiting for it says.
     """
     spool = spool or "/var/spool/cvmfs/%s" % repo
     lock_dir = os.path.join(spool, "tmp")
@@ -213,13 +247,21 @@ def prepare_lock(repo, spool=None, timeout=1800):
         raise StageError("cannot create %s for the prepare lock: %s" % (lock_dir, exc))
     lock_path = os.path.join(lock_dir, ".bits-cvmfs-stage.lock")
 
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+    except OSError as exc:   # another user's lock in a shared spool
+        raise StageError("cannot open the prepare lock %s: %s" % (lock_path, exc))
+    def held_by():
+        try:
+            return os.pread(fd, 512, 0).decode("utf-8", "replace").strip() or "unknown"
+        except OSError:
+            return "unknown"
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            print("[cvmfs-stage] waiting for another prepare of %s on this host"
-                  % repo, file=sys.stderr)
+            print("[cvmfs-stage] waiting for another prepare of %s on this host (%s)"
+                  % (repo, held_by()), file=sys.stderr)
             deadline = time.time() + timeout
             while True:
                 try:
@@ -229,9 +271,15 @@ def prepare_lock(repo, spool=None, timeout=1800):
                     if time.time() > deadline:
                         raise StageError(
                             "timed out after %ds waiting for another prepare of "
-                            "%s on this host (lock: %s)"
-                            % (timeout, repo, lock_path))
+                            "%s on this host (%s; lock: %s)"
+                            % (timeout, repo, held_by(), lock_path))
                     time.sleep(1)
+        try:      # who holds it now: for a prepare that waits
+            os.ftruncate(fd, 0)
+            os.pwrite(fd, ("%s pid %d since %s\n" % (holder or "a prepare", os.getpid(),
+                       time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))).encode(), 0)
+        except OSError:
+            pass
         yield
     finally:
         try:
@@ -296,6 +344,11 @@ def main(argv=None):
                          "and -n removes exactly that. Off "
                          "by default; prove a full pipeline run is clean before "
                          "turning it on.")
+    ap.add_argument("--prepare-timeout", type=int, default=PREPARE_TIMEOUT_S,
+                    help="stop the prepare when it (its base retries included) "
+                         "runs longer than this many seconds (default %d); "
+                         "another prepare waits for the lock a minute more"
+                         % PREPARE_TIMEOUT_S)
     ap.add_argument("--base-retries", type=int, default=4,
                     help="re-read the base and re-prepare this many times when "
                          "the repository head moves mid-prepare")
@@ -517,8 +570,11 @@ def main(argv=None):
                 # Lock lifted only with -n (gated above): concurrent prepares
                 # are safe once the shared statistics DB is out of the picture.
                 prepare_cm = (contextlib.nullcontext() if a.no_prepare_lock
-                              else prepare_lock(a.repo, a.spool or None))
+                              else prepare_lock(a.repo, a.spool or None,
+                                                timeout=a.prepare_timeout + LOCK_MARGIN_S,
+                                                holder="job %s on %s" % (a.job_id, a.host)))
                 with prepare_cm:
+                    deadline = time.monotonic() + a.prepare_timeout
                     # RETRY ON A MOVED BASE: the base is read
                     # from stratum0 moments before swissknife reads the same
                     # manifest, and prepub commits an earlier package in
@@ -533,7 +589,12 @@ def main(argv=None):
                     # base, and silently substituting a different one would
                     # publish against something they did not ask for.
                     for attempt in range(1, max(1, a.base_retries) + 1):
-                        rc, seen = run_prepare(cmd)
+                        try:
+                            rc, seen = run_prepare(cmd, timeout=max(1, deadline - time.monotonic()))
+                        except PrepareTimeout:
+                            raise StageError(
+                                "the prepare (attempt %d) ran over the run's %d s and was "
+                                "stopped (--prepare-timeout)" % (attempt, a.prepare_timeout))
                         if "path_exists" in seen and not a.replace:
                             # ASK the repository rather than assert. The
                             # constraint says only "this path is added twice";
@@ -607,8 +668,15 @@ def main(argv=None):
                                 "racing a commit." % attempt)
                         # Scratch may hold partial state from the failed run.
                         shutil.rmtree(tmp, ignore_errors=True)
-                        os.makedirs(tmp, exist_ok=True)
-                        new_base = fetch_published_root(stratum0)
+                        try:
+                            os.makedirs(tmp, exist_ok=True)
+                        except OSError as exc:
+                            raise StageError("cannot recreate %s: %s" % (tmp, exc))
+                        try:
+                            new_base = fetch_published_root(stratum0)
+                        except Exception as exc:   # not the swissknife: say what failed
+                            raise StageError("cannot read the current root from %s: %s"
+                                             % (stratum0, exc))
                         print("[cvmfs-stage] base moved %s -> %s; re-preparing "
                               "(attempt %d of %d)"
                               % (base, new_base, attempt + 1,

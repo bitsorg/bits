@@ -14,6 +14,7 @@ actually approved before anything is signed.
 """
 
 import os
+import re
 
 from bits_helpers.log import warning
 from bits_helpers import site
@@ -154,35 +155,31 @@ class GitLabForge(Forge):
     """
 
     def __init__(self, api_url, project_id, mr_iid, token, commit_sha=None,
-                 timeout=15):
+                 timeout=15, branch=None):
         self.api_url = api_url.rstrip("/")
         self.project_id = str(project_id)
         self.mr_iid = str(mr_iid) if mr_iid else None
         self.commit_sha = commit_sha
+        self.branch = branch
         self.token = token
         self.timeout = timeout
 
     @classmethod
     def from_env(cls, env=None):
-        """Build from GitLab CI variables, or return None if it can't identify an MR.
+        """Build from GitLab CI variables, or return None if it can't identify a commit.
 
-        Works both in a merge-request pipeline (``CI_MERGE_REQUEST_IID``) and in
-        the post-merge branch pipeline, where the MR is resolved from the merged
-        commit (``CI_COMMIT_SHA``) — the realistic place the signing job runs.
+        The MR is the merged one of the commit (``CI_COMMIT_SHA``): the post-merge
+        branch pipeline the signing job runs in. An open MR's approvals never count.
         """
         env = env if env is not None else os.environ
         api = env.get("CI_API_V4_URL")
         pid = env.get("CI_PROJECT_ID")
-        iid = env.get("CI_MERGE_REQUEST_IID") or env.get("CI_OPEN_MERGE_REQUESTS")
         sha = env.get("CI_COMMIT_SHA")
         token = (env.get("BITS_FORGE_TOKEN") or env.get("GITLAB_TOKEN")
                  or env.get("CI_JOB_TOKEN"))
-        if not (api and pid and token and (iid or sha)):
+        if not (api and pid and token and sha):
             return None
-        # CI_OPEN_MERGE_REQUESTS is "group/proj!iid,…"; take the first iid.
-        if iid and "!" in str(iid):
-            iid = str(iid).split(",")[0].split("!")[-1]
-        return cls(api, pid, iid, token, commit_sha=sha)
+        return cls(api, pid, None, token, commit_sha=sha, branch=env.get("CI_COMMIT_BRANCH"))
 
     def _get(self, path):
         import requests
@@ -192,15 +189,19 @@ class GitLabForge(Forge):
         return resp.json()
 
     def _resolve_iid(self):
-        """Return the MR iid, resolving it from the merged commit if needed."""
-        if self.mr_iid:
-            return self.mr_iid
+        """Return the iid of a merged MR: the given one, else the commit's."""
+        if self.mr_iid:   # only once merged: approvals of an open MR do not count
+            mr = self._get("merge_requests/%s" % self.mr_iid) or {}
+            return self.mr_iid if mr.get("state") == "merged" else None
         if not self.commit_sha:
             return None
         mrs = self._get("repository/commits/%s/merge_requests" % self.commit_sha) or []
-        # Only a *merged* MR certifies. Never fall back to an open/unmerged MR:
-        # an approval on some unrelated MR touching this commit must not count.
-        merged = [m for m in mrs if (m or {}).get("state") == "merged"]
+        # Only the MR that merged this commit (its merge, squash or head commit)
+        # into this branch: not an open one, nor an older one that contains it.
+        merged = [m for m in mrs if (m or {}).get("state") == "merged"
+                  and (not self.branch or m.get("target_branch") == self.branch)
+                  and self.commit_sha in (m.get("merge_commit_sha"),
+                                          m.get("squash_commit_sha"), m.get("sha"))]
         if merged:
             self.mr_iid = str(merged[0].get("iid"))
         return self.mr_iid
@@ -279,30 +280,6 @@ def resolve_gitlab_token(explicit=None):
     return None
 
 
-def parse_git_remote(url):
-    """Return ``(api_url, project_path)`` from a git remote URL, or ``(None, None)``.
-
-    Handles ``ssh://git@host:port/path/repo.git``, scp-style ``git@host:path/repo.git``,
-    and ``https://host/path/repo.git``. The API base is ``https://<host>/api/v4``;
-    triggering a pipeline always uses this HTTPS API + a PAT, even when the repo is
-    pushed over SSH.
-    """
-    from urllib.parse import urlparse
-    u = (url or "").strip()
-    host = path = None
-    if u.startswith(("ssh://", "http://", "https://")):
-        p = urlparse(u)
-        host, path = p.hostname, p.path.lstrip("/")
-    elif "@" in u and ":" in u:
-        hostpart, path = u.split(":", 1)
-        host = hostpart.split("@")[-1]
-    if not host or not path:
-        return (None, None)
-    if path.endswith(".git"):
-        path = path[:-4]
-    return ("https://%s/api/v4" % host, path.strip("/"))
-
-
 def gitlab_create_pipeline(api_url, token, project, ref="main", variables=None,
                            timeout=30) -> dict:
     """Create a pipeline on *ref* as the PAT owner. Returns ``{id, web_url}``.
@@ -323,11 +300,6 @@ def gitlab_create_pipeline(api_url, token, project, ref="main", variables=None,
     return {"id": data.get("id"), "web_url": data.get("web_url")}
 
 
-def _gl_project_url(api_url, project):
-    from urllib.parse import quote
-    return "%s/projects/%s" % (api_url.rstrip("/"), quote(str(project), safe=""))
-
-
 def _gl_ok(resp):
     """raise_for_status, but include GitLab's response body (it explains 400s)."""
     if not getattr(resp, "ok", True):
@@ -341,131 +313,21 @@ def _gl_ok(resp):
     return resp
 
 
-def gitlab_default_branch(api_url, token, project, timeout=15):
-    """Return the project's default branch (e.g. ``main`` or ``master``)."""
-    import requests
-    resp = requests.get(_gl_project_url(api_url, project),
-                        headers={"PRIVATE-TOKEN": token}, timeout=timeout)
-    _gl_ok(resp)
-    return (resp.json() or {}).get("default_branch")
+# The least GitLab access level (Developer) at which a group member counts.
+MEMBER_ACCESS_LEVEL = 30
+# Not people: access-token bots (group_355494_bot_<hash>; once project_7_bot, _bot2)
+# and service accounts.
+_BOT_USER = re.compile(r"^(?:(?:group|project)_\d+_bot(?:\d*$|_)|service_account_)")
 
 
-def gitlab_create_commit(api_url, token, project, branch, start_branch,
-                         file_path, content, message, timeout=30) -> dict:
-    """Create *branch* off *start_branch* with one commit (commits API).
-
-    *file_path*/*content* name a single file, or *file_path* may be a list of
-    ``(path, content)`` pairs (with *content* ignored) so one commit can add
-    several files — e.g. one per-platform BOM each for a multi-arch build.
-    """
-    import requests
-    files = file_path if isinstance(file_path, (list, tuple)) else [(file_path, content)]
-    payload = {
-        "branch": branch, "start_branch": start_branch, "commit_message": message,
-        "actions": [{"action": "create", "file_path": p, "content": c}
-                    for p, c in files],
-    }
-    resp = requests.post("%s/repository/commits" % _gl_project_url(api_url, project),
-                         headers={"PRIVATE-TOKEN": token}, json=payload, timeout=timeout)
-    _gl_ok(resp)
-    return resp.json() or {}
-
-
-def gitlab_create_merge_request(api_url, token, project, source_branch, target_branch,
-                                title, description="", timeout=30) -> dict:
-    """Open an MR; returns ``{iid, web_url}``."""
-    import requests
-    payload = {"source_branch": source_branch, "target_branch": target_branch,
-               "title": title, "description": description,
-               "remove_source_branch": True}
-    resp = requests.post("%s/merge_requests" % _gl_project_url(api_url, project),
-                         headers={"PRIVATE-TOKEN": token}, json=payload, timeout=timeout)
-    _gl_ok(resp)
-    data = resp.json() or {}
-    return {"iid": data.get("iid"), "web_url": data.get("web_url")}
-
-
-# Merge statuses that pass by themselves: GitLab is still working out whether
-# the MR can merge (it rechecks every open MR when the target branch moves, e.g.
-# after another certification merged). detailed_merge_status, and the older
-# merge_status values.
-_MERGE_PENDING = frozenset({"unchecked", "checking", "preparing", "approvals_syncing",
-                            "mergeable", "can_be_merged", "cannot_be_merged_recheck"})
-
-
-def gitlab_merge_mr(api_url, token, project, iid, timeout=30, sha=None, wait=300,
-                    sleep=None, clock=None) -> dict:
-    """Merge an MR (PUT …/merge). Raises on failure (e.g. not mergeable).
-
-    A refusal while GitLab is still checking the MR's mergeability (or still
-    merging it: state locked) is retried for up to *wait* seconds; any other
-    refusal (conflict, draft, closed, pipeline required…) raises at once, naming
-    the status. With *sha*, only that head commit is merged (GitLab refuses with
-    409 if the MR moved on since it was validated), and an MR found merged
-    already counts only if *sha* is what was merged.
-    """
-    import time
-    import requests
-    sleep = sleep or time.sleep
-    clock = clock or time.monotonic
-    url = "%s/merge_requests/%s" % (_gl_project_url(api_url, project), iid)
-    headers = {"PRIVATE-TOKEN": token}
-    deadline = clock() + wait
-    pause = 3
-    while True:
-        try:
-            resp = requests.put(url + "/merge", headers=headers,
-                                json={"sha": sha} if sha else None, timeout=timeout)
-        except requests.exceptions.Timeout:
-            resp = None                       # it may have merged: look at the MR
-        if resp is not None and resp.status_code not in (405, 406, 422):
-            _gl_ok(resp)
-            return resp.json() or {}
-        info = requests.get(url, headers=headers, timeout=timeout)
-        _gl_ok(info)
-        mr = info.json() or {}
-        status = mr.get("detailed_merge_status") or mr.get("merge_status") or "?"
-        code = resp.status_code if resp is not None else "timeout"
-        if mr.get("state") == "merged":
-            if sha and mr.get("sha") == sha:
-                return mr
-            raise RuntimeError("MR !%s is merged already, %s" % (
-                iid, "at %s, not the validated %s" % (mr.get("sha"), sha) if sha
-                else "and which commit was validated is not known"))
-        if not (mr.get("state") == "locked"
-                or (mr.get("state") == "opened" and status in _MERGE_PENDING)):
-            raise RuntimeError("GitLab refused to merge MR !%s: %s (state %s, %s)"
-                               % (iid, status, mr.get("state"), code))
-        if clock() + pause > deadline:
-            raise RuntimeError("GitLab refused to merge MR !%s for %ds: still %s"
-                               % (iid, wait, status))
-        warning("MR !%s not mergeable yet (%s); trying again in %ds", iid, status, pause)
-        sleep(pause)
-        pause = min(pause * 2, 30)
-
-
-def gitlab_mr_author(api_url, token, project, iid, timeout=15):
-    """Return the username that opened MR *iid* (the certification initiator)."""
-    import requests
-    resp = requests.get("%s/merge_requests/%s" % (_gl_project_url(api_url, project), iid),
-                        headers={"PRIVATE-TOKEN": token}, timeout=timeout)
-    _gl_ok(resp)
-    return ((resp.json() or {}).get("author") or {}).get("username")
-
-
-def gitlab_mr_iid_for_commit(api_url, token, project, sha, timeout=15):
-    """Return the iid of the merged MR that introduced *sha*, or None."""
-    import requests
-    resp = requests.get(
-        "%s/repository/commits/%s/merge_requests" % (_gl_project_url(api_url, project), sha),
-        headers={"PRIVATE-TOKEN": token}, timeout=timeout)
-    _gl_ok(resp)
-    merged = [m for m in (resp.json() or []) if (m or {}).get("state") == "merged"]
-    return merged[0].get("iid") if merged else None
+def is_bot(member):
+    """Whether a GitLab user/member record is an access-token bot or service account."""
+    return bool(member.get("bot")) or bool(_BOT_USER.match(str(member.get("username") or "")))
 
 
 def gitlab_group_members(api_url, token, group_ref, timeout=15, inherited=True) -> set:
-    """Return the set of usernames in a GitLab group.
+    """Return the set of usernames of the active, unexpired members of a GitLab group
+    at Developer level or above (a Guest, Reporter, blocked account or bot does not count).
 
     *group_ref* is a group path (``cern/bits-admins``) or numeric id. Paginates
     ``GET /groups/<ref>/members/all`` (inherited members included) by default, or
@@ -478,17 +340,27 @@ def gitlab_group_members(api_url, token, group_ref, timeout=15, inherited=True) 
     base = "%s/groups/%s/%s" % (api_url.rstrip("/"),
                                 quote(str(group_ref), safe=""),
                                 "members/all" if inherited else "members")
-    members, page = set(), 1
+    import time
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    members, listed, page = set(), 0, 1
     while True:
         resp = requests.get(base, headers={"PRIVATE-TOKEN": token},
                             params={"per_page": 100, "page": page}, timeout=timeout)
         _gl_ok(resp)
         data = resp.json() or []
         for m in data:
-            u = (m or {}).get("username")
-            if u:
+            m = m or {}
+            u = m.get("username")
+            listed += bool(u)
+            if u and m.get("state") == "active" \
+               and m.get("membership_state", "active") in (None, "active") \
+               and (m.get("access_level") or 0) >= MEMBER_ACCESS_LEVEL and not is_bot(m) \
+               and not (m.get("expires_at") and str(m["expires_at"])[:10] <= today):
                 members.add(u.lower())
         if len(data) < 100:
+            if listed and not members:
+                warning("GitLab group %s: none of its %d member(s) counts (active, unexpired, "
+                        "Developer or above, not a bot): it counts nobody", group_ref, listed)
             return members
         page += 1
 

@@ -7,7 +7,8 @@ from pathlib import Path
 from bits_helpers import __version__
 from bits_helpers.log import debug, info, banner, warning
 from bits_helpers.log import dieOnError
-from bits_helpers import site
+from bits_helpers import crates_registry, pip_pins, pypi_index, site
+from bits_helpers.manifest import pip_recipe
 from bits_helpers.repo_provider import (fetch_repo_providers_iteratively, load_always_on_providers,
                                         announce_providers, MAX_PROVIDER_ITERATIONS,
                                         no_recipes_hint)
@@ -17,9 +18,12 @@ from bits_helpers.checksum import (parse_entry as parse_checksum_entry,
                                     write_checksums_enabled,
                                     checksum_file as compute_checksum_file)
 from bits_helpers.cmd import execute, DockerRunner, BASH, install_wrapper_script, getstatusoutput
-from bits_helpers.sandbox import wrap_build_command
+from bits_helpers.cmd import credential_free_env
+from bits_helpers.sandbox import container_without_network, without_network, wrap_build_command
+from bits_helpers.container_engine import engine as container_engine
 from bits_helpers.utilities import prunePaths, symlink, call_ignoring_oserrors, topological_sort
-from bits_helpers.utilities import resolve_store_path, resolve_links_path, ver_rev, is_virtual_package
+from bits_helpers.utilities import resolve_store_path, resolve_links_path, ver_rev, is_virtual_package, hook_names
+from bits_helpers.utilities import cli_environment
 from bits_helpers.arch import detectArch, effective_arch, SHARED_ARCH, compute_combined_arch, compute_own_hash_arch
 from bits_helpers.defaults import parseDefaults, readDefaults
 from bits_helpers.matchers import resolve_variables, exported_flavours
@@ -35,13 +39,14 @@ from bits_helpers.paths import resolveLocalPath, getConfigPaths
 from bits_helpers.git import Git, git
 from bits_helpers.sl import Sapling
 from bits_helpers.scm import SCMError
-from bits_helpers.sync import remote_from_url
+from bits_helpers.sync import remote_from_url, store_urls
 from bits_helpers.build_config import BuildConfig
 from bits_helpers import plan as _plan
-from bits_helpers import fetch_cache
+from bits_helpers import fetch_cache, packed_ledger
 from bits_helpers.build_progress import BuildProgress, package_info, package_label, set_package_progress
 from dataclasses import dataclass, field
-from bits_helpers.workarea import logged_scm, updateReferenceRepoSpec, checkout_sources
+from bits_helpers.workarea import (logged_scm, updateReferenceRepoSpec,
+                                   checkout_sources, fetch_window)
 try:
   from bits_helpers.resource_monitor import run_monitor_on_command
 except Exception:
@@ -50,7 +55,6 @@ from bits_helpers.log import ProgressPrint, log_current_package
 from glob import glob
 from collections import OrderedDict
 from shlex import quote
-from textwrap import dedent
 import tempfile
 
 import concurrent.futures
@@ -58,6 +62,7 @@ import importlib
 import json
 import socket
 import os
+import urllib.parse
 import re
 import shutil
 import shlex
@@ -280,8 +285,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
   BEFORE that loop starts, so for any package not yet processed ``spec["hash"]``
   does not exist yet. Return quietly in that case instead of raising a swallowed
   KeyError: prefetch is a best-effort speedup, the main loop fetches the tarball
-  synchronously anyway, and a security gate (``--require-signed-reuse``) keys off
-  ``spec["prefetched_tarballs"]`` which we simply leave unset here.
+  synchronously anyway.
   """
   from bits_helpers.download import _acquire_download, _wait_for_sentinel, download
   from bits_helpers.checksum import parse_entry as _pe
@@ -300,14 +304,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
     if _acquire_download(tar_hash_dir):
       try:
         os.makedirs(tar_hash_dir, exist_ok=True)
-        _before = set(glob(os.path.join(tar_hash_dir, "*gz")))
         sync_helper.fetch_tarball(spec)
-        # Record what came from the REMOTE store. doBuild treats tarballs that
-        # predate its own fetch_tarball call as trusted local build-node
-        # artifacts and exempts them from --require-signed-reuse; a prefetched
-        # tarball also predates that call, but is remote and must stay gated.
-        spec["prefetched_tarballs"] = sorted(
-          set(glob(os.path.join(tar_hash_dir, "*gz"))) - _before)
       finally:
         # Always remove the sentinel so the main loop is never left waiting.
         sentinel = tar_hash_dir + ".downloading"
@@ -397,23 +394,48 @@ def _try_import_trust():
     return None
 
 
-def _load_trusted_index(src, work_dir, accept_groups):
+def _load_trusted_index(src, work_dir, accept_groups, fetched=None):
   """Verify one signed manifest (local path or URL) -> (key_id, {(arch, hash): sha256}).
 
   Returns ``(None, {})`` on any failure (missing/unreachable/untrusted, or the
   signing library not installed), so a caller can degrade to a rebuild rather
-  than crash — fail-closed.
+  than crash — fail-closed. *fetched* (a set) gets *src* once it is read.
   """
   trust = _try_import_trust()
   if trust is None:
     return None, {}
   try:
-    return trust.trusted_object_index(_localize_manifest(src, work_dir),
-                                      accept_groups=accept_groups)
+    local = _localize_manifest(src, work_dir)
+    if fetched is not None:
+      fetched.add(src)
+    return trust.trusted_object_index(local, accept_groups=accept_groups)
   except Exception as exc:
     warning("--require-signed-reuse: could not fetch/verify %s (%s); those "
             "entries will not be reused.", src, exc)
     return None, {}
+
+
+def _file_id(path):
+  """(realpath, inode, size, mtime_ns) of *path*: the same file, unchanged."""
+  st = os.stat(path)
+  return (os.path.realpath(path), st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def _flush_manifest(manifest):
+  try:
+    manifest.flush()
+  except Exception as exc:          # pylint: disable=broad-except
+    debug("manifest: not flushed at exit: %s", exc)
+
+
+def _record_package(args, spec, outcome, work_dir):
+  """Add *spec* to the build manifest, with its tarball in this work dir when there is
+  one: its sha256 is what cvmfs-publish checks, for an installed package too."""
+  arch = effective_arch(spec, args.architecture)
+  tar = os.path.join(work_dir, resolve_store_path(arch, spec["hash"]),
+                     "%s-%s.%s.tar.gz" % (spec["package"], ver_rev(spec), arch))
+  args.manifest.add_package(spec, outcome, tar if os.path.isfile(tar) else None,
+                            effective_architecture=arch)
 
 
 def trusted_reuse_index(args, work_dir):
@@ -440,10 +462,10 @@ def trusted_reuse_index(args, work_dir):
     warning("--require-signed-reuse set without --trust-manifest; "
             "no remote tarball will be reused.")
   guessed = getattr(args, "_guessedTrustManifests", None) or set()
-  absent = []
+  absent, unverified, verified, fetched = [], [], [], set()
   conflicts = set()
   for src in sources:
-    kid, part = _load_trusted_index(src, work_dir, accept_groups)
+    kid, part = _load_trusted_index(src, work_dir, accept_groups, fetched)
     if not kid and src in guessed and _url_not_found(src):
       # A guessed name (e.g. the -shared manifest) that the store simply lacks.
       debug("--require-signed-reuse: no manifest at %s (name guessed); skipped", src)
@@ -452,7 +474,10 @@ def trusted_reuse_index(args, work_dir):
     if not kid:
       warning("--require-signed-reuse: could not verify signed manifest %s; "
               "its tarballs will not be reused.", src)
+      if src in fetched or src not in guessed:    # a guess is there only once read
+        unverified.append(src)
       continue
+    verified.append(src)
     for key, sha in part.items():
       if key in conflicts:
         continue
@@ -471,8 +496,40 @@ def trusted_reuse_index(args, work_dir):
   if sources and len(absent) == len(sources):
     warning("--require-signed-reuse: no signed manifest found in the store (%s); "
             "no remote tarball will be reused.", ", ".join(absent))
+  # Through bits-store, no manifest at all may be a /MANIFESTS binding pointing elsewhere:
+  # its revision markers would be missed too. One that holds the orchestrator's marker is
+  # right, and the architecture new: nothing certified for it yet.
+  through = [w for w in store_urls(getattr(args, "writeStore", "")) if w.startswith("bits-store+")]
+  marker = (sources and len(absent) == len(sources) and through
+            and _orchestrator_marker(through[0], work_dir))
+  if marker:
+    from bits_helpers import orchestrated
+    warning("--require-signed-reuse: nothing is certified for this architecture yet (its first "
+            "build?): nothing will be reused. The store's /MANIFESTS holds the marker of %s, "
+            "so the build goes on: check that is this store's orchestrator.",
+            orchestrated.describe(marker))
+    through = []
+  dieOnError(sources and not verified and through,
+             "Stopping: the build writes through bits-store, but no signed manifest could be "
+             "read (%s), so nothing would be reused and the store's revision markers may be "
+             "out of reach too (check the store's /MANIFESTS binding, the trust manifests "
+             "and the warnings above). If the store has no signed manifest yet, build with "
+             "--no-require-signed-reuse." % ", ".join(sources))
   args._trustedReuseIndex = index
+  args._trustedReuseVerified, args._trustedReuseUnverified = len(verified), unverified
+  args._trustedReuseVerifiedSrcs = verified
   return index
+
+
+def _orchestrator_marker(store_url, work_dir):
+  """The MANIFESTS/orchestrator.json the bits-store at *store_url* serves (its /MANIFESTS
+  binding is one an orchestrator certifies in); None when none, or unsure."""
+  from bits_helpers import orchestrated
+  try:
+    return orchestrated.for_store(store_url, work_dir)
+  except orchestrated.Unknown as exc:
+    debug("--require-signed-reuse: %s", exc)
+    return None
 
 
 def _url_not_found(url):
@@ -525,6 +582,23 @@ def trusted_reuse_records(args, work_dir):
       debug("rev-index: could not load records from %s (%s)", src, exc)
   args._trustedReuseRecords = records
   return records
+
+
+def _cached_store_listing(sync_helper, arch, pkg_hash):
+  """The store listing for (arch, hash), from the plan's if it listed that key.
+
+  The plan lists the keys this counter will need 16 at a time; asking again here
+  costs a connection each, ~110 ms per reused package. Only listings made live
+  in this run are published, and never when a write store makes our own uploads
+  change what the store holds.
+  """
+  cache = getattr(sync_helper, "_planListings", None)
+  if cache is None:
+    return sync_helper.list_store_tarballs(arch, pkg_hash)
+  key = (arch, pkg_hash)
+  if key not in cache:
+    cache[key] = sync_helper.list_store_tarballs(arch, pkg_hash)
+  return cache[key]
 
 
 def _store_revision_records(spec, spec_arch, work_dir, sync_helper):
@@ -582,7 +656,7 @@ def _store_revision_records(spec, spec_arch, work_dir, sync_helper):
     # listing is "unknown", not "absent".
     revs = _revs(local)
     if not revs:
-      revs = _revs(sync_helper.list_store_tarballs(spec_arch, pkg_hash))
+      revs = _revs(_cached_store_listing(sync_helper, spec_arch, pkg_hash))
     if revs:
       if len(revs) > 1:
         warning("Store holds %s revisions %s for %s %s under one hash (%s); "
@@ -656,6 +730,27 @@ def _revision_index_records(spec, spec_arch, args, work_dir, sync_helper):
   return rev_index.merge_records(store_recs + manifest_recs, markers)
 
 
+def reserve_revision(spec, arch, sync_helper, busy, attempts=20):
+  """The revision just picked, or the next free one: its store marker is written now,
+  before the build, so a build of another hash running meanwhile takes another number.
+  A store that cannot be asked keeps the number (the upload records it, as before)."""
+  first = rev = int(spec["revision"])
+  mine = spec["remote_revision_hash"]
+  for _ in range(attempts):
+    try:
+      holder = sync_helper.claim_rev_marker(spec["package"], spec["version"], str(rev), arch, mine)
+    except Exception as exc:          # pylint: disable=broad-except
+      warning("%s: could not reserve revision %d in the store (%s)", spec["package"], rev, exc)
+      return str(rev)
+    if holder is None or holder == mine:
+      return str(rev)
+    debug("%s: revision %d was taken by %s meanwhile", spec["package"], rev, holder)
+    busy.add(rev)
+    rev = min(set(range(1, max(busy) + 2)) - busy)
+  warning("%s: no free revision to reserve after %d tries; using %d", spec["package"], attempts, first)
+  return str(first)
+
+
 def _fold_revision_records(records, spec, candidate, busy_revisions, revision_prefix):
   """Fold rev-index ``{revision: hash}`` records into the revision counter state.
 
@@ -694,6 +789,9 @@ def _store_container_root(store, endpoint=None):
   store = str(store or "")
   if store.startswith(("http://", "https://")):
     return store.rstrip("/")
+  if store.startswith("bits-store+"):          # the service's root: its /MANIFESTS binding
+    u = urllib.parse.urlsplit(store[len("bits-store+"):])
+    return "%s://%s" % (u.scheme, u.netloc) if u.scheme in ("http", "https") and u.netloc else None
   if store.startswith(("b3://", "s3://")):
     bucket = store.split("://", 1)[1].split("/", 1)[0].split("::", 1)[0]
     if bucket:
@@ -734,19 +832,44 @@ def trust_manifest_srcs(store, prefixes, endpoint, work_dir, arch):
   return sorted(chosen.values()), set()
 
 
+def stores_trust_manifest_srcs(stores, prefix, s3_endpoint, work_dir, arches):
+  """``(sources, guessed)``: the signed manifests of every read store in *stores* (a
+  b3:// one at its own endpoint), as :func:`trust_manifest_srcs` finds them."""
+  # Endpoint precedence matches the S3 client: --s3-endpoint > env > CERN S3.
+  ep = (s3_endpoint or os.environ.get("BITS_S3_ENDPOINT_URL") or os.environ.get("S3_ENDPOINT_URL")
+        or os.environ.get("AWS_ENDPOINT_URL_S3") or os.environ.get("AWS_ENDPOINT_URL"))
+  from bits_helpers.sync import store_urls, bucket_endpoint
+  srcs, guessed = [], set()
+  for store in store_urls(stores):
+    sep = (bucket_endpoint(store[5:].split("/", 1)[0]) if store.startswith("b3://") else None) or ep
+    s, g = trust_manifest_srcs(store, prefix, sep, work_dir, arches)
+    srcs += [x for x in s if x not in srcs]
+    guessed |= g
+  return srcs, guessed
+
+
+def trust_arches(args):
+  """The architectures a build's packages are stored under, whose signed manifests a
+  store that cannot be listed (bits-store) is asked for by name: its own and its
+  toolchain's (build-type neutral, compute_own_hash_arch)."""
+  return [str(getattr(args, a, "") or "") for a in ("architecture", "architecture_own_hash")]
+
+
 def derive_trust_manifest_srcs(store, prefix, arch, endpoint=None):
   """Construct the signed common-manifest URLs for *arch* + the shared one.
 
   Fallback for stores that cannot be listed (see _list_store_manifest_srcs):
   own-arch first, then the always-shared one; [] if the store form is
-  unsupported. ``endpoint`` defaults to CERN S3.
+  unsupported. ``endpoint`` defaults to CERN S3. *arch* may be several
+  architectures (the build's and its toolchain's, see compute_own_hash_arch).
   """
   prefix = str(prefix or "MANIFESTS/common-manifest").lstrip("/")
   root = _store_container_root(store, endpoint)
   if not root:
     return []
   base = root + "/" + prefix
-  srcs = ["%s-%s.json" % (base, arch)] if arch else []
+  arches = [arch] if isinstance(arch, str) else list(arch or ())
+  srcs = ["%s-%s.json" % (base, a) for a in dict.fromkeys(a for a in arches if a)]
   srcs.append("%s-shared.json" % base)
   return srcs
 
@@ -793,6 +916,45 @@ def _list_store_manifest_srcs(store, prefix, endpoint, work_dir):
     debug("store manifest listing failed (%s); using name construction", exc)
     return []
 
+def wanted_refs(spec):
+  """The refs a build of *spec* must find in the mirror, or () if unknowable.
+
+  spec["tag"] is the obvious one. consumer_hash_as["tag"] is the other: hashing
+  dies outright when it is not among the source's tags, so a mirror missing it
+  must be fetched, not taken as current.
+
+  Only %(version)s is substituted here - prepare_hash_inputs has not run yet and
+  resolve_tag needs defaults it has not loaded. Anything still holding %(...)s
+  afterwards (a date keyword, a variables: entry) makes this return (), which
+  fetches. Erring that way is the point: a missed fetch is a broken build, an
+  extra fetch is only a slow one.
+  """
+  if spec.get("version_from"):
+    # apply_version_from rewrites version: before resolve_tag, so the tag this
+    # build wants is not the one derived from the version we can see here.
+    return ()
+  version = str(spec.get("version", ""))
+  out = []
+  for raw in (spec.get("tag") or spec.get("version"),
+              (spec.get("consumer_hash_as") or {}).get("tag")):
+    if not raw:
+      continue
+    ref = str(raw).replace("%(version)s", version)
+    if "%(" in ref:
+      return ()
+    out.append(ref)
+  return tuple(out)
+
+
+def force_fetch(args, _package):
+  """Whether --force-fetch was given: every mirror this build touches.
+
+  Per-repository scope comes from the command line - build the one package whose
+  tag moved - rather than from a list this flag would have to parse.
+  """
+  return bool(getattr(args, "forceFetch", False))
+
+
 def update_git_repos(args, specs, buildOrder):
     """Update and/or fetch required git repositories in parallel.
 
@@ -805,7 +967,9 @@ def update_git_repos(args, specs, buildOrder):
         # This function just updates the repository and fetches refs
         assert "scm" in specs[package], f"specs[{package!r}] has no scm key"
         updateReferenceRepoSpec(args.referenceSources, package, specs[package],
-                                fetch=args.fetchRepos, allowGitPrompt=git_prompt)
+                                fetch=args.fetchRepos, allowGitPrompt=git_prompt,
+                                wanted_refs=wanted_refs(specs[package]),
+                                fetch_window=0 if force_fetch(args, package) else fetch_window())
 
         # Retrieve git heads
         output = logged_scm(specs[package]["scm"], package, args.referenceSources,
@@ -912,9 +1076,10 @@ def tarball_link_regex(spec, arch):
 def tarball_target_regex(spec, arch):
   """Pattern for a version link's store target; groups (hash, revision)."""
   return (
-    r"../../{arch}/store/[0-9a-f]{{2}}/([0-9a-f]+)/"
+    r"\.\./\.\./{arch}/store/[0-9a-f]{{2}}/([0-9a-f]+)/"
     r"{package}-{version}(?:-({rev_re}))?\.{arch}\.tar\.gz$"
-  ).format(arch=arch, rev_re=REVISION_TOKEN_PATTERN, **spec)
+  ).format(arch=re.escape(arch), package=re.escape(spec["package"]),
+           version=re.escape(spec["version"]), rev_re=REVISION_TOKEN_PATTERN)
 
 
 def check_untracked_labels(specs, targets):
@@ -1180,6 +1345,27 @@ def _source_mode(defaults_meta):
     return "git" if val == "git" else "tar"
 
 
+PIP_BUILDS = ("wheel", "source", "all")
+
+
+def _pip_build(defaults_meta, args=None):
+  """How PythonPipRecipe packages install: 'wheel' (pip's choice, prebuilt where it
+  can), 'source' (the package from its sdist) or 'all' (its build tools too).
+  --pip-build, else BITS_PIP_BUILD, else the defaults' system.pip_build."""
+  val = getattr(args, "pipBuild", None) or os.environ.get("BITS_PIP_BUILD", "").strip().lower()
+  if not val:
+    val = str(((defaults_meta or {}).get("system") or {}).get("pip_build") or "wheel").strip().lower()
+  dieOnError(val not in PIP_BUILDS, "pip_build %r: one of %s" % (val, ", ".join(PIP_BUILDS)))
+  return val
+
+
+def _apply_pip_build(spec, mode):
+  """Mark a PythonPipRecipe package built otherwise than from wheels: its hash and
+  build environment (BITS_PIP_BUILD) carry the mode. 'wheel' marks nothing."""
+  if mode != "wheel" and pip_recipe(spec.get("recipe")):
+    spec["pip_build"] = mode
+
+
 def _apply_source_mode(spec, mode):
     """Disambiguate a recipe that declares BOTH a git source (``source:``/``tag:``)
     AND tarball ``sources:`` — keep only the selected form so the two build paths
@@ -1261,7 +1447,7 @@ def create_provenance_info(package, specs, args):
   from bits_helpers.deps import deps_graph
   from bits_helpers.build_epoch import BUILD_EPOCH
 
-  return json.dumps({
+  record = {
     "comment": args.annotate.get(package),
     "bits_version": __version__,
     "build_epoch": BUILD_EPOCH,
@@ -1304,7 +1490,16 @@ def create_provenance_info(package, specs, args):
       },
     },
     "dependency_graph": deps_graph(specs, package, runtime_only=True),
-  })
+  }
+  # A reused package keeps this run's record, and who built it: its tarball's own.
+  if specs[package].get("cachedTarball"):
+    from bits_helpers.provenance import tarball_meta
+    member = os.path.relpath(_pkg_install_path("", effective_arch(specs[package], args.architecture),
+                                               specs[package])) + "/.meta.json"
+    origin = tarball_meta(specs[package]["cachedTarball"], member)
+    if origin is not None:
+      record["origin"] = origin
+  return json.dumps(record)
 
 
 # High-signal patterns that usually pinpoint the proximate cause of a build
@@ -1334,6 +1529,23 @@ _ERROR_PATTERNS = re.compile(
 )
 
 
+LOG_TAIL_BYTES = 16 << 20   # what a failure's report reads of a build log, at most
+
+
+def _log_tail(log_path, max_bytes=None):
+  """The last lines of *log_path* (with their newlines), from its last *max_bytes*
+  (LOG_TAIL_BYTES) at most: a log can be gigabytes. OSError when it cannot be read."""
+  max_bytes = max_bytes or LOG_TAIL_BYTES
+  with open(log_path, "rb") as f:
+    size = f.seek(0, os.SEEK_END)
+    f.seek(max(0, size - max_bytes - 1))   # and the byte before the cut
+    data = f.read()
+  if size > max_bytes:   # drop the first line, unless the cut fell at its start
+    data = data[1:] if data[:1] == b"\n" else data.partition(b"\n")[2]
+  text = data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+  return [ln for ln in re.split(r"(?<=\n)", text) if ln]
+
+
 def _extract_error_excerpt(log_path, max_match=15, tail=12, scan_limit=20000):
   """Return a short, high-signal excerpt from a build log to speed up triage.
 
@@ -1343,9 +1555,8 @@ def _extract_error_excerpt(log_path, max_match=15, tail=12, scan_limit=20000):
   returns "" if the log is missing/empty/unreadable and never raises.
   """
   try:
-    with open(log_path, "r", errors="replace") as f:
-      lines = f.readlines()
-  except (OSError, IOError):
+    lines = _log_tail(log_path)
+  except OSError:
     return ""
   if not lines:
     return ""
@@ -1372,8 +1583,7 @@ def _after_recipe(output, log_path, limit=8):
   """The error lines bits' build script printed after the recipe's log ended:
   the failure when the recipe itself succeeded (a missing rsync)."""
   try:
-    with open(log_path, errors="replace") as f:
-      last = [ln.rstrip("\n") for ln in f if ln.strip()][-1:]
+    last = [ln.rstrip("\n") for ln in _log_tail(log_path) if ln.strip()][-1:]
   except OSError:
     return []                              # no recipe log to start after
   output = list(output)
@@ -1505,113 +1715,39 @@ def failure_os_lines(args, detected_arch):
   return ["OS: %s" % detected_arch]
 
 
-def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scriptDir, workDir, syncHelper):
-  spec = specs[p]
-  debug("Build command: %s", build_command)
-  # Reuse marker (shown even without --debug): "[from store]" when a remote store
-  # is configured (tarball from the shared cache), "[cached]" for a local-only
-  # tarball. Blank when the package is compiled.
-  _reuse_tag = ((" [from store]" if getattr(syncHelper, "remoteStore", "")
-                 else " [cached]") if cachedTarball else "")
-  stage = "Unpacking" + _reuse_tag if cachedTarball else "Building"
-  if not cachedTarball and not args.debug:
-    stage += " (use --debug for full output)"
-  version = (args.develPrefix if "develPrefix" in args and spec["is_devel_pkg"]
-             else spec["version"])
-  progress = BuildProgress(package_label(spec, version), stage,
-                           emit=scheduler.log if args.builders > 1 else info,
-                           interactive=args.builders == 1)
-  # Report progress (no-op unless running under gitlab-runner): this package is
-  # now starting. defaults-release is excluded to match the planned total.
-  if spec["package"] != "defaults-release":
-    try:
-      from bits_helpers import progress as _progress
-      _progress.tick(spec["package"])
-    except Exception:
-      pass
+def _devel_suffix(spec, args):
+  return "-" + args.develPrefix if "develPrefix" in args and spec["is_devel_pkg"] else ""
 
-  # Optional nice-ladder: claim a priority slot for this concurrent build so CPU
-  # contention degrades gracefully (lead build at full speed, others backed off).
-  # No-op unless --build-nice is set (nice_ladder stays None).
-  #   * Native builds: wrap in `nice -n N /bin/sh -c <cmd>` so the whole build
-  #     process tree inherits the niceness.  Robust for compound commands and
-  #     thread-safe (no preexec_fn fork hazard in the scheduler's workers).
-  #   * Docker/podman builds: each builder is a separate container (cgroup), so
-  #     niceness inside one cannot rank it against the others — the host ranks
-  #     the *containers* by cgroup CPU weight.  Inject `--cpu-shares=W` (the
-  #     container-level equivalent, derived from the same ladder) into `… run`.
-  nice_ladder = getattr(scheduler, "nice_ladder", None) if scheduler is not None else None
-  nice_token = None
-  if nice_ladder is not None:
-    nice_token, nice_level = nice_ladder.acquire()
-    if nice_level:  # nice 0 / default shares need no change
-      if getattr(args, "docker", False):
-        from bits_helpers.nice_ladder import cpu_shares_for_nice
-        shares = cpu_shares_for_nice(nice_level)
-        # Name the build container (unique per build) so the straggler watchdog
-        # can later restore its cpu-shares via `docker update <name>`.
-        cname = "bits-build-%s-%s" % (re.sub(r'[^a-zA-Z0-9_.-]', '-', p), os.urandom(4).hex())
-        build_command, _subbed = re.subn(
-            r'\b(docker|podman)\s+run\s',
-            r'\1 run --cpu-shares=%d --name %s ' % (shares, cname),
-            build_command, count=1)
-        if _subbed:
-          _wd = getattr(scheduler, "renice_watchdog", None) if scheduler is not None else None
-          if _wd is not None:
-            _dbin = "podman" if build_command.lstrip().startswith("podman") else "docker"
-            _wd.register_container(cname, _dbin)
-        else:
-          debug("build-nice: could not inject --cpu-shares/--name (no 'docker/podman run' "
-                "in command); container build runs unthrottled this slot.")
-      else:
-        build_command = "nice -n %d /bin/sh -c %s" % (nice_level, shlex.quote(build_command))
-  _cache = getattr(args, "fetchCache", "")
-  _cache = _cache if not cachedTarball and fetch_cache.enabled(spec, _cache) else ""
-  _arch = effective_arch(spec, args.architecture)
-  if _cache:
-    _cache_state = fetch_cache.restore(spec, syncHelper, workDir, _cache, _arch)
-  from bits_helpers import monitor as _bits_monitor
-  from collections import deque
-  _output = deque(maxlen=400)        # the end of the build script's output
-  _recipe_ran = []                   # BUILD/<pkg>-latest/log is this run's once the recipe ran
 
-  def _printer(fmt, *a):
-    line = fmt % a if a else fmt
-    _output.append(line)
-    if line.strip() in ("bits:stage:recipe", "bits:stage:incremental"):
-      _recipe_ran.append(True)
-    progress(fmt, *a)
-  _bits_monitor.note_build(p, getattr(args, "architecture", ""), True)
-  try:
-    if args.resourceMonitoring:
-      err = run_monitor_on_command(build_command, "{}/{}.json".format(scriptDir, p), printer=_printer)
-    else:
-      err = execute(build_command, printer=_printer)
-  except BaseException:
-    progress.end(error=True)
-    raise
-  finally:
-    _bits_monitor.note_build(p, getattr(args, "architecture", ""), False)
-    if nice_ladder is not None:
-      nice_ladder.release(nice_token)
-  if err:
-    progress.end(error=True)
-  if _cache and not err:
-    _bwd = args.workDir if spec["is_devel_pkg"] else os.environ.get("BITS_BUILD_WORK_DIR", args.workDir)
-    fetch_cache.save(spec, syncHelper, workDir, _cache, _arch, _cache_state,
-                     os.path.join(_bwd, "BUILD", spec["hash"], fetch_cache.LISTING))
+def mark_build_dir(spec, args):
+  """BUILD/<pkg>-latest[-<devel prefix>] -> this build's hash, before a confined build
+  runs (its log is there): the build script makes it otherwise."""
+  build = join(build_work_dir(spec, args), "BUILD")
+  call_ignoring_oserrors(makedirs, build, exist_ok=True)
+  for suffix in dict.fromkeys(("", _devel_suffix(spec, args))):
+    call_ignoring_oserrors(symlink, spec["hash"], join(build, spec["package"] + "-latest" + suffix))
 
+
+def mark_latest(spec, args, work_dir):
+  """Once a confined build succeeded: <pkg>/latest[-<build family>] -> its version, and
+  its tarball's version link (TARS/<arch>/<pkg>/<file>)."""
+  installed = dirname(_pkg_install_path(work_dir, effective_arch(spec, args.architecture), spec))
+  for name in ["latest"] + (["latest-" + spec["build_family"]] if spec.get("build_family") else []):
+    call_ignoring_oserrors(symlink, ver_rev(spec), join(installed, name))
+  call_ignoring_oserrors(create_version_link, spec, args.architecture, work_dir)
+
+
+def report_build_failure(scheduler, spec, specs, args, build_command, err, output, recipe_ran):
+  """The message of a failed build, with its log, directories and an excerpt: returned
+  (and noted for the end-of-run summary) with --builders > 1, else the run stops."""
   # We do not use the override for devel packages, because we
   # want to avoid having to rebuild things when the /tmp gets cleaned.
-  if spec["is_devel_pkg"]:
-      buildWorkDir = args.workDir
-  else:
-      buildWorkDir = os.environ.get("BITS_BUILD_WORK_DIR", args.workDir)
+  buildWorkDir = build_work_dir(spec, args)
 
   # Determine paths
-  devSuffix = "-" + args.develPrefix if "develPrefix" in args and spec["is_devel_pkg"] else ""
+  devSuffix = _devel_suffix(spec, args)
   log_path = abspath(join(buildWorkDir, "BUILD", f"{spec['package']}-latest{devSuffix}", "log"))
-  log_is_current = bool(_recipe_ran)
+  log_is_current = recipe_ran
   build_dir = f"{buildWorkDir}/BUILD/{spec['package']}-latest{devSuffix}/{spec['package']}"
   # Staging install prefix ($INSTALLROOT in the recipe): where the package's
   # files are installed before being tarred. Useful for inspecting a partial
@@ -1662,7 +1798,7 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
   # Surface the proximate error so the user does not have to open the full log.
   excerpt = ""
   if err and not log_is_current:
-    before = _script_failure(list(_output))
+    before = _script_failure(output)
     excerpt = "\n".join(before)
     if before:
       buildErrMsg += f"\n{bold}Before the recipe, bits' build script printed:{reset}\n"
@@ -1672,7 +1808,7 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
     if excerpt:
       buildErrMsg += f"\n{bold}Error excerpt:{reset}\n"
       buildErrMsg += excerpt + "\n"
-    after = _after_recipe(_output, log_path)
+    after = _after_recipe(output, log_path)
     if after:
       buildErrMsg += f"\n{bold}After the recipe, bits' build script printed:{reset}\n"
       buildErrMsg += "".join("    %s\n" % ln for ln in after)
@@ -1757,7 +1893,9 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
     buildErrMsg += f"  • Rebuild with debug:      bits build {spec['package']} --debug\n"
   buildErrMsg += f"  • Please upload the full log to CERNBox/Dropbox if you intend to request support.\n"
 
-  if err and args.builders>1:
+  if getattr(args, "manifest", None) is not None:
+    args.manifest.fail("%s@%s" % (spec["package"], spec["version"]), "its build script failed")
+  if args.builders > 1:
     # Record a concise entry for the end-of-run failure summary (write_failure_summary).
     fails = getattr(scheduler, "buildFailures", None)
     if fails is not None:
@@ -1770,48 +1908,134 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
       except Exception:  # pylint: disable=broad-except
         pass
     return buildErrMsg.strip()
-  else:
-    dieOnError(err, buildErrMsg.strip())
+  dieOnError(err, buildErrMsg.strip())
 
-  updatablePkgs = [dep for dep in spec["requires"] if specs[dep]["is_devel_pkg"]]
-  if spec["is_devel_pkg"]:
-    updatablePkgs.append(spec["package"])
 
-  if updatablePkgs:
-    buildErrMsg += dedent("""
-    Note that you have packages in development mode.
-    Devel sources are not updated automatically, you must do it by hand.\n
-    This problem might be due to one or more outdated devel sources.
-    To update all development packages required for this build it is usually sufficient to do:
-    """)
-    buildErrMsg += "".join("\n  ( cd %s && git pull --rebase )" % dp for dp in updatablePkgs)
-
-    # Gather build info for the error message
+def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scriptDir, workDir, syncHelper):
+  if getattr(args, "manifest", None) is not None:
+    args.manifest.flush()   # what was recorded is on disk before a long compile
+  spec = specs[p]
+  debug("Build command: %s", build_command)
+  confined = bool(spec.get("_own_paths"))           # --confine-work-dir
+  if confined:
+    make_own_paths(spec["_own_paths"], abspath(args.workDir))
+    mark_build_dir(spec, args)
+  # Reuse marker (shown even without --debug): "[from store]" when a remote store
+  # is configured (tarball from the shared cache), "[cached]" for a local-only
+  # tarball. Blank when the package is compiled.
+  _reuse_tag = ((" [from store]" if getattr(syncHelper, "remoteStore", "")
+                 else " [cached]") if cachedTarball else "")
+  stage = "Unpacking" + _reuse_tag if cachedTarball else "Building"
+  if not cachedTarball and not args.debug:
+    stage += " (use --debug for full output)"
+  version = (args.develPrefix if "develPrefix" in args and spec["is_devel_pkg"]
+             else spec["version"])
+  progress = BuildProgress(package_label(spec, version), stage,
+                           emit=scheduler.log if args.builders > 1 else info,
+                           interactive=args.builders == 1)
+  # Report progress (no-op unless running under gitlab-runner): this package is
+  # now starting. defaults-release is excluded to match the planned total.
+  if spec["package"] != "defaults-release":
     try:
-      safe_args = {
-        "pkgname", "defaults", "architecture", "forceUnknownArch",
-        "develPrefix", "jobs", "noSystem", "noDevel", "forceTracked", "plugin",
-        "disable", "annotate", "onlyDeps", "docker"
-      }
-      args_str = " ".join(f"--{k}={v}" for k, v in vars(args).items() if v and k in safe_args)
-      detected_arch = detectArch()
-      buildErrMsg += "\nBuild info:\n" + "".join(
-        line + "\n" for line in failure_os_lines(args, detected_arch)) + dedent(f"""\
-      Using BITS from bits@{__version__ or "unknown"} recipes in bits@{os.environ["BITS_DIST_HASH"][:10]}
-      Build arguments: {args_str}
-      """)
+      from bits_helpers import progress as _progress
+      _progress.tick(spec["package"])
+    except Exception:
+      pass
 
-      if detected_arch.startswith("osx"):
-         buildErrMsg += f'XCode version: {getstatusoutput("xcodebuild -version")[1]}'
+  # Optional nice-ladder: claim a priority slot for this concurrent build so CPU
+  # contention degrades gracefully (lead build at full speed, others backed off).
+  # No-op unless --build-nice is set (nice_ladder stays None).
+  #   * Native builds: wrap in `nice -n N /bin/sh -c <cmd>` so the whole build
+  #     process tree inherits the niceness.  Robust for compound commands and
+  #     thread-safe (no preexec_fn fork hazard in the scheduler's workers).
+  #   * Docker/podman builds: each builder is a separate container (cgroup), so
+  #     niceness inside one cannot rank it against the others — the host ranks
+  #     the *containers* by cgroup CPU weight.  Inject `--cpu-shares=W` (the
+  #     container-level equivalent, derived from the same ladder) into `… run`.
+  nice_ladder = getattr(scheduler, "nice_ladder", None) if scheduler is not None else None
+  nice_token = None
+  if nice_ladder is not None:
+    nice_token, nice_level = nice_ladder.acquire()
+    if nice_level:  # nice 0 / default shares need no change
+      from bits_helpers.args import _rootless_podman_controllers
+      _ctrls = (_rootless_podman_controllers()
+                if getattr(args, "docker", False) and getattr(args, "rootless_podman", False)
+                else None)                      # None: unknown, nothing to leave out
+      if _ctrls is not None and "cpu" not in _ctrls:
+        debug("build-nice: the cpu controller is not delegated to this user: no --cpu-shares")
+      elif getattr(args, "docker", False):
+        from bits_helpers.nice_ladder import cpu_shares_for_nice
+        shares = cpu_shares_for_nice(nice_level)
+        # Name the build container (unique per build) so the straggler watchdog
+        # can later restore its cpu-shares via `docker update <name>`.
+        cname = "bits-build-%s-%s" % (re.sub(r'[^a-zA-Z0-9_.-]', '-', p), os.urandom(4).hex())
+        build_command, _subbed = re.subn(
+            r'\b(docker|podman)\s+run\s',
+            r'\1 run --cpu-shares=%d --name %s ' % (shares, cname),
+            build_command, count=1)
+        if _subbed:
+          _wd = getattr(scheduler, "renice_watchdog", None) if scheduler is not None else None
+          if _wd is not None:
+            _dbin = "podman" if build_command.lstrip().startswith("podman") else "docker"
+            _wd.register_container(cname, _dbin)
+        else:
+          debug("build-nice: could not inject --cpu-shares/--name (no 'docker/podman run' "
+                "in command); container build runs unthrottled this slot.")
+      else:
+        build_command = "nice -n %d /bin/sh -c %s" % (nice_level, shlex.quote(build_command))
+  _cache = getattr(args, "fetchCache", "")
+  _cache = _cache if not cachedTarball and fetch_cache.enabled(spec, _cache) else ""
+  _arch = effective_arch(spec, args.architecture)
+  if _cache:
+    _cache_state = fetch_cache.restore(spec, syncHelper, workDir, _cache, _arch)
+  from bits_helpers import monitor as _bits_monitor
+  from collections import deque
+  _output = deque(maxlen=400)        # the end of the build script's output
+  _recipe_ran = []                   # BUILD/<pkg>-latest/log is this run's once the recipe ran
 
-    except Exception as exc:
-      warning("Failed to gather build info: %s", exc)
-
-    if err and args.builders>1:
-      return buildErrMsg.strip()
+  def _printer(fmt, *a):
+    line = fmt % a if a else fmt
+    _output.append(line)
+    if line.strip() in ("bits:stage:recipe", "bits:stage:incremental"):
+      _recipe_ran.append(True)
+    progress(fmt, *a)
+  _bits_monitor.note_build(p, getattr(args, "architecture", ""), True)
+  # A native build runs the recipe on this host: no tokens or keys, only what -e passes
+  # (a container build gets nothing but its -e variables already).
+  _env = None
+  if not getattr(args, "docker", False):
+    _env = credential_free_env()
+    _env.update((n, os.environ[n]) for n in cli_environment(getattr(args, "environment", []))[1]
+                if n in os.environ)
+  try:
+    if args.resourceMonitoring:
+      err = run_monitor_on_command(build_command, "{}/{}.json".format(scriptDir, p), printer=_printer,
+                                   env=_env)
     else:
-      dieOnError(err, buildErrMsg.strip())
+      err = execute(build_command, printer=_printer, env=_env)
+  except BaseException:
+    progress.end(error=True)
+    raise
+  finally:
+    _bits_monitor.note_build(p, getattr(args, "architecture", ""), False)
+    if nice_ladder is not None:
+      nice_ladder.release(nice_token)
+    if confined:                     # its mount points, left empty: not an installation
+      call_ignoring_oserrors(rmdir, join(workDir, "TMP", spec["hash"]))
+      call_ignoring_oserrors(rmdir, _pkg_install_path(workDir, effective_arch(spec, args.architecture), spec))
+  if err:
+    progress.end(error=True)
+  if _cache and not err:
+    _bwd = build_work_dir(spec, args)
+    fetch_cache.save(spec, syncHelper, workDir, _cache, _arch, _cache_state,
+                     os.path.join(_bwd, "BUILD", spec["hash"], fetch_cache.LISTING))
 
+  if err:
+    return report_build_failure(scheduler, spec, specs, args, build_command, err,
+                                list(_output), bool(_recipe_ran))
+
+  if confined:
+    mark_latest(spec, args, workDir)
   progress.update("Syncing package to store" if getattr(syncHelper, "writeStore", "")
                   else "Finalizing package", interactive=False)
   try:
@@ -1819,6 +2043,9 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
   except BaseException:
     progress.end(error=True)
     raise
+  # Built and synced: its build trees go now, not when a later run finds it installed
+  # (its SOURCES stay: the post-build checksum phase reads them).
+  remove_build_dirs(spec, args, workDir, build_work_dir(spec, args))
   progress.end()
 
 
@@ -1867,19 +2094,58 @@ def _report_reuse(args, main_package, metrics_url, instance):
 
 def _rebuild_reason(spec, sync_helper):
   """Why a package with no tarball to reuse is built here, in a few words."""
-  from bits_helpers.sync import NoRemoteSync, binary_redistributable
+  from bits_helpers.sync import NoRemoteSync, may_upload
   if spec.get("is_devel_pkg"):
     return "development package"
   if spec.get("force_rebuild"):
     return "forced rebuild"
   if is_virtual_package(spec):
     return "never stored"
-  if not binary_redistributable(spec):
+  if not may_upload(sync_helper, spec):
     return "licence: never stored"
   if sync_helper is None or isinstance(sync_helper, NoRemoteSync):
     return "no remote store"
   # (Absent, or the fetch failed: either way nothing came from the store.)
   return "not found in the store"
+
+
+def build_work_dir(spec, args):
+  """Where a package's BUILD/ tree is: $BITS_BUILD_WORK_DIR, else the work dir. A
+  devel package and a --docker build (its container builds in the work dir) ignore it."""
+  if spec["is_devel_pkg"] or getattr(args, "docker", False):
+    return args.workDir
+  return os.environ.get("BITS_BUILD_WORK_DIR") or args.workDir
+
+
+def remove_build_dirs(spec, args, workDir, buildWorkDir, sources=False):
+  """Delete a built package's BUILD/<hash>, INSTALLROOT/<hash> (SOURCES/<pkg> too
+  with *sources*) and its BUILD/<pkg>-latest link when it points there; a devel
+  package's and with --no-auto-cleanup, keep. Read-only directories are made writable."""
+  if spec["is_devel_pkg"] or not getattr(args, "autoCleanup", False):
+    return
+  dirs = [join(buildWorkDir, "BUILD", spec["hash"]), join(workDir, "INSTALLROOT", spec["hash"])]
+  if sources:
+    dirs.append(join(workDir, "SOURCES", spec["package"]))
+  debug("Cleaning up:\n%s", "\n".join(dirs))
+  writable = lambda q: os.chmod(q, os.stat(q).st_mode | 0o700)
+  for d in dirs:
+    shutil.rmtree(d, ignore_errors=True)
+    if os.path.isdir(d) and not os.path.islink(d):   # read-only directories (Go)
+      call_ignoring_oserrors(writable, d)
+      for root, subdirs, _ in os.walk(d):
+        for name in subdirs:
+          if not os.path.islink(join(root, name)):
+            call_ignoring_oserrors(writable, join(root, name))
+      shutil.rmtree(d, ignore_errors=True)
+    if os.path.lexists(d):
+      warning("%s: could not remove %s", spec["package"], d)
+  links = [spec["package"] + "-latest"]
+  if "develPrefix" in args:
+    links.append(spec["package"] + "-latest-" + args.develPrefix)
+  for link in links:   # another run of the work dir may have pointed it at its build
+    link = join(buildWorkDir, "BUILD", link)
+    if call_ignoring_oserrors(readlink, link) == spec["hash"]:
+      call_ignoring_oserrors(unlink, link)
 
 
 def doFinalSync(spec, specs, args, syncHelper):
@@ -1897,26 +2163,24 @@ def doFinalSync(spec, specs, args, syncHelper):
   # trigger recipe-repo loading during resolution; they carry no publishable
   # artifacts and must NOT be pushed to the store (nor published to CVMFS). Skip
   # their upload the same way local-only builds are skipped.
-  from bits_helpers.sync import binary_redistributable
+  from bits_helpers.sync import may_upload
   if not spec["revision"].startswith("local") and not is_virtual_package(spec) \
-     and not binary_redistributable(spec):
-    # redistributable: sources|none (QGRAF, the CPC family, vendor EULAs …):
-    # the binary must not be uploaded — the store may be world-readable, and a
-    # "no redistribution" clause covers the binary form. The package is still
-    # built and usable locally; it just never leaves this host.
+     and not may_upload(syncHelper, spec):
+    # redistributable: sources|none (QGRAF, the CPC family, vendor EULAs …): never
+    # to a store that may be world-readable, only to one keeping it private
+    # (bits-store's /restricted); else it never leaves this host.
     if getattr(syncHelper, "writeStore", ""):
       package_info("%s: not uploaded (redistributable: %s)", package_label(spec),
                    spec.get("redistributable"))
   elif not spec["revision"].startswith("local") and not is_virtual_package(spec):
-    syncHelper.upload_symlinks_and_tarball(spec)
-    if getattr(syncHelper, "writeStore", ""):     # the store has it: prune may drop the local copy
-      from bits_helpers.arch import effective_arch as _store_arch
+    stored = syncHelper.upload_symlinks_and_tarball(spec) is not False   # False: kept here
+    if stored and getattr(syncHelper, "writeStore", ""):  # the store has it: prune may drop the local copy
       from bits_helpers.cleanup import mark_in_store
-      mark_in_store(args.workDir, _store_arch(spec, args.architecture), spec["hash"])
+      mark_in_store(args.workDir, effective_arch(spec, args.architecture), spec["hash"])
     # Log (info level) that a freshly built tarball was pushed to the write store.
     # Reused packages (cachedTarball) are already there and were marked
     # "[from store]" at build time, so they are skipped here.
-    if getattr(syncHelper, "writeStore", "") and not spec.get("cachedTarball"):
+    if stored and getattr(syncHelper, "writeStore", "") and not spec.get("cachedTarball"):
       package_info("%s: uploaded", package_label(spec))
     # Record the tarball's SHA-256 in the local integrity ledger so that
     # future recalls from the store can be verified against it.
@@ -1926,13 +2190,18 @@ def doFinalSync(spec, specs, args, syncHelper):
       from bits_helpers.store_integrity import record_tarball_checksum
       record_tarball_checksum(spec, args.workDir, args.architecture)
 
+  # A pip package: what pip installed recorded; built here and unpinned, pinned
+  if pip_recipe(spec.get("recipe")) and not spec["revision"].startswith("local"):
+    _arch = effective_arch(spec, args.architecture)
+    pip_pins.after_build(spec, syncHelper, pip_pins.key(spec, specs, _arch),
+                         _pkg_install_path(args.workDir, _arch, spec),
+                         built=not spec.get("cachedTarball"))
+
   # --aggressive-cleanup + a write store: the build script kept the tarball (it
   # would otherwise have skipped it) only so it could be uploaded above. Now that
   # the upload is done, reclaim the space — mirroring the in-build CAN_DELETE
   # behaviour for the no-write-store case. Safe if it was never created.
   if getattr(args, "aggressiveCleanup", False) and getattr(syncHelper, "writeStore", ""):
-    from bits_helpers.utilities import resolve_store_path, ver_rev
-    from bits_helpers.arch import effective_arch
     _arch = effective_arch(spec, args.architecture)
     _tar = os.path.join(args.workDir, resolve_store_path(_arch, spec["hash"]),
                         "{}-{}.{}.tar.gz".format(spec["package"], ver_rev(spec), _arch))
@@ -1963,33 +2232,18 @@ def doFinalSync(spec, specs, args, syncHelper):
       _rh.add(spec["hash"])
 
   if getattr(args, "manifest", None) is not None:
-    from bits_helpers.utilities import resolve_store_path, ver_rev
-    from bits_helpers.arch import effective_arch
     _cached = spec.get("cachedTarball", "")
-    _outcome = "from_store" if _cached else "built_from_source"
-    # Locate the local tarball for checksum recording.
-    _arch = effective_arch(spec, args.architecture)
-    _tarball_name = "{}-{}.{}.tar.gz".format(
-      spec["package"], ver_rev(spec), _arch)
-    _tarball_path = os.path.join(
-      args.workDir,
-      resolve_store_path(_arch, spec["hash"]),
-      _tarball_name,
-    )
-    args.manifest.add_package(spec, _outcome,
-                               _tarball_path if os.path.isfile(_tarball_path) else None,
-                               effective_architecture=_arch)
+    _record_package(args, spec, "from_store" if _cached else "built_from_source", args.workDir)
 
   # Touch the sentinel so the cleanup command counts this package as recently
   # used, and record the package's disk usage in it (computed once, here) so
   # cleanup never has to walk the install tree to size this package.
   try:
     from bits_helpers.cleanup import touch_sentinel as _touch_sentinel
-    from bits_helpers.utilities import ver_rev as _ver_rev
-    _touch_sentinel(args.workDir, args.architecture, spec["package"], _ver_rev(spec),
-                    record_size=True)
-  except Exception:
-    pass
+    _touch_sentinel(args.workDir, effective_arch(spec, args.architecture), spec["package"],
+                    ver_rev(spec), record_size=True, family=spec.get("pkg_family", ""))
+  except Exception as exc:   # pylint: disable=broad-except
+    warning("%s: not marked as used for bits cleanup: %s", spec["package"], exc)
 
 
 def _download_time_mode(mode: str) -> str:
@@ -2183,6 +2437,115 @@ class _BuildLoopCtx:
   full_order: list = field(default_factory=list)
 
 
+def container_mounts(work_dir, container_work_dir, ro_sources, config_dir, script_dir, bits_dir,
+                     own=None):
+  """The volumes of a build's container: its work dir read-write (the build writes
+  there), the rest read-only: the recipes, its build.sh and bits itself, which the
+  host runs again for the next build. With *own* (--confine-work-dir) the work dir
+  is read-only too, but for those paths of it: the package's own."""
+  rw = "".join("-v %s:%s " % (quote(p), quote(container_work_dir + "/" + os.path.relpath(p, work_dir)))
+               for p in own or ())
+  return ("-v %s:%s%s %s-v %s:/pkgdist.bits:ro -v %s:/build.sh:ro -v %s:/bits:ro %s"
+          % (quote(work_dir), container_work_dir, ":ro" if own is not None else "", ro_sources,
+             quote(config_dir), quote(script_dir + "/build.sh"), quote(bits_dir), rw))
+
+
+def check_architecture(arch):
+  """Stop unless *arch* (with what the defaults append) is a plain directory name."""
+  dieOnError(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", arch or "") or ".." in arch,
+             "architecture %r is not a directory name (append_arch or architecture: in the "
+             "defaults?)" % arch)
+
+
+SENTINEL_MAX_AGE = 600   # s: a waiter gives up after as long (download._wait_for_sentinel)
+
+
+def remove_stale_sentinels(work_dir):
+  """Remove the *.downloading sentinels a killed run left: its PID gone, ours (a new
+  container reuses it), or older than a waiter waits. Another bits run's, on this host
+  and in this PID namespace, is kept. Sentinels sit at SOURCES/cache/<h2>/<sum>/<file>
+  and TARS/<arch>/store/<h2>/<hash>."""
+  from bits_helpers.download import _sentinel_is_stale
+  for pattern in (os.path.join(work_dir, "SOURCES", "cache", "*", "*", "*.downloading"),
+                  os.path.join(work_dir, "TARS", "*", "store", "*", "*.downloading")):
+    for sentinel in glob(pattern):
+      try:
+        with open(sentinel) as f:
+          ours = f.read().strip() == str(os.getpid())
+        old = time.time() - os.path.getmtime(sentinel) > SENTINEL_MAX_AGE
+      except OSError:
+        continue
+      if ours or old or _sentinel_is_stale(sentinel):
+        debug("Removing stale sentinel: %s", sentinel)
+        call_ignoring_oserrors(os.unlink, sentinel)
+
+
+def own_install_dir(work_dir, path):
+  """Stop unless *path* (made by _pkg_install_path) is a plain path under the work dir:
+  no "", "." or ".." in what the architecture, family, name and version made of it."""
+  rest = path[len(work_dir):] if path.startswith(join(work_dir, "")) else None
+  dieOnError(rest is None or any(c in ("", ".", "..") for c in rest.strip(os.sep).split(os.sep)),
+             "%s is not an install dir of its own under %s: check the architecture, "
+             "package_family, name and version" % (path, work_dir))
+
+
+def own_paths(env, work_dir):
+  """The package's own paths in the work dir (sandbox.package_own_paths)."""
+  from bits_helpers.sandbox import package_own_paths
+  return package_own_paths(env, work_dir, work_dir)
+
+
+def make_own_paths(paths, work_dir):
+  """Make the package's own paths just before its container mounts them; one reached
+  through a symlink stops the build (a build may have made it, to have it mounted)."""
+  real = realpath(work_dir)
+  for p in paths:
+    dieOnError(os.path.normpath(p) != p or not p.startswith(join(work_dir, "")),
+               "%s is not a plain path in the work dir: a confined build mounts only "
+               "its own directories" % p)
+    dieOnError(realpath(p) != join(real, os.path.relpath(p, work_dir)),
+               "%s is reached through a symlink: a confined build mounts only the work "
+               "dir's own directories; check what put the link there" % p)
+  for p in paths:                    # none made unless all are its own
+    makedirs(p, exist_ok=True)
+
+
+def shell_env(env, option=""):
+  """*env*'s (name, value) pairs as shell words, each quoted whole after *option*:
+  a recipe's hook name is part of a name, and the command runs in the host's shell."""
+  return " ".join(option + quote("%s=%s" % (name, value)) for name, value in env)
+
+
+def hook_params_exports(package, params):
+  """build.sh's exports of a recipe's hook_params, each value quoted: taken as written."""
+  bad = [k for k in params if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(k))]
+  dieOnError(bad, "%s: hook_params %s: not a shell variable name" % (package, ", ".join(map(repr, bad))))
+  return "\n  ".join("export %s=%s" % (k, quote(str(v))) for k, v in params.items())
+
+
+def hooks_env(hooks):
+  """The <TYPE>_HOOKS variables of a recipe's hook: {type: "a,b"}, run_hooks splits on commas."""
+  return [(name + "_HOOKS", ",".join(hook_names(value))) for name, value in hooks.items()]
+
+
+def host_dirs_read_only(work_dir, container_work_dir, reference_sources):
+  """Read-only overlays of what the host uses in the work dir after a build: its git
+  repositories (the mirrors, REPOS/, a CI job's recipe clones in jobs/), where it
+  writes LOGS/ and MANIFESTS/. Made first, so a build cannot make them itself."""
+  made = ["REPOS", "LOGS", "MANIFESTS"] + ([abspath(reference_sources)] if reference_sources else [])
+  out = ""
+  for d in dict.fromkeys([os.path.join(work_dir, m) for m in made] + [os.path.join(work_dir, "jobs")]):
+    rel = os.path.relpath(d, work_dir)
+    if rel == "." or rel.startswith(".."):
+      continue                                   # a mirror elsewhere: /mirror, read-only
+    dieOnError(os.path.islink(d), "%s is a symlink: a build may have made it; remove it" % d)
+    if not d.endswith("/jobs"):
+      call_ignoring_oserrors(os.makedirs, d, exist_ok=True)
+    if os.path.isdir(d):
+      out += "-v %s:%s:ro " % (quote(d), quote(container_work_dir + "/" + rel))
+  return out
+
+
 def build_one_package(p, ctx):
   """Process one package from the build order: hash, resolve reuse, set up
   the build command, and register its scheduler download/build tasks. A bare
@@ -2242,13 +2605,11 @@ def build_one_package(p, ctx):
         package_info("%s: Already installed at %s (%s)", package_label(spec), _existing,
                      _linked["hash"][:12])
         if getattr(args, "manifest", None) is not None:
-          args.manifest.add_package(spec, "already_installed",
-                                    effective_architecture=effective_arch(spec, args.architecture))
+          _record_package(args, spec, "already_installed", workDir)
         return
       _runtime_work = workDir
       if args.docker:
-        _runtime_work = (cfg.cvmfs_prefix or
-                         (workDir if args.containerUseWorkDir else "/container/bits/sw"))
+        _runtime_work = workDir if args.containerUseWorkDir else "/container/bits/sw"
       _local_reuse = stage_reused_package(
           spec, _linked["install_base"], workDir, args.architecture,
           runtime_work_dir=_runtime_work, source_path=_linked["source"],
@@ -2263,8 +2624,7 @@ def build_one_package(p, ctx):
       package_info("%s: Linked from %s (%s policy) to %s", package_label(spec),
                    _linked["source"], cfg.symlink_policy, _local_reuse)
       if getattr(args, "manifest", None) is not None:
-        args.manifest.add_package(spec, "already_installed",
-                                  effective_architecture=effective_arch(spec, args.architecture))
+        _record_package(args, spec, "already_installed", workDir)
       return
   except (OSError, ValueError) as exc:
     dieOnError(True, "Cannot symlink package %s: %s" % (p, exc))
@@ -2301,8 +2661,7 @@ def build_one_package(p, ctx):
         spec.setdefault("deps_hash", "")
         package_info("%s: Reusing CVMFS overlay module %s (not built)", package_label(spec), _mid)
         if getattr(args, "manifest", None) is not None:
-          args.manifest.add_package(spec, "already_installed",
-                                    effective_architecture=effective_arch(spec, args.architecture))
+          _record_package(args, spec, "already_installed", workDir)
         return
 
   # Warn if a package declares architecture: share but has arch-specific
@@ -2344,7 +2703,12 @@ def build_one_package(p, ctx):
   # this will result in a new package which has the same binary contents of
   # the old one but where the relocation will work for the new dictory. Here
   # we simply store the fact that we can reuse the contents of cachedTarball.
-  syncHelper.fetch_symlinks(spec)
+  # Not for a package the plan found installed: the revision scan below skips
+  # dangling links, so one naming a tarball that is not here changes nothing.
+  # Querying the store per package delayed a full pool's first build by ~90 s.
+  # On the s3cmd and rsync backends it also stops a --delete of the links dir.
+  if ctx.planned.get(p) != _plan.INSTALLED:
+    syncHelper.fetch_symlinks(spec)
 
   # Decide how it should be called, based on the hash and what is already
   # available.
@@ -2503,6 +2867,8 @@ def build_one_package(p, ctx):
       spec["revision"] = revisionPrefix + str(
         min(set(range(1, max(busyRevisions) + 2)) - busyRevisions)
         if busyRevisions else 1)
+      if not revisionPrefix:          # a write store: take the number in it before building
+        spec["revision"] = reserve_revision(spec, spec_arch, syncHelper, busyRevisions)
     else:
       spec["revision"] = revision
       # Remember what hash we're actually using.
@@ -2551,10 +2917,7 @@ def build_one_package(p, ctx):
 
   # We do not use the override for devel packages, because we
   # want to avoid having to rebuild things when the /tmp gets cleaned.
-  if spec["is_devel_pkg"]:
-      buildWorkDir = ctx.build_work_dir = args.workDir
-  else:
-      buildWorkDir = ctx.build_work_dir = os.environ.get("BITS_BUILD_WORK_DIR", args.workDir)
+  buildWorkDir = ctx.build_work_dir = build_work_dir(spec, args)
 
   buildRoot = join(buildWorkDir, "BUILD", spec["hash"])
 
@@ -2605,6 +2968,7 @@ def build_one_package(p, ctx):
   # Now that we have all the information about the package we want to build, let's
   # check if it wasn't built / unpacked already.
   hashPath = _pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)
+  own_install_dir(workDir, hashPath)     # removed below: never another's
   hashFile = hashPath + "/.build-hash"
   # If the folder is a symlink that resolves to an existing directory,
   # we consider it to be on CVMFS and take the hash for good.
@@ -2655,20 +3019,7 @@ def build_one_package(p, ctx):
       # assuming the package is not a development one. We also can
       # delete the SOURCES in case we have aggressive-cleanup enabled.
       if not spec["is_devel_pkg"] and args.autoCleanup:
-        cleanupDirs = [buildRoot,
-                       join(workDir, "INSTALLROOT", spec["hash"])]
-        if args.aggressiveCleanup:
-          cleanupDirs.append(join(workDir, "SOURCES", spec["package"]))
-        debug("Cleaning up:\n%s", "\n".join(cleanupDirs))
-
-        for d in cleanupDirs:
-          shutil.rmtree(d.encode("utf8"), True)
-        try:
-          unlink(join(buildWorkDir, "BUILD", spec["package"] + "-latest"))
-          if "develPrefix" in args:
-            unlink(join(buildWorkDir, "BUILD", spec["package"] + "-latest-" + args.develPrefix))
-        except Exception:
-          pass
+        remove_build_dirs(spec, args, workDir, buildWorkDir, sources=args.aggressiveCleanup)
         try:
           rmdir(join(buildWorkDir, "BUILD"))
           rmdir(join(workDir, "INSTALLROOT"))
@@ -2682,11 +3033,11 @@ def build_one_package(p, ctx):
       # it. upload_symlinks_and_tarball HEAD-skips when the object already exists,
       # so this is a cheap no-op in the common case. Guards mirror doFinalSync
       # (skip local revisions, repository packages, non-redistributable binaries).
-      from bits_helpers.sync import binary_redistributable
+      from bits_helpers.sync import may_upload
       if getattr(syncHelper, "writeStore", "") \
          and not spec["revision"].startswith("local") \
          and not spec.get("provides_repository") \
-         and binary_redistributable(spec):
+         and may_upload(syncHelper, spec):
         _eff_arch = effective_arch(spec, args.architecture)
         _tarname  = "%s-%s.%s.tar.gz" % (spec["package"], ver_rev(spec), _eff_arch)
         _local_tar = os.path.join(workDir, resolve_store_path(_eff_arch, spec["hash"]), _tarname)
@@ -2723,12 +3074,12 @@ def build_one_package(p, ctx):
                   "tarball — rebuild to publish it.", spec["package"], spec["version"])
       # Record in the build manifest that this package was already installed.
       if getattr(args, "manifest", None) is not None:
-        args.manifest.add_package(spec, "already_installed",
-                                  effective_architecture=effective_arch(spec, args.architecture))
+        _record_package(args, spec, "already_installed", workDir)
       # Touch the sentinel so the cleanup command knows this package was used.
       try:
         from bits_helpers.cleanup import touch_sentinel as _touch_sentinel
-        _touch_sentinel(workDir, args.architecture, spec["package"], ver_rev(spec))
+        _touch_sentinel(workDir, effective_arch(spec, args.architecture), spec["package"],
+                        ver_rev(spec), family=spec.get("pkg_family", ""))
       except Exception:
         pass
       return True
@@ -2751,20 +3102,12 @@ def build_one_package(p, ctx):
   tar_hash_dir = os.path.join(workDir, resolve_store_path(effective_arch(spec, args.architecture), spec["hash"]))
   debug("Looking for cached tarball in %s", tar_hash_dir)
   spec["cachedTarball"] = ""
-  _remote_tars = set()   # tarballs the fetch below brings from the remote store
   # Virtual packages (provides_repository, defaults-release) are never in the
   # store: skip the fetch/select/trusted-reuse scan entirely and build locally.
   if not spec["is_devel_pkg"] and not is_virtual_package(spec):
-    # MUTUAL EXCLUSION with the prefetch pool, not just waiting: merely
-    # waiting on the sentinel left a window — a prefetch worker that had not
-    # yet STARTED this package (no sentinel to wait on) could drop the
-    # REMOTE tarball into the hash dir between our pre-fetch snapshot below
-    # and the gate check, and the gate would then treat it as a trusted
-    # local artifact. Claiming the SAME sentinel the prefetcher claims
-    # closes it: while we hold it, _prefetch_package's _acquire_download
-    # fails and it downloads nothing; if the prefetcher holds it, we wait
-    # for it to finish (its spec["prefetched_tarballs"] write happens before
-    # its sentinel release).
+    # Mutual exclusion with the prefetch pool: while we hold its sentinel it
+    # downloads nothing here; if it holds it, we wait for its download to end.
+    # (Which tarballs the gate exempts no longer depends on it: packed_ledger.)
     _hold_sentinel = False
     if _prefetch_executor is not None:   # a prefetch pool actually started
       from bits_helpers.download import (
@@ -2783,22 +3126,15 @@ def build_one_package(p, ctx):
             except OSError:
               pass
           else:
-            break                     # live owner past timeout: proceed unguarded
+            break                     # live owner past timeout: go on, the gate still checks
       else:
         _hold_sentinel = True
     try:
-      # Tarballs already present before the remote fetch are local build-node
-      # artifacts (ultimately trusted); ones that appear only after fetch came
-      # from the remote store and are subject to --require-signed-reuse.
-      # A prefetch worker may already have pulled the REMOTE tarball into
-      # this directory — subtract whatever it downloaded, or the gate would
-      # exempt it.
-      _preFetchTars = (set(glob(os.path.join(tar_hash_dir, "*gz")))
-                       - set(spec.get("prefetched_tarballs", ())))
-      syncHelper.fetch_tarball(spec)
+      _on_disk = set(glob(os.path.join(tar_hash_dir, "*gz")))   # before the fetch
+      if not spec.get("store_tarball_refused"):   # refused once this run: built instead
+        syncHelper.fetch_tarball(spec)
       tarballs = [t for t in glob(os.path.join(tar_hash_dir, "*gz"))
                   if os.path.isfile(t)]  # skip dangling symlinks
-      _remote_tars = set(tarballs) - _preFetchTars
     finally:
       if _hold_sentinel:
         try:
@@ -2811,9 +3147,9 @@ def build_one_package(p, ctx):
       try:
         os.utime(tar_hash_dir)        # in use: bits prune keeps one touched within a day
       except OSError:                 # pruned this moment: from the store again (and its gate)
+        _on_disk = set()
         syncHelper.fetch_tarball(spec)
         tarballs = [t for t in glob(os.path.join(tar_hash_dir, "*gz")) if os.path.isfile(t)]
-        _preFetchTars, _remote_tars = set(), set(tarballs)
         spec["cachedTarball"] = _select_cached_tarball(
           tarballs, spec, effective_arch(spec, args.architecture))
     debug("Found tarball in %s" % spec["cachedTarball"]
@@ -2824,35 +3160,71 @@ def build_one_package(p, ctx):
     if spec["cachedTarball"] and cfg.store_integrity:
       from bits_helpers.store_integrity import verify_tarball_checksum
       verify_tarball_checksum(spec, workDir, args.architecture, spec["cachedTarball"])
-    # Trusted-reuse gate (--require-signed-reuse): a tarball recalled from the
-    # remote store is reused only if a verified signed manifest vouches for it
-    # (hash present AND sha256 matches). Otherwise fall through to a rebuild:
-    # an unvouched hash or a sha256 mismatch both discard the tarball and
-    # rebuild locally (the bad tarball is never reused).
-    if (spec["cachedTarball"] and cfg.require_signed_reuse
-        and spec["cachedTarball"] not in _preFetchTars):
+    # Trusted-reuse gate (--require-signed-reuse): a tarball not packed here, as it
+    # is now (packed_ledger), is reused only if a verified signed manifest vouches
+    # for it (hash AND sha256). Otherwise it is quarantined and the package built.
+    spec.pop("_tarball_vouched", None)   # packed here or certified: its listing is skipped
+    spec.pop("_checked_tarball", None)
+    # an earlier run's on this host, as an installed tree is (the manifest says so)
+    spec["_packed_earlier"] = bool(spec["cachedTarball"] and not cfg.require_signed_reuse
+                                   and packed_ledger.packed_here(workDir, spec["cachedTarball"]))
+    for _attempt in (1, 2):
+      _tarball = spec["cachedTarball"]
+      if not (_tarball and cfg.require_signed_reuse):
+        break
+      if packed_ledger.packed_here(workDir, _tarball):
+        spec["_tarball_vouched"] = spec["_packed_earlier"] = True
+        break
       _idx = trusted_reuse_index(args, workDir)
-      _sha = _idx.get((effective_arch(spec, args.architecture), spec["hash"]))
+      _key = (effective_arch(spec, args.architecture), spec["hash"])
+      # a restricted build: vouched for by bits-store's signature, checked on download
+      _sha, _by = _idx.get(_key), None
+      if _sha is None:                # vouched for by its upload's signature: whose upload
+        _sha = syncHelper.verified_private(*_key)
+        _by = _sha and (syncHelper.writer_of(*_key) or "unknown")
       if _sha is None:
         warning("Trusted reuse: %s@%s not vouched for by the signed manifest; "
-                "discarding remote tarball and rebuilding.",
+                "discarding the tarball and rebuilding.",
                 spec["package"], spec["hash"])
         spec["cachedTarball"] = ""
         spec["reuse_note"] = "store tarball not certified"
       else:
-        _actual = compute_checksum_file(spec["cachedTarball"])
+        _actual = compute_checksum_file(_tarball)
         if _actual != _sha:
           # A mismatched remote tarball is never reused, but that is not fatal:
           # discard it and rebuild locally (same self-healing path as an
           # unvouched hash). Warn loudly so the store inconsistency is visible.
-          warning("Trusted reuse: remote tarball %s does not match the signed "
+          warning("Trusted reuse: tarball %s does not match the signed "
                   "manifest (expected %s, got %s); discarding and rebuilding.",
-                  os.path.basename(spec["cachedTarball"]), _sha, _actual)
+                  os.path.basename(_tarball), _sha, _actual)
           spec["cachedTarball"] = ""
           spec["reuse_note"] = "store tarball differs from the certified one"
         else:
           debug("Trusted reuse: %s@%s verified against signed manifest",
                 spec["package"], spec["hash"])
+          spec.pop("reuse_note", None)
+          spec["_tarball_vouched"] = True
+          spec["_checked_tarball"] = (_file_id(_tarball), _actual)   # for the manifest
+          if _by:
+            spec["store_tarball_by"] = _by
+          break
+      if not _idx:                    # the manifests vouch for nothing (offline?): left in place
+        break
+      try:                            # kept aside, never unpacked
+        info("Trusted reuse: %s moved to %s", os.path.basename(_tarball),
+             packed_ledger.quarantine(workDir, _tarball))
+      except OSError as exc:
+        warning("Trusted reuse: could not move %s aside (%s)", _tarball, exc)
+        spec["store_tarball_refused"] = True
+        break
+      if _tarball not in _on_disk or _attempt == 2:
+        spec["store_tarball_refused"] = True   # the store's this run: built, not fetched again
+        break
+      # On disk before the fetch, which then kept it: the store's copy is asked for once.
+      syncHelper.fetch_tarball(spec)
+      spec["cachedTarball"] = _select_cached_tarball(
+        [t for t in glob(os.path.join(tar_hash_dir, "*gz")) if os.path.isfile(t)],
+        spec, effective_arch(spec, args.architecture))
 
     # A hash-policy package first looks up the remote identity, so read-only
     # builds can reuse CI artifacts. Only after that lookup misses do we switch
@@ -2880,6 +3252,7 @@ def build_one_package(p, ctx):
       buildRoot = join(buildWorkDir, "BUILD", spec["hash"])
       if _handle_already_installed(local_hash_path):
         return
+      own_install_dir(workDir, local_hash_path)
       shutil.rmtree(local_hash_path.encode("utf-8"), True)
 
   # Planned as reused but built after all (e.g. its tarball failed the signed
@@ -2904,7 +3277,6 @@ def build_one_package(p, ctx):
     for d in _back:                          # their own loop pass decides afresh
       for k in ("hash", "revision", "not_needed"):
         specs[d].pop(k, None)
-    spec["prefetched_tarballs"] = sorted(set(spec.get("prefetched_tarballs", ())) | _remote_tars)
     ctx.build_order[0:0] = _back + [p]
     return
 
@@ -2914,22 +3286,13 @@ def build_one_package(p, ctx):
 
   # The actual build script.
   
-  fp = open(dirname(realpath(__file__))+'/build_template.sh')
-  cmd_raw = fp.read()
-  fp.close()
+  with open(dirname(realpath(__file__)) + "/build_template.sh") as fp:
+    cmd_raw = fp.read()
 
   container_workDir = ""
   cachedTarball = spec["cachedTarball"]
   if args.docker:
-    cvmfs_prefix = cfg.cvmfs_prefix
-    if cvmfs_prefix:
-      # When --cvmfs-prefix is set, mount workDir at the CVMFS path inside
-      # the container.  The build system then compiles packages with their
-      # final CVMFS install prefix, eliminating the relocation step on publish.
-      container_workDir = cvmfs_prefix
-      # Adjust any cached tarball path the same way.
-      cachedTarball = re.sub("^" + re.escape(workDir), container_workDir, cachedTarball)
-    elif not args.containerUseWorkDir:
+    if not args.containerUseWorkDir:
       container_workDir = "/container/bits/sw"
       cachedTarball = re.sub("^" + re.escape(workDir), container_workDir, cachedTarball)
     else:
@@ -3006,9 +3369,7 @@ def build_one_package(p, ctx):
   if args.resourceMonitoring:
     monitoredDirs[p] = scriptDir
   writeAll("{}/{}.sh".format(scriptDir, spec["package"]), spec["recipe"])
-  hook_params_locals = "\n  ".join(
-    'export %s="%s"' % (k, v) for k, v in spec.get("hook_params", {}).items()
-  )
+  hook_params_locals = hook_params_exports(spec["package"], spec.get("hook_params", {}))
   writeAll("%s/build.sh" % scriptDir, cmd_raw % {
     "provenance": create_provenance_info(spec["package"], specs, args),
     "initdotsh_deps": generate_initdotsh(p, specs, args.architecture, workDir=init_workDir, post_build=False,
@@ -3039,6 +3400,7 @@ def build_one_package(p, ctx):
     ("EFFECTIVE_ARCHITECTURE", effective_arch(spec, args.architecture)),
     ("BUILD_REQUIRES", " ".join(spec["build_requires"])),
     ("CACHED_TARBALL", cachedTarball),
+    ("BITS_TARBALL_VOUCHED", "1" if cachedTarball and spec.get("_tarball_vouched") else ""),
     ("CAN_DELETE", args.aggressiveCleanup and "1" or ""),
     # Whether a write store will need this package's tarball for upload. Under
     # --aggressive-cleanup the build script otherwise skips creating the tarball
@@ -3068,6 +3430,9 @@ def build_one_package(p, ctx):
                 else args.builders),
       oversubscribe=cfg.oversubscribe,
       default_mem_per_job=cfg.mem_per_job_default))),
+    # bits-recipe-tools run UnitTest() for the top package only (TestRecipe).
+    ("BITS_RUN_TESTS", "1" if getattr(args, "runTests", False) and spec["package"] == mainPackage else ""),
+    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if spec["package"] == mainPackage else ""),
     ("PKGFAMILY", spec.get("pkg_family", "")),
     ("PKGHASH", spec["hash"]),
     ("PKGNAME", spec["package"]),
@@ -3091,6 +3456,8 @@ def build_one_package(p, ctx):
     ("BITS_FETCH_CACHE", fetch_cache.relative_dir(spec, effective_arch(spec, args.architecture))
      if fetch_cache.enabled(spec, getattr(args, "fetchCache", "")) else ""),
   ]
+  if getattr(args, "confineWorkDir", False) and args.docker:
+    buildEnvironment.append(("BITS_CONFINE_WORK_DIR", "1"))   # build_template.sh: its own paths only
   if "sources" in spec:
     for idx, src in enumerate(spec["sources"]):
       url, _ = parse_checksum_entry(src)   # strip any ,algo:digest suffix
@@ -3106,11 +3473,22 @@ def build_one_package(p, ctx):
   else:
     buildEnvironment.append(("PATCH_COUNT", "0"))
   # Add resolved hooks as environment variables (POST_INSTALL -> POST_INSTALL_HOOKS)
-  for hook_name, hook_value in spec.get("hook", {}).items():
-    buildEnvironment.append((hook_name + "_HOOKS", hook_value))
+  buildEnvironment.extend(hooks_env(spec.get("hook", {})))
+
+  # pip's index: the site's bits-store /pypi when it answers (before -e, which wins)
+  buildEnvironment += pypi_index.build_environment(bool(getattr(args, "docker", False)),
+                                                   getattr(args, "dockerImage", None))
+  if spec.get("pip_build"):
+    buildEnvironment.append(("BITS_PIP_BUILD", spec["pip_build"]))   # PythonPipRecipe reads it
+  if pip_recipe(spec.get("recipe")) and not cachedTarball:   # the file the first build installed (pip_pins)
+    _pin_key = pip_pins.key(spec, specs, effective_arch(spec, args.architecture))
+    spec["pip_pin"] = pip_pins.read(syncHelper, _pin_key)
+    if spec["pip_pin"]:
+      buildEnvironment.append(("BITS_PIP_PIN", "%(file)s %(sha256)s" % spec["pip_pin"]))
 
   # Add the extra environment as passed from the command line.
-  buildEnvironment += [e.partition('=')[::2] for e in args.environment]
+  _cli_env, _cli_names = cli_environment(args.environment)
+  buildEnvironment += _cli_env
 
   # Add the computed track_env environment
   buildEnvironment += [(key, value) for key, value in spec.get("track_env", {}).items()]
@@ -3140,6 +3518,10 @@ def build_one_package(p, ctx):
     _ro_sources = ("-v %s:%s/SOURCES:ro " % (quote(_src_dir), container_workDir)
                    if _ro_enabled and os.path.isdir(_src_dir)
                    else "")
+    # What the host uses later (its git repositories, LOGS/, MANIFESTS/): read-only
+    # too, or a recipe's hook, config or symlink there acts on the host.
+    _ro_sources += host_dirs_read_only(abspath(args.workDir), container_workDir,
+                                       getattr(args, "referenceSources", None))
     # Run as the host uid so files in the mounted workdir stay the user's. Rootless
     # podman cannot setresuid to the host uid (unmapped in its user namespace);
     # --userns=keep-id maps it and runs as it.
@@ -3160,16 +3542,18 @@ def build_one_package(p, ctx):
     # gitlab-runner 19.1.x regression — otherwise orphans the container and the
     # build keeps running). Label only; no hash impact.
     _job_id = (os.environ.get("BITS_JOB_ID") or os.environ.get("CI_JOB_ID") or "").strip()
+    # --confine-work-dir: made in runBuildCommand, when the build starts.
+    spec["_own_paths"] = (own_paths(_pkg_env, abspath(args.workDir))
+                          if getattr(args, "confineWorkDir", False) else None)
     build_command = (
-      "docker run --rm --entrypoint= {userArg}{jobLabel}"
+      "{engine} run --rm --entrypoint= {userArg}{jobLabel}"
       "{platformArg}"
-      "-v {workdir}:{container_workDir} {roSources}-v{configDir}:/pkgdist.bits:ro "
-      "-v {scriptDir}/build.sh:/build.sh:ro "
-      "-v {bits_dir}:/bits "
+      "{mounts}"
       "{cvmfsMount}"
       "{mirrorVolume} {develVolumes} {additionalEnv} {additionalVolumes} "
       "-e HOME=/tmp -e SHELL=/bin/bash -e WORK_DIR_OVERRIDE={container_workDir} -e BITS_CONFIG_DIR_OVERRIDE=/pkgdist.bits {extraArgs} {image} bash -ex /build.sh"
     ).format(
+      engine=container_engine(),
       userArg=("--userns=keep-id " if getattr(args, "rootless_podman", False)
                else "--user $(id -u):$(id -g) "),
       jobLabel=("--label bits-job=%s " % quote(_job_id)) if _job_id else "",
@@ -3186,44 +3570,30 @@ def build_one_package(p, ctx):
                     if cfg.symlink_packages_from and root and root.rstrip("/") != "/cvmfs"
                     and not root.startswith("/cvmfs/"))),
       platformArg="--platform %s " % quote(_docker_platform) if _docker_platform else "",
-      roSources=_ro_sources,
       image=quote(args.dockerImage),
-      workdir=quote(abspath(args.workDir)),
+      mounts=container_mounts(abspath(args.workDir), container_workDir, _ro_sources,
+                              abspath(args.configDir), scriptDir, bits_dir, spec["_own_paths"]),
       container_workDir=container_workDir,
-      bits_dir=bits_dir,
-      configDir=quote(abspath(args.configDir)),
-      scriptDir=quote(scriptDir),
-      extraArgs=" ".join(map(quote, args.docker_extra_args)),
-      additionalEnv=" ".join(
-        f"-e {var}={quote(value)}" for var, value in buildEnvironment),
+      extraArgs=" ".join(map(quote, without_network(args.docker_extra_args)
+                             if container_without_network(spec, args, True)
+                             else args.docker_extra_args)),
+      additionalEnv=" ".join([shell_env(buildEnvironment, "-e ")] + ["-e " + quote(n) for n in _cli_names]),
       # Used e.g. by O2DPG-sim-tests to find the O2DPG repository.
       develVolumes=" ".join(
         '-v "$PWD/$(readlink {pkg} || echo {pkg})":/{pkg}:rw'.format(pkg=quote(spec["package"]))
         for spec in specs.values() if spec["is_devel_pkg"]),
+      # cargo's registry: the site's bits-store, by /.cargo/config.toml (crates_registry)
       additionalVolumes=" ".join(
-        "-v %s" % quote(volume) for volume in args.volumes),
-      mirrorVolume=("-v %s:/mirror" % quote(dirname(spec["reference"]))
+        "-v %s" % quote(volume) for volume in
+        list(args.volumes) + [v for v in [crates_registry.container_volume(args.workDir)] if v]),
+      mirrorVolume=("-v %s:/mirror:ro" % quote(dirname(spec["reference"]))
                     if "reference" in spec else ""),
     )
   else:
-    buildEnvironment = ([key, (val if isinstance(val, str) else "_".join(val))] for key, val in buildEnvironment)
-    env_vars = " ".join(["{}={}".format(key, quote(val)) for key, val in buildEnvironment])
-    build_command =  "env {} {} -e -x {}/build.sh 2>&1".format(env_vars, BASH, quote(scriptDir))
+    env_vars = shell_env(buildEnvironment)
+    build_command =  "env -- {} {} -e -x {}/build.sh 2>&1".format(env_vars, BASH, quote(scriptDir))
 
-  # Warn when cross-compiling (QEMU) with sandboxing enabled: nested podman
-  # inside a QEMU-emulated container requires seccomp=unconfined on the outer
-  # docker run and may still fail on kernels without unprivileged userns.
-  # Recommend --sandbox=off for cross-compilation builds.
-  if getattr(args, "dockerPlatform", None) and getattr(args, "sandbox", "off") != "off":
-    from bits_helpers.log import warning as _warn
-    _warn(
-        "Cross-compilation (--docker-platform %s) with --sandbox=%s: "
-        "nested QEMU + podman may fail unless the outer container is run with "
-        "--security-opt seccomp=unconfined.  Pass --sandbox=off if builds fail.",
-        args.dockerPlatform, args.sandbox,
-    )
-
-  # Apply recipe sandbox (podman / sandbox-exec) if configured.
+  # Apply recipe sandbox (the build container / podman / sandbox-exec) if configured.
   # sandbox=auto selects the best available mode; sandbox=off is a no-op.
   # Per-recipe: sandbox_network: on (default) blocks outgoing network;
   #             sandbox_network: off allows it.
@@ -3233,11 +3603,8 @@ def build_one_package(p, ctx):
       args,
       workdir=abspath(args.workDir),
       docker_active=bool(getattr(args, "docker", False)),
-      container_workdir=container_workDir if getattr(args, "docker", False) else None,
-      docker_image=getattr(args, "dockerImage", None),
       pkg_env=_pkg_env,
-      build_workdir=abspath(args.workDir if spec["is_devel_pkg"]
-                            else os.environ.get("BITS_BUILD_WORK_DIR", args.workDir)),
+      build_workdir=abspath(build_work_dir(spec, args)),
       script_dir=abspath(scriptDir),
   )
 
@@ -3519,6 +3886,8 @@ def doBuild(args, parser):
   # profile marks an append_arch own_hash_neutral (e.g. -opt/-dbg).
   args.architecture_own_hash = compute_own_hash_arch(
       defaultsMeta, args.defaults, raw_architecture)
+  for _a in (args.architecture, args.architecture_own_hash):   # a directory name in every path
+    check_architecture(_a)
   if args.architecture != raw_architecture:
     debug("qualify_arch active: using combined architecture %s (raw: %s)",
           args.architecture, raw_architecture)
@@ -3640,7 +4009,7 @@ def doBuild(args, parser):
   # recipe prefix is only a local-dev fallback. The recipe still owns the LAYOUT.
   from bits_helpers.cvmfs_layout import (
       resolve_cvmfs_templates, resolve_release, path_release, bake_release,
-      resolve_day, bake_day)
+      resolve_day, bake_day, bake_variables)
   args.cvmfsTemplates = resolve_cvmfs_templates(
       defaultsMeta, os.environ.get("BITS_CVMFS_PREFIX") or None)
   # {release} is a build-level constant — the release LABEL resolved from the same
@@ -3670,9 +4039,18 @@ def doBuild(args, parser):
     for _k in _tmpl_keys:
       if args.cvmfsTemplates.get(_k):
         _t = bake_release(args.cvmfsTemplates[_k], _release_path)
-        args.cvmfsTemplates[_k] = bake_day(_t, _day) if _day is not None else _t
+        _t = bake_day(_t, _day) if _day is not None else _t
+        # Defaults variables as path slots, e.g. {root_release}; --set ones included.
+        # Not in the prefixes: those are the authorization boundary.
+        try:
+          args.cvmfsTemplates[_k] = _t if _k in ("prefix", "user_prefix") else \
+            bake_variables(_t, defaultsMeta.get("variables"))
+        except ValueError as exc:
+          dieOnError(True, "CVMFS %s template: %s" % (_k, exc))
     # The release (path form, "" on the main line): a release view needs one.
     args.cvmfsTemplates["release"] = _release_path
+    if _day:   # a dated (nightly) path: cvmfs-publish tells it from the final destination
+      args.cvmfsTemplates["day"] = _day
 
   # Global build-time network policy for the recipe sandbox. Precedence:
   #   explicit --sandbox-network  >  defaults system.sandbox_network  >  "on".
@@ -3685,8 +4063,18 @@ def doBuild(args, parser):
     from bits_helpers.sandbox import default_mode
     args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), _system_opt("sandbox", None),
                                 bool(getattr(args, "docker", False)))
+  # A sandbox that cannot run, or a path its profile cannot hold: said now, not at
+  # the first package built.
+  if not args.dryRun:
+    from bits_helpers.sandbox import refusal_at_start
+    _why = refusal_at_start(args)
+    dieOnError(bool(_why), "sandbox: %s" % _why)
   # The cache of sources builds download themselves (issue #129), if any.
   args.fetchCache = fetch_cache.cache_name(_system_opt("fetch_cache", None))
+  # Tests of the top package (--run-tests, or run_tests: under system:). Not hashed.
+  if getattr(args, "runTests", None) is None:
+    args.runTests = str(_system_opt("run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
+  args.testRunId = "%d-%d" % (time.time(), os.getpid())   # ties a result to this run
   if getattr(args, "sandboxNetwork", None) is None:
     _dn = _system_opt("sandbox_network", "on")
     if isinstance(_dn, bool):
@@ -3750,6 +4138,10 @@ def doBuild(args, parser):
     _tm = _system_opt("trust_manifest", None)
     if _tm:
       args.trustManifest = str(_tm).strip()
+  if getattr(args, "docker", False) and os.environ.get("BITS_BUILD_WORK_DIR"):
+    warning("BITS_BUILD_WORK_DIR is ignored with --docker: the container builds in the work dir")
+  if getattr(args, "confineWorkDir", False) and not getattr(args, "docker", False):
+    warning("--confine-work-dir needs --docker: the build is not confined")
   # Signed reuse is ON by default: reusing an untrusted remote store is unsafe.
   # Precedence: explicit CLI flag (--require-signed-reuse / --no-require-signed-reuse,
   # True/False) > system: require_signed_reuse > built-in default (True). When on
@@ -3780,21 +4172,10 @@ def doBuild(args, parser):
   # (`bits sign` publishes exactly these). So `require_signed_reuse: true`
   # alone is enough.
   if getattr(args, "requireSignedReuse", False) and not getattr(args, "trustManifest", None):
-    # Endpoint precedence matches the S3 client: --s3-endpoint > env > CERN S3.
-    _ep = (getattr(args, "s3Endpoint", None)
-           or os.environ.get("BITS_S3_ENDPOINT_URL") or os.environ.get("S3_ENDPOINT_URL")
-           or os.environ.get("AWS_ENDPOINT_URL_S3") or os.environ.get("AWS_ENDPOINT_URL"))
-    _prefix = _system_opt("trust_manifest_prefix", "MANIFESTS/common-manifest")
-    # The signed manifests of every read store (a b3:// one at its own endpoint).
-    from bits_helpers.sync import store_urls, bucket_endpoint
-    _srcs, _guessed = [], set()
-    for _store in store_urls(getattr(args, "remoteStore", "")):
-      _sep = (bucket_endpoint(_store[5:].split("/", 1)[0])
-              if _store.startswith("b3://") else None) or _ep
-      _s, _g = trust_manifest_srcs(_store, _prefix, _sep, getattr(args, "workDir", None),
-                                   str(getattr(args, "architecture", "") or ""))
-      _srcs += [x for x in _s if x not in _srcs]
-      _guessed |= _g
+    _srcs, _guessed = stores_trust_manifest_srcs(
+      getattr(args, "remoteStore", ""),
+      _system_opt("trust_manifest_prefix", "MANIFESTS/common-manifest"),
+      getattr(args, "s3Endpoint", None), getattr(args, "workDir", None), trust_arches(args))
     if _guessed:
       args._guessedTrustManifests = _guessed     # names guessed, may not exist
     if _srcs:
@@ -3950,6 +4331,8 @@ def doBuild(args, parser):
     # the full dependency graph has been resolved.
     target            = packages[-1] if packages else "",
   )
+  import atexit
+  atexit.register(_flush_manifest, args.manifest)   # what an aborted build recorded
   args.manifest.add_providers(provider_dirs)
 
   with DockerRunner(args.dockerImage, args.docker_extra_args, extra_env=extra_env,
@@ -4162,12 +4545,14 @@ def doBuild(args, parser):
   # is gone. Devel packages always build from their local checkout, so they are
   # exempt (their source is forced just below).
   _smode = _source_mode(defaultsMeta)
+  _pmode = _pip_build(defaultsMeta, args)
   for pkg, spec in specs.items():
     spec["is_devel_pkg"] = pkg in develPkgs
     if spec["is_devel_pkg"]:
       spec["source"] = str(Path.cwd() / pkg)
     else:
       _apply_source_mode(spec, _smode)
+    _apply_pip_build(spec, _pmode)
 
     # Only initialize Sapling if it's in PATH and the repo uses it
     use_sapling = False
@@ -4341,7 +4726,8 @@ def doBuild(args, parser):
     from bits_helpers.cleanup import touch_sentinel as _touch
     for d in _skipped:     # kept by bits cleanup: an older init.sh may still source them
       if _states.get(d) == _plan.INSTALLED:
-        _touch(workDir, args.architecture, d, ver_rev(specs[d]))
+        _touch(workDir, effective_arch(specs[d], args.architecture), d, ver_rev(specs[d]),
+               family=specs[d].get("pkg_family", ""))
   except OSError as exc:
     debug("Could not mark the installed packages not needed as used: %s", exc)
   # Tell the progress reporter how many packages will be built, so it can post
@@ -4472,32 +4858,8 @@ def doBuild(args, parser):
         scheduler.renice_watchdog = ReniceWatchdog(boost_after=_boost_after, log=info).start()
 
   # --- Stale sentinel cleanup -------------------------------------------------
-  # Remove any leftover *.downloading sentinels from a previous run that was
-  # killed before it could clean up.  This must happen BEFORE launching the
-  # prefetch pool so that no live sentinels are confused with stale ones.
-  #
-  # Sentinels are only ever created at two fixed, known depths (see
-  # _prefetch_package / bits_helpers.download):
-  #   - source archives:  SOURCES/<package>/<version>/<file>.downloading
-  #   - prebuilt tarballs: TARS/<arch>/store/<hash[:2]>/<hash>.downloading
-  #     (resolve_store_path)
-  # Walking the WHOLE workDir would also descend INSTALLROOT and BUILD -- the
-  # entire installed stack, tens of thousands of files -- adding a long,
-  # pointless stat() storm before the first build (very noticeable on macOS).
-  # Because the depths are fixed, we don't even need a recursive walk: two
-  # depth-bounded (non-recursive) glob patterns match exactly the directories
-  # where sentinels can appear and nothing else.
-  _sentinel_globs = [
-    os.path.join(workDir, "SOURCES", "*", "*", "*.downloading"),
-    os.path.join(workDir, "TARS", "*", "store", "*", "*.downloading"),
-  ]
-  for _pattern in _sentinel_globs:
-    for _s in glob(_pattern):
-      debug("Removing stale sentinel: %s", _s)
-      try:
-        os.unlink(_s)
-      except OSError:
-        pass
+  # Before the prefetch pool starts: the claims a killed run left, not a live one's.
+  remove_stale_sentinels(workDir)
 
   # --- Optional prefetch pool -------------------------------------------------
   # Default (-1) means "auto": scale with the number of builders so that, on the
@@ -4508,8 +4870,7 @@ def doBuild(args, parser):
     _prefetch_workers = min(max(int(getattr(args, "builders", 1)), 1), 4)
   _prefetch_executor, _prefetch_futures = None, []
   _prefetch_order = prefetch_wanted(buildOrder, _states)
-  if _prefetch_workers > 0 and _prefetch_order and not isinstance(syncHelper,
-      __import__("bits_helpers.sync", fromlist=["NoRemoteSync"]).NoRemoteSync):
+  if _prefetch_workers > 0 and _prefetch_order and not isinstance(syncHelper, NoRemoteSync):
     debug("Starting %d prefetch worker(s)", _prefetch_workers)
     _prefetch_executor = concurrent.futures.ThreadPoolExecutor(
         max_workers=_prefetch_workers,
@@ -4581,6 +4942,13 @@ def doBuild(args, parser):
     # for every one (a pool worker drains its queue before it stops).
     for _f in _prefetch_futures:
       _f.cancel()
+
+  # Every package built or reused: the build's progress says it is done (monitor.py).
+  try:
+    from bits_helpers import progress as _progress
+    _progress.finish()
+  except Exception:
+    pass
 
   # ── Post-build checksum phase ──────────────────────────────────────────────
   # Runs after all packages have been built (or confirmed up-to-date) so that
@@ -4659,6 +5027,10 @@ def doBuild(args, parser):
     banner("Untracked files in the following directories resulted in a rebuild of "
            "the associated package and its dependencies:\n%s\n\nPlease commit or remove them to avoid useless rebuilds.", "\n".join(untrackedFilesDirectories))
 
+  if getattr(args, "runTests", False):
+    from bits_helpers.test_results import report_tests
+    report_tests(args.workDir, specs[mainPackage], args.testRunId)
+
   # Finalise the build manifest.
   if getattr(args, "manifest", None) is not None:
     args.manifest.complete()
@@ -4678,25 +5050,5 @@ def doBuild(args, parser):
     from bits_helpers.beacon import send_reuse_beacon
     from bits_helpers.provenance import compute_build_id
     send_reuse_beacon(_beaconUrl, compute_build_id(specs, args), sorted(_reused))
-
-  # ── Best-effort: refresh S3 store-usage gauges on VM ───────────────────────
-  # bits just uploaded artefacts to the store, so summarise the store and push
-  # the gauges to the same VM endpoint the runner metrics use (the Monitoring
-  # dashboard reads them via the snapshot). This is why there is no scheduled
-  # store-stats job. Only when we actually wrote to a store AND a monitor URL is
-  # configured. Fire-and-forget: listing the store or the push never fails build.
-  # Resolved here rather than reusing the monitor block's _mon_url: that lives in
-  # a conditional branch and may never have been assigned on this path.
-  _store_mon_url = (cfg.monitor_url
-                    or os.environ.get("METRICS_URL") or "").strip().rstrip("/")
-  # The first b3:// write store's (the gauges carry no bucket label).
-  _w = next((w for w in (getattr(syncHelper, "writers", None) or [syncHelper])
-             if getattr(w, "writeStore", "") and getattr(w, "s3", None)), None)
-  if _store_mon_url and _w is not None:
-    from bits_helpers import store_stats as _ss
-    from bits_helpers.sync import s3_settings
-    _bucket = getattr(_w, "remoteStore", "") or getattr(_w, "writeStore", "")
-    _ss.push_store_gauges(_w.s3, _bucket, _store_mon_url, work_dir=args.workDir,
-                          store="b3://" + _bucket, endpoint=s3_settings(_bucket)["endpoint"])
 
   debug("Everything done")

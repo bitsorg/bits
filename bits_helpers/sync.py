@@ -8,6 +8,7 @@ import os
 import os.path
 import re
 import sys
+import threading
 import time
 import requests
 from requests.exceptions import RequestException
@@ -99,6 +100,12 @@ def binary_redistributable(spec) -> bool:
   return "binaries" in redistributable_forms(spec.get("redistributable"))
 
 
+def may_upload(sync_helper, spec) -> bool:
+  """Whether *spec*'s build may go to *sync_helper*'s write stores: any that may be
+  redistributed; the others only when every write store keeps them private."""
+  return binary_redistributable(spec) or (sync_helper is not None and sync_helper.stores_restricted())
+
+
 def sources_redistributable(spec) -> bool:
   """May this package's SOURCE archives be mirrored to the store?"""
   return "sources" in redistributable_forms(spec.get("redistributable"))
@@ -123,13 +130,45 @@ class SourceUploadGate:
     debug("NOT archiving source %s to the remote store: the recipe forbids "
           "source redistribution (redistributable: binaries|none)", filename)
 
+  def fetch_source_from(self, url_checksum, filename, dest_dir, source):
+    # nor may a store be asked to fetch it: what it fetches it serves
+    return self._inner.fetch_source_from(url_checksum, filename, dest_dir, None)
+
+
+class SourceStoreSync:
+  """Sync-helper proxy that asks bits-store's sources binding (source_store) for a
+  source archive before the wrapped helper does. Everything else delegates."""
+
+  def __init__(self, inner, store):
+    self._inner, self._store = inner, store
+    self.remoteStore = store.base       # the store asked first, for progress lines
+
+  def __getattr__(self, name):
+    return getattr(self._inner, name)
+
+  def fetch_source_from(self, url_checksum, filename, dest_dir, source):
+    return (self._store.fetch(url_checksum, filename, dest_dir, source)
+            or self._inner.fetch_source_from(url_checksum, filename, dest_dir, source))
+
 
 def source_sync_for(spec, sync_helper):
-  """Return *sync_helper*, wrapped to drop source uploads when *spec* forbids
-  source redistribution. None passes through."""
-  if sync_helper is None or sources_redistributable(spec):
+  """Return *sync_helper* for *spec*'s sources: behind the site's sources store,
+  if there is one (source_store), and dropping source uploads and store fetches
+  when *spec* forbids source redistribution; then the site's restricted sources
+  store is asked first, and may fetch (it keeps them private). None passes through
+  without a store."""
+  from bits_helpers import source_store
+  store = source_store.configured()
+  if store is not None:
+    sync_helper = SourceStoreSync(sync_helper or NoRemoteSync(), store)
+  if sources_redistributable(spec):
     return sync_helper
-  return SourceUploadGate(sync_helper)
+  if sync_helper is not None:
+    sync_helper = SourceUploadGate(sync_helper)
+  restricted = source_store.configured_restricted()
+  if restricted is not None:
+    sync_helper = SourceStoreSync(sync_helper or NoRemoteSync(), restricted)
+  return sync_helper
 
 
 # S3 user-metadata key holding the sha256 of an uploaded content tarball. A
@@ -138,6 +177,14 @@ def source_sync_for(spec, sync_helper):
 # path compare cheaply (HEAD) and overwrite when they differ, keeping the store
 # consistent with the manifest that `bits sign` signs.
 _SHA256_META = "sha256"
+
+
+def writer_name(value):
+  """Who uploaded a stored object, from bits-store's URL-escaped subject (metadata
+  bits-by, header Bits-Object-By): printable, bounded; None when not given."""
+  from urllib.parse import unquote
+  name = "".join(c for c in unquote(str(value or ""))[:128] if c.isprintable() and c not in "\r\n")
+  return name or None
 
 
 def recorded_sha256(head):
@@ -336,17 +383,21 @@ def remote_from_url(read_url, write_url, architecture, work_dir, insecure=False,
                                  s3_region, s3_addressing_style)
   read_url = reads[0] if reads else ""
   write_url = writes[0] if writes else ""
-  # Several stores, a read-only reader (http) with a writer, or two b3:// buckets
-  # (each with its own credentials): one helper per store.
-  if len(reads) > 1 or len(writes) > 1 or (write_url and (
-      read_url.startswith("http") or (read_url.startswith("b3://") and read_url != write_url))):
+  # Several stores, a read-only reader (http) with a writer, or two different
+  # b3:// or bits-store+ stores, or one with another kind: one helper per store.
+  if len(reads) > 1 or len(writes) > 1 or (write_url and (read_url.startswith("http") or (
+      read_url.startswith(("b3://", "bits-store+")) or write_url.startswith("bits-store+")) and read_url != write_url)) \
+      or (write_url and _store_kind(read_url) != _store_kind(write_url)):
     readers = [_reader_from_url(u, architecture, work_dir, insecure) for u in reads]
-    writers = [_writer_from_url(w, architecture, work_dir) for w in writes]
+    writers = [_writer_from_url(w, architecture, work_dir, insecure) for w in writes]
     if len(readers) == 1 and len(writers) == 1:
       return DualRemoteSync(readers[0], writers[0])
     return MultiRemoteSync(readers, writers)
   if read_url.startswith("http"):
     return HttpRemoteSync(read_url, architecture, work_dir, insecure)
+  if read_url.startswith("bits-store+"):
+    from bits_helpers.bits_store_sync import BitsStoreSync
+    return BitsStoreSync(read_url, architecture, work_dir, insecure, writable=bool(write_url))
   if read_url.startswith("s3://"):
     return S3RemoteSync(read_url, write_url, architecture, work_dir)
   if read_url.startswith("b3://"):
@@ -355,6 +406,11 @@ def remote_from_url(read_url, write_url, architecture, work_dir, insecure=False,
   if read_url:
     return RsyncRemoteSync(read_url, write_url, architecture, work_dir)
   return NoRemoteSync()
+
+
+def _store_kind(url):
+  """Which backend serves *url*: its scheme, rsync for a plain path or host:path."""
+  return next((k for k in ("http", "bits-store+", "s3://", "b3://") if url.startswith(k)), "rsync")
 
 
 def _no_cvmfs_read(url):
@@ -369,6 +425,9 @@ def _reader_from_url(url, architecture, work_dir, insecure):
   """A read-only helper for one store of a MultiRemoteSync."""
   if url.startswith("http"):
     return HttpRemoteSync(url, architecture, work_dir, insecure)
+  if url.startswith("bits-store+"):
+    from bits_helpers.bits_store_sync import BitsStoreSync
+    return BitsStoreSync(url, architecture, work_dir, insecure)
   if url.startswith("s3://"):
     return S3RemoteSync(url, "", architecture, work_dir)
   if url.startswith("b3://"):
@@ -377,12 +436,15 @@ def _reader_from_url(url, architecture, work_dir, insecure):
   return RsyncRemoteSync(url, "", architecture, work_dir)
 
 
-def _writer_from_url(write_url, architecture, work_dir):
+def _writer_from_url(write_url, architecture, work_dir, insecure=False):
   """Build a write helper for *write_url*, for the DualRemoteSync case.
 
   Constructed with read == write == write_url so the helper's skip/exists checks
   consult the write store itself; only its upload_* methods are ever called.
   """
+  if write_url.startswith("bits-store+"):
+    from bits_helpers.bits_store_sync import BitsStoreSync
+    return BitsStoreSync(write_url, architecture, work_dir, insecure, writable=True)
   if write_url.startswith("s3://"):
     return S3RemoteSync(write_url, write_url, architecture, work_dir)
   if write_url.startswith("b3://"):
@@ -412,6 +474,15 @@ def store_unreachable(sync_helper, insecure=False, timeout=5, tries=2):
       why = type(exc).__name__
   return why
 
+def tarball_name_regex(spec, arch):
+  """A content tarball's object name: <pkg>-<version>[-<revision>].<arch>.tar.gz; a
+  fixed label (force_revision: "dev") is taken as it is."""
+  revs = [REVISION_TOKEN_PATTERN] + [re.escape(r) for r in (spec.get("revision"), spec.get("force_revision"))
+                                     if isinstance(r, str) and r]
+  return re.compile(r"^{}-{}(?:-(?:{}))?\.{}\.tar\.gz$".format(
+    re.escape(spec["package"]), re.escape(spec["version"]), "|".join(revs), re.escape(arch)))
+
+
 class RemoteSync:
   """Base for remote-store backends. Supplies documented no-op defaults for the
   optional STORE-METADATA queries (rev-index markers and content-object
@@ -428,9 +499,34 @@ class RemoteSync:
     """An http(s) URL that answers when the read store is reachable, or None."""
     return None
 
+  def fetch_source_from(self, url_checksum, filename, dest_dir, source):
+    """fetch_source, knowing the archive's *source* URL (None: not to be told)."""
+    return self.fetch_source(url_checksum, filename, dest_dir)
+
   def list_store_tarballs(self, *args, **kwargs):
     """Store tarball object names for an (architecture, hash), or []."""
     return []
+
+  def stores_restricted(self):
+    """Whether uploads keep a build that may not be redistributed private."""
+    return False
+
+  def stored_privately(self, arch, pkg_hash):
+    """Whether the build of (arch, hash) was found where it is kept private."""
+    return False
+
+  def verified_private(self, arch, pkg_hash):
+    """"sha256:<hex>" of a private build whose store signature verified on download, or None."""
+    return None
+
+  def writer_of(self, arch, pkg_hash):
+    """Who uploaded the stored build of (arch, hash), as the store says, or None."""
+    return None
+
+  def claim_rev_marker(self, package, version, revision, arch, pkg_hash):
+    """Write the revision marker for *pkg_hash* unless one exists; the hash the marker
+    then holds, or None when this store keeps none or it cannot be read."""
+    return None
 
   def writestore_has_tarball(self, spec, architecture=None):
     """True iff *spec*'s content tarball already exists in the WRITE store.
@@ -539,6 +635,26 @@ class MultiRemoteSync(RemoteSync):
         return found
     return []
 
+  def stores_restricted(self):
+    return bool(self.writers) and all(w.stores_restricted() for w in self.writers)
+
+  def stored_privately(self, arch, pkg_hash):
+    return any(r.stored_privately(arch, pkg_hash) for r in self.readers)
+
+  def verified_private(self, arch, pkg_hash):
+    return next((v for v in (r.verified_private(arch, pkg_hash) for r in self.readers) if v), None)
+
+  def writer_of(self, arch, pkg_hash):
+    return next((v for v in (r.writer_of(arch, pkg_hash) for r in self.readers + self.writers) if v), None)
+
+  def claim_rev_marker(self, package, version, revision, arch, pkg_hash):
+    # In every write store: one whose marker names another hash takes the number.
+    held = [w.claim_rev_marker(package, version, revision, arch, pkg_hash) for w in self.writers]
+    others = [h for h in held if h is not None and h != pkg_hash]
+    if others:
+      return others[0]
+    return pkg_hash if any(h is not None for h in held) else None
+
   def writestore_has_tarball(self, spec, architecture=None):
     # Existence in EVERY write store — the readers are irrelevant to uploading.
     return bool(self.writers) and all(w.writestore_has_tarball(spec, architecture)
@@ -550,9 +666,10 @@ class MultiRemoteSync(RemoteSync):
       debug("Not uploading %s: recalled from a read store, not built this run.",
             spec.get("package", "?"))
       return None
-    first = None
+    first, kept = None, None
     for w in self.writers:                 # the manifest describes the first store's object
-      w.upload_symlinks_and_tarball(spec)
+      if w.upload_symlinks_and_tarball(spec) is False:
+        kept = False                       # a store did not take it: not all have it
       sha = spec.get("store_tarball_sha256")
       if first is None:
         first = sha
@@ -562,7 +679,7 @@ class MultiRemoteSync(RemoteSync):
                 spec.get("hash"), first, sha)
     if first is not None:
       spec["store_tarball_sha256"] = first
-    return None
+    return kept
 
   def upload_shell_command(self, spec):
     if self._was_recalled(spec):
@@ -658,9 +775,23 @@ class HttpRemoteSync(RemoteSync):
   def probe_url(self):
     return self.remoteStore
 
-  def getRetry(self, url, dest=None, returnResult=False, log=True, session=None, progress=debug):
+  def _not_answered(self, what):
+    """Say once per run that this store did not answer (for *what* first)."""
+    if getattr(self, "_said_not_answered", False):
+      debug("%s did not answer for %s", self.remoteStore, what)
+      return
+    self._said_not_answered = True
+    warning("%s did not answer (first for %s): what it holds is built or fetched from "
+            "upstream instead while it does not", self.remoteStore, what)
+
+  def getRetry(self, url, dest=None, returnResult=False, log=True, session=None, progress=debug,
+               failed=None):
+    """The answer for *url*, or None when it is absent (404) or the store did not
+    answer: then *url* is appended to the list *failed*, if given."""
     get = session.get if session is not None else requests.get
     url = quote(url, safe=":/")
+    # Its own temporary file: two processes (or threads) fetching one file must not share one.
+    tmp = "%s.%d.%d.tmp" % (dest, os.getpid(), threading.get_ident()) if dest else None
     for i in range(0, self.httpConnRetries):
       if i > 0:
         pauseSec = self.httpBackoff * (2 ** (i - 1))
@@ -690,7 +821,7 @@ class HttpRemoteSync(RemoteSync):
           result = []
 
           try:
-            destFp = open(dest+".tmp", "wb") if dest else None
+            destFp = open(tmp, "wb") if dest else None
             for chunk in filter(bool, resp.iter_content(chunk_size=32768)):
               if destFp:
                 destFp.write(chunk)
@@ -711,7 +842,7 @@ class HttpRemoteSync(RemoteSync):
           if size not in (downloaded, -1):
             raise PartialDownloadError(downloaded, size)
           if dest:
-            os.rename(dest+".tmp", dest)  # we should not have errors here
+            os.rename(tmp, dest)  # we should not have errors here
           return b''.join(result) if returnResult else True
         else:
           # For CERN S3 we need to construct the JSON ourself...
@@ -739,9 +870,11 @@ class HttpRemoteSync(RemoteSync):
           error("GET %s failed: %s", url, e)
         if dest:
           try:
-            os.unlink(dest+".tmp")
+            os.unlink(tmp)
           except Exception:
             pass
+    if failed is not None:
+      failed.append(url)
     return None
 
   def list_store_tarballs(self, arch, pkg_hash):
@@ -796,28 +929,33 @@ class HttpRemoteSync(RemoteSync):
       debug("Updating remote store for package %s; trying hashes %s",
             spec["package"], ", ".join(spec["remote_hashes"]))
       store_path = use_tarball = None
+      wanted = tarball_name_regex(spec, arch)
+      unanswered = []
       # Find the first tarball that matches any possible hash and fetch it.
       for pkg_hash in spec["remote_hashes"]:
         store_path = resolve_store_path(arch, pkg_hash)
         tarballs = self.getRetry("{}/{}/".format(self.remoteStore, store_path),
-                                 session=session)
+                                 session=session, failed=unanswered)
         if tarballs:
           # The listing is UNTRUSTED remote JSON and this name becomes a local
           # write path below: reduce to a basename and refuse anything that
           # still looks like a traversal — "name": "../../..." from a hostile
           # or man-in-the-middled store must never escape the store directory.
-          _name = tarballs[0].get("name") if isinstance(tarballs[0], dict) else None
-          if not isinstance(_name, str):
+          # The first object named as this package's tarball: another may be listed first.
+          _name = next((os.path.basename(t["name"]) for t in tarballs if isinstance(t, dict)
+                        and isinstance(t.get("name"), str)
+                        and wanted.match(os.path.basename(t["name"]))), None)
+          if _name is None:
             continue
-          _name = os.path.basename(_name)
-          if not _name or _name in (".", "..") or "/" in _name or "\\" in _name:
-            warning("ignoring store object with unsafe name %r under %s",
-                    tarballs[0].get("name"), store_path)
+          if "\\" in _name:
+            warning("ignoring store object with unsafe name %r under %s", _name, store_path)
             continue
           use_tarball = _name
           break
 
       if store_path is None or use_tarball is None:
+        if unanswered:    # not "absent": a store outage would otherwise rebuild unremarked
+          self._not_answered("the tarball of " + spec["package"])
         debug("Nothing fetched for %s (%s)", spec["package"],
               ", ".join(spec["remote_hashes"]))
         return
@@ -829,9 +967,12 @@ class HttpRemoteSync(RemoteSync):
         progress = ProgressPrint("Downloading tarball for %s@%s" %
                                  (spec["package"], spec["version"]), min_interval=5.0)
         progress("[0%%] Starting download of %s", use_tarball)  # initialise progress bar
+        failed = []
         self.getRetry("/".join((self.remoteStore, store_path, use_tarball)),
-                      destPath, session=session, progress=progress)
+                      destPath, session=session, progress=progress, failed=failed)
         progress.end("done")
+        if failed:
+          self._not_answered(use_tarball)
 
   def fetch_symlinks(self, spec) -> None:
     links_path = resolve_links_path(effective_arch(spec, self.architecture), spec["package"])
@@ -908,8 +1049,11 @@ class HttpRemoteSync(RemoteSync):
     remote_path = _source_remote_path(url_checksum, filename)
     dest = os.path.join(dest_dir, filename)
     os.makedirs(dest_dir, exist_ok=True)
+    unanswered = []
     result = self.getRetry("{}/{}".format(self.remoteStore, remote_path),
-                           dest=dest, log=False)
+                           dest=dest, log=False, failed=unanswered)
+    if unanswered:
+      self._not_answered(filename)
     if not result and os.path.exists(dest):
       # getRetry returned None/False but may have left a partial file.
       try:
@@ -1254,6 +1398,7 @@ class Boto3RemoteSync(RemoteSync):
     self.writeStore = re.sub("^b3://", "", writeStore)
     self.architecture = architecture
     self.workdir = workdir
+    self._writers = {}               # key -> who uploaded it (bits-store's bits-by)
     self._s3_init()
 
   def probe_url(self):
@@ -1367,6 +1512,8 @@ class Boto3RemoteSync(RemoteSync):
       if err.response["Error"]["Code"] == "404":
         return None
       raise
+    self._writers[key] = writer_name(next((v for k, v in (head.get("Metadata") or {}).items()
+                                           if k.lower() == "bits-by"), None))   # RGW: Bits-By
     sha = recorded_sha256(head)
     if sha:
       return sha
@@ -1389,9 +1536,12 @@ class Boto3RemoteSync(RemoteSync):
     try:
       # The managed copy, server-side: CopyObject is refused above 5 GB, and an
       # object that cannot be stamped is re-hashed on every publish.
-      self.s3.copy({"Bucket": self.writeStore, "Key": key}, self.writeStore, key,
-                   ExtraArgs={"Metadata": {_SHA256_META: sha},
-                              "MetadataDirective": "REPLACE"})
+      # REPLACE sets all of it: keep what the object had (bits-by, its type).
+      meta = {k: v for k, v in (head.get("Metadata") or {}).items() if k.lower() != _SHA256_META}
+      extra = {"Metadata": dict(meta, **{_SHA256_META: sha}), "MetadataDirective": "REPLACE"}
+      if head.get("ContentType"):
+        extra["ContentType"] = head["ContentType"]
+      self.s3.copy({"Bucket": self.writeStore, "Key": key}, self.writeStore, key, ExtraArgs=extra)
     except Exception as exc:  # pylint: disable=broad-except
       debug("could not stamp sha256 metadata on %s: %s", key, exc)
     return sha
@@ -1444,6 +1594,50 @@ class Boto3RemoteSync(RemoteSync):
                rev_index.fixed_label_taken(spec["package"], spec["version"], rev,
                                            recorded, spec["hash"]))
 
+  def claim_rev_marker(self, package, version, revision, arch, pkg_hash):
+    if not self.writeStore:
+      return None
+    from bits_helpers import rev_index
+    key = rev_index.marker_key(arch, package, version, revision)
+    existed = self._s3_key_exists(key)
+    if not existed:
+      from botocore.exceptions import ClientError, ParamValidationError
+      put = dict(Bucket=self.writeStore, Key=key, Body=pkg_hash.encode("utf-8"))
+      try:                     # write-once (If-None-Match) where the store has it
+        self.s3.put_object(IfNoneMatch="*", **put)
+      except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in ("PreconditionFailed", "412",
+                                                              "ConditionalRequestConflict"):
+          self.s3.put_object(**put)
+      except ParamValidationError:     # a botocore without it
+        self.s3.put_object(**put)
+    # Read back: without write-once, of two builds writing at once the last one wins.
+    got = self.s3.get_object(Bucket=self.writeStore, Key=key)
+    holder = got["Body"].read().decode("utf-8", "replace").strip()
+    if existed and holder == pkg_hash:   # ours, from a build that failed: fresh again for
+      self._refresh_claim(key, pkg_hash, got.get("ETag"))   # --stale-rev-markers (its age)
+    return holder
+
+  def _refresh_claim(self, key, pkg_hash, etag):
+    """Write *key* again, only if it is still the object read (If-Match), where the
+    store has conditional writes."""
+    from botocore.exceptions import ClientError, ParamValidationError
+    put = dict(Bucket=self.writeStore, Key=key, Body=pkg_hash.encode("utf-8"))
+    try:
+      try:
+        self.s3.put_object(IfMatch=etag, **put) if etag else self.s3.put_object(**put)
+      except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in ("PreconditionFailed", "412"):
+          return                                   # another's now: left alone
+        if exc.response.get("Error", {}).get("Code") not in ("NotImplemented", "501"):
+          raise
+        self.s3.put_object(**put)
+      except ParamValidationError:                 # a botocore without If-Match
+        self.s3.put_object(**put)
+    except Exception as exc:  # pylint: disable=broad-except
+      warning("rev-index: could not refresh the claim %s (%s): `bits store rm "
+              "--stale-rev-markers` may take it while this build runs", key, exc)
+
   def read_rev_markers(self, package, version, arch):
     """Return ``{revision: hash}`` from the rev-index markers for (arch, pkg,
     version) in the read store.
@@ -1461,18 +1655,20 @@ class Boto3RemoteSync(RemoteSync):
     except Exception as exc:
       debug("rev-index: list failed for %s (%s)", prefix, exc)
       return out
-    for key in keys:
-      rev = rev_index.revision_of(key, arch, package, version)
-      if not rev:
-        continue
+    def body(key):
       try:
-        h = self.s3.get_object(Bucket=self.remoteStore, Key=key)["Body"] \
-                .read().decode("utf-8", "replace").strip()
-      except Exception as exc:
+        return self.s3.get_object(Bucket=self.remoteStore, Key=key)["Body"] \
+                   .read().decode("utf-8", "replace").strip()
+      except Exception as exc:  # pylint: disable=broad-except
         debug("rev-index: get failed for %s (%s)", key, exc)
-        continue
-      if h:
-        out[rev] = h
+        return ""
+    revs = {key: rev for key in keys for rev in [rev_index.revision_of(key, arch, package, version)]
+            if rev}
+    from concurrent.futures import ThreadPoolExecutor   # one GET each: not one after another
+    with ThreadPoolExecutor(max_workers=min(8, len(revs) or 1)) as pool:
+      for key, h in zip(revs, pool.map(body, revs)):
+        if h:
+          out[revs[key]] = h
     return out
 
   def list_store_tarballs(self, arch, pkg_hash):
@@ -1510,6 +1706,8 @@ class Boto3RemoteSync(RemoteSync):
       # than one is a waste of time as they should be equivalent and we only
       # ever use one anyway.)
       for tarball in self._s3_listdir(store_path):
+        if not tarball_name_regex(spec, arch).match(os.path.basename(tarball)):
+          continue                      # another object under the hash: not the tarball
         debug("Fetching tarball %s", tarball)
         progress = ProgressPrint("Downloading tarball for %s@%s" %
                                  (spec["package"], spec["version"]), min_interval=5.0)
@@ -1534,13 +1732,8 @@ class Boto3RemoteSync(RemoteSync):
     links_path = resolve_links_path(effective_arch(spec, self.architecture), spec["package"])
     os.makedirs(os.path.join(self.workdir, links_path), exist_ok=True)
 
-    # Remove existing symlinks: we'll fetch the ones from the remote next.
-    parent = os.path.join(self.workdir, links_path)
-    for fname in os.listdir(parent):
-      path = os.path.join(parent, fname)
-      if os.path.islink(path):
-        os.unlink(path)
-
+    # Local version links are kept, as by the HTTP backend: a hash-only store lists
+    # none, and the revision scan that follows needs this work dir's own.
     # Fetch symlink manifest and create local symlinks to match.
     debug("Fetching symlink manifest")
     n_symlinks = 0
@@ -1632,8 +1825,8 @@ class Boto3RemoteSync(RemoteSync):
     if remote_sha is not None:
       if self._s3_readable(tar_path):
         spec["store_tarball_sha256"] = remote_sha
-        debug("%s exists in the store — keeping the stored object and recording "
-              "its sha256", tarball)
+        spec["store_tarball_by"] = self._writers.get(tar_path) or "unknown"
+        info("%s: kept the stored object, uploaded by %s", tarball, spec["store_tarball_by"])
         return
       warning("%s: the store lists it but cannot return its data; replacing it with "
               "the local tarball. BOMs recording %s need certifying again.",
@@ -1646,7 +1839,17 @@ class Boto3RemoteSync(RemoteSync):
     self.s3.upload_file(Bucket=self.writeStore, Key=tar_path,
                         Filename=local_file,
                         ExtraArgs={"Metadata": {_SHA256_META: sha}})
-    # Freshly uploaded: the store now holds exactly these bytes.
+    # Another build of this hash may have stored its own meanwhile (both saw none):
+    # the manifest records what the store holds, as for an object kept above.
+    try:
+      stored = self._s3_remote_tarball_sha256(tar_path)
+    except Exception as exc:  # pylint: disable=broad-except
+      debug("%s: could not read back the stored checksum (%s)", tar_path, exc)
+      stored = None
+    if stored and stored != sha:
+      warning("%s: another build stored it meanwhile; recording the store's %s", tarball, stored)
+      sha = stored
+      spec["store_tarball_by"] = self._writers.get(tar_path) or "unknown"
     spec["store_tarball_sha256"] = sha
 
   def fetch_source(self, url_checksum, filename, dest_dir) -> bool:

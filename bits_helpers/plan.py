@@ -18,7 +18,7 @@ from glob import glob
 
 from bits_helpers.arch import effective_arch
 from bits_helpers.log import ProgressPrint, banner, debug
-from bits_helpers.sync import binary_redistributable
+from bits_helpers.sync import may_upload
 from bits_helpers.rev_index import revision_from_tarball
 from bits_helpers.utilities import is_virtual_package, resolve_store_path
 
@@ -82,6 +82,24 @@ def _installed(spec, work_dir, eff, rev, h):
     return False
 
 
+def _installed_rev(spec, work_dir, eff, h, is_local, forced):
+  """Revision of an installed tree for *spec* at hash *h* with no tarball in TARS,
+  or None. The install dir's .build-hash must equal *h* (no symlink shortcut: with
+  no tarball only a real hash match proves reuse). Revision selection is
+  pick_revision's, applied to the matching dirs as if they were tarball names, so
+  the two paths agree on filtering and the lowest-revision tie-break."""
+  from bits_helpers.build import _pkg_install_path, readHashFile
+  pkg_dir = os.path.dirname(_pkg_install_path(work_dir, eff, dict(spec, revision="x")))
+  try:
+    entries = os.listdir(pkg_dir)
+  except OSError:
+    return None
+  names = ["{}-{}.{}.tar.gz".format(spec["package"], name, eff)
+           for name in entries
+           if readHashFile(os.path.join(pkg_dir, name, ".build-hash")) == h]
+  return pick_revision(names, spec, eff, local=is_local, forced=forced)
+
+
 def _local(spec, eff, work_dir, write_store):
   """(INSTALLED or LOCAL_TARBALL, hash, revision) of a tarball of *spec* in the
   local store, or None."""
@@ -98,7 +116,19 @@ def _local(spec, eff, work_dir, write_store):
       if rev is not None:
         state = INSTALLED if _installed(spec, work_dir, eff, rev, h) else LOCAL_TARBALL
         return state, h, rev
+      # No tarball in TARS, but the package may already be installed: the build
+      # recognises an existing install before it looks for a tarball (issue #157),
+      # so the plan must too, or a pruned tarball spuriously plans a rebuild.
+      rev = _installed_rev(spec, work_dir, eff, h, is_local, forced)
+      if rev is not None:
+        return INSTALLED, h, rev
   return None
+
+
+def _private(lister, arch, pkg_hash):
+  """A build found where the store keeps it private: its signature, not the signed
+  manifest, vouches for it (checked on download)."""
+  return bool(getattr(lister, "stored_privately", lambda a, h: False)(arch, pkg_hash))
 
 
 def classify(spec, arch, work_dir, sync_helper, can_list, write_store, trusted,
@@ -134,7 +164,7 @@ def classify(spec, arch, work_dir, sync_helper, can_list, write_store, trusted,
     for h in remote:
       rev = pick_revision(sync_helper.list_store_tarballs(eff, h), spec, eff, forced=forced)
       if rev is not None:
-        if trusted is not None and (eff, h) not in trusted:
+        if trusted is not None and (eff, h) not in trusted and not _private(sync_helper, eff, h):
           unsigned = (h, rev)
           break
         return REMOTE, h, rev
@@ -200,6 +230,14 @@ def needed(build_order, specs, states, targets, build_targets=()):
     else:
       todo += list(spec.get("requires") or ())
   return out
+
+
+def sourced_needed(build_order, specs, states, need):
+  """*need* and, with the legacy init.sh, every not-needed package that is not installed:
+  a reused package's init.sh sources its build_requires (as aliBuild's does), so they
+  must be there for a build that sources it."""
+  missing = [p for p in build_order if p not in need and states.get(p) != INSTALLED]
+  return need | needed(build_order, specs, states, missing) if missing else need
 
 
 def adopt(specs, planned, packages):
@@ -290,6 +328,7 @@ class _Listings:
 
   def __init__(self, helper, kept=None, trusted=None):
     self.helper, self.cache, self.kept, self.trusted = helper, {}, kept, trusted
+    self.live = {}      # listed live this run: safe to reuse later in the run
     self.failed = set()                # not asked for again ahead, only when needed
 
   def _from_kept(self, key):
@@ -299,8 +338,12 @@ class _Listings:
 
   def _found(self, key, names):
     self.cache[key] = names
+    self.live[key] = names
     if self.kept is not None and self.trusted is not None and key in self.trusted:
       self.kept.put(key[0], key[1], names)
+
+  def stored_privately(self, arch, pkg_hash):
+    return self.helper.stored_privately(arch, pkg_hash)
 
   def list_store_tarballs(self, arch, pkg_hash):
     key = (arch, pkg_hash)
@@ -385,8 +428,16 @@ def _foreseen(build_order, specs, args, raw_architecture, work_dir, write_store,
       spec, args.architecture, work_dir, store, True, write_store, signed, overlay, symlink)
     if state == DEVEL:
       write_store = False   # as the plan (and the build) do from here on
-    if state in (DEVEL, OVERLAY, SYMLINK, INSTALLED, LOCAL_TARBALL) or is_virtual_package(spec):
+    if state in (DEVEL, OVERLAY, SYMLINK) or is_virtual_package(spec):
       continue
+    if state in (INSTALLED, LOCAL_TARBALL) and (
+        getattr(args, "dryRun", False)
+        or not str(spec["revision"]).startswith("local")):
+      # --dry-run never runs the counter, and a plain revision is read off the
+      # local object name: neither asks the store (build._store_revision_records).
+      continue
+    # A localN reuse is the case that does ask: _revs ignores local names, so
+    # the counter lists every remote hash of a package already here.
     eff = effective_arch(spec, args.architecture)
     hashes = [spec["remote_revision_hash"]] if "force_revision" in spec else spec["remote_hashes"]
     keys += [(eff, h) for h in hashes]
@@ -422,6 +473,10 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
     kept = StoreCache(work_dir, store_id(sync_helper))
     lister = _Listings(sync_helper, kept, trusted)
     try:
+      # The loop's revision counter asks for these same keys one at a time, a
+      # connection each; let it reuse what is listed in parallel here.
+      if not write_store:
+        sync_helper._planListings = lister.live
       # A package not in the store is built with its local hash, which changes
       # the hashes of all that need it: listed in the next round, not one by one.
       what = "Checking the remote store"
@@ -447,7 +502,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
     states[p] = state
     if state == DEVEL:
       write_store = False   # the build disables uploads from here on (build.py)
-    if state in (BUILD, REMOTE_UNSIGNED) and write_store and not binary_redistributable(spec):
+    if state in (BUILD, REMOTE_UNSIGNED) and write_store and not may_upload(sync_helper, spec):
       unuploadable.add(p)
   if kept is not None:
     kept.save()
@@ -464,6 +519,8 @@ def decide(build_order, specs, args, work_dir, sync_helper, raw_architecture, cf
     need = set(build_order)
   else:
     need = needed(build_order, specs, states, targets or build_order[-1:], build_targets)
+    if not getattr(args, "initdotshFromModules", True):
+      need = sourced_needed(build_order, specs, states, need)
   rows = plan_rows(build_order, specs, states, need, unuploadable, source)
   print_plan(rows, can_list, *([title] if title else []))
   return rows, states, need

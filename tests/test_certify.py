@@ -33,6 +33,18 @@ def _manifest(build_id, pkgs):
 
 class TestMerge(unittest.TestCase):
 
+    def test_an_object_two_groups_certify_is_listed_for_each(self):
+        # NEGATIVE CONTROL: dedup by (arch, hash) alone and lhcb's entry becomes aaa's.
+        lhcb = dict(_manifest("b1", [_pkg("ROOT", "h1", "sha256:aa")]), _source_group="lhcb")
+        aaa = dict(_manifest("b2", [_pkg("ROOT", "h1", "sha256:aa"), _pkg("fmt", "h2", "sha256:bb")]),
+                   _source_group="aaa")
+        pkgs = certify.merge_common_manifest([aaa, lhcb])["packages"]
+        self.assertEqual([(p["hash"], p["group"]) for p in pkgs],
+                         [("h1", "aaa"), ("h1", "lhcb"), ("h2", "aaa")])
+        lhcb2 = dict(_manifest("b3", [_pkg("ROOT", "h1", "sha256:aa")]), _source_group="lhcb")
+        pkgs = certify.merge_common_manifest([lhcb, lhcb2])["packages"]
+        self.assertEqual(len(pkgs), 1)                     # within a group: once
+
     def test_dedup_by_hash_and_sorted(self):
         m1 = _manifest("b1", [_pkg("A", "h1", "sha256:aa"), _pkg("B", "h2", "sha256:bb")])
         m2 = _manifest("b2", [_pkg("A", "h1", "sha256:aa"), _pkg("C", "h3", "sha256:cc")])
@@ -76,6 +88,32 @@ class TestMerge(unittest.TestCase):
         for order in ([reused, built], [built, reused]):
             e = certify.merge_common_manifest(order)["packages"][0]
             self.assertEqual((e["built_by"], e["completed_at"]), ("u@host", "2026-10-20T00:00:00Z"))
+
+    def test_the_approval_chain_of_an_object(self):
+        # Who uploaded it (when not its build), then each certification listing it.
+        m1 = dict(_manifest("b1", [_pkg("A", "h1", "sha256:aa", stored_by="alice"), _pkg("B", "h2", "sha256:bb")]),
+                  certified_by=["bob"], certified_at="2026-11-20T10:00:00Z")
+        m2 = dict(_manifest("b2", [_pkg("A", "h1", "sha256:aa")]), certified_by=["carol", "bob"])
+        m3 = _manifest("b3", [_pkg("C", "h3", "sha256:cc")])          # not certified: no chain
+        p = {e["package"]: e for e in certify.merge_common_manifest([m1, m2, m3])["packages"]}
+        self.assertEqual(p["A"]["approvals"], [{"as": "upload", "by": "alice"},     # without a time: first
+                                               {"as": "certify", "by": "bob"}, {"as": "certify", "by": "carol"},
+                                               {"as": "certify", "by": "bob", "at": "2026-11-20T10:00:00Z"}])
+        self.assertEqual(p["B"]["approvals"], [{"as": "certify", "by": "bob", "at": "2026-11-20T10:00:00Z"}])
+        self.assertNotIn("approvals", p["C"])
+        self.assertNotIn("stored_by", p["A"])                           # carried in the chain
+        # The same chain whatever the BOMs' order; a named uploader over "unknown".
+        m4 = dict(_manifest("b4", [_pkg("A", "h1", "sha256:aa", stored_by="unknown")]),
+                  certified_by=["dave"], certified_at="2026-11-19T10:00:00Z")
+        chains = [certify.merge_common_manifest(o)["packages"][0]["approvals"]
+                  for o in ([m1, m2, m4], [m4, m2, m1], [m2, m4, m1])]
+        self.assertEqual(chains[0], chains[1])
+        self.assertEqual(chains[0], chains[2])
+        self.assertEqual([(a["as"], a["by"]) for a in chains[0]],
+                         [("upload", "alice"), ("certify", "bob"), ("certify", "carol"),
+                          ("certify", "dave"), ("certify", "bob")])
+        alone = certify.merge_common_manifest([m4])["packages"][0]["approvals"]
+        self.assertEqual(alone[0], {"as": "upload", "by": "unknown"})
 
     def test_conflicting_sha_same_arch_fails_closed(self):
         # Same hash + same architecture => same store path => must be same bytes.
@@ -446,8 +484,8 @@ class TestCertifyEndToEnd(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
 
     def test_certifier_username_recorded_without_api(self):
-        # A pre-authenticated identity (e.g. GITLAB_USER_LOGIN) is trusted
-        # directly; no forge call is made. alice is an overall admin.
+        # A name the caller authenticated (--certifier) is taken as given;
+        # no forge call is made. alice is an overall admin.
         admins = os.path.join(self.tmp, "ADMINS")
         with open(admins, "w") as fh:
             fh.write("@alice\n")
@@ -466,6 +504,35 @@ class TestCertifyEndToEnd(unittest.TestCase):
         certify.doSign(args, _P())
         per_arch = certify._arch_stem(out, "slc7_x86-64")
         self.assertEqual(json.loads(Path(per_arch).read_text())["certified_by"], ["alice"])
+
+    def test_gitlab_user_login_is_no_certifier(self):
+        # Every pipeline has it and a pipeline variable overrides it: the forge decides.
+        # NEGATIVE CONTROL: default --certifier to $GITLAB_USER_LOGIN and alice signs.
+        from bits_helpers import forge
+        admins = os.path.join(self.tmp, "ADMINS")
+        with open(admins, "w") as fh:
+            fh.write("@alice\n")
+        out = os.path.join(self.tmp, "out", "common.json")
+        args = SimpleNamespace(
+            manifests=[_manifest("b1", [_pkg("A", "h1", "sha256:aa")])],
+            out=out, key=self.key_pem, certifyStore="", noStoreCheck=True,
+            workDir=self.tmp, architecture="slc7_x86-64", group=None,
+            requireApproval=True, admins=admins, validDays=None, sourceCommit=None,
+            changedGroups=None, certifier=None, certifierToken=None, apiUrl=None)
+
+        class _Err(Exception):
+            pass
+
+        class _P:
+            def error(self, m):
+                raise _Err(m)
+
+        with patch.dict(os.environ, {"GITLAB_USER_LOGIN": "alice"}), \
+             patch.dict(os.environ, {"BITS_CERTIFIER_TOKEN": ""}), \
+             patch.object(forge, "forge_from_env", return_value=None):
+            with self.assertRaisesRegex(_Err, "no forge"):
+                certify.doSign(args, _P())
+        self.assertFalse(os.path.exists(out))
 
     def test_certifier_username_rejected_when_not_admin(self):
         admins = os.path.join(self.tmp, "ADMINS")
@@ -627,6 +694,82 @@ class TestCertifyEndToEnd(unittest.TestCase):
             trustGroups=None, requireSignedReuse=True)
         idx = build.trusted_reuse_index(args, self.tmp)
         self.assertEqual(idx, {})
+
+    def test_no_manifest_at_all_stops_a_write_through_bits_store(self):
+        # No signed manifest readable: through bits-store the binding is likely wrong and
+        # the revision markers out of reach too; a write store of another kind only warns
+        from unittest import mock
+        from bits_helpers import build
+        url = "https://bits.example.org:8444/MANIFESTS/common-manifest-x86_64-el9.json"
+        bs = "bits-store+https://bits.example.org:8444/store"
+        for write, absent, stops in ((bs, True, True), (bs, False, True),     # 404, or e.g. 403
+                                     ("b3://bucket", True, False), ("", True, False)):
+            with mock.patch("bits_helpers.build._load_trusted_index", return_value=(None, {})), \
+                 mock.patch("bits_helpers.build._url_not_found", return_value=absent), \
+                 mock.patch("bits_helpers.build._orchestrator_marker", return_value=None), \
+                 mock.patch("bits_helpers.build.warning"):
+                args = SimpleNamespace(trustManifest=url, trustGroups=None, writeStore=write,
+                                       _guessedTrustManifests={url})
+                if stops:
+                    with self.assertRaises(SystemExit):
+                        build.trusted_reuse_index(args, self.tmp)
+                else:
+                    self.assertEqual(build.trusted_reuse_index(args, self.tmp), {})
+        found = lambda src: (("kid", {("a", "h"): "sha"}) if src == url else (None, {}))
+        with mock.patch("bits_helpers.build._load_trusted_index", side_effect=lambda src, *a: found(src)), \
+             mock.patch("bits_helpers.build._url_not_found", return_value=True), \
+             mock.patch("bits_helpers.build.warning"):
+            shared = url.replace("x86_64-el9", "shared")          # one found: no stop
+            args = SimpleNamespace(trustManifest=url + "," + shared, trustGroups=None,
+                                   writeStore="bits-store+https://bits.example.org:8444/store",
+                                   _guessedTrustManifests={url, shared})
+            self.assertEqual(build.trusted_reuse_index(args, self.tmp), {("a", "h"): "sha"})
+
+    def test_a_new_architecture_of_an_orchestrated_store_goes_on(self):
+        # None of its manifests exists, and the store's /MANIFESTS holds the orchestrator's
+        # marker: the binding is right, nothing is certified for it yet. A manifest there
+        # that does not verify, or a store without the marker, still stops.
+        from unittest import mock
+        from bits_helpers import build
+        url = "https://bits.example.org:8444/MANIFESTS/common-manifest-x86_64-ubuntu2404.json"
+        bs = "bits-store+https://bits.example.org:8444/store"
+        marked = {"issuer": "bits-orchestrator/site", "since": "2026-10-19"}
+        for absent, marker, stops in ((True, marked, False), (False, marked, True), (True, None, True)):
+            with mock.patch("bits_helpers.build._load_trusted_index", return_value=(None, {})), \
+                 mock.patch("bits_helpers.build._url_not_found", return_value=absent), \
+                 mock.patch("bits_helpers.build._orchestrator_marker", return_value=marker), \
+                 mock.patch("bits_helpers.build.warning") as warned:
+                args = SimpleNamespace(trustManifest=url, trustGroups=None, writeStore=bs,
+                                       _guessedTrustManifests={url})
+                if stops:
+                    with self.assertRaises(SystemExit):
+                        build.trusted_reuse_index(args, self.tmp)
+                else:
+                    self.assertEqual(build.trusted_reuse_index(args, self.tmp), {})
+                    said = " ".join(str(c.args) for c in warned.call_args_list)
+                    self.assertIn("bits-orchestrator/site, since 2026-10-19", said)
+        # its own manifest absent, the shared one there but not verifying: still stops
+        shared = url.replace("x86_64-ubuntu2404", "shared")
+        with mock.patch("bits_helpers.build._load_trusted_index", return_value=(None, {})), \
+             mock.patch("bits_helpers.build._url_not_found", side_effect=lambda u: u == url), \
+             mock.patch("bits_helpers.build._orchestrator_marker", return_value=marked), \
+             mock.patch("bits_helpers.build.warning"):
+            args = SimpleNamespace(trustManifest=url + "," + shared, trustGroups=None,
+                                   writeStore=bs, _guessedTrustManifests={url, shared})
+            with self.assertRaises(SystemExit):
+                build.trusted_reuse_index(args, self.tmp)
+
+    def test_the_orchestrator_marker_is_read_through_the_store(self):
+        from unittest import mock
+        from bits_helpers import build, orchestrated
+        with mock.patch("bits_helpers.orchestrated.for_store", return_value={"issuer": "o"}) as fs:
+            self.assertEqual(build._orchestrator_marker("bits-store+https://s/store::rw", self.tmp),
+                             {"issuer": "o"})
+            fs.assert_called_once_with("bits-store+https://s/store::rw", self.tmp)
+        with mock.patch("bits_helpers.orchestrated.for_store", return_value=None):
+            self.assertIsNone(build._orchestrator_marker("bits-store+https://s/store", self.tmp))
+        with mock.patch("bits_helpers.orchestrated.for_store", side_effect=orchestrated.Unknown("x")):
+            self.assertIsNone(build._orchestrator_marker("bits-store+https://s/store", self.tmp))
 
     def test_guessed_absent_manifest_is_not_warned(self):
         # A manifest name guessed by derive_trust_manifest_srcs that does not exist
@@ -812,32 +955,26 @@ class TestCertifyEndToEnd(unittest.TestCase):
         _, ship_idx = trust.trusted_index(out, accept_groups=["ship"])
         self.assertEqual(ship_idx, {})
 
-    def test_doSign_cli_defaults_to_workdir_manifests(self):
-        # Lay two per-build BOMs under WORKDIR/MANIFESTS/<build_id>/ and certify
-        # the whole directory with the CLI entrypoint (offline merge).
-        man_root = os.path.join(self.tmp, "sw", "MANIFESTS")
-        for bid, pkgs in (("release-b1", [_pkg("A", "h1", "sha256:aa")]),
-                          ("release-b2", [_pkg("B", "h2", "sha256:bb")])):
-            d = os.path.join(man_root, bid)
-            os.makedirs(d)
-            with open(os.path.join(d, "host-20260101T000000Z.json"), "w") as fh:
-                json.dump(_manifest(bid, pkgs), fh)
+    def test_doSign_needs_the_boms(self):
+        # WORKDIR/MANIFESTS holds build manifests and fetched signed manifests, never
+        # BOMs: signing it re-signed those. NEGATIVE CONTROL: restore the default.
+        man_root = os.path.join(self.tmp, "sw", "MANIFESTS", "trust")
+        os.makedirs(man_root)
+        with open(os.path.join(man_root, "common-manifest-slc7_x86-64.json"), "w") as fh:
+            json.dump(_manifest("b1", [_pkg("A", "h1", "sha256:aa")]), fh)
         out = os.path.join(self.tmp, "out", "common.json")
 
         class _Parser:
             def error(self, msg):
-                raise AssertionError("parser.error: %s" % msg)
+                raise SystemExit(msg)
 
         args = SimpleNamespace(manifests=[], out=out, key=self.key_pem,
                                certifyStore="", noStoreCheck=True,
                                workDir=os.path.join(self.tmp, "sw"),
                                architecture="slc7_x86-64")
-        certify.doSign(args, _Parser())
-        # Both BOMs are slc7_x86-64, so they land in one per-arch manifest.
-        per_arch = certify._arch_stem(out, "slc7_x86-64")
-        kid, index = trust.trusted_index(per_arch)
-        self.assertIsNotNone(kid)
-        self.assertEqual(index, {"h1": "sha256:aa", "h2": "sha256:bb"})
+        with self.assertRaisesRegex(SystemExit, "needs the BOMs"):
+            certify.doSign(args, _Parser())
+        self.assertFalse(os.path.exists(os.path.dirname(out)))
 
 
 class TestIsExpired(unittest.TestCase):
@@ -949,12 +1086,133 @@ class TestGroupFromPath(unittest.TestCase):
         tags = {p["hash"]: p.get("group") for p in common["packages"]}
         self.assertEqual(tags, {"hl": "lcg", "hc": "common"})
 
-    def test_explicit_entry_group_beats_directory(self):
+    def test_an_entry_naming_another_group_is_refused(self):
+        # It would choose its approvers: under manifests/lhcb/, "common" needs none of lhcb's.
         self._write("lcg", "b.json",
                     _manifest("b", [_pkg("X", "hx", "sha256:x", group="special")]))
+        with self.assertRaisesRegex(certify.CertifyError, "names group special"):
+            certify.merge_common_manifest(
+                certify.load_build_manifests(os.path.join(self.tmp, "manifests")))
+        with self.assertRaisesRegex(certify.CertifyError, "names group special"):
+            certify.merge_common_manifest(
+                [_manifest("b", [_pkg("X", "hx", "sha256:x", group="special")])], "lcg")
+        same = certify.merge_common_manifest(
+            [_manifest("b", [_pkg("X", "hx", "sha256:x", group="lcg")])], "lcg")
+        self.assertEqual(same["packages"][0]["group"], "lcg")
+
+    def test_the_group_of_a_deeper_file_is_its_directory_under_manifests(self):
+        d = os.path.join(self.tmp, "manifests", "lhcb", "sub")
+        os.makedirs(d)
+        with open(os.path.join(d, "b.json"), "w") as fh:
+            json.dump(_manifest("b", [_pkg("X", "hx", "sha256:x", group="common")]), fh)
+        with self.assertRaisesRegex(certify.CertifyError, "names group common"):
+            certify.merge_common_manifest(
+                certify.load_build_manifests(os.path.join(self.tmp, "manifests")))
+
+    def test_the_group_is_found_below_the_source_only(self):
+        for rel, source, want in ((("manifests", "lhcb", "manifests", "common", "x.json"), "manifests", "lhcb"),
+                                  (("manifests", "lhcb", "x.json"), "", "lhcb"),
+                                  (("manifests", "x.json"), "manifests", None),
+                                  (("manifests", "sw", "MANIFESTS", "x.json"), "manifests/sw/MANIFESTS", None),
+                                  (("manifests", "lhcb", "y.json"), "manifests/lhcb", "lhcb")):
+            os.makedirs(os.path.join(self.tmp, *rel[:-1]), exist_ok=True)
+            with self.subTest(rel=rel, source=source):
+                self.assertEqual(certify._directory_group(os.path.join(self.tmp, source),
+                                                          os.path.join(self.tmp, *rel)), want)
+        lone = os.path.join(self.tmp, "manifests", "lcg", "f.json")
+        self.assertEqual(certify._directory_group(lone, lone), "lcg")   # a single file
+        for f in (("lcg", "sub", "f.json"), ("lhcb", "manifests", "common", "f.json")):
+            f = os.path.join(self.tmp, "manifests", *f)
+            self.assertIsNone(certify._directory_group(f, f))
+
+    def test_changed_groups_needs_every_manifest_in_a_group(self):
+        flat = os.path.join(self.tmp, "flat.json")
+        with open(flat, "w") as fh:
+            json.dump(_manifest("b-flat", [_pkg("X", "hx", "sha256:x", group="common")]), fh)
+
+        class Parser:
+            def error(self, msg):
+                raise SystemExit(msg)
+        args = SimpleNamespace(requireApproval=True, manifests=[flat], changedGroups="lhcb", group=None)
+        with patch.object(certify, "_make_approval_check", return_value=lambda c: []), \
+             self.assertRaisesRegex(SystemExit, "needs each manifest under manifests/<group>/.*b-flat"):
+            certify.doSign(args, Parser())
+
+    def test_a_file_does_not_name_its_own_directory(self):
+        self._write("lcg", "b.json", dict(_manifest("b", [_pkg("X", "hx", "sha256:x")]),
+                                          _source_group="common"))
         common = certify.merge_common_manifest(
             certify.load_build_manifests(os.path.join(self.tmp, "manifests")))
-        self.assertEqual(common["packages"][0]["group"], "special")
+        self.assertEqual(common["packages"][0]["group"], "lcg")
+
+
+class TestDigestFile(unittest.TestCase):
+    """bits sign --digest-cache: a store object is hashed once (by key, ETag and size)."""
+
+    def test_only_new_objects_are_hashed_across_runs(self):
+        import io
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        key = "TARS/el9/store/h1/h1abc/p-1-1.el9.tar.gz"
+        objects, gets = {key: b"bytes"}, []
+
+        class S3:
+            def head_object(self, Bucket, Key):
+                return {"ETag": '"e-%d"' % len(objects[Key]), "ContentLength": len(objects[Key])}
+
+            def get_object(self, Bucket, Key):
+                gets.append(Key)
+                return {"Body": io.BytesIO(objects[Key])}
+        for run, want in ((1, 1), (2, 1)):                   # a second run: from the file
+            cache = certify.DigestFile(os.path.join(tmp, "digests.json"))
+            got = certify.s3_probe(S3(), "b", "el9", cache=cache)("el9", "h1abc", "p-1-1.el9.tar.gz")
+            cache.save()
+            self.assertEqual((run, len(gets)), (run, want))
+        objects[key] = b"other bytes"                        # changed: hashed again
+        cache = certify.DigestFile(os.path.join(tmp, "digests.json"))
+        self.assertNotEqual(certify.s3_probe(S3(), "b", "el9", cache=cache)(
+            "el9", "h1abc", "p-1-1.el9.tar.gz"), got)
+        self.assertEqual(len(gets), 2)
+        with open(cache.path, "w") as fh:                    # an unreadable file: hashed
+            fh.write("{")
+        self.assertEqual(certify.DigestFile(cache.path).entries, {})
+        cache.put("k", '"e"', 5, "sha256:aa")
+        self.assertEqual(cache.get("k", '"e"', 5), "sha256:aa")
+        self.assertIsNone(cache.get("k", '"f"', 5))           # another ETag
+        self.assertIsNone(cache.get("k", '"e"', 6))           # another size
+
+    def test_off_unless_asked(self):
+        seen = {}
+        args = SimpleNamespace(manifests=["/nonexistent.json"], certifyStore="b3://b", workDir="sw",
+                               architecture="el9", key="k.pem", out="x")
+        with patch.object(certify, "_refuse_orchestrated"), \
+             patch.object(certify, "make_s3_probe", side_effect=lambda *a, cache=None:
+                          seen.setdefault("cache", cache)), \
+             patch.object(certify, "certify_by_arch", return_value=[]):
+            certify.doSign(args, None)
+        self.assertIsNone(seen["cache"])
+
+    def test_asked_it_is_used_and_saved_when_the_run_fails(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "digests.json")
+        args = SimpleNamespace(manifests=["/nonexistent.json"], certifyStore="b3://b", workDir="sw",
+                               architecture="el9", key="k.pem", out="x", digestCache=path)
+
+        def fail(*a, **k):
+            k["probe"].cache.put("key", '"e"', 1, "sha256:aa")
+            raise certify.CertifyError("store validation failed")
+
+        class Parser:
+            def error(self, msg):
+                raise SystemExit(msg)
+        with patch.object(certify, "_refuse_orchestrated"), \
+             patch.object(certify, "make_s3_probe",
+                          side_effect=lambda *a, cache=None: SimpleNamespace(cache=cache)), \
+             patch.object(certify, "certify_by_arch", side_effect=fail), \
+             self.assertRaises(SystemExit):
+            certify.doSign(args, Parser())
+        self.assertEqual(certify.DigestFile(path).get("key", '"e"', 1), "sha256:aa")
 
 
 class TestProbeBinding(unittest.TestCase):
@@ -972,6 +1230,44 @@ class TestProbeBinding(unittest.TestCase):
         self.assertEqual(certify.validate_against_store(common, probe), ([], []))
         self.assertEqual(seen, ["A.tar.gz"])
 
+
+
+class TestProbesConcurrently(unittest.TestCase):
+    """The store checks run at once, the results in the manifest's order."""
+
+    def test_concurrent_and_in_order(self):
+        # NEGATIVE CONTROL: ignore probe.jobs and the second peak is 1.
+        import threading
+        import time as _t
+        lock, live, peak = threading.Lock(), [0], [0]
+
+        def probe(arch, h, tarball=None):
+            with lock:
+                live[0] += 1
+                peak[0] = max(peak[0], live[0])
+            _t.sleep(0.05)
+            with lock:
+                live[0] -= 1
+            return None if h == "h3" else "sha256:" + h
+        common = {"packages": [_pkg("P%d" % i, "h%d" % i, "sha256:h%d" % i) for i in range(10)]}
+        common["packages"][5]["tarball_sha256"] = "sha256:other"
+        fatal, missing = certify.validate_against_store(common, probe)
+        self.assertEqual(peak[0], 1)                  # a probe that says nothing: one by one
+        probe.jobs = 8
+        fatal, missing = certify.validate_against_store(common, certify._cached_probe(probe))
+        self.assertGreater(peak[0], 1)
+        self.assertEqual([p["hash"] for p in missing], ["h3"])
+        self.assertEqual(len(fatal), 1)
+        self.assertIn("h5", fatal[0])
+
+    def test_a_store_error_is_raised(self):
+        def probe(arch, h, tarball=None):
+            if h == "h2":
+                raise certify.CertifyError("store check failed")
+            return "sha256:" + h
+        common = {"packages": [_pkg("P%d" % i, "h%d" % i, "sha256:h%d" % i) for i in range(4)]}
+        with self.assertRaises(certify.CertifyError):
+            certify.validate_against_store(common, probe)
 
 class TestKeyPolicySemantics(unittest.TestCase):
     """trust.key_authorized: listed keys restricted, unlisted governed by default."""

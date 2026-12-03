@@ -11,10 +11,20 @@ markdown_extensions:
   - admonition
   - toc:
       permalink: true
+      # the anchors GitHub makes, so one link works there and on the site
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
   - pymdownx.superfences
 nav:
+  - Home: index.md
+  - Your first build: TUTORIAL.md
+  - Find what you need: TASKS.md
   - User Guide: USERGUIDE.md
   - Cookbook: COOKBOOK.md
   - Workflows: WORKFLOWS.md
+  - FAQ: FAQ.md
+  - Glossary: GLOSSARY.md
   - Reference: REFERENCE.md
-  - Roadmap: ROADMAP.md
+  - Developing bits: DEVELOPING.md
+  - Renamed and removed: RENAMED.md

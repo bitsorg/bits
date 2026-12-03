@@ -24,8 +24,8 @@ class Store:
             def __init__(s, d):
                 s.d = d
 
-            def read(s):
-                return s.d
+            def read(s, n=-1):
+                return s.d if n < 0 else s.d[:n]
         return {"Body": B(self.objects[Key])}
 
 
@@ -145,6 +145,44 @@ class SbomScanTest(Fixture):
         self.assertNotIn("b-new", sbom_scan.due(self.conn, "d", now, limit=10))
         self.assertIn("b-new", sbom_scan.due(self.conn, "d", now + sbom_scan.SETTLE_MS, limit=10))
 
+    def test_the_sbom_named_for_its_pipeline_is_scanned(self):
+        self.objects["MANIFESTS/b-2/p2-sbom.cdx.json"] = b'{"name": "b-2 of pipeline 2"}'
+        self.objects["MANIFESTS/b-2/p9-sbom.cdx.json"] = b'{"name": "planted"}'
+        # A later job's record claims the build too: not the first, not certified.
+        self.conn.execute("INSERT INTO pipelines (id, is_build, community, package, version,"
+                          " first_seen_ms) VALUES (9, 1, 'lhcb', 'Athena', '25', 0)")
+        self.conn.execute("INSERT INTO builds (pipeline_id, build_id, community, recorded_ms)"
+                          " VALUES (9, 'b-2', 'lhcb', 50)")
+        self.conn.commit()
+        s = Scanner()
+        self._step(s)
+        self.assertIn("b-2 of pipeline 2", s.scanned)
+        self.assertNotIn("planted", s.scanned)
+        self.assertNotIn("b-2", s.scanned)                     # not the unprefixed one
+
+    def test_a_certified_pipelines_sbom_comes_first(self):
+        from console_backend.orch import sbom_scan as ss
+        self.conn.execute("INSERT INTO pipelines (id, is_build, community, package, version,"
+                          " first_seen_ms) VALUES (9, 1, 'lhcb', 'Athena', '25', 0)")
+        self.conn.execute("INSERT INTO builds (pipeline_id, build_id, community, recorded_ms)"
+                          " VALUES (9, 'b-2', 'lhcb', 50)")
+        self.conn.execute("INSERT INTO certify_runs (pipeline_id, build_id, arch, state,"
+                          " created_ms, updated_ms) VALUES (9, 'b-2', 'el9', 'signed', 0, 0)")
+        self.assertEqual(ss.sbom_keys(self.conn, "b-2"), [
+            "MANIFESTS/b-2/p9-sbom.cdx.json", "MANIFESTS/b-2/sbom.cdx.json"])
+
+    def test_an_older_build_is_not_scanned_from_a_later_pipelines_file(self):
+        self.objects["MANIFESTS/b-2/p9-sbom.cdx.json"] = b'{"name": "planted"}'
+        self.conn.execute("INSERT INTO pipelines (id, is_build, community, package, version,"
+                          " first_seen_ms) VALUES (9, 1, 'lhcb', 'Athena', '25', 0)")
+        self.conn.execute("INSERT INTO builds (pipeline_id, build_id, community, recorded_ms)"
+                          " VALUES (9, 'b-2', 'lhcb', 50)")
+        self.conn.commit()
+        s = Scanner()
+        self._step(s)
+        self.assertIn("b-2", s.scanned)                        # its own, unprefixed
+        self.assertNotIn("planted", s.scanned)
+
     def test_a_missing_sbom_is_kept_and_retried_later(self):
         del self.objects["MANIFESTS/b-3/sbom.cdx.json"]
         self._step(Scanner())
@@ -153,6 +191,13 @@ class SbomScanTest(Fixture):
         self.assertEqual(self._step(Scanner()), 0)             # not before RETRY_MS
         with patch.object(sbom_scan, "RETRY_MS", -1):
             self.assertEqual(self._step(Scanner()), 1)
+
+    def test_an_sbom_over_the_cap_is_not_read_whole(self):
+        with patch.object(sbom_scan, "MAX_SBOM", 16):             # {"name": "b-1"} fits
+            self.objects["MANIFESTS/b-3/sbom.cdx.json"] = b'{"name": "b-3 and more"}'
+            self._step(Scanner())
+            self.assertIn("is over", self._scans()["b-3"]["error"])
+            self.assertNotIn("error", {k: v for k, v in self._scans()["b-1"].items() if v})
 
     def test_a_busy_or_updating_scanner_records_nothing(self):
         self.assertEqual(self._step(Scanner(fail=sbom_scan.Busy("busy"))), 0)
@@ -374,6 +419,70 @@ class SbomIndexTest(Fixture):
                          [("CVE-P-build-only", ["ssl@system"], "not_affected"),
                           ("CVE-P-tool", ["perf@1"], "not_affected"),
                           ("CVE-P-tool-only", ["elfutils@system", "bpf@1"], "not_affected")])
+
+    def test_a_development_head_has_the_fixes_of_its_releases(self):
+        from console_backend.orch import sbom_history, sbom_plan, schedules
+        for vuln, sev, fixed in (("CVE-R1", "high", ["6.32.02"]), ("CVE-R2", "critical", [])):
+            for bid in ("b-1", "b-3"):
+                self.conn.execute("INSERT INTO sbom_findings (build_id, vuln_id, ref, severity, fixed_in)"
+                                  " VALUES (?, ?, 'ROOT@1', ?, ?)", (bid, vuln, sev, json.dumps(fixed)))
+        self.conn.execute("UPDATE sbom_packages SET version = 'master' WHERE build_id = 'b-1'"
+                          " AND ref = 'ROOT@1'")
+        slot = schedules.create(self.conn, schedules.check(
+            {"name": "ROOT master", "package": "root", "platforms": ["x86_64-el9"], "time": "02:00"},
+            "atlas"), "ann")
+        self.conn.execute("INSERT INTO schedule_runs (schedule_id, night, platform, state, content_sha256,"
+                          " build_id, created_ms, updated_ms) VALUES (?, 'n', 'x86_64-el9', 'ok', '', ?,"
+                          " 0, 0)", (slot["id"], "b-1"))
+        self.conn.commit()
+        rows = lambda: {r["build_id"]: r for r in sbom_scan.listing(self.conn)}
+        before = rows()["b-1"]
+        self.assertEqual((before["effective"]["high"], before["effective"]["critical"]), (3, 1))
+        self.assertEqual(sbom_scan.head_claims(self.conn, "b-1"), {})        # a slot without head
+        self.conn.execute("UPDATE schedules SET head = 1, head_by = 'bob'")
+        self.conn.commit()
+        after = rows()
+        self.assertEqual((after["b-1"]["effective"]["high"], after["b-1"]["effective"]["critical"],
+                          after["b-1"]["suppressed"]), (2, 1, 1))     # CVE-R2: no release fixes it
+        self.assertEqual(after["b-3"]["effective"]["high"], 3)         # not fired by the slot
+        (root,) = [r for r in sbom_scan.packages(self.conn, "ROOT") if r["build_id"] == "b-1"]
+        self.assertEqual({f["id"]: (f["suppressed"], f.get("head_by", "")) for f in root["findings"]},
+                         {"CVE-R1": ("head", "bob"), "CVE-R2": (None, "")})
+        self.assertEqual({r["build_id"]: (r["suppressed"], r["head_by"])
+                          for r in sbom_scan.affected(self.conn, "CVE-R1")},
+                         {"b-1": ("head", "bob"), "b-3": (None, "")})
+        self.assertEqual({r["build_id"]: r["suppressed"] for r in sbom_scan.affected(self.conn, "CVE-A")
+                          if r["name"] == "libxml2"}, dict.fromkeys(("b-1", "b-2", "b-3")))   # not the head
+        claims = sbom_scan.head_claims(self.conn, "b-1")
+        self.assertEqual(list(claims), [("cve-r1", "ROOT@1")])
+        self.assertIn("slot ROOT master (claimed by bob)", claims[("cve-r1", "ROOT@1")])
+        two = {**claims, ("cve-r1", "ROOT@2"): "fixed in 6.30.08"}       # one entry for both
+        out = vuln_triage.annotate([{"id": "CVE-R1", "affects": [{"ref": r} for r in ("ROOT@1", "ROOT@2", "x@1")]}],
+                                   {}, vuln_triage.Rules([]), "atlas", {"x@1": "tool"}, two)
+        self.assertEqual([(v["bom-ref"], len(v["affects"]), v["analysis"]["state"], v["properties"][0]["name"])
+                          for v in out], [("CVE-R1-head", 2, "not_affected", "bits:head"),
+                                          ("CVE-R1-tool", 1, "not_affected", "bits:not_shipped")])
+        self.assertIn("; fixed in 6.30.08", out[0]["analysis"]["detail"])
+        self.assertEqual(sbom_history.counts(self.conn, {"b-1": "atlas"})["b-1"]["high"], 2)
+        plan = sbom_plan.plan(self.conn, {"atlas"})
+        upgrades = [e["name"] for p in plan["releases"] if p["build_id"] == "b-1"
+                    for w in p["waves"] for e in w["packages"]]
+        self.assertNotIn("ROOT", upgrades)
+        self.assertEqual([ln["build_id"] for c in plan["converged"] if c["name"] == "ROOT"
+                          for ln in c["releases"]], ["b-3"])          # the head is not told to upgrade
+        rid = vuln_triage.add(self.conn, "atlas", "CVE-R1", "will_not_fix", "accepted", "ann")
+        self.assertEqual({r["build_id"]: r["suppressed"] for r in sbom_scan.affected(self.conn, "CVE-R1")},
+                         {"b-1": rid, "b-3": rid})                     # a rule comes first
+        vuln_triage.revoke(self.conn, rid, "ann")
+        self.conn.execute("UPDATE sbom_packages SET version = '6.32.0' WHERE build_id = 'b-1'"
+                          " AND ref = 'ROOT@1'")                        # a release version: no head
+        self.conn.commit()
+        self.assertEqual(rows()["b-1"]["effective"]["high"], 3)
+        self.conn.execute("UPDATE sbom_packages SET version = 'master' WHERE build_id = 'b-1'"
+                          " AND ref = 'ROOT@1'")
+        self.conn.execute("UPDATE schedules SET deleted_ms = 1")       # a deleted slot claims nothing
+        self.conn.commit()
+        self.assertEqual(rows()["b-1"]["effective"]["high"], 3)
 
     def test_without_a_release_root_only_tools_are_left_out(self):
         doc = dict(SBOM, metadata={}, components=SBOM["components"] + [

@@ -23,11 +23,16 @@ build being started carries BITS_QUEUE_ENTRY, a token new for each attempt, so
 one left dispatching (the worker stopped, GitLab's answer lost) is found among
 the recorded pipelines (`recover`), not started twice. While GitLab refuses
 pipelines (its job limit), no build is started for PAUSE_MS.
+
+GitLab starts a pipeline on a ref, not a commit. A batch that certifies records
+the ref's commit when it is queued, in what its passkey approves, and the
+pipeline's when it starts: a build whose ref moved in between is not certified.
 """
 
 import hashlib
 import json
 import logging
+import re
 import secrets
 import time
 
@@ -44,8 +49,9 @@ RECENT_MS = 24 * 3600 * 1000       # finished entries the listing shows
 PAUSE_MS = 5 * 60 * 1000           # GitLab refusing pipelines: none started for this long
 HOSTS_TTL_S = 300
 HOST_GONE_MS = 3600 * 1000         # a build's host or arch not in GitLab this long: refused
+CONFIG_WAIT_MS = 6 * 3600 * 1000   # a CI configuration GitLab rejects: its builds wait this long
+CI_CONFIG = re.compile(r"\bconfig\b|yaml|jobs:|included file", re.I)   # GitLab's words for it
 MAX_BUILDS = 64                    # in one request (the console's matrix cap)
-DISPATCH_ORDER = " ORDER BY rerun_of IS NULL, id"   # re-runs first, then oldest first
 _JOB_DONE = {"success", "failed", "canceled", "skipped", "manual"}
 _STUCK = {"stuck_or_timeout_failure", "no_matching_runner"}   # GitLab dropped it, unstarted
 
@@ -61,9 +67,10 @@ def _vars(variables):
             if isinstance(v, dict) and v.get("key")}
 
 
-def digest(ref, name, variables):
-    """What a build is, as a passkey approves it: its ref, name and variables."""
-    text = json.dumps([ref, name or "", sorted(_vars(variables).items())])
+def digest(ref, name, variables, commit=""):
+    """What a build is, as a passkey approves it: its ref (and the ref's *commit*,
+    when recorded), name and variables."""
+    text = json.dumps([ref, name or "", sorted(_vars(variables).items())] + ([commit] if commit else []))
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -83,15 +90,16 @@ def check_target(variables):
 
 # --- requests ---------------------------------------------------------------
 
-def add(conn, community, user, ref, builds):
+def add(conn, community, user, ref, builds, commit=""):
     """Queue *builds* ([(name, variables[, rerun_of])], checked by the API) for
     *user*; rerun_of is the build pipeline of this community a build re-runs (kept
-    only if the orchestrator knows it as one). Returns (batch, [ids])."""
+    only if the orchestrator knows it as one); *commit*: the ref's, as approved.
+    Returns (batch, [ids])."""
     with db.transaction(conn):
-        return add_in(conn, community, user, ref, builds, events.Actor("person", user))
+        return add_in(conn, community, user, ref, builds, events.Actor("person", user), commit=commit)
 
 
-def add_in(conn, community, requested_by, ref, builds, actor, batch=None):
+def add_in(conn, community, requested_by, ref, builds, actor, batch=None, commit=""):
     """add, within the caller's transaction, by *actor* (a schedule: the worker)."""
     if not 0 < len(builds) <= MAX_BUILDS:
         raise ValueError("1 to %d builds in one request" % MAX_BUILDS)
@@ -105,11 +113,11 @@ def add_in(conn, community, requested_by, ref, builds, actor, batch=None):
             rerun = None
         cur = conn.execute(
             "INSERT INTO build_queue (batch, community, requested_by, ref, name, variables,"
-            " digest, target, certify, state, created_ms, updated_ms, rerun_of)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)",
+            " digest, target, certify, state, created_ms, updated_ms, rerun_of, commit_sha)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)",
             (batch, community, requested_by, ref, name or "", json.dumps(variables),
-             digest(ref, name, variables), check_target(variables),
-             int(certifies(variables)), now, now, rerun))
+             digest(ref, name, variables, commit), check_target(variables),
+             int(certifies(variables)), now, now, rerun, commit))
         ids.append(cur.lastrowid)
     events.append(conn, "queue.requested", "queue:%s" % batch, actor,
                   {"batch": batch, "community": community, "entries": ids})
@@ -129,8 +137,38 @@ def cancel(conn, entry_id, by):
     return True
 
 
+def dismiss(conn, entry_id, by):
+    """Take a refused build out of the listing (it stays in the database); False when
+    it is not refused or already dismissed."""
+    with db.transaction(conn):
+        r = conn.execute("SELECT * FROM build_queue WHERE id = ?", (int(entry_id),)).fetchone()
+        cur = conn.execute("UPDATE build_queue SET dismissed_ms = ? WHERE id = ? AND state = 'refused'"
+                           " AND dismissed_ms = 0", (db.now_ms(), int(entry_id)))
+        if cur.rowcount != 1:
+            return False
+        events.append(conn, "queue.dismissed", "queue:%s" % r["batch"], events.Actor("person", by),
+                      {"entry": r["id"]})
+    return True
+
+
 def get(conn, entry_id):
     return conn.execute("SELECT * FROM build_queue WHERE id = ?", (int(entry_id),)).fetchone()
+
+
+def started(conn, pipeline):
+    """The entry the console dispatched as *pipeline* (its row): its community and
+    platform as queued; "dispatching" while its attempt's token says it may become
+    one (recover decides); None for a pipeline started elsewhere."""
+    r = conn.execute("SELECT * FROM build_queue WHERE pipeline_id = ? AND state = 'dispatched'"
+                     " ORDER BY id DESC LIMIT 1", (int(pipeline["id"]),)).fetchone()
+    if r is None:
+        token = json.loads(pipeline["variables"] or "{}").get(ENTRY_VAR) or ""
+        if token and conn.execute("SELECT 1 FROM build_queue WHERE state = 'dispatching'"
+                                  " AND token = ?", (str(token),)).fetchone():
+            return "dispatching"
+        return None
+    return {"community": r["community"].strip().lower(),
+            "platform": _vars(json.loads(r["variables"])).get("PLATFORM", "")}
 
 
 def public(r, ahead=None):
@@ -145,20 +183,51 @@ def public(r, ahead=None):
     return d
 
 
+def refused(conn, communities=None, days=7, limit=100):
+    """The builds refused in the last *days* (never started: no pipeline, no failure
+    record), newest first, dismissed ones too; *communities* as listing's."""
+    q, args = "SELECT * FROM build_queue WHERE state = 'refused' AND updated_ms > ?", \
+        [db.now_ms() - int(days * 86400 * 1000)]
+    if communities is not None:
+        names = sorted(communities)
+        q += " AND lower(community) IN (%s)" % ",".join("?" * len(names)) if names else " AND 0"
+        args.extend(names)
+    rows = conn.execute(q + " ORDER BY id DESC LIMIT ?", args + [max(1, min(int(limit), 500))])
+    keep = ("id", "batch", "community", "name", "reason", "created_ms", "package", "version", "platform")
+    return [dict({k: p[k] for k in keep}, refused_ms=r["updated_ms"], dismissed=bool(r["dismissed_ms"]))
+            for r, p in ((r, public(r)) for r in rows)]
+
+
+def in_turn(conn):
+    """The queued builds in the order they start: the community with the fewest
+    builds running goes next (the older build on a tie), each with its re-runs
+    first, then its oldest."""
+    turns = {r["c"]: r["n"] for r in conn.execute(
+        "SELECT lower(trim(q.community)) AS c, count(*) AS n" + _RUNNING + " GROUP BY 1",
+        (db.now_ms() - UNRECORDED_MS,))}
+
+    def turn(r):                     # n running: its next build's turn is n
+        c = r["community"].strip().lower()
+        n = turns.get(c, 0)
+        turns[c] = n + 1
+        return n, r["id"]
+    rows = conn.execute("SELECT * FROM build_queue WHERE state = 'queued'"
+                        " ORDER BY rerun_of IS NULL, id").fetchall()
+    return [r for _, r in sorted(((turn(r), r) for r in rows), key=lambda t: t[0])]
+
+
 def listing(conn, communities=None, limit=200):
     """Builds waiting or starting, then those that left the queue in the last
-    day, newest first; *communities* (lowercase; None = all). A waiting build
-    says how many wait before it (of every community)."""
-    q, args = "SELECT * FROM build_queue WHERE (state IN ('queued', 'dispatching') OR updated_ms > ?)", \
-        [db.now_ms() - RECENT_MS]
+    day (a refused one until dismissed), newest first; *communities* (lowercase;
+    None = all). A waiting build says how many wait before it (of every community)."""
+    q, args = "SELECT * FROM build_queue WHERE (state IN ('queued', 'dispatching') OR updated_ms > ?)" \
+        " AND dismissed_ms = 0", [db.now_ms() - RECENT_MS]
     if communities is not None:
         names = sorted(communities)
         q += " AND lower(community) IN (%s)" % ",".join("?" * len(names)) if names else " AND 0"
         args.extend(names)
     rows = conn.execute(q + " ORDER BY id DESC LIMIT ?", args + [max(1, min(int(limit), 500))]).fetchall()
-    waiting = [r["id"] for r in conn.execute("SELECT id FROM build_queue WHERE state = 'queued'"
-                                             + DISPATCH_ORDER)]
-    place = {i: n for n, i in enumerate(waiting)}
+    place = {r["id"]: n for n, r in enumerate(in_turn(conn))}
     return [public(r, place.get(r["id"])) for r in rows]
 
 
@@ -237,16 +306,18 @@ def last_hosts(conn):
             for h in host_status(conn) if h.get("name")]
 
 
+# The builds of the queue holding a host: starting, running, or started and not yet recorded.
+_RUNNING = (" FROM build_queue q LEFT JOIN pipelines p ON p.id = q.pipeline_id"
+            " WHERE q.state = 'dispatching' OR (q.state = 'dispatched' AND"
+            " ((p.is_build = 1 AND p.outcome = 'running') OR"
+            " ((p.id IS NULL OR p.is_build = 0) AND q.dispatched_ms > ?)))")
+
+
 def _occupancy(conn, hs, named):
     """(names of busy hosts, {arch: running pipelines not on a runner yet});
     *named* maps a runner's id and description to its host."""
     now, busy, waiting = db.now_ms(), set(), {}
-    for r in conn.execute(
-            "SELECT q.host FROM build_queue q LEFT JOIN pipelines p ON p.id = q.pipeline_id"
-            " WHERE q.state = 'dispatching' OR (q.state = 'dispatched' AND"
-            " ((p.is_build = 1 AND p.outcome = 'running') OR"
-            " ((p.id IS NULL OR p.is_build = 0) AND q.dispatched_ms > ?)))",
-            (now - UNRECORDED_MS,)):
+    for r in conn.execute("SELECT q.host" + _RUNNING, (now - UNRECORDED_MS,)):
         busy.add(r["host"])
     by_tag = {h["tag"]: h["name"] for h in hs}
     for r in conn.execute(
@@ -282,6 +353,31 @@ def _refusing(e):
     return e.status in (401, 403, 429) or "exceeded" in msg or "retry later" in msg
 
 
+def _ci_broken(conn, r, why):
+    """A CI configuration GitLab rejects is its ref's, every build's on it: that ref's
+    builds wait for a fix (PAUSE_MS at a time, nothing counted), a build up to
+    CONFIG_WAIT_MS after it was queued, then refused; other refs' go on."""
+    _requeue(conn, r, why, count=False)
+    if db.now_ms() - r["created_ms"] > CONFIG_WAIT_MS:
+        _refuse(conn, get(conn, r["id"]), "%s (for %d hours)" % (why, CONFIG_WAIT_MS // 3600000))
+        return False
+    from .failures import redact
+    with db.transaction(conn):
+        held = dict(ci_held(conn), **{r["ref"]: {"until": db.now_ms() + PAUSE_MS, "why": redact(why)}})
+        conn.execute("INSERT INTO kv (key, value) VALUES ('queue.ci_broken', ?) ON CONFLICT(key)"
+                     " DO UPDATE SET value = excluded.value", (json.dumps(held),))
+    log.info("builds on %s wait: %s", r["ref"], held[r["ref"]]["why"])
+    return False
+
+
+def ci_held(conn):
+    """{ref: {until (ms), why}} of the refs whose CI configuration GitLab rejected:
+    their builds wait."""
+    r = conn.execute("SELECT value FROM kv WHERE key = 'queue.ci_broken'").fetchone()
+    now = db.now_ms()
+    return {k: v for k, v in (json.loads(r["value"]) if r else {}).items() if v.get("until", 0) > now}
+
+
 def _pause(conn, why):
     with db.transaction(conn):
         conn.execute("INSERT INTO kv (key, value) VALUES ('queue.pause', ?) ON CONFLICT(key)"
@@ -292,7 +388,8 @@ def _pause(conn, why):
 def _requeue(conn, r, reason, count=True, state="dispatching", then=None):
     """Back in its place, or refused after MAX_ATTEMPTS refusals; *then(conn)*
     runs in the same transaction."""
-    refused = count and r["attempts"] >= MAX_ATTEMPTS
+    from .failures import redact
+    refused, reason = count and r["attempts"] >= MAX_ATTEMPTS, redact(reason)
     with db.transaction(conn):
         if then is not None:
             then(conn)
@@ -303,41 +400,50 @@ def _requeue(conn, r, reason, count=True, state="dispatching", then=None):
                       state))
         events.append(conn, "queue.refused" if refused else "queue.requeued", "queue:%s" % r["batch"],
                       events.WORKER, {"entry": r["id"], "reason": reason[:500]})
+    if refused:
+        log.warning("build %s (%s) refused: %s", r["id"], r["batch"], reason[:500])
 
 
 def _refuse(conn, r, reason):
+    from .failures import redact
+    reason = redact(reason)
     with db.transaction(conn):
         conn.execute("UPDATE build_queue SET state = 'refused', reason = ?, updated_ms = ?"
                      " WHERE id = ? AND state = 'queued'", (reason[:500], db.now_ms(), r["id"]))
         events.append(conn, "queue.refused", "queue:%s" % r["batch"], events.WORKER,
                       {"entry": r["id"], "reason": reason[:500]})
-
-
-_missing = {}                      # entry id -> when its host or arch was first missing (ms)
+    log.warning("build %s (%s) refused: %s", r["id"], r["batch"], reason[:500])
 
 
 def _wait_or_refuse(conn, r, why):
     """Its host or architecture is not among GitLab's runners: a runner being
-    registered again or retagged comes back, so it waits HOST_GONE_MS first."""
-    first = _missing.setdefault(r["id"], db.now_ms())
-    if db.now_ms() - first > HOST_GONE_MS:
-        _missing.pop(r["id"], None)
+    registered again or retagged comes back, so it waits HOST_GONE_MS first
+    (since host_missing_ms: a restart does not start the wait again)."""
+    now = db.now_ms()
+    if r["host_missing_ms"] and now - r["host_missing_ms"] > HOST_GONE_MS:
         _refuse(conn, r, why)
-    elif r["reason"] != why:
+    elif r["reason"] != why or not r["host_missing_ms"]:
         with db.transaction(conn):
-            conn.execute("UPDATE build_queue SET reason = ?, updated_ms = ? WHERE id = ?"
-                         " AND state = 'queued'", (why[:500], db.now_ms(), r["id"]))
+            conn.execute("UPDATE build_queue SET reason = ?, updated_ms = ?, host_missing_ms ="
+                         " CASE host_missing_ms WHEN 0 THEN ? ELSE host_missing_ms END"
+                         " WHERE id = ? AND state = 'queued'", (why[:500], now, now, r["id"]))
 
 
-def _dispatched(conn, entry_id, pipeline_id, then=None):
-    """The build started as *pipeline_id*: its request is amended with it.
-    *then(conn, row)* runs in the same transaction (the worker's: a certifying
-    build's pre-approval, approvals.preapprove_queued)."""
+def _host_found(conn, r):
+    if r["host_missing_ms"]:
+        with db.transaction(conn):
+            conn.execute("UPDATE build_queue SET host_missing_ms = 0 WHERE id = ?", (r["id"],))
+
+
+def _dispatched(conn, entry_id, pipeline_id, then=None, sha=""):
+    """The build started as *pipeline_id* at commit *sha*: its request is amended
+    with them. *then(conn, row)* runs in the same transaction (the worker's: a
+    certifying build's pre-approval, approvals.preapprove_queued)."""
     now = db.now_ms()
     with db.transaction(conn):
         conn.execute("UPDATE build_queue SET state = 'dispatched', pipeline_id = ?, reason = '',"
-                     " dispatched_ms = ?, updated_ms = ? WHERE id = ?",
-                     (int(pipeline_id), now, now, entry_id))
+                     " started_sha = ?, dispatched_ms = ?, updated_ms = ? WHERE id = ?",
+                     (int(pipeline_id), sha or "", now, now, entry_id))
         r = get(conn, entry_id)
         events.append(conn, "queue.dispatched", "queue:%s" % r["batch"], events.WORKER,
                       {"entry": r["id"], "pipeline": int(pipeline_id), "host": r["host"],
@@ -351,10 +457,10 @@ def recover(conn, then=None):
     GitLab's answer was lost): adopted when the pipeline of this attempt was
     recorded, else queued again after RECOVER_MS."""
     for r in conn.execute("SELECT * FROM build_queue WHERE state = 'dispatching'").fetchall():
-        p = conn.execute("SELECT id FROM pipelines WHERE json_extract(variables, ?) = ?"
+        p = conn.execute("SELECT id, sha FROM pipelines WHERE json_extract(variables, ?) = ?"
                          " ORDER BY id LIMIT 1", ("$." + ENTRY_VAR, r["token"])).fetchone()
         if p is not None and r["token"]:
-            _dispatched(conn, r["id"], p["id"], then)
+            _dispatched(conn, r["id"], p["id"], then, p["sha"])
         elif db.now_ms() - r["updated_ms"] > RECOVER_MS:
             _requeue(conn, r, "not started: no pipeline of it was seen", count=False)
 
@@ -446,23 +552,35 @@ def _start(conn, forge, r, host, then):
         why = "GitLab %s: %s" % (e.status, e.message)
         if _unanswered(e):
             raise Stop(why)                # left dispatching: recover decides
+        if e.status == 400 and CI_CONFIG.search(str(e.message or "")):
+            return _ci_broken(conn, r, why)
         _requeue(conn, r, why, count=not _refusing(e))
         if _refusing(e):
             _pause(conn, why)
             raise Stop(why)
         return False
     if not res.get("id") or res.get("status") == "failed":
-        # Created failed, with no jobs (GitLab's job limit): it never ran.
-        why = "GitLab created pipeline %s failed" % res.get("id")
+        # Created failed, with no jobs: it never ran. GitLab's job limit, or (with
+        # yaml_errors) a CI configuration it rejects.
+        own = res.get("yaml_errors")
+        why = "GitLab created pipeline %s failed%s" % (res.get("id"), ": %s" % str(own)[:300] if own else "")
         if res.get("id"):
             try:
                 forge.delete_pipeline(res["id"])
             except forge_ops.ForgeError as e:
                 log.warning("cannot delete pipeline %s: %s", res["id"], e)
+            else:
+                try:
+                    from .reconcile import add_hint  # out of the builds' list, if recorded
+                    add_hint(conn, res["id"], "deleted")
+                except Exception as e:               # a hint never holds up the queue
+                    log.warning("pipeline %s: no hint: %s", res["id"], e)
+        if own:                            # the same reason at each retry: no pipeline id
+            return _ci_broken(conn, r, "GitLab rejects the CI configuration: %s" % str(own)[:300])
         _requeue(conn, r, why, count=False)
         _pause(conn, why)
         raise Stop(why)
-    _dispatched(conn, r["id"], res["id"], then)
+    _dispatched(conn, r["id"], res["id"], then, res.get("sha"))
     return True
 
 
@@ -497,13 +615,15 @@ def dispatch(conn, forge, hs, then=None):
     def free(arch):
         return [h for h in hs if h["arch"] == arch and h["name"] not in busy | offline]
     n = 0
-    for r in conn.execute("SELECT * FROM build_queue WHERE state = 'queued'" + DISPATCH_ORDER).fetchall():
+    for r in in_turn(conn):
+        if r["ref"] in ci_held(conn):      # its CI configuration rejected: it waits
+            continue
         if r["target"].startswith(HOST_TAG):
             if r["target"] not in by_tag:
                 _wait_or_refuse(conn, r, "%s is not a build host (no runner of the project has"
                                 " the tag)" % r["target"])
                 continue
-            _missing.pop(r["id"], None)
+            _host_found(conn, r)
             pick = by_tag[r["target"]] if by_tag[r["target"]]["name"] not in busy | offline else None
             arch = pick["arch"] if pick else ""
         else:
@@ -512,7 +632,7 @@ def dispatch(conn, forge, hs, then=None):
                 _wait_or_refuse(conn, r, "no build host of architecture %s (a runner tagged %s%s"
                                 " and %s<name>)" % (arch, ARCH_TAG, arch, HOST_TAG))
                 continue
-            _missing.pop(r["id"], None)
+            _host_found(conn, r)
             pick = (free(arch) or [None])[0]
         # A pipeline routed to this architecture and not on a runner yet will
         # take one of its free hosts: those stay free for it.

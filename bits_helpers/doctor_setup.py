@@ -60,13 +60,22 @@ def check_modules(modules, missing_status):
       sys.executable, ", ".join(missing), _pip_hint(missing))
 
 
+def check_qrcode():
+  """qrcode draws the QR code of bits login and approvals; without it they show the link."""
+  if importlib.util.find_spec("qrcode") is not None:
+    return PASS, "present: qrcode"
+  return WARN, ("missing for %s: qrcode (optional: the link works without it); install into "
+                "that Python, e.g. apt install python3-qrcode for a Debian/Ubuntu system Python, "
+                "else pip install qrcode" % sys.executable)
+
+
 def check_site():
   """The site configuration files in effect, and where the main values come from."""
   from bits_helpers import site
   found = site.files()
   if not found:
     return WARN, "no site configuration files (bits' own site.d is missing)"
-  keys = ("store.read", "store.operations", "store.s3_endpoint", "containers.registry",
+  keys = ("store.read", "store.operations", "store.s3_endpoint", "store.sources", "containers.registry",
           "containers.tag", "providers.url")
   values = ["%s=%s [%s]" % (k, site.get(k), os.path.basename(site.origin(k) or "?"))
             for k in keys if site.get(k) is not None]
@@ -90,15 +99,17 @@ def _has_subids(path, user, uid):
 
 
 def check_container_engine():
-  """Checks for `docker` (real docker, or podman behind it). Empty if absent."""
+  """Checks for the container engine (docker, podman behind it, or podman)."""
   from bits_helpers.args import _is_rootless_podman, _rootless_podman_controllers
-  if not shutil.which("docker"):
-    return [("container engine", SKIP, "docker not found (only needed for --docker builds)")]
-  _, version = _run(["docker", "--version"], stdout_only=True)   # not podman-docker's banner
-  podman = "podman" in version.lower()
+  from bits_helpers.container_engine import engine as container_engine
+  cmd = container_engine()
+  if not shutil.which(cmd):
+    return [("container engine", SKIP, "%s not found (only needed for --docker builds)" % cmd)]
+  _, version = _run([cmd, "--version"], stdout_only=True)   # not podman-docker's banner
+  podman = cmd == "podman" or "podman" in version.lower()
   engine = "podman" if podman else "docker"
   checks = []
-  rc, out = _run(["docker", "info"], timeout=60)
+  rc, out = _run([cmd, "info"], timeout=60)
   if rc:
     checks.append(("container engine", WARN, "%s does not respond (needed for --docker "
                    "builds): %s" % (engine, out.splitlines()[-1] if out else "no output")))
@@ -224,6 +235,7 @@ def run_setup_checks(args):
     ("python modules", *check_modules(_MODULES, FAIL)),
     ("python modules (signing)", *check_modules(_SIGNING_MODULES, WARN)),
     ("python modules (b3:// store)", *check_modules(_B3_MODULES, FAIL if b3 else WARN)),
+    ("python modules (login QR code)", *check_qrcode()),
     ("site configuration", *check_site()),
     ("user", *check_root()),
     ("git", *_check_host_tool("git")),

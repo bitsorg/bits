@@ -14,10 +14,9 @@ orchestrator's database.
   as each starts, a run of it becomes the pre-approval of its pipeline.
 
 Each record keeps the passkey assertion that approved it and the challenge it
-answered. A standing approval also keeps the exact binding and nonce its
-challenge was computed from, so `verify_standing` can check later that the
-passkey signed what the record says; a pre-approval's binding is checked when it
-is granted (a console one's challenge is a plain nonce). Every grant, use and
+answered, and the exact binding and nonce the challenge was computed from, so
+`verify_binding` can check later that the passkey signed what the record says
+(not a pre-approval a queued build took: its batch's approval is the one). Every grant, use and
 revocation is an event in the hash-chained log.
 
 `Preapprovals` is what the sign path in main.py talks to. Pending pre-approvals
@@ -48,17 +47,19 @@ class StoreError(Exception):
     """The approvals database cannot be used: callers fail closed (503)."""
 
 
-_SIGNER = events.Actor("ci", "sign/preapproved")
 
 
 def _actor(user):
     return events.Actor("person", user)
 
 
+RECORD_BUSY_MS = 15000
+
+
 @contextlib.contextmanager
-def _open(path):
+def _open(path, busy_ms=API_BUSY_MS):
     try:
-        conn = db.open_checked(path, busy_ms=API_BUSY_MS)
+        conn = db.open_checked(path, busy_ms=busy_ms)
     except (db.SchemaError, sqlite3.Error) as e:
         raise StoreError(str(e))
     try:
@@ -67,6 +68,18 @@ def _open(path):
         raise StoreError(str(e))
     finally:
         conn.close()
+
+
+def record(path, kind, subject, actor, payload):
+    """Append one event to the audit chain at *path*, for an action of the API's own
+    (a store token issued): done before the action, so none happens unrecorded. It
+    waits for the worker's write longer than a read would (a build job needs it)."""
+    with _open(path, busy_ms=RECORD_BUSY_MS) as conn:
+        try:
+            with db.transaction(conn):
+                events.append(conn, kind, subject, actor, payload)
+        except (RuntimeError, ValueError) as e:     # restored from an older copy; too big
+            raise StoreError(str(e))
 
 
 def _assertion_text(assertion):
@@ -97,7 +110,7 @@ def public(r):
 
 class Preapprovals:
     """The sign path's pre-approval store (same operations as
-    session.PreapprovalStore): get, put, approve, reserve_sign, release_sign."""
+    session.PreapprovalStore): get, put, approve."""
 
     def __init__(self, settings_fn, sign_cap=PREAPPROVAL_SIGN_CAP):
         self._settings = settings_fn
@@ -143,16 +156,19 @@ class Preapprovals:
             return self._mem.approve(build_id, data, assertion)
         now = db.now_ms()
         challenge = data.get("challenge") or b""
+        nonce = data.get("nonce") or b""
+        binding = {"nonce": nonce.hex()} if nonce else {}   # the text: from the row (verify_binding)
         with _open(path) as conn:
             with db.transaction(conn):
                 if _active(conn, "preapproval", build_id, now) is not None:
                     return False
                 cur = conn.execute(
                     "INSERT INTO approvals (kind, subject, groups, approver, via, packages,"
-                    " assertion, challenge, created_ms, expires_ms, sign_cap)"
-                    " VALUES ('preapproval', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " binding, assertion, challenge, created_ms, expires_ms, sign_cap)"
+                    " VALUES ('preapproval', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (build_id, json.dumps(sorted(data.get("groups") or [])), data["user"],
                      data.get("via") or "console", json.dumps(data.get("packages") or []),
+                     json.dumps(binding),
                      _assertion_text(assertion),
                      challenge.hex() if isinstance(challenge, (bytes, bytearray)) else "",
                      now, now + PREAPPROVAL_TTL_MS, self._cap))
@@ -165,42 +181,6 @@ class Preapprovals:
         self._pending._store.pop(build_id, None)   # the pending one is spent
         return True
 
-    def reserve_sign(self, build_id, cap, expect=None):
-        """Take one sign of the build's active approval (atomic across
-        processes); with *expect*, only of that approval. Returns what to give
-        release_sign (the approval's id), or None when none is left, there is no
-        approval, or it is not the expected one any more."""
-        path = self._path()
-        if not path:
-            return self._mem.reserve_sign(build_id, cap, expect)
-        with _open(path) as conn:
-            with db.transaction(conn):
-                r = _active(conn, "preapproval", build_id)
-                if r is None or (expect is not None and r["id"] != expect):
-                    return None
-                cur = conn.execute("UPDATE approvals SET signs = signs + 1 WHERE id = ?"
-                                   " AND signs < ? AND signs < sign_cap",
-                                   (r["id"], cap))
-                if cur.rowcount != 1:
-                    return None
-                events.append(conn, "approval.used", "approval:%d" % r["id"], _SIGNER,
-                              {"approval": r["id"], "build_id": build_id, "sign": r["signs"] + 1})
-        return r["id"]
-
-    def release_sign(self, build_id, slot):
-        """Give back a sign whose signing failed, to the approval it was taken
-        on (even if that one has since been revoked or replaced)."""
-        path = self._path()
-        if not path:
-            return self._mem.release_sign(build_id, slot)
-        with _open(path) as conn:
-            with db.transaction(conn):
-                cur = conn.execute("UPDATE approvals SET signs = signs - 1 WHERE id = ?"
-                                   " AND signs > 0", (int(slot),))
-                if cur.rowcount == 1:
-                    events.append(conn, "approval.released", "approval:%d" % int(slot), _SIGNER,
-                                  {"approval": int(slot), "build_id": build_id})
-
 
 # --- standing approvals ---------------------------------------------------------
 
@@ -209,22 +189,32 @@ def standing_binding(schedule, sha256, groups, runs, days):
     return json.dumps(["standing", schedule, sha256, sorted(groups), int(runs), float(days)])
 
 
-def standing_challenge(binding, nonce):
+def bound_challenge(binding, nonce):
     return hashlib.sha256(hashlib.sha256(binding.encode()).digest() + nonce).digest()
 
 
-def verify_standing(row):
+def preapproval_binding(build_id, groups, packages):
+    """The exact text a pre-approval's passkey challenge is computed from."""
+    return json.dumps(["preapproval", str(build_id), sorted(groups), list(packages)])
+
+
+def verify_binding(row):
     """Does the record's stored challenge come from its own binding and nonce
     (i.e. did the passkey sign what the record says)? The assertion itself is
     checked against that challenge by WebAuthn when it is granted."""
     b = json.loads(row["binding"])
-    if "queue" in b:
+    if row["kind"] == "preapproval":
+        if "nonce" not in b:                    # a queued build's, or one from before
+            return False
+        exact = preapproval_binding(row["subject"], json.loads(row["groups"]), json.loads(row["packages"]))
+        b = dict(b, hashed=exact)
+    elif "queue" in b:
         exact = queue_binding(b["queue"], b["community"], json.loads(row["groups"]), b["digests"])
     else:
         exact = standing_binding(b["schedule"], b["sha256"], json.loads(row["groups"]), b["runs"],
                                  b["days"])
     return (b.get("hashed") == exact and
-            standing_challenge(exact, bytes.fromhex(b.get("nonce", ""))).hex() == row["challenge"])
+            bound_challenge(exact, bytes.fromhex(b.get("nonce", ""))).hex() == row["challenge"])
 
 
 def standing_subject(schedule, sha256):
@@ -234,7 +224,7 @@ def standing_subject(schedule, sha256):
 
 def grant_standing(conn, schedule, sha256, groups, approver, runs, days, assertion, nonce):
     """Record a standing approval whose passkey assertion answered
-    standing_challenge(standing_binding(...), *nonce*); None when an active one
+    bound_challenge(standing_binding(...), *nonce*); None when an active one
     exists for the same schedule content. Returns its id."""
     if not 1 <= int(runs) <= STANDING_MAX_RUNS or not 0 < float(days) <= STANDING_MAX_DAYS:
         raise ValueError("runs must be 1-%d and days at most %d"
@@ -253,7 +243,7 @@ def grant_standing(conn, schedule, sha256, groups, approver, runs, days, asserti
                          "days": float(days), "nonce": nonce.hex(),
                          "hashed": standing_binding(schedule, sha256, groups, runs, days)}),
              _assertion_text(assertion),
-             standing_challenge(standing_binding(schedule, sha256, groups, runs, days),
+             bound_challenge(standing_binding(schedule, sha256, groups, runs, days),
                                 nonce).hex(), now,
              now + int(float(days) * 86400 * 1000), int(runs)))
         events.append(conn, "approval.granted", "approval:%d" % cur.lastrowid, _actor(approver),
@@ -289,6 +279,19 @@ def use_standing(conn, schedule, sha256, groups, run):
     return r
 
 
+def take_runs(conn, approval_id, n, what):
+    """Within the caller's transaction: take *n* runs of a standing approval for
+    builds that publish without certifying (*what*: for the event). False when
+    fewer are left."""
+    r = conn.execute("SELECT runs_left FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if r is None or conn.execute("UPDATE approvals SET runs_left = runs_left - ? WHERE id = ?"
+                                 " AND runs_left >= ?", (n, approval_id, n)).rowcount != 1:
+        return False
+    events.append(conn, "approval.used", "approval:%d" % approval_id, events.WORKER,
+                  dict(what, approval=approval_id, kind="standing", runs=n, runs_left=r["runs_left"] - n))
+    return True
+
+
 # --- a batch of queued builds ----------------------------------------------------
 
 def queue_binding(batch, community, groups, digests):
@@ -304,7 +307,7 @@ def queue_subject(batch):
 def grant_queue(conn, batch, community, groups, digests, approver, assertion, nonce):
     """Within the caller's transaction: record the standing approval of a
     queued batch whose passkey assertion answered
-    standing_challenge(queue_binding(...), *nonce*), one run per build, for
+    bound_challenge(queue_binding(...), *nonce*), one run per build, for
     QUEUE_DAYS, and give the builds started already their pre-approvals. None
     when the batch has one, else (its id, the pipelines pre-approved)."""
     binding = queue_binding(batch, community, groups, digests)
@@ -318,7 +321,7 @@ def grant_queue(conn, batch, community, groups, digests, approver, assertion, no
         (queue_subject(batch), json.dumps(sorted(groups)), approver,
          json.dumps({"queue": batch, "community": community, "digests": list(digests),
                      "nonce": nonce.hex(), "hashed": binding}),
-         _assertion_text(assertion), standing_challenge(binding, nonce).hex(), now,
+         _assertion_text(assertion), bound_challenge(binding, nonce).hex(), now,
          now + QUEUE_DAYS * 86400 * 1000, len(digests)))
     events.append(conn, "approval.granted", "approval:%d" % cur.lastrowid, _actor(approver),
                   {"approval": cur.lastrowid, "kind": "standing", "queue": batch,
@@ -356,6 +359,14 @@ def preapprove_queued(conn, entry):
         return None
     r = _approval_of(conn, entry)
     if r is None or _active(conn, "preapproval", str(pid)) is not None:
+        return None
+    if entry["commit_sha"] and entry["started_sha"] != entry["commit_sha"]:
+        why = "not certified: %s was at %s when approved, at %s when it started" % (
+            entry["ref"], entry["commit_sha"][:12], (entry["started_sha"] or "?")[:12])
+        conn.execute("UPDATE build_queue SET reason = ? WHERE id = ?", (why, entry["id"]))
+        events.append(conn, "queue.moved", "queue:%s" % entry["batch"], events.WORKER,
+                      {"entry": entry["id"], "approved": entry["commit_sha"],
+                       "started": entry["started_sha"]}, cause="pipeline:%d" % int(pid))
         return None
     if conn.execute("UPDATE approvals SET runs_left = runs_left - 1 WHERE id = ? AND runs_left > 0",
                     (r["id"],)).rowcount != 1:

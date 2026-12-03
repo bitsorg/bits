@@ -70,8 +70,12 @@ def clean_url(url):
     parts = urlsplit(url)
     q = parse_qsl(parts.query, keep_blank_values=True)
     kept = [(k, v) for k, v in q if not _SECRET_KEY.search(k)]
-    if len(kept) != len(q):   # rebuilt only when a secret was removed
-        url = urlunsplit(parts._replace(query=urlencode(kept)))
+    secret_fragment = any(_SECRET_KEY.search(k) for k, _v in
+                          parse_qsl(parts.fragment, keep_blank_values=True))
+    if len(kept) != len(q) or secret_fragment:   # rebuilt only when a secret was removed
+        url = urlunsplit(parts._replace(query=urlencode(kept) if len(kept) != len(q)
+                                        else parts.query,
+                                        fragment="" if secret_fragment else parts.fragment))
     return url
 
 
@@ -89,6 +93,11 @@ def spdx_expression(text):
     one (unknown ids, free text, local LicenseRef with bad characters, or a
     DocumentRef, which would need an external document)."""
     tokens = re.findall(r"\(|\)|[^\s()]+", str(text or ""))
+    depth = 0
+    for tok in tokens:   # no real licence nests deeper; the parser recurses
+        depth += (tok == "(") - (tok == ")")
+        if depth > 32:
+            return None
     pos, out = 0, []
 
     def peek():
@@ -156,11 +165,15 @@ def _commit(e):
 
 
 def _source_urls(e):
-    """(url, checksum) of the source archives, credentials removed."""
+    """(url, checksum) of the source archives, and of the file pip installed (a
+    PythonPipRecipe package), credentials removed."""
     out = []
     for s in e.get("source_checksums") or []:
         if isinstance(s, dict) and clean_url(s.get("url")):
             out.append((clean_url(s.get("url")), _checksum(s.get("checksum"))))
+    pip = e.get("pip_source")
+    if isinstance(pip, dict) and clean_url(pip.get("url")):
+        out.append((clean_url(pip["url"]), _checksum("sha256:%s" % pip.get("sha256"))))
     return out
 
 
@@ -215,7 +228,7 @@ def components(manifest):
     """The release as component dicts — built packages in manifest order, then
     the system-provided ones — each with a unique ``ref`` and resolved
     ``deps`` (runtime) / ``build_deps`` refs."""
-    built, by_name, refs = [], {}, set()
+    built, by_name, refs, listed = [], {}, set(), set()
 
     def unique(ref):
         base, n = ref, 1
@@ -229,10 +242,12 @@ def components(manifest):
         if not isinstance(e, dict) or not e.get("package") or _skip(e["package"]) \
                 or e.get("provides_repository"):
             continue
-        name, key = str(e["package"]), e.get("hash") or _full_version(e)
-        if any((c["name"], c["key"]) == (name, key) for c in built):
+        h = e.get("hash") if isinstance(e.get("hash"), str) else ""
+        name, key = str(e["package"]), h or _full_version(e)
+        if (name, key) in listed:
             continue   # listed twice (e.g. several build passes)
-        ident = e.get("hash", "")[:16] if e.get("hash") else _full_version(e) or "unversioned"
+        listed.add((name, key))
+        ident = h[:16] if h else _full_version(e) or "unversioned"
         c = {"name": name, "key": key, "entry": e, "system": False,
              "ref": unique("%s@%s" % (name, ident))}
         built.append(c)

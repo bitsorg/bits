@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Reconcile: what the worker knows of builds, from GitLab and S3, never from
-what a job reports about itself.
+what a job reports about itself (but for the host it ran on, shown, never used).
 
 Each pass:
 
@@ -49,6 +49,9 @@ INDEX_GIVE_UP_MS = 6 * 3600 * 1000
 STALE_AFTER = datetime.timedelta(days=3)   # a build job times out after 24 h
 HINT_MAX_AGE_MS = 24 * 3600 * 1000
 MAX_PER_STEP = 50                  # pipelines settled or indexed per pass
+# A finished one, again at most daily and a few per pass: whether GitLab still has it.
+RECHECK_DONE_MS = 24 * 3600 * 1000
+RECHECK_DONE_PER_STEP = 5
 CLI_PIPELINE = 0                   # the builds made with the CLI (db migration 18)
 
 
@@ -118,6 +121,61 @@ def outcome_from_jobs(gl_status, jobs):
     return "canceled"
 
 
+# Where a build job ran, from the start of its log (for display, never a decision): the
+# host the job names itself, right after its command (cvmfs-prepub-publish.yml), else
+# the runner's own "on <name>".
+_HOST_CMD = '$ echo "[setup] build host:'
+_HOST_LINE = re.compile(r"\[setup\] build host: ([A-Za-z0-9._-]+)")
+_RUNNER_LINE = re.compile(r"^(?:\S+ \S+ )?\s*on ([A-Za-z0-9._-]+) [A-Za-z0-9_-]+(?:,|$)", re.M)
+_BUILD_JOB = re.compile(r"build")
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _build_job(summary):
+    """The latest attempt of the build job (a retry has a higher id)."""
+    jobs = [j for j in summary if _BUILD_JOB.search(j.get("name") or "")
+            and "status" not in (j.get("name") or "")]
+    return max(jobs, key=lambda j: j.get("id") or 0) if jobs else None
+
+
+def job_host(reader, job, known=None):
+    """{"host", "host_exact"} for *job* (a summary entry): *known* (an earlier pass's)
+    when it is exact or the job has not started, else read from the start of its log
+    (host "" when it names none: looked at)."""
+    known = {k: v for k, v in (known or {}).items() if k in ("host", "host_exact")}
+    read = getattr(reader, "job_log_head", None)
+    if known.get("host_exact") or not job.get("started_at") or read is None:
+        return known
+    try:
+        head = _ANSI.sub("", (read(job["id"]) or b"").decode("utf-8", "replace"))
+    except forge_ops.ForgeError as e:
+        log.info("log head of job %s: %s", job.get("id"), e)
+        return known
+    at = head.find(_HOST_CMD)
+    m = _HOST_LINE.search(head, at + len(_HOST_CMD), at + 2048) if at >= 0 else None
+    if m:
+        return {"host": m.group(1), "host_exact": True}
+    m = _RUNNER_LINE.search(head[:4096])
+    return {"host": m.group(1)} if m else {"host": known.get("host", "")}
+
+
+def _with_host(reader, summary, old_jobs):
+    """*summary* with its build job's host (see job_host), kept from *old_jobs*."""
+    job = _build_job(summary)
+    if job is not None:
+        known = next((j for j in old_jobs if j.get("id") == job.get("id")), None)
+        job.update(job_host(reader, job, known))
+    return summary
+
+
+def _old_jobs(r):
+    try:
+        old = json.loads(r["jobs"] or "[]")
+    except ValueError:
+        old = []
+    return old if isinstance(old, list) else []
+
+
 def job_summary(jobs):
     """What the console and the failure collection (M2) need of each job."""
     keep = ("id", "name", "stage", "status", "allow_failure", "failure_reason",
@@ -179,8 +237,9 @@ def record_pipeline(conn, reader, p):
              "finished_at": "finished_at"}
     fields = {col: str(p.get(key) or "") for key, col in names.items() if key in p}
     if old is not None:
-        if all(old[k] == v for k, v in fields.items()):
+        if all(old[k] == v for k, v in fields.items()) and not old["deleted_ms"]:
             return old
+        fields["deleted_ms"] = 0                     # GitLab has it (a 404 was not a delete)
         # Changed on GitLab: its jobs are looked at again on this pass (a retry
         # makes it running again; a wedged status job after a failed build does not).
         sets = ", ".join("%s = :%s" % (c, c) for c in sorted(fields))
@@ -192,12 +251,17 @@ def record_pipeline(conn, reader, p):
     variables = {}
     if is_build:
         # Unreadable variables (no ops token, GitLab refusing) never hold up
-        # discovery: the pipeline's name carries what is needed to record it.
+        # discovery: the queue's, which the console checked, else the pipeline's
+        # name (which its requester chose).
         try:
             variables = _vars_dict(reader.pipeline_variables(pid))
         except Exception as exc:
-            log.warning("variables of pipeline %s: %s; using its name", pid, exc)
-            variables = _from_name(p.get("name"))
+            queued = conn.execute("SELECT variables FROM build_queue WHERE pipeline_id = ?"
+                                  " ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
+            log.warning("variables of pipeline %s: %s; using its %s", pid, exc,
+                        "queued build's" if queued else "name")
+            variables = _vars_dict(json.loads(queued["variables"])) if queued \
+                else _from_name(p.get("name"))
     is_build = is_build and bool(_var(variables, "PACKAGE"))
     text = json.dumps(variables, sort_keys=True)
     if len(text) > MAX_VARIABLES:
@@ -327,6 +391,10 @@ def settle(conn, reader):
         "SELECT * FROM pipelines WHERE is_build = 1 AND (checked_ms = 0 OR"
         " (outcome = 'running' AND checked_ms <= ?)) ORDER BY checked_ms, id LIMIT ?",
         (now - RECHECK_MS, MAX_PER_STEP)).fetchall()
+    rows += conn.execute(
+        "SELECT * FROM pipelines WHERE is_build = 1 AND outcome != 'running' AND deleted_ms = 0"
+        " AND checked_ms > 0 AND checked_ms <= ? ORDER BY checked_ms, id LIMIT ?",
+        (now - RECHECK_DONE_MS, RECHECK_DONE_PER_STEP)).fetchall()
     stale_before = datetime.datetime.now(datetime.timezone.utc) - STALE_AFTER
     changed = 0
     for r in rows:
@@ -334,17 +402,31 @@ def settle(conn, reader):
             jobs = reader.pipeline_jobs(r["id"])
         except Exception as exc:
             if _gone(exc):
-                out = outcome_from_jobs(r["gl_status"], [])
-                changed += _set_outcome(conn, r, "canceled" if out == "running" else out,
-                                        r["jobs"], {"gone": True})
+                if r["outcome"] == "running":            # a finished one keeps its outcome
+                    out = outcome_from_jobs(r["gl_status"], [])
+                    changed += _set_outcome(conn, r, "canceled" if out == "running" else out,
+                                            r["jobs"], {"gone": True})
+                with db.transaction(conn):
+                    conn.execute("UPDATE pipelines SET checked_ms = :now, deleted_ms ="
+                                 " CASE deleted_ms WHEN 0 THEN :now ELSE deleted_ms END WHERE id = :id",
+                                 {"now": db.now_ms(), "id": r["id"]})
             else:
                 log.warning("jobs of pipeline %s: %s", r["id"], exc)
                 with db.transaction(conn):
                     conn.execute("UPDATE pipelines SET checked_ms = ? WHERE id = ?",
                                  (db.now_ms(), r["id"]))
             continue
+        if r["outcome"] != "running" and r["checked_ms"]:   # the daily look: only whether it is gone
+            old = _old_jobs(r)                              # and where its build ran, if unknown
+            job = _build_job(old)
+            if job is not None and "host" not in job:
+                job.update(job_host(reader, job))
+            with db.transaction(conn):
+                conn.execute("UPDATE pipelines SET checked_ms = ?, jobs = ? WHERE id = ?",
+                             (db.now_ms(), json.dumps(old) if job else r["jobs"], r["id"]))
+            continue
         outcome = outcome_from_jobs(r["gl_status"], jobs)
-        summary = job_summary(jobs)
+        summary = _with_host(reader, job_summary(jobs), _old_jobs(r))
         extra = {"failed_jobs": [j["name"] for j in summary
                                  if j.get("status") == "failed" and not j.get("allow_failure")]}
         created = _when(r["created_at"])
@@ -486,7 +568,7 @@ def index(conn, store):
 def _pipeline_public(r, builds):
     return {"pipeline": r["id"], "community": r["community"], "name": r["name"],
             "package": r["package"], "version": r["version"], "platform": r["platform"],
-            "source": r["source"], "ref": r["ref"], "web_url": r["web_url"],
+            "source": r["source"], "ref": r["ref"], "sha": r["sha"], "web_url": r["web_url"],
             "gl_status": r["gl_status"], "outcome": r["outcome"],
             "created_at": r["created_at"], "updated_at": r["updated_at"],
             "finished_at": r["finished_at"],
@@ -496,10 +578,13 @@ def _pipeline_public(r, builds):
                         "published_at": b["published_at"]} for b in builds]}
 
 
-def list_builds(conn, communities=None, outcome=None, pipelines=None, limit=50):
-    """Build pipelines newest first, with their builds. *communities* (lowercase)
-    None = all; *pipelines* restricts to those ids."""
+def list_builds(conn, communities=None, outcome=None, pipelines=None, limit=50, build=None):
+    """Build pipelines newest first, with their builds and jobs. *communities* (lowercase)
+    None = all; *pipelines* restricts to those ids, *build* to those that published it
+    (also when GitLab no longer has them: only then)."""
     q, args = "SELECT * FROM pipelines WHERE is_build = 1", []
+    if build is None:
+        q += " AND deleted_ms = 0"
     if communities is not None:
         names = sorted(communities)
         if not names:
@@ -515,6 +600,9 @@ def list_builds(conn, communities=None, outcome=None, pipelines=None, limit=50):
             return []
         q += " AND id IN (%s)" % ",".join("?" * len(ids))
         args.extend(ids)
+    if build is not None:
+        q += " AND id IN (SELECT pipeline_id FROM builds WHERE build_id = ?)"
+        args.append(build)
     q += " ORDER BY id DESC LIMIT ?"
     args.append(max(1, min(int(limit), 200)))
     rows = conn.execute(q, args).fetchall()
@@ -522,7 +610,7 @@ def list_builds(conn, communities=None, outcome=None, pipelines=None, limit=50):
     for r in rows:
         b = conn.execute("SELECT * FROM builds WHERE pipeline_id = ? ORDER BY build_id",
                          (r["id"],)).fetchall()
-        out.append(_pipeline_public(r, b))
+        out.append(dict(_pipeline_public(r, b), jobs=json.loads(r["jobs"])))
     return out
 
 

@@ -16,6 +16,7 @@ from soft_webauthn import SoftWebauthnDevice
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from console_backend import config, credentials, main, webauthn_rp
+from bearer_sessions import BearerSessions
 from bits_helpers import trust
 
 RP_ID = "example.org"
@@ -62,7 +63,7 @@ class TestCliSign(unittest.TestCase):
             "BITS_SIGN_PROXY_URL": "http://proxy/sign/bits",
             "BITS_ADMINS_POLICY": "lcg @alice",
             "BITS_SESSION_COOKIE_SECURE": "0"})
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         main.credstore = credentials.CredentialStore(path)
         main.cli_signs = main.session.CliSignStore()
         self.client = TestClient(main.app, follow_redirects=False)
@@ -102,20 +103,24 @@ class TestCliSign(unittest.TestCase):
     def test_pending_is_open_admin_enforced_at_approve(self):
         # GET is unauthenticated now (the 192-bit req_id is the secret) and does no
         # admin check — it returns discoverable options (empty allowCredentials).
-        rid = self.client.post("/sign/cli/request",
-                               content=self._manifest("common")).json()["request_id"]
+        req = self.client.post("/sign/cli/request", content=self._manifest("common")).json()
+        rid = req["request_id"]
         pend = self.client.get("/sign/cli/" + rid)   # no bearer
         self.assertEqual(pend.status_code, 200)
         self.assertEqual(pend.json()["publicKey"].get("allowCredentials", []), [])
+        self.assertEqual(pend.json()["seen"]["address"], "testclient")   # V7
         # Admin is enforced at APPROVE, from the passkey's user: alice admins lcg,
         # not common -> 403 (before any signing).
         assertion = _assertion(self.device, pend.json()["publicKey"])
-        r = self.client.post("/sign/cli/" + rid + "/approve", json={"assertion": assertion})
+        r = self.client.post("/sign/cli/" + rid + "/approve",
+                             json={"assertion": assertion, "code": req["code"]})
         self.assertEqual(r.status_code, 403)
+        self.assertIn("not a community admin", r.json()["detail"])
 
     def test_full_cross_device_flow(self):
         body = self._manifest("lcg")
-        rid = self.client.post("/sign/cli/request", content=body).json()["request_id"]
+        req = self.client.post("/sign/cli/request", content=body).json()
+        rid = req["request_id"]
         # CLI polling: still pending
         self.assertEqual(self.client.get("/sign/cli/" + rid + "/result").json()["status"], "pending")
         # Approver reviews + approves with a passkey — NO login/bearer; identity
@@ -123,13 +128,18 @@ class TestCliSign(unittest.TestCase):
         pend = self.client.get("/sign/cli/" + rid).json()
         self.assertEqual(pend["status"], "pending")
         self.assertIn("A", pend["manifest"])
+        self.assertNotIn("code", pend)       # the approver types it from the terminal
         assertion = _assertion(self.device, pend["publicKey"])
         ps = self._patch_proxy()
         for p in ps:
             p.start()
         try:
+            # NEGATIVE CONTROL: without the terminal's code nothing is signed
+            wrong = self.client.post("/sign/cli/" + rid + "/approve",
+                                     json={"assertion": assertion, "code": "AAAAAA"})
+            self.assertEqual(wrong.status_code, 403)
             appr = self.client.post("/sign/cli/" + rid + "/approve",
-                                    json={"assertion": assertion})
+                                    json={"assertion": assertion, "code": req["code"].lower()})
         finally:
             for p in ps:
                 p.stop()

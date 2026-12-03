@@ -1,14 +1,14 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""bits publish — copy, relocate, and hand a built package to cvmfs-prepub.
+"""bits publish — relocate a built package and hand it to cvmfs-prepub.
 
 Pipeline on the build host
 ---------------------------
 1. Locate the package's immutable INSTALLROOT under *workDir*.
-2. ``rsync`` it to a temporary CVMFS working copy (scratch directory).
-3. Run ``relocate-me.sh`` inside the copy, rewriting all embedded paths to
-   the final CVMFS target path.
+2. Unpack its tarball (the one the manifests certify) into a working copy.
+3. Run the tarball's ``relocate-me.sh`` in the copy, rewriting the package's
+   own paths to the final CVMFS target path.
 4. Package the relocated tree as a tar and POST it to the cvmfs-prepub REST
    API (``--prepub-url``), which ingests it into CVMFS; poll until published.
 5. Remove the working copy from the scratch directory.
@@ -174,6 +174,10 @@ def _normalize_s3_store(url):
     if "," in (url or ""):
         error("this command works on one store, not a list: %s", url)
         sys.exit(1)
+    if (url or "").startswith("bits-store+"):
+        error("this command works on the bucket with its own keys (b3://<bucket>), "
+              "not through bits-store: %s", url)
+        sys.exit(1)
     if url.startswith(("b3://", "s3://", "rsync:", "cvmfs://")):
         return url
     m = re.match(r"^https?://([^/]+)/(?:swift/v1/)?([^/?#]+)", url)
@@ -278,6 +282,51 @@ def _bom_documents(published, manifest_doc, architecture, build_id):
                       for arch in sorted(by_arch)]
 
 
+def _object_writer(w):
+    """Whether writer *w* can write the store's MANIFESTS/ and BUILDS/ objects: S3
+    with its keys, or bits-store (create-only)."""
+    return w is not None and bool(getattr(w, "writeStore", None)) and (
+        getattr(w, "create_only", False) or getattr(w, "s3", None) is not None)
+
+
+def _get_object(w, key):
+    """The object *key* of *w*'s store as bytes (None or an error when absent)."""
+    if getattr(w, "create_only", False):
+        return w.get_key(key)
+    return w.s3.get_object(Bucket=w.writeStore, Key=key)["Body"].read()
+
+
+def _put_object(w, key, data):
+    """*data* as *key* in *w*'s store: True; False when bits-store holds the name."""
+    if getattr(w, "create_only", False):
+        return w.put_key(key, data)
+    w.s3.put_object(Bucket=w.writeStore, Key=key, Body=data)
+    return True
+
+
+def _archived(w):
+    """Whether *w*'s S3 store has a key: True, False, or None (cannot tell; bits-store
+    keeps sources apart)."""
+    if getattr(w, "create_only", False) or getattr(w, "s3", None) is None:
+        return None
+
+    def has(key):
+        try:
+            w.s3.head_object(Bucket=w.writeStore, Key=key)
+            return True
+        except Exception as exc:          # pylint: disable=broad-except
+            code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
+            return False if code in ("404", "NoSuchKey", "NotFound") else None
+    return has
+
+
+def _pipeline():
+    """This CI pipeline's id, and the prefix of what it names beside BOMs (pipeline_prefix)."""
+    from bits_helpers.provenance import pipeline_prefix
+    pid = os.environ.get("CI_PIPELINE_ID", "").strip()
+    return (pid, pipeline_prefix(int(pid))) if pid.isdigit() and int(pid) > 0 else ("", "")
+
+
 # Who and when: the only BOM fields a reused BOM may differ in.
 _BOM_RUN_FIELDS = ("published_by", "published_at")
 
@@ -295,14 +344,13 @@ def _published_bom(writers, build_id, published, manifest_doc, architecture):
     published them and when. Anything else in the bucket is never certified.
     """
     import json as _json
-    pid = os.environ.get("CI_PIPELINE_ID", "").strip()
+    pid = _pipeline()[0]
     w = next(iter(writers.values()), None)
-    if not (pid and build_id and w is not None and getattr(w, "s3", None)
-            and getattr(w, "writeStore", None)):
+    if not (pid and build_id and _object_writer(w)):
         return None
 
     def _get(key):
-        return _json.loads(w.s3.get_object(Bucket=w.writeStore, Key=key)["Body"].read())
+        return _json.loads(_get_object(w, key))
     try:
         index = _get("BUILDS/by-pipeline/%s/%s.json" % (pid, build_id))
         keys = index.get("keys") or []
@@ -338,7 +386,7 @@ def _published_bom(writers, build_id, published, manifest_doc, architecture):
 
 
 def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=None, dry_run=False,
-                           reuse_pipeline_bom=False, gauges=True):
+                           reuse_pipeline_bom=False):
     """Bulk-upload every built package in a manifest to the S3 store.
 
     *manifest* is a manifest file path, or 'latest'/None to use the newest under
@@ -369,7 +417,8 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     architecture = manifest_doc.get("architecture") or architecture
     if not entries:
         parser.error("no packages listed in manifest %s" % man)
-    write_store = _normalize_s3_store(store_url)
+    # bits-store as it is (the job's token); else the bucket with its own keys
+    write_store = store_url if str(store_url).startswith("bits-store+") else _normalize_s3_store(store_url)
     from bits_helpers.utilities import resolve_store_path
     from bits_helpers.checksum import checksum_file
     import glob as _glob
@@ -529,17 +578,37 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
               "for a partial publish", n - ok, n)
     if not dry_run and ok == n:
         w = next(iter(writers.values()), None)
-        if w is not None and hasattr(w, "s3") and getattr(w, "writeStore", None):
+        if _object_writer(w):
             from bits_helpers.provenance import build_id_from_manifest
             import tempfile as _tf
             # Canonical, deterministic build_id (same id the build itself used):
             # <label>-<digest> over the full package set. Two hosts building the
             # same release agree on it, so it names the release in the bucket.
             build_id = build_id_from_manifest(manifest_doc) or "unknown"
-            leaf = _run_leaf()
+            _pipeline_id, _pre = _pipeline()
+            leaf = _pre + _run_leaf()          # a pipeline's files are named for it
             packages, docs = _bom_documents(published, manifest_doc, architecture, build_id)
-            _pipeline_id = os.environ.get("CI_PIPELINE_ID", "").strip()
             bom = []                    # [(effective_arch, bom_dict), ...]
+            # bits-store keeps what it has: a retry of this pipeline takes the BOMs its
+            # record names, if they describe this build; it cannot write others.
+            _create_only = getattr(w, "create_only", False)
+            if _create_only and _pipeline_id:
+                _index = "BUILDS/by-pipeline/%s/%s.json" % (_pipeline_id, build_id)
+                try:
+                    _recorded = _get_object(w, _index) is not None
+                except Exception as exc:  # pylint: disable=broad-except
+                    error("cannot read %s through %s (the job's store token?): %s",
+                          _index, write_store, exc)
+                    sys.exit(1)
+                if _recorded:
+                    _kept = _published_bom(writers, build_id, published, manifest_doc, architecture)
+                    if _kept is None:
+                        error("pipeline %s recorded build %s with BOMs that are not this build's, "
+                              "or could not be read (%s): bits-store keeps them, so this publish "
+                              "stops", _pipeline_id, build_id, _index)
+                        sys.exit(1)
+                    banner("Using the BOM this pipeline already published for %s", build_id)
+                    return build_id, _kept, _system_from_manifest(manifest_doc)
             _stem = leaf[:-len(".json")]
             # One temp dir for ALL per-arch BOMs, removed when done (the
             # previous mkdtemp-per-arch was never cleaned up and leaked one
@@ -558,7 +627,12 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
                     # run (concurrent publishes never clobber each other).
                     key = "MANIFESTS/%s/%s" % (build_id, arch_leaf)
                     try:
-                        w.s3.upload_file(tmp, w.writeStore, key)
+                        if not _create_only:
+                            w.s3.upload_file(tmp, w.writeStore, key)
+                        else:
+                            with open(tmp, "rb") as _fh:
+                                if not w.put_key(key, _fh.read()):
+                                    raise RuntimeError("%s is there already" % key)
                         info("Manifest (minimal BOM, %d pkgs, %s, build_id=%s) -> %s/%s",
                              len(doc["packages"]), _arch, build_id, w.writeStore, key)
                         bom.append((_arch, doc))
@@ -569,19 +643,6 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
             finally:
                 import shutil as _shutil
                 _shutil.rmtree(_bomdir, ignore_errors=True)
-            # Found again by the pipeline that made it: bits cvmfs release --pipeline.
-            # One file per build (a pipeline may build several platforms), outside
-            # MANIFESTS/ so the tools that read every BOM there do not see it.
-            if _bom_failed is None and _pipeline_id:
-                _index = "BUILDS/by-pipeline/%s/%s.json" % (_pipeline_id, build_id)
-                try:
-                    w.s3.put_object(Bucket=w.writeStore, Key=_index, Body=_json.dumps({
-                        "build_id": build_id,
-                        "keys": ["MANIFESTS/%s/%s.%s.json" % (build_id, _stem, _a)
-                                 for _a, _d in bom]}, indent=1).encode())
-                except Exception as exc:
-                    warning("could not record %s (bits cvmfs release --pipeline "
-                            "will not find this build): %s", _index, exc)
             if _bom_failed is not None:
                 error("BOM upload failed for architecture %s — aborting the "
                       "publish (no certification MR will be opened; already-"
@@ -606,27 +667,36 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
                     x.get("hash") in _stored
                     or "binaries" not in _forms(x.get("redistributable", "all")))])
             from bits_helpers.notice import upload_release_compliance
-            upload_release_compliance(w.s3, w.writeStore, build_id, entries,
-                                      store_url=store_url, manifest=_sbom_manifest)
+            _compliance = upload_release_compliance(getattr(w, "s3", None), w.writeStore,
+                                                    build_id, entries,
+                                                    store_url=store_url, manifest=_sbom_manifest,
+                                                    put=(lambda k, b: _put_object(w, k, b)),
+                                                    prefix=_pre, archived=_archived(w))
+            # Found again by the pipeline that made it: bits cvmfs release --pipeline.
+            # One file per build (a pipeline may build several platforms), outside
+            # MANIFESTS/ so the tools that read every BOM there do not see it.
+            if _pipeline_id:
+                _index = "BUILDS/by-pipeline/%s/%s.json" % (_pipeline_id, build_id)
+                try:
+                    if not _put_object(w, _index, _json.dumps({
+                            "build_id": build_id,
+                            "compliance_files": bool(_compliance),   # NOTICE, source offer
+                            "keys": ["MANIFESTS/%s/%s.%s.json" % (build_id, _stem, _a)
+                                     for _a, _d in bom]}, indent=1).encode()):
+                        # another publish of this pipeline recorded it first: take its BOMs
+                        bom = _published_bom(writers, build_id, published, manifest_doc, architecture)
+                        if bom is None:
+                            error("pipeline %s recorded build %s first, with BOMs that are not "
+                                  "this build's or could not be read (%s)", _pipeline_id, build_id, _index)
+                            sys.exit(1)
+                except Exception as exc:
+                    warning("could not record %s (bits cvmfs release --pipeline "
+                            "will not find this build): %s", _index, exc)
 
     banner("%s %d package(s) to %s",
            "[dry-run] would publish" if dry_run else "Published", ok, write_store)
     if not dry_run and n and ok != n:
         sys.exit(1)
-    # Best-effort: refresh the S3 store-usage gauges on VM. Publish (including a
-    # re-publish, which never runs `bits build`) is a store mutation, and the
-    # Monitoring dashboard's store bar reads these gauges via the snapshot —
-    # without this push the bar goes stale/empty between builds.
-    # (*gauges*: once per publish, for the first store: they carry no bucket label.)
-    if not dry_run and ok and gauges:
-        _mon = (os.environ.get("METRICS_URL") or "").strip().rstrip("/")
-        _w = next(iter(writers.values()), None)
-        if _mon and _w is not None and getattr(_w, "s3", None) and getattr(_w, "writeStore", None):
-            from bits_helpers import store_stats as _ss
-            from bits_helpers.sync import s3_settings
-            _ss.push_store_gauges(_w.s3, _w.writeStore, _mon, work_dir=work_dir,
-                                  store=getattr(_w, "remoteStore", "") or _w.writeStore,
-                                  endpoint=s3_settings(_w.writeStore)["endpoint"])
     if dry_run or not bom:
         return None
     return build_id, bom, _system_from_manifest(manifest_doc)
@@ -638,7 +708,7 @@ def _system_from_manifest(manifest_doc):
     Prefer a ``system`` snapshot recorded in the manifest; else load it live from
     the build's ``config_dir`` + ``defaults`` (works on the build host without a
     rebuild). Returns {} when unavailable. Used to default publish/certify knobs
-    (certify_group, manifests_remote) from the community's defaults.
+    (certify_group, console_url) from the community's defaults.
     """
     if isinstance(manifest_doc.get("system"), dict):
         return manifest_doc["system"]
@@ -655,22 +725,16 @@ def _system_from_manifest(manifest_doc):
         return {}
 
 
-def _preapprove_build(args, parser, build_id, bom, system, for_mr=True):
-    """Passkey pre-approval of this build via bits-console, before the MR (or,
-    without *for_mr*, as all that certifies it: see orchestrated.py).
+def _preapprove_build(args, parser, build_id, bom, system):
+    """Passkey pre-approval of this build via bits-console: all that certifies it
+    (bits-orchestrator certifies a pre-approved build, see orchestrated.py).
     *bom* is the list of (arch, bom_dict) just published; the approval binds their
-    packages. Exits (no MR) if it is refused or times out."""
-    from bits_helpers import forge, orchestrated
+    packages. Exits if it is refused or times out."""
+    from bits_helpers import orchestrated
     from bits_helpers.sign_console import preapprove_via_console
-    # Check everything the MR needs first: don't ask a human to approve a build
-    # whose MR then cannot be opened.
     if not args.certifyGroup:
         parser.error("certify: needs a group (--group or `system: certify_group:`) before "
                      "asking for an approval")
-    if for_mr and not (getattr(args, "manifestsRemote", None)
-                       and forge.resolve_gitlab_token(getattr(args, "gitlabToken", None))):
-        parser.error("certify: needs a group (--group), the manifests repo (--manifests-remote) "
-                     "and a GitLab token (~/.bits/gitlab-token) before asking for an approval")
     console = orchestrated.console_url(getattr(args, "console", None), system)
     if not console:
         parser.error("certify: the passkey approval needs the bits-console URL — --console, "
@@ -681,70 +745,6 @@ def _preapprove_build(args, parser, build_id, bom, system, for_mr=True):
                            insecure=getattr(args, "consoleInsecure", False))
 
 
-def _submit_certification_mr(args, parser, build_id, bom):
-    """Open a merge request adding this build's manifest(s) to the manifests repo.
-
-    *bom* is a list of ``(effective_architecture, bom_dict)`` — one per-platform
-    BOM per architecture the build produced ("shared" included) — committed as
-    one commit / one MR, each file named with its architecture so certification
-    can be scoped per platform straight from the file list.
-
-    Uses the GitLab REST API with the caller's PAT (works with SSH push — only the
-    host/path are parsed from the remote). The MR *author* is the PAT owner, whose
-    admin status CI validates before signing. Records nothing locally.
-    """
-    import json as _json
-    from bits_helpers import forge
-    group = getattr(args, "certifyGroup", None)
-    if not group:
-        parser.error("certify: no group — pass --group <group> or set `system: certify_group:`")
-    remote = getattr(args, "manifestsRemote", None)
-    if not remote:
-        parser.error("certify: no manifests repo — pass --manifests-remote <git URL> or set "
-                     "`system: manifests_remote:`")
-    api_url, project = forge.parse_git_remote(remote)
-    if not api_url:
-        parser.error("could not parse --manifests-remote: %s" % remote)
-    token = forge.resolve_gitlab_token(getattr(args, "gitlabToken", None))
-    if not token:
-        parser.error("no GitLab token to open the certification MR — set one in "
-                     "~/.bits/gitlab-token, $BITS_CERTIFIER_TOKEN, or pass --gitlab-token")
-    # Target the repo's actual default branch unless one was given, so this works
-    # whether the manifests repo defaults to main or master.
-    target = getattr(args, "certifyRef", None)
-    if not target:
-        try:
-            target = forge.gitlab_default_branch(api_url, token, project)
-        except Exception:
-            target = None
-        target = target or "main"
-    # Record the human certifier in the committed manifest (audit trail in the
-    # manifests-repo git history). Used when a bot opens the MR on behalf of a
-    # human whose authority was already verified upstream (e.g. bits-console).
-    certifier = getattr(args, "certifier", None) or os.environ.get("GITLAB_USER_LOGIN")
-    if certifier:
-        bom = [(a, dict(d, certified_by=[certifier])) for a, d in bom]
-    leaf = _run_leaf()                                   # host-UTC-rand, unique
-    branch = "certify/%s-%s" % (re.sub(r"[^A-Za-z0-9._-]", "_", build_id), leaf[:-5])
-    files = [("manifests/%s/%s.%s.%s" % (group, build_id, arch, leaf),
-              _json.dumps(doc, indent=1)) for arch, doc in bom]
-    title = "Certify %s (%s)" % (build_id, group)
-    try:
-        forge.gitlab_create_commit(api_url, token, project, branch, target,
-                                   files, None, title)
-        mr = forge.gitlab_create_merge_request(api_url, token, project, branch, target, title)
-    except Exception as exc:
-        parser.error("failed to open the certification MR on %s: %s" % (project, exc))
-    banner("Certification MR opened on %s: %s", project,
-           mr.get("web_url") or ("!%s" % mr.get("iid")))
-
-
-
-
-
-
-
-
 def _bom_shas(bom):
     """{(arch, hash): tarball sha256} of a published build's BOMs."""
     return {(arch, p.get("hash")): p.get("tarball_sha256")
@@ -752,23 +752,21 @@ def _bom_shas(bom):
 
 
 def _orchestrator_marker(store_url, work_dir, architecture):
-    """The store's orchestrator marker (see orchestrated.py), or None. A store that
-    cannot say is taken as unmarked: the MR is opened as before, and refused by the
-    manifests CI if the orchestrator does own the set."""
+    """The store's orchestrator marker (see orchestrated.py), or None when the store
+    has none or cannot say."""
     from bits_helpers import orchestrated
     try:
         return orchestrated.for_store(store_url, work_dir, architecture)
     except orchestrated.Unknown as exc:
-        warning("certify: %s; certifying through a merge request", exc)
+        warning("certify: %s", exc)
         return None
 
 
 def doCertify(args, parser):
-    """`bits certify`: make a build trusted — upload what is missing, get a passkey
-    approval via bits-console (unless --approval none), open the certification MR.
-    The manifests-repo CI then signs it (`bits sign`). In a store whose certified
-    set bits-orchestrator owns, the approval is the end: it certifies the build."""
-    from bits_helpers import forge, orchestrated
+    """`bits certify`: make a build trusted — upload what is missing and get a passkey
+    approval via bits-console (unless --approval none); bits-orchestrator, which owns
+    the store's certified set, then certifies it. (The merge-request path is retired.)"""
+    from bits_helpers import orchestrated
     from bits_helpers.args import DEFAULT_S3_STORE
     dry = getattr(args, "dryRun", False)
     passkey = getattr(args, "approval", "passkey") == "passkey"
@@ -778,22 +776,17 @@ def doCertify(args, parser):
     if not stores:
         parser.error(_NO_STORE)
     # Several stores: published to each, certified once, from the first (whose
-    # orchestrator marker decides how), as the build manifest records it.
-    marker = None if dry else _orchestrator_marker(stores[0], abspath(args.workDir), architecture)
-    if not passkey and not marker and not getattr(args, "certifier", None):
-        # Without an approval the MR merges but can never be signed; that is only
-        # right for a build approved elsewhere, whose MR a bot opens for a human.
-        parser.error("certify: --approval none is for builds already approved elsewhere "
-                     "(bits-console) and needs --certifier <user>")
-    # Fail before uploading when no MR could be opened anyway.
-    if not dry and not marker and not forge.resolve_gitlab_token(getattr(args, "gitlabToken", None)):
-        parser.error("certify: no GitLab token for the MR — ~/.bits/gitlab-token, "
-                     "$BITS_CERTIFIER_TOKEN or --gitlab-token")
+    # orchestrator marker says who certifies), as the build manifest records it.
+    marker = _orchestrator_marker(stores[0], abspath(args.workDir), architecture)
+    if not marker:          # refused before anything is uploaded (read-only: a dry run too)
+        parser.error("certify: %s has no bits-orchestrator marker, or it could not be read "
+                     "(the merge request is retired): certifying needs bits-orchestrator. "
+                     "Where none certifies, its key holder signs with `bits sign`" % stores[0])
     res, ref = None, None
-    for i, url in enumerate(stores):
+    for url in stores:
         got = _publish_from_manifest(architecture, abspath(args.workDir), url, parser,
                                      manifest=getattr(args, "fromManifest", None) or "latest",
-                                     dry_run=dry, reuse_pipeline_bom=True, gauges=i == 0)
+                                     dry_run=dry, reuse_pipeline_bom=True)
         if res is None:
             res, ref = got, url                # the first store with a BOM is certified
         elif got:
@@ -805,9 +798,9 @@ def doCertify(args, parser):
                         "certified (signed reuse rejects the others)",
                         url, ref, ", ".join(differ), ref)
     if dry:
-        info("[dry-run] would then %sopen the certification MR (no MR when the store "
-             "says bits-orchestrator certifies)",
-             "ask bits-console for a passkey approval and " if passkey else "")
+        info("[dry-run] would then %sleave the build to %s",
+             "ask bits-console for a passkey approval and " if passkey else "",
+             orchestrated.describe(marker))
         return
     if not res:
         parser.error("certify: no build manifest (BOM) was published, so there is nothing to certify")
@@ -815,25 +808,82 @@ def doCertify(args, parser):
     system = system or {}
     # CLI > defaults `system:` for the certification target.
     args.certifyGroup = getattr(args, "certifyGroup", None) or system.get("certify_group")
-    args.manifestsRemote = getattr(args, "manifestsRemote", None) or system.get("manifests_remote")
-    args.certifyRef = getattr(args, "certifyRef", None) or system.get("certify_ref")
-    if marker:
-        if passkey:
-            _preapprove_build(args, parser, build_id, bom, system, for_mr=False)
-            banner("Build %s is pre-approved: %s certifies it into %s (no merge request)",
-                   build_id, orchestrated.describe(marker), marker["manifests"])
-        else:
-            banner("Build %s is published: %s certifies it once it is pre-approved "
-                   "(no merge request)", build_id, orchestrated.describe(marker))
-        return
     if passkey:
         _preapprove_build(args, parser, build_id, bom, system)
-    _submit_certification_mr(args, parser, build_id, bom)
+        banner("Build %s is pre-approved: %s certifies it into %s",
+               build_id, orchestrated.describe(marker), marker["manifests"])
+    else:
+        banner("Build %s is published: %s certifies it once it is pre-approved",
+               build_id, orchestrated.describe(marker))
 
 
 # ---------------------------------------------------------------------------
 # Main publish entry point
 # ---------------------------------------------------------------------------
+
+def _recorded_sha256(work_dir, package, pkg_hash):
+    """The tarball_sha256 the newest build manifest records for *package* of *pkg_hash*."""
+    import glob as _glob
+    import json as _json
+    def mtime(f):
+        try:
+            return os.path.getmtime(f)
+        except OSError:
+            return 0
+    files = [f for d in (join(work_dir, "MANIFESTS"), work_dir)
+             for f in _glob.glob(join(d, "bits-manifest-*.json")) if not f.endswith("latest.json")]
+    for f in sorted(files, key=mtime, reverse=True):
+        try:
+            with open(f) as fh:
+                packages = [e for e in (_json.load(fh).get("packages") or []) if isinstance(e, dict)]
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+        for e in packages:
+            if e.get("package") == package and e.get("hash") == pkg_hash and e.get("tarball_sha256"):
+                return e["tarball_sha256"]
+    return None
+
+
+def _package_tarball(args, work_dir, installroot, package, version_dir, fetch_dir, fetch=True):
+    """The tarball of the installed build that the manifests certify (see
+    cvmfs_publish.certified_tarball): the work dir's (TARS/<arch>/store/<h2>/<hash>), else
+    fetched from the stores (--remote-store); without *fetch*, the work dir's or None."""
+    arch = os.path.relpath(installroot, work_dir).split(os.sep)[0]
+    try:
+        with open(join(installroot, ".build-hash")) as f:
+            pkg_hash = f.read().strip()
+    except OSError:
+        pkg_hash = ""
+    if not re.match(r"^[0-9a-f]{6,}$", pkg_hash):
+        error("%s has no build hash (.build-hash): cannot find its tarball", installroot)
+        sys.exit(1)
+    package = basename(package)                 # a family's (externals/foo): foo
+    name = "%s-%s.%s.tar.gz" % (package, version_dir, arch)
+    local = join(work_dir, "TARS", arch, "store", pkg_hash[:2], pkg_hash, name)
+    if not fetch:
+        return local if os.path.isfile(local) else None
+    from bits_helpers.args import DEFAULT_S3_STORE
+    from bits_helpers import cvmfs_publish
+    from bits_helpers.sync import store_urls
+    stores = [u.split("::")[0] for u in
+              store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)]
+    version, _, revision = version_dir.rpartition("-")
+    spec = {"package": package, "version": version or version_dir,
+            "revision": revision if version else "", "hash": pkg_hash,
+            "effective_architecture": arch,
+            "tarball_sha256": _recorded_sha256(work_dir, package, pkg_hash)}
+    ctx = {"arch": arch, "store": ",".join(stores),
+           "signed": cvmfs_publish.signed_index(",".join(stores), work_dir, [arch])}
+    if os.path.isfile(local):
+        return cvmfs_publish.certified_tarball(spec, ctx, local, fetch_dir)
+    try:
+        return cvmfs_publish.certified_tarball(spec, ctx, None, fetch_dir)
+    except cvmfs_publish.NotCertified as exc:
+        if exc.reason != "no_store":
+            raise
+        raise SystemExit("%s. Give the --remote-store that has it, or rebuild it without "
+                         "--aggressive-cleanup." % exc) from None
+
 
 def doPublish(args, parser):
     """Orchestrate the build-host publishing pipeline.
@@ -863,10 +913,9 @@ def doPublish(args, parser):
         stores = store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)
         if not stores:
             parser.error(_NO_STORE)
-        for i, url in enumerate(stores):       # every write store gets the build
+        for url in stores:                     # every write store gets the build
             _publish_from_manifest(architecture, abspath(args.workDir), url, parser,
-                                   manifest=_fm, dry_run=getattr(args, "dryRun", False),
-                                   gauges=i == 0)
+                                   manifest=_fm, dry_run=getattr(args, "dryRun", False))
         return
 
     if not getattr(args, "package", None):
@@ -930,96 +979,114 @@ def doPublish(args, parser):
     info("cvmfs target: %s", cvmfs_target)
     info("prepub url  : %s", prepub_url)
 
-    no_relocate = getattr(args, "noRelocate", False)
-    relocate_script = join(installroot, "relocate-me.sh")
-    if not no_relocate and not exists(relocate_script):
-        error("relocate-me.sh not found in %s — was this package built with bits?", installroot)
-        sys.exit(1)
+    if getattr(args, "dryRun", False):    # what it would do: nothing fetched, unpacked or sent
+        tar_gz = _package_tarball(args, work_dir, installroot, package, version_dir, None,
+                                  fetch=False)
+        banner("[dry-run] would publish %s to %s from %s, relocated there", pkg_id, cvmfs_target,
+               tar_gz or "its tarball, fetched from the stores (--remote-store)")
+        if getattr(args, "moduleTarget", None):
+            info("[dry-run] and its modulefiles to %s", args.moduleTarget)
+        return
 
     # ------------------------------------------------------------------
-    # 2. Copy INSTALLROOT → working copy (INSTALLROOT is never touched)
+    # 2. The working copy (INSTALLROOT is never touched). Relocated: the package's
+    #    tarball, which holds the build's own paths for relocate-me.sh to map (the
+    #    installed tree is already relocated to the work dir).
     # ------------------------------------------------------------------
     if scratch_dir:
         os.makedirs(scratch_dir, exist_ok=True)
-        copy_dir = join(scratch_dir, pkg_id)
-        if exists(copy_dir):
-            shutil.rmtree(copy_dir)
-        os.makedirs(copy_dir)
+        unpack_dir = join(scratch_dir, pkg_id)
+        if exists(unpack_dir):
+            shutil.rmtree(unpack_dir)
+        os.makedirs(unpack_dir)
     else:
-        # Use a temp dir that auto-cleans on abnormal exit; we remove it
-        # explicitly on success.
-        _tmpparent = tempfile.mkdtemp(prefix="bits-cvmfs-")
-        copy_dir   = join(_tmpparent, pkg_id)
-        os.makedirs(copy_dir)
+        # Under the work dir, not the system temp dir (often small): removed below.
+        os.makedirs(join(work_dir, "TMP"), exist_ok=True)
+        unpack_dir = tempfile.mkdtemp(prefix="bits-cvmfs-", dir=join(work_dir, "TMP"))
 
-    info("working copy: %s", copy_dir)
-
-    info("Copying installation tree …")
-    rsync_copy = ["rsync", "-a", installroot + "/", copy_dir + "/"]
-    subprocess.run(rsync_copy, check=True)
-
-    if no_relocate:
+    try:   # the working copy goes, whatever stops the publish
+        from bits_helpers import cvmfs_publish
         # ------------------------------------------------------------------
-        # 3. Skip relocation: package was built with --cvmfs-prefix so all
-        #    embedded paths are already correct for CVMFS.
+        # 3. Relocate the tarball's tree to the target, as cvmfs-publish does:
+        #    its own script, run from the unpack dir; the content goes to the
+        #    target itself, without the arch/pkg/ver levels (STRIP_PP).
         # ------------------------------------------------------------------
-        info("--no-relocate: skipping relocation (package built at final CVMFS path)")
-    else:
-        # ------------------------------------------------------------------
-        # 3. Relocate working copy to final CVMFS target path.
-        # ------------------------------------------------------------------
+        tar_gz = _package_tarball(args, work_dir, installroot, package, version_dir,
+                                  join(unpack_dir, "store"))
+        info("tarball     : %s", tar_gz)
+        tree = join(unpack_dir, "tree")
+        os.makedirs(tree)
+        copy_dir = cvmfs_publish.unpack_package(tar_gz, tree, pkg_id, package, version_dir)
+        info("working copy: %s", copy_dir)
+        # written at install, not packed: strict symlink reuse reads it on CVMFS
+        shutil.copy2(join(installroot, ".build-hash"), join(copy_dir, ".build-hash"))
+        relocate_script = join(copy_dir, "relocate-me.sh")
+        if not exists(relocate_script):
+            error("relocate-me.sh not found in %s's tarball — was it built with bits?", pkg_id)
+            sys.exit(1)
+        cvmfs_publish.refuse_old_relocation(relocate_script, pkg_id, cvmfs_target)
         info("Relocating to %s …", cvmfs_target)
-        env = {**os.environ, "INSTALL_BASE": cvmfs_target}
+        from bits_helpers.cmd import credential_free_env
+        # the package's own script: none of the job's credentials (PREPUB_API_TOKEN)
+        env = {**credential_free_env(), "INSTALL_BASE": cvmfs_target,
+               "WORK_DIR": tree, "BITS_RELOCATE_STRIP_PP": "1"}
+        before = cvmfs_publish._files_under(tree)
         result = subprocess.run(
-            ["bash", "-e", relocate_script],
-            cwd=copy_dir,
+            ["bash", "-e", os.path.relpath(relocate_script, tree)],
+            cwd=tree,
             env=env,
             check=False,
         )
         if result.returncode != 0:
             error("relocate-me.sh failed (exit %d)", result.returncode)
             sys.exit(result.returncode)
+        for dp, _dn, fns in os.walk(copy_dir):
+            for f in fns:
+                if f.endswith(".unrelocated"):
+                    os.remove(join(dp, f))
+        leaked = cvmfs_publish._writes_outside_pkgroot(before, cvmfs_publish._files_under(tree),
+                                                       copy_dir)
+        if leaked:
+            error("post-relocate.sh wrote outside the package, so not published: %s",
+                  " ".join(os.path.relpath(f, tree) for f in leaked))
+            sys.exit(1)
 
-    # ------------------------------------------------------------------
-    # 4. cvmfs-prepub path — each independent directory tree is
-    #     tar'd and submitted to *its own* CVMFS path.  The package payload
-    #     and the modulefiles live in different trees (install_dir vs
-    #     module_dir), so a single tar would land the modulefiles inside the
-    #     package tree; they are submitted as a separate job to --module-target.
-    # ------------------------------------------------------------------
-    from bits_helpers.prepub import resolve_token
+        # ------------------------------------------------------------------
+        # 4. cvmfs-prepub path — each independent directory tree is
+        #     tar'd and submitted to *its own* CVMFS path.  The package payload
+        #     and the modulefiles live in different trees (install_dir vs
+        #     module_dir), so a single tar would land the modulefiles inside the
+        #     package tree; they are submitted as a separate job to --module-target.
+        # ------------------------------------------------------------------
+        from bits_helpers.prepub import resolve_token
 
-    prepub_cfg = _PrepubConfig(
-        url=prepub_url, token=resolve_token(prepub_token),
-        webhook=prepub_webhook, no_verify_tls=prepub_no_verify_tls,
-        bearer_auth=prepub_bearer_auth,
-        poll_interval=prepub_poll_interval, timeout=prepub_timeout,
-    )
+        prepub_cfg = _PrepubConfig(
+            url=prepub_url, token=resolve_token(prepub_token),
+            webhook=prepub_webhook, no_verify_tls=prepub_no_verify_tls,
+            bearer_auth=prepub_bearer_auth,
+            poll_interval=prepub_poll_interval, timeout=prepub_timeout,
+        )
 
-    # Package payload tree.
-    repo, subpath = _resolve_repo_subpath(prepub_repo, prepub_path, cvmfs_target, parser)
-    debug("prepub repo=%s  path=%s", repo, subpath)
+        # Package payload tree.
+        repo, subpath = _resolve_repo_subpath(prepub_repo, prepub_path, cvmfs_target, parser)
+        debug("prepub repo=%s  path=%s", repo, subpath)
 
-    # Modulefiles tree (independent of relocation): published to module_dir when
-    # --module-target is given, so they reach the separate modules tree even when
-    # the package itself is published with --no-relocate.
-    module_target = getattr(args, "moduleTarget", None)
-    module_dir = join(copy_dir, "etc", "modulefiles")
-    publish_modules = bool(module_target) and os.path.isdir(module_dir) and os.listdir(module_dir)
+        # Modulefiles tree: published to module_dir when --module-target is given.
+        module_target = getattr(args, "moduleTarget", None)
+        module_dir = join(copy_dir, "etc", "modulefiles")
+        publish_modules = bool(module_target) and os.path.isdir(module_dir) and os.listdir(module_dir)
 
-    try:
-        _publish_tree(copy_dir, repo, subpath, prepub_cfg, "package %s" % pkg_id)
+        _publish_tree(copy_dir, repo, subpath, prepub_cfg, "package %s" % pkg_id,
+                      tmp_dir=unpack_dir)
         if publish_modules:
             mrepo, msub = _resolve_repo_subpath(None, None, module_target, parser)
             _publish_tree(module_dir, mrepo, msub, prepub_cfg,
-                          "modulefiles for %s" % pkg_id)
+                          "modulefiles for %s" % pkg_id, tmp_dir=unpack_dir)
         elif module_target:
             info("No modulefiles under %s; nothing to publish to module tree.", module_dir)
     finally:
         info("Cleaning up working copy …")
-        shutil.rmtree(copy_dir, ignore_errors=True)
-        if not scratch_dir:
-            shutil.rmtree(_tmpparent, ignore_errors=True)
+        shutil.rmtree(unpack_dir, ignore_errors=True)
     return True
 
 
@@ -1054,13 +1121,13 @@ def _resolve_repo_subpath(prepub_repo, prepub_path, cvmfs_target, parser):
         parser.error(str(exc))
 
 
-def _publish_tree(tree_dir, repo, subpath, cfg, what):
+def _publish_tree(tree_dir, repo, subpath, cfg, what, tmp_dir=None):
     """Tar *tree_dir* and submit it to ``<repo>/<subpath>`` via cvmfs-prepub,
     polling to completion. This is the single per-tree primitive: the package
     payload, the modulefiles tree and a release view are each published with it,
     to their own independent CVMFS path."""
     from bits_helpers.prepub import poll_job, submit_job
-    tar_fd, tar_path = tempfile.mkstemp(prefix="bits-prepub-", suffix=".tar.gz")
+    tar_fd, tar_path = tempfile.mkstemp(prefix="bits-prepub-", suffix=".tar.gz", dir=tmp_dir)
     os.close(tar_fd)
     try:
         info("Packaging %s as tar → %s/%s …", what, repo, subpath)

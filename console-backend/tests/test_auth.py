@@ -1,15 +1,17 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Auth tests: the backend identifies a caller from the GitLab bearer token the
-bits-console SPA already holds (no server-side OAuth/session), and CORS allows the
-configured Pages frontend origin.
+"""Auth tests: the backend identifies a caller from the backend session it sends as
+the bearer, never from a GitLab token, and CORS allows the configured Pages frontend
+origin.
 """
 
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from console_backend import config, main
+from bearer_sessions import BearerSessions
+from console_backend import config, main, session
 
 FRONT = "https://bits-console.web.cern.ch"
 
@@ -20,11 +22,9 @@ def _configure(identity_ok=True):
         "BITS_ADMINS_POLICY": "* @root\nlcg @alice",
         "BITS_FRONTEND_ORIGIN": FRONT,
     })
-    # Test double: the bearer token IS the username (no GitLab round-trip). When
-    # identity_ok is False, every token is rejected (simulates an invalid token).
-    main.identity.verify_gitlab_token = (
-        (lambda api, tok, *a, **k: tok or None) if identity_ok
-        else (lambda api, tok, *a, **k: None))
+    # Test double: the bearer IS a session of the user it names. When identity_ok
+    # is False, no bearer is a session (an unknown or expired one).
+    main.sessions = BearerSessions() if identity_ok else session.SessionStore()
 
 
 class TestBearerAuth(unittest.TestCase):
@@ -46,6 +46,11 @@ class TestBearerAuth(unittest.TestCase):
         self.assertEqual(body["admin_groups"], ["lcg"])
         self.assertFalse(body["overall_admin"])
 
+    def test_me_names_the_communities_one_develops(self):
+        main.settings.developer_policy_source = "lcg @dave\ncms @dave"
+        body = self.client.get("/me", headers=self._bearer("dave")).json()
+        self.assertEqual((body["admin_groups"], body["developer_groups"]), ([], ["cms", "lcg"]))
+
     def test_me_overall_admin(self):
         r = self.client.get("/me", headers=self._bearer("root"))
         self.assertTrue(r.json()["overall_admin"])
@@ -54,6 +59,13 @@ class TestBearerAuth(unittest.TestCase):
         _configure(identity_ok=False)
         self.assertEqual(
             self.client.get("/me", headers=self._bearer("whoever")).status_code, 401)
+
+    def test_a_gitlab_token_is_not_taken(self):
+        # NEGATIVE CONTROL: put back the GitLab fallback in _current and this is 200.
+        main.sessions = session.SessionStore()
+        with patch.object(main.identity, "verify_gitlab_token", lambda *a, **k: "alice"):
+            self.assertEqual(self.client.get("/me", headers=self._bearer("glpat-x")).status_code,
+                             401)
 
     def test_malformed_authorization_header_401(self):
         self.assertEqual(
@@ -71,7 +83,7 @@ class TestCORS(unittest.TestCase):
         self.client = TestClient(main.app, follow_redirects=False)
 
     def test_preflight_from_frontend_is_allowed(self):
-        r = self.client.options("/sign/request", headers={
+        r = self.client.options("/preapprove/request", headers={
             "Origin": FRONT,
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "authorization"})
@@ -88,6 +100,13 @@ class TestCORS(unittest.TestCase):
         r = self.client.get("/me", headers={
             "Origin": "https://evil.example", "Authorization": "Bearer alice"})
         self.assertIsNone(r.headers.get("access-control-allow-origin"))
+
+
+class TestLifetimes(unittest.TestCase):
+    def test_session_and_store_token_last_12_hours_by_default(self):
+        s = config.Settings(env={})
+        self.assertEqual((s.cli_session_ttl, s.store_token_ttl), (12 * 3600, 12 * 3600))
+        self.assertEqual(s.store_cli_token_ttl, 24 * 3600)
 
 
 if __name__ == "__main__":

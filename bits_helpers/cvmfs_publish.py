@@ -13,12 +13,15 @@ Increment 1 (this file): the SINGLE-package pipeline `publish_one`, proven to
 reproduce the CI's output (same staging prefix + catalog hash) for one package.
 The concurrent biggest-first driver is added next, on top of this.
 """
+import glob
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
+import uuid
 
 from bits_helpers.arch import SHARED_ARCH
 
@@ -204,6 +207,22 @@ def resolve_pkg_path(pkgroot, repo, pkg, vdir, ver, rev, platform, install_dir,
 
 # ── staged submit (the CI does this with raw curl; not in prepub.submit_job) ──
 
+def _submit(post, attempts, retried):
+  """resp of post(), repeated on a 5xx or an exception in *retried* up to *attempts*
+  times (a fresh signature each time): only with an identity_path, which prepub
+  re-checks, so a job whose reply was lost is not published twice."""
+  from bits_helpers import prepub as _pp
+  for attempt in range(1, attempts + 1):
+    try:
+      resp = post()
+    except retried:
+      if attempt == attempts:
+        raise
+    else:
+      if resp.status_code < 500 or attempt == attempts:
+        return resp
+    time.sleep(_pp._SUBMIT_BACKOFF * (2 ** (attempt - 1)))
+
 def submit_staged(prepub_url, token, repo, path, staging_prefix, catalog_hash,
                   build_id="", bearer_auth=False, no_verify_tls=False,
                   identity_path="", identity_hash="", replace=False):
@@ -230,10 +249,15 @@ def submit_staged(prepub_url, token, repo, path, staging_prefix, catalog_hash,
     for k, v in _identity_fields(identity_path, identity_hash, replace).items():
         fields[k] = (None, v)
         signed_fields[k] = v
-    headers = _pp._auth_headers(token, "POST", _pp._signed_uri(url),
-                                fields=signed_fields, bearer_auth=bearer_auth,
-                                no_verify_tls=no_verify_tls)
-    resp = session.post(url, files=fields, headers=headers, timeout=300)
+
+    def post():
+        headers = _pp._auth_headers(token, "POST", _pp._signed_uri(url),
+                                    fields=signed_fields, bearer_auth=bearer_auth,
+                                    no_verify_tls=no_verify_tls)
+        return session.post(url, files=fields, headers=headers, timeout=300)
+    import requests      # no tar is sent: any network error may be repeated
+    resp = _submit(post, _pp._SUBMIT_ATTEMPTS if identity_path and not bearer_auth else 1,
+                   requests.RequestException)
     if resp.status_code not in (200, 201, 202):
         raise SystemExit("prepub staged submit failed: HTTP %s: %s"
                          % (resp.status_code, resp.text[:400]))
@@ -278,6 +302,29 @@ def prepub_replace_allowed(ctx):
     return bool(_prepub_health(session, ctx["prepub_url"]).get("replace_allowed"))
 
 
+def prepub_takes_gzip(ctx):
+    """Whether prepub takes gzip-compressed tars (its health lists "gzip" in
+    tar_encodings). False for an older prepub, or one that cannot be asked."""
+    from bits_helpers import prepub as _pp
+    session = _pp._make_session(ctx.get("no_verify_tls", False),
+                                signed=not ctx.get("bearer_auth", False))
+    return "gzip" in (_prepub_health(session, ctx["prepub_url"]).get("tar_encodings") or ())
+
+
+def compressor(ctx, publish_path, sink=sys.stderr):
+    """pigz's path when the package tars are to be sent gzip-compressed (--compress):
+    on an ingest path, with pigz installed and prepub taking gzip; else None, and
+    why is said. Single-threaded gzip is slower than the link it would relieve."""
+    import shutil
+    why = ("--publish-path %s takes no compressed tar" % publish_path
+           if publish_path not in INGEST_PATHS else
+           "pigz is not installed" if not shutil.which("pigz") else
+           "prepub does not take gzip" if not prepub_takes_gzip(ctx) else "")
+    sink.write("[publish] compression: %s\n" % (
+        "gzip (pigz -1)" if not why else "off, %s: tars are sent as they are" % why))
+    return None if why else shutil.which("pigz")
+
+
 # Publish paths on which prepub runs `cvmfs_server ingest` with the tar itself;
 # ingest-batch lets prepub commit several such packages at once.
 INGEST_PATHS = ("ingest", "ingest-batch")
@@ -300,7 +347,8 @@ def _identity_fields(identity_path, identity_hash, replace):
 def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
                   direct_s3=False, bearer_auth=False, no_verify_tls=False,
                   identity_path="", identity_hash="", object_list=False,
-                  prewarm=False, replace=False, publish_path="ingest"):
+                  prewarm=False, replace=False, publish_path="ingest",
+                  tar_encoding=""):
     """POST /api/v1/jobs for the INGEST path: the raw tar IS the payload (prepub's
     gateway does the chunk/compress/upload). Mirrors the CI's `_post_tar` ingest
     branch — sends the tar plus its sha256, and SIGNS tar_sha256 so prepub can
@@ -309,8 +357,10 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
     object_list=True (needs direct_s3) has the publisher report the objects it
     stored; prewarm=True (needs object_list) lets prepub announce them to the
     Stratum 1s. replace=True (needs identity_path == path and identity_hash)
-    asks prepub to replace content another build published at path. Signed by
-    default; bearer puts the token on the request instead. Returns the job id."""
+    asks prepub to replace content another build published at path.
+    tar_encoding="gzip": tar_file is gzip-compressed (prepub decompresses it into
+    the ingest). Signed by default; bearer puts the token on the request
+    instead. Returns the job id."""
     import requests
     from bits_helpers import prepub as _pp
     url = "%s/api/v1/jobs" % prepub_url.rstrip("/")
@@ -337,6 +387,8 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
         signed_fields["object_list"] = "true"
     if prewarm:
         signed_fields["prewarm"] = "true"
+    if tar_encoding:
+        signed_fields["tar_encoding"] = tar_encoding
     # identity_path: prepub re-checks it just before committing and finishes a
     # job whose content appeared meanwhile (a rerun queued behind the original).
     identity = _identity_fields(identity_path, identity_hash, replace)
@@ -345,9 +397,6 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
     # tar and the MAC only matches if the same digest was signed. Signing
     # tar_sha256 as a field is NOT enough — the httpsig body-hash component is
     # what makes a wrong/truncated upload 401 (mirrors prepub.submit_job).
-    headers = _pp._auth_headers(token, "POST", _pp._signed_uri(url),
-                                fields=signed_fields, body_hash=tar_sha256,
-                                bearer_auth=bearer_auth, no_verify_tls=no_verify_tls)
     fields = {
         "repo":         (None, repo),
         "path":         (None, path),
@@ -362,17 +411,29 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
         fields["object_list"] = (None, "true")
     if prewarm:
         fields["prewarm"] = (None, "true")
+    if tar_encoding:
+        fields["tar_encoding"] = (None, tar_encoding)
     for k, v in identity.items():
         fields[k] = (None, v)
-    fields["tar"] = ("pkg.tar", tar_file, "application/octet-stream")
-    with _pp.MultipartFile(fields) as body:   # streamed: the tar is not held in memory
-        headers["Content-Type"] = body.content_type
-        try:
-            resp = session.post(url, data=body, headers=headers, timeout=1800)
-        except requests.ConnectionError as exc:
-            raise SystemExit("upload of %s cut off by prepub (%s); prepub refuses"
-                             " an upload that is too large or would fill its"
-                             " spool, see its log" % (_human(size), exc))
+    fields["tar"] = ("pkg.tar.gz" if tar_encoding else "pkg.tar", tar_file,
+                     "application/octet-stream")
+
+    def post():
+        headers = _pp._auth_headers(token, "POST", _pp._signed_uri(url),
+                                    fields=signed_fields, body_hash=tar_sha256,
+                                    bearer_auth=bearer_auth, no_verify_tls=no_verify_tls)
+        with _pp.MultipartFile(fields) as body:   # streamed: the tar is not held in memory
+            headers["Content-Type"] = body.content_type
+            return session.post(url, data=body, headers=headers, timeout=1800)
+    try:   # a connection cut off mid-upload is prepub refusing it: not repeated
+        resp = _submit(post, _pp._SUBMIT_ATTEMPTS if identity_path and not bearer_auth else 1,
+                       requests.ConnectTimeout)
+    except requests.ConnectTimeout as exc:
+        raise SystemExit("prepub at %s did not answer (%s)" % (prepub_url, exc))
+    except requests.ConnectionError as exc:
+        raise SystemExit("upload of %s cut off by prepub (%s); prepub refuses"
+                         " an upload that is too large or would fill its"
+                         " spool, see its log" % (_human(size), exc))
     if resp.status_code not in (200, 201, 202):
         raise SystemExit("prepub ingest submit failed: HTTP %s: %s"
                          % (resp.status_code, resp.text[:400]))
@@ -401,7 +462,7 @@ def _human(n):
 
 def payload_size(spec, tars_root, default_arch):
     """Best size for LPT ordering: the install du the build records in the GC
-    sentinel (<sw>/.packages/<arch>/<pkg>/<ver-rev>) — the real payload, present
+    sentinel (<sw>/.packages/<arch>/[<family>/]<pkg>/<ver-rev>) — the real payload, present
     for EVERY outcome including reused artefacts — else the (uniform ~4 KB)
     publish tar, else 0. Never raises; any miss degrades to the tar/zero
     fallback. The tar must not be the primary key: uniform across packages, it
@@ -410,7 +471,8 @@ def payload_size(spec, tars_root, default_arch):
     try:
         from bits_helpers.cleanup import sentinel_path
         from bits_helpers.utilities import ver_rev
-        with open(sentinel_path(work_dir, default_arch, spec["package"], ver_rev(spec))) as fh:
+        with open(sentinel_path(work_dir, spec.get("effective_architecture") or default_arch,
+                                spec["package"], ver_rev(spec), spec.get("pkg_family", ""))) as fh:
             return int(fh.readline().strip())
     except Exception:                       # best-effort heuristic: any failure
         pass                                # degrades to the tar/zero fallback
@@ -428,12 +490,20 @@ def order_biggest_first(specs, tars_root, default_arch):
                   reverse=True)
 
 
-def _locate_pkgroot(work_dir):
-    """The dir holding .meta.json inside the extracted tar (mirrors the CI find)."""
-    for dp, _dns, fns in os.walk(work_dir):
-        if ".meta.json" in fns:
-            return dp
-    raise SystemExit("cannot locate package root (.meta.json) under %s" % work_dir)
+def _locate_pkgroot(work_dir, package=None, vdir=None):
+    """The dir holding the package's .meta.json inside the extracted tar: the one at
+    <...>/<package>/<vdir>, else the only shallowest one (a tarball may pack more)."""
+    roots = [dp for dp, _dns, fns in os.walk(work_dir) if ".meta.json" in fns]
+    if package and vdir:
+        own = [r for r in roots if r.split(os.sep)[-2:] == [os.path.basename(package), vdir]]
+        if len(own) == 1:
+            return own[0]
+    depth = min((r.count(os.sep) for r in roots), default=None)
+    top = [r for r in roots if r.count(os.sep) == depth]
+    if len(top) == 1:
+        return top[0]
+    raise SystemExit("cannot locate the package root (.meta.json) under %s: %s" % (
+        work_dir, "none" if not top else "several, " + ", ".join(sorted(top))))
 
 
 def _files_under(root):
@@ -523,12 +593,14 @@ def relocate_dependencies(pkgroot, targets):
     with open(listing) as fh:
         rels = [l.rstrip("\n") for l in fh if l.strip()]
     leftover = []
+    root = os.path.realpath(pkgroot) + os.sep
     for rel in rels:
         if os.path.isabs(rel) or ".." in rel.split("/"):
             continue   # relocate-me.sh only edits files in the package
         f = os.path.join(pkgroot, rel)
-        if os.path.islink(f) or not os.path.isfile(f):
-            continue
+        if os.path.islink(f) or not os.path.isfile(f) or \
+           not (os.path.realpath(os.path.dirname(f)) + os.sep).startswith(root):
+            continue   # nor one through a directory link out of it
         with open(f, "rb") as fh:
             data = fh.read()
 
@@ -556,8 +628,21 @@ def relocate_dependencies(pkgroot, targets):
     return leftover
 
 
+def _pack_compressed(tar_cmd, pigz, out):
+    """Run tar_cmd (writing to stdout) through `pigz -1` into out; fail on either."""
+    with open(out, "wb") as fh:
+        tar_p = subprocess.Popen(tar_cmd, stdout=subprocess.PIPE)
+        try:
+            gz_rc = subprocess.run([pigz, "-1"], stdin=tar_p.stdout, stdout=fh).returncode
+        finally:
+            tar_p.stdout.close()
+            tar_rc = tar_p.wait()
+    if gz_rc or tar_rc:   # pigz first: its failure also kills tar (SIGPIPE)
+        raise subprocess.CalledProcessError(gz_rc or tar_rc, [pigz, "-1"] if gz_rc else tar_cmd)
+
+
 def _publish_tar(ctx, path, tar, label, fp=None, identity="", identity_hash="",
-                 replace=False):
+                 replace=False, encoding=""):
     """Publish ONE prepared tar via the configured path; return its job id and
     remove the tar. INGEST (default): POST the tar itself with submit_ingest — the
     gateway chunks it. STAGED: cvmfs-stage the tar to an S3 prefix (always, so
@@ -565,7 +650,8 @@ def _publish_tar(ctx, path, tar, label, fp=None, identity="", identity_hash="",
     nothing. A non-None fp prints the mtime-independent FINGERPRINT (verify hook).
     identity is the path whose presence means this content is published, and
     identity_hash the hash it carries there; replace asks prepub to replace
-    another build's content at that path (it then needs both)."""
+    another build's content at that path (it then needs both). encoding is
+    "gzip" for a compressed tar (ingest paths only)."""
     ingest = ctx.get("publish_path") in INGEST_PATHS
     submit = ctx.get("submit", True)
     try:
@@ -579,7 +665,7 @@ def _publish_tar(ctx, path, tar, label, fp=None, identity="", identity_hash="",
                                  no_verify_tls=ctx.get("no_verify_tls", False),
                                  identity_path=identity,
                                  identity_hash=identity_hash, replace=replace,
-                                 publish_path=ctx["publish_path"])
+                                 publish_path=ctx["publish_path"], tar_encoding=encoding)
                    if submit else (fp or ""))
         else:
             prefix, catalog = stage_tar(
@@ -690,6 +776,14 @@ def published_state(ctx, path):
     return None
 
 
+def published_states(ctx, paths):
+    """{path: published_state(ctx, path)} for *paths*, 8 asked at a time."""
+    from concurrent.futures import ThreadPoolExecutor
+    paths = list(dict.fromkeys(paths))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return dict(zip(paths, pool.map(lambda p: published_state(ctx, p), paths)))
+
+
 PUBLISHED_FILES_BATCH = 200   # prepub answers at most 512 paths per request
 
 
@@ -788,7 +882,7 @@ def module_links(ctx, specs):
             if (ctx.get("templates") or {}).get("modules") else None)
     if not root:
         return None
-    links = []
+    cands = []
     for s_ in specs:
         mod = _spec_path(s_, ctx, "modules")
         if not mod:
@@ -796,17 +890,15 @@ def module_links(ctx, specs):
         rev = s_.get("revision", "")
         link = "%s/%s" % (mod, s_.get("version", "") + ("-" + rev if rev else ""))
         target = "%s/etc/modulefiles/%s" % (package_path(s_, ctx), s_["package"])
-        has = s_.get("_modulefile")   # known when this run extracted the package
-        if ctx["submit"]:
-            st = published_state(ctx, link)
-            if st and st.get("exists"):
-                continue
-            if has is None:           # published before: ask whether it has one
-                st = published_state(ctx, target)
-                has = bool(st and st.get("exists"))
-        if has:
-            links.append((link, target))
-    return root, links
+        cands.append((link, target, s_.get("_modulefile")))   # known when this run extracted it
+    if ctx["submit"]:
+        st = published_states(ctx, [link for link, _t, _h in cands])
+        cands = [c for c in cands if not (st[c[0]] and st[c[0]].get("exists"))]
+        # published before: ask whether the package has a modulefile
+        st = published_states(ctx, [t for _l, t, has in cands if has is None])
+        cands = [(l, t, bool(st[t] and st[t].get("exists")) if has is None else has)
+                 for l, t, has in cands]
+    return root, [(link, target) for link, target, has in cands if has]
 
 
 def publish_links(ctx, root, links, label):
@@ -843,8 +935,12 @@ VIEW_SUBDIRS = ("bin", "lib", "lib64", "include", "share", "cmake", "python",
 
 def _list_tree(entries):
     """{path: (kind, linkname)} from a .bits-view.json entry list, with the
-    directories it lists only implicitly."""
-    tree = {p: (k, t) for p, k, t in entries}
+    directories it lists only implicitly. A path out of the package fails the view."""
+    tree = {}
+    for p, k, t in entries:
+        if not p or os.path.isabs(p) or ".." in p.split("/"):
+            raise SystemExit("a .bits-view.json entry leaves its package: %r" % (p,))
+        tree[p] = (k, t)
     for rel in list(tree):
         d = os.path.dirname(rel)
         while d and d not in tree:
@@ -1303,6 +1399,211 @@ def _publish_mtime(spec, ctx):
     return int(time.time())
 
 
+def signed_index(store, work_dir, arches, sources=None, prefix=None):
+    """{(arch, hash): tarball_sha256} of the signed manifests: *sources* (comma-separated),
+    else those of every store in *store*, found as a build finds them (*prefix*: the
+    defaults' trust_manifest_prefix). Every group's: each certifies the object it names.
+    Empty when there are none; a SystemExit when some are there but none verifies: an
+    attack, an expired manifest or a broken trust set-up, not "nothing certified yet".
+    Its .unverified: {source there that does not verify: the architecture it is for, None
+    for every one (the shared one, one given by name)}; certified_tarball refuses on them.
+    Its .covered: the architectures a verified manifest is for (None: every one, given by
+    name); .orchestrated: a store has the orchestrator's marker, so each should have one."""
+    from bits_helpers import build
+    if sources is None:
+        stores = ",".join(u.strip().split("::")[0] for u in (store or "").split(",") if u.strip())
+        srcs, guessed = build.stores_trust_manifest_srcs(
+            stores, prefix or "MANIFESTS/common-manifest", None, work_dir, arches)
+    else:
+        srcs, guessed = [s.strip() for s in sources.split(",") if s.strip()], set()
+    if not srcs:
+        return SignedIndex()
+    import types
+    args = types.SimpleNamespace(trustManifest=",".join(srcs), trustGroups=None,
+                                 _guessedTrustManifests=guessed, writeStore="")
+    index = SignedIndex(build.trusted_reuse_index(args, work_dir))
+    leaves = [os.path.basename(p.strip()) + "-"
+              for p in str(prefix or "MANIFESTS/common-manifest").split(",")]
+
+    def arch_of(src):
+        name = re.sub(r"\.json$", "", os.path.basename(src))
+        return next((name[len(l):] for l in leaves if name.startswith(l)), None)
+    for src in getattr(args, "_trustedReuseUnverified", []):
+        arch = arch_of(src)
+        index.unverified[src] = None if sources is not None or arch == "shared" else arch
+    if sources is None:
+        index.covered = {arch_of(s) for s in getattr(args, "_trustedReuseVerifiedSrcs", [])}
+        if "shared" in index.covered:                 # the noarch packages' manifest
+            index.covered.add(SHARED_ARCH)
+        if not set(arches) <= index.covered:
+            index.orchestrated = _orchestrated(stores, work_dir, arches[0])
+    if index.unverified and not getattr(args, "_trustedReuseVerified", 0):
+        raise SystemExit("signed manifests are there (%s) but none verifies: not published. Check "
+                         "the trust keys, that they are not expired, and the store (cvmfs-publish "
+                         "--trust-manifest none publishes on the build manifest alone)."
+                         % ", ".join(index.unverified))
+    return index
+
+
+def _orchestrated(stores, work_dir, arch):
+    """Whether a store in *stores* has the orchestrator's marker; one that cannot say
+    counts as having it (it only makes publishing refuse more)."""
+    from bits_helpers import orchestrated
+    for url in stores.split(","):
+        try:
+            if url and orchestrated.for_store(url, work_dir, arch) is not None:
+                return True
+        except orchestrated.Unknown as exc:
+            print("WARNING: %s: taken as the orchestrator's" % exc, file=sys.stderr)
+            return True
+    return False
+
+
+class SignedIndex(dict):
+    """signed_index's map, the manifests there that did not verify, and which
+    architectures a verified one is for (see signed_index)."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.unverified = {}
+        self.covered, self.orchestrated = None, False
+
+    def missing(self, arch):
+        """Whether *arch* should have a signed manifest here and has none."""
+        return self.orchestrated and self.covered is not None and arch not in self.covered
+
+
+INSTALLED_UNSIGNED = ("installed or packed by an earlier build on this host, and no signed "
+                      "manifest lists it: not published to the final destination. Certify that "
+                      "build, or remove its install tree and tarball and build again")
+
+
+def _installed_unsigned(spec, ctx):
+    """Whether --require-signed-installed refuses *spec*: not this run's own, no signed entry."""
+    arch = spec.get("effective_architecture") or ctx["arch"]
+    earlier = spec.get("outcome") == "already_installed" or spec.get("packed_earlier")
+    return bool(ctx.get("require_signed_installed") and earlier
+                and not (ctx.get("signed") or {}).get((arch, spec.get("hash"))))
+
+
+class NotCertified(SystemExit):
+    """A package not published: its message, and *reason* for the caller ("no_sha256": nothing
+    records its tarball's; "no_store": no store has the object certified)."""
+
+    def __init__(self, message, reason):
+        super().__init__(message)
+        self.reason = reason
+
+
+def certified_tarball(spec, ctx, tar_gz, fetch_dir):
+    """*tar_gz* (None: there is none here) when its sha256 is the one certified, else that
+    object fetched from the store (ctx["store"]) into *fetch_dir*. Certified: the signed manifests' entry for
+    the package (ctx["signed"]), else the build manifest's tarball_sha256 (a build not
+    signed yet, its architecture's signed manifests verifying); refused with neither."""
+    from bits_helpers.checksum import checksum_file
+    label = "%s@%s" % (spec.get("package"), spec.get("version"))
+    arch = spec.get("effective_architecture") or ctx["arch"]
+    signed = (ctx.get("signed") or {}).get((arch, spec.get("hash")))
+    if signed and spec.get("tarball_sha256") not in (None, signed):
+        print("WARNING: %s: the build manifest names another tarball (%s) than the signed "
+              "manifest (%s): the signed one is published" % (label, spec["tarball_sha256"],
+                                                              signed), file=sys.stderr)
+    broken = [u for u, a in getattr(ctx.get("signed"), "unverified", {}).items() if a in (None, arch)]
+    if not signed and broken:   # its own manifest could be the one an attacker broke
+        raise NotCertified("%s: no signed entry, and its architecture's signed manifest (%s) does "
+                           "not verify: not published on the build manifest alone"
+                           % (label, ", ".join(broken)), "unverified")
+    if not signed and _installed_unsigned(spec, ctx):
+        raise NotCertified("%s: %s" % (label, INSTALLED_UNSIGNED), "installed_unsigned")
+    built_here = spec.get("outcome") == "built_from_source" and not spec.get("packed_earlier")
+    missing = getattr(ctx.get("signed"), "missing", lambda a: False)(arch)
+    if not signed and missing and not built_here and not ctx.get("dated"):
+        raise NotCertified("%s: no signed entry, and its architecture has no signed manifest in a "
+                           "store the orchestrator certifies (none yet, or one removed): only a "
+                           "package the build being published built goes on its build manifest"
+                           % label, "manifest_missing")
+    want = signed or spec.get("tarball_sha256")
+    if not want:
+        raise NotCertified("%s: neither a signed manifest nor the build manifest records the "
+                           "sha256 of its tarball: not published. Sign the build, or build it "
+                           "again with this bits." % label, "no_sha256")
+
+    def alone(path):   # consistency with the build, not provenance
+        if not signed:
+            print("%s: publishing on its build manifest's tarball_sha256 alone (%s)" % (
+                label, "no signed manifest certifies it yet" if "signed" in ctx
+                else "--trust-manifest none"), file=sys.stderr)
+        return path
+    if tar_gz and checksum_file(tar_gz) == want:
+        return alone(tar_gz)
+    stores = [u.strip().split("::")[0] for u in (ctx.get("store") or "").split(",") if u.strip()]
+    got = fetch_store_tarball(spec, stores, arch, fetch_dir, want=want)
+    if not got:
+        raise NotCertified("%s: %s the tarball the manifest certifies (%s), and no store "
+                           "(%s) has it" % (label, "%s is not" % tar_gz if tar_gz else "no work dir has",
+                                            want, ", ".join(stores) or "none given"), "no_store")
+    if tar_gz:
+        print("%s: the local tarball is another packing of the hash; publishing the "
+              "certified one from the store" % label, file=sys.stderr)
+    return alone(got)
+
+
+def fetch_store_tarball(spec, stores, arch, fetch_dir, want=None):
+    """The package's tarball from the first of *stores* (URLs, in order) that has it,
+    fetched under *fetch_dir*: the object of the hash whose sha256 is *want*, or without
+    *want* the one named for spec's revision. None when no store has it."""
+    from bits_helpers.checksum import checksum_file
+    from bits_helpers.sync import remote_from_url
+    label = "%s@%s" % (spec.get("package"), spec.get("version"))
+    fspec = {k: spec.get(k) for k in ("package", "version", "revision", "hash")}
+    fspec["remote_hashes"] = [spec.get("hash")]
+    rev = spec.get("revision")
+    name = "%s-%s%s.%s.tar.gz" % (spec["package"], spec.get("version"), "-" + rev if rev else "", arch)
+    for n, url in enumerate(stores):
+        where = os.path.join(fetch_dir, str(n))
+        os.makedirs(where, exist_ok=True)
+        try:
+            remote_from_url(url, "", arch, where).fetch_tarball(fspec)
+        except (Exception, SystemExit) as exc:   # pylint: disable=broad-except
+            print("WARNING: %s: store %s: %s" % (label, url, exc), file=sys.stderr)
+            continue
+        hash_dir = os.path.join(where, "TARS", arch, "store", spec["hash"][:2], spec["hash"])
+        for got in sorted(glob.glob(os.path.join(hash_dir, "*.tar.gz" if want else name))):
+            if not want or checksum_file(got) == want:
+                return got
+    return None
+
+
+def refuse_old_relocation(script, label, target):
+    """Stop unless the tarball's *script* (relocate-me.sh) can place a package at
+    *target*: one from a bits before 2026-07-11 has no BITS_RELOCATE_STRIP_PP and
+    doubles <arch>/<pkg>/<ver>; one before 2026-10-09 rewrites again a target that
+    contains the build's PKG_DIR (a build with the removed --cvmfs-prefix)."""
+    with open(script, errors="replace") as fh:
+        text = fh.read()
+    if "BITS_RELOCATE_STRIP_PP" not in text:
+        why = "2026-07-11, whose relocate-me.sh cannot strip <arch>/<pkg>/<ver>"
+    else:
+        pkg_dir = _pkginfo(os.path.dirname(script))[0]
+        if not pkg_dir or pkg_dir not in target or \
+           "|${PKG_DIR}|g;s|${PKG_DIR}|$INSTALL_BASE|g" in text:
+            return
+        why = "2026-10-09, whose relocate-me.sh rewrites %s again in %s" % (pkg_dir, target)
+    raise SystemExit("%s: its tarball was packed by a bits older than %s: not published. "
+                     "Rebuild the package with this bits." % (label, why))
+
+
+def unpack_package(tar_gz, dest, label, package=None, vdir=None):
+    """Unpack a package tarball into *dest*, refusing absolute or climbing member paths
+    (the build's tar-slip guard, build_template.sh); the package root (.meta.json)."""
+    names = subprocess.run(["tar", "-tzf", tar_gz], check=True, stdout=subprocess.PIPE).stdout
+    if re.search(rb"(^|\n)(/|(.*/)?\.\.(/|\n|$))", names):
+        raise SystemExit("%s: %s has absolute or climbing member paths: not unpacked"
+                         % (label, tar_gz))
+    subprocess.run(["tar", "-xzf", tar_gz, "--no-same-owner", "-C", dest], check=True)
+    return _locate_pkgroot(dest, package, vdir)
+
+
 def publish_one(spec, ctx):
     """Full producer pipeline for ONE package, staged OR ingest path. Mirrors the CI loop
     body: locate tar -> untar -> resolve path -> relocate -> relativise -> tar ->
@@ -1376,11 +1677,17 @@ def publish_one(spec, ctx):
             raise AlreadyPublished(path)   # published; no tar here for its modulefile
         return []   # no tar (system-provided): the caller reports it as SKIPPED
 
-    work_dir = tempfile.mkdtemp(prefix="pub-", dir=ctx.get("tmp_dir") or None)
+    pub_dir = tempfile.mkdtemp(prefix="pub-", dir=ctx.get("tmp_dir") or None)
+    work_dir = os.path.join(pub_dir, "tree")        # the unpacked package, and nothing else
     jobs = []
     try:
-        subprocess.run(["tar", "-xzf", tar_gz, "-C", work_dir], check=True)
-        pkgroot = _locate_pkgroot(work_dir)
+        os.makedirs(work_dir)
+        tar_gz = certified_tarball(spec, ctx, tar_gz, os.path.join(pub_dir, "store"))
+        pkgroot = unpack_package(tar_gz, work_dir, "%s@%s" % (pkg, vdir), pkg, vdir)
+        own_hash = os.path.join(pkgroot, ".build-hash")   # as an install has it: strict
+        if spec.get("hash") and not os.path.exists(own_hash):   # symlink reuse reads it
+            with open(own_hash, "w") as fh:
+                fh.write(spec["hash"] + "\n")
         if skip_pkg and not os.path.isfile(os.path.join(pkgroot, "etc", "modulefiles", pkg)):
             raise AlreadyPublished(path)   # no modulefile to add: skip the relocate
 
@@ -1397,12 +1704,15 @@ def publish_one(spec, ctx):
         reloc = os.path.join(pkgroot, "relocate-me.sh")
         if os.path.isfile(reloc):
             own = "/cvmfs/%s/%s" % (ctx["repo"], path)
+            refuse_old_relocation(reloc, "%s@%s" % (pkg, vdir), own)
             stray = relocate_dependencies(pkgroot, dependency_targets(pkgroot, ctx))
             if stray:
                 print("WARNING: %s@%s: %d file(s) name the build area outside the package "
                       "and its dependencies: %s" % (pkg, vdir, len(stray), " ".join(stray[:5])
                       + (" ..." if len(stray) > 5 else "")), file=sys.stderr)
-            env = dict(os.environ, INSTALL_BASE=own,
+            from bits_helpers.cmd import credential_free_env
+            # the package's own scripts: none of the job's credentials (PREPUB_API_TOKEN)
+            env = dict(credential_free_env(), INSTALL_BASE=own,
                        WORK_DIR=work_dir, BITS_RELOCATE_STRIP_PP="1")
             # Views (lcg-view) place the packages they reference with these.
             if ctx.get("templates"):
@@ -1435,19 +1745,26 @@ def publish_one(spec, ctx):
 
         relativise_symlinks(pkgroot)
         sanitize(pkgroot)
-        _fp = tree_fingerprint(pkgroot)   # content of the tree that goes into the tar
+        # The tree's content, for a dry run's FINGERPRINT line only: a read of it all.
+        _fp = None if ctx.get("submit", True) else tree_fingerprint(pkgroot)
         mtime = _publish_mtime(spec, ctx)   # the time its published files get
 
         if not skip_pkg:
-            _tfd, pkg_tar = tempfile.mkstemp(suffix=".tar", dir=ctx.get("tmp_dir") or None)
+            gz = ctx.get("compress")   # pigz: the tar is written compressed, never plain
+            _tfd, pkg_tar = tempfile.mkstemp(suffix=".tar.gz" if gz else ".tar",
+                                             dir=ctx.get("tmp_dir") or None)
             os.close(_tfd)
-            subprocess.run(["tar", "-cf", pkg_tar, "--hard-dereference",
-                            "--mtime=@%d" % mtime,
-                            "-C", pkgroot, "."], check=True)
+            _tar = ["tar", "-cf", "-" if gz else pkg_tar, "--hard-dereference",
+                    "--mtime=@%d" % mtime, "-C", pkgroot, "."]
+            if gz:
+                _pack_compressed(_tar, gz, pkg_tar)
+            else:
+                subprocess.run(_tar, check=True)
             _lbl = "%s@%s(pkg)" % (pkg, vdir)
             jid = _publish_tar(ctx, path, pkg_tar, _lbl, fp=_fp,
                                identity=path if publish_once else "",
-                               identity_hash=spec.get("hash", ""), replace=replace)
+                               identity_hash=spec.get("hash", ""), replace=replace,
+                               encoding="gzip" if gz else "")
             jobs.append((jid, _lbl))
 
         # Modulefile: a package that ships etc/modulefiles/<pkg> publishes it as
@@ -1487,7 +1804,7 @@ def publish_one(spec, ctx):
                                     identity="%s/%s" % (mod_path, vdir) if publish_once else "")
                 jobs.append((mjid, _mlbl))
     finally:
-        _safe_rmtree(work_dir)
+        _safe_rmtree(pub_dir)
     if skip_pkg and not jobs:
         raise AlreadyPublished(path)
     return jobs
@@ -1576,7 +1893,7 @@ def stage_tar(repo, tar_path, path, job_id, stratum0_url,
     return prefix, catalog
 
 
-def main(argv=None):
+def main(argv=None, token=None):
     import argparse
     ap = argparse.ArgumentParser(prog="bits cvmfs publish")
     ap.add_argument("--fingerprint", default="",
@@ -1593,15 +1910,31 @@ def main(argv=None):
     ap.add_argument("--tars-root", default=os.path.join(
         os.environ.get("BITS_WORK_DIR", ""), "TARS"))
     ap.add_argument("--arch", default=os.environ.get("BITS_ARCH", ""))
+    ap.add_argument("--store", default=os.environ.get("BITS_REMOTE_STORE")
+                    or os.environ.get("REMOTE_STORE", ""),
+                    help="the store to fetch a package's certified tarball from when the "
+                         "work dir's is another packing; comma-separated, tried in order "
+                         "(default $BITS_REMOTE_STORE, else $REMOTE_STORE)")
+    ap.add_argument("--trust-manifest", default=os.environ.get("BITS_TRUST_MANIFEST", ""),
+                    help="signed manifests whose sha256 a package's tarball must have when "
+                         "they list it (comma-separated; default: the store's, as a build "
+                         "finds them; 'none': only the build manifest's)")
+    ap.add_argument("--require-signed-installed", action="store_true",
+                    help="publishing to the final destination (not a nightly's dated path), "
+                         "refuse it all when a package an earlier run installed or packed here "
+                         "has no signed entry")
     ap.add_argument("--tmpl-prefix", default="")
     ap.add_argument("--prefix-fallback", default=os.environ.get("CVMFS_PREFIX_FALLBACK", ""))
     ap.add_argument("--stratum0-url", default=os.environ.get("BITS_STRATUM0_URL", ""))
     ap.add_argument("--prepub-url", default=os.environ.get("PREPUB_URL", ""))
-    ap.add_argument("--token", default=os.environ.get("PREPUB_API_TOKEN", ""))
+    ap.add_argument("--token", default=None,
+                    help="prepub's token (default: $PREPUB_API_TOKEN, which is the place for it)")
     ap.add_argument("--platform", default=os.environ.get("PLATFORM", ""))
     ap.add_argument("--install-dir", default=os.environ.get("CVMFS_INSTALL_DIR", ""))
     ap.add_argument("--user", default="")
-    ap.add_argument("--job-id-base", default=os.environ.get("CI_JOB_ID", "local"))
+    # Outside CI: one of its own, so two manual runs never share a staging prefix.
+    ap.add_argument("--job-id-base", default=os.environ.get("CI_JOB_ID")
+                    or "local-" + uuid.uuid4().hex[:12])
     ap.add_argument("--build-id", default=os.environ.get("CI_PIPELINE_ID", ""))
     ap.add_argument("--base-root", default="",
                     help="pin the base revision for the prepare (else the current "
@@ -1661,14 +1994,23 @@ def main(argv=None):
                     help="wait for every submitted job to be published (packages "
                          "before the release); a job that fails fails the command")
     ap.add_argument("--wait-timeout", type=int, default=3600,
-                    help="seconds to wait for each job with --wait (default 3600)")
+                    help="seconds to wait for the jobs with --wait, all together (default 3600)")
+    ap.add_argument("--compress", action="store_true",
+                    help="send each package's tar gzip-compressed (pigz -1) on the ingest "
+                         "paths, when prepub takes it; else sent as it is, and said why")
     ap.add_argument("--dry-run", action="store_true",
                     help="stage but do NOT submit — prints DRYRUN(prefix|hashC), "
                          "so the catalog hash can be checked without a graft")
     a = ap.parse_args(argv)
+    if a.token is not None:
+        from bits_helpers.log import warn_secret_option
+        warn_secret_option("--token", "PREPUB_API_TOKEN")
+    a.token = a.token or token or os.environ.get("PREPUB_API_TOKEN", "")   # *token*: a caller's
     # prepub refuses these combinations with a 400; say so before any upload.
     if a.object_list and not (a.publish_path in INGEST_PATHS and a.direct_s3):
         ap.error("--object-list requires --publish-path ingest or ingest-batch, and --direct-s3")
+    if a.require_signed_installed and a.trust_manifest == "none":
+        ap.error("--require-signed-installed needs the signed manifests (not --trust-manifest none)")
     if a.prewarm and not a.object_list:
         ap.error("--prewarm requires --object-list")
 
@@ -1715,7 +2057,7 @@ def main(argv=None):
     sys.stderr.write("[publish] layout: %s\n" % (
         "%s (this build's templates)" % templates.get("path") if templates
         else "each package's own .meta.json (manifest has no cvmfs_templates)"))
-    ctx = {"repo": a.repo, "tars_root": a.tars_root, "arch": a.arch,
+    ctx = {"repo": a.repo, "tars_root": a.tars_root, "arch": a.arch, "store": a.store,
            "tmpl_prefix": a.tmpl_prefix, "prefix_fallback": a.prefix_fallback or None,
            "templates": templates, "build_time": _man.get("created_at"),
            "stratum0_url": a.stratum0_url, "prepub_url": a.prepub_url, "token": a.token,
@@ -1727,9 +2069,22 @@ def main(argv=None):
            "replace_on_conflict": a.replace_on_conflict, "publish_path": a.publish_path,
            "direct_s3": a.direct_s3, "object_list": a.object_list,
            "prewarm": a.prewarm,
+           # the final destination only: a nightly's dated path takes the build manifest
+           "require_signed_installed": a.require_signed_installed
+                                       and not (templates or {}).get("day"),
+           "dated": bool((templates or {}).get("day")),
            "submit": not a.dry_run, "tmp_dir": os.path.join(
                os.environ.get("BITS_WORK_DIR", "/tmp"), "tmp")}
     os.makedirs(ctx["tmp_dir"], exist_ok=True)
+    if a.trust_manifest != "none":   # what the signed manifests certify overrides the file's
+        ctx["signed"] = signed_index(a.store, os.path.dirname(os.path.abspath(a.tars_root)),
+                                     sorted({p.get("effective_architecture") or a.arch
+                                             for p in pkgs} | {a.arch}),
+                                     a.trust_manifest or None,
+                                     (_man.get("system") or {}).get("trust_manifest_prefix"))
+        sys.stderr.write("[publish] signed manifests: %d entr(y/ies)\n" % len(ctx["signed"]))
+    if a.compress:
+        ctx["compress"] = compressor(ctx, ctx["publish_path"])
 
     from bits_helpers.utilities import is_virtual_package
     from bits_helpers.sync import binary_redistributable
@@ -1749,6 +2104,11 @@ def main(argv=None):
             return False
         return True
     publishable = [s for s in pkgs if _publishable(s)]
+    refused = ["%s@%s" % (s.get("package"), s.get("version")) for s in publishable
+               if _installed_unsigned(s, ctx)       # with a tarball to send (an overlay's: none)
+               and os.path.isfile(tar_path(s, ctx["tars_root"], ctx["arch"]))]
+    if refused:   # before anything is sent: no release with some of its packages
+        raise SystemExit("[publish] %s: %s" % (", ".join(refused), INSTALLED_UNSIGNED))
 
     if a.release_view and a.one:
         ap.error("--release-view publishes a whole release; it cannot be combined with --one")
@@ -2084,14 +2444,13 @@ def _publish_release_links(ctx, specs, emit):
     platforms) and ingest only adds, so only the missing links are sent; an
     existing link is kept as it is. Returns the rc contribution."""
     root = view_root(ctx)
-    links = []
+    wanted = []
     for s_ in specs:
         vpath = _spec_path(s_, ctx, "view")
-        if not vpath:
-            continue
-        st = published_state(ctx, vpath) if ctx["submit"] else None
-        if not (st and st.get("exists")):
-            links.append((vpath, package_path(s_, ctx)))
+        if vpath:
+            wanted.append((vpath, package_path(s_, ctx)))
+    st = published_states(ctx, [v for v, _p in wanted]) if ctx["submit"] else {}
+    links = [(v, p) for v, p in wanted if not (st.get(v) and st[v].get("exists"))]
     label = "release-view@%s" % root
     if not links:
         emit(["SKIPPED %s: every link is already published" % label])
@@ -2105,13 +2464,15 @@ def _publish_release_links(ctx, specs, emit):
 
 
 def _wait_for(ctx, jobs, emit):
-    """Poll each (job id, label) to a final state. Returns the rc contribution."""
+    """Poll each (job id, label) to a final state, all within one --wait-timeout (prepub
+    runs them together). Returns the rc contribution."""
     from bits_helpers.prepub import poll_job
     rc = 0
+    deadline = time.monotonic() + ctx.get("wait_timeout", 3600)
     for jid, label in jobs:
+        left = max(1, int(deadline - time.monotonic()))   # past it: asked once, not waited for
         try:
-            state = poll_job(ctx["prepub_url"], ctx["token"], jid,
-                             timeout=ctx.get("wait_timeout", 3600),
+            state = poll_job(ctx["prepub_url"], ctx["token"], jid, timeout=left,
                              bearer_auth=ctx.get("bearer_auth", False),
                              no_verify_tls=ctx.get("no_verify_tls", False))
         except (SystemExit, Exception) as exc:

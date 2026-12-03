@@ -315,6 +315,25 @@ class RecoverTest(_DB):
         with db.transaction(self.conn):
             events.append(self.conn, "worker.started", "worker", events.WORKER, {})
 
+    def test_a_start_whose_outside_copy_is_no_longer_ahead_records_again(self):
+        # NEGATIVE CONTROL: keep the mark when there is no gap and the append raises.
+        from types import SimpleNamespace
+        from console_backend.orch import worker
+        self.restored()
+        w = SimpleNamespace(outside=self.out, conn=self.conn)
+        with self.assertRaises(outside.OutsideError):
+            worker.Worker._check_outside(w)
+        r = dict(self.out.rows[1], payload='{"x":1}')      # ahead, but another chain: kept
+        self.out.rows[1] = dict(r, hash=events._digest(r["prev_hash"], r))
+        worker.Worker._check_outside(w)
+        with self.assertRaises(RuntimeError), db.transaction(self.conn):
+            events.append(self.conn, "worker.started", "worker", events.WORKER, {})
+        del self.out.rows[2:]                         # the copy re-pointed: not ahead now
+        with self.assertLogs("bits_orchestrator", "WARNING"):
+            worker.Worker._check_outside(w)
+        with db.transaction(self.conn):
+            events.append(self.conn, "worker.started", "worker", events.WORKER, {})
+
     def test_signing_waits_for_a_comparison_after_start(self):
         from types import SimpleNamespace
         from console_backend.orch import worker
@@ -352,6 +371,15 @@ class RecoverTest(_DB):
         outside._alarm(self.conn, "rewritten", None)
         self.assertIn("diverged (rewritten)", outside.sign_hold(self.conn, s))
         self.assertIsNone(outside.sign_hold(self.conn, config.Settings(env={})))
+
+    def test_certifying_without_an_outside_copy_is_said(self):
+        bare = config.Settings(env={"BITS_ORCH_CERTIFY": "1"})
+        self.assertIn("no outside audit copy", outside.status(self.conn, bare)["warning"])
+        self.assertFalse(outside.status(self.conn, bare)["configured"])
+        kept = config.Settings(env={"BITS_ORCH_CERTIFY": "1", "BITS_ORCH_AUDIT_URL": "http://audit-log:8443"})
+        self.assertEqual((outside.status(self.conn, kept)["warning"], outside.status(self.conn, kept)["configured"]),
+                         (None, True))
+        self.assertIsNone(outside.missing(config.Settings(env={})))     # not certifying: nothing held
 
 
 class FakeHTTP:

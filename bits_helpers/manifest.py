@@ -11,9 +11,9 @@ later from the manifest alone::
 
     bits build --from-manifest bits-manifest-20260411T143000Z.json
 
-The manifest is written **incrementally**: after each package completes (or
-is confirmed already up-to-date), so a partial build still yields a useful
-record of what was completed before the failure.
+The manifest is written **incrementally**: as packages complete (or are
+confirmed already up-to-date), at most every few seconds and before each build
+script, so a partial build still yields a useful record of what was completed.
 
 Location
 --------
@@ -25,7 +25,7 @@ Manifests are written to a dedicated subdirectory of the work directory::
         bits-manifest-latest.json            ← symlink to the most recent
 
 The ``bits-manifest-latest.json`` symlink is updated atomically after each
-incremental write.
+write.
 
 Schema (version 4)
 ------------------
@@ -98,6 +98,8 @@ fields as additive and key off ``schema_version``.
       "source":                 str,              # git repository URL, "" if none (v4+)
       "tag":                    str,              # git tag/branch built, "" if none (v4+)
       "references":             [str],            # CPEs / purls naming it for scanners; only when any
+      "pip_source":             {"file": str, "sha256": str, "url": str},
+                                                  # the file pip installed (PythonPipRecipe); only then
       "pinned_by":              str,              # "defaults:<profile>" or "requires:<package>" that
                                                   # set its version; only when pinned
       "sbom":                   "tool",           # a host tool, never shipped; only when so
@@ -161,6 +163,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 from datetime import datetime, timezone
 
 try:
@@ -212,11 +215,25 @@ def _git_remote_url(directory: str):
         return None
 
 
+def _checked_sha256(spec: dict, tarball_path: str):
+    """The digest the signed-reuse gate computed for *tarball_path* in this run, or None:
+    the same file is not read again."""
+    checked = spec.get("_checked_tarball")
+    if not checked or not tarball_path:
+        return None
+    try:
+        st = os.stat(tarball_path)
+    except OSError:
+        return None
+    same = (os.path.realpath(tarball_path), st.st_ino, st.st_size, st.st_mtime_ns)
+    return checked[1] if tuple(checked[0]) == same else None
+
+
 def _tarball_sha256(tarball_path: str, packed_here: bool = True):
     """Return the SHA-256 digest of *tarball_path* (``sha256:<hex>``), or ``None``.
 
-    A tarball this build packed may be read from its checksum sidecar; one taken
-    from a store is always hashed, its own bytes being what matters."""
+    One in the work dir may be read from its checksum sidecar; one just taken from
+    a store is always hashed, its own bytes being what matters."""
     if not tarball_path or not os.path.isfile(tarball_path):
         return None
     try:
@@ -291,6 +308,11 @@ _PIP_RECIPE = re.compile(r"^[^#\n]*bits-include\s+PythonPipRecipe\b", re.M)
 _CPE_FIELDS = re.compile(r"(?<!\\):")
 
 
+def pip_recipe(body):
+    """Does a recipe body install its package with PythonPipRecipe (pip, by version)."""
+    return bool(_PIP_RECIPE.search(str(body or "")))
+
+
 def _cpe(ref, fill):
     """*ref* (``cpe:2.3:…``, short forms padded with ``*``) with its %(…)s filled
     in, escaped as CPE 2.3 requires; None unless it has the 13 fields. A version
@@ -330,7 +352,7 @@ def _references(spec: dict) -> list:
         elif ref not in out:
             out.append(ref)
     body = str(spec.get("recipe") or "")
-    if version and not any(r.startswith("pkg:") for r in out) and _PIP_RECIPE.search(body):
+    if version and not any(r.startswith("pkg:") for r in out) and pip_recipe(body):
         m = _PYPI_NAME.search(body)
         pypi = (m.group(1) if m else name).lower().replace("_", "-")
         out.append("pkg:pypi/%s@%s" % (quote(pypi, safe=".-"), quote(version, safe=".-_~")))
@@ -363,6 +385,19 @@ def sbom_tool(spec):
 
 # ── BuildManifest ─────────────────────────────────────────────────────────────
 
+def _new_file(directory, stem):
+    """A new, empty <stem>.json in *directory*, else <stem>-2.json, ...: two builds
+    of one target started in the same second each get their own."""
+    for n in range(1, 1000):
+        path = os.path.join(directory, stem + ("-%d" % n if n > 1 else "") + ".json")
+        try:
+            open(path, "x").close()
+            return path
+        except FileExistsError:
+            continue
+    raise OSError("no free name for %s in %s" % (stem, directory))
+
+
 class BuildManifest:
     """Incremental build manifest written to ``$WORK_DIR/bits-manifest-*.json``.
 
@@ -380,6 +415,8 @@ class BuildManifest:
 
     SCHEMA_VERSION = 4
     _LATEST_SYMLINK = "bits-manifest-latest.json"
+    # A package is written at most this often (s): each write is the whole manifest.
+    _SAVE_EVERY = 5.0
 
     def __init__(
         self,
@@ -401,18 +438,19 @@ class BuildManifest:
         # Sanitise the target name so it is always safe as a filename component
         # (package names are typically alphanumeric + hyphens, but guard anyway).
         _safe_target = re.sub(r"[^A-Za-z0-9_.+-]", "_", target) if target else ""
-        _name = (
-            "bits-manifest-{}-{}.json".format(_safe_target, timestamp)
+        _stem = (
+            "bits-manifest-{}-{}".format(_safe_target, timestamp)
             if _safe_target
-            else "bits-manifest-{}.json".format(timestamp)
+            else "bits-manifest-{}".format(timestamp)
         )
-        self._path = os.path.join(self._manifest_dir, _name)
+        self._path = _new_file(self._manifest_dir, _stem)
         # Disk-write coordination: _save serialises a snapshot under _lock,
         # _write_pending performs the I/O under _io_lock with a monotonic
         # sequence so racing writers converge on the newest snapshot.
         self._seq = 0
         self._written_seq = 0
         self._pending = None
+        self._saved_at, self._dirty = 0.0, False
         self._io_lock = threading.Lock()
         # Serialises concurrent add_package()/_save() calls from --builders
         # worker threads so they neither corrupt _data nor race os.replace().
@@ -437,10 +475,20 @@ class BuildManifest:
         if cvmfs_templates:
             self._data["cvmfs_templates"] = dict(cvmfs_templates)
         self._save()
-        self._write_pending()
+        try:
+            self._write_pending()
+        except BaseException:
+            if not os.path.getsize(self._path):   # the reserved name, still empty
+                os.unlink(self._path)
+            raise
         debug("manifest: initialised at %s", self._path)
 
     # ── Accessors ─────────────────────────────────────────────────────────────
+
+    @property
+    def status(self) -> str:
+        """in_progress, complete or failed."""
+        return self._data["status"]
 
     @property
     def path(self) -> str:
@@ -563,6 +611,8 @@ class BuildManifest:
             "hash":                   spec.get("hash", ""),
             "commit_hash":            spec.get("commit_hash", ""),
             "outcome":                outcome,
+            **({"packed_earlier": True} if outcome == "from_store" and spec.get("_packed_earlier")
+               else {}),
             "tarball":                os.path.basename(tarball_path) if tarball_path else None,
             # Prefer the checksum of the object actually in the remote store
             # (recorded on the spec by the upload path). The store object is
@@ -572,6 +622,7 @@ class BuildManifest:
             # store's sha256 keeps every manifest consistent with the one stable
             # object that `bits sign` validates.
             "tarball_sha256":         spec.get("store_tarball_sha256")
+                                      or _checked_sha256(spec, tarball_path)
                                       or _tarball_sha256(tarball_path,
                                                          packed_here=outcome != "from_store"),
             "source_checksums":       _source_entries(spec),
@@ -587,7 +638,11 @@ class BuildManifest:
                 list(spec.get("build_requires") or [])
                 + list(self._sys_edges.get(spec.get("package"), ((), ()))[1])),
             **({"references": _refs} if _refs else {}),
+            **({"pip_source": dict(spec["pip_source"])} if spec.get("pip_source") else {}),
             **({"pinned_by": spec["pinned_by"]} if spec.get("pinned_by") else {}),
+            # Who uploaded the stored object this entry names, when not this build:
+            # kept from another writer, or a restricted build reused on its signature.
+            **({"stored_by": spec["store_tarball_by"]} if spec.get("store_tarball_by") else {}),
             # A host tool (recipe `sbom: tool`): run, never shipped; scans leave it out.
             **({"sbom": "tool"} if sbom_tool(spec) else {}),
             "source":                 _no_userinfo(spec.get("source") or ""),
@@ -609,8 +664,13 @@ class BuildManifest:
         with self._lock:
             self._data["packages"].append(entry)
             self._data["updated_at"] = _now_iso()
-            self._save()
-        self._write_pending()          # disk I/O outside the data lock
+            saved = time.monotonic() - self._saved_at >= self._SAVE_EVERY
+            if saved:
+                self._save()
+            else:
+                self._dirty = True     # written by the next save, flush() or complete()
+        if saved:
+            self._write_pending()      # disk I/O outside the data lock
         debug("manifest: %s recorded as %s", spec.get("package", "?"), outcome)
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -619,6 +679,13 @@ class BuildManifest:
         """The package entries recorded so far (copies)."""
         with self._lock:
             return [dict(e) for e in self._data["packages"]]
+
+    def flush(self) -> None:
+        """Write the packages recorded since the last save (also at exit)."""
+        with self._lock:
+            if self._dirty:
+                self._save()
+        self._write_pending()
 
     def complete(self) -> None:
         """Mark the manifest as successfully completed and write a final save."""
@@ -636,6 +703,8 @@ class BuildManifest:
         so partial builds are preserved for inspection.
         """
         with self._lock:
+            if self._data["status"] == "complete":
+                return            # a step after the build failed, not the build
             self._data["status"] = "failed"
             self._data["updated_at"] = _now_iso()
             if package_name:
@@ -645,6 +714,18 @@ class BuildManifest:
             self._save()
         self._write_pending()
         debug("manifest: failed at package %s", package_name or "(unknown)")
+
+    def stopped(self, exc: BaseException) -> None:
+        """The build ended with *exc*: failed, unless it was a clean exit or the
+        manifest already says how it ended."""
+        if self.status != "in_progress" or (isinstance(exc, SystemExit)
+                                             and exc.code in (0, None)):
+            return
+        if isinstance(exc, SystemExit):
+            why = "exit %s" % str(exc.code)[:200]
+        else:
+            why = type(exc).__name__ + (": " + str(exc)[:200] if str(exc) else "")
+        self.fail(reason="stopped (%s)" % why)
 
     # ── Serialisation ─────────────────────────────────────────────────────────
 
@@ -668,9 +749,9 @@ class BuildManifest:
         ``_data`` under it). The expensive part — serialising the whole
         manifest — happens here under the lock so the snapshot is consistent,
         but the DISK I/O is handed to :meth:`_write` which runs under a
-        separate I/O lock: with ``--builders`` every package completion saves,
+        separate I/O lock: with ``--builders`` package completions save concurrently,
         and holding the data lock across ``os.replace`` serialised all
-        builders on disk latency. A monotonic sequence number makes the
+        builders on disk latency (add_package saves at most every _SAVE_EVERY seconds). A monotonic sequence number makes the
         file-on-disk converge on the NEWEST snapshot even when two writers
         race (the loser's older payload is discarded, never written over a
         newer one).
@@ -682,6 +763,7 @@ class BuildManifest:
         """
         self._seq += 1
         self._pending = (self._seq, json.dumps(self._data, indent=2) + "\n")
+        self._saved_at, self._dirty = time.monotonic(), False
 
     def _write_pending(self) -> None:
         """Write the newest serialised snapshot to disk (outside _lock)."""
@@ -710,7 +792,7 @@ class BuildManifest:
             # Update the ``bits-manifest-latest.json`` symlink atomically.
             # The symlink lives alongside the timestamped files inside MANIFESTS/.
             latest = os.path.join(self._manifest_dir, self._LATEST_SYMLINK)
-            tmp_link = latest + ".tmp"
+            tmp_link = "%s.%d.tmp" % (latest, os.getpid())   # another bits may be here too
             try:
                 if os.path.lexists(tmp_link):
                     os.unlink(tmp_link)
