@@ -24,11 +24,10 @@ from bits_helpers import store_integrity as si
 from bits_helpers.store_integrity import (
     LEDGER_SUBDIR,
     _ledger_path,
-    _tarball_name,
     record_tarball_checksum,
     verify_tarball_checksum,
 )
-from bits_helpers.utilities import resolve_store_path
+from bits_helpers.utilities import resolve_store_path, tarball_name
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -65,7 +64,7 @@ class TestLedgerPath(unittest.TestCase):
     def test_path_structure(self):
         spec = _make_spec()
         arch = spec["architecture"]
-        tarball = _tarball_name(spec, arch)
+        tarball = tarball_name(spec, arch)
         ledger = _ledger_path("/work", arch, spec["hash"], tarball)
         store_rel = resolve_store_path(arch, spec["hash"])
         expected = os.path.join("/work", LEDGER_SUBDIR, store_rel, tarball + ".sha256")
@@ -75,9 +74,9 @@ class TestLedgerPath(unittest.TestCase):
         spec_a = _make_spec(pkg_hash="aaaa" * 10)
         spec_b = _make_spec(pkg_hash="bbbb" * 10)
         arch = spec_a["architecture"]
-        tarball = _tarball_name(spec_a, arch)
+        tarball = tarball_name(spec_a, arch)
         path_a = _ledger_path("/work", arch, spec_a["hash"], tarball)
-        tarball_b = _tarball_name(spec_b, arch)
+        tarball_b = tarball_name(spec_b, arch)
         path_b = _ledger_path("/work", arch, spec_b["hash"], tarball_b)
         self.assertNotEqual(path_a, path_b)
 
@@ -96,11 +95,11 @@ class TestRecordTarballChecksum(unittest.TestCase):
 
     def _local_tar_path(self):
         store_rel = resolve_store_path(self.arch, self.spec["hash"])
-        tarball = _tarball_name(self.spec, self.arch)
+        tarball = tarball_name(self.spec, self.arch)
         return os.path.join(self.tmp, store_rel, tarball)
 
     def _ledger(self):
-        tarball = _tarball_name(self.spec, self.arch)
+        tarball = tarball_name(self.spec, self.arch)
         return _ledger_path(self.tmp, self.arch, self.spec["hash"], tarball)
 
     def test_records_correct_digest(self):
@@ -170,7 +169,7 @@ class TestVerifyTarballChecksum(unittest.TestCase):
         self.arch = self.spec["architecture"]
         content = b"legitimate tarball"
         store_rel = resolve_store_path(self.arch, self.spec["hash"])
-        tarball = _tarball_name(self.spec, self.arch)
+        tarball = tarball_name(self.spec, self.arch)
         self.local_tar = _write_file(
             os.path.join(self.tmp, store_rel, tarball), content
         )
@@ -258,7 +257,7 @@ class TestRoundTrip(unittest.TestCase):
         self.arch = self.spec["architecture"]
         content = b"genuine build artifact"
         store_rel = resolve_store_path(self.arch, self.spec["hash"])
-        tarball = _tarball_name(self.spec, self.arch)
+        tarball = tarball_name(self.spec, self.arch)
         self.local_tar = _write_file(
             os.path.join(self.tmp, store_rel, tarball), content
         )

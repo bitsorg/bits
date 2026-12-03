@@ -154,6 +154,11 @@ def ver_rev(spec):
   return "{}-{}".format(spec["version"], rev) if rev else spec["version"]
 
 
+def tarball_name(spec, architecture):
+  """The file name of *spec*'s tarball built for *architecture* (its effective one)."""
+  return "{}-{}.{}.tar.gz".format(spec["package"], ver_rev(spec), architecture)
+
+
 def human_bytes(n, units=("B", "KiB", "MiB", "GiB", "TiB"), sep=" "):
   """Bytes as a short human string. Default gives binary units with a space
   ('5.0 KiB', '0 B'); pass units=('B','K','M','G','T'), sep='' for the compact

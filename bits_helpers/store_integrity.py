@@ -57,7 +57,7 @@ import os
 from bits_helpers.checksum import checksum_file
 from bits_helpers.files import write_atomic
 from bits_helpers.log import debug, warning, error
-from bits_helpers.utilities import resolve_store_path, ver_rev
+from bits_helpers.utilities import resolve_store_path, tarball_name
 from bits_helpers.arch import effective_arch
 
 # Sub-directory inside $WORK_DIR that holds all ledger files.
@@ -67,11 +67,6 @@ LEDGER_SUBDIR = "STORE_CHECKSUMS"
 
 
 # ── Internal helpers ──────────────────────────────────────────────────────────
-
-def _tarball_name(spec: dict, arch: str) -> str:
-    """Return the tarball filename for *spec* on *arch*."""
-    return "{}-{}.{}.tar.gz".format(spec["package"], ver_rev(spec), arch)
-
 
 def _ledger_path(work_dir: str, arch: str, pkg_hash: str, tarball: str) -> str:
     """Return the absolute path to the ledger file for *tarball*.
@@ -112,7 +107,7 @@ def record_tarball_checksum(spec: dict, work_dir: str, build_arch: str) -> None:
     SHA-256) or a bug in the build hash computation.  The new digest wins.
     """
     arch = effective_arch(spec, build_arch)
-    tarball = _tarball_name(spec, arch)
+    tarball = tarball_name(spec, arch)
     store_rel = resolve_store_path(arch, spec["hash"])
     local_tar = os.path.join(work_dir, store_rel, tarball)
     ledger = _ledger_path(work_dir, arch, spec["hash"], tarball)
