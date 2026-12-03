@@ -4281,6 +4281,34 @@ def prepare_environment(args, cfg, workDir):
   return extra_env
 
 
+def start_manifest(args, packages, provider_dirs, workDir):
+  """Start the build manifest as args.manifest, with the providers in it, and make
+  sure what a build recorded is written even when it is aborted."""
+  # ── Build manifest initialisation ─────────────────────────────────────────
+  # The manifest is always written; it records every package, provider, and
+  # checksum so the build can be reproduced later with --from-manifest.
+  from bits_helpers.manifest import BuildManifest
+  args.manifest = BuildManifest(
+    work_dir          = workDir,
+    requested_packages= packages,
+    architecture      = args.architecture,
+    defaults          = args.defaults,
+    config_dir        = args.configDir,
+    config_commit     = os.environ.get("BITS_DIST_HASH", ""),
+    # This build's CVMFS layout: the publish places the whole closure with it.
+    cvmfs_templates   = getattr(args, "cvmfsTemplates", None),
+    # Use the last (top-level) requested package as the filename identifier.
+    # This mirrors how mainPackage = buildOrder[-1] is resolved later; using
+    # packages[-1] here avoids having to delay manifest creation until after
+    # the full dependency graph has been resolved.
+    target            = packages[-1] if packages else "",
+  )
+  import atexit
+  atexit.register(_flush_manifest, args.manifest)   # what an aborted build recorded
+  args.manifest.add_providers(provider_dirs)
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4530,28 +4558,7 @@ def doBuild(args, parser):
 
   extra_env = prepare_environment(args, cfg, workDir)
 
-  # ── Build manifest initialisation ─────────────────────────────────────────
-  # The manifest is always written; it records every package, provider, and
-  # checksum so the build can be reproduced later with --from-manifest.
-  from bits_helpers.manifest import BuildManifest
-  args.manifest = BuildManifest(
-    work_dir          = workDir,
-    requested_packages= packages,
-    architecture      = args.architecture,
-    defaults          = args.defaults,
-    config_dir        = args.configDir,
-    config_commit     = os.environ.get("BITS_DIST_HASH", ""),
-    # This build's CVMFS layout: the publish places the whole closure with it.
-    cvmfs_templates   = getattr(args, "cvmfsTemplates", None),
-    # Use the last (top-level) requested package as the filename identifier.
-    # This mirrors how mainPackage = buildOrder[-1] is resolved later; using
-    # packages[-1] here avoids having to delay manifest creation until after
-    # the full dependency graph has been resolved.
-    target            = packages[-1] if packages else "",
-  )
-  import atexit
-  atexit.register(_flush_manifest, args.manifest)   # what an aborted build recorded
-  args.manifest.add_providers(provider_dirs)
+  start_manifest(args, packages, provider_dirs, workDir)
 
   with DockerRunner(args.dockerImage, args.docker_extra_args, extra_env=extra_env,
                     extra_volumes=[f"{os.path.abspath(args.configDir)}:/pkgdist.bits:ro"] if args.docker else [],
