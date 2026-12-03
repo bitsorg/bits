@@ -4726,6 +4726,60 @@ def find_devel_packages(args, buildOrder):
   return develPkgs
 
 
+def announce_build_order(args, specs, buildOrder, develPkgs):
+  """Say in which order packages will be built, and from where each recipe comes, when
+  a build plugin is used (the legacy build prints its plan instead); and name the
+  packages in development mode."""
+  if buildOrder:
+    if args.onlyDeps:
+      builtPackages = buildOrder[:-1]
+    else:
+      builtPackages = buildOrder
+    # Expand %(version)s etc. in the tag for this display only. Per-spec tag
+    # resolution (resolve_tag, further below) hasn't run yet here, so a templated
+    # tag like "v%(version)s" would otherwise print raw. strict=False makes it
+    # best-effort: unknown placeholders are left as-is and it never aborts.
+    def _display_ref(pkg):
+      spec = specs[pkg]
+      return resolve_spec_data(spec, str(spec.get("tag", spec.get("version", "?"))),
+                               args.defaults, strict=False)
+    if args.plugin != "legacy" and len(builtPackages) > 1:
+      # The legacy build prints its plan instead (further below).
+      # One row per package as (name/ref, source); source is the recipe origin
+      # "repo@commit" (already includes its own '@'), or the devel marker. Align
+      # the source column so a long build order is easy to scan, e.g.:
+      #   - CMake/3.30.6   [lcg.bits@c4087be6c3]
+      #   - Boost/1.90.0   [lcg.bits@c4087be6c3]
+      #   - MyPkg/feature  [development package]
+      def _build_row(pkg):
+        label = "{}/{}".format(pkg, _display_ref(pkg))
+        # noqa on next line: `develPkgs` is defined above in the enclosing scope
+        # (2733/2737); ruff's F821 is a false positive confused by the later
+        # `del develPkgs`, but this closure only runs before that del.
+        source = ("development package" if pkg in develPkgs  # noqa: F821
+                  else specs[pkg].get("recipe_source", "?"))
+        return label, source
+      _rows = [_build_row(x) for x in builtPackages if x != "defaults-release"]
+      _w = max((len(label) for label, _ in _rows), default=0)
+      banner("Packages will be built in the following order:\n - %s",
+             "\n - ".join("{}  [{}]".format(label.ljust(_w), source)
+                          for label, source in _rows))
+    elif len(builtPackages) <= 1:
+      banner("No dependencies of package %s to build.", buildOrder[-1])
+
+
+  if develPkgs:
+    banner("You have packages in development mode (%s).\n"
+           "This means their source code can be freely modified under:\n\n"
+           "  %s/<package_name>\n\n"
+           "bits does not automatically update such packages to avoid work loss.\n"
+           "In most cases this is achieved by doing in the package source directory:\n\n"
+           "  git pull --rebase\n",
+           ", ".join(develPkgs),
+           os.getcwd())
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4990,53 +5044,7 @@ def doBuild(args, parser):
 
   develPkgs = find_devel_packages(args, buildOrder)
 
-  if buildOrder:
-    if args.onlyDeps:
-      builtPackages = buildOrder[:-1]
-    else:
-      builtPackages = buildOrder
-    # Expand %(version)s etc. in the tag for this display only. Per-spec tag
-    # resolution (resolve_tag, further below) hasn't run yet here, so a templated
-    # tag like "v%(version)s" would otherwise print raw. strict=False makes it
-    # best-effort: unknown placeholders are left as-is and it never aborts.
-    def _display_ref(pkg):
-      spec = specs[pkg]
-      return resolve_spec_data(spec, str(spec.get("tag", spec.get("version", "?"))),
-                               args.defaults, strict=False)
-    if args.plugin != "legacy" and len(builtPackages) > 1:
-      # The legacy build prints its plan instead (further below).
-      # One row per package as (name/ref, source); source is the recipe origin
-      # "repo@commit" (already includes its own '@'), or the devel marker. Align
-      # the source column so a long build order is easy to scan, e.g.:
-      #   - CMake/3.30.6   [lcg.bits@c4087be6c3]
-      #   - Boost/1.90.0   [lcg.bits@c4087be6c3]
-      #   - MyPkg/feature  [development package]
-      def _build_row(pkg):
-        label = "{}/{}".format(pkg, _display_ref(pkg))
-        # noqa on next line: `develPkgs` is defined above in the enclosing scope
-        # (2733/2737); ruff's F821 is a false positive confused by the later
-        # `del develPkgs`, but this closure only runs before that del.
-        source = ("development package" if pkg in develPkgs  # noqa: F821
-                  else specs[pkg].get("recipe_source", "?"))
-        return label, source
-      _rows = [_build_row(x) for x in builtPackages if x != "defaults-release"]
-      _w = max((len(label) for label, _ in _rows), default=0)
-      banner("Packages will be built in the following order:\n - %s",
-             "\n - ".join("{}  [{}]".format(label.ljust(_w), source)
-                          for label, source in _rows))
-    elif len(builtPackages) <= 1:
-      banner("No dependencies of package %s to build.", buildOrder[-1])
-
-
-  if develPkgs:
-    banner("You have packages in development mode (%s).\n"
-           "This means their source code can be freely modified under:\n\n"
-           "  %s/<package_name>\n\n"
-           "bits does not automatically update such packages to avoid work loss.\n"
-           "In most cases this is achieved by doing in the package source directory:\n\n"
-           "  git pull --rebase\n",
-           ", ".join(develPkgs),
-           os.getcwd())
+  announce_build_order(args, specs, buildOrder, develPkgs)
 
   # Check before storeHashes can inject a hash as force_revision.
   untrackedTargets = sorted({d for s in specs.values()
