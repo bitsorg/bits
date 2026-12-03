@@ -3737,6 +3737,41 @@ def resolve_scheduling_options(args, defaultsMeta):
         else str(_cp).strip().lower() in ("1", "true", "yes", "on")
 
 
+def resolve_reuse_policy(args, defaultsMeta, _reuse_from_policy):
+  """Settle args.reusePolicy: --reuse-policy, else the policy given with --reuse-from
+  (*_reuse_from_policy*), else the defaults', else strict. Stops when the two given
+  disagree, or when a relaxed policy would be published."""
+  # Reuse policy (strict/relaxed) for the --reuse-from module overlay. Strict
+  # reuses only on exact content-hash match (publishable); relaxed matches any
+  # version in the one-release overlay (loose provenance, non-publishable).
+  # An explicit --reuse-policy is canonical; the --reuse-from '::policy' suffix
+  # is sugar. If both are given they must agree; otherwise the suffix fills in.
+  # Precedence: --reuse-policy > --reuse-from ::policy > defaults > strict.
+  if getattr(args, "reusePolicy", None) is not None and _reuse_from_policy \
+     and args.reusePolicy != _reuse_from_policy:
+    dieOnError(True,
+               "--reuse-policy %s conflicts with --reuse-from ...::%s; "
+               "specify the policy once." % (args.reusePolicy, _reuse_from_policy))
+  if getattr(args, "reusePolicy", None) is None:
+    args.reusePolicy = _reuse_from_policy \
+        or str(system_option(defaultsMeta, "reuse_policy", "strict")).strip().lower()
+  if args.reusePolicy not in ("strict", "relaxed"):
+    args.reusePolicy = "strict"
+  # Publish guard: relaxed builds are loose-provenance (their closure includes
+  # unverified deployed binaries) and must never reach a write store / publish
+  # pipeline. Refuse early and clearly.
+  if args.reusePolicy == "relaxed" and getattr(args, "writeStore", ""):
+    dieOnError(True,
+               "--reuse-policy relaxed produces loose-provenance artifacts that cannot be "
+               "published. Drop --write-store, or rebuild with --reuse-policy strict.")
+  if (getattr(args, "symlinkPackagesFrom", None)
+      and getattr(args, "symlinkPolicy", "strict") == "relaxed"
+      and getattr(args, "writeStore", "")):
+    dieOnError(True,
+               "--symlink-policy relaxed produces loose-provenance artifacts that cannot be "
+               "published. Drop --write-store, or use --symlink-policy strict.")
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4221,38 +4256,8 @@ def doBuild(args, parser):
   if getattr(args, "confineWorkDir", False) and not getattr(args, "docker", False):
     warning("--confine-work-dir needs --docker: the build is not confined")
   resolve_trust_options(args, defaultsMeta)
-
   resolve_scheduling_options(args, defaultsMeta)
-
-  # Reuse policy (strict/relaxed) for the --reuse-from module overlay. Strict
-  # reuses only on exact content-hash match (publishable); relaxed matches any
-  # version in the one-release overlay (loose provenance, non-publishable).
-  # An explicit --reuse-policy is canonical; the --reuse-from '::policy' suffix
-  # is sugar. If both are given they must agree; otherwise the suffix fills in.
-  # Precedence: --reuse-policy > --reuse-from ::policy > defaults > strict.
-  if getattr(args, "reusePolicy", None) is not None and _reuse_from_policy \
-     and args.reusePolicy != _reuse_from_policy:
-    dieOnError(True,
-               "--reuse-policy %s conflicts with --reuse-from ...::%s; "
-               "specify the policy once." % (args.reusePolicy, _reuse_from_policy))
-  if getattr(args, "reusePolicy", None) is None:
-    args.reusePolicy = _reuse_from_policy \
-        or str(system_option(defaultsMeta, "reuse_policy", "strict")).strip().lower()
-  if args.reusePolicy not in ("strict", "relaxed"):
-    args.reusePolicy = "strict"
-  # Publish guard: relaxed builds are loose-provenance (their closure includes
-  # unverified deployed binaries) and must never reach a write store / publish
-  # pipeline. Refuse early and clearly.
-  if args.reusePolicy == "relaxed" and getattr(args, "writeStore", ""):
-    dieOnError(True,
-               "--reuse-policy relaxed produces loose-provenance artifacts that cannot be "
-               "published. Drop --write-store, or rebuild with --reuse-policy strict.")
-  if (getattr(args, "symlinkPackagesFrom", None)
-      and getattr(args, "symlinkPolicy", "strict") == "relaxed"
-      and getattr(args, "writeStore", "")):
-    dieOnError(True,
-               "--symlink-policy relaxed produces loose-provenance artifacts that cannot be "
-               "published. Drop --write-store, or use --symlink-policy strict.")
+  resolve_reuse_policy(args, defaultsMeta, _reuse_from_policy)
 
   # Snapshot the resolved build knobs now that the resolution phase above has
   # settled them, so downstream reads use typed cfg.<knob> instead of repeating
