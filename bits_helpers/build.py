@@ -3648,6 +3648,17 @@ def latest_alias_note(package, spec, build_family):
   return "\n\n(%s/latest-%s enters the newest build of this family.)" % (package, build_family)
 
 
+def system_option(defaults_meta, key, default):
+  """*key* of the defaults' system: section, else of the defaults themselves, else *default*."""
+  system = defaults_meta.get("system", {}) or {}
+  return system[key] if key in system else defaults_meta.get(key, default)
+
+
+def truthy(value):
+  """Whether a defaults value says yes: 1, true, yes or on, in any case. None says no."""
+  return str(value).strip().lower() in ("1", "true", "yes", "on") if value is not None else False
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -3998,12 +4009,6 @@ def doBuild(args, parser):
   # so, unlike `env:`, they are NOT folded into any package hash and changing
   # them never triggers a rebuild. For backward compatibility a bare top-level
   # key is still honoured (system: wins).
-  _system = defaultsMeta.get("system", {}) or {}
-  def _system_opt(key, top_default):
-    if key in _system:
-      return _system[key]
-    return defaultsMeta.get(key, top_default)
-
   # CVMFS publish-path templates declared by the group under system: (never
   # affect a package hash), recorded in .meta.json.cvmfs_templates so the publish
   # pipeline and the pre-build reserve (`bits cvmfs-path`) resolve the same path.
@@ -4065,7 +4070,7 @@ def doBuild(args, parser):
   # `sandbox:` (on/off), turns on sandbox-exec for a macOS build outside Docker.
   if getattr(args, "sandbox", None) is None:
     from bits_helpers.sandbox import default_mode
-    args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), _system_opt("sandbox", None),
+    args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), system_option(defaultsMeta, "sandbox", None),
                                 bool(getattr(args, "docker", False)))
   # A sandbox that cannot run, or a path its profile cannot hold: said now, not at
   # the first package built.
@@ -4074,13 +4079,13 @@ def doBuild(args, parser):
     _why = refusal_at_start(args)
     dieOnError(bool(_why), "sandbox: %s" % _why)
   # The cache of sources builds download themselves (issue #129), if any.
-  args.fetchCache = fetch_cache.cache_name(_system_opt("fetch_cache", None))
+  args.fetchCache = fetch_cache.cache_name(system_option(defaultsMeta, "fetch_cache", None))
   # Tests of the top package (--run-tests, or run_tests: under system:). Not hashed.
   if getattr(args, "runTests", None) is None:
-    args.runTests = str(_system_opt("run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
+    args.runTests = str(system_option(defaultsMeta, "run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
   args.testRunId = "%d-%d" % (time.time(), os.getpid())   # ties a result to this run
   if getattr(args, "sandboxNetwork", None) is None:
-    _dn = _system_opt("sandbox_network", "on")
+    _dn = system_option(defaultsMeta, "sandbox_network", "on")
     if isinstance(_dn, bool):
       _dn = "on" if _dn else "off"
     args.sandboxNetwork = str(_dn).strip().lower()
@@ -4090,7 +4095,7 @@ def doBuild(args, parser):
   # Memory budgeting is unaffected (see effective_jobs).
   if getattr(args, "oversubscribe", None) is None:
     try:
-      args.oversubscribe = float(_system_opt("build_oversubscribe", 1.0))
+      args.oversubscribe = float(system_option(defaultsMeta, "build_oversubscribe", 1.0))
     except (TypeError, ValueError):
       args.oversubscribe = 1.0
 
@@ -4103,7 +4108,7 @@ def doBuild(args, parser):
   # available_memory_mib(), this also makes builds self-throttle instead of
   # being OOM-killed inside a --memory-limited container.
   from bits_helpers.memory import parse_memory as _parse_mem
-  _mpjd = _system_opt("mem_per_job_default", "2 GiB")
+  _mpjd = system_option(defaultsMeta, "mem_per_job_default", "2 GiB")
   if str(_mpjd).strip().lower() in ("0", "off", "false", "no", "none", ""):
     args.memPerJobDefault = 0
   else:
@@ -4136,10 +4141,8 @@ def doBuild(args, parser):
   # Trusted-reuse policy from the active defaults (system:), non-hashed. Lets a
   # community turn on signed reuse + point at its common manifest once, so a bare
   # `bits build` gets it. Precedence: CLI > system:.
-  def _truthy(v):
-    return str(v).strip().lower() in ("1", "true", "yes", "on") if v is not None else False
   if not getattr(args, "trustManifest", None):
-    _tm = _system_opt("trust_manifest", None)
+    _tm = system_option(defaultsMeta, "trust_manifest", None)
     if _tm:
       args.trustManifest = str(_tm).strip()
   if getattr(args, "docker", False) and os.environ.get("BITS_BUILD_WORK_DIR"):
@@ -4152,8 +4155,8 @@ def doBuild(args, parser):
   # but the store has no signed manifest, the reuse gate degrades to a rebuild
   # (see trusted_reuse_index), so this never breaks an uncertified store.
   if getattr(args, "requireSignedReuse", None) is None:
-    _rsr = _system_opt("require_signed_reuse", None)
-    args.requireSignedReuse = _truthy(_rsr) if _rsr is not None else True
+    _rsr = system_option(defaultsMeta, "require_signed_reuse", None)
+    args.requireSignedReuse = truthy(_rsr) if _rsr is not None else True
   # Disabling the gate while a remote store is configured means recalled
   # tarballs are unpacked AND their relocate-me.sh executed with NO
   # verification at all — anyone who can write (or MITM, with --insecure) the
@@ -4166,7 +4169,7 @@ def doBuild(args, parser):
             "--require-signed-reuse or system: require_signed_reuse: true.",
             args.remoteStore)
   if not getattr(args, "trustGroups", None):
-    _tg = _system_opt("trust_groups", None)
+    _tg = system_option(defaultsMeta, "trust_groups", None)
     if _tg:
       args.trustGroups = str(_tg).strip()
   # If signed reuse is on but no manifest was given, derive it from the (http[s])
@@ -4178,7 +4181,7 @@ def doBuild(args, parser):
   if getattr(args, "requireSignedReuse", False) and not getattr(args, "trustManifest", None):
     _srcs, _guessed = stores_trust_manifest_srcs(
       getattr(args, "remoteStore", ""),
-      _system_opt("trust_manifest_prefix", "MANIFESTS/common-manifest"),
+      system_option(defaultsMeta, "trust_manifest_prefix", "MANIFESTS/common-manifest"),
       getattr(args, "s3Endpoint", None), getattr(args, "workDir", None), trust_arches(args))
     if _guessed:
       args._guessedTrustManifests = _guessed     # names guessed, may not exist
@@ -4195,7 +4198,7 @@ def doBuild(args, parser):
   # above — JOBS never feeds a package hash, so this changes wall time only.
   # Precedence: --unleash-final/--no-unleash-final > system.build_unleash_final > on.
   if getattr(args, "unleashFinal", None) is None:
-    _uf = _system_opt("build_unleash_final", True)
+    _uf = system_option(defaultsMeta, "build_unleash_final", True)
     args.unleashFinal = _uf if isinstance(_uf, bool) \
         else str(_uf).strip().lower() in ("1", "true", "yes", "on")
 
@@ -4203,7 +4206,7 @@ def doBuild(args, parser):
   # order only, never build output). Precedence: explicit flag >
   # system.build_critical_path_schedule > on.
   if getattr(args, "criticalPathSchedule", None) is None:
-    _cp = _system_opt("build_critical_path_schedule", True)
+    _cp = system_option(defaultsMeta, "build_critical_path_schedule", True)
     args.criticalPathSchedule = _cp if isinstance(_cp, bool) \
         else str(_cp).strip().lower() in ("1", "true", "yes", "on")
 
@@ -4220,7 +4223,7 @@ def doBuild(args, parser):
                "specify the policy once." % (args.reusePolicy, _reuse_from_policy))
   if getattr(args, "reusePolicy", None) is None:
     args.reusePolicy = _reuse_from_policy \
-        or str(_system_opt("reuse_policy", "strict")).strip().lower()
+        or str(system_option(defaultsMeta, "reuse_policy", "strict")).strip().lower()
   if args.reusePolicy not in ("strict", "relaxed"):
     args.reusePolicy = "strict"
   # Publish guard: relaxed builds are loose-provenance (their closure includes
@@ -4769,23 +4772,23 @@ def doBuild(args, parser):
   # or fails the build and is stopped at process exit. Runtime only — no hash
   # impact. Runs for sequential and --builders builds alike.
   _mon_url = (cfg.monitor_url or os.environ.get("METRICS_URL")
-              or _system_opt("monitor_url", None))
+              or system_option(defaultsMeta, "monitor_url", None))
   _mon_on = cfg.monitor
   if _mon_on is None:
-    _sys_mon = _system_opt("monitor", None)
+    _sys_mon = system_option(defaultsMeta, "monitor", None)
     # Default ON when a metrics endpoint is configured (e.g. $METRICS_URL under
     # bits-console) so no CLI flag is needed — a plain `bits build` with
     # METRICS_URL set just works, and an older bits without --monitor is
     # unaffected. Explicit --monitor/--no-monitor or system 'monitor' still win.
-    _mon_on = _truthy(_sys_mon) if _sys_mon is not None else bool(_mon_url)
+    _mon_on = truthy(_sys_mon) if _sys_mon is not None else bool(_mon_url)
   if _mon_on and _mon_url:
     try:
       from bits_helpers import monitor as _bits_monitor
       _bits_monitor.start_monitor(
           url=_mon_url,
-          instance=cfg.monitor_instance or _system_opt("monitor_instance", None),
-          interval=float(cfg.monitor_interval or _system_opt("monitor_interval", 15) or 15),
-          disk_interval=float(cfg.monitor_disk_interval or _system_opt("monitor_disk_interval", 60) or 60),
+          instance=cfg.monitor_instance or system_option(defaultsMeta, "monitor_instance", None),
+          interval=float(cfg.monitor_interval or system_option(defaultsMeta, "monitor_interval", 15) or 15),
+          disk_interval=float(cfg.monitor_disk_interval or system_option(defaultsMeta, "monitor_disk_interval", 60) or 60),
           sw_dir=abspath(args.workDir))
       import atexit as _atexit
       _atexit.register(_bits_monitor.stop_monitor)
@@ -5040,7 +5043,7 @@ def doBuild(args, parser):
     args.manifest.complete()
     banner("Build manifest written to:\n  %s", args.manifest.path)
     _report_reuse(args, mainPackage, _mon_url if _mon_on else None,
-                  lambda: cfg.monitor_instance or _system_opt("monitor_instance", None))
+                  lambda: cfg.monitor_instance or system_option(defaultsMeta, "monitor_instance", None))
     if getattr(args, "signManifest", None):
       from bits_helpers import trust
       sig = trust.sign_manifest(args.manifest.path, args.signManifest)
