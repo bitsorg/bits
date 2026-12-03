@@ -213,5 +213,96 @@ class TestResolvePublishTemplates(unittest.TestCase):
     self.assertEqual(self.templates(meta, "main")["prefix"], "/cvmfs/sw.example.org/x")
 
 
+class TestResolveReuseSource(unittest.TestCase):
+  LAYOUT = {"module_path": "/cvmfs/r/Modules/modulefiles", "install_path": "/cvmfs/r/Packages"}
+
+  def resolve(self, layout=None, env=None, **given):
+    args = Namespace(**dict(dict(reuseFrom=None, reusePolicy=None, architecture="a"), **given))
+    with mock.patch.dict("os.environ", {"BITS_REUSE_FROM": env or "", "BITS_CVMFS_PREFIX": ""}), \
+         mock.patch.object(build, "warning") as warned, mock.patch("bits_helpers.log.error"), \
+         mock.patch("os.path.isdir", return_value=True):
+      policy = build.resolve_reuse_source(args, {}, layout, "a", "main")
+    return args.reuseFrom, policy, warned
+
+  def test_nothing_given_reuses_nothing(self):
+    self.assertEqual(self.resolve()[:2], (None, None))
+
+  def test_cvmfs_is_the_modules_path_of_the_layout(self):
+    self.assertEqual(self.resolve(self.LAYOUT, reuseFrom="cvmfs")[:2],
+                     ("/cvmfs/r/Modules/modulefiles", None))
+    self.assertEqual(self.resolve(self.LAYOUT, reuseFrom="cvmfs::relaxed")[:2],
+                     ("/cvmfs/r/Modules/modulefiles", "relaxed"))
+    self.assertEqual(self.resolve(reuseFrom="/abs/modules::strict")[:2], ("/abs/modules", "strict"))
+
+  def test_given_but_not_usable_stops_the_build(self):
+    for bad in ("cvmfs", "relative/path"):       # no layout; not absolute
+      with self.assertRaises(SystemExit):
+        self.resolve(reuseFrom=bad)
+
+  def test_the_environment_default_gives_way(self):
+    self.assertEqual(self.resolve(self.LAYOUT, env="cvmfs::relaxed")[:2],
+                     ("/cvmfs/r/Modules/modulefiles", "relaxed"))
+    # an explicit --reuse-policy wins over the suffix of the default
+    self.assertEqual(self.resolve(self.LAYOUT, env="cvmfs::relaxed", reusePolicy="strict")[:2],
+                     ("/cvmfs/r/Modules/modulefiles", None))
+    # recipes without a CVMFS layout: the default is skipped, with a warning
+    got = self.resolve(env="cvmfs::relaxed")
+    self.assertEqual(got[:2], (None, None))
+    got[2].assert_called_once()
+    # an empty --reuse-from turns the default off
+    self.assertEqual(self.resolve(self.LAYOUT, env="cvmfs", reuseFrom="")[:2], (None, None))
+
+  def test_the_environment_default_to_a_missing_tree_is_skipped(self):
+    args = Namespace(reuseFrom=None, reusePolicy=None, architecture="a")
+    with mock.patch.dict("os.environ", {"BITS_REUSE_FROM": "/not/there::relaxed"}), \
+         mock.patch.object(build, "warning") as warned:
+      policy = build.resolve_reuse_source(args, {}, None, "a", "main")
+    self.assertEqual((args.reuseFrom, policy), (None, None))
+    warned.assert_called_once()
+
+
+class TestImportReuseOverlay(unittest.TestCase):
+  def run_import(self, result=None, layout=None, **given):
+    args = Namespace(**dict(dict(reuseFrom=None, symlinkPackagesFrom=None, architecture="a"),
+                            **given))
+    with mock.patch("bits_helpers.cvmfs_import.import_trusted_release",
+                    return_value=result or {}) as imported, \
+         mock.patch.object(build, "warning") as warned, mock.patch.object(build, "info"), \
+         mock.patch("bits_helpers.log.error"):
+      build.import_reuse_overlay(args, layout, "/w")
+    return args, imported, warned
+
+  def test_nothing_to_reuse_imports_nothing(self):
+    args, imported, _ = self.run_import()
+    imported.assert_not_called()
+    self.assertEqual((args.reuseOverlay, args.reuseBuildId, args.reuseCvmfsBase), (None,) * 3)
+
+  def test_a_closed_release_becomes_the_overlay(self):
+    result = {"build_id": "b1", "overlay_path": "/w/MODULES/b1", "written": ["x/1"]}
+    args, imported, _ = self.run_import(result, {"install_path": "/cvmfs/r/Packages"},
+                                        reuseFrom="/cvmfs/r/Modules/modulefiles")
+    self.assertEqual(imported.call_args[0], ("/cvmfs/r/Modules/modulefiles", "/cvmfs/r/Packages",
+                                             "a", "/w/MODULES"))
+    self.assertEqual((args.reuseOverlay, args.reuseBuildId, args.reuseCvmfsBase),
+                     ("/w/MODULES/b1", "b1", "/cvmfs/r/Packages"))
+
+  def test_without_a_layout_the_packages_root_follows_the_modules_path(self):
+    _, imported, _ = self.run_import({"build_id": None, "dangling": ["y"]},
+                                     reuseFrom="/d/Modules/modulefiles")
+    self.assertEqual(imported.call_args[0][1], "/d/Packages")
+    with self.assertRaises(SystemExit):           # no layout and no such path: no root
+      self.run_import(reuseFrom="/d/elsewhere")
+
+  def test_a_release_that_is_not_closed_is_not_used(self):
+    args, _, warned = self.run_import({"build_id": None, "dangling": ["y/2"]},
+                                      {"install_path": "/p"}, reuseFrom="/m")
+    self.assertEqual((args.reuseOverlay, args.reuseBuildId, args.reuseCvmfsBase), (None,) * 3)
+    warned.assert_called_once()
+
+  def test_symlink_packages_from_must_be_a_directory(self):
+    with self.assertRaises(SystemExit):
+      self.run_import(symlinkPackagesFrom="/not/there")
+
+
 if __name__ == "__main__":
   unittest.main()
