@@ -4379,6 +4379,75 @@ def start_host_monitor(args, cfg, defaultsMeta):
   return _mon_url, _mon_on
 
 
+def make_scheduler(args, cfg, buildOrder, workDir):
+  """The scheduler for a build with more than one builder and something to build, else
+  None. With --auto-resources it loads the statistics of an earlier run and turns
+  resource monitoring on; with --build-nice it gets a nice ladder and its watchdog."""
+  scheduler = None
+  if (args.builders > 1) and buildOrder:
+    from bits_helpers.scheduler import Scheduler
+    from bits_helpers.log import logger
+
+    # --- Self-tuning resource stats (P3) --------------------------------------
+    # When building many packages in parallel, hand the scheduler per-package
+    # CPU/RAM estimates so its ResourceManager only admits a new build when the
+    # machine still has budget — preventing N heavy builds from starting at once
+    # and thrashing the node.  We auto-load the stats file a previous run left
+    # behind (re-stamped for this machine), and auto-enable monitoring so the
+    # current run refreshes it.
+    #
+    # This measurement-driven gating is OPT-IN (--auto-resources), off by
+    # default: without it, concurrency is bounded purely by --builders, which is
+    # more predictable.  Explicit --resources / --resource-monitoring still take
+    # precedence and work regardless of the flag.
+    if cfg.auto_resources:
+      if not args.resources:
+        from bits_helpers.build_stats import autoload_stats_path
+        _auto_stats = autoload_stats_path(workDir, args.architecture)
+        if _auto_stats:
+          args.resources = _auto_stats
+          info("Auto-loaded build resource stats from a previous run: %s", _auto_stats)
+      if not args.resourceMonitoring:
+        try:
+          import psutil  # noqa: F401  (availability probe only)
+          args.resourceMonitoring = True
+          debug("Enabled resource monitoring (--builders > 1) to record build stats")
+        except Exception:  # pylint: disable=broad-except
+          debug("psutil unavailable; resource monitoring stays off")
+
+    scheduler = Scheduler(args.builders, logDelegate=logger, buildStats=args.resources,
+                          parallelDownloads=max(1, cfg.parallel_downloads),
+                          criticalPath=cfg.critical_path_schedule)
+
+    # Collect concise per-package failures during the run so we can write a
+    # readable summary at the end (write_failure_summary), instead of leaving the
+    # user to scroll the full verbose error dump.
+    import threading as _threading
+    scheduler.buildFailures = []
+    scheduler.buildFailuresLock = _threading.Lock()
+
+    # Optionally stagger concurrent build jobs across OS 'nice' levels so CPU
+    # contention degrades gracefully (lead build at nice 0, others niced down).
+    # OPT-IN (--build-nice), off by default: the default --builders path does no
+    # command wrapping and starts no renice-watchdog thread.
+    scheduler.nice_ladder = None
+    scheduler.renice_watchdog = None
+    if getattr(args, "buildNice", False):
+      from bits_helpers.nice_ladder import NiceLadder, ReniceWatchdog
+      scheduler.nice_ladder = NiceLadder(args.builders, step=getattr(args, "buildNiceStep", 5))
+      info("Build nice-ladder enabled (--build-nice): %d slots, step %d (lead build at nice 0).",
+           args.builders, getattr(args, "buildNiceStep", 5))
+      # A build backed off by the ladder can become the last straggler and
+      # crawl; a watchdog boosts the longest such build back to full speed, one
+      # at a time.  Native builds are reniced toward 0; docker builds (each in
+      # its own named container) get their cgroup cpu-shares restored via
+      # `docker update`.
+      _boost_after = getattr(args, "buildNiceBoostAfter", 600)
+      if _boost_after:
+        scheduler.renice_watchdog = ReniceWatchdog(boost_after=_boost_after, log=info).start()
+  return scheduler
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5035,68 +5104,7 @@ def doBuild(args, parser):
 
   _mon_url, _mon_on = start_host_monitor(args, cfg, defaultsMeta)
 
-  scheduler = None
-  if (args.builders > 1) and buildOrder:
-    from bits_helpers.scheduler import Scheduler
-    from bits_helpers.log import logger
-
-    # --- Self-tuning resource stats (P3) --------------------------------------
-    # When building many packages in parallel, hand the scheduler per-package
-    # CPU/RAM estimates so its ResourceManager only admits a new build when the
-    # machine still has budget — preventing N heavy builds from starting at once
-    # and thrashing the node.  We auto-load the stats file a previous run left
-    # behind (re-stamped for this machine), and auto-enable monitoring so the
-    # current run refreshes it.
-    #
-    # This measurement-driven gating is OPT-IN (--auto-resources), off by
-    # default: without it, concurrency is bounded purely by --builders, which is
-    # more predictable.  Explicit --resources / --resource-monitoring still take
-    # precedence and work regardless of the flag.
-    if cfg.auto_resources:
-      if not args.resources:
-        from bits_helpers.build_stats import autoload_stats_path
-        _auto_stats = autoload_stats_path(workDir, args.architecture)
-        if _auto_stats:
-          args.resources = _auto_stats
-          info("Auto-loaded build resource stats from a previous run: %s", _auto_stats)
-      if not args.resourceMonitoring:
-        try:
-          import psutil  # noqa: F401  (availability probe only)
-          args.resourceMonitoring = True
-          debug("Enabled resource monitoring (--builders > 1) to record build stats")
-        except Exception:  # pylint: disable=broad-except
-          debug("psutil unavailable; resource monitoring stays off")
-
-    scheduler = Scheduler(args.builders, logDelegate=logger, buildStats=args.resources,
-                          parallelDownloads=max(1, cfg.parallel_downloads),
-                          criticalPath=cfg.critical_path_schedule)
-
-    # Collect concise per-package failures during the run so we can write a
-    # readable summary at the end (write_failure_summary), instead of leaving the
-    # user to scroll the full verbose error dump.
-    import threading as _threading
-    scheduler.buildFailures = []
-    scheduler.buildFailuresLock = _threading.Lock()
-
-    # Optionally stagger concurrent build jobs across OS 'nice' levels so CPU
-    # contention degrades gracefully (lead build at nice 0, others niced down).
-    # OPT-IN (--build-nice), off by default: the default --builders path does no
-    # command wrapping and starts no renice-watchdog thread.
-    scheduler.nice_ladder = None
-    scheduler.renice_watchdog = None
-    if getattr(args, "buildNice", False):
-      from bits_helpers.nice_ladder import NiceLadder, ReniceWatchdog
-      scheduler.nice_ladder = NiceLadder(args.builders, step=getattr(args, "buildNiceStep", 5))
-      info("Build nice-ladder enabled (--build-nice): %d slots, step %d (lead build at nice 0).",
-           args.builders, getattr(args, "buildNiceStep", 5))
-      # A build backed off by the ladder can become the last straggler and
-      # crawl; a watchdog boosts the longest such build back to full speed, one
-      # at a time.  Native builds are reniced toward 0; docker builds (each in
-      # its own named container) get their cgroup cpu-shares restored via
-      # `docker update`.
-      _boost_after = getattr(args, "buildNiceBoostAfter", 600)
-      if _boost_after:
-        scheduler.renice_watchdog = ReniceWatchdog(boost_after=_boost_after, log=info).start()
+  scheduler = make_scheduler(args, cfg, buildOrder, workDir)
 
   # --- Stale sentinel cleanup -------------------------------------------------
   # Before the prefetch pool starts: the claims a killed run left, not a live one's.
