@@ -284,8 +284,15 @@ produces. No new module-level state.
 | 5.7c | The package list and what follows it → `resolve_packages` (the whole container block and the two stops after it), `prepare_specs` | 103 | done |
 | 5.7d | Development packages, sources and hashes → `find_devel_packages`, `announce_build_order`, `warn_untracked_dependencies`, `set_sources`, `resolve_hash_inputs` (with its nested function; one line added so it can return the branch for an empty order) | 143 | done |
 | 5.7e | The last two → `load_defaults` (with the reader function the two parses share), `run_scheduled_builds` (the same text four spaces to the left). **`doBuild` is done:** 212 lines, 119 of them code, the rest comments. What stays in it: the three early exits, the loop context and the loop itself. `identify_recipes` returns a value `doBuild` no longer uses | 113 | done |
-| 5.8 | `build_one_package` (1,082 lines): its own survey | | |
+| 5.8 | `build_one_package` (1,082 lines, eleven steps, seven early returns). **Done:** the last three steps before the hand-over → `prepare_build_script`, `package_environment`, `package_build_command` | 321 | started |
+| 5.8b | Left without an early return: hashes (20 lines), revisions known from tarballs with picking the revision (they share two values and belong together, 230), the hand-over (19) | 270 | |
+| 5.8c | Left with early returns (reuse by symlinks or from a deployment; development hash; already installed; cached or stored tarball): the new function returns true when the package is settled and `build_one_package` returns. `_handle_already_installed` (106 lines, used by two steps) becomes a module function first | 470 | to be shown before it is written |
 | 5.9 | When three extracted functions belong together they move to a module (`build_trust.py`, `build_reuse.py`) | | |
+
+For `build_one_package` the dry run proves nothing (it stops before). Instead the mocked builds
+of `tests/test_build.py` are recorded before and after: every file written (three complete
+`build.sh`, 106 kB) and every build command with its environment must be identical
+(`scripts/bits/reorg-golden-build.sh` in the workspace).
 
 Each patch moves text as it is; a function takes `args` and what it reads. Proof beyond the
 usual: a dry run (`bits build --dry-run --debug cppgsl`) compared before and after, its log
@@ -403,4 +410,4 @@ up that the list of rule 2 did not have.
 | 2 | done 2026-12-03 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test; 2.8 passed over, improvements noted |
 | 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
 | 4 | done 2026-12-03 | | 4.2 done; 4.3 and 4.4 already so; 4.5 goes with phase 5 |
-| 5 | started 2026-12-03 | | 5.0 to 5.7 done; `doBuild` 1,305 → 212 lines, 34 functions taken out, each with tests in `tests/test_build_options.py`. Next: 5.8, `build_one_package` |
+| 5 | started 2026-12-03 | | 5.0 to 5.7 done: `doBuild` 1,305 → 212 lines, 34 functions. 5.8 started: `build_one_package` 1,082 → 769, 3 functions |
