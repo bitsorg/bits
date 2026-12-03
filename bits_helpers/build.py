@@ -3163,7 +3163,6 @@ def build_one_package(p, ctx):
   develPackageBranch = ctx.develPackageBranch
   defaultsMeta = ctx.defaultsMeta
   buildTargets = ctx.buildTargets
-  packages = ctx.packages
   _prefetch_executor = ctx.prefetch_executor
   _cmake_prefix_env = ctx.cmake_prefix_env
   specs_for_checksum_phase = ctx.specs_for_checksum_phase
