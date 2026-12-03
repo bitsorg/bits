@@ -4646,6 +4646,66 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
   return systemPackages, ownPackages, _satisfied_reqs, _system_info
 
 
+def prepare_specs(args, cfg, defaultsMeta, specs, systemPackages, ownPackages, _satisfied_reqs,
+                  _system_info):
+  """Finish the specs once the package list is known: record the system packages in
+  the manifest, drop disabled packages from every requires, set auto_patch, and give
+  own-hash packages the container fingerprint and their architecture. Says which
+  packages come from the system and which are built instead."""
+  # Resolve the effective auto-patch flag for every package. Default behaviour is
+  # unchanged: patches are applied automatically. A recipe opts out individually
+  # with `auto_patch: false` in its header (already in spec via YAML); the global
+  # --no-auto-patch CLI flag or `auto_patch: false` in the active defaults force
+  # it off for every package. When off, bits still stages the patch files in
+  # $SOURCEDIR and exports $PATCH0..$PATCH_COUNT, but the recipe applies them.
+  _global_auto_patch = (bool(cfg.auto_patch)
+                        and bool(defaultsMeta.get("auto_patch", True)))
+  # The system-provided dependencies are about to leave the specs' requires;
+  # the manifest keeps them for the SBOM dependency graph.
+  if getattr(args, "manifest", None) is not None:
+    # prefer_system replacements, plus system_requirement packages found present.
+    _sys = set(systemPackages or ()) | _satisfied_reqs
+    _edges = {}
+    for n, x in specs.items():
+      _u = x.get("unfiltered_requires") or {}
+      _edges[n] = ([r for r in _u.get("runtime") or [] if r in _sys],
+                   [r for r in _u.get("build") or [] if r in _sys])
+    args.manifest.set_system_packages(_sys, _edges,
+                                      {n: i for n, i in _system_info.items() if n in _sys})
+  for x in specs.values():
+    x["requires"] = [r for r in x["requires"] if r not in args.disable]
+    x["build_requires"] = [r for r in x["build_requires"] if r not in args.disable]
+    x["runtime_requires"] = [r for r in x["runtime_requires"] if r not in args.disable]
+    x["auto_patch"] = _global_auto_patch and bool(x.get("auto_patch", True))
+
+  # own_hash packages fold the container fingerprint into their identity so the
+  # build environment they build the compiler with is captured.
+  # Fail loud rather than fold "none" if a --docker build cannot read it: an empty
+  # read would hash a container build under the native identity, letting a later
+  # native build wrongly reuse it. Off-container (native) "none" is legitimate.
+  _own_specs = [x for x in specs.values() if x.get("own_hash")]
+  if _own_specs:
+    _fp = getattr(args, "container_fingerprint", "")
+    dieOnError(bool(args.docker) and not _fp,
+               "own_hash package(s) %s need the container fingerprint, but the build "
+               "image has no readable /opt/bits/container-fingerprint.hash. Use a "
+               "bits-containers image, or build without --docker."
+               % ", ".join(sorted(x["package"] for x in _own_specs)))
+    for _s in _own_specs:
+      _s["container_fingerprint"] = _fp
+      # Build-type-neutral store/deploy arch (effective_arch reads this), so the
+      # one compiler build is shared across -opt/-dbg instead of forked per type.
+      _s["_own_hash_arch"] = getattr(args, "architecture_own_hash", args.architecture)
+
+  if systemPackages:
+    banner("bits can take the following packages from the system and will not build them:\n  %s",
+           ", ".join(systemPackages))
+
+  if ownPackages:
+    banner("The following packages cannot be taken from the system and will be built:\n  %s",
+           ", ".join(ownPackages))
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4903,58 +4963,8 @@ def doBuild(args, parser):
 
   announce_build(args, defaultsMeta)
 
-  # Resolve the effective auto-patch flag for every package. Default behaviour is
-  # unchanged: patches are applied automatically. A recipe opts out individually
-  # with `auto_patch: false` in its header (already in spec via YAML); the global
-  # --no-auto-patch CLI flag or `auto_patch: false` in the active defaults force
-  # it off for every package. When off, bits still stages the patch files in
-  # $SOURCEDIR and exports $PATCH0..$PATCH_COUNT, but the recipe applies them.
-  _global_auto_patch = (bool(cfg.auto_patch)
-                        and bool(defaultsMeta.get("auto_patch", True)))
-  # The system-provided dependencies are about to leave the specs' requires;
-  # the manifest keeps them for the SBOM dependency graph.
-  if getattr(args, "manifest", None) is not None:
-    # prefer_system replacements, plus system_requirement packages found present.
-    _sys = set(systemPackages or ()) | _satisfied_reqs
-    _edges = {}
-    for n, x in specs.items():
-      _u = x.get("unfiltered_requires") or {}
-      _edges[n] = ([r for r in _u.get("runtime") or [] if r in _sys],
-                   [r for r in _u.get("build") or [] if r in _sys])
-    args.manifest.set_system_packages(_sys, _edges,
-                                      {n: i for n, i in _system_info.items() if n in _sys})
-  for x in specs.values():
-    x["requires"] = [r for r in x["requires"] if r not in args.disable]
-    x["build_requires"] = [r for r in x["build_requires"] if r not in args.disable]
-    x["runtime_requires"] = [r for r in x["runtime_requires"] if r not in args.disable]
-    x["auto_patch"] = _global_auto_patch and bool(x.get("auto_patch", True))
-
-  # own_hash packages fold the container fingerprint into their identity so the
-  # build environment they build the compiler with is captured.
-  # Fail loud rather than fold "none" if a --docker build cannot read it: an empty
-  # read would hash a container build under the native identity, letting a later
-  # native build wrongly reuse it. Off-container (native) "none" is legitimate.
-  _own_specs = [x for x in specs.values() if x.get("own_hash")]
-  if _own_specs:
-    _fp = getattr(args, "container_fingerprint", "")
-    dieOnError(bool(args.docker) and not _fp,
-               "own_hash package(s) %s need the container fingerprint, but the build "
-               "image has no readable /opt/bits/container-fingerprint.hash. Use a "
-               "bits-containers image, or build without --docker."
-               % ", ".join(sorted(x["package"] for x in _own_specs)))
-    for _s in _own_specs:
-      _s["container_fingerprint"] = _fp
-      # Build-type-neutral store/deploy arch (effective_arch reads this), so the
-      # one compiler build is shared across -opt/-dbg instead of forked per type.
-      _s["_own_hash_arch"] = getattr(args, "architecture_own_hash", args.architecture)
-
-  if systemPackages:
-    banner("bits can take the following packages from the system and will not build them:\n  %s",
-           ", ".join(systemPackages))
-
-  if ownPackages:
-    banner("The following packages cannot be taken from the system and will be built:\n  %s",
-           ", ".join(ownPackages))
+  prepare_specs(args, cfg, defaultsMeta, specs, systemPackages, ownPackages, _satisfied_reqs,
+                _system_info)
 
   buildOrder = list(topological_sort(specs))
 
