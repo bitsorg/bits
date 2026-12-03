@@ -39,7 +39,7 @@ from bits_helpers.paths import resolveLocalPath, getConfigPaths
 from bits_helpers.git import Git, git
 from bits_helpers.sl import Sapling
 from bits_helpers.scm import SCMError
-from bits_helpers.sync import remote_from_url, store_urls
+from bits_helpers.sync import NoRemoteSync, remote_from_url, store_urls
 from bits_helpers.build_config import BuildConfig
 from bits_helpers import plan as _plan
 from bits_helpers import fetch_cache, packed_ledger
@@ -4012,6 +4012,33 @@ def import_reuse_overlay(args, _cvmfs, workDir):
               ", ".join(_res.get("dangling", [])))
 
 
+def open_stores(args):
+  """The sync helper for the stores of *args*, without the read-only ones that cannot be
+  reached. When none is left, args.remoteStore is emptied, and with it a trust manifest
+  that had been taken from that store."""
+  # syncHelper is constructed after defaults loading so that it receives the
+  # (potentially combined) architecture string.
+  syncHelper = remote_from_url(args.remoteStore, args.writeStore, args.architecture,
+                               args.workDir, getattr(args, "insecure", False),
+                               s3_endpoint=getattr(args, "s3Endpoint", None),
+                               s3_access_key=getattr(args, "s3AccessKey", None),
+                               s3_secret_key=getattr(args, "s3SecretKey", None),
+                               s3_region=getattr(args, "s3Region", None),
+                               s3_addressing_style=getattr(args, "s3AddressingStyle", None))
+  # Read-only stores that cannot be reached (an offline laptop): build without them
+  # rather than retry every request. With a write store nothing changes.
+  from bits_helpers.sync import drop_unreachable, NoRemoteSync
+  syncHelper, _down = drop_unreachable(syncHelper, getattr(args, "insecure", False))
+  for _url, _why in _down:
+    warning("The store %s cannot be reached (%s): building without it "
+            "(--no-remote-store does so without trying).", _url, _why)
+  if _down and isinstance(syncHelper, NoRemoteSync):
+    args.remoteStore = ""
+    if getattr(args, "_trustFromStore", False):
+      args.trustManifest = None            # derived from that store: nothing to verify
+  return syncHelper
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4302,26 +4329,7 @@ def doBuild(args, parser):
   # getattr(args, …, default). See build_config.py.
   cfg = BuildConfig.from_args(args)
 
-  # syncHelper is constructed after defaults loading so that it receives the
-  # (potentially combined) architecture string.
-  syncHelper = remote_from_url(args.remoteStore, args.writeStore, args.architecture,
-                               args.workDir, getattr(args, "insecure", False),
-                               s3_endpoint=getattr(args, "s3Endpoint", None),
-                               s3_access_key=getattr(args, "s3AccessKey", None),
-                               s3_secret_key=getattr(args, "s3SecretKey", None),
-                               s3_region=getattr(args, "s3Region", None),
-                               s3_addressing_style=getattr(args, "s3AddressingStyle", None))
-  # Read-only stores that cannot be reached (an offline laptop): build without them
-  # rather than retry every request. With a write store nothing changes.
-  from bits_helpers.sync import drop_unreachable, NoRemoteSync
-  syncHelper, _down = drop_unreachable(syncHelper, getattr(args, "insecure", False))
-  for _url, _why in _down:
-    warning("The store %s cannot be reached (%s): building without it "
-            "(--no-remote-store does so without trying).", _url, _why)
-  if _down and isinstance(syncHelper, NoRemoteSync):
-    args.remoteStore = ""
-    if getattr(args, "_trustFromStore", False):
-      args.trustManifest = None            # derived from that store: nothing to verify
+  syncHelper = open_stores(args)
 
   # If the bits workdir contains a .sl directory (or .git/sl for git repos
   # with Sapling enabled), we use Sapling as SCM. Otherwise, we default to git
