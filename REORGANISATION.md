@@ -230,7 +230,7 @@ them. Behaviour changes only where the row says so.
 | 2.4 | **Nothing to do.** Every unpack already has a tar-slip guard: package tarballs in `cvmfs_publish.unpack_package` (also used by `publish.py`) and in `build_template.sh`; source archives in `workarea` (which also checks link targets). `cvmfs_import` and `reuse_symlinks` no longer unpack. The guards stay where they are | — | no |
 | 2.5 | **Dropped.** The retry and polling loops (27 `sleep` calls in 15 files) share a skeleton but differ in what counts as a failure, what is logged and how they end; one `retry(fn, …)` would turn each body into a closure and be more code than it replaces. They stay as they are | — | no |
 | 2.6 | **Reduced.** Every `urlopen` and `requests` call already had a timeout except the PyPI lookup of a pip source, which now has one. No shared `http.get`: the calls go to different services with their own TLS settings, sessions, sign-in and error handling, and none can be proven here against the real service | one missing timeout | yes: that lookup fails after 120 s where it could hang |
-| 2.7 | All commands through `cmd.py`, with a cleaned `env=` by default | `subprocess` in 24 files; the two environment cleaners | closes the leaked-environment findings; a test fails on a new direct `subprocess` call |
+| 2.7 | **Reduced to a guard test.** The 11 places that run recipe or package code already pass a credential-free environment; the other 76 calls are bits' own tools (`git`, `tar`, `rsync`, `s3cmd`, `gpg`, …) and need the caller's, so a cleaned default in `cmd.py` would be wrong. `tests/test_command_env.py` fails when a command is run without `env=` at a place not on its reviewed list | — | no |
 | 2.8 | `s3_endpoint(...)`, `s3_client(...)`, `store_urls()` as the only parser | three S3 clients, the endpoint order written three times | no |
 
 Not `write_atomic`'s job, and left as they are: downloads streamed to a temporary
@@ -389,4 +389,4 @@ up that the list of rule 2 did not have.
 |---|---|---|---|
 | 0 | done 2026-12-02 | `6c31b93` | baseline in `notes/bits/reorganisation-baseline/` |
 | 1 | started 2026-12-02 | | done except 1.4b; 1.3 moved to 7.8 |
-| 2 | started 2026-12-02 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix |
+| 2 | started 2026-12-02 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test |
