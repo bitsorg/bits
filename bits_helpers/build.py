@@ -2933,146 +2933,9 @@ def warn_shared_with_arch_deps(spec, specs):
       )
 
 
-def build_one_package(p, ctx):
-  """Process one package from the build order: hash, resolve reuse, set up
-  the build command, and register its scheduler download/build tasks. A bare
-  return skips the package (the former loop-level continue)."""
-  args = ctx.args
-  cfg = ctx.cfg
-  specs = ctx.specs
-  workDir = ctx.workDir
-  syncHelper = ctx.syncHelper
-  scheduler = ctx.scheduler
-  mainPackage = ctx.mainPackage
-  raw_architecture = ctx.raw_architecture
-  develPackageBranch = ctx.develPackageBranch
-  defaultsMeta = ctx.defaultsMeta
-  buildTargets = ctx.buildTargets
-  packages = ctx.packages
-  _prefetch_executor = ctx.prefetch_executor
-  _cmake_prefix_env = ctx.cmake_prefix_env
-  specs_for_checksum_phase = ctx.specs_for_checksum_phase
-  monitoredDirs = ctx.monitoredDirs
-
-  spec = specs[p]
-  debug("%s: Preparing (checking installed packages and cache)", package_label(spec))
-  log_current_package(p, mainPackage, specs, getattr(args, "develPrefix", None))
-
-  compute_package_hashes(p, spec, specs, args, raw_architecture)
-
-  # Direct deployment selection needs neither a modulefile nor an overlay.
-  # Resolve the effective architecture (including share) before looking up
-  # the package, and retain the selected revision even when it is empty.
-  from bits_helpers.reuse_symlinks import (
-      select_symlink_package, matching_local_install, stage_reused_package, stage_hook_scripts)
-  try:
-    _linked = select_symlink_package(
-        spec, cfg, args.architecture,
-        trusted=(trusted_reuse_index(args, workDir)
-                 if getattr(cfg, "symlink_packages_from", None) and cfg.require_signed_reuse
-                 else None))
-    if _linked:
-      _existing = matching_local_install(spec, _linked, workDir, args.architecture)
-      if _existing:
-        spec["revision"] = _linked["revision"]
-        spec["hash"] = _linked["hash"]
-        spec["cachedTarball"] = ""
-        spec.setdefault("deps_hash", "")
-        package_info("%s: Already installed at %s (%s)", package_label(spec), _existing,
-                     _linked["hash"][:12])
-        if getattr(args, "manifest", None) is not None:
-          _record_package(args, spec, "already_installed", workDir)
-        return
-      _runtime_work = workDir
-      if args.docker:
-        _runtime_work = workDir if args.containerUseWorkDir else "/container/bits/sw"
-      _local_reuse = stage_reused_package(
-          spec, _linked["install_base"], workDir, args.architecture,
-          runtime_work_dir=_runtime_work, source_path=_linked["source"],
-          stage_hooks=stage_hook_scripts(spec, getattr(args, "configDir", "")))
-      spec["revision"] = _linked["revision"]
-      spec["hash"] = _linked["hash"]
-      spec["reuse_symlinked"] = True
-      spec["symlink_source"] = _linked["source"]
-      spec["symlink_policy"] = cfg.symlink_policy
-      spec["cachedTarball"] = ""
-      spec.setdefault("deps_hash", "")
-      package_info("%s: Linked from %s (%s policy) to %s", package_label(spec),
-                   _linked["source"], cfg.symlink_policy, _local_reuse)
-      if getattr(args, "manifest", None) is not None:
-        _record_package(args, spec, "already_installed", workDir)
-      return
-  except (OSError, ValueError) as exc:
-    dieOnError(True, "Cannot symlink package %s: %s" % (p, exc))
-
-  # 4b: select reused packages from the module overlay. Consumers source init.sh
-  # from the deployment. Local symlink staging is selected independently by
-  # --symlink-packages-from above.
-  # Both paths skip building/unpacking. Strict = same remote hash (publishable);
-  # relaxed = any version in the one-release overlay. defaults-*, --build-local
-  # and development packages are never grafted.
-  if (cfg.reuse_overlay and not spec["is_devel_pkg"]
-      and not spec["package"].startswith("defaults-")):
-    _bl_raw = cfg.build_local or []
-    if isinstance(_bl_raw, str):
-      _bl_raw = _bl_raw.split(",")
-    _bl = set(x for x in _bl_raw if x)
-    _relaxed = cfg.reuse_policy == "relaxed"
-    _want = None if _relaxed else spec.get("remote_revision_hash")
-    # In strict mode a missing hash must NOT fall through to match-any.
-    if spec["package"] not in _bl and (_relaxed or _want):
-      from bits_helpers.cvmfs_import import overlay_reuse_module
-      # want_version guards against reusing a DIFFERENT version than the recipe
-      # asks for (relaxed used to graft any deployed version by name alone).
-      _mid = overlay_reuse_module(cfg.reuse_overlay, spec["package"],
-                                  want_hash=_want, want_version=spec.get("version"))
-      if _mid:
-        # Adopt a consistent identity for the manifest, then skip the build.
-        spec["reuse_module_id"] = _mid
-        _verrev = _mid.split("/", 1)[1]
-        spec["revision"] = (_verrev[len(spec["version"]) + 1:]
-                            if _verrev.startswith(spec["version"] + "-") else _verrev)
-        spec["hash"] = spec.get("remote_revision_hash") or spec.get("hash", "")
-        spec["cachedTarball"] = ""
-        spec.setdefault("deps_hash", "")
-        package_info("%s: Reusing CVMFS overlay module %s (not built)", package_label(spec), _mid)
-        if getattr(args, "manifest", None) is not None:
-          _record_package(args, spec, "already_installed", workDir)
-        return
-
-  warn_shared_with_arch_deps(spec, specs)
-
-  if spec["is_devel_pkg"] and getattr(syncHelper, "writeStore", None):
-    warning("Disabling remote write store from now since %s is a development package.", spec["package"])
-    syncHelper.writeStore = ""
-
-  # Since we can execute this multiple times for a given package, in order to
-  # ensure consistency, we need to reset things and make them pristine.
-  spec.pop("revision", None)
-
-  debug("Updating from tarballs")
-  # If we arrived here it really means we have a tarball which was created
-  # using the same recipe. We will use it as a cache for the build. This means
-  # that while we will still perform the build process, rather than
-  # executing the build itself we will:
-  #
-  # - Unpack it in a temporary place.
-  # - Invoke the relocation specifying the correct work_dir and the
-  #   correct path which should have been used.
-  # - Move the version directory to its final destination, including the
-  #   correct revision.
-  # - Repack it and put it in the store with the
-  #
-  # this will result in a new package which has the same binary contents of
-  # the old one but where the relocation will work for the new dictory. Here
-  # we simply store the fact that we can reuse the contents of cachedTarball.
-  # Not for a package the plan found installed: the revision scan below skips
-  # dangling links, so one naming a tarball that is not here changes nothing.
-  # Querying the store per package delayed a full pool's first build by ~90 s.
-  # On the s3cmd and rsync backends it also stops a --delete of the links dir.
-  if ctx.planned.get(p) != _plan.INSTALLED:
-    syncHelper.fetch_symlinks(spec)
-
+def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageBranch):
+  """Give *spec* its revision, hash and build family: a revision already built
+  with a matching hash, or else the next free one. Returns the development prefix."""
   # Decide how it should be called, based on the hash and what is already
   # available.
   debug("Checking for packages already built.")
@@ -3257,6 +3120,150 @@ def build_one_package(p, ctx):
       spec["hash"] = spec["local_revision_hash"]
     else:
       spec["hash"] = spec["remote_revision_hash"]
+  return develPrefix
+
+
+def build_one_package(p, ctx):
+  """Process one package from the build order: hash, resolve reuse, set up
+  the build command, and register its scheduler download/build tasks. A bare
+  return skips the package (the former loop-level continue)."""
+  args = ctx.args
+  cfg = ctx.cfg
+  specs = ctx.specs
+  workDir = ctx.workDir
+  syncHelper = ctx.syncHelper
+  scheduler = ctx.scheduler
+  mainPackage = ctx.mainPackage
+  raw_architecture = ctx.raw_architecture
+  develPackageBranch = ctx.develPackageBranch
+  defaultsMeta = ctx.defaultsMeta
+  buildTargets = ctx.buildTargets
+  packages = ctx.packages
+  _prefetch_executor = ctx.prefetch_executor
+  _cmake_prefix_env = ctx.cmake_prefix_env
+  specs_for_checksum_phase = ctx.specs_for_checksum_phase
+  monitoredDirs = ctx.monitoredDirs
+
+  spec = specs[p]
+  debug("%s: Preparing (checking installed packages and cache)", package_label(spec))
+  log_current_package(p, mainPackage, specs, getattr(args, "develPrefix", None))
+
+  compute_package_hashes(p, spec, specs, args, raw_architecture)
+
+  # Direct deployment selection needs neither a modulefile nor an overlay.
+  # Resolve the effective architecture (including share) before looking up
+  # the package, and retain the selected revision even when it is empty.
+  from bits_helpers.reuse_symlinks import (
+      select_symlink_package, matching_local_install, stage_reused_package, stage_hook_scripts)
+  try:
+    _linked = select_symlink_package(
+        spec, cfg, args.architecture,
+        trusted=(trusted_reuse_index(args, workDir)
+                 if getattr(cfg, "symlink_packages_from", None) and cfg.require_signed_reuse
+                 else None))
+    if _linked:
+      _existing = matching_local_install(spec, _linked, workDir, args.architecture)
+      if _existing:
+        spec["revision"] = _linked["revision"]
+        spec["hash"] = _linked["hash"]
+        spec["cachedTarball"] = ""
+        spec.setdefault("deps_hash", "")
+        package_info("%s: Already installed at %s (%s)", package_label(spec), _existing,
+                     _linked["hash"][:12])
+        if getattr(args, "manifest", None) is not None:
+          _record_package(args, spec, "already_installed", workDir)
+        return
+      _runtime_work = workDir
+      if args.docker:
+        _runtime_work = workDir if args.containerUseWorkDir else "/container/bits/sw"
+      _local_reuse = stage_reused_package(
+          spec, _linked["install_base"], workDir, args.architecture,
+          runtime_work_dir=_runtime_work, source_path=_linked["source"],
+          stage_hooks=stage_hook_scripts(spec, getattr(args, "configDir", "")))
+      spec["revision"] = _linked["revision"]
+      spec["hash"] = _linked["hash"]
+      spec["reuse_symlinked"] = True
+      spec["symlink_source"] = _linked["source"]
+      spec["symlink_policy"] = cfg.symlink_policy
+      spec["cachedTarball"] = ""
+      spec.setdefault("deps_hash", "")
+      package_info("%s: Linked from %s (%s policy) to %s", package_label(spec),
+                   _linked["source"], cfg.symlink_policy, _local_reuse)
+      if getattr(args, "manifest", None) is not None:
+        _record_package(args, spec, "already_installed", workDir)
+      return
+  except (OSError, ValueError) as exc:
+    dieOnError(True, "Cannot symlink package %s: %s" % (p, exc))
+
+  # 4b: select reused packages from the module overlay. Consumers source init.sh
+  # from the deployment. Local symlink staging is selected independently by
+  # --symlink-packages-from above.
+  # Both paths skip building/unpacking. Strict = same remote hash (publishable);
+  # relaxed = any version in the one-release overlay. defaults-*, --build-local
+  # and development packages are never grafted.
+  if (cfg.reuse_overlay and not spec["is_devel_pkg"]
+      and not spec["package"].startswith("defaults-")):
+    _bl_raw = cfg.build_local or []
+    if isinstance(_bl_raw, str):
+      _bl_raw = _bl_raw.split(",")
+    _bl = set(x for x in _bl_raw if x)
+    _relaxed = cfg.reuse_policy == "relaxed"
+    _want = None if _relaxed else spec.get("remote_revision_hash")
+    # In strict mode a missing hash must NOT fall through to match-any.
+    if spec["package"] not in _bl and (_relaxed or _want):
+      from bits_helpers.cvmfs_import import overlay_reuse_module
+      # want_version guards against reusing a DIFFERENT version than the recipe
+      # asks for (relaxed used to graft any deployed version by name alone).
+      _mid = overlay_reuse_module(cfg.reuse_overlay, spec["package"],
+                                  want_hash=_want, want_version=spec.get("version"))
+      if _mid:
+        # Adopt a consistent identity for the manifest, then skip the build.
+        spec["reuse_module_id"] = _mid
+        _verrev = _mid.split("/", 1)[1]
+        spec["revision"] = (_verrev[len(spec["version"]) + 1:]
+                            if _verrev.startswith(spec["version"] + "-") else _verrev)
+        spec["hash"] = spec.get("remote_revision_hash") or spec.get("hash", "")
+        spec["cachedTarball"] = ""
+        spec.setdefault("deps_hash", "")
+        package_info("%s: Reusing CVMFS overlay module %s (not built)", package_label(spec), _mid)
+        if getattr(args, "manifest", None) is not None:
+          _record_package(args, spec, "already_installed", workDir)
+        return
+
+  warn_shared_with_arch_deps(spec, specs)
+
+  if spec["is_devel_pkg"] and getattr(syncHelper, "writeStore", None):
+    warning("Disabling remote write store from now since %s is a development package.", spec["package"])
+    syncHelper.writeStore = ""
+
+  # Since we can execute this multiple times for a given package, in order to
+  # ensure consistency, we need to reset things and make them pristine.
+  spec.pop("revision", None)
+
+  debug("Updating from tarballs")
+  # If we arrived here it really means we have a tarball which was created
+  # using the same recipe. We will use it as a cache for the build. This means
+  # that while we will still perform the build process, rather than
+  # executing the build itself we will:
+  #
+  # - Unpack it in a temporary place.
+  # - Invoke the relocation specifying the correct work_dir and the
+  #   correct path which should have been used.
+  # - Move the version directory to its final destination, including the
+  #   correct revision.
+  # - Repack it and put it in the store with the
+  #
+  # this will result in a new package which has the same binary contents of
+  # the old one but where the relocation will work for the new dictory. Here
+  # we simply store the fact that we can reuse the contents of cachedTarball.
+  # Not for a package the plan found installed: the revision scan below skips
+  # dangling links, so one naming a tarball that is not here changes nothing.
+  # Querying the store per package delayed a full pool's first build by ~90 s.
+  # On the s3cmd and rsync backends it also stops a --delete of the links dir.
+  if ctx.planned.get(p) != _plan.INSTALLED:
+    syncHelper.fetch_symlinks(spec)
+
+  develPrefix = pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageBranch)
 
   # Hash-only store: rebuild this package's local version link from the graph now that
   # its revision and hash are final. The version link
