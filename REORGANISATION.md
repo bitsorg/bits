@@ -274,8 +274,8 @@ produces. No new module-level state.
 |---|---|---|---|
 | 5.0 | `system_option` and `truthy` as module functions (five blocks used the closures) | | done |
 | 5.1 | Trust set-up → `resolve_trust_options(args, defaultsMeta)` | 52 | done |
-| 5.2 | Scheduling and reuse policy | 46 | |
-| 5.3 | Options from the defaults' `system:` section, probably two functions | 138 | |
+| 5.2 | Scheduling and reuse policy → `resolve_scheduling_options`, `resolve_reuse_policy` | 46 | done |
+| 5.3 | Options from the defaults' `system:` section → `resolve_publish_templates`, `resolve_run_options`, `resolve_resource_options`, `resolve_store_options` | 124 | done |
 | 5.4 | CVMFS layout and `--reuse-from` | 102 | |
 | 5.5 | Settings object and the store helper | 28 | |
 | 5.6 | Checksums, final report, manifest end | 102 | |
@@ -399,4 +399,4 @@ up that the list of rule 2 did not have.
 | 2 | done 2026-12-03 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test; 2.8 passed over, improvements noted |
 | 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
 | 4 | done 2026-12-03 | | 4.2 done; 4.3 and 4.4 already so; 4.5 goes with phase 5 |
-| 5 | started 2026-12-03 | | 5.0 and 5.1 done; `doBuild` 1,305 → 1,250 lines |
+| 5 | started 2026-12-03 | | 5.0 to 5.3 done; `doBuild` 1,305 → 1,078 lines |
