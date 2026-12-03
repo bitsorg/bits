@@ -259,11 +259,11 @@ does not `fsync`; neither did the code it replaces.
 
 | Step | Patch |
 |---|---|
-| 4.1 | Three dataclasses filled once at the end of `finaliseArgs`: store, trust, sandbox settings. A test: built from an empty command line they have the documented defaults |
-| 4.2 | `trusted_reuse_index` and `signed_index` take the trust settings (removes the `SimpleNamespace` stand-in) |
-| 4.3 | `sync.py` takes the store settings |
-| 4.4 | `sandbox.py` takes the sandbox settings |
-| 4.5 | Then module by module: each `getattr(args, "x", default)` is deleted as its module is converted. Target: none outside `args.py` and the command modules |
+| 4.1 | **Not needed as planned.** `BuildConfig` (`build_config.py`) already holds 27 build settings, filled once from `args`. No store, trust or sandbox dataclass: the modules they were for take plain values |
+| 4.2 | **Done.** `build.load_trusted_reuse_index(sources, work_dir, accept_groups, guessed, write_store)` returns the index with what verified and what did not. `trusted_reuse_index(args, work_dir)` is the build's wrapper that keeps the result. `signed_index` and `cvmfs release` call the plain function; their stand-in namespaces are gone |
+| 4.3 | **Already so.** `sync.py` reads nothing from `args`; `remote_from_url` takes plain values |
+| 4.4 | **Already so.** `sandbox.py` reads nothing from `args` |
+| 4.5 | **Not as a sweep; with phase 5.** 380 `getattr(args, …)` on 181 names, 127 in `build.py`. The 14 names read with more than one default are deliberate (`None` asks whether the option was given). Each function takes `cfg` when phase 5 moves it out of `build.py` |
 
 ## Phase 5 — `build.py`: `doBuild` as a list of calls
 
@@ -390,3 +390,4 @@ up that the list of rule 2 did not have.
 | 1 | started 2026-12-02 | | done except 1.4b; 1.3 moved to 7.8 |
 | 2 | done 2026-12-03 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test; 2.8 passed over, improvements noted |
 | 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
+| 4 | done 2026-12-03 | | 4.2 done; 4.3 and 4.4 already so; 4.5 goes with phase 5 |
