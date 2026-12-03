@@ -29,6 +29,11 @@ def write(path, text):
     f.write(text)
 
 
+def read(path):
+  with open(path) as f:
+    return f.read()
+
+
 def package_tree(root, pkg_dir, prefix):
   """A package as build_template.sh leaves it: relocation records for *pkg_dir*, its
   paths under *prefix*."""
@@ -58,7 +63,7 @@ class TarballTest(unittest.TestCase):
     self.root = os.path.join(self.work, PP)        # installed: relocated to the work dir
     package_tree(self.root, self.work, "%s/%s" % (self.work, PP))
     write(os.path.join(self.root, ".build-hash"), H + "\n")
-    self.installed = sorted((dp, f, open(os.path.join(dp, f)).read())
+    self.installed = sorted((dp, f, read(os.path.join(dp, f)))
                             for dp, _d, fs in os.walk(self.root) for f in fs)
 
   def record(self, sha, package="zlib"):
@@ -87,7 +92,7 @@ class TarballTest(unittest.TestCase):
       return self.tar if store_has else None
 
     def publish_tree(tree, *a, **kw):
-      published.update({os.path.relpath(os.path.join(dp, f), tree): open(os.path.join(dp, f)).read()
+      published.update({os.path.relpath(os.path.join(dp, f), tree): read(os.path.join(dp, f))
                         for dp, _d, fs in os.walk(tree) for f in fs})
     with patch.object(publish, "_find_installroot", return_value=self.root), \
          patch("bits_helpers.cvmfs_publish.signed_index", return_value=signed or {}) as idx, \
@@ -99,7 +104,7 @@ class TarballTest(unittest.TestCase):
     return published
 
   def assert_installed_untouched(self):
-    self.assertEqual(sorted((dp, f, open(os.path.join(dp, f)).read())
+    self.assertEqual(sorted((dp, f, read(os.path.join(dp, f)))
                             for dp, _d, fs in os.walk(self.root) for f in fs), self.installed)
     self.assertEqual(os.listdir(os.path.join(self.work, "TMP")), [])
 

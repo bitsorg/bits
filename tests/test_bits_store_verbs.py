@@ -8,6 +8,7 @@ S3-credential gate — no live S3 needed."""
 
 import os
 import subprocess
+import sys
 import unittest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,6 +20,7 @@ def _run(args):
     env = dict(os.environ)
     env["BITS_AWS_KEYS_FILE"] = os.path.join(_ROOT, "tests", "_no_such_s3keys")
     env["BITS_S3_STORE"] = "https://s3.invalid/bucket"
+    env["BITS_PYTHON"] = sys.executable      # with bits' dependencies, not python3 from PATH
     for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
         env.pop(k, None)
     return subprocess.run(["bash", _BITSSTORE] + args,

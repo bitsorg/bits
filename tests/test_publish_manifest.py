@@ -77,6 +77,9 @@ def _write_store_tarball(work_dir, arch, h, name):
 class TestPublishFromManifest(unittest.TestCase):
 
     def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
         marker = patch.object(publish, "_orchestrator_marker", return_value=None)
         marker.start()                         # the stores here have no orchestrator
         self.addCleanup(marker.stop)

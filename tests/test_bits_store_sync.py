@@ -189,6 +189,9 @@ class Store(BaseHTTPRequestHandler):
 
 class StandIn(unittest.TestCase):
   def setUp(self):
+    p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+    p.start()
+    self.addCleanup(p.stop)
     Store.builds, Store.public, Store.asked, Store.cut, Store.failing, Store.bare = {H2: (NAME, DATA)}, False, [], False, 0, False
     Store.private, Store.group, Store.sigs, Store.unsigned = {}, "lhcb", {}, False
     Store.markers, Store.meta, Store.staged, Store.busy, Store.racer, Store.put_fails = {}, {}, {}, 0, None, 0
@@ -198,6 +201,7 @@ class StandIn(unittest.TestCase):
     self.addCleanup(p.stop)
     self.server = ThreadingHTTPServer(("127.0.0.1", 0), Store)
     threading.Thread(target=self.server.serve_forever, daemon=True).start()
+    self.addCleanup(self.server.server_close)
     self.addCleanup(self.server.shutdown)
     self.tmp = tempfile.TemporaryDirectory()
     self.addCleanup(self.tmp.cleanup)

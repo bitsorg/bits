@@ -10,6 +10,7 @@ import threading
 import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from bits_helpers import source_store, sync
@@ -77,6 +78,7 @@ class SourceStoreTest(unittest.TestCase):
     Store.objects, Store.asked, Store.waits, Store.cut, Store.status, Store.gzip = {}, [], 0, False, None, False
     self.server = ThreadingHTTPServer(("127.0.0.1", 0), Store)
     threading.Thread(target=self.server.serve_forever, daemon=True).start()
+    self.addCleanup(self.server.server_close)
     self.addCleanup(self.server.shutdown)
     self.tmp = tempfile.TemporaryDirectory()
     self.addCleanup(self.tmp.cleanup)
@@ -279,7 +281,7 @@ class SourceSyncTest(unittest.TestCase):
 
   def test_a_forbidden_recipe_sends_no_url_through_download(self):
     self.store.fetch.return_value = False
-    upstream = MagicMock(side_effect=lambda src, d, w: open(os.path.join(d, FILE), "wb").write(DATA))
+    upstream = MagicMock(side_effect=lambda src, d, w: Path(d, FILE).write_bytes(DATA))
     with tempfile.TemporaryDirectory() as tmp, \
          patch.dict("bits_helpers.download.downloadHandlers", {"https": upstream}):
       download(SRC, None, tmp, sync_helper=sync.source_sync_for({"redistributable": "none"}, None))

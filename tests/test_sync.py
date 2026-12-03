@@ -523,6 +523,12 @@ class Boto3TestCase(unittest.TestCase):
 @patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class DualRemoteSyncTestCase(unittest.TestCase):
     """Cross-backend stores: recall from an HTTP mirror, upload freshly-built to S3/B3."""
+    def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
 
     READ = "http://mirror.example/tars/"
     WRITE = "b3://bucketofpieces"

@@ -174,6 +174,7 @@ def run_prepare(cmd, timeout=PREPARE_TIMEOUT_S):
         rc = proc.wait()
     finally:
         timer.cancel()
+        proc.stdout.close()
     if stopped:
         raise PrepareTimeout("the prepare ran out of its time and was stopped")
     return rc, seen

@@ -5,6 +5,7 @@
 import datetime
 import os
 import subprocess
+import sys
 import unittest
 
 from bits_helpers.rev_index import marker_selected, stale_markers
@@ -37,7 +38,9 @@ class StaleMarkersTest(unittest.TestCase):
     self.assertFalse(marker_selected("MANIFESTS/rev-index/el9/zlib/x/1.3-2"))
 
   def test_listed_in_help(self):
-    env = dict(os.environ, BITS_AWS_KEYS_FILE=os.path.join(ROOT, "tests", "_no_such_s3keys"))
+    # bitsStore runs this Python, with bits' dependencies (not python3 from PATH)
+    env = dict(os.environ, BITS_AWS_KEYS_FILE=os.path.join(ROOT, "tests", "_no_such_s3keys"),
+               BITS_PYTHON=sys.executable)
     for verb in ("ls", "rm"):
       r = subprocess.run(["bash", os.path.join(ROOT, "bitsStore"), verb, "-h"],
                          capture_output=True, text=True, env=env)
