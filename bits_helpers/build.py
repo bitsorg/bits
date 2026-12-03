@@ -4706,6 +4706,26 @@ def prepare_specs(args, cfg, defaultsMeta, specs, systemPackages, ownPackages, _
            ", ".join(ownPackages))
 
 
+def find_devel_packages(args, buildOrder):
+  """The packages of the build order that have a checkout in the current directory:
+  those are built from it. None with --force-tracked; --no-local leaves some out.
+  Stops when a directory matches a package name except for its case."""
+  # Check if any of the packages can be picked up from a local checkout
+  if args.forceTracked:
+    develPkgs = set()
+  else:
+    develCandidates = {basename(d) for d in glob("*") if os.path.isdir(d)} - frozenset(args.noDevel)
+    develCandidatesUpper = {d.upper() for d in develCandidates}
+    develPkgs = frozenset(buildOrder) & develCandidates
+    develPkgsUpper = {p for p in buildOrder if p.upper() in develCandidatesUpper}
+    dieOnError(develPkgs != develPkgsUpper,
+               "The following development packages have the wrong spelling: %s.\n"
+               "Please check your local checkout and adapt to the correct one indicated." %
+               ", ".join(develPkgsUpper - develPkgs))
+    del develCandidates, develCandidatesUpper, develPkgsUpper
+  return develPkgs
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4968,19 +4988,7 @@ def doBuild(args, parser):
 
   buildOrder = list(topological_sort(specs))
 
-  # Check if any of the packages can be picked up from a local checkout
-  if args.forceTracked:
-    develPkgs = set()
-  else:
-    develCandidates = {basename(d) for d in glob("*") if os.path.isdir(d)} - frozenset(args.noDevel)
-    develCandidatesUpper = {d.upper() for d in develCandidates}
-    develPkgs = frozenset(buildOrder) & develCandidates
-    develPkgsUpper = {p for p in buildOrder if p.upper() in develCandidatesUpper}
-    dieOnError(develPkgs != develPkgsUpper,
-               "The following development packages have the wrong spelling: %s.\n"
-               "Please check your local checkout and adapt to the correct one indicated." %
-               ", ".join(develPkgsUpper - develPkgs))
-    del develCandidates, develCandidatesUpper, develPkgsUpper
+  develPkgs = find_devel_packages(args, buildOrder)
 
   if buildOrder:
     if args.onlyDeps:
