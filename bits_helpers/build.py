@@ -4153,6 +4153,44 @@ def finish_manifest(args, cfg, defaultsMeta, specs, mainPackage, _mon_url, _mon_
 
 
 
+def locate_recipes(args, workDir):
+  """Make sure args.configDir is a recipes directory: the current directory when it
+  holds recipes, else the community's repository fetched through bits-providers; stops
+  when there is none. Returns its branch and the branch's stream ("" for neither)."""
+  if not exists(args.configDir):
+    from bits_helpers.repo_provider import bootstrap_default_config, cwd_is_recipe_dir
+    _default_config_dir = os.environ.get("BITS_REPO_DIR", "alidist")
+
+    # Step 1 — CWD detection: if the user is sitting inside a checked-out
+    # recipe repository (e.g. they did "git clone …/lhcb.bits && cd lhcb.bits")
+    # and did NOT explicitly override --config-dir, use "." so bits picks up the
+    # local recipes without any further configuration.
+    if args.configDir == _default_config_dir and cwd_is_recipe_dir():
+      debug("Recipe files detected in current directory; using '.' as config dir")
+      args.configDir = "."
+
+    # Step 2 — Network bootstrap: when still no config dir, fetch bits-providers
+    # and follow the community pointer (default.bits.sh or <org>.bits.sh) to
+    # clone a recipe repo automatically.
+    elif not exists(args.configDir):
+      bootstrapped = bootstrap_default_config(args, workDir)
+      if bootstrapped:
+        args.configDir = bootstrapped
+
+  dieOnError(not exists(args.configDir), no_recipes_hint(args.configDir))
+
+  # A non-zero exit (detached HEAD, or not a git checkout) means no branch: git's
+  # error text must never be taken for a branch name.
+  _branch_err, value = git(("symbolic-ref", "-q", "HEAD"), directory=args.configDir, check=False)
+  branch_basename = re.sub("refs/heads/", "", value) if _branch_err == 0 else ""
+  branch_stream = re.sub("-patches$", "", branch_basename)
+  # In case the basename and the stream are the same,
+  # the stream becomes empty.
+  if branch_stream == branch_basename:
+    branch_stream = ""
+  return branch_basename, branch_stream
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4269,37 +4307,7 @@ def doBuild(args, parser):
 
   buildTargets = " ".join(args.pkgname)
 
-  if not exists(args.configDir):
-    from bits_helpers.repo_provider import bootstrap_default_config, cwd_is_recipe_dir
-    _default_config_dir = os.environ.get("BITS_REPO_DIR", "alidist")
-
-    # Step 1 — CWD detection: if the user is sitting inside a checked-out
-    # recipe repository (e.g. they did "git clone …/lhcb.bits && cd lhcb.bits")
-    # and did NOT explicitly override --config-dir, use "." so bits picks up the
-    # local recipes without any further configuration.
-    if args.configDir == _default_config_dir and cwd_is_recipe_dir():
-      debug("Recipe files detected in current directory; using '.' as config dir")
-      args.configDir = "."
-
-    # Step 2 — Network bootstrap: when still no config dir, fetch bits-providers
-    # and follow the community pointer (default.bits.sh or <org>.bits.sh) to
-    # clone a recipe repo automatically.
-    elif not exists(args.configDir):
-      bootstrapped = bootstrap_default_config(args, workDir)
-      if bootstrapped:
-        args.configDir = bootstrapped
-
-  dieOnError(not exists(args.configDir), no_recipes_hint(args.configDir))
-
-  # A non-zero exit (detached HEAD, or not a git checkout) means no branch: git's
-  # error text must never be taken for a branch name.
-  _branch_err, value = git(("symbolic-ref", "-q", "HEAD"), directory=args.configDir, check=False)
-  branch_basename = re.sub("refs/heads/", "", value) if _branch_err == 0 else ""
-  branch_stream = re.sub("-patches$", "", branch_basename)
-  # In case the basename and the stream are the same,
-  # the stream becomes empty.
-  if branch_stream == branch_basename:
-    branch_stream = ""
+  branch_basename, branch_stream = locate_recipes(args, workDir)
 
   def defaultsReader():
     meta, body = readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
