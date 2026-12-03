@@ -768,5 +768,97 @@ class TestPlanWhatToBuild(unittest.TestCase):
     total.assert_called_once_with(2)
 
 
+class TestResolvePackages(unittest.TestCase):
+  def resolve(self, listed=((), (), (), None), fingerprint=(0, "fp1\n"), **given):
+    args = Namespace(**dict(dict(dockerImage=None, docker_extra_args=[], docker=False,
+                                 configDir="/recipes", preferSystem=None, noSystem=None,
+                                 disable=[], force_rebuild=[], defaults=["release"],
+                                 pkgname=["ROOT"]), **given))
+    runner = mock.MagicMock()
+    in_container = runner.return_value.__enter__.return_value
+    in_container.return_value = fingerprint
+    with mock.patch.object(build, "DockerRunner", runner), \
+         mock.patch.object(build, "getPackageList", return_value=listed) as asked, \
+         mock.patch("bits_helpers.log.error"):
+      got = build.resolve_packages(args, ["ROOT"], {}, "raw", {}, {}, ["/p"], {}, {"E": "1"})
+    return got, args, asked, runner
+
+  def test_what_the_list_says_is_handed_on(self):
+    got, args, asked, runner = self.resolve((["zlib"], ["ROOT"], [], None))
+    self.assertEqual(got[:2], (["zlib"], ["ROOT"]))
+    self.assertEqual(got[2:], (set(), {}))
+    told = asked.call_args[1]
+    self.assertEqual((told["architecture"], told["provider_dirs"], told["packages"]),
+                     ("raw", ["/p"], ["ROOT"]))
+    self.assertIs(told["satisfied_requirements"], got[2])     # filled in by the list
+    self.assertEqual(runner.call_args[1]["extra_env"], {"E": "1"})
+    self.assertEqual(args.container_fingerprint, "fp1")
+
+  def test_no_fingerprint_outside_a_bits_container(self):
+    self.assertEqual(self.resolve(fingerprint=(0, ""))[1].container_fingerprint, "")
+    self.assertEqual(self.resolve(fingerprint=(1, "x"))[1].container_fingerprint, "")
+
+  def test_a_missing_system_requirement_stops_the_build(self):
+    with self.assertRaises(SystemExit):
+      self.resolve(([], [], ["yacc-like"], None))
+
+  def test_defaults_that_do_not_fit_stop_the_build(self):
+    with mock.patch.object(build, "incompatibleFlavorDefaults", return_value=(["o2"], False)), \
+         self.assertRaises(SystemExit):
+      self.resolve()
+
+
+class TestPrepareSpecs(unittest.TestCase):
+  def spec(self, **more):
+    return dict(dict(package="p", requires=["a", "off"], build_requires=["off", "b"],
+                     runtime_requires=["a"]), **more)
+
+  def prepare(self, specs, system=(), satisfied=(), info=None, meta=None, auto_patch=True,
+              **given):
+    args = Namespace(**dict(dict(disable=["off"], docker=False, architecture="arch-opt",
+                                 architecture_own_hash="arch", container_fingerprint="",
+                                 manifest=mock.Mock()), **given))
+    with mock.patch.object(build, "banner") as banner, mock.patch("bits_helpers.log.error"):
+      build.prepare_specs(args, mock.Mock(auto_patch=auto_patch), meta or {}, specs,
+                          list(system), ["p"], set(satisfied), info or {})
+    return args, banner
+
+  def test_disabled_packages_leave_every_requires(self):
+    specs = {"p": self.spec()}
+    self.prepare(specs)
+    self.assertEqual((specs["p"]["requires"], specs["p"]["build_requires"],
+                      specs["p"]["runtime_requires"]), (["a"], ["b"], ["a"]))
+
+  def test_auto_patch_needs_everyone_to_agree(self):
+    for want, case in ((True, {}), (False, dict(auto_patch=False)),
+                       (False, dict(meta={"auto_patch": False}))):
+      specs = {"p": self.spec()}
+      self.prepare(specs, **case)
+      self.assertIs(specs["p"]["auto_patch"], want, case)
+    specs = {"p": self.spec(auto_patch=False)}       # the recipe's own choice
+    self.prepare(specs)
+    self.assertIs(specs["p"]["auto_patch"], False)
+
+  def test_the_manifest_keeps_the_system_packages_and_their_edges(self):
+    specs = {"p": self.spec(unfiltered_requires={"runtime": ["zlib", "a"], "build": ["bison"]})}
+    args, banner = self.prepare(specs, system=["zlib"], satisfied=["bison"],
+                                info={"bison": {"version": "3"}, "other": {}})
+    self.assertEqual(args.manifest.set_system_packages.call_args[0],
+                     ({"zlib", "bison"}, {"p": (["zlib"], ["bison"])}, {"bison": {"version": "3"}}))
+    self.assertEqual(banner.call_count, 2)           # from the system; built instead
+
+  def test_own_hash_packages_get_the_fingerprint_and_their_architecture(self):
+    specs = {"p": self.spec(own_hash=True), "q": self.spec(package="q")}
+    self.prepare(specs, docker=True, container_fingerprint="fp1")
+    self.assertEqual((specs["p"]["container_fingerprint"], specs["p"]["_own_hash_arch"]),
+                     ("fp1", "arch"))
+    self.assertNotIn("container_fingerprint", specs["q"])
+
+  def test_a_container_build_without_a_fingerprint_stops(self):
+    with self.assertRaises(SystemExit):
+      self.prepare({"p": self.spec(own_hash=True)}, docker=True)
+    self.prepare({"p": self.spec(own_hash=True)})    # not in a container: none is right
+
+
 if __name__ == "__main__":
   unittest.main()
