@@ -423,7 +423,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     from bits_helpers.checksum import checksum_file
     import glob as _glob
 
-    from bits_helpers.utilities import ver_rev
+    from bits_helpers.utilities import tarball_name
 
     def _store_tarball(arch, entry):
         """The local store tarball for *entry*, chosen by NAME — not by glob order.
@@ -449,8 +449,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
         spec = {"package":  entry.get("package", ""),
                 "version":  entry.get("version"),
                 "revision": entry.get("revision")}
-        want = "{package}-{ver_rev}.{arch}.tar.gz".format(
-            package=spec["package"], ver_rev=ver_rev(spec), arch=arch)
+        want = tarball_name(spec, arch)
         path = os.path.join(sdir, want)
         if os.path.isfile(path):
             others = sorted(os.path.basename(t)
