@@ -546,6 +546,19 @@ A recipe is a file named after its package in lower case (`<package>.sh`, e.g. `
 1. A **YAML header** — package metadata, dependencies, and environment.
 2. A **Bash build script** — the actual build steps.
 
+Generated packages declared by a repository's `packages.py` may provide a
+`generate` callable that returns the complete recipe as a string. This runs in
+the bits process, avoiding a subprocess for each generated recipe. Existing
+`command` generators keep working. If both are present, bits tries `generate`
+first and warns before falling back to `command` if it raises or returns a
+non-string value. A callable should avoid side effects: if it fails after
+changing state, the fallback command runs with those changes still in place.
+
+The generated recipe text is an input to the package hash. Adopting `generate`
+changes a package's hash and causes one rebuild if its returned text differs
+from the command's output after recipe hash normalization (which ignores blank
+lines and full-line comments). This affects only packages from that generator.
+
 ### Minimal recipe
 
 ```yaml

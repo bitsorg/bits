@@ -21,7 +21,7 @@ import yaml
 
 from bits_helpers.cmd import getoutput
 from bits_helpers.git import git
-from bits_helpers.log import dieOnError
+from bits_helpers.log import dieOnError, warning
 from bits_helpers.paths import RECIPE_SUBDIR, checkForFilename, getConfigPaths, resolveFilename
 
 class SpecError(Exception):
@@ -59,10 +59,25 @@ def getRecipeReader(url: str, dist=None, genPackages={}, repo_dir=None):
 # Generate a recipe of package
 class GeneratedPackage:
   def __init__(self, obj) -> None:
-    self.command = obj["command"]
     self.url = obj["url"]
+    self.generate = obj.get("generate")
+    self.command = obj.get("command")
+    if self.generate is None and self.command is None:
+      raise ValueError("Generated package %s needs 'generate' or 'command'" % self.url)
   def __call__(self):
-    return  getoutput(self.command).strip()
+    if self.generate is not None:
+      try:
+        recipe = self.generate()
+        if not isinstance(recipe, str):
+          raise TypeError("generated recipe %s: callable must return a string, got %s" %
+                          (self.url, type(recipe).__name__))
+        return recipe.strip()
+      except Exception as exc:
+        if self.command is None:
+          raise
+        warning("generated recipe %s: callable failed (%s); falling back to command",
+                self.url, exc)
+    return getoutput(self.command).strip()
 
 # Read a recipe from a file
 class FileReader:
