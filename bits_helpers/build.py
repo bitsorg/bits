@@ -4128,6 +4128,31 @@ def report_build_done(args, specs, mainPackage, mainBuildFamily, raw_architectur
 
 
 
+def finish_manifest(args, cfg, defaultsMeta, specs, mainPackage, _mon_url, _mon_on):
+  """Complete the build manifest, report what was reused, sign the manifest when asked,
+  and send the reuse beacon when one is configured."""
+  # Finalise the build manifest.
+  if getattr(args, "manifest", None) is not None:
+    args.manifest.complete()
+    banner("Build manifest written to:\n  %s", args.manifest.path)
+    _report_reuse(args, mainPackage, _mon_url if _mon_on else None,
+                  lambda: cfg.monitor_instance or system_option(defaultsMeta, "monitor_instance", None))
+    if getattr(args, "signManifest", None):
+      from bits_helpers import trust
+      sig = trust.sign_manifest(args.manifest.path, args.signManifest)
+      banner("Signed build manifest for trusted reuse:\n  %s", sig)
+
+  # Best-effort reuse beacon: report which shared hashes this build consumed.
+  # Fire-and-forget in a daemon thread — never blocks or fails the build.
+  _beaconUrl = cfg.reuse_beacon or os.environ.get("BITS_REUSE_BEACON")
+  _reused = getattr(args, "_reusedHashes", None)
+  if _beaconUrl and _reused:
+    from bits_helpers.beacon import send_reuse_beacon
+    from bits_helpers.provenance import compute_build_id
+    send_reuse_beacon(_beaconUrl, compute_build_id(specs, args), sorted(_reused))
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5120,24 +5145,6 @@ def doBuild(args, parser):
     from bits_helpers.test_results import report_tests
     report_tests(args.workDir, specs[mainPackage], args.testRunId)
 
-  # Finalise the build manifest.
-  if getattr(args, "manifest", None) is not None:
-    args.manifest.complete()
-    banner("Build manifest written to:\n  %s", args.manifest.path)
-    _report_reuse(args, mainPackage, _mon_url if _mon_on else None,
-                  lambda: cfg.monitor_instance or system_option(defaultsMeta, "monitor_instance", None))
-    if getattr(args, "signManifest", None):
-      from bits_helpers import trust
-      sig = trust.sign_manifest(args.manifest.path, args.signManifest)
-      banner("Signed build manifest for trusted reuse:\n  %s", sig)
-
-  # Best-effort reuse beacon: report which shared hashes this build consumed.
-  # Fire-and-forget in a daemon thread — never blocks or fails the build.
-  _beaconUrl = cfg.reuse_beacon or os.environ.get("BITS_REUSE_BEACON")
-  _reused = getattr(args, "_reusedHashes", None)
-  if _beaconUrl and _reused:
-    from bits_helpers.beacon import send_reuse_beacon
-    from bits_helpers.provenance import compute_build_id
-    send_reuse_beacon(_beaconUrl, compute_build_id(specs, args), sorted(_reused))
+  finish_manifest(args, cfg, defaultsMeta, specs, mainPackage, _mon_url, _mon_on)
 
   debug("Everything done")
