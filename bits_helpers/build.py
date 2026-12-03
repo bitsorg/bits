@@ -4478,6 +4478,42 @@ def start_prefetch(args, cfg, specs, buildOrder, _states, syncHelper, workDir, r
   return _prefetch_executor, _prefetch_futures
 
 
+def compute_full_requires(specs, buildOrder):
+  """Give each spec its full_requires, full_runtime_requires and full_build_requires:
+  its own and those of its dependencies. In build order, so a dependency has its own
+  before it is read. Build dependencies of runtime dependencies count as build ones."""
+  # Now that we have the main package set, we can print out Useful information
+  # which we will be able to associate with this build. Also lets make sure each package
+  # we need to build can be built with the current default.
+  for p in buildOrder:
+    spec = specs[p]
+    if "source" in spec:
+      debug("Commit hash for %s@%s is %s", spec["source"], spec["tag"], spec["commit_hash"])
+
+  # We recursively calculate the full set of requires "full_requires"
+  # including build_requires and the subset of them which are needed at
+  # runtime "full_runtime_requires". Do this in build order, so that we can
+  # rely on each spec's dependencies already having their full_*_requires
+  # properties populated.
+  for p in buildOrder:
+    spec = specs[p]
+    for key in ("requires", "runtime_requires", "build_requires"):
+      full_key = "full_" + key
+      spec[full_key] = set()
+      for dep in spec.get(key, ()):
+        spec[full_key].add(dep)
+        # Runtime deps of build deps should count as build deps.
+        spec[full_key] |= specs[dep]["full_requires" if key == "build_requires" else full_key]
+    # Propagate build deps of runtime deps, so that they are not added into
+    # the generated modulefile by bits-generate-module.
+    for dep in spec["runtime_requires"]:
+      spec["full_build_requires"] |= specs[dep]["full_build_requires"]
+    # If something requires or runtime_requires a package, then it's not a
+    # pure build_requires only anymore, so we drop it from the list.
+    spec["full_build_requires"] -= spec["full_runtime_requires"]
+
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5007,35 +5043,8 @@ def doBuild(args, parser):
   debug("Main package is %s@%s", mainPackage, mainHash)
   log_current_package(None, mainPackage, specs, getattr(args, "develPrefix", None))
 
-  # Now that we have the main package set, we can print out Useful information
-  # which we will be able to associate with this build. Also lets make sure each package
-  # we need to build can be built with the current default.
-  for p in buildOrder:
-    spec = specs[p]
-    if "source" in spec:
-      debug("Commit hash for %s@%s is %s", spec["source"], spec["tag"], spec["commit_hash"])
+  compute_full_requires(specs, buildOrder)
 
-  # We recursively calculate the full set of requires "full_requires"
-  # including build_requires and the subset of them which are needed at
-  # runtime "full_runtime_requires". Do this in build order, so that we can
-  # rely on each spec's dependencies already having their full_*_requires
-  # properties populated.
-  for p in buildOrder:
-    spec = specs[p]
-    for key in ("requires", "runtime_requires", "build_requires"):
-      full_key = "full_" + key
-      spec[full_key] = set()
-      for dep in spec.get(key, ()):
-        spec[full_key].add(dep)
-        # Runtime deps of build deps should count as build deps.
-        spec[full_key] |= specs[dep]["full_requires" if key == "build_requires" else full_key]
-    # Propagate build deps of runtime deps, so that they are not added into
-    # the generated modulefile by bits-generate-module.
-    for dep in spec["runtime_requires"]:
-      spec["full_build_requires"] |= specs[dep]["full_build_requires"]
-    # If something requires or runtime_requires a package, then it's not a
-    # pure build_requires only anymore, so we drop it from the list.
-    spec["full_build_requires"] -= spec["full_runtime_requires"]
   # Record the macOS Homebrew "system layer" as a local per-arch artifact at
   # <work-dir>/<arch>/Brewfile. Scan recipes (config dir + provider repos), not
   # resolved specs — on osx the homebrew_formula lives on the original recipe and
