@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The functions that settle a build's options before anything is built."""
+"""The steps of a build that doBuild calls: settling the options, and the end."""
 
 import unittest
 from argparse import Namespace
@@ -336,6 +336,101 @@ class TestOpenStores(unittest.TestCase):
     # a trust manifest the user named is not from that store: it stays
     args, _, _ = self.open([("https://s/x", "timed out")], None)
     self.assertEqual((args.remoteStore, args.trustManifest), ("", "https://s/x/m.json"))
+
+
+class TestRunChecksumPhase(unittest.TestCase):
+  def run_phase(self, mode, write, specs):
+    with mock.patch.object(build, "checksum_enforcement_mode", return_value=mode), \
+         mock.patch.object(build, "write_checksums_enabled", return_value=write), \
+         mock.patch.object(build, "_run_post_build_checksum_phase") as phase:
+      build.run_checksum_phase(Namespace(), {}, specs, "/w", "arch")
+    return phase
+
+  def test_it_runs_only_when_asked_and_with_something_to_do(self):
+    self.run_phase("warn", False, [{"package": "a"}]).assert_not_called()
+    self.run_phase("print", True, []).assert_not_called()
+    phase = self.run_phase("print", False, [{"package": "a"}])
+    self.assertEqual(phase.call_args, mock.call([{"package": "a"}], "/w", do_print=True,
+                                                do_write=False, architecture="arch"))
+    phase = self.run_phase("off", True, [{"package": "a"}])
+    self.assertEqual(phase.call_args[1]["do_write"], True)
+
+
+class TestReportBuildDone(unittest.TestCase):
+  SPEC = {"package": "ROOT", "version": "v6", "revision": "1", "is_devel_pkg": False}
+
+  def said(self, specs=None, untracked=(), raw="a", **given):
+    args = Namespace(**dict(dict(onlyDeps=False, workDir="/w", architecture="a", docker=False,
+                                 defaults=["release", "gcc15"]), **given))
+    with mock.patch.object(build, "banner") as banner:
+      build.report_build_done(args, specs if specs is not None else {"ROOT": self.SPEC},
+                              "ROOT", "fam", raw, "/w", list(untracked))
+    return [c[0][0] % c[0][1:] if len(c[0]) > 1 else c[0][0] for c in banner.call_args_list]
+
+  def test_where_it_is_and_how_to_enter_it(self):
+    (text,) = self.said()
+    self.assertIn("Build of ROOT successfully completed", text)
+    self.assertIn("/w/a/ROOT/v6-1", text)
+    self.assertIn("bits enter ROOT/v6-1", text)
+    self.assertIn("ROOT/latest-fam", text)
+
+  def test_a_qualified_architecture_is_passed_to_enter(self):
+    (text,) = self.said(architecture="a-gcc15", raw="a")
+    self.assertIn("bits -a a-gcc15 enter ROOT/v6-1", text)
+    self.assertIn("bits use --architecture a --defaults gcc15", text)
+
+  def test_a_container_build_says_to_enter_in_a_container(self):
+    self.assertIn("Built with --docker", self.said(docker=True)[0])
+    self.assertNotIn("Built with --docker", self.said()[0])
+
+  def test_only_dependencies(self):
+    (text,) = self.said(onlyDeps=True)
+    self.assertIn("Successfully built dependencies for package ROOT", text)
+
+  def test_development_packages_and_untracked_files_are_named(self):
+    specs = {"ROOT": dict(self.SPEC, is_devel_pkg=True)}
+    texts = self.said(specs, untracked=["/src/ROOT"], develPrefix="dev")
+    self.assertEqual(len(texts), 3)
+    self.assertIn("/w/BUILD/ROOT-latest-dev/ROOT", texts[1])
+    self.assertIn("/src/ROOT", texts[2])
+
+
+class TestFinishManifest(unittest.TestCase):
+  def finish(self, mon_on=True, **given):
+    manifest = mock.Mock(path="/w/MANIFESTS/m.json")
+    args = Namespace(**dict(dict(manifest=manifest, signManifest=None, _reusedHashes=set()),
+                            **given))
+    cfg = mock.Mock(reuse_beacon=None, monitor_instance=None)
+    with mock.patch.object(build, "_report_reuse") as reported, \
+         mock.patch.object(build, "banner"), \
+         mock.patch("bits_helpers.trust.sign_manifest", return_value="/w/m.sig") as signed, \
+         mock.patch("bits_helpers.beacon.send_reuse_beacon") as beacon, \
+         mock.patch("bits_helpers.provenance.compute_build_id", return_value="bid"), \
+         mock.patch.dict("os.environ", {"BITS_REUSE_BEACON": given.get("_beacon", "")}):
+      build.finish_manifest(args, cfg, {}, {}, "ROOT", "https://metrics", mon_on)
+    return manifest, reported, signed, beacon
+
+  def test_the_manifest_is_completed_and_the_reuse_reported(self):
+    manifest, reported, signed, beacon = self.finish()
+    manifest.complete.assert_called_once()
+    self.assertEqual(reported.call_args[0][1:3], ("ROOT", "https://metrics"))
+    signed.assert_not_called()
+    beacon.assert_not_called()
+
+  def test_metrics_go_out_only_with_monitoring_on(self):
+    self.assertIsNone(self.finish(mon_on=False)[1].call_args[0][2])
+
+  def test_it_is_signed_when_asked(self):
+    self.assertEqual(self.finish(signManifest="/key")[2].call_args[0], ("/w/MANIFESTS/m.json", "/key"))
+
+  def test_without_a_manifest_nothing_is_completed(self):
+    _, reported, _, _ = self.finish(manifest=None)
+    reported.assert_not_called()
+
+  def test_the_beacon_is_sent_when_there_is_one_and_something_was_reused(self):
+    beacon = self.finish(_reusedHashes={"h2", "h1"}, _beacon="https://beacon")[3]
+    self.assertEqual(beacon.call_args[0], ("https://beacon", "bid", ["h1", "h2"]))
+    self.finish(_reusedHashes=set(), _beacon="https://beacon")[3].assert_not_called()
 
 
 if __name__ == "__main__":
