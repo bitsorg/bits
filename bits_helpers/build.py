@@ -3659,6 +3659,60 @@ def truthy(value):
   return str(value).strip().lower() in ("1", "true", "yes", "on") if value is not None else False
 
 
+def resolve_trust_options(args, defaultsMeta):
+  """Fill in the signed-reuse options the command line left open: the trust manifest,
+  whether reuse must be signed (on unless said otherwise) and the trust groups, from
+  the defaults; then, with no manifest named, those of the read store."""
+  # Trusted-reuse policy from the active defaults (system:), non-hashed. Lets a
+  # community turn on signed reuse + point at its common manifest once, so a bare
+  # `bits build` gets it. Precedence: CLI > system:.
+  if not getattr(args, "trustManifest", None):
+    _tm = system_option(defaultsMeta, "trust_manifest", None)
+    if _tm:
+      args.trustManifest = str(_tm).strip()
+  # Signed reuse is ON by default: reusing an untrusted remote store is unsafe.
+  # Precedence: explicit CLI flag (--require-signed-reuse / --no-require-signed-reuse,
+  # True/False) > system: require_signed_reuse > built-in default (True). When on
+  # but the store has no signed manifest, the reuse gate degrades to a rebuild
+  # (see trusted_reuse_index), so this never breaks an uncertified store.
+  if getattr(args, "requireSignedReuse", None) is None:
+    _rsr = system_option(defaultsMeta, "require_signed_reuse", None)
+    args.requireSignedReuse = truthy(_rsr) if _rsr is not None else True
+  # Disabling the gate while a remote store is configured means recalled
+  # tarballs are unpacked AND their relocate-me.sh executed with NO
+  # verification at all — anyone who can write (or MITM, with --insecure) the
+  # store can run code on this host. Allowed, but never silently.
+  if not args.requireSignedReuse and getattr(args, "remoteStore", ""):
+    warning("SIGNED REUSE IS DISABLED: tarballs recalled from %s will be "
+            "unpacked and their relocation scripts executed WITHOUT any "
+            "signature or checksum verification. Anyone with write access "
+            "to that store can execute code on this host. Re-enable with "
+            "--require-signed-reuse or system: require_signed_reuse: true.",
+            args.remoteStore)
+  if not getattr(args, "trustGroups", None):
+    _tg = system_option(defaultsMeta, "trust_groups", None)
+    if _tg:
+      args.trustGroups = str(_tg).strip()
+  # If signed reuse is on but no manifest was given, derive it from the (http[s])
+  # read store. The signed manifest is partitioned by architecture, so a node
+  # fetches its own arch file plus the always-shared one:
+  #   <store>/<prefix>-<arch>.json , <store>/<prefix>-shared.json
+  # (`bits sign` publishes exactly these). So `require_signed_reuse: true`
+  # alone is enough.
+  if getattr(args, "requireSignedReuse", False) and not getattr(args, "trustManifest", None):
+    _srcs, _guessed = stores_trust_manifest_srcs(
+      getattr(args, "remoteStore", ""),
+      system_option(defaultsMeta, "trust_manifest_prefix", "MANIFESTS/common-manifest"),
+      getattr(args, "s3Endpoint", None), getattr(args, "workDir", None), trust_arches(args))
+    if _guessed:
+      args._guessedTrustManifests = _guessed     # names guessed, may not exist
+    if _srcs:
+      args.trustManifest, args._trustFromStore = ",".join(_srcs), True
+      banner("Signed reuse: %d trust manifest(s) from\n  %s/",
+             len(_srcs), os.path.dirname(os.path.commonprefix(_srcs)))
+      debug("--require-signed-reuse: trust manifests -> %s", args.trustManifest)
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -4138,58 +4192,11 @@ def doBuild(args, parser):
   if not getattr(args, "remoteStore", "") and getattr(args, "writeStore", ""):
     args.remoteStore = args.writeStore
 
-  # Trusted-reuse policy from the active defaults (system:), non-hashed. Lets a
-  # community turn on signed reuse + point at its common manifest once, so a bare
-  # `bits build` gets it. Precedence: CLI > system:.
-  if not getattr(args, "trustManifest", None):
-    _tm = system_option(defaultsMeta, "trust_manifest", None)
-    if _tm:
-      args.trustManifest = str(_tm).strip()
   if getattr(args, "docker", False) and os.environ.get("BITS_BUILD_WORK_DIR"):
     warning("BITS_BUILD_WORK_DIR is ignored with --docker: the container builds in the work dir")
   if getattr(args, "confineWorkDir", False) and not getattr(args, "docker", False):
     warning("--confine-work-dir needs --docker: the build is not confined")
-  # Signed reuse is ON by default: reusing an untrusted remote store is unsafe.
-  # Precedence: explicit CLI flag (--require-signed-reuse / --no-require-signed-reuse,
-  # True/False) > system: require_signed_reuse > built-in default (True). When on
-  # but the store has no signed manifest, the reuse gate degrades to a rebuild
-  # (see trusted_reuse_index), so this never breaks an uncertified store.
-  if getattr(args, "requireSignedReuse", None) is None:
-    _rsr = system_option(defaultsMeta, "require_signed_reuse", None)
-    args.requireSignedReuse = truthy(_rsr) if _rsr is not None else True
-  # Disabling the gate while a remote store is configured means recalled
-  # tarballs are unpacked AND their relocate-me.sh executed with NO
-  # verification at all — anyone who can write (or MITM, with --insecure) the
-  # store can run code on this host. Allowed, but never silently.
-  if not args.requireSignedReuse and getattr(args, "remoteStore", ""):
-    warning("SIGNED REUSE IS DISABLED: tarballs recalled from %s will be "
-            "unpacked and their relocation scripts executed WITHOUT any "
-            "signature or checksum verification. Anyone with write access "
-            "to that store can execute code on this host. Re-enable with "
-            "--require-signed-reuse or system: require_signed_reuse: true.",
-            args.remoteStore)
-  if not getattr(args, "trustGroups", None):
-    _tg = system_option(defaultsMeta, "trust_groups", None)
-    if _tg:
-      args.trustGroups = str(_tg).strip()
-  # If signed reuse is on but no manifest was given, derive it from the (http[s])
-  # read store. The signed manifest is partitioned by architecture, so a node
-  # fetches its own arch file plus the always-shared one:
-  #   <store>/<prefix>-<arch>.json , <store>/<prefix>-shared.json
-  # (`bits sign` publishes exactly these). So `require_signed_reuse: true`
-  # alone is enough.
-  if getattr(args, "requireSignedReuse", False) and not getattr(args, "trustManifest", None):
-    _srcs, _guessed = stores_trust_manifest_srcs(
-      getattr(args, "remoteStore", ""),
-      system_option(defaultsMeta, "trust_manifest_prefix", "MANIFESTS/common-manifest"),
-      getattr(args, "s3Endpoint", None), getattr(args, "workDir", None), trust_arches(args))
-    if _guessed:
-      args._guessedTrustManifests = _guessed     # names guessed, may not exist
-    if _srcs:
-      args.trustManifest, args._trustFromStore = ",".join(_srcs), True
-      banner("Signed reuse: %d trust manifest(s) from\n  %s/",
-             len(_srcs), os.path.dirname(os.path.commonprefix(_srcs)))
-      debug("--require-signed-reuse: trust manifests -> %s", args.trustManifest)
+  resolve_trust_options(args, defaultsMeta)
 
   # The final target builds alone (every other package is one of its
   # already-finished dependencies), so the per-builder -j split needlessly
