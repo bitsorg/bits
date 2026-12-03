@@ -4832,6 +4832,61 @@ def set_sources(args, defaultsMeta, specs, develPkgs):
 
 
 
+def resolve_hash_inputs(args, defaultsMeta, specs, buildOrder, branch_basename, branch_stream):
+  """For every package in build order, resolve its tag to a commit and settle the other
+  inputs of its hash; a development package takes them from its checkout. Returns the
+  directories with untracked files, an empty list of build targets for the build loop
+  to fill, and the branch of the last package when that is a development one, else ""."""
+  # This is the list of packages which have untracked files in their
+  # source directory, and which are rebuilt every time. We will warn
+  # about them at the end of the build.
+  untrackedFilesDirectories = []
+
+  buildTargets = []
+  develPackageBranch = ""   # for an empty build order; each turn of the loop sets it again
+
+  # Resolve the tag to the actual commit ref, and every other hash input.
+  for p in buildOrder:
+    spec = specs[p]
+    develPackageBranch = ""
+    # This is a development package (i.e. a local directory named like
+    # spec["package"]), but there is no "source" key in its bits recipe,
+    # so there shouldn't be any code for it! Presumably, a user has
+    # mistakenly named a local directory after one of our packages.
+    dieOnError("source" not in spec and spec["is_devel_pkg"],
+               "Found a directory called {package} here, but we're not "
+               "expecting any code for the package {package}. If this is a "
+               "mistake, please rename the {package} directory or use the "
+               "'--no-local {package}' option. If bits should pick up "
+               "source code from this directory, add a 'source:' key to "
+               "{recipe}.sh instead."
+               .format(package=p, recipe=p.lower()))
+    assert "source" not in spec or "scm_refs" in spec
+
+    # We are in development mode, we need to rebuild if the commit hash is
+    # different or if there are extra changes on top.
+    def _devel(spec):
+      nonlocal develPackageBranch
+      # Devel package: we get the commit hash from the checked source, not from remote.
+      out = spec["scm"].checkedOutCommitName(directory=spec["source"])
+      spec["commit_hash"] = out.strip()
+      local_hash, untracked = hash_local_changes(spec)
+      untrackedFilesDirectories.extend(untracked)
+      spec["devel_hash"] = spec["commit_hash"] + local_hash
+      out = spec["scm"].branchOrRef(directory=spec["source"])
+      develPackageBranch = out.replace("/", "-")
+      spec["tag"] = args.develPrefix if "develPrefix" in args else develPackageBranch
+      spec["commit_hash"] = "0"
+
+    prepare_hash_inputs(
+      spec, specs, args.defaults, defaultsMeta.get("variables"), args.configDir,
+      branch_basename, branch_stream, devel=_devel,
+      devel_version=(args.develPrefix if "develPrefix" in args
+                     and args.develPrefix != "ali-master" else None),
+      default_expand_recipe=bool(defaultsMeta.get("expand_recipe", False)))
+  return untrackedFilesDirectories, buildTargets, develPackageBranch
+
+
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parseDefaults):
   """Clone the repository providers and re-read the defaults until both settle
@@ -5102,52 +5157,8 @@ def doBuild(args, parser):
 
   # Clone/update repos
   update_git_repos(args, specs, buildOrder)
-  # This is the list of packages which have untracked files in their
-  # source directory, and which are rebuilt every time. We will warn
-  # about them at the end of the build.
-  untrackedFilesDirectories = []
-
-  buildTargets = []
-  
-  # Resolve the tag to the actual commit ref, and every other hash input.
-  for p in buildOrder:
-    spec = specs[p]
-    develPackageBranch = ""
-    # This is a development package (i.e. a local directory named like
-    # spec["package"]), but there is no "source" key in its bits recipe,
-    # so there shouldn't be any code for it! Presumably, a user has
-    # mistakenly named a local directory after one of our packages.
-    dieOnError("source" not in spec and spec["is_devel_pkg"],
-               "Found a directory called {package} here, but we're not "
-               "expecting any code for the package {package}. If this is a "
-               "mistake, please rename the {package} directory or use the "
-               "'--no-local {package}' option. If bits should pick up "
-               "source code from this directory, add a 'source:' key to "
-               "{recipe}.sh instead."
-               .format(package=p, recipe=p.lower()))
-    assert "source" not in spec or "scm_refs" in spec
-
-    # We are in development mode, we need to rebuild if the commit hash is
-    # different or if there are extra changes on top.
-    def _devel(spec):
-      nonlocal develPackageBranch
-      # Devel package: we get the commit hash from the checked source, not from remote.
-      out = spec["scm"].checkedOutCommitName(directory=spec["source"])
-      spec["commit_hash"] = out.strip()
-      local_hash, untracked = hash_local_changes(spec)
-      untrackedFilesDirectories.extend(untracked)
-      spec["devel_hash"] = spec["commit_hash"] + local_hash
-      out = spec["scm"].branchOrRef(directory=spec["source"])
-      develPackageBranch = out.replace("/", "-")
-      spec["tag"] = args.develPrefix if "develPrefix" in args else develPackageBranch
-      spec["commit_hash"] = "0"
-
-    prepare_hash_inputs(
-      spec, specs, args.defaults, defaultsMeta.get("variables"), args.configDir,
-      branch_basename, branch_stream, devel=_devel,
-      devel_version=(args.develPrefix if "develPrefix" in args
-                     and args.develPrefix != "ali-master" else None),
-      default_expand_recipe=bool(defaultsMeta.get("expand_recipe", False)))
+  untrackedFilesDirectories, buildTargets, develPackageBranch = resolve_hash_inputs(
+      args, defaultsMeta, specs, buildOrder, branch_basename, branch_stream)
 
   # Decide what is the main package we are building and at what commit.
   #
