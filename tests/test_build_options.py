@@ -3,6 +3,9 @@
 
 """The steps of a build that doBuild calls: settling the options, and the end."""
 
+import os
+import shutil
+import tempfile
 import unittest
 from argparse import Namespace
 from unittest import mock
@@ -431,6 +434,91 @@ class TestFinishManifest(unittest.TestCase):
     beacon = self.finish(_reusedHashes={"h2", "h1"}, _beacon="https://beacon")[3]
     self.assertEqual(beacon.call_args[0], ("https://beacon", "bid", ["h1", "h2"]))
     self.finish(_reusedHashes=set(), _beacon="https://beacon")[3].assert_not_called()
+
+
+class TestLocateRecipes(unittest.TestCase):
+  def setUp(self):
+    self.dir = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, self.dir, True)
+
+  def branch(self, answer):
+    with mock.patch.object(build, "git", return_value=answer):
+      return build.locate_recipes(Namespace(configDir=self.dir), "/w")
+
+  def test_the_branch_and_its_stream(self):
+    self.assertEqual(self.branch((0, "refs/heads/LCG_108-patches")), ("LCG_108-patches", "LCG_108"))
+    self.assertEqual(self.branch((0, "refs/heads/main")), ("main", ""))
+
+  def test_no_branch_is_not_gits_error_text(self):
+    self.assertEqual(self.branch((1, "fatal: ref HEAD is not a symbolic ref")), ("", ""))
+
+  def test_without_recipes_the_build_stops(self):
+    args = Namespace(configDir=os.path.join(self.dir, "absent"))
+    with mock.patch("bits_helpers.repo_provider.bootstrap_default_config", return_value=None), \
+         mock.patch("bits_helpers.repo_provider.cwd_is_recipe_dir", return_value=False), \
+         mock.patch("bits_helpers.log.error"), self.assertRaises(SystemExit):
+      build.locate_recipes(args, "/w")
+
+  def test_recipes_fetched_for_the_community_are_used(self):
+    args = Namespace(configDir=os.path.join(self.dir, "absent"))
+    with mock.patch("bits_helpers.repo_provider.bootstrap_default_config", return_value=self.dir), \
+         mock.patch("bits_helpers.repo_provider.cwd_is_recipe_dir", return_value=False), \
+         mock.patch.object(build, "git", return_value=(0, "refs/heads/main")):
+      build.locate_recipes(args, "/w")
+    self.assertEqual(args.configDir, self.dir)
+
+
+class TestResolveArchitecture(unittest.TestCase):
+  def test_the_architecture_as_given_is_returned(self):
+    args = Namespace(architecture="x86_64-el9", defaults=["release"])
+    with mock.patch.object(build, "compute_combined_arch", return_value="x86_64-el9-gcc15-opt"), \
+         mock.patch.object(build, "compute_own_hash_arch", return_value="x86_64-el9-gcc15"):
+      raw = build.resolve_architecture(args, {})
+    self.assertEqual((raw, args.architecture, args.architecture_own_hash),
+                     ("x86_64-el9", "x86_64-el9-gcc15-opt", "x86_64-el9-gcc15"))
+
+  def test_plain_defaults_leave_it_as_it_is(self):
+    args = Namespace(architecture="x86_64-el9", defaults=["release"])
+    self.assertEqual(build.resolve_architecture(args, {}), "x86_64-el9")
+    self.assertEqual((args.architecture, args.architecture_own_hash), ("x86_64-el9",) * 2)
+
+  def test_an_architecture_that_cannot_be_a_directory_name_stops_the_build(self):
+    with mock.patch("bits_helpers.log.error"), self.assertRaises(SystemExit):
+      build.resolve_architecture(Namespace(architecture="../x", defaults=["release"]), {})
+
+
+class TestIdentifyRecipes(unittest.TestCase):
+  def setUp(self):
+    self.dir = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, self.dir, True)
+
+  def identify(self, scm, sl_on_path=None):
+    args = Namespace(configDir=self.dir, architecture="a", jobs=1)
+    with mock.patch.object(build, "Git", return_value=scm), \
+         mock.patch.object(build, "Sapling", return_value=mock.Mock(
+             **{"checkedOutCommitName.return_value": "sapling-commit"})), \
+         mock.patch.object(build, "install_wrapper_script") as wrapper, \
+         mock.patch("shutil.which", return_value=sl_on_path), \
+         mock.patch.dict("os.environ", {}, clear=False), mock.patch("bits_helpers.log.error"):
+      sapling = build.identify_recipes(args, "/w")
+      return sapling, os.environ["BITS_DIST_HASH"], wrapper
+
+  def test_the_commit_is_recorded_and_the_git_wrapper_installed(self):
+    git = mock.Mock(**{"checkedOutCommitName.return_value": "0123abc"})
+    sapling, commit, wrapper = self.identify(git)
+    self.assertEqual((sapling, commit), (False, "0123abc"))
+    wrapper.assert_called_once_with("git", "/w")
+
+  def test_a_sapling_checkout_is_read_with_sapling_when_it_is_installed(self):
+    os.mkdir(os.path.join(self.dir, ".sl"))
+    git = mock.Mock(**{"checkedOutCommitName.return_value": "git-commit"})
+    self.assertEqual(self.identify(git, "/usr/bin/sl")[:2], (True, "sapling-commit"))
+    self.assertEqual(self.identify(git)[:2], (True, "git-commit"))     # sl not installed
+
+  def test_a_directory_that_is_no_checkout_stops_the_build(self):
+    git = mock.Mock(**{"checkedOutCommitName.side_effect": build.SCMError("no repository")})
+    with self.assertRaises(SystemExit):
+      self.identify(git)
 
 
 if __name__ == "__main__":
