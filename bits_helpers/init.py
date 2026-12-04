@@ -14,6 +14,7 @@ from bits_helpers.log import banner, debug, dieOnError, error, info, warning
 from bits_helpers.defaults import parseDefaults, readDefaults, validateDefaults, incompatibleFlavorDefaults
 from bits_helpers.packages import getPackageList
 from bits_helpers.workarea import updateReferenceRepoSpec
+from bits_helpers.args_common import add_dry_run_help
 
 
 def parsePackagesDefinition(pkgname):
@@ -377,3 +378,82 @@ def doInit(args):
 
   banner("Development directory %s created%s", args.develPrefix,
          " for "+", ".join(x["name"].lower() for x in pkgs) if pkgs else "")
+
+
+# This is syntactic sugar for the --dist option (which should really be called
+# --dist-tag). It can be either:
+# - A tag name
+# - A repository spec in the for org/repo@tag
+def bits_string(s):
+  repo, have_repo_spec, ver = s.partition("@")
+  if not have_repo_spec:
+    repo, ver = "alisw/alidist", s   # bare BRANCH ("" = the repo's default branch)
+  return {"repo": repo, "ver": ver}
+
+
+def add_init_arguments(subparsers, ctx):
+  """`bits init` — initialise development packages."""
+  init_parser = subparsers.add_parser("init", help="initialise local packages",
+                                      description="Initialise development packages.")
+  # Options for the init subcommand
+  add_dry_run_help(init_parser, "Show what would be cloned or written, without doing it.")
+  init_parser.add_argument("pkgname", nargs="?", default="", metavar="PACKAGE",
+                           help="Package to clone locally. One of the packages in CONFIGDIR.")
+  ctx.architecture(init_parser,
+                   help=("Parse defaults using the specified architecture. Default is "
+                         "the current system architecture, which is '%(default)s'."))
+
+  ctx.defaults(init_parser,
+               help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
+  init_parser.add_argument("-z", "--devel-prefix", dest="develPrefix", default=".",
+                           help=("Directory under which to clone the repository of build recipes. "
+                                 "See also: -c/--config-dir. Default '%(default)s'."))
+
+  init_parser.add_argument("--dist", metavar="[USER/REPO@]BRANCH", dest="dist", default="",
+                           type=bits_string,
+                           help=("Download the given repository containing build recipes into "
+                                 "CONFIGDIR. Syntax: [user/repo@]branch or [url@]branch. The "
+                                 "default repo is 'alisw/alidist'; the default branch is the "
+                                 "repository's main branch."))
+
+  init_dirs = init_parser.add_argument_group(title="Customise bits directories")
+  ctx.chdir(init_dirs,
+            help=("Change to the specified directory before doing anything. "
+                  "Alternatively, set BITS_CHDIR. Default '%(default)s'."))
+  ctx.work_dir(init_dirs,
+               help=("The toplevel directory under which builds should be done and "
+                     "build results should be installed. Default '%(default)s'."))
+  ctx.config_dir(init_dirs, default="%(prefix)salidist",
+                 help=("The directory where build recipes will be placed. '%%(prefix)s' will "
+                       "be replaced with 'DEVELPREFIX/'. Default '%(default)s'."))
+  init_dirs.add_argument("--reference-sources", dest="referenceSources", metavar="MIRRORDIR",
+                         default="%(workDir)s/MIRROR",
+                         help=("The directory where reference git repositories will be cloned. "
+                               "'%%(workDir)s' will be substituted by WORKDIR. Default '%(default)s'."))
+
+  # Options recorded as a `bits use` profile (config mode: no PACKAGE given)
+  init_cfg = init_parser.add_argument_group(
+      title="Persistent configuration (bits use)",
+      description="With no PACKAGE, 'bits init' records the supplied options as a "
+                  "'bits use' profile (./.bitsuse or a ~/.bits/use record) so you do not "
+                  "repeat them on every build, then exits. --architecture and --defaults go to "
+                  "[common], the rest to [build]. community/providers are not saved — set "
+                  "$BITS_COMMUNITY (or 'bits --community') / $BITS_PROVIDERS for those.")
+  init_cfg.add_argument("--providers", dest="providers", default=None, metavar="URL",
+                        help="URL of the bits-providers repository. Has no build-time flag; "
+                             "set the BITS_PROVIDERS environment variable instead.")
+  init_cfg.add_argument("--remote-store", dest="initRemoteStore", default=None, metavar="URL",
+                        help="Binary store to fetch pre-built tarballs from (saved as "
+                             "'--remote-store' in the [build] profile).")
+  init_cfg.add_argument("--write-store", dest="initWriteStore", default=None, metavar="URL",
+                        help="Binary store to upload newly-built tarballs to (saved as "
+                             "'--write-store' in the [build] profile).")
+  init_cfg.add_argument("--community", "--organisation", dest="organisation", default=None,
+                        metavar="NAME",
+                        help="Community selecting the registry/provider 'home' repo. Not "
+                             "saved; set the BITS_COMMUNITY environment variable or give "
+                             "'bits --community NAME' before the sub-command (the aliBuild "
+                             "wrapper sets it).")
+
+  # version takes no options; the architecture is auto-detected for display.
+  return init_parser
