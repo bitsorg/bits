@@ -215,8 +215,9 @@ threads, which pass an exception on only when the caller asks for the result.
 `Refused` matters most: a broad handler that logs and goes on turns "no" into "yes".
 
 Noted for step 6.5: `doParseArgs()` runs before the dispatcher's `try`, so a
-`UsageError` raised while parsing would not be caught there. Still so after 6.5 and 6.4:
-moving the call inside the `try` is its own patch.
+`UsageError` raised while parsing would not be caught there. Done after 6.4: `main()`
+reports a `BitsError` from parsing. Only that: moving the whole call inside the `try` would
+make Ctrl-C while parsing silent, since the logger has no level yet.
 
 ## Phase 2 — One copy of each small helper
 
