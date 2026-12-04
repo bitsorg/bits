@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from bits_helpers import publish, publish_cmd
 from bits_helpers.checksum import checksum_file
+from bits_helpers.errors import BitsError
 
 H = "5a" * 20
 PP = "el9/zlib/1.3-1"
@@ -156,7 +157,7 @@ class TarballTest(unittest.TestCase):
     self.assert_installed_untouched()
 
   def test_nothing_published_without_a_tarball(self):
-    with self.assertRaises(SystemExit):
+    with self.assertRaisesRegex(BitsError, "Give the --remote-store that has it"):
       self.publish(store_has=False)
     self.assert_installed_untouched()
 

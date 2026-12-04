@@ -17,7 +17,8 @@ than one build, you are asked to disambiguate by naming the top package).
 import json
 import os
 
-from bits_helpers.log import debug, error, info, warning
+from bits_helpers.errors import BitsError
+from bits_helpers.log import debug, info, warning
 from bits_helpers.view import collect_build_id_roots, build_published_view, layout_views_dir
 
 
@@ -65,31 +66,29 @@ def _build_ids_in_area(work_dir, architecture):
 
 
 def _resolve_build_id(args, work_dir, architecture):
-    """Derive the build_id to publish a view for, or None on an error already
-    reported to the user."""
+    """Derive the build_id to publish a view for; BitsError when there is none
+    or more than one to choose from."""
     package = getattr(args, "package", None)
     if package:
         bid = _build_id_of_package(work_dir, architecture, package)
         if not bid:
-            error("publish --release-view: no build_id found for package %s under %s/%s",
-                  package, work_dir, architecture)
+            raise BitsError("publish --release-view: no build_id found for package %s under %s/%s"
+                            % (package, work_dir, architecture))
         return bid
     ids = _build_ids_in_area(work_dir, architecture)
     if not ids:
-        error("publish --release-view: no packages with a build_id found under %s/%s",
-              work_dir, architecture)
-        return None
+        raise BitsError("publish --release-view: no packages with a build_id found under %s/%s"
+                        % (work_dir, architecture))
     if len(ids) > 1:
-        error("publish --release-view: %d build_ids in the build area: %s. Name the "
-              "release's top package to pick one (e.g. `bits publish --release-view %s "
-              "ROOT/<ver>`).", len(ids), ", ".join(sorted(ids)),
-              getattr(args, "publishView", "<name>"))
-        return None
+        raise BitsError("publish --release-view: %d build_ids in the build area: %s. Name the "
+                        "release's top package to pick one (e.g. `bits publish --release-view %s "
+                        "ROOT/<ver>`)." % (len(ids), ", ".join(sorted(ids)),
+                                           getattr(args, "publishView", "<name>")))
     return ids.pop()
 
 
 def doPublishView(args, parser):
-    """Build and place the named release view. Returns True on success."""
+    """Build and place the named release view; BitsError when it cannot be."""
     name = args.publishView
     architecture = args.architecture
     work_dir = os.path.abspath(args.workDir)
@@ -98,20 +97,17 @@ def doPublishView(args, parser):
     store = getattr(args, "cvmfsTarget", None) or work_dir
 
     build_id = _resolve_build_id(args, work_dir, architecture)
-    if not build_id:
-        return False
 
     roots = collect_build_id_roots(store, build_id, architecture=architecture)
     if not roots:
-        error("publish --release-view: no deployed packages for build_id %s under %s "
-              "(publish the packages first).", build_id, store)
-        return False
+        raise BitsError("publish --release-view: no deployed packages for build_id %s under %s "
+                        "(publish the packages first)." % (build_id, store))
 
     views_dir = layout_views_dir(roots)
     if getattr(args, "dryRun", False):      # nothing is made
         info("[dry-run] publish --release-view: would place '%s' (%s), %d package(s), under "
              "%s/%s", name, build_id, len(roots), store, views_dir)
-        return True
+        return
     result = build_published_view(roots, name, build_id, architecture, store,
                                   views_dir=views_dir)
     # Compliance obligations live at the release root: place NOTICE and the
@@ -138,4 +134,3 @@ def doPublishView(args, parser):
         warning("publish --release-view: %d file conflict(s), first writer kept; e.g. %s",
                 len(result["conflicts"]),
                 ", ".join(c[0] for c in result["conflicts"][:5]))
-    return True

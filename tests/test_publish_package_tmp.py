@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from bits_helpers import publish_cmd
 from bits_helpers.checksum import checksum_file
+from bits_helpers.errors import BitsError
 
 
 class Parser:
@@ -47,25 +48,29 @@ class PackageTmpTest(unittest.TestCase):
                            prepubPath=None, prepubWebhook=None, prepubPollInterval=10,
                            prepubTimeout=60, prepubNoVerifyTls=False, dryRun=False)
     tars = []
+    self.failed = None
     with patch.object(publish_cmd, "_find_installroot", return_value=root), \
          patch("bits_helpers.cvmfs_publish.signed_index", return_value={}), \
          patch.object(tempfile, "tempdir", systmp), \
          patch.object(publish_cmd, "_publish_tree",
                       lambda tree, *a, **kw: tars.append(kw.get("tmp_dir"))):
       try:
-        publish_cmd.doPublish(args, Parser())
-      except SystemExit:
-        pass
+        self.assertIsNone(publish_cmd.doPublish(args, Parser()))
+      except BitsError as exc:
+        self.failed = exc
     return work, systmp, tars
 
   def test_under_the_work_dir_and_removed(self):
     work, systmp, tars = self.run_publish("exit 0\n")
+    self.assertIsNone(self.failed)
     self.assertEqual(len(tars), 1)
     self.assertTrue(tars[0].startswith(os.path.join(work, "TMP") + os.sep), tars[0])
     self.assertEqual((os.listdir(systmp), os.listdir(os.path.join(work, "TMP"))), ([], []))
 
   def test_removed_when_relocation_fails(self):
     work, systmp, tars = self.run_publish("exit 3\n")
+    self.assertEqual((self.failed.message, self.failed.exit_code),
+                     ("relocate-me.sh failed (exit 3)", 3))       # the script's own code
     self.assertEqual(tars, [])
     self.assertEqual((os.listdir(systmp), os.listdir(os.path.join(work, "TMP"))), ([], []))
 

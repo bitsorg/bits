@@ -152,8 +152,8 @@ def doMain(args, parser):
     sys.exit(0)
 
   if args.action == "publish":
-    _rc = doPublish(args, parser)        # --release-view returns a bool; package path returns None
-    sys.exit(0 if _rc is None or _rc else 1)
+    doPublish(args, parser)
+    sys.exit(0)
 
   if args.action == "rpm":
     from bits_helpers.rpm import doRpm

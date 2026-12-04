@@ -21,14 +21,14 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 from os.path import abspath, basename, exists, join
 
 from bits_helpers.arch import detectArch
 from bits_helpers.args_common import _WarnAliasAction, add_dry_run_help
-from bits_helpers.log import banner, debug, error, info
+from bits_helpers.errors import BitsError
+from bits_helpers.log import banner, debug, info
 from bits_helpers.publish import (
     _NO_STORE, _find_installroot, _load_manifest_spec, _publish_from_manifest)
 from bits_helpers.utilities import resolve_store_path
@@ -181,8 +181,7 @@ def _package_tarball(args, work_dir, installroot, package, version_dir, fetch_di
   except OSError:
     pkg_hash = ""
   if not re.match(r"^[0-9a-f]{6,}$", pkg_hash):
-    error("%s has no build hash (.build-hash): cannot find its tarball", installroot)
-    sys.exit(1)
+    raise BitsError("%s has no build hash (.build-hash): cannot find its tarball" % installroot)
   package = basename(package)                 # a family's (externals/foo): foo
   name = "%s-%s.%s.tar.gz" % (package, version_dir, arch)
   local = join(work_dir, resolve_store_path(arch, pkg_hash), name)
@@ -207,8 +206,8 @@ def _package_tarball(args, work_dir, installroot, package, version_dir, fetch_di
   except cvmfs_publish.NotCertified as exc:
     if exc.reason != "no_store":
       raise
-    raise SystemExit("%s. Give the --remote-store that has it, or rebuild it without "
-                     "--aggressive-cleanup." % exc) from None
+    raise BitsError("%s. Give the --remote-store that has it, or rebuild it without "
+                    "--aggressive-cleanup." % exc) from None
 
 
 def doPublish(args, parser):
@@ -220,11 +219,14 @@ def doPublish(args, parser):
 
   View mode (``--release-view NAME``):
       Publishes the merged release view rather than a package; delegated to
-      :func:`bits_helpers.view_publish_cmd.doPublishView`. Returns its bool.
+      :func:`bits_helpers.view_publish_cmd.doPublishView`.
+
+  Returns nothing; raises BitsError when the package or view was not published.
   """
   if getattr(args, "publishView", None):
     from bits_helpers.view_publish_cmd import doPublishView
-    return doPublishView(args, parser)
+    doPublishView(args, parser)
+    return
 
   # Bulk S3 upload of a whole build manifest. This is the DEFAULT when no
   # PACKAGE is given; --from-manifest [PATH] selects a specific manifest,
@@ -348,8 +350,8 @@ def doPublish(args, parser):
     shutil.copy2(join(installroot, ".build-hash"), join(copy_dir, ".build-hash"))
     relocate_script = join(copy_dir, "relocate-me.sh")
     if not exists(relocate_script):
-      error("relocate-me.sh not found in %s's tarball — was it built with bits?", pkg_id)
-      sys.exit(1)
+      raise BitsError("relocate-me.sh not found in %s's tarball — was it built with bits?"
+                      % pkg_id)
     cvmfs_publish.refuse_old_relocation(relocate_script, pkg_id, cvmfs_target)
     info("Relocating to %s …", cvmfs_target)
     from bits_helpers.cmd import credential_free_env
@@ -364,8 +366,9 @@ def doPublish(args, parser):
         check=False,
     )
     if result.returncode != 0:
-      error("relocate-me.sh failed (exit %d)", result.returncode)
-      sys.exit(result.returncode)
+      # the exit status as the shell reports it: a signal's -N is 256-N
+      raise BitsError("relocate-me.sh failed (exit %d)" % result.returncode,
+                      exit_code=result.returncode % 256)
     for dp, _dn, fns in os.walk(copy_dir):
       for f in fns:
         if f.endswith(".unrelocated"):
@@ -373,9 +376,8 @@ def doPublish(args, parser):
     leaked = cvmfs_publish._writes_outside_pkgroot(before, cvmfs_publish._files_under(tree),
                                                    copy_dir)
     if leaked:
-      error("post-relocate.sh wrote outside the package, so not published: %s",
-            " ".join(os.path.relpath(f, tree) for f in leaked))
-      sys.exit(1)
+      raise BitsError("post-relocate.sh wrote outside the package, so not published: %s"
+                      % " ".join(os.path.relpath(f, tree) for f in leaked))
 
     # ------------------------------------------------------------------
     # 4. cvmfs-prepub path — each independent directory tree is
@@ -413,7 +415,6 @@ def doPublish(args, parser):
   finally:
     info("Cleaning up working copy …")
     shutil.rmtree(unpack_dir, ignore_errors=True)
-  return True
 
 
 class _PrepubConfig:

@@ -10,6 +10,7 @@ import unittest
 from types import SimpleNamespace
 
 from bits_helpers import view_publish_cmd as vp
+from bits_helpers.errors import BitsError
 
 
 def _deployed(store, rel, build_id, files=("bin/x",), arch="el9", package=None):
@@ -44,7 +45,8 @@ class TestBuildIdDerivation(unittest.TestCase):
     def test_multiple_build_ids_refused(self):
         with tempfile.TemporaryDirectory() as s:
             _deployed(s, "A/1", "L-1"); _deployed(s, "B/2", "L-2")
-            self.assertIsNone(vp._resolve_build_id(_args(s), s, "el9"))   # ambiguous
+            with self.assertRaisesRegex(BitsError, "2 build_ids in the build area: L-1, L-2"):
+                vp._resolve_build_id(_args(s), s, "el9")
 
     def test_package_pins_build_id(self):
         with tempfile.TemporaryDirectory() as s:
@@ -60,7 +62,7 @@ class TestDoPublishView(unittest.TestCase):
         with tempfile.TemporaryDirectory() as s:
             _deployed(s, "ROOT/1", "L-1", files=("bin/root", "lib/libCore.so"))
             _deployed(s, "Boost/2", "L-1", files=("lib/libboost.so",))
-            self.assertTrue(vp.doPublishView(_args(s), None))
+            self.assertIsNone(vp.doPublishView(_args(s), None))
             view = os.path.join(s, "Views", "rel-L-1", "el9")
             self.assertTrue(os.path.islink(os.path.join(view, "bin", "root")))
             self.assertTrue(os.path.islink(os.path.join(view, "lib", "libboost.so")))
@@ -76,7 +78,7 @@ class TestDoPublishView(unittest.TestCase):
             meta["cvmfs_layout"] = {"views_dir": "release-views"}
             with open(os.path.join(prefix, ".meta.json"), "w") as fh:
                 json.dump(meta, fh)
-            self.assertTrue(vp.doPublishView(_args(s), None))
+            self.assertIsNone(vp.doPublishView(_args(s), None))
             self.assertTrue(os.path.isdir(
                 os.path.join(s, "release-views", "rel-L-1", "el9")))
             self.assertFalse(os.path.exists(os.path.join(s, "Views")))
@@ -84,13 +86,14 @@ class TestDoPublishView(unittest.TestCase):
     def test_a_dry_run_makes_nothing(self):
         with tempfile.TemporaryDirectory() as s:
             _deployed(s, "ROOT/1", "L-1", files=("bin/root",))
-            self.assertTrue(vp.doPublishView(_args(s, dryRun=True), None))
+            self.assertIsNone(vp.doPublishView(_args(s, dryRun=True), None))
             self.assertFalse(os.path.exists(os.path.join(s, "Views")))
 
     def test_no_packages_fails(self):
         with tempfile.TemporaryDirectory() as s:
             os.makedirs(os.path.join(s, "el9"))
-            self.assertFalse(vp.doPublishView(_args(s), None))
+            with self.assertRaisesRegex(BitsError, "no packages with a build_id found"):
+                vp.doPublishView(_args(s), None)
 
 
 if __name__ == "__main__":
