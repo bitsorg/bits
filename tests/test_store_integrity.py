@@ -21,6 +21,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bits_helpers import store_integrity as si
+from bits_helpers.errors import Refused
 from bits_helpers.store_integrity import (
     LEDGER_SUBDIR,
     _ledger_path,
@@ -208,7 +209,7 @@ class TestVerifyTarballChecksum(unittest.TestCase):
     def test_missing_ledger_strict_mode_exits(self):
         """BITS_STRICT_STORE_INTEGRITY=1 must make a missing ledger fatal."""
         os.environ["BITS_STRICT_STORE_INTEGRITY"] = "1"
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(Refused, "no local checksum ledger"):
             verify_tarball_checksum(self.spec, self.tmp, self.arch, self.local_tar)
 
     def test_missing_tarball_is_noop(self):
@@ -220,29 +221,26 @@ class TestVerifyTarballChecksum(unittest.TestCase):
     # Mismatch ────────────────────────────────────────────────────────────────
 
     def test_mismatch_exits(self):
-        """A digest mismatch must always be fatal (SystemExit)."""
+        """A digest mismatch must always be fatal (Refused)."""
         self._write_ledger("sha256:" + "ff" * 32)
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(Refused, "INTEGRITY FAILURE"):
             verify_tarball_checksum(self.spec, self.tmp, self.arch, self.local_tar)
 
     def test_mismatch_logs_both_digests(self):
         """The error message must include both expected and actual digests."""
         bad_digest = "sha256:" + "ee" * 32
         self._write_ledger(bad_digest)
-        logged = []
-        with patch("bits_helpers.store_integrity.error",
-                   side_effect=lambda msg, *a: logged.append(msg % a)):
-            with self.assertRaises(SystemExit):
-                verify_tarball_checksum(self.spec, self.tmp, self.arch, self.local_tar)
-        full_msg = "\n".join(logged)
-        self.assertIn(bad_digest, full_msg)
-        self.assertIn(self.good_digest, full_msg)
+        with self.assertRaises(Refused) as refused:
+            verify_tarball_checksum(self.spec, self.tmp, self.arch, self.local_tar)
+        full_msg = refused.exception.message
+        self.assertIn("Expected (ledger): " + bad_digest, full_msg)
+        self.assertIn("Actual  (on-disk): " + self.good_digest, full_msg)
 
     def test_mismatch_strict_mode_irrelevant(self):
         """Mismatch is fatal regardless of BITS_STRICT_STORE_INTEGRITY."""
         os.environ["BITS_STRICT_STORE_INTEGRITY"] = "0"
         self._write_ledger("sha256:" + "00" * 32)
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(Refused, "INTEGRITY FAILURE"):
             verify_tarball_checksum(self.spec, self.tmp, self.arch, self.local_tar)
 
 
@@ -274,7 +272,7 @@ class TestRoundTrip(unittest.TestCase):
         # Simulate backend replacing the tarball.
         with open(self.local_tar, "wb") as fh:
             fh.write(b"trojanised content injected by attacker")
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(Refused, "INTEGRITY FAILURE"):
             verify_tarball_checksum(self.spec, self.tmp, self.arch, self.local_tar)
 
 

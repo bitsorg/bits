@@ -56,7 +56,8 @@ import os
 
 from bits_helpers.checksum import checksum_file
 from bits_helpers.files import write_atomic
-from bits_helpers.log import debug, warning, error
+from bits_helpers.errors import Refused
+from bits_helpers.log import debug, warning
 from bits_helpers.utilities import resolve_store_path, tarball_name
 from bits_helpers.arch import effective_arch
 
@@ -181,8 +182,7 @@ def verify_tarball_checksum(
             "  Recording digest now for future verification." % (tarball, actual)
         )
         if strict:
-            error("%s", msg)
-            import sys; sys.exit(1)
+            raise Refused(msg)
         warning("%s", msg)
         _write_ledger(ledger, actual)
         return
@@ -194,7 +194,7 @@ def verify_tarball_checksum(
         return
 
     # Mismatch — always fatal regardless of strict mode.
-    error(
+    raise Refused(
         "INTEGRITY FAILURE: tarball %s does not match its local ledger!\n"
         "  Expected (ledger): %s\n"
         "  Actual  (on-disk): %s\n"
@@ -205,7 +205,5 @@ def verify_tarball_checksum(
         "  To investigate:\n"
         "    1. Delete the local copy:  rm -rf %s\n"
         "    2. Re-fetch from a trusted source and compare.\n"
-        "    3. Delete the ledger entry to reset: rm %s",
-        tarball, expected, actual, os.path.dirname(local_tar), ledger,
-    )
-    import sys; sys.exit(1)
+        "    3. Delete the ledger entry to reset: rm %s"
+        % (tarball, expected, actual, os.path.dirname(local_tar), ledger))
