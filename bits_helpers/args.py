@@ -361,72 +361,6 @@ def add_prune_arguments(subparsers, ctx):
   return cleanup_parser
 
 
-def add_deps_arguments(subparsers, ctx):
-  """`bits deps` — generate a dependency graph for a package."""
-  deps_parser = subparsers.add_parser("deps", help="generate a dependency graph for a given package",
-                                      description="Generate a dependency graph for a given package.")
-  # Options for the deps subcommand
-  deps_parser.add_argument("package", metavar="PACKAGE",
-                           help="Calculate dependency tree for %(metavar)s.")
-
-  ctx.architecture(deps_parser,
-                   help=("Resolve dependencies as if on the specified architecture. When used with "
-                         "--docker, use a Docker image for the specified architecture. Default is "
-                         "the current system architecture, which is '%(default)s'."))
-  ctx.defaults(deps_parser,
-               help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
-  deps_parser.add_argument("--disable", dest="disable", default=[], metavar="PACKAGE", action="append",
-                           help=("Assume we're not building %(metavar)s and all its (unique) dependencies. "
-                                 "You can specify this option multiple times or separate multiple arguments "
-                                 "with commas."))
-  deps_parser.add_argument("-e", dest="environment", action="append", default=[],
-                           help="KEY=VALUE binding to add to the environment. May be specified multiple times.")
-
-  deps_graph = deps_parser.add_argument_group(title="Customise graph output")
-  deps_graph.add_argument("--neat", dest="neat", action="store_true",
-                          help="Produce a graph with transitive reduction.")
-  deps_graph.add_argument("--outdot", dest="outdot", metavar="FILE",
-                          help="Keep intermediate Graphviz dot file in %(metavar)s.")
-  deps_graph.add_argument("--outgraph", dest="outgraph", metavar="FILE",
-                          help="Store final output PDF file in %(metavar)s.")
-  deps_graph.add_argument("--outmake", dest="outmake", metavar="FILE",
-                          help=("Write the package's dependency tree to %(metavar)s as Makefile rules "
-                                "(`pkg: dep1 dep2`, dependencies first, no recipes). "
-                                "Does not require Graphviz."))
-  deps_graph.add_argument("--runtime-only", dest="runtimeOnly", action="store_true",
-                          help=("With --outmake, follow only requires (runtime dependencies, plus "
-                                "untracked_requires) and skip build_requires, so build-only packages "
-                                "are left out."))
-
-  deps_docker = deps_parser.add_argument_group(title="Use a Docker container", description="""\
-  If you're planning to build inside a Docker container, e.g. using bits
-  build's --docker option, it may be useful to resolve dependencies inside that
-  container as well, as which system packages are picked up may differ.
-  """)
-  _add_container_engine(deps_docker)
-  deps_docker.add_argument("--docker", dest="docker", action="store_true",
-                           help="Check for available system packages inside a Docker container.")
-  deps_docker.add_argument("--docker-image", dest="dockerImage", metavar="IMAGE", default=None,
-                           help=("The Docker image to use. Implies --docker. By default, an image "
-                                 "is chosen based on the current or selected architecture."))
-  deps_docker.add_argument("--docker-extra-args", default="", metavar="ARGLIST",
-                           help=("Command-line arguments to pass to 'docker run'. "
-                                 "Passed through verbatim -- separate multiple arguments "
-                                 "with spaces, and make sure quoting is correct! Implies --docker."))
-
-  ctx.config_dir(deps_parser.add_argument_group(title="Customise bits directories"),
-                 help="The directory containing build recipes. Default '%(default)s'.")
-  ctx.search_path(deps_parser)
-
-  deps_system = deps_parser.add_mutually_exclusive_group()
-  deps_system.add_argument("--prefer-system", "--always-prefer-system", dest="preferSystem",
-                           nargs=0, const=True, default=False, action=_WarnAliasAction,
-                           help="Always use system packages when compatible.")
-  deps_system.add_argument("--no-system", dest="noSystem", nargs="?", const="*", default=None, metavar="PACKAGES",
-                           help="Never use system packages for PACKAGES, even if compatible.")
-  return deps_parser
-
-
 def add_doctor_arguments(subparsers, ctx):
   """`bits doctor` — verify the status of your system."""
   doctor_parser = subparsers.add_parser("doctor", help="verify status of your system",
@@ -932,6 +866,7 @@ def doParseArgs():
   from bits_helpers.compliance import add_compliance_arguments
   from bits_helpers.cvmfs_import_cmd import add_import_arguments
   from bits_helpers.cvmfs_path import add_cvmfs_path_arguments
+  from bits_helpers.deps_cmd import add_deps_arguments
   from bits_helpers.init import add_init_arguments
   from bits_helpers.rpm import add_rpm_arguments
   from bits_helpers.sbom_cmd import add_sbom_arguments

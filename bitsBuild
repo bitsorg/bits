@@ -48,7 +48,7 @@ try:
   from bits_helpers.build import doBuild
   from bits_helpers.clean import doClean
   from bits_helpers.cleanup import doCleanup
-  from bits_helpers.deps import doDeps
+  from bits_helpers.deps_cmd import doDeps
   from bits_helpers.brew_cmd import doBrew
   from bits_helpers.cvmfs_import_cmd import doImport
   from bits_helpers.doctor import doDoctor
