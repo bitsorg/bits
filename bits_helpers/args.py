@@ -820,28 +820,6 @@ def add_publish_arguments(subparsers, ctx):
   return publish_parser
 
 
-def add_rpm_arguments(subparsers, ctx):
-  rpm_parser = subparsers.add_parser("rpm", help="make RPMs of built packages")
-  rpm_parser.add_argument("package", metavar="PACKAGE")
-  rpm_parser.add_argument("version", metavar="VERSION", nargs="?", default=None)
-  ctx.work_dir(rpm_parser, help="Default: %(default)s.")
-  ctx.architecture(rpm_parser, help="Default: %(default)s.")
-  rpm_parser.add_argument("--prefix", dest="rpmPrefix", metavar="PATH", default="/opt/bits",
-                          help="Default: %(default)s.")
-  rpm_parser.add_argument("-o", "--output-dir", dest="rpmOutputDir", metavar="DIR",
-                          help="Default: WORKDIR/RPMS/<package RPM name>.")
-  rpm_parser.add_argument("--view", dest="rpmView", metavar="NAME",
-                          help="Also make bits-view-NAME_<arch>, which requires them all and links "
-                               "PREFIX/NAME/<pkg>/<version>/<arch> to each.")
-  rpm_parser.add_argument("--repo", dest="rpmRepo", metavar="DIR",
-                          help="Also publish them to the yum repository in DIR, with DIR/bits.repo.")
-  rpm_parser.add_argument("--repo-url", dest="rpmRepoUrl", metavar="URL",
-                          help="Where users reach DIR, for bits.repo. Default: file://DIR.")
-  rpm_parser.add_argument("--sign", dest="rpmSignKey", metavar="KEY",
-                          help="Sign the RPMs, and the repository, with this GPG key.")
-  return rpm_parser
-
-
 def add_certify_arguments(subparsers, ctx):
   """`bits certify` — make the latest (or a given) build trusted."""
   p = subparsers.add_parser(
@@ -1719,6 +1697,7 @@ def doParseArgs():
   from bits_helpers.cvmfs_import_cmd import add_import_arguments
   from bits_helpers.cvmfs_path import add_cvmfs_path_arguments
   from bits_helpers.init import add_init_arguments
+  from bits_helpers.rpm import add_rpm_arguments
   from bits_helpers.stats import add_stats_arguments
   from bits_helpers.verify import add_verify_arguments
 
