@@ -11,6 +11,7 @@ import re
 import sys
 from os.path import abspath, basename, exists, join
 
+from bits_helpers.errors import BitsError, Refused
 from bits_helpers.log import debug, error, info, warning, banner
 from bits_helpers.utilities import resolve_store_path
 
@@ -29,7 +30,7 @@ def _find_installroot(work_dir, architecture, package, version=None):
     *version* is supplied the function looks for an exact match first, then
     falls back to any directory whose name starts with *version*.
 
-    Raises ``SystemExit`` when nothing is found.
+    Raises ``BitsError`` when nothing is found, ``Refused`` for a name that leaves it.
     """
     base = join(abspath(work_dir), architecture)
     # FIX: normalise the joined path and verify it stays inside `base`.
@@ -37,11 +38,10 @@ def _find_installroot(work_dir, architecture, package, version=None):
     # outside the work directory, allowing arbitrary directory traversal.
     pkg_base = os.path.normpath(join(base, package))
     if not pkg_base.startswith(base + os.sep):
-        error("Package name %r escapes the work directory — path traversal rejected", package)
-        sys.exit(1)
+        raise Refused("Package name %r escapes the work directory — path traversal rejected"
+                      % package)
     if not exists(pkg_base):
-        error("No installation found for %s under %s", package, base)
-        sys.exit(1)
+        raise BitsError("No installation found for %s under %s" % (package, base))
 
     if version:
         # Exact match first, then prefix match.
@@ -50,8 +50,7 @@ def _find_installroot(work_dir, architecture, package, version=None):
                 candidate = join(pkg_base, entry)
                 if os.path.isdir(candidate):
                     return candidate
-        error("Version %s of %s not found under %s", version, package, pkg_base)
-        sys.exit(1)
+        raise BitsError("Version %s of %s not found under %s" % (version, package, pkg_base))
 
     latest = join(pkg_base, "latest")
     if os.path.islink(latest):
@@ -64,8 +63,7 @@ def _find_installroot(work_dir, architecture, package, version=None):
         e for e in os.listdir(pkg_base) if os.path.isdir(join(pkg_base, e))
     )
     if not entries:
-        error("No installed version of %s found under %s", package, pkg_base)
-        sys.exit(1)
+        raise BitsError("No installed version of %s found under %s" % (package, pkg_base))
     return join(pkg_base, entries[-1])
 
 
@@ -563,16 +561,15 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
                 try:
                     _recorded = _get_object(w, _index) is not None
                 except Exception as exc:  # pylint: disable=broad-except
-                    error("cannot read %s through %s (the job's store token?): %s",
-                          _index, write_store, exc)
-                    sys.exit(1)
+                    raise BitsError("cannot read %s through %s (the job's store token?): %s"
+                                    % (_index, write_store, exc)) from exc
                 if _recorded:
                     _kept = _published_bom(writers, build_id, published, manifest_doc, architecture)
                     if _kept is None:
-                        error("pipeline %s recorded build %s with BOMs that are not this build's, "
-                              "or could not be read (%s): bits-store keeps them, so this publish "
-                              "stops", _pipeline_id, build_id, _index)
-                        sys.exit(1)
+                        raise Refused(
+                            "pipeline %s recorded build %s with BOMs that are not this build's, "
+                            "or could not be read (%s): bits-store keeps them, so this publish "
+                            "stops" % (_pipeline_id, build_id, _index))
                     banner("Using the BOM this pipeline already published for %s", build_id)
                     return build_id, _kept, _system_from_manifest(manifest_doc)
             _stem = leaf[:-len(".json")]
@@ -610,12 +607,11 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
                 import shutil as _shutil
                 _shutil.rmtree(_bomdir, ignore_errors=True)
             if _bom_failed is not None:
-                error("BOM upload failed for architecture %s — aborting the "
-                      "publish (no certification MR will be opened; already-"
-                      "uploaded BOMs of this run remain and are harmless: "
-                      "certification is scoped per architecture and a re-run "
-                      "supersedes them)", _bom_failed)
-                sys.exit(1)
+                raise BitsError("BOM upload failed for architecture %s — aborting the "
+                                "publish (no certification MR will be opened; already-"
+                                "uploaded BOMs of this run remain and are harmless: "
+                                "certification is scoped per architecture and a re-run "
+                                "supersedes them)" % _bom_failed)
             # NOTICE + LICENSE-SOURCE-OFFER.txt (+ SBOMs) next to the release's BOMs:
             # attribution and the GPL source offer are discharged mechanically
             # from the FULL manifest entries (which carry license,
@@ -654,6 +650,8 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
                         if bom is None:
                             error("pipeline %s recorded build %s first, with BOMs that are not "
                                   "this build's or could not be read (%s)", _pipeline_id, build_id, _index)
+                            # sys.exit, not a BitsError: the handler below would turn
+                            # that into a warning and the publish would pass.
                             sys.exit(1)
                 except Exception as exc:
                     warning("could not record %s (bits cvmfs release --pipeline "
@@ -662,7 +660,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     banner("%s %d package(s) to %s",
            "[dry-run] would publish" if dry_run else "Published", ok, write_store)
     if not dry_run and n and ok != n:
-        sys.exit(1)
+        raise BitsError("publish: %d of %d package(s) not uploaded to %s" % (n - ok, n, write_store))
     if dry_run or not bom:
         return None
     return build_id, bom, _system_from_manifest(manifest_doc)

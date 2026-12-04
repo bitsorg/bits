@@ -23,6 +23,7 @@ import bits_helpers.publish as publish
 import bits_helpers.certify_cmd as certify_cmd
 import bits_helpers.publish_cmd as publish_cmd
 import bits_helpers.sync as sync
+from bits_helpers.errors import BitsError, Refused
 from bits_helpers.provenance import build_id_from_manifest
 from bits_helpers.utilities import resolve_store_path
 
@@ -283,7 +284,7 @@ class TestPublishFromManifest(unittest.TestCase):
 
         self.writer.upload_symlinks_and_tarball = _boom
         with patch.object(sync, "remote_from_url", return_value=self.writer):
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(BitsError, r"1 of 1 package\(s\) not uploaded"):
                 publish._publish_from_manifest(
                     ARCH, self.work, "https://s3.example/mybucket", _Parser(),
                     manifest=self.man_path)
@@ -557,7 +558,7 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
         doc = json.loads(self.s3.objects[key])
         doc["packages"][0]["view"] = {"include": ["everything"]}   # another build's, kept there
         self.s3.objects[key] = json.dumps(doc).encode()
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(Refused, "BOMs that are not this build's"):
             self._publish(_CreateOnlyWriter(self.s3))
 
     def test_through_bits_store_a_publish_racing_its_pipelines_first_takes_its_boms(self):
@@ -578,7 +579,7 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
     def test_through_bits_store_a_bom_name_taken_fails_the_publish(self):
         w = _CreateOnlyWriter(self.s3)
         w.put_key = lambda key, data: False                        # bits-store keeps another
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(BitsError, "BOM upload failed for architecture"):
             self._publish(w)
 
     def test_no_reuse_outside_a_pipeline_or_for_bits_publish(self):

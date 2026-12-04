@@ -122,10 +122,11 @@ class TestFindInstallrootTraversal(unittest.TestCase):
     """
 
     def test_traversal_package_exits(self):
-        """A package like '../../etc' must trigger sys.exit, not an OSError."""
+        """A package like '../../etc' must be refused, not end in an OSError."""
+        from bits_helpers.errors import Refused
         from bits_helpers.publish import _find_installroot
         with tempfile.TemporaryDirectory() as work_dir:
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(Refused, "path traversal rejected"):
                 _find_installroot(work_dir, "slc7_x86-64", "../../etc")
 
     def test_traversal_to_parent_exits(self):
@@ -137,7 +138,8 @@ class TestFindInstallrootTraversal(unittest.TestCase):
             sibling = os.path.join(os.path.dirname(work_dir), "sibling")
             os.makedirs(sibling, exist_ok=True)
             try:
-                with self.assertRaises(SystemExit):
+                from bits_helpers.errors import Refused
+                with self.assertRaisesRegex(Refused, "path traversal rejected"):
                     _find_installroot(work_dir, "slc7_x86-64", "../sibling")
             finally:
                 os.rmdir(sibling)
@@ -148,13 +150,11 @@ class TestFindInstallrootTraversal(unittest.TestCase):
         """
         from bits_helpers.publish import _find_installroot
         with tempfile.TemporaryDirectory() as work_dir:
-            # _find_installroot will exit(1) because 'zlib' isn't installed —
-            # that's fine; it must NOT exit due to a traversal rejection.
-            with self.assertRaises(SystemExit) as ctx:
+            # It fails because 'zlib' isn't installed, not as a traversal.
+            from bits_helpers.errors import BitsError, Refused
+            with self.assertRaisesRegex(BitsError, "No installation found for zlib") as ctx:
                 _find_installroot(work_dir, "slc7_x86-64", "zlib")
-            # Ensure the mock error message is the "not found" one, not traversal
-            # (we check by verifying SystemExit is raised for the right reason
-            # by inspecting the mock log — easier: just verify no ValueError raised)
+            self.assertNotIsInstance(ctx.exception, Refused)
 
     def test_installed_package_returned(self):
         """A legitimately installed package must be found normally."""
@@ -167,9 +167,10 @@ class TestFindInstallrootTraversal(unittest.TestCase):
 
     def test_dot_dot_in_middle_of_package_name_rejected(self):
         """'foo/../bar' must also be rejected (normalised path escapes base)."""
+        from bits_helpers.errors import Refused
         from bits_helpers.publish import _find_installroot
         with tempfile.TemporaryDirectory() as work_dir:
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(Refused, "path traversal rejected"):
                 _find_installroot(work_dir, "slc7_x86-64", "foo/../../../etc")
 
 
