@@ -51,7 +51,7 @@ try:
   from bits_helpers.deps_cmd import doDeps
   from bits_helpers.brew_cmd import doBrew
   from bits_helpers.cvmfs_import_cmd import doImport
-  from bits_helpers.doctor import doDoctor
+  from bits_helpers.doctor_cmd import doDoctor
   from bits_helpers.init import doInit, is_group_checkout
   from bits_helpers.publish import doPublish
   from bits_helpers.verify import doVerify

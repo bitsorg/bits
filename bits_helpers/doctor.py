@@ -39,22 +39,17 @@ Exit codes (--check-store mode)
 """
 
 import json
-import logging
 import os
 import re
 import shutil
 import sys
 import tempfile
-from os.path import abspath, exists, expanduser
+from os.path import expanduser
 from typing import List, Tuple
 
-from bits_helpers.cmd import DockerRunner, getstatusoutput
-from bits_helpers.log import banner, debug, error, info, logger, success, warning
+from bits_helpers.cmd import getstatusoutput
+from bits_helpers.log import debug, error, success, warning
 from bits_helpers.utilities import resolve_store_path, tarball_name
-from bits_helpers.defaults import (parseDefaults, readDefaults, validateDefaults,
-                                   incompatibleFlavorDefaults)
-from bits_helpers.packages import getPackageList
-from bits_helpers.paths import checkForFilename
 from bits_helpers.arch import effective_arch
 
 # ── Status constants ───────────────────────────────────────────────────────────
@@ -72,14 +67,6 @@ _COLOUR = {
 _RESET = "\033[0m"
 
 CheckResult = Tuple[str, str, str]  # (name, status, detail)
-
-
-def _colour(status: str, text: str) -> str:
-    if not sys.stdout.isatty():
-        return text
-    return _COLOUR.get(status, "") + text + _RESET
-
-
 
 
 # ── Existing helpers (unchanged) ───────────────────────────────────────────────
@@ -551,50 +538,6 @@ def _run_check_store_checks(args, specs: dict, own: set,
 
 # ── check-store output emitters ────────────────────────────────────────────────
 
-def _emit_check_store_text(checks: List[CheckResult], arch: str,
-                            store_url: str) -> None:
-    from bits_helpers.log import banner as _banner
-    _banner("bits doctor --check-store  —  architecture: %s", arch)
-    print("  Store: %s\n" % store_url)
-    print("  %-36s %-6s  %s" % ("package", "status", "detail"))
-    print("  " + "-" * 78)
-    for name, status, detail in checks:
-        first_line, *rest = detail.split("\n")
-        label = _colour(status, "%-6s" % status)
-        print("  %-36s %s  %s" % (name[:36], label, first_line))
-        for extra in rest:
-            if extra.strip():
-                print("  %-36s         %s" % ("", extra))
-    print()
-    n_pass = sum(1 for _, s, _ in checks if s == PASS)
-    n_fail = sum(1 for _, s, _ in checks if s == FAIL)
-    n_skip = sum(1 for _, s, _ in checks if s == SKIP)
-    n_shown = len(checks) - n_skip
-    print("  %d of %d package(s) available in store; %d will build from source." % (
-        n_pass, n_shown, n_fail))
-
-
-def _emit_check_store_json(checks: List[CheckResult], arch: str,
-                            store_url: str) -> None:
-    report = {
-        "mode":         "check-store",
-        "architecture": arch,
-        "store":        store_url,
-        "packages": [
-            {"package": name, "status": status, "detail": detail}
-            for name, status, detail in checks
-            if name != "(note)"
-        ],
-        "summary": {
-            PASS: sum(1 for n, s, _ in checks if s == PASS and n != "(note)"),
-            FAIL: sum(1 for n, s, _ in checks if s == FAIL and n != "(note)"),
-            WARN: sum(1 for n, s, _ in checks if s == WARN and n != "(note)"),
-            SKIP: sum(1 for n, s, _ in checks if s == SKIP and n != "(note)"),
-        },
-        "notes": [d for n, _, d in checks if n == "(note)"],
-    }
-    print(json.dumps(report, indent=2))
-
 
 # ── Runner check orchestration ─────────────────────────────────────────────────
 
@@ -720,211 +663,5 @@ def _run_runner_checks(args) -> List[CheckResult]:
 
 # ── Output emitters ────────────────────────────────────────────────────────────
 
-def _emit_runner_text(checks: List[CheckResult], arch: str,
-                      title: str = "bits doctor --runner") -> None:
-    from bits_helpers.log import banner as _banner
-    _banner("%s  —  architecture: %s", title, arch)
-    print()
-    print("  %-32s %-6s  %s" % ("check", "status", "detail"))
-    print("  " + "-" * 76)
-    for name, status, detail in checks:
-        first_line, *rest = detail.split("\n")
-        label = _colour(status, "%-6s" % status)
-        print("  %-32s %s  %s" % (name[:32], label, first_line))
-        for extra in rest:
-            if extra.strip():
-                print("  %-32s         %s" % ("", extra))
-    print()
-    summary = {PASS: 0, FAIL: 0, WARN: 0, SKIP: 0}
-    for _, st, _ in checks:
-        summary[st] = summary.get(st, 0) + 1
-    total = sum(summary.values())
-    print("  Summary: %s PASS  %s FAIL  %s WARN  %s SKIP  (of %d total)" % (
-        _colour(PASS, str(summary[PASS])),
-        _colour(FAIL, str(summary[FAIL])),
-        _colour(WARN, str(summary[WARN])),
-        _colour(SKIP, str(summary[SKIP])),
-        total,
-    ))
-
-
-def _emit_runner_json(checks: List[CheckResult], arch: str, exit_code: int,
-                      mode: str = "runner") -> None:
-    report = {
-        "mode":         mode,
-        "architecture": arch,
-        "checks": [
-            {"name": name, "status": status, "detail": detail}
-            for name, status, detail in checks
-        ],
-        "summary": {
-            PASS: sum(1 for _, s, _ in checks if s == PASS),
-            FAIL: sum(1 for _, s, _ in checks if s == FAIL),
-            WARN: sum(1 for _, s, _ in checks if s == WARN),
-            SKIP: sum(1 for _, s, _ in checks if s == SKIP),
-        },
-        "exit_code": exit_code,
-    }
-    print(json.dumps(report, indent=2))
-
 
 # ── Main entry point ───────────────────────────────────────────────────────────
-
-def doDoctor(args, parser):
-    # ── --runner mode: full environment checklist ────────────────────────────
-    if getattr(args, "runner", False):
-        arch = getattr(args, "architecture", "")
-        checks = _run_runner_checks(args)
-        n_fail = sum(1 for _, s, _ in checks if s == FAIL)
-        exit_code = 1 if n_fail else 0
-        if getattr(args, "json_output", False):
-            _emit_runner_json(checks, arch, exit_code)
-        else:
-            _emit_runner_text(checks, arch)
-        sys.exit(exit_code)
-
-    # ── No packages: check that this machine is set up to run bits ───────────
-    if not args.packages and not getattr(args, "checkStore", False):
-        from bits_helpers.doctor_setup import run_setup_checks
-        arch = getattr(args, "architecture", "")
-        checks = run_setup_checks(args)
-        exit_code = 1 if any(s == FAIL for _, s, _ in checks) else 0
-        if getattr(args, "json_output", False):
-            _emit_runner_json(checks, arch, exit_code, mode="setup")
-        else:
-            _emit_runner_text(checks, arch, title="bits doctor (setup)")
-        sys.exit(exit_code)
-
-    # ── Standard recipe-check mode ───────────────────────────────────────────
-    if not exists(args.configDir):
-        parser.error("Wrong path to alidist specified: %s" % args.configDir)
-
-    prunePaths(abspath(args.workDir))
-
-    if exists(expanduser("~/.rootlogon.C")):
-        warning("You have a ~/.rootlogon.C — this might interfere with your "
-                "environment in hidden ways.\nPlease review it and make sure "
-                "you are not force-loading any library.")
-
-    # ── Prerequisite URL: a community can customise it via $BITS_PREREQUISITES_URL.
-    _prereq_url  = os.environ.get("BITS_PREREQUISITES_URL") or \
-                   "https://alice-doc.github.io/alice-analysis-tutorial/building/"
-    _prereq_hint = "Please consult the prerequisites guide:\n  %s" % _prereq_url
-
-    _config_dir_abs = os.path.abspath(args.configDir)
-    _docker_volumes = ["%s:/alidist.bits:ro" % _config_dir_abs] if args.docker else []
-    extra_env = {"BITS_CONFIG_DIR": "/alidist.bits" if args.docker else _config_dir_abs}
-    extra_env.update(dict([e.partition("=")[::2] for e in args.environment]))
-
-    exitcode = 0
-
-    # ── Single DockerRunner keeps the container alive for all checks ─────────
-    with DockerRunner(args.dockerImage, args.docker_extra_args,
-                      extra_env=extra_env, extra_volumes=_docker_volumes) as getstatusoutput_docker:
-
-        # Compiler check (inside the runner so Docker-based checks work too)
-        err_cxx, out_cxx = getstatusoutput_docker("type c++")
-        if err_cxx:
-            exitcode = 1
-            warning("Unable to find system compiler.\n%s\n%s", out_cxx, _prereq_hint)
-
-        # git check (always on the host)
-        err_git, out_git = getstatusoutput("type git")
-        if err_git:
-            exitcode = 1
-            error("Unable to find git.\n%s\n%s", out_git, _prereq_hint)
-
-        # Homebrew shim (macOS)
-        homebrew_replacement = ""
-        err_brew, _ = getstatusoutput("which brew")
-        if err_brew:
-            homebrew_replacement = "brew() { true; }; "
-
-        logger.setLevel(logging.BANNER)
-        if args.debug:
-            logger.setLevel(logging.DEBUG)
-
-        packages = []
-        for p in args.packages:
-            recipe_path = checkForFilename({}, p.lower(), args.configDir)
-            if not exists(recipe_path):
-                error("Cannot find recipe %s for package %s.", recipe_path, p)
-                exitcode = 1
-                continue
-            packages.append(p)
-        systemInfo()
-
-        specs = {}
-        defaultsReader = lambda: readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
-        (err_def, overrides, taps, _defaultsMeta) = parseDefaults(args.disable, defaultsReader, info)
-        if err_def:
-            error("%s", err_def)
-            sys.exit(1)
-
-        def performValidateDefaults(spec):
-            (ok, msg, valid) = validateDefaults(spec, args.defaults)
-            if not ok:
-                error("%s", msg)
-            return (ok, msg, valid)
-
-        fromSystem, own, failed, validDefaults = \
-            getPackageList(packages                = packages,
-                           specs                   = specs,
-                           configDir               = args.configDir,
-                           preferSystem            = args.preferSystem,
-                           noSystem                = args.noSystem,
-                           architecture            = args.architecture,
-                           disable                 = args.disable,
-                           defaults                = args.defaults,
-                           performPreferCheck      = lambda pkg, cmd: checkPreferSystem(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
-                           performRequirementCheck = lambda pkg, cmd: checkRequirements(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
-                           performValidateDefaults = performValidateDefaults,
-                           overrides               = overrides,
-                           taps                    = taps,
-                           log                     = info)
-
-    alwaysBuilt = {x for x in specs} - fromSystem - own - failed
-
-    # ── --check-store mode: probe remote store for each package bits would build ─
-    if getattr(args, "checkStore", False):
-        store_url = (getattr(args, "remoteStore", "") or "").rstrip("/")
-        store_checks = _run_check_store_checks(args, specs, own, alwaysBuilt)
-        if getattr(args, "json_output", False):
-            _emit_check_store_json(store_checks, args.architecture, store_url)
-        else:
-            _emit_check_store_text(store_checks, args.architecture, store_url)
-        sys.exit(0)
-
-    # ── Standard recipe-check output ────────────────────────────────────────────
-    if alwaysBuilt:
-        banner("The following packages will be built by bits because\n"
-               " usage of a system version of it is not allowed or supported, by policy:\n\n- %s",
-               " \n- ".join(alwaysBuilt))
-    if fromSystem:
-        banner("The following packages will be picked up from the system:\n\n- %s\n\n"
-               "If this is not what you want, you have to uninstall / unload them.",
-               "\n- ".join(fromSystem))
-    if own:
-        banner("The following packages will be built by bits because they couldn't be picked up from the system:\n\n"
-               "- %s\n\n"
-               "This is not a real issue, but it might take longer the first time you invoke bits.\n"
-               "Look at the error messages above to get hints on what packages you need to install separately.",
-               "\n- ".join(own))
-    if failed:
-        banner("The following packages are system dependencies and could not be found:\n\n- %s\n\n"
-               "Look at the error messages above to get hints on what packages you need to install separately.",
-               "\n- ".join(failed))
-        exitcode = 1
-    _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, _defaultsMeta)
-    if _bad_defaults or _missing_flavor:
-        banner("The list of packages cannot be built with the defaults you have specified.\n"
-               "List of valid defaults:\n\n- %s\n\n"
-               "Use the `--defaults' switch to specify one of them.",
-               "\n- ".join(validDefaults))
-        exitcode = 2
-    if validDefaults is None:
-        banner("No valid defaults combination was found for the given list of packages, check your recipes!")
-        exitcode = 3
-    if exitcode:
-        error("There were errors: build cannot be performed if they are not resolved. Check the messages above.")
-    sys.exit(exitcode)

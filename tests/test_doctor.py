@@ -12,7 +12,10 @@ from io import StringIO
 from unittest.mock import MagicMock, patch
 
 from bits_helpers.doctor import (
-    FAIL, PASS, SKIP, WARN,
+    FAIL,
+    PASS,
+    SKIP,
+    WARN,
     _check_compiler,
     _check_cvmfs_repo,
     _check_disk_space,
@@ -20,13 +23,11 @@ from bits_helpers.doctor import (
     _check_podman,
     _check_qemu_binfmt,
     _check_store,
-    _emit_check_store_json,
-    _emit_check_store_text,
     _probe_tarball_in_store,
     _run_check_store_checks,
     _run_runner_checks,
-    doDoctor,
 )
+from bits_helpers.doctor_cmd import _emit_check_store_json, _emit_check_store_text, doDoctor
 
 # ── Recipe stubs (unchanged) ───────────────────────────────────────────────────
 
@@ -79,10 +80,12 @@ valid_defaults:
 
 class DoctorTestCase(unittest.TestCase):
 
-    @patch("bits_helpers.doctor.banner")
-    @patch("bits_helpers.doctor.warning")
-    @patch("bits_helpers.doctor.error")
-    @patch("bits_helpers.doctor.exists")
+    @patch("bits_helpers.doctor.warning", new=MagicMock())   # the checks' own messages
+    @patch("bits_helpers.doctor.error", new=MagicMock())
+    @patch("bits_helpers.doctor_cmd.banner")
+    @patch("bits_helpers.doctor_cmd.warning")
+    @patch("bits_helpers.doctor_cmd.error")
+    @patch("bits_helpers.doctor_cmd.exists")
     @patch("bits_helpers.paths.exists")
     @patch("bits_helpers.defaults.exists")
     @patch("bits_helpers.recipe.open")
@@ -476,24 +479,24 @@ class TestDoDocorRunnerMode(unittest.TestCase):
 
     def test_exits_0_when_all_pass(self):
         all_pass = [("git", PASS, "ok"), ("C++ compiler", PASS, "ok")]
-        with patch("bits_helpers.doctor._run_runner_checks", return_value=all_pass), \
-             patch("bits_helpers.doctor._emit_runner_text"):
+        with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=all_pass), \
+             patch("bits_helpers.doctor_cmd._emit_runner_text"):
             with self.assertRaises(SystemExit) as ctx:
                 doDoctor(self._args(), MagicMock())
         self.assertEqual(ctx.exception.code, 0)
 
     def test_exits_1_when_any_fail(self):
         checks = [("git", PASS, "ok"), ("C++ compiler", FAIL, "not found")]
-        with patch("bits_helpers.doctor._run_runner_checks", return_value=checks), \
-             patch("bits_helpers.doctor._emit_runner_text"):
+        with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=checks), \
+             patch("bits_helpers.doctor_cmd._emit_runner_text"):
             with self.assertRaises(SystemExit) as ctx:
                 doDoctor(self._args(), MagicMock())
         self.assertEqual(ctx.exception.code, 1)
 
     def test_exits_0_when_only_warn(self):
         checks = [("podman (sandbox)", WARN, "podman not found")]
-        with patch("bits_helpers.doctor._run_runner_checks", return_value=checks), \
-             patch("bits_helpers.doctor._emit_runner_text"):
+        with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=checks), \
+             patch("bits_helpers.doctor_cmd._emit_runner_text"):
             with self.assertRaises(SystemExit) as ctx:
                 doDoctor(self._args(), MagicMock())
         self.assertEqual(ctx.exception.code, 0)
@@ -505,7 +508,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
             ("C++ compiler", PASS, "/usr/bin/c++"),
             ("podman (sandbox)", WARN, "podman not found"),
         ]
-        with patch("bits_helpers.doctor._run_runner_checks", return_value=checks):
+        with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=checks):
             captured = io.StringIO()
             old_stdout = sys.stdout
             sys.stdout = captured
@@ -546,7 +549,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         # configDir doesn't exist → parser.error is called, which raises
         mock_parser.error.side_effect = SystemExit(2)
         with self.assertRaises(SystemExit) as ctx:
-            with patch("bits_helpers.doctor.exists", return_value=False):
+            with patch("bits_helpers.doctor_cmd.exists", return_value=False):
                 doDoctor(args, mock_parser)
         # parser.error called for missing configDir — non-zero
         self.assertNotEqual(ctx.exception.code, 0)
@@ -776,7 +779,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
         )
         mock_parser = MagicMock()
         mock_parser.error.side_effect = SystemExit(2)
-        with patch("bits_helpers.doctor.exists", return_value=False):
+        with patch("bits_helpers.doctor_cmd.exists", return_value=False):
             with self.assertRaises(SystemExit) as ctx:
                 doDoctor(args, mock_parser)
         # configDir doesn't exist → exits via parser.error before reaching --check-store
@@ -815,14 +818,15 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             configDir="/tmp",
         )
         captured = io.StringIO()
-        with patch("bits_helpers.doctor.exists", return_value=True), \
+        with patch("bits_helpers.doctor_cmd.exists", return_value=True), \
+             patch("bits_helpers.doctor_cmd.expanduser", return_value="/tmp/.rootlogon.C"), \
              patch("bits_helpers.doctor.expanduser", return_value="/tmp/.rootlogon.C"), \
              patch("bits_helpers.doctor.os.path.exists", return_value=False), \
-             patch("bits_helpers.doctor.getPackageList", side_effect=fake_gpl), \
-             patch("bits_helpers.doctor.parseDefaults",
+             patch("bits_helpers.doctor_cmd.getPackageList", side_effect=fake_gpl), \
+             patch("bits_helpers.doctor_cmd.parseDefaults",
                    return_value=(None, {}, [], {})), \
-             patch("bits_helpers.doctor.readDefaults", return_value={}), \
-             patch("bits_helpers.doctor.validateDefaults",
+             patch("bits_helpers.doctor_cmd.readDefaults", return_value={}), \
+             patch("bits_helpers.doctor_cmd.validateDefaults",
                    return_value=(True, "", ["release"])), \
              patch("bits_helpers.hashing.storeHashes", side_effect=fake_store_hashes), \
              patch("urllib.request.urlopen",
