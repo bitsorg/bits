@@ -29,6 +29,8 @@ import urllib.request
 from bits_helpers.log import banner, debug, error, info, warning
 from bits_helpers.paths import recipe_files
 from bits_helpers import site
+import argparse
+from bits_helpers.args_common import _RetiredAction
 
 # Front-matter keys read from each recipe. Values may be quoted (the header
 # auto-quoting writes them back quoted); strip one level of quotes.
@@ -803,3 +805,83 @@ def doCompliance(args, parser):
         return 1
     banner("Compliance: no issues found")
     return 0
+
+
+def add_compliance_arguments(subparsers, ctx):
+  """`bits compliance` — audit recipe licence metadata and the binary store."""
+  compliance_parser = subparsers.add_parser(
+      "compliance",
+      help="audit recipe licence metadata and the binary store",
+      description=(
+          "Summarise licence-compliance status: scan recipes for "
+          "license:/redistributable: metadata (missing licences, unverified "
+          "LicenseRef-* ids, the list of packages kept off CVMFS by redistributable:), "
+          "probe whether the S3 store answers unauthenticated requests, and "
+          "report every stored or certified package whose current recipe "
+          "forbids redistribution. With PACKAGE roots (e.g. 'bits compliance "
+          "externals generators'), the audit follows the same repository-"
+          "discovery path as bits build (config dir, defaults profile, "
+          "repository providers) and covers exactly the resolved dependency "
+          "closure of those roots for the selected group; without roots it "
+          "scans one recipe directory (--recipes, default CWD). Read-only. "
+          "Exit 0 = clean, 1 = issues found, so it can gate CI."
+      ),
+  )
+  # Options for the compliance subcommand
+  compliance_parser.add_argument("packages", metavar="PACKAGE", nargs="*", default=[],
+                                 help=("Audit the dependency closure of %(metavar)s (group mode): recipe "
+                                       "repositories are discovered exactly as bits build does — config dir, "
+                                       "defaults profile, repository providers — and only the resolved closure "
+                                       "is audited. Typically the group's meta-package(s), e.g. 'externals "
+                                       "generators'. Without %(metavar)s, one recipe directory is scanned "
+                                       "(--recipes, default the current directory)."))
+  ctx.config_dir(compliance_parser,
+                 help="The directory containing build recipes (group mode). Default '%(default)s'.")
+  ctx.search_path(compliance_parser)
+  ctx.architecture(compliance_parser,
+                   help=("Resolve the closure as if on %(metavar)s (group mode). Default is the "
+                         "current system architecture, '%(default)s'."))
+  ctx.defaults(compliance_parser,
+               help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh (group mode).")
+  compliance_parser.add_argument("--disable", dest="disable", default=[], metavar="PACKAGE", action="append",
+                                 help=("Assume we're not building %(metavar)s and all its (unique) dependencies "
+                                       "(group mode). Repeat or comma-separate."))
+  compliance_parser.add_argument("--recipes", dest="recipesDir", metavar="DIR", default=None,
+                                 help=("Recipe repository to audit (a directory of *.sh recipes, "
+                                       "e.g. an lcg.bits checkout). Default: the current directory."))
+  ctx.remote_store(compliance_parser, dest="complianceStore",
+                   help=("S3 store to audit against the recipe flags. Accepts https, "
+                         "b3://<bucket>, or s3://<bucket>. Default: %(default)s"))
+  compliance_parser.add_argument("--no-store-check", dest="noStoreCheck", action="store_true", default=False,
+                                 help="Audit the recipes only; skip the store walk and the public-access probe.")
+  ctx.work_dir(compliance_parser,
+               help="bits work directory (scratch for the store client). Default: %(default)s.")
+  compliance_parser.add_argument("--enforce", dest="enforce", action="store_true", default=False,
+                                 help=("ADMIN: remove non-compliant packages from the store — delete their "
+                                       "TARS objects, rev-index markers and SOURCES archives, rewrite the "
+                                       "per-build BOMs without them, and (with --key) sign the signed manifests "
+                                       "again without them; in a store whose certified set bits-orchestrator owns, "
+                                       "ask it to take the packages out of the set's BOMs instead (--console, "
+                                       "a GitLab token). Requires S3 write credentials. Combine with --dry-run "
+                                       "to preview every action first."))
+  compliance_parser.add_argument("--dry-run", dest="dryRun", action="store_true", default=False,
+                                 help="With --enforce: print every deletion/rewrite without touching anything.")
+  compliance_parser.add_argument("--key", dest="enforceKey", metavar="PEM", default=None,
+                                 help=("With --enforce: Ed25519 release key to sign each signed manifest that "
+                                       "lists a restricted package again without it (nothing is added). "
+                                       "Without it the next "
+                                       "CI certification heals them (removed objects are dropped as missing). "
+                                       "Refused for a store whose manifests bits-orchestrator signs."))
+  compliance_parser.add_argument("--console", dest="console", metavar="URL", default=None,
+                                 help=("With --enforce, in a store bits-orchestrator certifies: the bits-console "
+                                       "to request the decertify actions from (default: $BITS_CONSOLE_URL, then the "
+                                       "site's console.backend_url)."))
+  compliance_parser.add_argument("--console-cafile", dest="consoleCafile", metavar="PEM", default=None,
+                                 help="CA bundle for the console when it is not in this host's trust store.")
+  compliance_parser.add_argument("--console-insecure", dest="consoleInsecure", action="store_true",
+                                 default=False,
+                                 help=("Skip TLS verification to the console (trusted testbed only); never "
+                                       "plain http, as the requests carry a token."))
+  compliance_parser.add_argument("--gitlab-token", action=_RetiredAction, help=argparse.SUPPRESS,
+                                 const="the console takes a bits login session: run bits login")
+  return compliance_parser
