@@ -378,5 +378,23 @@ class NeededTest(unittest.TestCase):
     storeHashes("app", specs, considerRelocation=False)
     self.assertEqual(specs["app"]["remote_hashes"], planned["app"]["remote_hashes"])
 
+  def test_with_consumer_hash_as_too(self):
+    import copy
+    from bits_helpers.hashing import storeHashes
+    sp = lambda name, build=(), **more: dict({"package": name, "version": "2", "recipe": name,
+                                              "commit_hash": "v2", "tag": "v2", "is_devel_pkg": False,
+                                              "requires": list(build), "build_requires": list(build)}, **more)
+    specs = {"tool": sp("tool", source="https://example.org/tool",
+                        consumer_hash_as={"version": "1", "tag": "v1"}),
+             "app": sp("app", ["tool"])}
+    planned = copy.deepcopy(specs)
+    for p in ("tool", "app"):
+      storeHashes(p, planned, considerRelocation=False)
+      planned[p]["hash"], planned[p]["revision"] = planned[p]["local_revision_hash"], "local1"
+    self.assertNotEqual(planned["tool"]["_consumer_hash"], planned["tool"]["hash"])
+    plan.adopt(specs, planned, {"tool"})        # tool is not needed: the loop starts at app
+    storeHashes("app", specs, considerRelocation=False)
+    self.assertEqual(specs["app"]["local_hashes"], planned["app"]["local_hashes"])
+
 if __name__ == "__main__":
   unittest.main()

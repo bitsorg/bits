@@ -247,6 +247,10 @@ def adopt(specs, planned, packages):
   found = {p: (planned[p]["hash"], planned[p]["revision"]) for p in packages}
   for p, (h, rev) in found.items():
     specs[p].update(hash=h, revision=rev, not_needed=True)
+    # consumer_hash_as: dependants fold this, not the hash. Without it the loop
+    # hashes them differently from the plan and rebuilds what is installed.
+    if "_consumer_hash" in planned[p]:
+      specs[p]["_consumer_hash"] = planned[p]["_consumer_hash"]
 
 
 def plan_rows(build_order, specs, states, need, unuploadable=(), source=None):
