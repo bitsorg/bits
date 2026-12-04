@@ -9,9 +9,7 @@ from bits_helpers.arch import (detectArch, arch_distro_token, arch_machine_token
                                apply_arch_template, qualified_arch)
 from bits_helpers.workarea import cleanup_git_log
 from bits_helpers import site
-from bits_helpers.args_common import (
-    BUILDERS_AUTO, _RetiredAction, _WarnAliasAction, _add_container_engine, _add_s3_connection_opts,
-    add_dry_run_help)
+from bits_helpers.args_common import BUILDERS_AUTO, _WarnAliasAction
 
 import re
 import os
