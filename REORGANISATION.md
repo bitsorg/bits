@@ -320,7 +320,7 @@ that other modules import (publish, certify, cleanup, status, deps, sbom, doctor
 | 6.2 | `certify.py` held `bits sign`: `doSign`, the two functions that report through its parser and its options → `sign_cmd.py`. `certify.py` (976 → 806 lines) keeps the signing itself; it is the library of `bits sign`, not of `bits certify`, which is worth a rename in phase 9. sbom, deps, status, doctor, prune and brew were done in 6.0b and 6.0c; compliance, verify, rpm, stats, clean, init, checksums, upgrade, import and cvmfs-path are not split (nothing imports them). **Done** |
 | 6.3 | The remaining commands: their options moved in 6.0; they are not split. `args.py` keeps the shared context, `doParseArgs` and `finaliseArgs`. **Done** |
 | 6.4 | Every `doX` returns nothing and raises on failure; its line in the dispatcher becomes a plain call. First `doDeps`, `doCompliance`, `doVerify`, `doBuild` |
-| 6.5 | The dispatcher moves to `bits_helpers/cli.py`; `bitsBuild` becomes three lines calling `main()` |
+| 6.5 | The dispatcher moved to `bits_helpers/cli.py` as it is: `doMain`, and what ran under `__main__` as `main()`. `bitsBuild` imports `main` and calls it. One line differs: `requirements.txt`, named when a Python module is missing, is looked up beside the package. Found on the way: the parser rejects `--profile`, so the profiler in `main()` cannot be started. **Done** |
 
 Extra proof for 6.1–6.3: `--help` of the command is identical.
 
@@ -383,7 +383,7 @@ Scripts today, and what happens to each (step 9.5):
 |---|---|---|---|
 | `bits` | bash entry point | everyone | stays |
 | `aliBuild` | bash, 45 lines: ALICE's names and defaults, then `bits` | ALICE; three other repositories mention it | stays |
-| `bitsBuild` | the Python dispatcher, 260 lines | `bits` (two calls), tests, docs | becomes `bits_helpers/cli.py` (step 6.5); `bits` then runs `python3 -m bits_helpers.cli`, and the script is removed |
+| `bitsBuild` | the Python dispatcher, 260 lines | `bits` (two calls), tests, docs | is `bits_helpers/cli.py` since step 6.5 and only calls its `main()`; `bits` then runs `python3 -m bits_helpers.cli`, and the script is removed |
 | `bitsModules` | Python, 24 lines | `bits` (two calls) | becomes a function of `cli.py`; removed |
 | `bitsDeps`, `bitsDoctor`, `pb` | 10 to 16 lines each: run `bitsBuild` | no other repository | removed; `bits deps`, `bits doctor`, `bits build` are the commands |
 | `bitsStore` | bash | `bits store`; one other repository mentions it | step 9.6 |
@@ -419,4 +419,4 @@ up that the list of rule 2 did not have.
 | 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
 | 4 | done 2026-12-03 | | 4.2 done; 4.3 and 4.4 already so; 4.5 goes with phase 5 |
 | 5 | done 2026-12-04 | | 5.0 to 5.8 done: `doBuild` 1,305 → 212 lines (34 functions), `build_one_package` 1,082 → 123 (18 functions). 5.9 done: `build.py` is 2,595 lines, with seven modules beside it. Phase 5 is done |
-| 6 | started 2026-12-04 | | Every command's options are next to the command and nine commands are split into library and command: `args.py` 2,720 → 937 lines. Left: the dispatcher (6.5); 6.4 goes to phase 7 |
+| 6 | done 2026-12-04 | | Every command's options are next to the command and nine commands are split into library and command: `args.py` 2,720 → 937 lines. The dispatcher is `bits_helpers/cli.py` (6.5). 6.4 goes to phase 7; with that, phase 6 is done |
