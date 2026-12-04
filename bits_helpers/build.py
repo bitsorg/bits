@@ -47,6 +47,8 @@ from bits_helpers.build_options import (
 from bits_helpers.build_revision import _select_cached_tarball, create_version_link, pick_revision
 from bits_helpers.build_package import (
     make_own_paths, package_build_command, package_environment, prepare_build_script)
+from bits_helpers.utilities import _file_id, own_install_dir, readHashFile, remove_build_dirs
+from bits_helpers.manifest import _record_package
 from bits_helpers.build_progress import BuildProgress, package_info, package_label, set_package_progress
 from dataclasses import dataclass, field
 from bits_helpers.workarea import (logged_scm, updateReferenceRepoSpec,
@@ -329,35 +331,11 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
             url, spec.get("package", "?"))
 
 
-def readHashFile(fn):
-  try:
-    with open(fn) as f:
-      return f.read().strip("\n")
-  except OSError:
-    return "0"
-
-
-def _file_id(path):
-  """(realpath, inode, size, mtime_ns) of *path*: the same file, unchanged."""
-  st = os.stat(path)
-  return (os.path.realpath(path), st.st_ino, st.st_size, st.st_mtime_ns)
-
-
 def _flush_manifest(manifest):
   try:
     manifest.flush()
   except Exception as exc:          # pylint: disable=broad-except
     debug("manifest: not flushed at exit: %s", exc)
-
-
-def _record_package(args, spec, outcome, work_dir):
-  """Add *spec* to the build manifest, with its tarball in this work dir when there is
-  one: its sha256 is what cvmfs-publish checks, for an installed package too."""
-  arch = effective_arch(spec, args.architecture)
-  tar = os.path.join(work_dir, resolve_store_path(arch, spec["hash"]),
-                     tarball_name(spec, arch))
-  args.manifest.add_package(spec, outcome, tar if os.path.isfile(tar) else None,
-                            effective_architecture=arch)
 
 
 def wanted_refs(spec):
@@ -877,37 +855,6 @@ def _rebuild_reason(spec, sync_helper):
   return "not found in the store"
 
 
-def remove_build_dirs(spec, args, workDir, buildWorkDir, sources=False):
-  """Delete a built package's BUILD/<hash>, INSTALLROOT/<hash> (SOURCES/<pkg> too
-  with *sources*) and its BUILD/<pkg>-latest link when it points there; a devel
-  package's and with --no-auto-cleanup, keep. Read-only directories are made writable."""
-  if spec["is_devel_pkg"] or not getattr(args, "autoCleanup", False):
-    return
-  dirs = [join(buildWorkDir, "BUILD", spec["hash"]), join(workDir, "INSTALLROOT", spec["hash"])]
-  if sources:
-    dirs.append(join(workDir, "SOURCES", spec["package"]))
-  debug("Cleaning up:\n%s", "\n".join(dirs))
-  writable = lambda q: os.chmod(q, os.stat(q).st_mode | 0o700)
-  for d in dirs:
-    shutil.rmtree(d, ignore_errors=True)
-    if os.path.isdir(d) and not os.path.islink(d):   # read-only directories (Go)
-      call_ignoring_oserrors(writable, d)
-      for root, subdirs, _ in os.walk(d):
-        for name in subdirs:
-          if not os.path.islink(join(root, name)):
-            call_ignoring_oserrors(writable, join(root, name))
-      shutil.rmtree(d, ignore_errors=True)
-    if os.path.lexists(d):
-      warning("%s: could not remove %s", spec["package"], d)
-  links = [spec["package"] + "-latest"]
-  if "develPrefix" in args:
-    links.append(spec["package"] + "-latest-" + args.develPrefix)
-  for link in links:   # another run of the work dir may have pointed it at its build
-    link = join(buildWorkDir, "BUILD", link)
-    if call_ignoring_oserrors(readlink, link) == spec["hash"]:
-      call_ignoring_oserrors(unlink, link)
-
-
 def doFinalSync(spec, specs, args, syncHelper):
   # We need to create 2 sets of links, once with the full requires,
   # once with only direct dependencies, since that's required to
@@ -1053,15 +1000,6 @@ def remove_stale_sentinels(work_dir):
       if ours or old or _sentinel_is_stale(sentinel):
         debug("Removing stale sentinel: %s", sentinel)
         call_ignoring_oserrors(os.unlink, sentinel)
-
-
-def own_install_dir(work_dir, path):
-  """Stop unless *path* (made by _pkg_install_path) is a plain path under the work dir:
-  no "", "." or ".." in what the architecture, family, name and version made of it."""
-  rest = path[len(work_dir):] if path.startswith(join(work_dir, "")) else None
-  dieOnError(rest is None or any(c in ("", ".", "..") for c in rest.strip(os.sep).split(os.sep)),
-             "%s is not an install dir of its own under %s: check the architecture, "
-             "package_family, name and version" % (path, work_dir))
 
 
 def compute_package_hashes(p, spec, specs, args, raw_architecture):

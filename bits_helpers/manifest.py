@@ -170,9 +170,11 @@ try:
 except ImportError:
     __version__ = None
 
+from bits_helpers.arch import effective_arch
 from bits_helpers.build_epoch import BUILD_EPOCH
 from bits_helpers.files import write_atomic
 from bits_helpers.log import debug, warning
+from bits_helpers.utilities import resolve_store_path, tarball_name
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -789,3 +791,13 @@ class BuildManifest:
                 os.replace(tmp_link, latest)
             except OSError as exc:
                 warning("manifest: could not update latest symlink: %s", exc)
+
+
+def _record_package(args, spec, outcome, work_dir):
+  """Add *spec* to the build manifest, with its tarball in this work dir when there is
+  one: its sha256 is what cvmfs-publish checks, for an installed package too."""
+  arch = effective_arch(spec, args.architecture)
+  tar = os.path.join(work_dir, resolve_store_path(arch, spec["hash"]),
+                     tarball_name(spec, arch))
+  args.manifest.add_package(spec, outcome, tar if os.path.isfile(tar) else None,
+                            effective_architecture=arch)

@@ -325,6 +325,8 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits_helpers.sync.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits_helpers.build.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits_helpers.build_package.open", new=MagicMock(side_effect=dummy_open))
+    @patch("bits_helpers.utilities.open", new=MagicMock(side_effect=dummy_open), create=True)
+    @patch("bits_helpers.utilities.dieOnError", new=MagicMock())
     @patch("codecs.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits_helpers.build.shutil", new=MagicMock())
     # On macOS doBuild records <workDir>/<arch>/Brewfile (/sw is not writable on
@@ -346,6 +348,7 @@ class BuildTestCase(unittest.TestCase):
     }[pattern])
     @patch("bits_helpers.build.readlink", new=dummy_readlink)
     @patch("bits_helpers.build_revision.readlink", new=dummy_readlink)
+    @patch("bits_helpers.utilities.readlink", new=dummy_readlink)
     @patch("bits_helpers.build_revision.symlink", new=MagicMock(return_value=None))
     @patch("bits_helpers.build_revision.debug", new=MagicMock())
     @patch("bits_helpers.build_revision.makedirs", new=MagicMock(return_value=None))

@@ -7,13 +7,15 @@ import hashlib
 import os
 import platform
 import re
+import shutil
 import sys
 from datetime import datetime
+from os import readlink, unlink
 from os.path import basename, isdir, islink, join
 
 # Internal
 from bits_helpers.git import git
-from bits_helpers.log import dieOnError
+from bits_helpers.log import debug, dieOnError, warning
 
 # Backward-compatibility re-exports: yamlLoad moved to bits_helpers.recipe and
 # yamlDump was restored there. External recipe generators (e.g. cms.bits) import
@@ -494,3 +496,57 @@ class Hasher:
     new_hasher = Hasher()
     new_hasher.h = self.h.copy()
     return new_hasher
+
+
+def readHashFile(fn):
+  try:
+    with open(fn) as f:
+      return f.read().strip("\n")
+  except OSError:
+    return "0"
+
+
+def _file_id(path):
+  """(realpath, inode, size, mtime_ns) of *path*: the same file, unchanged."""
+  st = os.stat(path)
+  return (os.path.realpath(path), st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def remove_build_dirs(spec, args, workDir, buildWorkDir, sources=False):
+  """Delete a built package's BUILD/<hash>, INSTALLROOT/<hash> (SOURCES/<pkg> too
+  with *sources*) and its BUILD/<pkg>-latest link when it points there; a devel
+  package's and with --no-auto-cleanup, keep. Read-only directories are made writable."""
+  if spec["is_devel_pkg"] or not getattr(args, "autoCleanup", False):
+    return
+  dirs = [join(buildWorkDir, "BUILD", spec["hash"]), join(workDir, "INSTALLROOT", spec["hash"])]
+  if sources:
+    dirs.append(join(workDir, "SOURCES", spec["package"]))
+  debug("Cleaning up:\n%s", "\n".join(dirs))
+  writable = lambda q: os.chmod(q, os.stat(q).st_mode | 0o700)
+  for d in dirs:
+    shutil.rmtree(d, ignore_errors=True)
+    if os.path.isdir(d) and not os.path.islink(d):   # read-only directories (Go)
+      call_ignoring_oserrors(writable, d)
+      for root, subdirs, _ in os.walk(d):
+        for name in subdirs:
+          if not os.path.islink(join(root, name)):
+            call_ignoring_oserrors(writable, join(root, name))
+      shutil.rmtree(d, ignore_errors=True)
+    if os.path.lexists(d):
+      warning("%s: could not remove %s", spec["package"], d)
+  links = [spec["package"] + "-latest"]
+  if "develPrefix" in args:
+    links.append(spec["package"] + "-latest-" + args.develPrefix)
+  for link in links:   # another run of the work dir may have pointed it at its build
+    link = join(buildWorkDir, "BUILD", link)
+    if call_ignoring_oserrors(readlink, link) == spec["hash"]:
+      call_ignoring_oserrors(unlink, link)
+
+
+def own_install_dir(work_dir, path):
+  """Stop unless *path* (made by _pkg_install_path) is a plain path under the work dir:
+  no "", "." or ".." in what the architecture, family, name and version made of it."""
+  rest = path[len(work_dir):] if path.startswith(join(work_dir, "")) else None
+  dieOnError(rest is None or any(c in ("", ".", "..") for c in rest.strip(os.sep).split(os.sep)),
+             "%s is not an install dir of its own under %s: check the architecture, "
+             "package_family, name and version" % (path, work_dir))
