@@ -150,7 +150,7 @@ def revision_from_tarball(name, package, version, arch):
   Note the uploader's HEAD-skip is keyed on the full object key — hash AND file
   name — so a hash dir can hold more than one revision label if the same content
   was ever uploaded under two. Callers must therefore pick deterministically (see
-  ``build._store_revision_records``, which takes the lowest).
+  ``build_revision._store_revision_records``, which takes the lowest).
 
   A revision-less name (``force_revision=""``) yields ``""``.
   """

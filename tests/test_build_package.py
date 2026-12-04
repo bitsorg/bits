@@ -10,7 +10,7 @@ import unittest
 from argparse import Namespace
 from unittest import mock
 
-from bits_helpers import build
+from bits_helpers import build, build_revision
 
 
 def a_spec(**more):
@@ -231,10 +231,11 @@ class TestPickRevision(unittest.TestCase):
                 remote_revision_hash=self.REMOTE, local_revision_hash=self.LOCAL)
     spec.update(more)
     self.store = mock.Mock(writeStore=write_store)
-    with mock.patch.object(build, "_revision_index_records", return_value=[]), \
-         mock.patch.object(build, "reserve_revision", side_effect=lambda s, *a: s["revision"]) as self.reserve, \
-         mock.patch.object(build, "check_fixed_label") as self.fixed, \
-         mock.patch.object(build, "warning") as self.warning:
+    with mock.patch.object(build_revision, "_revision_index_records", return_value=[]), \
+         mock.patch.object(build_revision, "reserve_revision",
+                           side_effect=lambda s, *a: s["revision"]) as self.reserve, \
+         mock.patch.object(build_revision, "check_fixed_label") as self.fixed, \
+         mock.patch.object(build_revision, "warning") as self.warning:
       prefix = build.pick_revision("zlib", spec, args or some_args(defaults=["release"]), self.work,
                                    self.store, "ROOT", branch)
     return prefix, spec

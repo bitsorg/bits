@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import build
+from bits_helpers import build, build_revision
 
 
 class TestRemoteReuse(unittest.TestCase):
@@ -33,9 +33,10 @@ class TestRemoteReuse(unittest.TestCase):
                  patch.object(build, "storeHashes"), \
                  patch.object(build.os, "listdir", return_value=[link]), \
                  patch.object(build.os.path, "isfile", return_value=True), \
-                 patch.object(build, "readlink", return_value=target), \
-                 patch.object(build, "symlink"), \
-                 patch.object(build, "_revision_index_records", return_value=records) as lookup, \
+                 patch.object(build_revision, "readlink", return_value=target), \
+                 patch.object(build_revision, "symlink"), \
+                 patch.object(build_revision, "_revision_index_records",
+                              return_value=records) as lookup, \
                  patch.object(build, "create_version_link", side_effect=RevisionResolved):
                 with self.assertRaises(RevisionResolved):
                     build.build_one_package("fftw", ctx)

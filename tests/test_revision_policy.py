@@ -232,7 +232,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
 
     def test_fixed_label_of_another_package_stops_the_build(self):   # #146
         from unittest.mock import MagicMock
-        from bits_helpers.build import check_fixed_label
+        from bits_helpers.build_revision import check_fixed_label
         def spec(**extra):
             return dict({"package": "fftw", "version": "3.3.10", "revision": "dev",
                          "remote_revision_hash": "new", "remote_hashes": ["new"]}, **extra)
@@ -250,7 +250,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
 
     def test_build_link_scan_parses_hash_labels(self):
         import re
-        from bits_helpers.build import tarball_link_regex, tarball_target_regex
+        from bits_helpers.build_revision import tarball_link_regex, tarball_target_regex
         spec = {"package": "app", "version": "1"}
         for rev in (self.HASH, "3", "local2", None):
             name = "app-1%s.%s.tar.gz" % ("-" + rev if rev else "", self.ARCH)

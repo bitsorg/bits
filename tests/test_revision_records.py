@@ -6,7 +6,7 @@ from the certified common manifest + S3 rev-index markers, additively.
 
 Two layers are checked:
 - trust.trusted_records verifies + returns the accepted package entries;
-- build._fold_revision_records mirrors the version-link scan (hash match ->
+- build_revision._fold_revision_records mirrors the version-link scan (hash match ->
   reuse candidate; mismatch -> reserved revision) so the reuse/assign decision
   is identical whether it is fed from links or from records.
 """
@@ -22,7 +22,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import build, build_trust, certify, trust
+from bits_helpers import build, build_trust, certify, trust, build_revision
 
 
 def _pkg(package, h, sha, rev, arch="x86_64-el9", version="3.3.10"):
@@ -121,9 +121,9 @@ class TestTrustUnavailable(unittest.TestCase):
     def test_trusted_reuse_records_empty_and_cached(self):
         args = types.SimpleNamespace()
         with self._no_trust(), patch.object(build_trust, "_TRUST_IMPORT_WARNED", True):
-            self.assertEqual(build.trusted_reuse_records(args, "/tmp"), [])
+            self.assertEqual(build_trust.trusted_reuse_records(args, "/tmp"), [])
         # cached miss -> a second call must not re-import (and stays empty)
-        self.assertEqual(build.trusted_reuse_records(args, "/tmp"), [])
+        self.assertEqual(build_trust.trusted_reuse_records(args, "/tmp"), [])
 
     def test_the_missing_package_is_said_once(self):
         with self._no_trust(), patch.object(build_trust, "_TRUST_IMPORT_WARNED", False), \
@@ -138,13 +138,13 @@ class TestTrustUnavailable(unittest.TestCase):
 
 
 class TestFoldRevisionRecords(unittest.TestCase):
-    """build._fold_revision_records — invoked by the counter only as a gap-fill,
+    """build_revision._fold_revision_records — invoked by the counter only as a gap-fill,
     i.e. with candidate=None (the local version-link scan found nothing)."""
 
     def test_gap_fill_reuse_when_no_symlink_candidate(self):
         # rev 2 -> hash "bb", which this build wants (remote_hashes) and which the
         # local scan did not surface -> the record supplies the reuse candidate.
-        cand, busy = build._fold_revision_records(
+        cand, busy = build_revision._fold_revision_records(
             [("2", "bb")], _spec(), None, set(), "")
         self.assertEqual(cand, ("2", "bb", None))
         self.assertEqual(busy, set())
@@ -153,7 +153,7 @@ class TestFoldRevisionRecords(unittest.TestCase):
         # REGRESSION: revision 1 recorded twice (rebuilt after a recipe change).
         # The stale hash must NOT mask the usable one: reuse rev 1, do not assign
         # a fresh revision (which would unpack rev 1's tarball into rev 2's dir).
-        cand, busy = build._fold_revision_records(
+        cand, busy = build_revision._fold_revision_records(
             [("1", "STALE"), ("1", "bb")], _spec(), None, set(), "")
         self.assertEqual(cand, ("1", "bb", None))
         # busy may hold 1 from the stale pair, but a candidate means we reuse,
@@ -163,13 +163,13 @@ class TestFoldRevisionRecords(unittest.TestCase):
     def test_picks_best_hash_among_records(self):
         # Multiple matching records: better_tarball prefers the hash earliest in
         # remote_hashes ("bb" before "aa"), regardless of revision number.
-        cand, _ = build._fold_revision_records(
+        cand, _ = build_revision._fold_revision_records(
             [("9", "aa"), ("5", "bb")], _spec(remote=("bb", "aa")), None, set(), "")
         self.assertEqual(cand, ("5", "bb", None))
 
     def test_mismatch_reserves_revision_number(self):
         # rev 3 -> some other hash -> not reusable, but its number is taken.
-        cand, busy = build._fold_revision_records(
+        cand, busy = build_revision._fold_revision_records(
             [("3", "ffff")], _spec(), None, set(), "")
         self.assertIsNone(cand)
         self.assertEqual(busy, {3})
@@ -177,7 +177,7 @@ class TestFoldRevisionRecords(unittest.TestCase):
     def test_local_mode_does_not_reserve_remote_numbers(self):
         # Read-only store: we assign localN, so plain remote ints are NOT busy
         # (revision_prefix="local"), matching the symlink loop's guard exactly.
-        cand, busy = build._fold_revision_records(
+        cand, busy = build_revision._fold_revision_records(
             [("3", "ffff")], _spec(), None, set(), "local")
         self.assertIsNone(cand)
         self.assertEqual(busy, set())
@@ -185,14 +185,14 @@ class TestFoldRevisionRecords(unittest.TestCase):
     def test_assign_skips_busy_number_from_records(self):
         # End-to-end of the counter's assignment arithmetic: rev 1 taken by an
         # unrelated hash -> next free revision is 2.
-        _, busy = build._fold_revision_records(
+        _, busy = build_revision._fold_revision_records(
             [("1", "ffff")], _spec(), None, set(), "")
         nxt = min(set(range(1, max(busy) + 2)) - busy) if busy else 1
         self.assertEqual(nxt, 2)
 
 
 class TestStoreRevisionRecords(unittest.TestCase):
-    """build._store_revision_records — the store's own content-object NAMES.
+    """build_revision._store_revision_records — the store's own content-object NAMES.
 
     The name of TARS/<arch>/store/<h2>/<hash>/<pkg>-<ver>-<rev>.<arch>.tar.gz is
     the authoritative hash -> revision mapping, and the only source that can say
@@ -221,7 +221,7 @@ class TestStoreRevisionRecords(unittest.TestCase):
 
     def test_reads_revision_from_local_object_name(self):
         self._seed_local("a888a899", "bzip2-1.0.6-1.%s.tar.gz" % self.ARCH)
-        recs = build._store_revision_records(
+        recs = build_revision._store_revision_records(
             self._spec(), self.ARCH, self.tmp, types.SimpleNamespace())
         self.assertEqual(recs, [("1", "a888a899")])
 
@@ -234,14 +234,14 @@ class TestStoreRevisionRecords(unittest.TestCase):
         helper = types.SimpleNamespace(
             list_store_tarballs=lambda a, h: ["bzip2-1.0.6-1.%s.tar.gz" % a])
         self.assertEqual(
-            build._store_revision_records(self._spec(), self.ARCH, self.tmp, helper),
+            build_revision._store_revision_records(self._spec(), self.ARCH, self.tmp, helper),
             [("1", "a888a899")])
 
     def test_missing_local_dir_falls_back_to_remote(self):
         helper = types.SimpleNamespace(
             list_store_tarballs=lambda a, h: ["bzip2-1.0.6-2.%s.tar.gz" % a])
         self.assertEqual(
-            build._store_revision_records(self._spec(), self.ARCH, self.tmp, helper),
+            build_revision._store_revision_records(self._spec(), self.ARCH, self.tmp, helper),
             [("2", "a888a899")])
 
     def test_stops_at_first_hash_in_preference_order(self):
@@ -251,7 +251,7 @@ class TestStoreRevisionRecords(unittest.TestCase):
             seen.append(h)
             return ["bzip2-1.0.6-1.%s.tar.gz" % a] if h == "PRIMARY" else []
         helper = types.SimpleNamespace(list_store_tarballs=_list)
-        recs = build._store_revision_records(
+        recs = build_revision._store_revision_records(
             self._spec(("PRIMARY", "ALT")), self.ARCH, self.tmp, helper)
         self.assertEqual(recs, [("1", "PRIMARY")])
         self.assertEqual(seen, ["PRIMARY"])          # ALT never probed
@@ -262,25 +262,25 @@ class TestStoreRevisionRecords(unittest.TestCase):
         # is the label that landed first, and the one earlier builds installed.
         self._seed_local("a888a899", "bzip2-1.0.6-3.%s.tar.gz" % self.ARCH)
         self._seed_local("a888a899", "bzip2-1.0.6-1.%s.tar.gz" % self.ARCH)
-        recs = build._store_revision_records(
+        recs = build_revision._store_revision_records(
             self._spec(), self.ARCH, self.tmp, types.SimpleNamespace())
         self.assertEqual(recs, [("1", "a888a899")])
 
     def test_local_revision_objects_are_ignored(self):
         self._seed_local("a888a899", "bzip2-1.0.6-local2.%s.tar.gz" % self.ARCH)
         self.assertEqual(
-            build._store_revision_records(self._spec(), self.ARCH, self.tmp,
+            build_revision._store_revision_records(self._spec(), self.ARCH, self.tmp,
                                           types.SimpleNamespace(list_store_tarballs=lambda a, h: [])), [])
 
     def test_no_lister_and_no_local_yields_nothing(self):
         self.assertEqual(
-            build._store_revision_records(self._spec(), self.ARCH, self.tmp,
+            build_revision._store_revision_records(self._spec(), self.ARCH, self.tmp,
                                           types.SimpleNamespace(list_store_tarballs=lambda a, h: [])), [])
 
     def test_revisionless_object_is_not_a_reuse_record(self):
         self._seed_local("a888a899", "bzip2-1.0.6.%s.tar.gz" % self.ARCH)
         self.assertEqual(
-            build._store_revision_records(self._spec(), self.ARCH, self.tmp,
+            build_revision._store_revision_records(self._spec(), self.ARCH, self.tmp,
                                           types.SimpleNamespace(list_store_tarballs=lambda a, h: [])), [])
 
     def test_store_name_beats_stale_marker_for_same_revision(self):
@@ -291,10 +291,10 @@ class TestStoreRevisionRecords(unittest.TestCase):
         # fetch_tarball, which matches by HASH, unpacks the -1 tarball into -2.
         self._seed_local("a888a899", "bzip2-1.0.6-1.%s.tar.gz" % self.ARCH)
         spec = self._spec()
-        store_recs = build._store_revision_records(
+        store_recs = build_revision._store_revision_records(
             spec, self.ARCH, self.tmp, types.SimpleNamespace())
         stale = [("1", "07cbfa40")]                  # from marker/manifest
-        cand, _busy = build._fold_revision_records(
+        cand, _busy = build_revision._fold_revision_records(
             store_recs + stale, spec, None, set(), "")
         self.assertEqual(cand, ("1", "a888a899", None))   # reuse rev 1, never assign 2
 
@@ -307,24 +307,24 @@ class TestStoreRevisionRecords(unittest.TestCase):
         spec = self._spec()
         store = [("1", "a888a899")]
         stale = [("2", "a888a899")]                  # same hash, wrong revision
-        cand, _ = build._fold_revision_records(store + stale, spec, None, set(), "")
+        cand, _ = build_revision._fold_revision_records(store + stale, spec, None, set(), "")
         self.assertEqual(cand[0], "2", "precondition: naive ordering loses the tie")
 
-        with patch.object(build, "_store_revision_records", return_value=store), \
-             patch.object(build, "trusted_reuse_records", return_value=[
+        with patch.object(build_revision, "_store_revision_records", return_value=store), \
+             patch.object(build_revision, "trusted_reuse_records", return_value=[
                  {"package": "bzip2", "version": "1.0.6", "revision": "2",
                   "effective_architecture": self.ARCH, "hash": "a888a899"}]):
             helper = types.SimpleNamespace(
                 read_rev_markers=lambda p, v, a: {"2": "a888a899",
                                                   "5": "OTHERHASH"})
-            recs = build._revision_index_records(
+            recs = build_revision._revision_index_records(
                 spec, self.ARCH, types.SimpleNamespace(), self.tmp, helper)
         # every pair mentioning our hash but the store's own name is gone...
         self.assertEqual([r for r in recs if r[1] == "a888a899"], [("1", "a888a899")])
         # ...while other hashes still reserve their revision numbers.
         self.assertIn(("5", "OTHERHASH"), recs)
 
-        cand, _ = build._fold_revision_records(recs, spec, None, set(), "")
+        cand, _ = build_revision._fold_revision_records(recs, spec, None, set(), "")
         self.assertEqual(cand, ("1", "a888a899", None))
 
 
@@ -393,7 +393,7 @@ class TestSelectCachedTarball(unittest.TestCase):
 
     def test_rejects_a_mismatched_revision_rather_than_unpacking_it(self):
         tars = [self._t("bzip2-1.0.6-1.%s.tar.gz" % self.ARCH)]
-        with patch.object(build, "warning") as warn:
+        with patch.object(build_revision, "warning") as warn:
             self.assertEqual(
                 build._select_cached_tarball(tars, self._spec("2"), self.ARCH), "")
         self.assertTrue(warn.called)

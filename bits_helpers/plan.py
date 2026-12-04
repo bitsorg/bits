@@ -438,7 +438,7 @@ def _foreseen(build_order, specs, args, raw_architecture, work_dir, write_store,
         getattr(args, "dryRun", False)
         or not str(spec["revision"]).startswith("local")):
       # --dry-run never runs the counter, and a plain revision is read off the
-      # local object name: neither asks the store (build._store_revision_records).
+      # local object name: neither asks the store (build_revision._store_revision_records).
       continue
     # A localN reuse is the case that does ask: _revs ignores local names, so
     # the counter lists every remote hash of a package already here.

@@ -343,6 +343,10 @@ class BuildTestCase(unittest.TestCase):
         [f"../../{TEST_ARCHITECTURE}/store/{TEST_DEFAULT_RELEASE_BUILD_HASH[:2]}/{TEST_DEFAULT_RELEASE_BUILD_HASH}/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz"],
     }[pattern])
     @patch("bits_helpers.build.readlink", new=dummy_readlink)
+    @patch("bits_helpers.build_revision.readlink", new=dummy_readlink)
+    @patch("bits_helpers.build_revision.symlink", new=MagicMock(return_value=None))
+    @patch("bits_helpers.build_revision.debug", new=MagicMock())
+    @patch("bits_helpers.build_revision.makedirs", new=MagicMock(return_value=None))
     @patch("bits_helpers.build.banner", new=MagicMock(return_value=None))
     @patch("bits_helpers.build.debug")
     @patch("bits_helpers.workarea.is_writeable", new=MagicMock(return_value=True))

@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import build, plan
+from bits_helpers import build_revision, plan
 
 
 class _Helper:
@@ -42,7 +42,7 @@ class TestCounterUsesPlanListings(unittest.TestCase):
     self.work_dir = tempfile.mkdtemp()
 
   def _records(self, helper):
-    return build._store_revision_records(_spec(), "x86_64-el9", self.work_dir, helper)
+    return build_revision._store_revision_records(_spec(), "x86_64-el9", self.work_dir, helper)
 
   def test_one_listing_per_key_not_per_package(self):
     helper = _Helper()
