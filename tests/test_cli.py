@@ -60,5 +60,14 @@ class DispatchTest(unittest.TestCase):
     self.assertEqual(os.getcwd(), here)
 
 
+class MainTest(unittest.TestCase):
+  def test_an_error_raised_while_parsing_is_reported_not_a_traceback(self):
+    with mock.patch.object(cli, "doParseArgs", side_effect=UsageError("no such defaults: x")), \
+         self.assertLogs(level="ERROR") as logs, self.assertRaises(SystemExit) as end:
+      cli.main()
+    self.assertEqual(end.exception.code, 2)
+    self.assertEqual([r.getMessage() for r in logs.records], ["no such defaults: x"])
+
+
 if __name__ == "__main__":
   unittest.main()

@@ -151,7 +151,10 @@ def doMain(args, parser):
 
 def main():
   """Run bits with the arguments of the command line, and exit."""
-  args, parser = doParseArgs()
+  try:
+    args, parser = doParseArgs()
+  except BitsError as e:      # reported like a command's; all else as before the try below
+    sys.exit(report_error(e))
 
   logger.setLevel(logging.DEBUG if args.debug else logging.INFO)
 
