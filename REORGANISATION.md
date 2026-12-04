@@ -307,8 +307,13 @@ change, it is compared before and after.
 Rule: the library in `x.py`, taking no `args`; the command in `x_cmd.py`, holding
 `doX(args, parser)` and its options, nothing reusable.
 
+Agreed 2026-12-04: the split into `x.py` and `x_cmd.py` is made only for the eight modules
+that other modules import (publish, certify, cleanup, status, deps, sbom, doctor, brew);
+6.4 moves to phase 7, with the error type it needs.
+
 | Step | Patch |
 |---|---|
+| 6.0 | Each command's options next to the command (was part of 6.3, done first: the biggest gain). The six pieces several commands share go to `args_common.py`; `doParseArgs` imports the option functions when it builds the parser. **Done** for clean, init, verify, stats, import, cvmfs-path, rpm, compliance, checksums, upgrade and build (`build_options.py`): `args.py` 2,720 → 1,648 lines. The options of prune, deps, doctor, brew, status, publish, certify, sign and sbom move with their command in 6.1 and 6.2. Left as found: the moved functions are 2-space in modules that are 4-space (phase 8) |
 | 6.1 | `publish.py`: `doCertify` and `doPublish` to `publish_cmd.py` / `certify_cmd.py`, with their `add_*_arguments` from `args.py` |
 | 6.2 | `certify.py` (`doSign`), `sbom.py`, `compliance.py`, `cleanup.py`: the same, one command per patch |
 | 6.3 | The remaining commands, one per patch. `args.py` keeps the shared context, `doParseArgs` and `finaliseArgs` |
@@ -412,3 +417,4 @@ up that the list of rule 2 did not have.
 | 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
 | 4 | done 2026-12-03 | | 4.2 done; 4.3 and 4.4 already so; 4.5 goes with phase 5 |
 | 5 | done 2026-12-04 | | 5.0 to 5.8 done: `doBuild` 1,305 → 212 lines (34 functions), `build_one_package` 1,082 → 123 (18 functions). 5.9 done: `build.py` is 2,595 lines, with seven modules beside it. Phase 5 is done |
+| 6 | started 2026-12-04 | | 6.0 done for eleven commands: `args.py` 2,720 → 1,648 lines |
