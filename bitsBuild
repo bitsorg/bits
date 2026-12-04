@@ -49,7 +49,7 @@ try:
   from bits_helpers.clean import doClean
   from bits_helpers.cleanup import doCleanup
   from bits_helpers.deps import doDeps
-  from bits_helpers.brew import doBrew
+  from bits_helpers.brew_cmd import doBrew
   from bits_helpers.cvmfs_import_cmd import doImport
   from bits_helpers.doctor import doDoctor
   from bits_helpers.init import doInit, is_group_checkout

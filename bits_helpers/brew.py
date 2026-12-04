@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""`bits brew` — generate a Homebrew Brewfile from the recipes.
+"""The Homebrew Brewfile of a set of recipes (the `bits brew` command is in brew_cmd.py).
 
 macOS is a developer platform for bits (it does not build/distribute CVMFS
 packages there), so stable, low-level system libraries are sourced from Homebrew
@@ -11,7 +11,7 @@ rather than built. A recipe opts in by declaring, in its YAML header:
     homebrew_taps:                      # optional, rarely needed
       - some/tap
 
-This command collects every such declaration that applies to the target
+`bits brew` collects every such declaration that applies to the target
 architecture (its prefer_system must match, when present) and writes a Brewfile
 — the executable manifest of the macOS "system layer".
 
@@ -47,10 +47,8 @@ Install with ``brew bundle --file <work-dir>/<arch>/Brewfile``.
 """
 
 import os
-import sys
-import glob
 
-from bits_helpers.log import debug, error, info
+from bits_helpers.log import debug, error
 from bits_helpers.paths import recipe_files
 from bits_helpers.recipe import parseRecipe, FileReader
 
@@ -134,21 +132,6 @@ def collect_homebrew(configDirs, architecture):
   return formulae, taps
 
 
-def _standalone_scan_dirs(configDir, work_dir):
-  """Directories `bits brew` scans standalone: configDir + cloned providers.
-
-  Provider repositories cloned by a previous build live under
-  ``<work-dir>/REPOS``; including them makes a standalone ``bits brew`` closure-
-  aware on a multi-repo provider stack without re-running provider discovery.
-  Before the first build there are none, so only configDir is scanned.
-  """
-  dirs = [configDir]
-  repos = os.path.join(os.path.abspath(work_dir), "REPOS")
-  dirs.extend(sorted(path for path in glob.glob(os.path.join(repos, "*", "*"))
-                     if os.path.isdir(path) and not os.path.islink(path)))
-  return dirs
-
-
 def render_brewfile(formulae, taps, architecture):
   """Render a sorted, deterministic Brewfile string."""
   lines = [
@@ -177,48 +160,3 @@ def write_brewfile(path, formulae, taps, architecture):
   with open(path, "w") as fh:
     fh.write(content)
   return content
-
-
-def doBrew(args, parser):
-  """Entry point for `bits brew`."""
-  if not str(args.architecture).startswith("osx"):
-    info("brew: architecture %s is not macOS; the Brewfile will list only "
-         "recipes whose prefer_system matches it (usually none).", args.architecture)
-
-  if not os.path.isdir(args.configDir):
-    parser.error("config directory not found: %s" % args.configDir)
-
-  # The Brewfile is a local, per-arch build artifact: default it into the work
-  # area at <work-dir>/<arch>/Brewfile, not next to the recipes.
-  if args.output is None:
-    args.output = default_brewfile_path(args.workDir, args.architecture)
-
-  scan_dirs = _standalone_scan_dirs(args.configDir, args.workDir)
-  formulae, taps = collect_homebrew(scan_dirs, args.architecture)
-  content = render_brewfile(formulae, taps, args.architecture)
-
-  if args.check:
-    # Compare the existing file against what would be generated now.
-    if args.output == "-":
-      parser.error("--check needs a real --output file, not stdout")
-    try:
-      with open(args.output) as fh:
-        current = fh.read()
-    except OSError:
-      error("brew: %s is missing; run 'bits brew -o %s' to create it.",
-            args.output, args.output)
-      return False
-    if current != content:
-      error("brew: %s is out of date; regenerate with 'bits brew -o %s'.",
-            args.output, args.output)
-      return False
-    info("brew: %s is up to date (%d formulae).", args.output, len(formulae))
-    return True
-
-  if args.output == "-":
-    sys.stdout.write(content)
-  else:
-    write_brewfile(args.output, formulae, taps, args.architecture)
-    info("brew: wrote %d formulae%s to %s", len(formulae),
-         (" and %d taps" % len(taps)) if taps else "", args.output)
-  return True

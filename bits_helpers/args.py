@@ -564,39 +564,6 @@ def add_doctor_arguments(subparsers, ctx):
   return doctor_parser
 
 
-def add_brew_arguments(subparsers, ctx):
-  """`bits brew` — generate a Homebrew Brewfile from recipes (macOS)."""
-  brew_parser = subparsers.add_parser("brew", help="generate a Homebrew Brewfile from recipes (macOS)",
-                                      description="Scan recipes for Homebrew-sourced system packages "
-                                                  "(homebrew_formula:) and write a Brewfile listing the "
-                                                  "formulae the stack expects. Run 'brew bundle' against "
-                                                  "it to install them, or build with --brew to install on "
-                                                  "demand.")
-  # Options for the brew subcommand
-  ctx.architecture(brew_parser,
-                   help=("Generate the Brewfile for the specified architecture. Only recipes whose "
-                         "prefer_system matches this architecture are included. Default '%(default)s'."))
-  ctx.defaults(brew_parser,
-               help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
-  brew_parser.add_argument("-o", "--output", dest="output", metavar="FILE", default=None,
-                           help=("Write the Brewfile to %(metavar)s. Use '-' for stdout. "
-                                 "Default: <WORKDIR>/<arch>/Brewfile (a local per-arch build "
-                                 "artifact, not committed next to the recipes)."))
-  brew_parser.add_argument("--check", dest="check", action="store_true", default=False,
-                           help=("Do not write; exit non-zero if FILE is missing or differs from what "
-                                 "would be generated now. Use it to detect a stale local Brewfile "
-                                 "before building."))
-  ctx.config_dir(brew_parser,
-                 help="The directory containing build recipes. Default '%(default)s'.")
-  ctx.work_dir(brew_parser,
-               help="Build work area; the Brewfile is written to <WORKDIR>/<arch>/Brewfile "
-                    "and providers cloned under <WORKDIR>/REPOS are scanned. Default '%(default)s'.")
-  ctx.chdir(brew_parser,
-            help=("Change to the specified directory before doing anything. "
-                  "Alternatively, set BITS_CHDIR. Default '%(default)s'."))
-  return brew_parser
-
-
 def add_status_arguments(subparsers, ctx):
   """`bits status` — show what bits build would do for each package."""
   status_parser = subparsers.add_parser(
@@ -983,6 +950,7 @@ def doParseArgs():
   detectedArch = detectArch()
   # Each command's options are defined next to the command. Imported here, when
   # the parser is built: args.py itself does not depend on the command modules.
+  from bits_helpers.brew_cmd import add_brew_arguments
   from bits_helpers.build_options import add_build_arguments
   from bits_helpers.checksums_cmd import add_checksums_arguments
   from bits_helpers.clean import add_clean_arguments
