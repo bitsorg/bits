@@ -10,7 +10,8 @@ import tempfile
 import time
 from os.path import abspath, dirname, join, relpath
 
-from bits_helpers.log import banner, error, warning
+from bits_helpers.errors import BitsError
+from bits_helpers.log import banner, warning
 
 SAFE = re.compile(r"^[A-Za-z0-9_+][A-Za-z0-9._+-]*$")
 
@@ -20,15 +21,13 @@ def run(cmd, **kw):
     return subprocess.run(cmd, check=True, **kw)
   except (OSError, subprocess.CalledProcessError) as e:
     sys.stderr.write(getattr(e, "stderr", None) or "")
-    error("%s failed: %s", cmd[0], e)
-    sys.exit(1)
+    raise BitsError("%s failed: %s" % (cmd[0], e)) from e
 
 
 def check_safe(pkg):
   for k in ("pkg_family", "name", "version", "revision", "hash", "effective_architecture"):
     if pkg.get(k) and not SAFE.match(str(pkg[k])):
-      error("%s has an unsafe %s: %r", pkg.get("name"), k, pkg[k])
-      sys.exit(1)
+      raise BitsError("%s has an unsafe %s: %r" % (pkg.get("name"), k, pkg[k]))
 
 
 def clean(text):
@@ -117,9 +116,8 @@ def stage_view(view, packages, prefix, top):
   for _, m in packages:
     link = join(base, release_path(view, m["package"]))
     if os.path.lexists(link):
-      error("two builds of %s %s in the %s view", m["package"]["name"], m["package"]["version"],
-            view)
-      sys.exit(1)
+      raise BitsError("two builds of %s %s in the %s view"
+                      % (m["package"]["name"], m["package"]["version"], view))
     os.makedirs(dirname(link), exist_ok=True)
     os.symlink(relpath(join(base, rpm_path(m["package"])), dirname(link)), link)
 
@@ -198,8 +196,7 @@ def rpmbuild(text, top, out):
   run(["rpmbuild", "--quiet", "-bb", "--define", "_topdir " + top, spec_file])
   made = glob.glob(join(top, "RPMS", "*", "*.rpm"))
   if len(made) != 1:
-    error("rpmbuild made %d RPMs instead of 1", len(made))
-    sys.exit(1)
+    raise BitsError("rpmbuild made %d RPMs instead of 1" % len(made))
   return shutil.move(made[0], join(out, os.path.basename(made[0])))
 
 
@@ -258,8 +255,8 @@ def update(rpms, repo, url, key):
   for r in rpms:
     there = join(repo, os.path.basename(r))
     if os.path.exists(there) and prefix_of(there) != prefix_of(r):
-      error("%s is already in %s, with the prefix %s", os.path.basename(r), repo, prefix_of(there))
-      sys.exit(1)
+      raise BitsError("%s is already in %s, with the prefix %s"
+                      % (os.path.basename(r), repo, prefix_of(there)))
   for r in rpms:
     there = join(repo, os.path.basename(r))
     if not os.path.exists(there):
@@ -291,9 +288,8 @@ def doRpm(args, parser):
     args.rpmSignKey)
   missing = [n for n in needs if not shutil.which(n)]
   if missing:
-    error("bits rpm needs %s: dnf install rpm-build rpm-sign createrepo_c gnupg2",
-          " ".join(missing))
-    sys.exit(1)
+    raise BitsError("bits rpm needs %s: dnf install rpm-build rpm-sign createrepo_c gnupg2"
+                    % " ".join(missing))
   if args.rpmSignKey and not fingerprints("--list-secret-keys", args.rpmSignKey):
     parser.error("there is no secret key %s in your GPG keyring" % args.rpmSignKey)
   if args.rpmRepo:
@@ -309,8 +305,7 @@ def doRpm(args, parser):
   root = _find_installroot(work_dir, arch, args.package, args.version)
   meta = read_meta(root)
   if not meta:
-    error("%s has no usable .meta.json", root)
-    sys.exit(1)
+    raise BitsError("%s has no usable .meta.json" % root)
   for p in [meta["package"]] + dependencies(meta, "recursive"):
     check_safe(p)
   packages = [(root, meta)]
@@ -318,9 +313,8 @@ def doRpm(args, parser):
     dep_root = join(work_dir, work_path(dep))
     dep_meta = read_meta(dep_root)
     if not dep_meta or dep_meta["package"]["hash"] != dep["hash"]:
-      error("%s %s is not installed in %s: build it here first", dep["name"],
-            version_dir(dep), work_dir)
-      sys.exit(1)
+      raise BitsError("%s %s is not installed in %s: build it here first"
+                      % (dep["name"], version_dir(dep), work_dir))
     check_safe(dep_meta["package"])
     packages.append((dep_root, dep_meta))
 

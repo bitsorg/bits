@@ -146,5 +146,17 @@ class CollectAndRenderTest(unittest.TestCase):
         self.assertEqual(metrics, [])
 
 
+class CommandTest(unittest.TestCase):
+    def test_no_stats_is_an_error_that_says_what_to_do(self):
+        from argparse import Namespace
+        from bits_helpers.errors import BitsError
+        with tempfile.TemporaryDirectory() as work:
+            args = Namespace(workDir=work, architecture="x86_64-el9", json_output=False,
+                             package=None)
+            with self.assertRaisesRegex(BitsError, "^No resource stats found under") as failed:
+                stats.doStats(args, None)
+            self.assertIn(work + "/LOGS/", failed.exception.message)
+
+
 if __name__ == "__main__":
     unittest.main()

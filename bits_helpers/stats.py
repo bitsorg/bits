@@ -21,7 +21,8 @@ from glob import glob
 from os.path import join, isfile
 
 from bits_helpers.build_stats import default_stats_path, STATS_FILENAME, parse_trace
-from bits_helpers.log import error, info
+from bits_helpers.errors import BitsError
+from bits_helpers.log import info
 from bits_helpers.utilities import human_bytes
 
 
@@ -302,9 +303,8 @@ def doStats(args, parser):
     resources, metrics = collect(work_dir, arch)
     if metrics is None or not metrics:
         if not load_build_stats(work_dir, arch):
-            error("No resource stats found under %s/LOGS/. "
-                  "Run a build with --resource-monitoring first.", work_dir)
-            parser.exit(1)
+            raise BitsError("No resource stats found under %s/LOGS/. "
+                            "Run a build with --resource-monitoring first." % work_dir)
         info("Resource stats file present but contained no package data.")
         return
 

@@ -13,6 +13,7 @@ from unittest import mock
 
 import bits_helpers
 from bits_helpers import rpm
+from bits_helpers.errors import BitsError
 
 ARCH = "x86_64-el9"
 
@@ -141,7 +142,7 @@ class RpmTest(unittest.TestCase):
       self.meta["package"]["version"] = bad
       with open(os.path.join(self.root, ".meta.json"), "w") as f:
         json.dump(self.meta, f)
-      with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()), \
+      with self.assertRaisesRegex(BitsError, "hello has an unsafe version"), contextlib.redirect_stderr(io.StringIO()), \
            mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"):
         rpm.doRpm(self.args(), argparse.ArgumentParser())
 
@@ -158,9 +159,9 @@ class RpmTest(unittest.TestCase):
     self.assertIn("no secret key nobody", err.getvalue())
 
   def test_a_failing_tool_is_an_error(self):
-    with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+    with self.assertRaisesRegex(BitsError, "^false failed: "), contextlib.redirect_stderr(io.StringIO()):
       rpm.run(["false"])
-    with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+    with self.assertRaisesRegex(BitsError, "^no-such-tool-for-bits failed: "), contextlib.redirect_stderr(io.StringIO()):
       rpm.run(["no-such-tool-for-bits"])
 
   def test_incomplete_meta(self):
@@ -169,19 +170,19 @@ class RpmTest(unittest.TestCase):
       with open(os.path.join(self.root, ".meta.json"), "w") as f:
         f.write(text)
       self.assertIsNone(rpm.read_meta(self.root))
-      with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()), \
+      with self.assertRaisesRegex(BitsError, "has no usable .meta.json"), contextlib.redirect_stderr(io.StringIO()), \
            mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"):
         rpm.doRpm(self.args(), argparse.ArgumentParser())
 
   def test_two_builds_of_one_version_in_a_view(self):
     other = dict(self.hello, revision="2", hash="x" * 40)
     packages = [(self.root, self.meta), (None, {"package": other})]
-    with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+    with self.assertRaisesRegex(BitsError, "two builds of hello .* in the v view"), contextlib.redirect_stderr(io.StringIO()):
       rpm.stage_view("v", packages, "/opt/bits", os.path.join(self.work_dir, "stage"))
 
   def test_a_dependency_not_installed_here(self):
     shutil.rmtree(os.path.join(self.work_dir, ARCH, "zlib"))
-    with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()), \
+    with self.assertRaisesRegex(BitsError, "zlib .* is not installed in .*: build it here first"), contextlib.redirect_stderr(io.StringIO()), \
          mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"):
       rpm.doRpm(self.args(), argparse.ArgumentParser())
 
@@ -265,7 +266,7 @@ class RpmTest(unittest.TestCase):
     repo = os.path.join(self.work_dir, "repo")
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
       rpm.doRpm(self.args(rpmRepo=repo), argparse.ArgumentParser())
-      with self.assertRaises(SystemExit):
+      with self.assertRaisesRegex(BitsError, "is already in .*, with the prefix /opt/bits"):
         rpm.doRpm(self.args(rpmRepo=repo, rpmPrefix="/opt/other"), argparse.ArgumentParser())
 
   @unittest.skipUnless(shutil.which("rpmbuild"), "needs rpmbuild")
