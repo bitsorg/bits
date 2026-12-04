@@ -34,6 +34,8 @@ import subprocess
 import threading
 import time
 
+from bits_helpers.log import info, warning
+
 _MONITOR = None  # process-wide singleton (a build run has one host monitor)
 FAIL_LOG_INTERVAL = 600.0  # seconds between repeated push-failure lines
 _now = time.monotonic      # clock for the rate limit (patchable in tests)
@@ -272,19 +274,19 @@ class BuildMonitor:
         try:
             code = push_prometheus(self.url, "\n".join(lines) + "\n", timeout=3)
             if not self._diag_logged:      # confirm the push path once, loudly
-                print("[monitor] first push OK (HTTP %s) -> %s as instance=%s"
-                      % (code if code is not None else "?", self.url, self.instance), flush=True)
+                info("[monitor] first push OK (HTTP %s) -> %s as instance=%s",
+                     code if code is not None else "?", self.url, self.instance)
                 self._diag_logged = True
         except Exception as e:
             if not self._diag_logged:      # make a silent NAT/firewall drop visible
-                print("[monitor] first push FAILED -> %s: %s" % (self.url, e), flush=True)
+                warning("[monitor] first push FAILED -> %s: %s", self.url, e)
                 self._diag_logged = True
                 self._fail_logged_at = _now()
             elif (self._fail_logged_at is None
                   or _now() - self._fail_logged_at >= FAIL_LOG_INTERVAL):
                 # Later failures (endpoint restarted, network change) stay visible,
                 # but at most once per FAIL_LOG_INTERVAL; the samples are dropped.
-                print("[monitor] push still failing -> %s: %s" % (self.url, e), flush=True)
+                warning("[monitor] push still failing -> %s: %s", self.url, e)
                 self._fail_logged_at = _now()
 
     # ── small helpers ────────────────────────────────────────────────────────

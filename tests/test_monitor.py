@@ -125,25 +125,31 @@ class PushTests(unittest.TestCase):
         self.assertEqual(seen["url"], "http://vm:8428/api/v1/import/prometheus")
         self.assertIn(b"node_load1", seen["body"])
 
+    def test_the_first_push_that_works_is_said_once(self):
+        m = BuildMonitor("http://vm:8428", instance="h")
+        with patch("bits_helpers.metrics.push_prometheus", return_value=204), \
+             self.assertLogs("bits", "INFO") as said:
+            m._push(["x 1"])
+            m._push(["x 1"])
+        self.assertEqual([r.getMessage() for r in said.records],
+                         ["[monitor] first push OK (HTTP 204) -> http://vm:8428 as instance=h"])
+
     def test_push_swallows_errors(self):
         m = BuildMonitor("http://vm:8428", instance="h")
         with patch("urllib.request.urlopen", side_effect=OSError("down")):
             m._push(["x 1"])  # must not raise
 
     def test_repeated_failures_are_logged_rate_limited(self):
-        import io
-        from contextlib import redirect_stdout
         m = BuildMonitor("http://vm:8428", instance="h")
-        buf = io.StringIO()
         with patch("urllib.request.urlopen", side_effect=OSError("down")), \
              patch("bits_helpers.monitor._now", side_effect=[0.0, 1.0, 700.0, 700.0]), \
-             redirect_stdout(buf):
+             self.assertLogs("bits", "WARNING") as warned:
             m._push(["x 1"])   # first failure: logged
             m._push(["x 1"])   # 1 s later: suppressed
             m._push(["x 1"])   # 700 s later: logged again
-        out = buf.getvalue()
-        self.assertEqual(out.count("first push FAILED"), 1)
-        self.assertEqual(out.count("push still failing"), 1)
+        self.assertEqual([r.getMessage() for r in warned.records],
+                         ["[monitor] first push FAILED -> http://vm:8428: down",
+                          "[monitor] push still failing -> http://vm:8428: down"])
 
 
 class StartSiteTests(unittest.TestCase):

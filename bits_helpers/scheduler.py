@@ -11,6 +11,7 @@ from threading import Thread
 from time import sleep
 
 # Internal
+from bits_helpers.log import warning
 from bits_helpers.resource_manager import ResourceManager
 
 # Helper class to avoid conflict between result
@@ -22,7 +23,7 @@ def transition(what, fromList, toList):
   try:
     fromList.remove(what)
   except ValueError as e:
-    print (what + " not in source list")
+    warning("%s not in source list", what)
     raise e
   toList.append(what)
 
@@ -130,7 +131,7 @@ class Scheduler:
         if not any([True for t in all_threads if t.is_alive()]):
           break
       except KeyboardInterrupt:
-        print ("Ctrl-c received, waiting for workers to finish")
+        warning("Ctrl-c received, waiting for workers to finish")
         while self.workersQueue.full():
           self.workersQueue.get(False)
         self.shout(self.quit)

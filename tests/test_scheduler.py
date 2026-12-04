@@ -264,3 +264,17 @@ if __name__ == "__main__":
 
   # Handle tests with build resources (cpu, rss) requirement
   test_resource_monitor()
+
+
+def test_transition_moves_an_item_and_says_nothing_on_stdout(capsys):
+    from bits_helpers.scheduler import transition
+    a, b = ["x"], []
+    transition("x", a, b)
+    assert (a, b) == ([], ["x"])
+    try:
+        transition("y", a, b)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an item that is not there must raise")
+    assert capsys.readouterr().out == ""
