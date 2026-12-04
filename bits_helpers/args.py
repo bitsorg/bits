@@ -725,47 +725,6 @@ def add_status_arguments(subparsers, ctx):
   return status_parser
 
 
-def add_verify_arguments(subparsers, ctx):
-  """`bits verify` — verify a live deployment against a build manifest."""
-  verify_parser = subparsers.add_parser(
-      "verify",
-      help="verify a live deployment against a build manifest",
-      description=(
-          "Check that a live deployment is consistent with a bits build manifest.  "
-          "For each package in the manifest, the tarball is located under "
-          "--cvmfs-root and/or --work-dir, its SHA-256 is recomputed, and the "
-          "result is compared to the value recorded in the manifest.  "
-          "For each provider, the current HEAD commit of the local checkout is "
-          "compared to the commit recorded in the manifest.  "
-          "Exit 0 = clean, 1 = FAIL (mismatch), 2 = MISS (tarball not found), "
-          "3 = manifest unreadable."
-      ),
-  )
-  # Options for the verify subcommand
-  verify_parser.add_argument(
-      "--from-manifest", dest="fromManifest", required=True, metavar="FILE",
-      help="Path to the bits build manifest JSON file to verify against.",
-  )
-  verify_parser.add_argument(
-      "--cvmfs-root", dest="cvmfsRoot", metavar="PATH", default=None,
-      help=("Root of the CVMFS tarball store to search first "
-            "(e.g. /cvmfs/alice.cern.ch).  "
-            "Searched before --work-dir."),
-  )
-  ctx.work_dir(verify_parser,
-               help=("Local bits work directory containing the TARS/ store.  "
-                     "Default '%(default)s'."))
-  verify_parser.add_argument(
-      "--no-providers", dest="noProviders", action="store_true", default=False,
-      help="Skip verification of provider checkout commits.",
-  )
-  verify_parser.add_argument(
-      "--json", dest="json_output", action="store_true", default=False,
-      help="Emit a machine-readable JSON report instead of the human-readable table.",
-  )
-  return verify_parser
-
-
 def add_stats_arguments(subparsers, ctx):
   """`bits stats` — human-readable resource report from a monitored build."""
   stats_parser = subparsers.add_parser(
@@ -1905,6 +1864,7 @@ def doParseArgs():
   # the parser is built, so that those modules may import this one.
   from bits_helpers.clean import add_clean_arguments
   from bits_helpers.init import add_init_arguments
+  from bits_helpers.verify import add_verify_arguments
 
   # Per-command argument registration lives in the add_*_arguments() functions;
   # `ctx` carries the shared cross-cutting adders (architecture, work_dir, …).
