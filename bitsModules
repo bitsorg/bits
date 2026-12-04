@@ -16,11 +16,9 @@ Arguments are forwarded as-is to the helper:
 Exit status is the fallback contract: 0 = listing printed (use it), 3 = fast
 path unavailable (caller must fall back to its POSIX walk).
 """
-import sys
-
-from bits_helpers.errors import quiet_interrupt
+from bits_helpers.errors import quiet_interrupt, run
 quiet_interrupt()
 from bits_helpers.cvmfs_catalog import main
 
 if __name__ == "__main__":
-  sys.exit(main())
+  run(main)

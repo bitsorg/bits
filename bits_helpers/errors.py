@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Failures the user should read. A library function raises one of these;
-only the dispatcher ends the program, with the exception's exit code."""
+only an entry point ends the program, with the exception's exit code: the
+dispatcher of bitsBuild, and run() for the others."""
 
 import sys
 import traceback
@@ -45,6 +46,15 @@ def report(exc):
     error("%s", exc.hint)
   debug("%s", "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
   return exc.exit_code
+
+
+def run(main):
+  """End the process as the entry point *main* says: with what it returns or,
+  when it raises a BitsError, with the error's message and exit code."""
+  try:
+    sys.exit(main())
+  except BitsError as exc:
+    sys.exit(report(exc))
 
 
 def quiet_interrupt():

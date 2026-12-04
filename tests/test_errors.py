@@ -102,6 +102,10 @@ class TestQuietInterrupt(unittest.TestCase):
     self.assertTrue(one_liners)
     for line in one_liners:
       self.assertIn("quiet_interrupt(); from bits_helpers.", line)
+      self.assertRegex(line, r"import (\w+); run\(\1\)'")      # a BitsError is reported
+    for name in ("bitsModules", "bitsStore"):
+      with open(os.path.join(root, name)) as f:
+        self.assertIn("run(main)", f.read(), name)
 
 
 class TestKnownFailures(unittest.TestCase):
@@ -136,6 +140,41 @@ class TestKnownFailures(unittest.TestCase):
     self.assertEqual(p.returncode, 1)
     self.assertNotIn("Traceback", p.stderr)
     self.assertIn("Error 128 from git ls-remote X: not found", p.stderr)
+
+  def test_an_entry_point_ends_with_what_main_returns(self):
+    for returned, code in ((None, 0), (0, 0), (3, 3)):
+      with self.assertRaises(SystemExit) as end:
+        errors.run(lambda: returned)
+      self.assertEqual(end.exception.code or 0, code)
+
+  def test_an_entry_point_reports_a_BitsError(self):
+    def main():
+      raise errors.Unavailable("the store does not answer", hint="try again")
+    with self.assertLogs(level="ERROR") as logs, self.assertRaises(SystemExit) as end:
+      errors.run(main)
+    self.assertEqual(end.exception.code, 75)
+    self.assertEqual([r.getMessage() for r in logs.records],
+                     ["the store does not answer", "try again"])
+
+  def test_an_entry_point_leaves_other_exceptions_alone(self):
+    def main():
+      raise ValueError("a bug")
+    with self.assertRaises(ValueError):
+      errors.run(main)
+
+  def test_one_escaping_bitsModules_is_a_line_not_a_traceback(self):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    script = ("import sys, runpy; sys.path.insert(0, %r)\n"
+              "import bits_helpers.cvmfs_catalog as catalog\n"
+              "from bits_helpers.errors import Refused\n"
+              "def fail(): raise Refused('not a catalog I may read')\n"
+              "catalog.main = fail\n"
+              "sys.argv = [%r, '/cvmfs/x']\n"
+              "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+              % (root, os.path.join(root, "bitsModules")))
+    p = subprocess.run([sys.executable, "-c", script], stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, universal_newlines=True)
+    self.assertEqual((p.returncode, p.stderr), (1, "ERROR: not a catalog I may read\n"))
 
   def test_a_failed_command_ends_with_its_message_and_1(self):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

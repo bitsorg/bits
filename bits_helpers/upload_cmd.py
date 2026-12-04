@@ -124,4 +124,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from bits_helpers.errors import run
+    run(main)

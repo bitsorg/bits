@@ -77,7 +77,7 @@ import argparse, datetime, fnmatch, hashlib, json, os, sys, tempfile
 if sys.flags.ignore_environment:   # bits' own runtime: PYTHONPATH is not read
     sys.path.insert(0, os.environ["BITSSTORE_SELF"])
 
-from bits_helpers.errors import quiet_interrupt
+from bits_helpers.errors import quiet_interrupt, run
 quiet_interrupt()
 from bits_helpers.publish import _normalize_s3_store
 from bits_helpers.sync import remote_from_url, resolve_and_export_s3_config
@@ -1262,5 +1262,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)
 PY

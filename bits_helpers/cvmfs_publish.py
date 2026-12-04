@@ -1874,7 +1874,8 @@ def stage_tar(repo, tar_path, path, job_id, stratum0_url,
     def _run(extra):
         return subprocess.run(
             [sys.executable, "-c",
-             "from bits_helpers.cvmfs_stage_cmd import main; import sys; sys.exit(main())",
+             "from bits_helpers.errors import run; from bits_helpers.cvmfs_stage_cmd import main; "
+             "run(main)",
              *argv, *extra],
             env=env, capture_output=True, text=True)
     p = _run([])
@@ -2502,6 +2503,7 @@ def _wait_for(ctx, jobs, emit):
 
 
 if __name__ == "__main__":
+    from bits_helpers.errors import run
     if "--selfcheck" in sys.argv:
         assert expand_tmpl("{family}{pkg}/{version}", pkg="ROOT", version="v6",
                            family="MCGenerators") == "MCGenerators/ROOT/v6"
@@ -2512,4 +2514,4 @@ if __name__ == "__main__":
                                   prefix_fallback="/cvmfs/test.cvmfs.io") == "P/X"
         print("cvmfs_publish pure-helper self-check: OK")
     else:
-        sys.exit(main())
+        run(main)
