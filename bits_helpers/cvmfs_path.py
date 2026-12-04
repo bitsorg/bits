@@ -136,3 +136,75 @@ def doCvmfsPath(args, parser):
                % (left.group(0) if left else "", path))
     print(path)
     return True
+
+
+def add_cvmfs_path_arguments(subparsers, ctx):
+  """`bits cvmfs-path` — resolve a package's CVMFS publish path."""
+  # ── cvmfs-path ────────────────────────────────────────────────────────────
+  # Resolve a package's CVMFS publish path from the group's templates
+  # (defaults-release.sh) without building. Used by the publish pipeline's
+  # pre-build namespace reserve so the reserved path matches what the build
+  # will record in .meta.json. Authorization stays in the pipeline (it passes
+  # --admin/--login); this command only expands templates.
+  cvmfs_path_parser = subparsers.add_parser(
+      "cvmfs-path",
+      help="resolve a package's CVMFS publish path from the group's templates",
+      description=(
+          "Resolve the CVMFS publish path for a package from the group's path "
+          "templates (declared in defaults-release.sh under system:), without "
+          "building. Prints the absolute /cvmfs/<repo>/<path>. The publish "
+          "pipeline's pre-build reserve uses this so the reserved namespace and "
+          "the published path derive from the same single source."
+      ),
+  )
+  cvmfs_path_parser.add_argument(
+      "--package", dest="package", metavar="NAME", required=True,
+      help="Package name ({pkg} in the template).")
+  cvmfs_path_parser.add_argument(
+      "--version", dest="version", metavar="VER", default="",
+      help="Version/tag segment ({tag}/{version} in the template).")
+  cvmfs_path_parser.add_argument(
+      "--platform", dest="platform", metavar="PLAT", default="",
+      help="Platform ({platform} in the template).")
+  cvmfs_path_parser.add_argument(
+      "--install-dir", dest="installDir", metavar="DIR", default="",
+      help="CVMFS install-dir ({install_dir} in the template).")
+  cvmfs_path_parser.add_argument(
+      "--day", dest="day", metavar="DAY", default=None,
+      help="Value for the {day} nightly slot; must match the build (pass the same "
+           "--day). Default: auto UTC weekday when the template uses {day}.")
+  cvmfs_path_parser.add_argument(
+      "--kind", dest="kind", choices=["releases", "packages", "modules", "shared"],
+      default=None,
+      help="Which template to resolve (default: packages when the group has a "
+           "cvmfs_packages_template, else releases).")
+  cvmfs_path_parser.add_argument(
+      "--admin", dest="admin", action="store_true", default=False,
+      help="Resolve the admin (group-prefix) path. Without it, a user path "
+           "under <user_prefix>/<login> is resolved (requires --login).")
+  cvmfs_path_parser.add_argument(
+      "--login", dest="login", metavar="USER", default="",
+      help="User login for a non-admin path ({user}; appended to user_prefix).")
+  cvmfs_path_parser.add_argument(
+      "--prefix", dest="prefix", metavar="ROOT", default="",
+      help="Fallback CVMFS root used only when the loaded defaults declare no "
+           "system.prefix (for recipe sets that cannot declare their own).")
+  ctx.defaults(cvmfs_path_parser,
+               help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
+  ctx.architecture(cvmfs_path_parser,
+                   help="Target architecture used to load the defaults. Default '%(default)s'.")
+  ctx.config_dir(cvmfs_path_parser,
+                 help="The directory containing build recipes. Default '%(default)s'.")
+  ctx.search_path(cvmfs_path_parser)
+  ctx.chdir(cvmfs_path_parser,
+            help="Change to the specified directory before doing anything. "
+                 "Default '%(default)s'.")
+  cvmfs_path_parser.add_argument(
+      "--disable", dest="disable", metavar="PACKAGE", default=[], action="append",
+      help="Disable the given package(s) when loading defaults. May be repeated.")
+  cvmfs_path_parser.add_argument(
+      "--flavour", "--flavor", "--set", dest="flavours", action="append",
+      default=[], metavar="NAME[=VALUE]",
+      help="Same as `bits build --set`; pass the build's values (e.g. "
+           "release=LCG_110) so {release} resolves as it does in the build.")
+  return cvmfs_path_parser
