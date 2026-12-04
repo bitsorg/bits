@@ -191,6 +191,14 @@ class AutoResourcesFlagTest(unittest.TestCase):
             args = _parse(["build", "-a", _ARCH, "--builders", "8", "LCG"])
         self.assertTrue(args.resourceMonitoring)
 
+    def test_without_psutil_monitoring_is_off_and_said(self):
+        with patch.dict(sys.modules, {"psutil": None}), \
+             self.assertLogs("bits", "WARNING") as warned:        # psutil None: its import fails
+            args = _parse(["build", "-a", _ARCH, "--builders", "8", "LCG"])
+        self.assertFalse(args.resourceMonitoring)
+        self.assertEqual([r.getMessage() for r in warned.records],
+                         ["Unable to use psutil. Disabling resource monitoring"])
+
     def test_resource_monitoring_off_by_default_serial(self):
         # Serial builds (--builders 1, the default) leave monitoring off.
         args = _parse(["build", "-a", _ARCH, "LCG"])
