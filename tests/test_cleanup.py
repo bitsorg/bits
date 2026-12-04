@@ -31,11 +31,11 @@ from bits_helpers.cleanup import (
     _try_evict,
     mark_in_store,
     retention_sweep,
-    doCleanup,
     sentinel_path,
     touch_sentinel,
     _SentinelEntry,
 )
+from bits_helpers.prune_cmd import doCleanup
 
 
 ARCH = "x86_64-el9"
@@ -380,7 +380,7 @@ class DoCleanupDiskPressureTest(unittest.TestCase):
             40 * 1024**3,   # check before evicting pkg_old
             60 * 1024**3,   # check after evicting pkg_old → above threshold, stop
         ]
-        with patch("bits_helpers.cleanup._free_bytes",
+        with patch("bits_helpers.prune_cmd._free_bytes",
                    side_effect=free_sequence):
             doCleanup(self._args(min_free_gb=50), parser=None)
 
@@ -401,7 +401,7 @@ class DoCleanupDiskPressureTest(unittest.TestCase):
     def test_no_eviction_when_above_threshold(self):
         self._make_pkg("big_pkg", "1.0-1", age_days=100)
         # 100 GiB free — well above the 50 GiB threshold.
-        with patch("bits_helpers.cleanup._free_bytes",
+        with patch("bits_helpers.prune_cmd._free_bytes",
                    return_value=100 * 1024**3):
             doCleanup(self._args(min_free_gb=50), parser=None)
         spath = sentinel_path(self.tmpdir, ARCH, "big_pkg", "1.0-1")
@@ -413,7 +413,7 @@ class DoCleanupDiskPressureTest(unittest.TestCase):
         self._make_pkg("ancient", "1.0-1", age_days=365)
         # Well above threshold → no disk-pressure eviction;
         # and disk_only=True → age-based eviction suppressed.
-        with patch("bits_helpers.cleanup._free_bytes",
+        with patch("bits_helpers.prune_cmd._free_bytes",
                    return_value=200 * 1024**3):
             doCleanup(self._args(min_free_gb=50, max_age=7.0, disk_only=True),
                       parser=None)
@@ -458,20 +458,20 @@ class AllArchitecturesTest(unittest.TestCase):
         self.assertEqual(got, ["x86_64-el9/big/1-1", "slc8_x86-64/small/1-1", "slc8_x86-64/mid/1-1"])
 
     def test_it_stops_at_the_target(self):
-        with patch("bits_helpers.cleanup._free_bytes", side_effect=[0, 0, 60 * 1024**3]):
+        with patch("bits_helpers.prune_cmd._free_bytes", side_effect=[0, 0, 60 * 1024**3]):
             doCleanup(self._args(), parser=None)
         self.assertEqual(self._left(), ["slc8_x86-64/mid/1-1", "slc8_x86-64/small/1-1",
                                         "x86_64-ubuntu2604-gcc15-dbg/Rec/1-1"])
 
     def test_recent_packages_stay_and_it_says_so(self):
-        with patch("bits_helpers.cleanup._free_bytes", return_value=0), \
-             patch("bits_helpers.cleanup.warning") as warn:
+        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0), \
+             patch("bits_helpers.prune_cmd.warning") as warn:
             doCleanup(self._args(), parser=None)
         self.assertEqual(self._left(), ["x86_64-ubuntu2604-gcc15-dbg/Rec/1-1"])
         self.assertIn("--keep-recent", warn.call_args[0][0])
 
     def test_keep_recent_zero(self):
-        with patch("bits_helpers.cleanup._free_bytes", return_value=0):
+        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0):
             doCleanup(self._args(keep_recent=0), parser=None)
         self.assertEqual(self._left(), [])
 
@@ -481,13 +481,13 @@ class AllArchitecturesTest(unittest.TestCase):
         self.addCleanup(_end_build)
         spath = sentinel_path(self.tmpdir, "x86_64-el9", "big", "1-1")
         os.utime(spath, (self.t30, self.t30))
-        with patch("bits_helpers.cleanup._free_bytes", return_value=0):
+        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0):
             doCleanup(self._args(keep_recent=0), parser=None)
         self.assertEqual(self._left(), ["x86_64-el9/big/1-1"])
 
     def test_dry_run(self):
-        with patch("bits_helpers.cleanup._free_bytes", return_value=0), \
-             patch("bits_helpers.cleanup.warning") as warn:
+        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0), \
+             patch("bits_helpers.prune_cmd.warning") as warn:
             doCleanup(self._args(dry_run=True), parser=None)
         self.assertEqual(len(self._left()), 4)
         warn.assert_not_called()
@@ -496,8 +496,8 @@ class AllArchitecturesTest(unittest.TestCase):
         # NEGATIVE CONTROL: do not count what the dry run would free and it names all three.
         args = self._args(dry_run=True)
         args.minFreeGb = 900 / 1024 ** 3            # big alone (900 bytes) is enough
-        with patch("bits_helpers.cleanup._free_bytes", return_value=0), \
-             patch("bits_helpers.cleanup.info") as said:
+        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0), \
+             patch("bits_helpers.cleanup.info") as said, patch("bits_helpers.prune_cmd.info"):
             doCleanup(args, parser=None)
         would = [c[0][1] for c in said.call_args_list if "would evict" in c[0][0]]
         self.assertEqual(would, ["x86_64-el9/big/1-1"])
@@ -653,7 +653,7 @@ class TarballsTest(unittest.TestCase):
 
     def test_an_evicted_package_takes_its_tarball(self):
         self._dist("ROOT", "Gaudi", self.H2)                         # ROOT's dist names Gaudi
-        with patch("bits_helpers.cleanup._free_bytes", side_effect=[0, 0, 50 * 1024**3]):
+        with patch("bits_helpers.prune_cmd._free_bytes", side_effect=[0, 0, 50 * 1024**3]):
             doCleanup(self._args(minFreeGb=10), parser=None)          # Gaudi goes (first by name)
         self.assertEqual(len(_list_all_sentinels(self.wd)), 1)
         self.assertEqual(self._stored(), [self.H1, self.H3])
@@ -681,7 +681,7 @@ class TarballsTest(unittest.TestCase):
         self._package("Rec", "5" * 40)
         self._tarball("Rec", "5" * 40, stored=False)
         self._tarball("Allen", "6" * 40, stored=False)               # not installed either
-        with patch("bits_helpers.cleanup._free_bytes", return_value=0):
+        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0):
             doCleanup(self._args(minFreeGb=10, keepRecentDays=0, leftovers=True), parser=None)
         self.assertEqual(_list_all_sentinels(self.wd), [])           # every package evicted
         self.assertEqual(self._stored(), ["5" * 40, "6" * 40])        # not their unstored tarballs

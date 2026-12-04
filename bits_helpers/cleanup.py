@@ -45,7 +45,6 @@ import glob
 import os
 import re
 import shutil
-import sys
 import tempfile
 import threading
 import time
@@ -1055,94 +1054,3 @@ def retention_sweep(args, parser):
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
-
-def doCleanup(args, parser):
-    """Dispatch target for ``bits cleanup``."""
-    work_dir    = abspath(args.workDir)
-    arch        = args.architecture
-    max_age     = getattr(args, "maxAgeDays", None)
-    min_free_gb = getattr(args, "minFreeGb", None)
-    dry_run     = getattr(args, "dryRun", False)
-    disk_only   = getattr(args, "diskPressureOnly", False)
-
-    if not exists(work_dir):
-        info("workDir %s does not exist — nothing to clean", work_dir)
-        sys.exit(0)
-
-    # Manifest-rooted retention mode: standalone sweep, then exit.
-    if getattr(args, "retain", False):
-        sys.exit(retention_sweep(args, parser))
-
-    all_archs = getattr(args, "allArchitectures", False)
-    keep_recent = max(0.0, getattr(args, "keepRecentDays", 2.0) or 0.0)
-    assume_stored = getattr(args, "assumeStored", False)
-    leftovers = getattr(args, "leftovers", False)
-    stored_tarballs = getattr(args, "storedTarballs", None)
-    if stored_tarballs is not None and stored_tarballs < 0:
-        stored_tarballs = keep_recent             # --stored-tarballs without DAYS (its const)
-    _in_use(work_dir, prune=not dry_run)          # the in-use files of builds gone
-    adopt_unsentinelled(work_dir, dry_run)
-    if leftovers or stored_tarballs is not None:
-        before = _free_bytes(work_dir)
-        n = _remove_leftovers(work_dir, keep_recent, dry_run, assume_stored, leftovers,
-                              stored_tarballs)
-        info("Leftovers%s: %d %s",
-             " and stored tarballs" if stored_tarballs is not None else " of failed builds and jobs", n,
-             "would be removed (dry-run)" if dry_run else "removed, %.1f GiB freed"
-             % ((_free_bytes(work_dir) - before) / 1024 ** 3))
-        if not dry_run:
-            _report_dangling(work_dir)
-    entries = _list_all_sentinels(work_dir) if all_archs else _list_sentinels(work_dir, arch)
-    if not entries:
-        info("No package sentinels found under %s/.packages/%s", work_dir,
-             "*" if all_archs else arch)
-        sys.exit(0)
-
-    evicted = 0
-    freed   = 0
-
-    # ── Disk-pressure eviction (LRU — oldest sentinel first) ──────────────
-    if min_free_gb is not None:
-        threshold = int(min_free_gb * 1024 ** 3)
-        free = _free_bytes(work_dir)
-        if free < threshold:
-            info("Disk pressure: %.1f GiB free < %.1f GiB threshold — "
-                 "evicting LRU packages", free / 1e9, min_free_gb)
-            for entry in _pressure_order(entries, keep_recent):
-                # a dry run frees nothing: count what it would have
-                free = _free_bytes(work_dir) + (freed if dry_run else 0)
-                if free >= threshold:
-                    break
-                freed_bytes = _try_evict(entry, dry_run, assume_stored)
-                if freed_bytes is not None:
-                    evicted += 1
-                    freed += freed_bytes
-                    entries.remove(entry)
-            else:
-                free = _free_bytes(work_dir)
-            if free < threshold and not dry_run:
-                warning("Disk pressure: %.1f GiB free, short of %.1f GiB; packages used in the "
-                        "last %g day(s) (--keep-recent) and those a running build holds are kept",
-                        free / 1024 ** 3, min_free_gb, keep_recent)
-        else:
-            debug("Disk OK: %.1f GiB free (threshold %.1f GiB)",
-                  free / 1e9, min_free_gb)
-
-    # ── Age-based eviction ────────────────────────────────────────────────
-    if not disk_only and max_age:  # max_age=0 or None → age-based eviction disabled
-        cutoff = time.time() - max_age * 86400
-        for entry in list(entries):
-            if entry.mtime >= cutoff:
-                break   # list is sorted oldest-first; nothing older follows
-            freed_bytes = _try_evict(entry, dry_run, assume_stored)
-            if freed_bytes is not None:
-                evicted += 1
-                freed += freed_bytes
-
-    if evicted and not dry_run:
-        _report_dangling(work_dir)
-    if evicted:
-        info("Evicted %d package(s), freed %.1f MiB%s",
-             evicted, freed / 1e6, " (dry-run)" if dry_run else "")
-    else:
-        info("Nothing to evict%s", " (dry-run)" if dry_run else "")
