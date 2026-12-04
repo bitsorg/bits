@@ -11,6 +11,8 @@ import tarfile
 import tempfile
 import threading
 import unittest
+
+from bits_helpers.errors import BitsError
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
@@ -236,7 +238,7 @@ class TestSubmitJob(unittest.TestCase):
             os.unlink(tar)
 
     def test_submit_fails_on_non_202(self):
-        """When the server returns a non-202 status, submit_job must raise SystemExit."""
+        """When the server returns a non-202 status, submit_job must raise a BitsError."""
         class _RejectHandler(_FakePrepubHandler):
             def do_POST(self):
                 self.send_error(503)
@@ -248,7 +250,7 @@ class TestSubmitJob(unittest.TestCase):
         tar = self._make_tar()
         try:
             from bits_helpers.prepub import submit_job
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(BitsError, "rejected the job submission"):
                 submit_job(url, "", "repo", "path", tar)
         finally:
             os.unlink(tar)
@@ -276,7 +278,7 @@ class TestPollJob(unittest.TestCase):
         server, url = _start_fake_prepub(state="failed")
         try:
             from bits_helpers.prepub import poll_job
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(BitsError, "terminal state 'failed'"):
                 poll_job(url, "", "test-job-id-123", poll_interval=1, timeout=10)
         finally:
             server.shutdown()
@@ -286,7 +288,7 @@ class TestPollJob(unittest.TestCase):
         server, url = _start_fake_prepub(state="aborted")
         try:
             from bits_helpers.prepub import poll_job
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(BitsError, "terminal state 'aborted'"):
                 poll_job(url, "", "test-job-id-123", poll_interval=1, timeout=10)
         finally:
             server.shutdown()
@@ -308,11 +310,11 @@ class TestPollJob(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 start = time.monotonic()
-                with self.assertRaises(SystemExit), self.assertLogs("bits", "ERROR") as logs:
+                with self.assertRaises(BitsError) as refused:
                     poll_job("http://127.0.0.1:%d" % server.server_address[1], "", "j",
                              poll_interval=1, timeout=6)
                 self.assertLess(time.monotonic() - start, 3)
-                self.assertIn("HTTP %d: bad token" % code, logs.output[0])
+                self.assertIn("HTTP %d: bad token" % code, refused.exception.message)
             finally:
                 server.shutdown()
                 server.server_close()
@@ -322,7 +324,7 @@ class TestPollJob(unittest.TestCase):
         server, url = _start_fake_prepub(state="uploading")
         try:
             from bits_helpers.prepub import poll_job
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(BitsError, "Timeout waiting for job"):
                 # 1-second timeout with a 0.1-second poll so the test is fast.
                 poll_job(url, "", "test-job-id-123", poll_interval=1, timeout=1)
         finally:

@@ -59,6 +59,7 @@ from requests.adapters import HTTPAdapter, Retry
 
 from bits_helpers import httpsig
 from bits_helpers.checksum import file_hexdigest
+from bits_helpers.errors import BitsError
 from bits_helpers.log import debug, error, info
 
 
@@ -326,7 +327,7 @@ def submit_job(
 
     Raises
     ------
-    SystemExit
+    BitsError
         On HTTP errors, network failures, or malformed server responses.
     """
     url = f"{prepub_url.rstrip('/')}/api/v1/jobs"
@@ -380,8 +381,8 @@ def submit_job(
                 resp = session.post(url, data=body, headers=headers, timeout=300)
         except requests.RequestException as exc:
             if attempt == attempts:
-                error("Failed to connect to cvmfs-prepub at %s: %s", prepub_url, exc)
-                raise SystemExit(1) from exc
+                raise BitsError("Failed to connect to cvmfs-prepub at %s: %s"
+                                % (prepub_url, exc)) from exc
             debug("Submission attempt %d failed (network): %s", attempt, exc)
             time.sleep(_SUBMIT_BACKOFF * (2 ** (attempt - 1)))
             continue
@@ -393,18 +394,14 @@ def submit_job(
         time.sleep(_SUBMIT_BACKOFF * (2 ** (attempt - 1)))
 
     if resp.status_code != 202:
-        error(
-            "cvmfs-prepub rejected the job submission (HTTP %d):\n%s",
-            resp.status_code,
-            resp.text[:2000],
-        )
-        raise SystemExit(1)
+        raise BitsError("cvmfs-prepub rejected the job submission (HTTP %d):\n%s"
+                        % (resp.status_code, resp.text[:2000]))
 
     try:
         job_id = resp.json()["job_id"]
     except (ValueError, KeyError) as exc:
-        error("Unexpected response from cvmfs-prepub: %s\n%s", exc, resp.text[:500])
-        raise SystemExit(1) from exc
+        raise BitsError("Unexpected response from cvmfs-prepub: %s\n%s"
+                        % (exc, resp.text[:500])) from exc
 
     info("Job submitted: %s", job_id)
     return job_id
@@ -446,7 +443,7 @@ def poll_job(
 
     Raises
     ------
-    SystemExit
+    BitsError
         When the job fails, is aborted, or the timeout is exceeded.
     """
     url = f"{prepub_url.rstrip('/')}/api/v1/jobs/{job_id}"
@@ -460,8 +457,7 @@ def poll_job(
         attempt += 1
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            error("Timeout waiting for job %s after %ds", job_id, timeout)
-            raise SystemExit(1)
+            raise BitsError("Timeout waiting for job %s after %ds" % (job_id, timeout))
 
         try:
             # Signed per attempt, not once: a signature is single-use, so a
@@ -477,9 +473,8 @@ def poll_job(
 
         if 400 <= resp.status_code < 500 and resp.status_code != 429:
             # Not a passing state: a wrong secret, clock skew or an unknown job stays so.
-            error("Job %s: polling answered HTTP %d: %s", job_id, resp.status_code,
-                  resp.text[:500])
-            raise SystemExit(1)
+            raise BitsError("Job %s: polling answered HTTP %d: %s"
+                            % (job_id, resp.status_code, resp.text[:500]))
         if resp.status_code != 200:
             debug("Poll attempt %d: HTTP %d", attempt, resp.status_code)
             time.sleep(min(poll_interval, remaining))
@@ -506,7 +501,6 @@ def poll_job(
             msg = f"Job {job_id} reached terminal state '{state}'"
             if srv_error:
                 msg += f": {srv_error}"
-            error("%s", msg)
-            raise SystemExit(1)
+            raise BitsError(msg)
 
         time.sleep(min(poll_interval, remaining))
