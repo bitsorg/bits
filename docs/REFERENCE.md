@@ -56,6 +56,7 @@ bits  (Bash)
   └─ build sub-commands (build, clean, deps, doctor, init, publish, certify, sign, version …)
        └─ bitsBuild  (Python entry point)
             └─ bits_helpers/
+                 ├─ cli.py            runs the sub-command (called by bitsBuild)
                  ├─ args.py           argument parsing
                  ├─ build.py          main orchestration loop
                  ├─ recipe.py         recipe parsing (front-matter, includes)

@@ -5,6 +5,7 @@
 
 import os
 import pickle
+import shlex
 import signal
 import subprocess
 import sys
@@ -91,9 +92,11 @@ class TestQuietInterrupt(unittest.TestCase):
 
   def test_every_entry_point_installs_it(self):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for name in ("bitsBuild", "bitsModules", "bitsStore"):
+    for name in ("bits_helpers/cli.py", "bitsModules", "bitsStore"):
       with open(os.path.join(root, name)) as f:
         self.assertIn("quiet_interrupt()", f.read(), name)
+    with open(os.path.join(root, "bitsBuild")) as f:
+      self.assertIn("from bits_helpers.cli import main", f.read())
     with open(os.path.join(root, "bits")) as f:
       one_liners = [line for line in f if "-c 'import os,sys" in line]
     self.assertTrue(one_liners)
@@ -133,6 +136,23 @@ class TestKnownFailures(unittest.TestCase):
     self.assertEqual(p.returncode, 1)
     self.assertNotIn("Traceback", p.stderr)
     self.assertIn("Error 128 from git ls-remote X: not found", p.stderr)
+
+  def test_a_missing_requirement_says_how_to_install_it(self):
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    script = ("import sys, runpy; sys.path.insert(0, %r)\n"
+              "class NoYaml:\n"
+              "  def find_spec(self, name, path=None, target=None):\n"
+              "    if name == 'yaml': raise ModuleNotFoundError('No module named yaml', name=name)\n"
+              "sys.meta_path.insert(0, NoYaml())\n"
+              "sys.argv = [%r, 'version']\n"
+              "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+              % (root, os.path.join(root, "bitsBuild")))
+    p = subprocess.run([sys.executable, "-c", script], stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, universal_newlines=True)
+    self.assertEqual(p.returncode, 1)
+    self.assertNotIn("Traceback", p.stderr)
+    self.assertIn("pip install", p.stderr)
+    self.assertIn("-r %s" % shlex.quote(os.path.join(root, "requirements.txt")), p.stderr)
 
 
 if __name__ == "__main__":

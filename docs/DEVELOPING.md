@@ -39,7 +39,7 @@ but are not enforced by CI.
 | Path | Purpose |
 |------|---------|
 | `bits` | Bash entry point; handles environment sub-commands, delegates build to `bitsBuild` |
-| `bitsBuild` | Python entry point; dispatches all build sub-commands |
+| `bitsBuild` | Python entry point; calls `main()` of `bits_helpers/cli.py`, which dispatches all build sub-commands |
 | `bitsDeps` | Thin wrapper calling `bitsBuild deps` |
 | `bitsDoctor` | Thin wrapper calling `bitsBuild doctor` |
 | `bitsStore` | `bits store` — S3 store inspection, verification, deletion, `gc`, `stats`, `upload` |
