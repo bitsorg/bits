@@ -438,8 +438,6 @@ class _ProxySigner:
                                              self._token, sig_path)
 
 
-
-
 def _make_signer(key_pem_path, sign_proxy):
     """The signer for this run: a proxy signer when *sign_proxy* is a ``(url, token)``
     pair; else a local-key signer."""
@@ -913,64 +911,3 @@ def _refuse_orchestrated(store_url, work_dir, arch, parser):
         parser.error("sign: %s signs the manifests of %s (since %s): its certified set "
                      "changes only through it (bits certify, the decertify action)"
                      % (marker["issuer"], store_url, marker["since"]))
-
-
-def doSign(args, parser):
-    """CLI entrypoint for ``bits sign`` (forge-agnostic; the manifests CI wraps this)."""
-    approval_check = None
-    if getattr(args, "requireApproval", False):
-        approval_check = _make_approval_check(args, parser)
-    sources = list(getattr(args, "manifests", None) or [])
-    if not sources:   # never WORKDIR/MANIFESTS: build manifests and signed ones, no BOMs
-        parser.error("bits sign needs the BOMs to merge (MANIFEST...)")
-    if approval_check is not None and getattr(args, "changedGroups", None) \
-       and not getattr(args, "group", None):
-        sources = load_build_manifests(sources)   # each must be in its group's directory
-        stray = [m.get("build_id") or "?" for m in sources
-                 if isinstance(m, dict) and not m.get("_source_group")]
-        if stray:
-            parser.error("--changed-groups needs each manifest under manifests/<group>/ (or "
-                         "--group): not %s" % ", ".join(stray[:5]))
-    probe = digests = None
-    if not getattr(args, "noStoreCheck", False):
-        _refuse_orchestrated(args.certifyStore, args.workDir, args.architecture, parser)
-        if getattr(args, "digestCache", None):   # trusted as signed: the signer's own file
-            digests = DigestFile(args.digestCache)
-        probe = make_s3_probe(args.certifyStore, args.workDir, args.architecture, cache=digests)
-    valid_days = getattr(args, "validDays", None)
-    if valid_days is not None and valid_days < 0:
-        parser.error("--valid-days must be >= 0 (0 means no expiry)")
-    source_commit = getattr(args, "sourceCommit", None) or os.environ.get("CI_COMMIT_SHA")
-    only_archs = None
-    if getattr(args, "architectures", None):
-        only_archs = [a for a in args.architectures.split(",") if a.strip()]
-    # Signer: --sign-via-proxy (the security-proxy, gate token), else --key.
-    sign_proxy = None
-    if getattr(args, "signViaProxy", False):
-        url = getattr(args, "signProxyUrl", None) or os.environ.get("BITS_SIGN_PROXY_URL")
-        token = os.environ.get("BITS_SIGN_PROXY_TOKEN")
-        if not url:
-            parser.error("--sign-via-proxy requires --sign-proxy-url or BITS_SIGN_PROXY_URL")
-        if not token:
-            parser.error("--sign-via-proxy requires the gate token in BITS_SIGN_PROXY_TOKEN")
-        if getattr(args, "key", None):
-            warning("certify: --key is ignored because --sign-via-proxy is set")
-        sign_proxy = (url, token)
-    elif not getattr(args, "key", None):
-        parser.error("certify requires --key (or --sign-via-proxy)")
-    try:
-        outputs = certify_by_arch(sources, args.key, args.out, probe=probe,
-                                  default_group=getattr(args, "group", None),
-                                  valid_days=valid_days,
-                                  source_commit=source_commit,
-                                  approval_check=approval_check,
-                                  only_archs=only_archs,
-                                  sign_proxy=sign_proxy)
-    except CertifyError as exc:
-        parser.error(str(exc))
-    finally:
-        if digests is not None:
-            digests.save()
-    from bits_helpers.log import banner
-    for out_path, sig_path, arch in outputs:
-        banner("Certified %s manifest -> %s (signature: %s)", arch, out_path, sig_path)

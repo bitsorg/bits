@@ -164,7 +164,7 @@ def doMain(args, parser):
     sys.exit(0)
 
   if args.action == "sign":
-    from bits_helpers.certify import doSign
+    from bits_helpers.sign_cmd import doSign
     doSign(args, parser)
     sys.exit(0)
 

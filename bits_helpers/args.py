@@ -397,100 +397,6 @@ def add_certify_arguments(subparsers, ctx):
   return p
 
 
-def add_sign_arguments(subparsers, ctx):
-  """`bits sign` — merge build manifests into a signed common manifest (manifests CI)."""
-  certify_parser = subparsers.add_parser(
-      "sign",
-      help="merge build manifests into a signed common manifest (run by the manifests CI)",
-      description=(
-          "Merge one or more published build manifests into a single common "
-          "manifest, validate every content hash against the S3 store, and sign "
-          "the result with the release Ed25519 key. The signed common manifest "
-          "is what clients trust for binary reuse. Normally "
-          "run by the manifests-repo CI after `bits certify` opened the MR."
-      ),
-  )
-  # Options for the certify subcommand
-  certify_parser.add_argument("manifests", metavar="MANIFEST", nargs="+",
-                              help=("BOM JSON files or directories to merge (a manifests repository's "
-                                    "manifests/). A directory is scanned recursively for *.json."))
-  certify_parser.add_argument("-o", "--out", dest="out", metavar="FILE", required=True,
-                              help="Path to write the merged common manifest (its .sig is written alongside).")
-  certify_parser.add_argument("--key", dest="key", metavar="PEM", required=False,
-                              help=("Ed25519 private key (PEM) to sign the common manifest with. "
-                                    "Required unless --sign-via-proxy is given."))
-  certify_parser.add_argument("--sign-via-proxy", dest="signViaProxy",
-                              action="store_true", default=False,
-                              help=("Sign via the security-proxy instead of a local --key. "
-                                    "Endpoint from --sign-proxy-url or BITS_SIGN_PROXY_URL; "
-                                    "gate token from BITS_SIGN_PROXY_TOKEN (never on the "
-                                    "command line)."))
-  certify_parser.add_argument("--sign-proxy-url", dest="signProxyUrl", metavar="URL",
-                              default=None,
-                              help=("security-proxy sign route, e.g. "
-                                    "http://host:port/sign/bits. Falls back to "
-                                    "BITS_SIGN_PROXY_URL."))
-  certify_parser.add_argument("--sign-via-service", nargs=0, action=_RetiredAction,
-                              help=argparse.SUPPRESS,
-                              const="the orchestrator certifies; the service signs no more")
-  for retired in ("--sign-service-url", "--build-id"):
-    certify_parser.add_argument(retired, action=_RetiredAction, help=argparse.SUPPRESS,
-                                const="--sign-via-service is retired")
-  certify_parser.add_argument("--group", dest="group", metavar="GROUP", default=None,
-                              help=("The group of entries outside manifests/<group>/ (that directory gives "
-                                    "theirs; an entry naming another group is refused), so the consumer trust "
-                                    "filter (--trust-groups) can scope reuse. Use 'common' for the shared base layer."))
-  certify_parser.add_argument("--require-approval", dest="requireApproval", action="store_true", default=False,
-                              help=("Refuse to sign unless a listed group admin approved the merge request "
-                                    "(read from the forge — GitLab CI env). Defence-in-depth over CODEOWNERS."))
-  certify_parser.add_argument("--admins", dest="admins", metavar="FILE", default=None,
-                              help=("Admin policy file: overall admins ('@handle' or '* @handle' lines) "
-                                    "plus per-group admins ('<group> @handle'). Overall admins can "
-                                    "approve/override any group."))
-  certify_parser.add_argument("--changed-groups", dest="changedGroups", metavar="G1,G2", default=None,
-                              help=("Restrict the approval re-check to these groups (the ones changed in "
-                                    "this MR; e.g. from a git diff). Default: every group present."))
-  certify_parser.add_argument("--architectures", dest="architectures", metavar="A1,A2", default=None,
-                              help=("Certify only these platforms: merge, store-validate and sign only "
-                                    "BOMs of these effective architectures ('share' is one too), leaving "
-                                    "other platforms' signed manifests untouched. A listed platform whose "
-                                    "BOMs are all gone gets an EMPTY signed manifest (revocation). "
-                                    "Default: every architecture present in the manifests."))
-  certify_parser.add_argument("--certifier", dest="certifier", metavar="USERNAME", default=None,
-                              help=("GitLab username of the certifier, as a caller that authenticated "
-                                    "it gives it (the manifests CI: the merged merge request's author). "
-                                    "Must be an authorised admin; recorded as certified_by. No API call: "
-                                    "taken as given."))
-  certify_parser.add_argument("--certifier-token", dest="certifierToken", metavar="PAT", default=None,
-                              help=("A GitLab PAT that identifies the initiating admin (GET /user). When "
-                                    "given (or $BITS_CERTIFIER_TOKEN), that authenticated identity must be "
-                                    "an authorised admin and is recorded as certified_by, instead of "
-                                    "reading MR approvals. Prefer the variable (on the command line the "
-                                    "token shows in the process list)."))
-  certify_parser.add_argument("--valid-days", dest="validDays", type=int, default=None, metavar="DAYS",
-                              help=("Stamp an 'expires' DAYS from now into the signed manifest; consumers "
-                                    "fail closed once it is past (offline anti-replay). Default: no expiry."))
-  certify_parser.add_argument("--source-commit", dest="sourceCommit", metavar="SHA", default=None,
-                              help="Record the certified manifests-repo commit SHA (default: $CI_COMMIT_SHA).")
-  ctx.remote_store(certify_parser, dest="certifyStore",
-                   help=("S3 store URL/bucket to validate hashes against. Accepts https, "
-                         "b3://<bucket>, or s3://<bucket>. Default: %(default)s"))
-  certify_parser.add_argument("--no-store-check", dest="noStoreCheck", action="store_true", default=False,
-                              help=("Skip validating each hash against the store before signing. "
-                                    "Only for offline dry merges; a real certification must verify the store."))
-  certify_parser.add_argument("--digest-cache", dest="digestCache", metavar="FILE", default=None,
-                              help=("Remember each store tarball's sha256 in FILE (by key, ETag and size), "
-                                    "so an unchanged object is not downloaded and hashed again. Its entries "
-                                    "are trusted as signed: FILE must be writable by the signer only, never "
-                                    "in a CI cache other jobs restore."))
-  ctx.work_dir(certify_parser,
-               help="bits work directory (source of MANIFESTS when no MANIFEST is given). Default: %(default)s.")
-  ctx.architecture(certify_parser,
-                   help="Architecture for store-path resolution. Default: %(default)s.")
-  ctx.arch_defaults(certify_parser)
-  return certify_parser
-
-
 def doParseArgs():
   detectedArch = detectArch()
   # Each command's options are defined next to the command. Imported here, when
@@ -508,6 +414,7 @@ def doParseArgs():
   from bits_helpers.prune_cmd import add_prune_arguments
   from bits_helpers.rpm import add_rpm_arguments
   from bits_helpers.sbom_cmd import add_sbom_arguments
+  from bits_helpers.sign_cmd import add_sign_arguments
   from bits_helpers.stats import add_stats_arguments
   from bits_helpers.status_cmd import add_status_arguments
   from bits_helpers.upgrade_cmd import add_upgrade_arguments
