@@ -16,7 +16,7 @@ from unittest import mock
 
 import bits_helpers.cvmfs_publish as cp
 from bits_helpers.checksum import checksum_file
-from bits_helpers.errors import BitsError
+from bits_helpers.errors import BitsError, Refused
 
 H = "ab" * 20
 NAME = "GCC-14-1.tc.tar.gz"
@@ -93,11 +93,11 @@ class CertifiedTest(unittest.TestCase):
       with self.store({"b3://bucket": copy}), self.assertRaises(cp.NotCertified) as e:
         self.certified(checksum_file(self.stored))
       self.assertEqual(e.exception.reason, "no_store")
-    with self.assertRaisesRegex(SystemExit, r"no store \(none given\)"):
+    with self.assertRaisesRegex(Refused, r"no store \(none given\)"):
       self.certified(checksum_file(self.stored), store="")
 
   def test_refused_when_nothing_records_its_sha256(self):
-    with self.assertRaisesRegex(SystemExit, "not published") as e:
+    with self.assertRaisesRegex(Refused, "not published") as e:
       self.certified(None)
     self.assertEqual(e.exception.reason, "no_sha256")
 
@@ -125,7 +125,7 @@ class CertifiedTest(unittest.TestCase):
         info = tarfile.TarInfo(bad)
         tf.addfile(info, io.BytesIO(b""))
       dest = tempfile.mkdtemp(dir=self.t)
-      with self.assertRaisesRegex(SystemExit, "climbing"):
+      with self.assertRaisesRegex(Refused, "climbing"):
         cp.unpack_package(tar, dest, "bad")
       self.assertEqual(os.listdir(dest), [])
     self.assertTrue(cp.unpack_package(self.stored, tempfile.mkdtemp(dir=self.t), "ok")
@@ -143,7 +143,7 @@ class CertifiedTest(unittest.TestCase):
 
   def test_a_signed_entry_checks_an_old_manifest_too(self):
     self.assertEqual(self.signed(None, checksum_file(self.local)), self.local)
-    with self.store({"b3://bucket": None}), self.assertRaisesRegex(SystemExit, "no store"):
+    with self.store({"b3://bucket": None}), self.assertRaisesRegex(Refused, "no store"):
       self.signed(None, checksum_file(self.stored))
 
   def test_the_signed_manifests_are_the_stores_by_default(self):
@@ -183,7 +183,7 @@ class CertifiedTest(unittest.TestCase):
          mock.patch("bits_helpers.build_trust._url_not_found", lambda src: False), \
          mock.patch("bits_helpers.build_trust.warning"):
       srcs = lambda *names: ",".join("https://a/%s.json" % n for n in names)
-      with self.assertRaisesRegex(SystemExit, r"\(https://a/m-tc.json\) but none verifies"):
+      with self.assertRaisesRegex(Refused, r"\(https://a/m-tc.json\) but none verifies"):
         cp.signed_index("", self.t, ["tc"], srcs("m-tc"))
       got = cp.signed_index("", self.t, ["tc"], srcs("m-tc", "ok"))
       self.assertEqual((got, got.unverified), ({("tc", H): "sha256:x"}, {"https://a/m-tc.json": None}))
@@ -193,7 +193,7 @@ class CertifiedTest(unittest.TestCase):
           if names == ["m-shared"]:
             self.assertEqual(cp.signed_index("b3://b", self.t, ["tc"]), {})   # not read: not there
           else:
-            with self.assertRaisesRegex(SystemExit, "none verifies"):        # read, did not verify
+            with self.assertRaisesRegex(Refused, "none verifies"):        # read, did not verify
               cp.signed_index("b3://b", self.t, ["tc"])
 
   def test_no_fallback_when_its_architectures_manifest_does_not_verify(self):
@@ -204,7 +204,7 @@ class CertifiedTest(unittest.TestCase):
       ctx = {"store": "", "arch": "el9", "signed": index}
       with mock.patch("sys.stderr"):
         if refused:
-          with self.assertRaisesRegex(SystemExit, "does not verify") as e:
+          with self.assertRaisesRegex(Refused, "does not verify") as e:
             cp.certified_tarball(spec, ctx, self.local, self.t)
           self.assertEqual(e.exception.reason, "unverified")
         else:
@@ -265,7 +265,7 @@ class CertifiedTest(unittest.TestCase):
         if not refused:
           self.assertEqual(cp.certified_tarball(spec, ctx, self.local, self.t), self.local, outcome)
           continue
-        with self.assertRaisesRegex(SystemExit, "no signed manifest in a store the orchestrator") as e:
+        with self.assertRaisesRegex(Refused, "no signed manifest in a store the orchestrator") as e:
           cp.certified_tarball(spec, ctx, self.local, self.t)
         self.assertEqual(e.exception.reason, "manifest_missing")
     spec = dict(self.spec(sha), outcome="from_store")
@@ -290,7 +290,7 @@ class CertifiedTest(unittest.TestCase):
           self.assertEqual(cp.certified_tarball(spec, ctx({}, require_signed_installed=True),
                                                 self.local, self.t), self.local)
           continue
-        with self.assertRaisesRegex(SystemExit, "earlier build on this host") as e:
+        with self.assertRaisesRegex(Refused, "earlier build on this host") as e:
           cp.certified_tarball(spec, ctx({}, require_signed_installed=True), self.local, self.t)
         self.assertEqual(e.exception.reason, "installed_unsigned")
     with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
@@ -314,7 +314,7 @@ class CertifiedTest(unittest.TestCase):
            mock.patch.object(cp, "publish_one", lambda spec, ctx: sent.append(spec["package"]) or []), \
            mock.patch("sys.stderr"):
         if refused:
-          with self.assertRaisesRegex(SystemExit, r"\] B@14: installed or packed"):
+          with self.assertRaisesRegex(Refused, r"\] B@14: installed or packed"):
             cp.main(argv)
           self.assertEqual(sent, [])                                     # not A either
         else:
@@ -359,7 +359,7 @@ class CertifiedTest(unittest.TestCase):
     with open(script, "w") as f:
       f.write(". ${THISDIR}/etc/profile.d/.bits-pkginfo\n")
     target = "/cvmfs/r/lcg/GCC/14"
-    with self.assertRaisesRegex(SystemExit, "GCC@14: .*older than 2026-07-11"):
+    with self.assertRaisesRegex(Refused, "GCC@14: .*older than 2026-07-11"):
       cp.refuse_old_relocation(script, "GCC@14", target)
     with open(os.path.join(os.path.dirname(cp.__file__), "relocate-me.sh")) as f:
       current = f.read()
@@ -372,7 +372,7 @@ class CertifiedTest(unittest.TestCase):
     with open(script, "w") as f:                              # as between the two dates
       f.write(current.replace("|${PKG_DIR}|g;s|${PKG_DIR}|$INSTALL_BASE|g",
                               "|$INSTALL_BASE|g;s|${PKG_DIR}|$INSTALL_BASE|g"))
-    with self.assertRaisesRegex(SystemExit, "older than 2026-10-09"):
+    with self.assertRaisesRegex(Refused, "older than 2026-10-09"):
       cp.refuse_old_relocation(script, "GCC@14", target)
     cp.refuse_old_relocation(script, "GCC@14", "/cvmfs/other/GCC/14")   # not in its target
 
@@ -390,7 +390,7 @@ class CertifiedTest(unittest.TestCase):
     with mock.patch.object(cp, "tar_path", lambda s, r, a: self.local), \
          mock.patch.object(cp, "published_state", lambda c, p: {"exists": False}), \
          mock.patch.object(cp, "_publish_tar") as sent, \
-         self.assertRaisesRegex(SystemExit, "older than 2026-07-11"):
+         self.assertRaisesRegex(Refused, "older than 2026-07-11"):
       cp.publish_one(self.spec(checksum_file(self.local)), ctx)
     sent.assert_not_called()
 
@@ -417,7 +417,7 @@ class CertifiedTest(unittest.TestCase):
     with self.store({"b3://b": None}), \
          mock.patch.object(cp, "tar_path", lambda s, r, a: self.local), \
          mock.patch.object(cp, "published_state", lambda c, p: {"exists": False}), \
-         self.assertRaisesRegex(SystemExit, "no store"):
+         self.assertRaisesRegex(Refused, "no store"):
       cp.publish_one(self.spec(checksum_file(self.stored)), ctx)
     self.assertEqual(sorted(f for f in os.listdir(self.t) if not f.endswith(".tar")),
                      ["TARS", "store-copy"])                                # refused: none left

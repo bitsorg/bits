@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from bits_helpers import publish, publish_cmd
 from bits_helpers.checksum import checksum_file
-from bits_helpers.errors import BitsError
+from bits_helpers.errors import BitsError, Refused
 
 H = "5a" * 20
 PP = "el9/zlib/1.3-1"
@@ -149,10 +149,10 @@ class TarballTest(unittest.TestCase):
 
   def test_refused_when_no_manifest_records_its_sha256(self):
     self.keep_in_work_dir()
-    with self.assertRaisesRegex(SystemExit, "not published"):
+    with self.assertRaisesRegex(Refused, "not published"):
       self.publish(recorded=False)
     self.record("sha256:" + "0" * 64)                        # another build's
-    with self.assertRaisesRegex(SystemExit, "no store"):
+    with self.assertRaisesRegex(Refused, "no store"):
       self.publish(recorded=False, store_has=False)
     self.assert_installed_untouched()
 
@@ -169,7 +169,7 @@ class TarballTest(unittest.TestCase):
     with tarfile.open(self.tar, "w:gz") as tf:
       tf.add(src, ".")
     self.keep_in_work_dir()
-    with self.assertRaisesRegex(SystemExit, "older than 2026-07-11"):
+    with self.assertRaisesRegex(Refused, "older than 2026-07-11"):
       self.publish()
     self.assert_installed_untouched()
 

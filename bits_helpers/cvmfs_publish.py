@@ -766,7 +766,7 @@ def published_state(ctx, path):
     if resp.status_code == 200:
         return resp.json() or {}
     if resp.status_code == 403:
-        raise SystemExit("prepub refused %s: outside the authorized namespace" % path)
+        raise Refused("prepub refused %s: outside the authorized namespace" % path)
     if resp.status_code not in (404, 405, 501):   # 404/405: older prepub
         sys.stderr.write("[publish] published check for %s: HTTP %s; publishing it\n"
                          % (path, resp.status_code))
@@ -938,7 +938,7 @@ def _list_tree(entries):
         if p and not isinstance(p, str):
             raise TypeError("not a path: %r" % (p,))   # the caller lists the tarball
         if not safe_relpath(p):
-            raise SystemExit("a .bits-view.json entry leaves its package: %r" % (p,))
+            raise Refused("a .bits-view.json entry leaves its package: %r" % (p,))
         tree[p] = (k, t)
     for rel in list(tree):
         d = os.path.dirname(rel)
@@ -1366,7 +1366,7 @@ def build_view_tar(links, root, tmp_dir=None):
         for view, target in sorted(links):
             rel = os.path.relpath(view, root)
             if rel.startswith(".."):
-                raise SystemExit("view link %s is not under the view root %s" % (view, root))
+                raise Refused("view link %s is not under the view root %s" % (view, root))
             parts = rel.split("/")
             for i in range(1, len(parts)):
                 d = "/".join(parts[:i])
@@ -1402,7 +1402,7 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
     """{(arch, hash): tarball_sha256} of the signed manifests: *sources* (comma-separated),
     else those of every store in *store*, found as a build finds them (*prefix*: the
     defaults' trust_manifest_prefix). Every group's: each certifies the object it names.
-    Empty when there are none; a SystemExit when some are there but none verifies: an
+    Empty when there are none; Refused when some are there but none verifies: an
     attack, an expired manifest or a broken trust set-up, not "nothing certified yet".
     Its .unverified: {source there that does not verify: the architecture it is for, None
     for every one (the shared one, one given by name)}; certified_tarball refuses on them.
@@ -1435,10 +1435,10 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
         if not set(arches) <= index.covered:
             index.orchestrated = _orchestrated(stores, work_dir, arches[0])
     if index.unverified and not verified:
-        raise SystemExit("signed manifests are there (%s) but none verifies: not published. Check "
-                         "the trust keys, that they are not expired, and the store (cvmfs-publish "
-                         "--trust-manifest none publishes on the build manifest alone)."
-                         % ", ".join(index.unverified))
+        raise Refused("signed manifests are there (%s) but none verifies: not published. Check "
+                      "the trust keys, that they are not expired, and the store (cvmfs-publish "
+                      "--trust-manifest none publishes on the build manifest alone)."
+                      % ", ".join(index.unverified))
     return index
 
 
@@ -1483,7 +1483,7 @@ def _installed_unsigned(spec, ctx):
                 and not (ctx.get("signed") or {}).get((arch, spec.get("hash"))))
 
 
-class NotCertified(SystemExit):
+class NotCertified(Refused):
     """A package not published: its message, and *reason* for the caller ("no_sha256": nothing
     records its tarball's; "no_store": no store has the object certified)."""
 
@@ -1606,8 +1606,8 @@ def refuse_old_relocation(script, label, target):
            "|${PKG_DIR}|g;s|${PKG_DIR}|$INSTALL_BASE|g" in text:
             return
         why = "2026-10-09, whose relocate-me.sh rewrites %s again in %s" % (pkg_dir, target)
-    raise SystemExit("%s: its tarball was packed by a bits older than %s: not published. "
-                     "Rebuild the package with this bits." % (label, why))
+    raise Refused("%s: its tarball was packed by a bits older than %s: not published. "
+                  "Rebuild the package with this bits." % (label, why))
 
 
 def unpack_package(tar_gz, dest, label, package=None, vdir=None):
@@ -1615,8 +1615,8 @@ def unpack_package(tar_gz, dest, label, package=None, vdir=None):
     (the build's tar-slip guard, build_template.sh); the package root (.meta.json)."""
     names = subprocess.run(["tar", "-tzf", tar_gz], check=True, stdout=subprocess.PIPE).stdout
     if re.search(rb"(^|\n)(/|(.*/)?\.\.(/|\n|$))", names):
-        raise SystemExit("%s: %s has absolute or climbing member paths: not unpacked"
-                         % (label, tar_gz))
+        raise Refused("%s: %s has absolute or climbing member paths: not unpacked"
+                      % (label, tar_gz))
     subprocess.run(["tar", "-xzf", tar_gz, "--no-same-owner", "-C", dest], check=True)
     return _locate_pkgroot(dest, package, vdir)
 
@@ -1663,24 +1663,24 @@ def publish_one(spec, ctx):
                 # No packages template: staged publishes over it, as before; ingest
                 # cannot, and prepub replaces only by a packages template's identity.
                 if ctx.get("publish_path") in INGEST_PATHS:
-                    raise SystemExit(
+                    raise Refused(
                         "%s@%s: %s is already published by another build (hash %s, this "
                         "build %s); the ingest path cannot publish over it" % (
                             pkg, vdir, path, state.get("hash") or "unknown", spec.get("hash")))
             elif not ctx.get("replace_on_conflict"):
-                raise SystemExit(
+                raise Refused(
                     "%s@%s: %s is already published by another build (hash %s, this "
                     "build %s); not overwriting it (--replace-on-conflict would)" % (
                         pkg, vdir, path, state.get("hash") or "unknown", spec.get("hash")))
             elif not state.get("hash") or not spec.get("hash"):
-                raise SystemExit(
+                raise Refused(
                     "%s@%s: %s cannot be replaced: prepub decides on the build hashes, "
                     "and %s has none" % (pkg, vdir, path,
                                          "the published package" if not state.get("hash")
                                          else "this build"))
             elif not prepub_replace_allowed(ctx):
                 # Refused here, before the upload, rather than by prepub after it.
-                raise SystemExit(
+                raise Refused(
                     "%s@%s: %s is published by another build (hash %s, this build %s); "
                     "--replace-on-conflict asks prepub to replace it, but this prepub "
                     "does not allow replacing (replace_on_conflict on the node)" % (
@@ -1750,7 +1750,7 @@ def publish_one(spec, ctx):
             # planned follow-up; until then, surfacing the loss beats hiding it.)
             _leaked = _writes_outside_pkgroot(_before, _files_under(work_dir), pkgroot)
             if _leaked:
-                raise SystemExit(
+                raise Refused(
                     "%s@%s: post-relocate.sh wrote %d file(s) OUTSIDE the package "
                     "tree. `bits cvmfs-publish` only publishes the package's own "
                     "directory, so these would be silently dropped and never reach "
@@ -2126,7 +2126,7 @@ def main(argv=None, token=None):
                if _installed_unsigned(s, ctx)       # with a tarball to send (an overlay's: none)
                and os.path.isfile(tar_path(s, ctx["tars_root"], ctx["arch"]))]
     if refused:   # before anything is sent: no release with some of its packages
-        raise SystemExit("[publish] %s: %s" % (", ".join(refused), INSTALLED_UNSIGNED))
+        raise Refused("[publish] %s: %s" % (", ".join(refused), INSTALLED_UNSIGNED))
 
     if a.release_view and a.one:
         ap.error("--release-view publishes a whole release; it cannot be combined with --one")
@@ -2157,7 +2157,7 @@ def main(argv=None, token=None):
 
     def _run_one(spec):
         # Returns (rc, lines) — never raises, so one bad package fails the batch
-        # without tearing down the pool. publish_one's own errors are SystemExit.
+        # without tearing down the pool. publish_one's own errors are BitsErrors.
         try:
             jobs = publish_one(spec, ctx)
             if not jobs:

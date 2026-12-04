@@ -16,7 +16,7 @@ import io
 import json
 
 from bits_helpers.checksum import checksum_file
-from bits_helpers.errors import BitsError
+from bits_helpers.errors import BitsError, Refused
 from bits_helpers.cvmfs_publish import (
     expand_tmpl, repo_relative_path, relativise_symlinks, sanitize,
     resolve_pkg_path, tree_fingerprint)
@@ -845,7 +845,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
             with self.assertRaises(cp.AlreadyPublished):
                 cp.publish_one(self.SPEC, ctx)
         with mock.patch.object(cp, "published_state", lambda c, p: {"exists": True, "hash": "other"}):
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(Refused, "already published by another build"):
                 cp.publish_one(self.SPEC, ctx)
         # Not there / prepub cannot tell: carry on (here: no tar -> nothing).
         for st in ({"exists": False}, None):
@@ -875,7 +875,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         other = lambda c, p: {"exists": True, "hash": "other"}
         with mock.patch.object(cp, "published_state", other):
             for replace in (False, True):   # prepub could not replace it either
-                with self.assertRaises(SystemExit) as cm:
+                with self.assertRaises(Refused) as cm:
                     cp.publish_one(self.SPEC, self._ctx(templates=tm, publish_path="ingest",
                                                         replace_on_conflict=replace))
                 self.assertIn("the ingest path cannot publish over it", str(cm.exception))
@@ -1180,7 +1180,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         with mock.patch.object(cp, "published_state", lambda c, p: {"exists": True, "hash": "other"}), \
              mock.patch.object(cp, "prepub_replace_allowed", lambda c: True), \
              mock.patch.object(cp, "_publish_tar", _boom):
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(Refused) as cm:
                 cp.publish_one(spec, self._ctx(replace_on_conflict=True))
         self.assertIn("this build has none", str(cm.exception))
 
@@ -1194,7 +1194,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
             with mock.patch.object(cp, "published_state", lambda c, p: state), \
                  mock.patch.object(cp, "prepub_replace_allowed", lambda c: allowed), \
                  mock.patch.object(cp, "_publish_tar", _boom):
-                with self.assertRaises(SystemExit) as cm:
+                with self.assertRaises(Refused) as cm:
                     cp.publish_one(self.SPEC, ctx)
             self.assertIn(why, str(cm.exception))
 
@@ -1441,7 +1441,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         src = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, src, True)
         for bad in ("bin/../../../x", "/tmp/x", "..", ""):
             with self.subTest(bad=bad):
-                with self.assertRaisesRegex(SystemExit, "leaves its package"):
+                with self.assertRaisesRegex(Refused, "leaves its package"):
                     cp._list_tree([["bin/ok", "file", ""], [bad, "file", ""]])
                 tar = os.path.join(src, "p.tar.gz")
                 with tarfile.open(tar, "w:gz") as tf:
@@ -1450,7 +1450,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
                                        ("a/p/1-1/.meta.json", b"{}")):
                         info = tarfile.TarInfo(name); info.size = len(data)
                         tf.addfile(info, io.BytesIO(data))
-                with self.assertRaisesRegex(SystemExit, "leaves its package"):
+                with self.assertRaisesRegex(Refused, "leaves its package"):
                     cp._tar_tree(tar)
         self.assertEqual(cp._list_tree([["bin/a..b", "file", ""]])["bin/a..b"], ("file", ""))
         for garbage in (5, ["x"], {"x": 1}):   # an unreadable list, not an escape

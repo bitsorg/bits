@@ -14,6 +14,7 @@ from unittest import mock
 
 from bits_helpers.checksum import checksum_file
 import bits_helpers.cvmfs_publish as cp
+from bits_helpers.errors import Refused
 
 
 class UnpackGuardTest(unittest.TestCase):
@@ -40,7 +41,7 @@ class UnpackGuardTest(unittest.TestCase):
 
   def test_a_climbing_member_is_refused(self):
     for member in ("../escaped", "tc/GCC/14-1/../../../../escaped", "/tmp/escaped-abs"):
-      with self.assertRaises(SystemExit):
+      with self.assertRaisesRegex(Refused, "absolute or climbing member paths"):
         t = self.publish(((member, b"x"),))
       self.assertFalse(os.path.exists("/tmp/escaped-abs"))
 
