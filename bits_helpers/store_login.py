@@ -21,6 +21,7 @@ import time
 import urllib.parse
 
 from bits_helpers import sign_console
+from bits_helpers.errors import BitsError, Refused
 
 from bits_helpers import orchestrated
 from bits_helpers.source_store import TOKEN_FILE
@@ -29,7 +30,7 @@ from bits_helpers.source_store import TOKEN_FILE
 def login(console, group, token_file=TOKEN_FILE, timeout=600, cafile=None, insecure=False,
           session_file=None):
     """Log this terminal in to *console* (and get *group*'s store token, given a group),
-    writing *session_file* (and *token_file*). Returns the user; exits on refusal,
+    writing *session_file* (and *token_file*). Returns the user; raises on refusal,
     expiry or timeout."""
     base = console.rstrip("/")
     sign_console._check_console_url(base, insecure, secret=True)
@@ -54,7 +55,7 @@ def _write(files, key, text):
             fh.write(text)
         os.replace(tmp, path)
     except OSError as exc:
-        raise SystemExit("cannot write %s: %s" % (path, exc))
+        raise BitsError("cannot write %s: %s" % (path, exc))
     return path
 
 
@@ -72,8 +73,8 @@ def _login(base, group, files, timeout):
         {"host": socket.gethostname().split(".")[0], "user": user}, **({"group": group} if group else {})))
     rid, poll = resp.get("request_id"), resp.get("poll")
     if code != 200 or not (isinstance(rid, str) and rid and isinstance(poll, str) and poll):
-        raise SystemExit("login request to %s failed (HTTP %s): %s"
-                         % (base, code or "unreachable", resp.get("detail", "")))
+        raise BitsError("login request to %s failed (HTTP %s): %s"
+                        % (base, code or "unreachable", resp.get("detail", "")))
     print("bits-console login" + (" and store token for group %s" % group if group else ""))
     print("Type this code on the approve page:  %s" % resp.get("code", "?"))
     sign_console._print_qr(base + "/approve?store=" + urllib.parse.quote(rid))
@@ -95,20 +96,20 @@ def _login(base, group, files, timeout):
                 print("Logged in to %s as %s until %s -> %s"
                       % (base, res.get("user"), _until(res.get("session_expires")), path))
             elif not group:
-                raise SystemExit("%s gave no console session (an older bits-console?)" % base)
+                raise BitsError("%s gave no console session (an older bits-console?)" % base)
             return res.get("user") or ""
         if status == "refused":
-            raise SystemExit("the login was refused (see the approve page)")
+            raise Refused("the login was refused (see the approve page)")
         if status == "delivered":
-            raise SystemExit("the login was already collected (an answer was lost?): run bits login again")
+            raise BitsError("the login was already collected (an answer was lost?): run bits login again")
         if code == 404:
-            raise SystemExit("the login request expired or is unknown")
+            raise BitsError("the login request expired or is unknown")
         if 400 <= code < 500:
-            raise SystemExit("login polling failed (HTTP %s): %s" % (code, res.get("detail", "")))
+            raise BitsError("login polling failed (HTTP %s): %s" % (code, res.get("detail", "")))
         # pending / approving / transient errors: keep waiting; an approval being
         # verified gets a short grace past the deadline.
         if time.monotonic() >= deadline + (60 if status == "approving" else 0):
-            raise SystemExit("timed out waiting for approval")
+            raise BitsError("timed out waiting for approval")
         time.sleep(2)
 
 
@@ -128,7 +129,7 @@ def logout(session_file=None, cafile=None, insecure=False):
     try:
         os.unlink(path)
     except OSError as exc:
-        raise SystemExit("cannot remove %s: %s" % (path, exc))
+        raise BitsError("cannot remove %s: %s" % (path, exc))
     why = None if base else "%s named no console" % path
     if live:
         try:
@@ -137,7 +138,7 @@ def logout(session_file=None, cafile=None, insecure=False):
             code, _ = sign_console._json_call(base + "/auth/logout", {}, bearer=live)
             why = None if code == 200 else "%s did not confirm it (HTTP %s)" % (
                 base, code or "unreachable")
-        except SystemExit as exc:         # not https: the session is not sent
+        except Refused as exc:            # not https: the session is not sent
             why = str(exc)
     if why:
         print("warning: %s: the session ends when it expires" % why, file=sys.stderr)
@@ -155,7 +156,7 @@ def _open_token_file(path):
             raise IsADirectoryError("is a directory")
         return tempfile.mkstemp(prefix=".token-", dir=d)
     except OSError as exc:
-        raise SystemExit("cannot write %s: %s" % (path, exc))
+        raise BitsError("cannot write %s: %s" % (path, exc))
 
 
 def main(argv=None):

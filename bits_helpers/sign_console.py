@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 
 from bits_helpers import trust
+from bits_helpers.errors import BitsError, Refused
 
 _TIMEOUT = 30
 # TLS context for backend calls. None = the system default (verifies). Set by each
@@ -38,7 +39,7 @@ def _urlopen(req_or_url):
             detail = (json.load(e) or {}).get("detail", "")
         except Exception:
             pass
-        raise SystemExit("signing backend error (HTTP %s): %s" % (e.code, detail or e.reason))
+        raise BitsError("signing backend error (HTTP %s): %s" % (e.code, detail or e.reason))
 
 
 def _post(url, data, ctype="application/octet-stream"):
@@ -78,7 +79,7 @@ def sign_via_console(backend, manifest_path, sig_path=None, timeout=300,
     resp = _post(base + "/sign/cli/request", body)
     # Cross-check the digest the backend reports against our own bytes.
     if resp.get("digest") != local_digest:
-        raise SystemExit("backend digest %s != local %s" % (resp.get("digest"), local_digest))
+        raise Refused("backend digest %s != local %s" % (resp.get("digest"), local_digest))
     print("digest %s   groups: %s"
           % (local_digest, ", ".join(resp.get("groups", []))))
     # Build the approve URL ourselves from the backend we connected to; the approve
@@ -95,10 +96,10 @@ def sign_via_console(backend, manifest_path, sig_path=None, timeout=300,
             time.sleep(2)
             continue
         if code == 404:
-            raise SystemExit("the signing request expired or is unknown to %s" % base)
+            raise BitsError("the signing request expired or is unknown to %s" % base)
         if code != 200:
-            raise SystemExit("signing backend error (HTTP %s): %s"
-                             % (code, res.get("detail") or "no detail"))
+            raise BitsError("signing backend error (HTTP %s): %s"
+                            % (code, res.get("detail") or "no detail"))
         status = res.get("status")
         if status == "signed":
             env = res["envelope"]
@@ -106,16 +107,16 @@ def sign_via_console(backend, manifest_path, sig_path=None, timeout=300,
             # against the shipped trust anchor before writing it.
             kid = trust.verify_bytes(body, env, trust.load_trusted_keys())
             if not kid:
-                raise SystemExit("signature does not verify against the trust anchor")
+                raise Refused("signature does not verify against the trust anchor")
             out = sig_path or (manifest_path + ".sig")
             with open(out, "w") as fh:
                 json.dump(env, fh)
             print("signed by %s (key %s) -> %s" % (res.get("signed_by"), kid, out))
             return out
         if status in ("denied", "refused"):
-            raise SystemExit("approval was %s" % status)
+            raise Refused("approval was %s" % status)
         time.sleep(2)
-    raise SystemExit("timed out waiting for approval")
+    raise BitsError("timed out waiting for approval")
 
 
 def _tls_context(cafile, insecure):
@@ -182,11 +183,11 @@ def _check_console_url(base, insecure, secret=False):
     if base.startswith("https://") or host in ("localhost", "127.0.0.1", "::1"):
         return
     if secret:
-        raise SystemExit("refusing a non-https bits-console URL %s: a token goes over it "
-                         "(skipping verification only skips the certificate check)" % base)
+        raise Refused("refusing a non-https bits-console URL %s: a token goes over it "
+                      "(skipping verification only skips the certificate check)" % base)
     if not insecure:
-        raise SystemExit("refusing a non-https bits-console URL %s (use https, or "
-                         "--console-insecure on a trusted testbed network)" % base)
+        raise Refused("refusing a non-https bits-console URL %s (use https, or "
+                      "--console-insecure on a trusted testbed network)" % base)
 
 
 def preapprove_via_console(backend, build_id, groups, boms, timeout=600,
@@ -194,7 +195,7 @@ def preapprove_via_console(backend, build_id, groups, boms, timeout=600,
     """Ask *backend* to pre-approve *build_id* (its per-arch *boms*, as published)
     for *groups*; show the approve link as a QR code plus the code to type there, and
     wait for a human passkey approval on another device. Returns the approver, or
-    "" when the build was already pre-approved. Exits on refusal/timeout."""
+    "" when the build was already pre-approved. Raises Refused on refusal, BitsError on a timeout."""
     import getpass
     import socket
     base = backend.rstrip("/")
@@ -213,8 +214,8 @@ def preapprove_via_console(backend, build_id, groups, boms, timeout=600,
         return ""
     rid = resp.get("request_id")
     if code != 200 or not isinstance(rid, str) or not rid:
-        raise SystemExit("pre-approval request to %s failed (HTTP %s): %s"
-                         % (base, code or "unreachable", resp.get("detail", "")))
+        raise BitsError("pre-approval request to %s failed (HTTP %s): %s"
+                        % (base, code or "unreachable", resp.get("detail", "")))
     print("Pre-approval for build %s (%s): %s package(s)"
           % (build_id, ", ".join(groups), resp.get("packages", "?")))
     print("Type this code on the approve page:  %s" % resp.get("code", "?"))
@@ -228,16 +229,16 @@ def preapprove_via_console(backend, build_id, groups, boms, timeout=600,
             print("pre-approved by %s" % res.get("approved_by"))
             return res.get("approved_by") or ""
         if status == "refused":
-            raise SystemExit("pre-approval was refused (see the approve page)")
+            raise Refused("pre-approval was refused (see the approve page)")
         if code == 404:
-            raise SystemExit("the pre-approval request expired or is unknown")
+            raise BitsError("the pre-approval request expired or is unknown")
         if 400 <= code < 500:
-            raise SystemExit("pre-approval polling failed (HTTP %s): %s" % (code, res.get("detail", "")))
+            raise BitsError("pre-approval polling failed (HTTP %s): %s" % (code, res.get("detail", "")))
         # pending / approving / transient errors: keep waiting; an approval already
         # being verified gets a short grace past the deadline.
         now = time.monotonic()
         if now >= deadline + (60 if status == "approving" else 0):
-            raise SystemExit("timed out waiting for pre-approval")
+            raise BitsError("timed out waiting for pre-approval")
         time.sleep(2)
 
 

@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from bits_helpers import sign_console
+from bits_helpers.errors import BitsError, Refused
 
 
 class TestSignConsole(unittest.TestCase):
@@ -37,7 +38,7 @@ class TestSignConsole(unittest.TestCase):
              patch.object(sign_console, "_json_call", lambda url, *a, **k: next(results)), \
              patch.object(sign_console.time, "sleep", lambda s: None), \
              patch("sys.stdout", new_callable=io.StringIO) as out:
-            with self.assertRaisesRegex(SystemExit, "refused"):
+            with self.assertRaisesRegex(Refused, "approval was refused"):
                 sign_console.sign_via_console("http://x", self.mp, timeout=10)
         self.assertIn("Type this code on the approve page:  K7Q2MX", out.getvalue())
 
@@ -68,7 +69,7 @@ class TestSignConsole(unittest.TestCase):
                 if ok:
                     self.assertTrue(sign_console.sign_via_console("http://x", self.mp, timeout=10))
                 else:
-                    with self.assertRaisesRegex(SystemExit, "HTTP 403"):
+                    with self.assertRaisesRegex(BitsError, "HTTP 403"):
                         sign_console.sign_via_console("http://x", self.mp, timeout=10)
 
     def test_builds_approve_url_from_console(self):
@@ -92,13 +93,13 @@ class TestSignConsole(unittest.TestCase):
              patch.object(sign_console.trust, "load_trusted_keys", lambda: {}), \
              patch.object(sign_console.trust, "verify_bytes", lambda b, e, t: None), \
              patch.object(sign_console.time, "sleep", lambda s: None):
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(Refused, "does not verify against the trust anchor"):
                 sign_console.sign_via_console("http://x", self.mp, timeout=10)
 
     def test_digest_mismatch_aborts(self):
         bad = dict(self._req(), digest="deadbeef")
         with patch.object(sign_console, "_post", lambda url, data, ctype="": bad):
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(Refused, "backend digest deadbeef != local"):
                 sign_console.sign_via_console("http://x", self.mp, timeout=10)
 
 
@@ -145,14 +146,14 @@ class TestPreapproveViaConsole(unittest.TestCase):
 
     def test_refused_and_errors_exit(self):
         ok = lambda u, o: (200, {"request_id": "r1", "code": "C"})
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(Refused, "pre-approval was refused"):
             self._run(ok, [{"status": "refused"}])
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(BitsError):
             self._run(lambda u, o: (400, {"detail": "bad"}), [])
-        with self.assertRaises(SystemExit):                  # timeout
+        with self.assertRaises(BitsError):                  # timeout
             with patch.object(sign_console.time, "monotonic", side_effect=[0, 0, 100]):
                 self._run(ok, [{"status": "pending"}] * 5)
-        with self.assertRaises(SystemExit):                  # expired request
+        with self.assertRaises(BitsError):                  # expired request
             self._run(ok, [(404, {})])
 
     def test_transient_errors_keep_polling(self):
@@ -162,12 +163,12 @@ class TestPreapproveViaConsole(unittest.TestCase):
         self.assertEqual(out, "bob")
 
     def test_refuses_plain_http_console(self):
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(Refused, "refusing a non-https bits-console URL"):
             sign_console.preapprove_via_console("http://bits.example", "b-0123456789ab",
                                                 ["lcg"], self.BOMS)
         sign_console._check_console_url("http://localhost:8080", False)   # local is fine
         sign_console._check_console_url("http://tb:8080", True)           # explicit override
-        with self.assertRaisesRegex(SystemExit, "a token goes over it"):
+        with self.assertRaisesRegex(Refused, "a token goes over it"):
             sign_console._check_console_url("http://tb:8080", True, secret=True)
         sign_console._check_console_url("https://tb:8080", True, secret=True)
         sign_console._check_console_url("http://localhost:8080", True, secret=True)
@@ -179,11 +180,11 @@ class TestPreapproveViaConsole(unittest.TestCase):
         for local in ("http://[::1]:8080", "http://LOCALHOST"):
             sign_console._check_console_url(local, False, secret=True)
         for far in ("http://localhost.evil.com", "http://localhost@evil.com", "http://127.0.0.1.nip.io"):
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(Refused, "a token goes over it"):
                 sign_console._check_console_url(far, True, secret=True)
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
-        with self.assertRaisesRegex(SystemExit, "a token goes over it"):
+        with self.assertRaisesRegex(Refused, "a token goes over it"):
             store_login.login("http://tb:8080", "lcg", token_file=os.path.join(d, "t"), insecure=True)
         self.assertEqual(os.listdir(d), [])
 

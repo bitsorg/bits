@@ -21,7 +21,7 @@ import json
 import os
 import time
 
-from bits_helpers.errors import BitsError
+from bits_helpers.errors import BitsError, Refused
 
 MARKER = "MANIFESTS/orchestrator.json"
 
@@ -156,7 +156,7 @@ class Console:
         from bits_helpers import sign_console
         try:
             sign_console._check_console_url(self.base, self._tls[1], secret=True)
-        except SystemExit as exc:
+        except Refused as exc:
             raise RequestError(str(exc))
 
     def _json(self, path, obj=None):

@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from bits_helpers import sign_console, store_login
+from bits_helpers.errors import BitsError, Refused
 
 
 class TestStoreLogin(unittest.TestCase):
@@ -65,7 +66,7 @@ class TestStoreLogin(unittest.TestCase):
             self.assertEqual(orchestrated.console_session("https://bits.cern.ch", self.session),
                              "sess")
             self.assertIsNone(orchestrated.console_session("https://other", self.session))
-        with self.assertRaises(SystemExit):                      # an older console: no session
+        with self.assertRaises(BitsError):                      # an older console: no session
             self._run([{"status": "approved", "user": "a"}], group=None)
 
     def test_replaces_a_readable_file_with_a_private_one(self):
@@ -85,13 +86,15 @@ class TestStoreLogin(unittest.TestCase):
     def test_refusals_exit_without_a_file(self):
         for results in ([{"status": "refused"}], [{"status": "delivered"}], [(404, {})],
                         [(400, {"detail": "bad"})]):
-            with self.assertRaises(SystemExit, msg=results):
+            with self.assertRaises(BitsError, msg=results):
                 self._run(results)
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(Refused, "the login was refused"):
+            self._run([{"status": "refused"}])
+        with self.assertRaises(BitsError):
             self._run([], request=(403, {"detail": "no"}))
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(BitsError):
             self._run([], request=(200, {"request_id": "r1"}))     # no poll secret
-        with self.assertRaises(SystemExit):                       # timeout
+        with self.assertRaises(BitsError):                       # timeout
             with patch.object(store_login.time, "monotonic", side_effect=[0, 0, 100]):
                 self._run([{"status": "pending"}] * 5)
         self.assertFalse(os.path.exists(self.file))
@@ -99,11 +102,11 @@ class TestStoreLogin(unittest.TestCase):
 
     def test_an_unwritable_file_stops_before_asking(self):
         os.makedirs(self.file)                       # the token file is a directory
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(BitsError):
             self._run([])                            # no request: _run's fake would record it
         os.rmdir(self.file)
         os.makedirs(os.path.dirname(self.file), exist_ok=True)
-        with self.assertRaises(SystemExit) as cm:
+        with self.assertRaises(BitsError) as cm:
             self._run([{"status": "delivered"}])
         self.assertIn("run bits login again", str(cm.exception))
 
@@ -113,7 +116,7 @@ class TestStoreLogin(unittest.TestCase):
         self.assertEqual(user, "bob")
 
     def test_refuses_plain_http_console(self):
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(Refused, "a token goes over it"):
             store_login.login("http://bits.example", "lcg", self.file, session_file=self.session)
 
     def test_needs_a_console(self):
