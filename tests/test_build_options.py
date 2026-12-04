@@ -10,7 +10,7 @@ import unittest
 from argparse import Namespace
 from unittest import mock
 
-from bits_helpers import build, build_checksums
+from bits_helpers import build, build_checksums, build_options
 
 
 def options(**given):
@@ -22,24 +22,24 @@ def options(**given):
 class TestSystemOption(unittest.TestCase):
   def test_the_system_section_wins_over_the_top_level(self):
     meta = {"system": {"k": "s"}, "k": "top", "only_top": 1}
-    self.assertEqual(build.system_option(meta, "k", "d"), "s")
-    self.assertEqual(build.system_option(meta, "only_top", "d"), 1)
-    self.assertEqual(build.system_option(meta, "absent", "d"), "d")
-    self.assertEqual(build.system_option({"system": None, "k": "top"}, "k", "d"), "top")
+    self.assertEqual(build_options.system_option(meta, "k", "d"), "s")
+    self.assertEqual(build_options.system_option(meta, "only_top", "d"), 1)
+    self.assertEqual(build_options.system_option(meta, "absent", "d"), "d")
+    self.assertEqual(build_options.system_option({"system": None, "k": "top"}, "k", "d"), "top")
 
   def test_truthy(self):
     for yes in ("1", "true", "Yes", " ON ", True, 1):
-      self.assertTrue(build.truthy(yes), yes)
+      self.assertTrue(build_options.truthy(yes), yes)
     for no in (None, "", "0", "false", "off", False, 0, "2"):
-      self.assertFalse(build.truthy(no), no)
+      self.assertFalse(build_options.truthy(no), no)
 
 
 class TestResolveTrustOptions(unittest.TestCase):
   def resolve(self, args, system=None, srcs=((), ())):
-    with mock.patch.object(build, "stores_trust_manifest_srcs",
+    with mock.patch.object(build_options, "stores_trust_manifest_srcs",
                            return_value=(list(srcs[0]), set(srcs[1]))) as asked, \
-         mock.patch.object(build, "warning") as warned, mock.patch.object(build, "banner"):
-      build.resolve_trust_options(args, {"system": system or {}})
+         mock.patch.object(build_options, "warning") as warned, mock.patch.object(build_options, "banner"):
+      build_options.resolve_trust_options(args, {"system": system or {}})
     return asked, warned
 
   def test_signed_reuse_is_on_unless_said_otherwise(self):
@@ -91,12 +91,12 @@ class TestResolveSchedulingOptions(unittest.TestCase):
                          ({"build_unleash_final": "yes",
                            "build_critical_path_schedule": "1"}, True)):
       args = Namespace(unleashFinal=None, criticalPathSchedule=None)
-      build.resolve_scheduling_options(args, {"system": system})
+      build_options.resolve_scheduling_options(args, {"system": system})
       self.assertEqual((args.unleashFinal, args.criticalPathSchedule), (want, want), system)
 
   def test_the_command_line_wins(self):
     args = Namespace(unleashFinal=False, criticalPathSchedule=False)
-    build.resolve_scheduling_options(args, {"system": {"build_unleash_final": True}})
+    build_options.resolve_scheduling_options(args, {"system": {"build_unleash_final": True}})
     self.assertEqual((args.unleashFinal, args.criticalPathSchedule), (False, False))
 
 
@@ -104,7 +104,7 @@ class TestResolveReusePolicy(unittest.TestCase):
   def policy(self, system=None, suffix=None, **given):
     args = Namespace(**dict(dict(reusePolicy=None, writeStore="", symlinkPackagesFrom=None,
                                  symlinkPolicy="strict"), **given))
-    build.resolve_reuse_policy(args, {"system": system or {}}, suffix)
+    build_options.resolve_reuse_policy(args, {"system": system or {}}, suffix)
     return args.reusePolicy
 
   def test_the_order_of_who_decides(self):
@@ -130,8 +130,8 @@ class TestResolveReusePolicy(unittest.TestCase):
 class TestResolveResourceOptions(unittest.TestCase):
   def resolve(self, system=None, **given):
     args = Namespace(**dict(dict(oversubscribe=None), **given))
-    with mock.patch.object(build, "warning") as warned:
-      build.resolve_resource_options(args, {"system": system or {}})
+    with mock.patch.object(build_options, "warning") as warned:
+      build_options.resolve_resource_options(args, {"system": system or {}})
     return args, warned
 
   def test_oversubscription(self):
@@ -154,7 +154,7 @@ class TestResolveStoreOptions(unittest.TestCase):
   def stores(self, system=None, **given):
     args = Namespace(**dict(dict(remoteStore="", writeStore="", remoteStoreExplicit=False,
                                  no_remote_store=False, normalisedStores=None), **given))
-    build.resolve_store_options(args, {"system": system or {}})
+    build_options.resolve_store_options(args, {"system": system or {}})
     return args.remoteStore, args.writeStore
 
   def test_the_defaults_name_the_store_when_the_command_line_did_not(self):
@@ -176,7 +176,7 @@ class TestResolveRunOptions(unittest.TestCase):
   def resolve(self, system=None, **given):
     args = Namespace(**dict(dict(sandbox="off", docker=False, dryRun=True, runTests=None,
                                  sandboxNetwork=None), **given))
-    build.resolve_run_options(args, {"system": system or {}})
+    build_options.resolve_run_options(args, {"system": system or {}})
     return args
 
   def test_tests_and_network_from_the_defaults(self):
@@ -203,7 +203,7 @@ class TestResolvePublishTemplates(unittest.TestCase):
   def templates(self, meta, branch):
     args = Namespace(day=None)
     with mock.patch.dict("os.environ", {"BITS_CVMFS_PREFIX": ""}):
-      build.resolve_publish_templates(args, meta, branch)
+      build_options.resolve_publish_templates(args, meta, branch)
     return args.cvmfsTemplates
 
   def test_defaults_without_a_cvmfs_layout_have_none(self):
@@ -222,9 +222,9 @@ class TestResolveReuseSource(unittest.TestCase):
   def resolve(self, layout=None, env=None, **given):
     args = Namespace(**dict(dict(reuseFrom=None, reusePolicy=None, architecture="a"), **given))
     with mock.patch.dict("os.environ", {"BITS_REUSE_FROM": env or "", "BITS_CVMFS_PREFIX": ""}), \
-         mock.patch.object(build, "warning") as warned, mock.patch("bits_helpers.log.error"), \
+         mock.patch.object(build_options, "warning") as warned, mock.patch("bits_helpers.log.error"), \
          mock.patch("os.path.isdir", return_value=True):
-      policy = build.resolve_reuse_source(args, {}, layout, "a", "main")
+      policy = build_options.resolve_reuse_source(args, {}, layout, "a", "main")
     return args.reuseFrom, policy, warned
 
   def test_nothing_given_reuses_nothing(self):
@@ -258,8 +258,8 @@ class TestResolveReuseSource(unittest.TestCase):
   def test_the_environment_default_to_a_missing_tree_is_skipped(self):
     args = Namespace(reuseFrom=None, reusePolicy=None, architecture="a")
     with mock.patch.dict("os.environ", {"BITS_REUSE_FROM": "/not/there::relaxed"}), \
-         mock.patch.object(build, "warning") as warned:
-      policy = build.resolve_reuse_source(args, {}, None, "a", "main")
+         mock.patch.object(build_options, "warning") as warned:
+      policy = build_options.resolve_reuse_source(args, {}, None, "a", "main")
     self.assertEqual((args.reuseFrom, policy), (None, None))
     warned.assert_called_once()
 

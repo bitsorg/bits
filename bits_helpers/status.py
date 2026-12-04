@@ -494,8 +494,9 @@ def doStatus(args, parser) -> None:
     """Resolve the dependency tree and report the build state of each package."""
     # Deferred heavy imports (build.py pulls in jinja2, analytics, etc.)
     from bits_helpers.build import (
-        _apply_pip_build, _apply_source_mode, _pip_build, _source_mode, defaults_store_url,
+        _apply_pip_build, _apply_source_mode, _pip_build, _source_mode,
         hash_local_changes, prepare_hash_inputs, storeHook)
+    from bits_helpers.build_options import defaults_store_url
     from bits_helpers.hashing import storeHashes
     from bits_helpers.build_config import BuildConfig
     from bits_helpers.log import dieOnError
