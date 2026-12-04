@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from bits_helpers import trace
+from bits_helpers.errors import BitsError, Refused
 
 META = {"package": {"name": "ROOT", "version": "v6.40.02", "revision": "2", "hash": "8687"},
         "effective_architecture": "x86_64-el9-gcc15-opt", "build_id": "release_x",
@@ -71,11 +72,11 @@ class TraceTest(unittest.TestCase):
         self.assertIn("Package    ROOT v6.40.02-2  (x86_64-el9-gcc15-opt)", text)
         self.assertIn("approved by bob at T (passkey, console); audit event 3 abababab", text)
         self.assertIn("Built      pipeline 5 (of a community you do not administer)", text)
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(BitsError, "^bits trace: http://127.0.0.1:1: "):
             trace.query("http://127.0.0.1:1", "tok", "r", "a", "")    # nothing listens
 
     def test_the_token_goes_over_https_and_never_follows_a_redirect(self):
-        with self.assertRaises(SystemExit) as cm:
+        with self.assertRaises(Refused) as cm:
             trace.query("http://backend.example", "tok", "r", "a", "")
         self.assertIn("https only", str(cm.exception))
         hits = []
@@ -93,7 +94,7 @@ class TraceTest(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
-        with self.assertRaises(SystemExit) as cm:
+        with self.assertRaises(BitsError) as cm:
             trace.query("http://127.0.0.1:%d" % srv.server_port, "tok", "r", "a", "")
         self.assertIn("HTTP 302", str(cm.exception))
         self.assertEqual(hits, ["Bearer tok"])                       # asked once, not followed

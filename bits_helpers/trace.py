@@ -13,12 +13,12 @@ import argparse
 import json
 import os
 import ssl
-import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from bits_helpers import site
+from bits_helpers.errors import BitsError, Refused
 
 
 def split_cvmfs(path, roots=None):
@@ -60,10 +60,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def query(backend, token, repo, path, build_id, cafile=None, timeout=30):
-    """The backend's answer for *path* (GET /ops/trace); exits with a message on failure."""
+    """The backend's answer for *path* (GET /ops/trace); raises a BitsError on failure."""
     host = urllib.parse.urlsplit(backend).hostname or ""
     if not backend.startswith("https://") and host not in ("localhost", "127.0.0.1", "::1"):
-        sys.exit("bits trace: %s: a token is sent over https only" % backend)
+        raise Refused("bits trace: %s: a token is sent over https only" % backend)
     url = "%s/ops/trace?%s" % (backend.rstrip("/"), urllib.parse.urlencode(
         {"repo": repo, "path": path, "build_id": build_id}))
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token,
@@ -78,10 +78,10 @@ def query(backend, token, repo, path, build_id, cafile=None, timeout=30):
         from bits_helpers.orchestrated import REFUSED
         hint = {401: REFUSED,
                 404: "this backend has no /ops/trace (an older bits-console backend?)"}
-        sys.exit("bits trace: %s: HTTP %s%s" % (backend, e.code,
-                                                ": " + hint[e.code] if e.code in hint else ""))
+        raise BitsError("bits trace: %s: HTTP %s%s"
+                        % (backend, e.code, ": " + hint[e.code] if e.code in hint else "")) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
-        sys.exit("bits trace: %s: %s" % (backend, getattr(e, "reason", e)))
+        raise BitsError("bits trace: %s: %s" % (backend, getattr(e, "reason", e))) from e
 
 
 def _who(p):
@@ -152,7 +152,7 @@ def main(argv=None):
     target = os.path.realpath(a.file) if os.path.lexists(a.file) else os.path.abspath(a.file)
     where = split_cvmfs(target)
     if not where:
-        sys.exit("bits trace: %s is not under /cvmfs/<repo>/" % target)
+        raise BitsError("bits trace: %s is not under /cvmfs/<repo>/" % target)
     pkgdir, meta = package_meta(target)
     backend = a.backend or os.environ.get("BITS_BACKEND_URL") or site.get("console.backend_url")
     info, note = None, ""
