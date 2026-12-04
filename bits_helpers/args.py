@@ -725,56 +725,6 @@ def add_status_arguments(subparsers, ctx):
   return status_parser
 
 
-def add_import_arguments(subparsers, ctx):
-  """`bits import` — import a foreign CVMFS deployment into a reuse overlay."""
-  import_parser = subparsers.add_parser(
-      "import",
-      help="import a foreign CVMFS deployment (e.g. LCG) into a bits reuse overlay",
-      description=(
-          "Harvest each deployed module's resolved environment (or read a "
-          "manifest), closure-check the set, stamp it with one deterministic "
-          "build_id, and generate a per-build_id overlay (build-sufficient bits "
-          "modulefiles + module-side .meta.json + .cvmfscatalog) that "
-          "'bits build --reuse-from <modules-path>|cvmfs' can reuse without "
-          "recompiling."
-      ),
-  )
-  ctx.work_dir(import_parser,
-               help="Build work area (overlay defaults to <work-dir>/MODULES).")
-  ctx.architecture(import_parser,
-                   help="Architecture the deployment was built for (default: %(default)s).")
-  ctx.arch_defaults(import_parser)
-  import_parser.add_argument("--modulepath", dest="importModulepath",
-                             metavar="DIR", default=None,
-                             help="MODULEPATH of the foreign deployment to harvest via modulecmd.")
-  import_parser.add_argument("--manifest", dest="importManifest",
-                             metavar="FILE", default=None,
-                             help="JSON manifest to import instead of harvesting (fallback when "
-                                  "no modulefiles exist).")
-  import_parser.add_argument("--trusted", dest="importTrusted", action="store_true",
-                             help="Trusted mode: harvest a bits-built deployment directly, reading "
-                                  "its own modulefiles (--modulepath) and re-anchoring them to "
-                                  "--install-base, capturing package hashes from the install tree. "
-                                  "Deterministic (no modulecmd); publishable strict reuse.")
-  import_parser.add_argument("--install-base", dest="importInstallBase",
-                             metavar="DIR", default=None,
-                             help="With --trusted, the absolute Packages root the modulefiles' "
-                                  "BASEDIR resolves to (and where each package's .meta.json lives).")
-  import_parser.add_argument("--aliases", dest="importAliases",
-                             metavar="FILE", default=None,
-                             help="JSON name-alias map (foreign -> bits names).")
-  import_parser.add_argument("--label", dest="importLabel",
-                             metavar="NAME", default=None,
-                             help="Human-readable build_id prefix (e.g. LCG_109). Default: import.")
-  import_parser.add_argument("--out", dest="importOut",
-                             metavar="DIR", default=None,
-                             help="Overlay root to write into (default: <work-dir>/MODULES).")
-  import_parser.add_argument("--force-overwrite", "--force", dest="importForce",
-                             nargs=0, const=True, default=False, action=_WarnAliasAction,
-                             help="Stamp and write even if the release is not closed (deps missing).")
-  return import_parser
-
-
 def add_cvmfs_path_arguments(subparsers, ctx):
   """`bits cvmfs-path` — resolve a package's CVMFS publish path."""
   # ── cvmfs-path ────────────────────────────────────────────────────────────
@@ -1838,6 +1788,7 @@ def doParseArgs():
   # Each command's options are defined next to the command; imported here, when
   # the parser is built, so that those modules may import this one.
   from bits_helpers.clean import add_clean_arguments
+  from bits_helpers.cvmfs_import_cmd import add_import_arguments
   from bits_helpers.init import add_init_arguments
   from bits_helpers.stats import add_stats_arguments
   from bits_helpers.verify import add_verify_arguments
