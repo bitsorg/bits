@@ -11,6 +11,7 @@ from argparse import Namespace
 from unittest import mock
 
 from bits_helpers import build, build_checksums, build_options
+from bits_helpers.errors import BitsError
 
 
 def options(**given):
@@ -726,9 +727,10 @@ class TestRecordBrewfile(unittest.TestCase):
     self.record(architecture="x86_64-el9").assert_not_called()
 
   def test_the_first_time_the_build_stops_with_status_2(self):
-    with self.assertRaises(SystemExit) as stopped:
+    with self.assertRaises(BitsError) as stopped:
       self.record()
-    self.assertEqual(stopped.exception.code, 2)
+    self.assertEqual(stopped.exception.exit_code, 2)
+    self.assertIn("the Homebrew packages are not installed", stopped.exception.message)
 
   def test_it_goes_on_when_there_is_nothing_to_install_or_it_is_handled(self):
     for case in (dict(existed=True), dict(brew=True), dict(formulae=()), dict(dry=True)):

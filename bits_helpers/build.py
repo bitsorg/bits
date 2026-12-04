@@ -7,6 +7,7 @@ from pathlib import Path
 from bits_helpers import __version__
 from bits_helpers.log import debug, info, banner, warning
 from bits_helpers.log import dieOnError
+from bits_helpers.errors import BitsError
 from bits_helpers import pip_pins
 from bits_helpers.manifest import pip_recipe
 from bits_helpers.repo_provider import (fetch_repo_providers_iteratively, load_always_on_providers,
@@ -70,7 +71,6 @@ import os
 import re
 import shutil
 import shlex
-import sys
 import time
 import subprocess
 
@@ -1783,7 +1783,7 @@ def compute_full_requires(specs, buildOrder):
 def record_brewfile(args, cfg, provider_dirs, workDir):
   """On macOS, write the Brewfile of this build's recipes under the work directory.
   The first time, without --brew and outside a dry run, say how to install it and
-  exit with status 2: the system packages are not there yet."""
+  raise a BitsError with exit code 2: the system packages are not there yet."""
   # Record the macOS Homebrew "system layer" as a local per-arch artifact at
   # <work-dir>/<arch>/Brewfile. Scan recipes (config dir + provider repos), not
   # resolved specs — on osx the homebrew_formula lives on the original recipe and
@@ -1807,9 +1807,9 @@ def record_brewfile(args, cfg, provider_dirs, workDir):
              "\tbrew bundle --file %s\n\n"
              "Or re-run with --brew to install them on demand during the build.",
              len(_formulae), _brewfile, _brewfile)
-      # Exit 2: the one non-zero code bitsBuild does not wrap in a misleading
-      # "malformed defaults" message, so the banner above stands on its own.
-      sys.exit(2)
+      # Exit 2, as before: CI tells "nothing was built yet" from a failed build.
+      raise BitsError("build: stopped before building, the Homebrew packages are not installed",
+                      exit_code=2)
 
 
 def plan_what_to_build(args, cfg, specs, buildOrder, syncHelper, workDir, raw_architecture,
