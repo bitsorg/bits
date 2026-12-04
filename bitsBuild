@@ -186,7 +186,7 @@ def doMain(args, parser):
     doUpgrade(args, parser)
 
   if args.action == "sbom":
-    from bits_helpers.sbom import doSbom
+    from bits_helpers.sbom_cmd import doSbom
     sys.exit(doSbom(args, parser))
 
   if args.action == "status":

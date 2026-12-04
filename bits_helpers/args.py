@@ -921,31 +921,6 @@ def add_sign_arguments(subparsers, ctx):
   return certify_parser
 
 
-def add_sbom_arguments(subparsers, ctx):
-  """`bits sbom` — export a build manifest as a CycloneDX / SPDX SBOM."""
-  sbom_parser = subparsers.add_parser(
-      "sbom",
-      help="export a build manifest as an SBOM (CycloneDX 1.6 / SPDX 2.3 JSON)",
-      description=(
-          "Write the Software Bill of Materials of a build, from its bits build "
-          "manifest (MANIFESTS/bits-manifest-*.json): CycloneDX 1.6 JSON "
-          "(sbom.cdx.json) and/or SPDX 2.3 JSON (sbom.spdx.json). Deterministic: "
-          "the same manifest gives identical files. Manifests before schema v4 "
-          "have no dependency edges; their SBOM lists components only."
-      ),
-  )
-  sbom_parser.add_argument("manifest", metavar="MANIFEST",
-                           help="bits build manifest JSON file.")
-  sbom_parser.add_argument("--format", dest="format", choices=["cyclonedx", "spdx", "both"],
-                           default="both", help="SBOM format(s). Default: %(default)s.")
-  sbom_parser.add_argument("-o", "--output-dir", dest="outDir", metavar="DIR", default=".",
-                           help=("Directory to write sbom.cdx.json / sbom.spdx.json into, or '-' "
-                                 "for stdout (single --format). Default: the current directory."))
-  sbom_parser.add_argument("--build-id", dest="buildId", metavar="ID", default=None,
-                           help="Release name in the SBOM. Default: the manifest's build id.")
-  return sbom_parser
-
-
 def doParseArgs():
   detectedArch = detectArch()
   # Each command's options are defined next to the command. Imported here, when
@@ -959,6 +934,7 @@ def doParseArgs():
   from bits_helpers.cvmfs_path import add_cvmfs_path_arguments
   from bits_helpers.init import add_init_arguments
   from bits_helpers.rpm import add_rpm_arguments
+  from bits_helpers.sbom_cmd import add_sbom_arguments
   from bits_helpers.stats import add_stats_arguments
   from bits_helpers.upgrade_cmd import add_upgrade_arguments
   from bits_helpers.verify import add_verify_arguments
