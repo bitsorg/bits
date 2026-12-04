@@ -372,7 +372,7 @@ class TestPrefetchPackage(unittest.TestCase):
 
 
 class TestSelectCachedTarball(unittest.TestCase):
-    """build._select_cached_tarball — the unpacked tarball must be the one whose
+    """build_revision._select_cached_tarball — the unpacked tarball must be the one whose
     NAME matches the revision the counter assigned. fetch_tarball matches purely
     by hash, so without this guard a `-1` tarball is unpacked into a `-2` tree and
     build_template.sh's `mv TMP/<hash>/<pkg>/<ver>-<rev>` finds nothing."""
@@ -389,33 +389,33 @@ class TestSelectCachedTarball(unittest.TestCase):
         tars = [self._t("bzip2-1.0.6-1.%s.tar.gz" % self.ARCH),
                 self._t("bzip2-1.0.6-2.%s.tar.gz" % self.ARCH)]
         self.assertEqual(
-            build._select_cached_tarball(tars, self._spec("2"), self.ARCH), tars[1])
+            build_revision._select_cached_tarball(tars, self._spec("2"), self.ARCH), tars[1])
 
     def test_rejects_a_mismatched_revision_rather_than_unpacking_it(self):
         tars = [self._t("bzip2-1.0.6-1.%s.tar.gz" % self.ARCH)]
         with patch.object(build_revision, "warning") as warn:
             self.assertEqual(
-                build._select_cached_tarball(tars, self._spec("2"), self.ARCH), "")
+                build_revision._select_cached_tarball(tars, self._spec("2"), self.ARCH), "")
         self.assertTrue(warn.called)
 
     def test_accepts_revisionless_tarball(self):
         tars = [self._t("bzip2-1.0.6.%s.tar.gz" % self.ARCH)]
         self.assertEqual(
-            build._select_cached_tarball(tars, self._spec("2"), self.ARCH), tars[0])
+            build_revision._select_cached_tarball(tars, self._spec("2"), self.ARCH), tars[0])
 
     def test_exact_revision_preferred_over_revisionless(self):
         tars = [self._t("bzip2-1.0.6.%s.tar.gz" % self.ARCH),
                 self._t("bzip2-1.0.6-2.%s.tar.gz" % self.ARCH)]
         self.assertEqual(
-            build._select_cached_tarball(tars, self._spec("2"), self.ARCH), tars[1])
+            build_revision._select_cached_tarball(tars, self._spec("2"), self.ARCH), tars[1])
 
     def test_local_revision_matches(self):
         tars = [self._t("bzip2-1.0.6-local1.%s.tar.gz" % self.ARCH)]
         self.assertEqual(
-            build._select_cached_tarball(tars, self._spec("local1"), self.ARCH), tars[0])
+            build_revision._select_cached_tarball(tars, self._spec("local1"), self.ARCH), tars[0])
 
     def test_empty(self):
-        self.assertEqual(build._select_cached_tarball([], self._spec("1"), self.ARCH), "")
+        self.assertEqual(build_revision._select_cached_tarball([], self._spec("1"), self.ARCH), "")
 
 
 if __name__ == "__main__":

@@ -351,7 +351,7 @@ class DeploymentSelectionTest(unittest.TestCase):
                 cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
             with patch("bits_helpers.build.storeHook"), patch("bits_helpers.build.storeHashes"), \
                  patch("bits_helpers.build.log_current_package"), \
-                 patch("bits_helpers.build.trusted_reuse_index", return_value={"k": "v"}), \
+                 patch("bits_helpers.build_reuse.trusted_reuse_index", return_value={"k": "v"}), \
                  patch("bits_helpers.reuse_symlinks.select_symlink_package", select), \
                  self.assertRaises(Selected):
                 build_one_package(spec["package"], ctx)

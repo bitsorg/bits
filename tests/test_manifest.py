@@ -521,7 +521,7 @@ class TestAddPackage(unittest.TestCase):
         with open(tar, "wb") as f:
             f.write(b"bytes")
         m = _make_manifest(self.tmp)
-        from bits_helpers.build import _file_id
+        from bits_helpers.utilities import _file_id
         spec = dict(_make_spec(pkg="Reused"), _checked_tarball=(_file_id(tar), "sha256:cc"))
         with mock.patch("bits_helpers.checksum.checksum_file", side_effect=AssertionError):
             m.add_package(spec, "from_store", tar)

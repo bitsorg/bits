@@ -222,6 +222,21 @@ def dummy_execute(x, **kwds):
     }[s]
 
 
+def dummy_glob(pattern):
+    return {
+        "*": ["zlib"],
+        # Stale-sentinel cleanup scans these two depth-bounded globs; no stale
+        # .downloading sentinels in this fixture.
+        "/sw/SOURCES/cache/*/*/*.downloading": [],
+        "/sw/TARS/*/store/*/*.downloading": [],
+        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_DEFAULT_RELEASE_BUILD_HASH[:2]}/{TEST_DEFAULT_RELEASE_BUILD_HASH}/*gz": [],
+        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_ZLIB_BUILD_HASH[:2]}/{TEST_ZLIB_BUILD_HASH}/*gz": [],
+        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_ROOT_BUILD_HASH[:2]}/{TEST_ROOT_BUILD_HASH}/*gz": [],
+        f"/sw/TARS/{TEST_ARCHITECTURE}/defaults-release/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz":
+        [f"../../{TEST_ARCHITECTURE}/store/{TEST_DEFAULT_RELEASE_BUILD_HASH[:2]}/{TEST_DEFAULT_RELEASE_BUILD_HASH}/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz"],
+    }[pattern]
+
+
 def dummy_readlink(x):
     return {
         f"/sw/TARS/{TEST_ARCHITECTURE}/defaults-release/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz":
@@ -334,19 +349,12 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits_helpers.brew.collect_homebrew", new=MagicMock(return_value=([], [])))
     @patch("bits_helpers.brew.write_brewfile", new=MagicMock(return_value=""))
     @patch("os.listdir")
-    @patch("bits_helpers.build.glob", new=lambda pattern: {
-        "*": ["zlib"],
-        # Stale-sentinel cleanup scans these two depth-bounded globs; no stale
-        # .downloading sentinels in this fixture.
-        "/sw/SOURCES/cache/*/*/*.downloading": [],
-        "/sw/TARS/*/store/*/*.downloading": [],
-        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_DEFAULT_RELEASE_BUILD_HASH[:2]}/{TEST_DEFAULT_RELEASE_BUILD_HASH}/*gz": [],
-        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_ZLIB_BUILD_HASH[:2]}/{TEST_ZLIB_BUILD_HASH}/*gz": [],
-        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_ROOT_BUILD_HASH[:2]}/{TEST_ROOT_BUILD_HASH}/*gz": [],
-        f"/sw/TARS/{TEST_ARCHITECTURE}/defaults-release/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz":
-        [f"../../{TEST_ARCHITECTURE}/store/{TEST_DEFAULT_RELEASE_BUILD_HASH[:2]}/{TEST_DEFAULT_RELEASE_BUILD_HASH}/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz"],
-    }[pattern])
-    @patch("bits_helpers.build.readlink", new=dummy_readlink)
+    @patch("bits_helpers.build.glob", new=dummy_glob)
+    @patch("bits_helpers.build_reuse.glob", new=dummy_glob)
+    @patch("bits_helpers.build_reuse.shutil", new=MagicMock())
+    @patch("bits_helpers.build_reuse.symlink", new=MagicMock(return_value=None))
+    @patch("bits_helpers.build_reuse.debug", new=MagicMock())
+    @patch("bits_helpers.build_reuse.dieOnError", new=MagicMock())
     @patch("bits_helpers.build_revision.readlink", new=dummy_readlink)
     @patch("bits_helpers.utilities.readlink", new=dummy_readlink)
     @patch("bits_helpers.build_revision.symlink", new=MagicMock(return_value=None))
@@ -1019,6 +1027,7 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
         with patch("bits_helpers.build.storeHook"), \
              patch("bits_helpers.build.log_current_package"), \
              patch("bits_helpers.build.readHashFile", side_effect=read_hash), \
+             patch("bits_helpers.build_reuse.readHashFile", side_effect=read_hash), \
              patch("bits_helpers.build_package.open", side_effect=stop_at_script, create=True):
             try:
                 result = build_one_package(spec["package"], ctx)
@@ -1095,7 +1104,8 @@ class PlannedReuseBuiltAfterAllTest(unittest.TestCase):
             ctx.full_order = ["cmake", "hash-policy-test"]
             self.ctx = ctx
             return ctx
-        with patch("bits_helpers.build.trusted_reuse_index", return_value={("other-arch", "0" * 40): "sha256:0"}):   # read, not it
+        with patch("bits_helpers.build_reuse.trusted_reuse_index",
+                   return_value={("other-arch", "0" * 40): "sha256:0"}):   # read, not it
             return self._run_package(work_dir, remote_tarball=True, prepare=prepare)
 
     def test_skipped_dependencies_come_back_first(self):
@@ -1134,7 +1144,8 @@ class InstallDirGuardTest(unittest.TestCase):
     local_hash = HashPolicyBuildFallbackTest.local_hash
 
     def test_an_architecture_or_path_out_of_place_is_refused(self):
-        from bits_helpers.build import check_architecture, own_install_dir
+        from bits_helpers.build import check_architecture
+        from bits_helpers.utilities import own_install_dir
         for arch in ("x86_64-el9/..", "..", "a..b", "", "x86_64 el9", "/abs"):
             with self.subTest(arch=arch), self.assertRaises(SystemExit):
                 check_architecture(arch)
@@ -1183,7 +1194,7 @@ class PackedHereTest(unittest.TestCase):
             ctx.syncHelper.fetch_tarball = keeps_a_file_on_disk
             return ctx
         self.fetches = 0
-        with patch("bits_helpers.build.trusted_reuse_index", return_value=self.index):
+        with patch("bits_helpers.build_reuse.trusted_reuse_index", return_value=self.index):
             return self._run_package(work_dir, prepare=prepare, remote_tarball=store)[1]
 
     def _tarball(self, work_dir, data=b"on disk"):
@@ -1211,7 +1222,7 @@ class PackedHereTest(unittest.TestCase):
             with _REAL_OPEN(path, "rb") as stream:
                 self.assertEqual(stream.read(), b"remote")
             self.assertNotIn("store_tarball_refused", spec)
-            from bits_helpers.build import _file_id
+            from bits_helpers.utilities import _file_id
             self.assertEqual(spec["_checked_tarball"], (_file_id(path), self.private_sha))
             self.private_sha = None                            # not vouched for: built
             self._tarball(work_dir)
@@ -1267,7 +1278,7 @@ class PrivateReuseTest(unittest.TestCase):
             ctx.cfg.require_signed_reuse = True
             return ctx
         with tempfile.TemporaryDirectory() as work_dir, \
-             patch("bits_helpers.build.trusted_reuse_index", return_value={}):
+             patch("bits_helpers.build_reuse.trusted_reuse_index", return_value={}):
             return self._run_package(work_dir, remote_tarball=True, prepare=prepare)[1]
 
     def test_vouched_by_its_signature(self):
