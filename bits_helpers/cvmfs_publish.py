@@ -1407,16 +1407,16 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
     for every one (the shared one, one given by name)}; certified_tarball refuses on them.
     Its .covered: the architectures a verified manifest is for (None: every one, given by
     name); .orchestrated: a store has the orchestrator's marker, so each should have one."""
-    from bits_helpers import build
+    from bits_helpers import build_trust
     if sources is None:
         stores = ",".join(u.strip().split("::")[0] for u in (store or "").split(",") if u.strip())
-        srcs, guessed = build.stores_trust_manifest_srcs(
+        srcs, guessed = build_trust.stores_trust_manifest_srcs(
             stores, prefix or "MANIFESTS/common-manifest", None, work_dir, arches)
     else:
         srcs, guessed = [s.strip() for s in sources.split(",") if s.strip()], set()
     if not srcs:
         return SignedIndex()
-    found, verified, unverified = build.load_trusted_reuse_index(srcs, work_dir, guessed=guessed)
+    found, verified, unverified = build_trust.load_trusted_reuse_index(srcs, work_dir, guessed=guessed)
     index = SignedIndex(found)
     leaves = [os.path.basename(p.strip()) + "-"
               for p in str(prefix or "MANIFESTS/common-manifest").split(",")]

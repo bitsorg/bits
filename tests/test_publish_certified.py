@@ -155,8 +155,8 @@ class CertifiedTest(unittest.TestCase):
     def index(sources, work_dir, guessed=None):
       seen["trust"] = ",".join(sources)
       return {("tc", H): "sha256:x"}, list(sources), []
-    with mock.patch("bits_helpers.build.trust_manifest_srcs", srcs), \
-         mock.patch("bits_helpers.build.load_trusted_reuse_index", index):
+    with mock.patch("bits_helpers.build_trust.trust_manifest_srcs", srcs), \
+         mock.patch("bits_helpers.build_trust.load_trusted_reuse_index", index):
       no_ep = {k: "" for k in ("BITS_S3_ENDPOINT_URL", "S3_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3",
                                "AWS_ENDPOINT_URL")}   # what another test's S3 setup exported
       with mock.patch.dict(os.environ, dict(no_ep, BITS_S3_B_ENDPOINT_URL="https://s3.b")):
@@ -178,9 +178,9 @@ class CertifiedTest(unittest.TestCase):
       if src in readable:
         fetched.add(src)
       return loads[src]
-    with mock.patch("bits_helpers.build._load_trusted_index", load), \
-         mock.patch("bits_helpers.build._url_not_found", lambda src: False), \
-         mock.patch("bits_helpers.build.warning"):
+    with mock.patch("bits_helpers.build_trust._load_trusted_index", load), \
+         mock.patch("bits_helpers.build_trust._url_not_found", lambda src: False), \
+         mock.patch("bits_helpers.build_trust.warning"):
       srcs = lambda *names: ",".join("https://a/%s.json" % n for n in names)
       with self.assertRaisesRegex(SystemExit, r"\(https://a/m-tc.json\) but none verifies"):
         cp.signed_index("", self.t, ["tc"], srcs("m-tc"))
@@ -188,7 +188,7 @@ class CertifiedTest(unittest.TestCase):
       self.assertEqual((got, got.unverified), ({("tc", H): "sha256:x"}, {"https://a/m-tc.json": None}))
       for names in (["m-shared"], ["m-tc"]):                          # guessed names
         guessed = ["https://a/%s.json" % n for n in names]
-        with mock.patch("bits_helpers.build.stores_trust_manifest_srcs", lambda *a: (guessed, set(guessed))):
+        with mock.patch("bits_helpers.build_trust.stores_trust_manifest_srcs", lambda *a: (guessed, set(guessed))):
           if names == ["m-shared"]:
             self.assertEqual(cp.signed_index("b3://b", self.t, ["tc"]), {})   # not read: not there
           else:
@@ -216,9 +216,9 @@ class CertifiedTest(unittest.TestCase):
   def test_which_architecture_an_unverified_manifest_is_for(self):
     urls = ["https://s/M/common-manifest-%s.json" % a for a in ("ok", "tc", "shared")] + ["https://s/M/x.json"]
     load = lambda src, *a: ("kid", {}) if "-ok." in src else (None, {})
-    with mock.patch("bits_helpers.build._load_trusted_index", load), \
-         mock.patch("bits_helpers.build.warning"):
-      with mock.patch("bits_helpers.build.stores_trust_manifest_srcs", lambda *a: (urls, set())):
+    with mock.patch("bits_helpers.build_trust._load_trusted_index", load), \
+         mock.patch("bits_helpers.build_trust.warning"):
+      with mock.patch("bits_helpers.build_trust.stores_trust_manifest_srcs", lambda *a: (urls, set())):
         got = cp.signed_index("b3://b", self.t, ["tc"], prefix="M/common-manifest")
       self.assertEqual(got.unverified, {urls[1]: "tc", urls[2]: None, urls[3]: None})
       got = cp.signed_index("", self.t, ["tc"], ",".join(urls[:2]))          # given by name
@@ -230,10 +230,10 @@ class CertifiedTest(unittest.TestCase):
     asked = []
     marker = lambda url, work_dir, arch: asked.append(url) or {"issuer": "o"}
     self.markers.stop()
-    with mock.patch("bits_helpers.build._load_trusted_index", load), \
-         mock.patch("bits_helpers.build.warning"), \
+    with mock.patch("bits_helpers.build_trust._load_trusted_index", load), \
+         mock.patch("bits_helpers.build_trust.warning"), \
          mock.patch("bits_helpers.orchestrated.for_store", marker), \
-         mock.patch("bits_helpers.build.stores_trust_manifest_srcs", lambda *a: (urls, set())):
+         mock.patch("bits_helpers.build_trust.stores_trust_manifest_srcs", lambda *a: (urls, set())):
       got = cp.signed_index("b3://b", self.t, ["share", "tc"], prefix="M/common-manifest")
       self.assertEqual((got.covered, got.orchestrated, asked), ({"tc", "shared", "share"}, False, []))
       got = cp.signed_index("b3://b,b3://c", self.t, ["el8", "tc"], prefix="M/common-manifest")

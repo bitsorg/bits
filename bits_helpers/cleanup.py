@@ -819,7 +819,7 @@ def retention_sweep(args, parser):
         be fetched/verified, or certifies nothing, is skipped entirely.
     """
     from bits_helpers import trust
-    from bits_helpers.build import derive_trust_manifest_srcs
+    from bits_helpers.build_trust import derive_trust_manifest_srcs
     from bits_helpers.gc import _localize_manifest
 
     work_dir = abspath(args.workDir)

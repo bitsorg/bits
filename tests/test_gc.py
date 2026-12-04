@@ -11,7 +11,7 @@ import unittest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import certify, gc
+from bits_helpers import certify, gc, build_trust
 
 ARCH = "slc7_x86-64"
 
@@ -260,7 +260,7 @@ class TestLocalizeManifest(unittest.TestCase):
         with patch("bits_helpers.download._http_get", side_effect=self._serve({})), \
              patch("bits_helpers.trust.trusted_index",
                    side_effect=AssertionError("the cached copy was verified")):
-            self.assertEqual(build._load_trusted_index(url, self.tmp, None), (None, {}))
+            self.assertEqual(build_trust._load_trusted_index(url, self.tmp, None), (None, {}))
 
     def test_local_path_passes_through(self):
         p = os.path.join(self.tmp, "common-manifest-shared.json")

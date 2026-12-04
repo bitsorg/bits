@@ -302,6 +302,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("os.path.isfile", new=MagicMock(side_effect=dummy_isfile))
     @patch("bits_helpers.build.dieOnError", new=MagicMock())
     @patch("bits_helpers.build_failure.dieOnError", new=MagicMock())
+    @patch("bits_helpers.build_trust.debug", new=MagicMock())
     @patch("bits_helpers.packages.dieOnError", new=MagicMock())
     @patch("bits_helpers.defaults.dieOnError", new=MagicMock())
     @patch("bits_helpers.packages.warning")

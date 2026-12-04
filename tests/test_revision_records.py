@@ -11,6 +11,7 @@ Two layers are checked:
   is identical whether it is fed from links or from records.
 """
 
+import contextlib
 import os
 import shutil
 import tempfile
@@ -21,7 +22,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import build, certify, trust
+from bits_helpers import build, build_trust, certify, trust
 
 
 def _pkg(package, h, sha, rev, arch="x86_64-el9", version="3.3.10"):
@@ -104,29 +105,36 @@ class TestTrustUnavailable(unittest.TestCase):
     must fail CLOSED, not crash the build (regression for the ModuleNotFoundError
     that P2c's early trust import surfaced on runners without cryptography)."""
 
+    @contextlib.contextmanager
     def _no_trust(self):
-        import builtins
-        real = builtins.__import__
-
-        def fake(name, *a, **k):
-            if name == "bits_helpers.trust" or name == "cryptography" \
-                    or name.startswith("cryptography."):
-                raise ModuleNotFoundError("No module named 'cryptography'")
-            return real(name, *a, **k)
-        return patch.object(builtins, "__import__", side_effect=fake)
+        """bits_helpers.trust cannot be imported, even where it already was."""
+        import sys
+        import bits_helpers
+        loaded = bits_helpers.__dict__.pop("trust", None)
+        try:
+            with patch.dict(sys.modules, {"bits_helpers.trust": None}):
+                yield
+        finally:
+            if loaded is not None:
+                bits_helpers.trust = loaded
 
     def test_trusted_reuse_records_empty_and_cached(self):
-        build._TRUST_IMPORT_WARNED = True  # silence the one-time warning in tests
         args = types.SimpleNamespace()
-        with self._no_trust():
+        with self._no_trust(), patch.object(build_trust, "_TRUST_IMPORT_WARNED", True):
             self.assertEqual(build.trusted_reuse_records(args, "/tmp"), [])
         # cached miss -> a second call must not re-import (and stays empty)
         self.assertEqual(build.trusted_reuse_records(args, "/tmp"), [])
 
+    def test_the_missing_package_is_said_once(self):
+        with self._no_trust(), patch.object(build_trust, "_TRUST_IMPORT_WARNED", False), \
+             patch.object(build_trust, "warning") as warned:
+            self.assertIsNone(build_trust._try_import_trust())
+            self.assertIsNone(build_trust._try_import_trust())
+        warned.assert_called_once()
+
     def test_load_trusted_index_fails_closed(self):
-        build._TRUST_IMPORT_WARNED = True
-        with self._no_trust():
-            self.assertEqual(build._load_trusted_index("s", "/tmp", None), (None, {}))
+        with self._no_trust(), patch.object(build_trust, "_TRUST_IMPORT_WARNED", True):
+            self.assertEqual(build_trust._load_trusted_index("s", "/tmp", None), (None, {}))
 
 
 class TestFoldRevisionRecords(unittest.TestCase):

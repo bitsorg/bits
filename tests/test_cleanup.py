@@ -887,14 +887,14 @@ class RetentionEmptySetTest(unittest.TestCase):
         old = time.time() - 30 * 86400
         os.utime(tree, (old, old))
         args = Namespace(workDir=work, dryRun=False, retainStore="b3://s", graceDays=1.0)
-        with patch("bits_helpers.build.derive_trust_manifest_srcs",
+        with patch("bits_helpers.build_trust.derive_trust_manifest_srcs",
                    return_value=["b3://s/MANIFESTS/common-manifest-%s.json" % ARCH]), \
              patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
              patch("bits_helpers.trust.trusted_records", return_value=("kid", [])):
             self.assertEqual(cleanup.retention_sweep(args, None), 1)   # refuses: nothing verified
         self.assertTrue(os.path.isdir(tree))
         shared = "b3://s/MANIFESTS/common-manifest-shared.json"       # another arch's is not
-        with patch("bits_helpers.build.derive_trust_manifest_srcs",
+        with patch("bits_helpers.build_trust.derive_trust_manifest_srcs",
                    return_value=["b3://s/MANIFESTS/common-manifest-%s.json" % ARCH, shared]), \
              patch("bits_helpers.gc._localize_manifest", side_effect=lambda s, w: s), \
              patch("bits_helpers.trust.trusted_records", side_effect=lambda p: (

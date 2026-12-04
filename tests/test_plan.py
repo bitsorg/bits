@@ -152,7 +152,7 @@ class PrintPlanTest(unittest.TestCase):
       plan.print_plan(rows, store_checked=False)
     self.assertIn("remote store not checked", b.call_args[0][0] % b.call_args[0][1:])
     with patch("bits_helpers.plan.banner") as b, \
-         patch("bits_helpers.build._try_import_trust", return_value=None):
+         patch("bits_helpers.build_trust._try_import_trust", return_value=None):
       plan.print_plan(rows, store_checked=None)
     text = b.call_args[0][0] % b.call_args[0][1:]
     self.assertIn("no remote store used", text)

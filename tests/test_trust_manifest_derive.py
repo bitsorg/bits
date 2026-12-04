@@ -8,7 +8,7 @@ import os
 import tempfile
 import unittest
 
-from bits_helpers.build import derive_trust_manifest_srcs as d
+from bits_helpers.build_trust import derive_trust_manifest_srcs as d
 
 P = "MANIFESTS/common-manifest"
 A = "x86_64-el8"
@@ -35,7 +35,7 @@ class TestDeriveTrustManifestSrcs(unittest.TestCase):
 
     def test_a_builds_architectures(self):
         from types import SimpleNamespace
-        from bits_helpers.build import trust_arches
+        from bits_helpers.build_trust import trust_arches
         self.assertEqual(trust_arches(SimpleNamespace(architecture="x86_64-el9-gcc14-opt",
                                                       architecture_own_hash="x86_64-el9-gcc14")),
                          ["x86_64-el9-gcc14-opt", "x86_64-el9-gcc14"])
@@ -73,7 +73,7 @@ class TestListStoreManifestSrcs(unittest.TestCase):
 
     def _run(self, objs, store="b3://lcgapp-bits-testing::rw"):
         import bits_helpers.download as dl
-        from bits_helpers.build import _list_store_manifest_srcs
+        from bits_helpers.build_trust import _list_store_manifest_srcs
 
         def fake_dl(url, destDir, work_dir, dest_filename=None):
             self.assertIn("format=json", url)
@@ -98,16 +98,16 @@ class TestListStoreManifestSrcs(unittest.TestCase):
                          [b + "-x86_64-el10-gcc14-opt.json", b + "-x86_64-el9-gcc15.json"])
 
     def test_no_work_dir_returns_empty(self):
-        from bits_helpers.build import _list_store_manifest_srcs
+        from bits_helpers.build_trust import _list_store_manifest_srcs
         self.assertEqual(_list_store_manifest_srcs("b3://b", P, None, None), [])
 
     def test_unsupported_store_returns_empty(self):
-        from bits_helpers.build import _list_store_manifest_srcs
+        from bits_helpers.build_trust import _list_store_manifest_srcs
         self.assertEqual(_list_store_manifest_srcs("rsync://h/p", P, None, "/tmp"), [])
 
     def test_download_failure_falls_back_to_empty(self):
         import bits_helpers.download as dl
-        from bits_helpers.build import _list_store_manifest_srcs
+        from bits_helpers.build_trust import _list_store_manifest_srcs
         orig = dl.downloadUrllib2
         dl.downloadUrllib2 = lambda *a, **k: False   # fetch failed, wrote nothing
         try:
@@ -124,12 +124,12 @@ class TestPreferredPrefixes(unittest.TestCase):
 
     def _run(self, listings, arch="x86_64-el9-gcc15-opt"):
         from unittest.mock import patch
-        from bits_helpers import build
+        from bits_helpers import build_trust
         root = "https://s3.cern.ch/swift/v1/b"
-        with patch.object(build, "_list_store_manifest_srcs",
+        with patch.object(build_trust, "_list_store_manifest_srcs",
                           lambda store, prefix, ep, wd: ["%s/%s" % (root, n)
                                                          for n in listings.get(prefix, [])]):
-            return build.trust_manifest_srcs("b3://b", "CANARY/common-manifest, MANIFESTS/common-manifest",
+            return build_trust.trust_manifest_srcs("b3://b", "CANARY/common-manifest, MANIFESTS/common-manifest",
                                              None, "/tmp", arch)
 
     def test_the_canary_where_it_has_the_arch_production_elsewhere(self):

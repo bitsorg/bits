@@ -274,7 +274,7 @@ def plan_rows(build_order, specs, states, need, unuploadable=(), source=None):
 
 
 def _unsigned_reason(n):
-  from bits_helpers.build import _try_import_trust
+  from bits_helpers.build_trust import _try_import_trust
   if _try_import_trust() is None:
     return "%s cannot be checked without the Python package cryptography" % (
         "its signature" if n == 1 else "their signatures")
