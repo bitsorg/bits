@@ -9,7 +9,8 @@ import sys
 
 from bits_helpers.brew import (
     collect_homebrew, default_brewfile_path, render_brewfile, write_brewfile)
-from bits_helpers.log import error, info
+from bits_helpers.errors import BitsError
+from bits_helpers.log import info
 
 
 def add_brew_arguments(subparsers, ctx):
@@ -61,7 +62,8 @@ def _standalone_scan_dirs(configDir, work_dir):
 
 
 def doBrew(args, parser):
-  """Entry point for `bits brew`."""
+  """Entry point for `bits brew`. Raises BitsError when --check finds the
+  Brewfile missing or out of date."""
   if not str(args.architecture).startswith("osx"):
     info("brew: architecture %s is not macOS; the Brewfile will list only "
          "recipes whose prefer_system matches it (usually none).", args.architecture)
@@ -86,15 +88,13 @@ def doBrew(args, parser):
       with open(args.output) as fh:
         current = fh.read()
     except OSError:
-      error("brew: %s is missing; run 'bits brew -o %s' to create it.",
-            args.output, args.output)
-      return False
+      raise BitsError("brew: %s is missing; run 'bits brew -o %s' to create it."
+                      % (args.output, args.output)) from None
     if current != content:
-      error("brew: %s is out of date; regenerate with 'bits brew -o %s'.",
-            args.output, args.output)
-      return False
+      raise BitsError("brew: %s is out of date; regenerate with 'bits brew -o %s'."
+                      % (args.output, args.output))
     info("brew: %s is up to date (%d formulae).", args.output, len(formulae))
-    return True
+    return
 
   if args.output == "-":
     sys.stdout.write(content)
@@ -102,4 +102,3 @@ def doBrew(args, parser):
     write_brewfile(args.output, formulae, taps, args.architecture)
     info("brew: wrote %d formulae%s to %s", len(formulae),
          (" and %d taps" % len(taps)) if taps else "", args.output)
-  return True

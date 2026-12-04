@@ -125,5 +125,34 @@ class TestBrew(unittest.TestCase):
         self.assertEqual(os.path.basename(os.path.dirname(path)), "osx_arm64")
 
 
+class TestBrewCommand(unittest.TestCase):
+  """`bits brew --check` fails with a BitsError; a command returns nothing."""
+
+  def _args(self, d, **kw):
+    from argparse import Namespace
+    os.makedirs(os.path.join(d, "recipes"), exist_ok=True)
+    values = dict(architecture="osx_arm64", configDir=os.path.join(d, "recipes"),
+                  workDir=os.path.join(d, "sw"), output=os.path.join(d, "Brewfile"), check=False)
+    values.update(kw)
+    return Namespace(**values)
+
+  def test_write_then_check(self):
+    from bits_helpers.brew_cmd import doBrew
+    with tempfile.TemporaryDirectory() as d:
+      self.assertIsNone(doBrew(self._args(d), None))
+      self.assertIsNone(doBrew(self._args(d, check=True), None))
+
+  def test_check_missing_or_out_of_date(self):
+    from bits_helpers.brew_cmd import doBrew
+    from bits_helpers.errors import BitsError
+    with tempfile.TemporaryDirectory() as d:
+      with self.assertRaisesRegex(BitsError, "is missing"):
+        doBrew(self._args(d, check=True), None)
+      with open(os.path.join(d, "Brewfile"), "w") as f:
+        f.write("old\n")
+      with self.assertRaisesRegex(BitsError, "out of date"):
+        doBrew(self._args(d, check=True), None)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -137,6 +137,14 @@ class TestKnownFailures(unittest.TestCase):
     self.assertNotIn("Traceback", p.stderr)
     self.assertIn("Error 128 from git ls-remote X: not found", p.stderr)
 
+  def test_a_failed_command_ends_with_its_message_and_1(self):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    p = subprocess.run([sys.executable, os.path.join(root, "bitsBuild"), "import"],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    self.assertEqual(p.returncode, 1)
+    self.assertIn("import: provide --manifest", p.stderr)
+    self.assertNotIn("exited with status", p.stderr)
+
   def test_a_missing_requirement_says_how_to_install_it(self):
     root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
     script = ("import sys, runpy; sys.path.insert(0, %r)\n"

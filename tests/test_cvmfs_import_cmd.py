@@ -10,6 +10,7 @@ import unittest
 from types import SimpleNamespace
 
 from bits_helpers.cvmfs_import_cmd import doImport, _list_modules
+from bits_helpers.errors import BitsError
 
 
 def _args(out, **kw):
@@ -56,8 +57,7 @@ class TestDoCvmfsImport(unittest.TestCase):
     def test_closed_manifest_writes_overlay(self):
         with tempfile.TemporaryDirectory() as out:
             mf = self._manifest(out, CLOSED_MANIFEST)
-            ok = doImport(_args(out, importManifest=mf), None)
-            self.assertTrue(ok)
+            self.assertIsNone(doImport(_args(out, importManifest=mf), None))
             # exactly one build_id dir written, with a catalog + modulefiles
             bids = [d for d in os.listdir(out) if d.startswith("LCG_109-")]
             self.assertEqual(len(bids), 1)
@@ -69,14 +69,17 @@ class TestDoCvmfsImport(unittest.TestCase):
         man = {"packages": [CLOSED_MANIFEST["packages"][0]]}   # ROOT, dep dangles
         with tempfile.TemporaryDirectory() as out:
             mf = self._manifest(out, man)
-            self.assertFalse(doImport(_args(out, importManifest=mf), None))
+            with self.assertRaises(BitsError) as failed:
+                doImport(_args(out, importManifest=mf), None)
+            self.assertIn("not closed", failed.exception.message)
+            self.assertIn("--force", failed.exception.hint)
             self.assertEqual([d for d in os.listdir(out) if d.startswith("LCG_109")], [])
 
     def test_open_release_forced(self):
         man = {"packages": [CLOSED_MANIFEST["packages"][0]]}
         with tempfile.TemporaryDirectory() as out:
             mf = self._manifest(out, man)
-            self.assertTrue(doImport(
+            self.assertIsNone(doImport(
                 _args(out, importManifest=mf, importForce=True), None))
 
     def test_trusted_harvest_writes_overlay(self):
@@ -94,9 +97,9 @@ class TestDoCvmfsImport(unittest.TestCase):
                     json.dump({"build_id": "rel-1",
                                "package": {"hash": h, "version": "6.38.00",
                                            "revision": "1"}}, fh)
-            ok = doImport(_args(out, architecture=arch, importTrusted=True,
-                                importModulepath=mroot, importInstallBase=proot), None)
-            self.assertTrue(ok)
+            self.assertIsNone(doImport(
+                _args(out, architecture=arch, importTrusted=True,
+                      importModulepath=mroot, importInstallBase=proot), None))
             mf = os.path.join(out, "rel-1", arch, "ROOT", "6.38.00-1")
             with open(mf) as fh:
                 text = fh.read()
@@ -105,16 +108,18 @@ class TestDoCvmfsImport(unittest.TestCase):
 
     def test_trusted_needs_modulepath_and_install_base(self):
         with tempfile.TemporaryDirectory() as out:
-            self.assertFalse(doImport(_args(out, importTrusted=True), None))
+            with self.assertRaisesRegex(BitsError, "--install-base"):
+                doImport(_args(out, importTrusted=True), None)
 
     def test_no_source_errors(self):
         with tempfile.TemporaryDirectory() as out:
-            self.assertFalse(doImport(_args(out), None))
+            with self.assertRaisesRegex(BitsError, "provide --manifest"):
+                doImport(_args(out), None)
 
     def test_missing_manifest_errors(self):
         with tempfile.TemporaryDirectory() as out:
-            self.assertFalse(doImport(
-                _args(out, importManifest=os.path.join(out, "nope.json")), None))
+            with self.assertRaisesRegex(BitsError, "cannot read manifest"):
+                doImport(_args(out, importManifest=os.path.join(out, "nope.json")), None)
 
 
 if __name__ == "__main__":

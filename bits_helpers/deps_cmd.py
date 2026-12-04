@@ -216,7 +216,7 @@ def doDeps(args, parser):
       fp.write(deps_makefile(specs, args.package, getattr(args, "runtimeOnly", False)))
     info("Dependencies Makefile generated: %s" % outmake)
     if not args.outgraph:
-      return True
+      return
 
   # Determine which packages are only build/runtime dependencies
   all_build   = set()
@@ -289,4 +289,3 @@ def doDeps(args, parser):
     remove(dot_path)
   else:
     info("Intermediate dot file for Graphviz saved: %s" % args.outdot)
-  return True

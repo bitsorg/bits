@@ -45,7 +45,7 @@ def _expand(tmpl, subst):
 def doCvmfsPath(args, parser):
     """Resolve and print the CVMFS publish path for one package.
 
-    Returns True on success (path printed to stdout). Aborts via dieOnError when
+    The path is printed to stdout. Aborts via dieOnError when
     the group declares no CVMFS prefix or a non-admin path is requested without
     a login.
     """
@@ -135,7 +135,6 @@ def doCvmfsPath(args, parser):
     dieOnError(bool(left), "unresolved %s in CVMFS path %s"
                % (left.group(0) if left else "", path))
     print(path)
-    return True
 
 
 def add_cvmfs_path_arguments(subparsers, ctx):

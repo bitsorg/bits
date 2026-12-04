@@ -117,13 +117,16 @@ def doMain(args, parser):
     doDoctor(args, parser)
 
   if args.action == "deps":
-    sys.exit(0 if doDeps(args, parser) else 1)
+    doDeps(args, parser)
+    sys.exit(0)
 
   if args.action == "brew":
-    sys.exit(0 if doBrew(args, parser) else 1)
+    doBrew(args, parser)
+    sys.exit(0)
 
   if args.action == "import":
-    sys.exit(0 if doImport(args, parser) else 1)
+    doImport(args, parser)
+    sys.exit(0)
 
   if args.action == "clean":
     doClean(workDir=args.workDir, architecture=args.architecture,
@@ -193,7 +196,8 @@ def doMain(args, parser):
 
   if args.action == "cvmfs-path":
     from bits_helpers.cvmfs_path import doCvmfsPath
-    sys.exit(0 if doCvmfsPath(args, parser) else 1)
+    doCvmfsPath(args, parser)
+    sys.exit(0)
 
   if args.action == "stats":
     doStats(args, parser)
