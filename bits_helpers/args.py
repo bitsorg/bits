@@ -498,133 +498,6 @@ def add_doctor_arguments(subparsers, ctx):
   return doctor_parser
 
 
-def add_status_arguments(subparsers, ctx):
-  """`bits status` — show what bits build would do for each package."""
-  status_parser = subparsers.add_parser(
-      "status",
-      help="show what bits build would do for each package (dry run)",
-      description=(
-          "Resolve the full dependency tree for the requested package(s) and "
-          "report what bits build would do for each package without actually "
-          "building anything.  Each package is classified as: already_installed, "
-          "from_store (local tarball), from_remote_store (remote tarball, requires "
-          "--check-store), local_checkout (development package, will rebuild), "
-          "local_checkout_unchanged (development package, nothing changed), "
-          "symlink_from_deployment (matching deployed package), "
-          "build_from_source (will compile), or hash_unknown (git refs not cached; "
-          "e.g. with --no-fetch-repos)."
-      ),
-  )
-  # Options for the status subcommand
-  status_parser.add_argument(
-      "pkgname", metavar="PACKAGE", nargs="+",
-      help="One or more packages to resolve (including all dependencies).",
-  )
-  ctx.defaults(status_parser,
-               help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
-  ctx.architecture(status_parser,
-                   help=("Target architecture. Default is the current system architecture, "
-                         "which is '%(default)s'."))
-  ctx.work_dir(status_parser,
-               help="The bits work directory to inspect. Default '%(default)s'.")
-  ctx.config_dir(status_parser,
-                 help="The directory containing build recipes. Default '%(default)s'.")
-  ctx.search_path(status_parser)
-  ctx.chdir(status_parser,
-            help=("Change to the specified directory before doing anything. "
-                  "Default '%(default)s'."))
-  status_parser.add_argument(
-      "--reference-sources", dest="referenceSources", metavar="MIRRORDIR",
-      default="%(workDir)s/MIRROR",
-      help=("Directory where reference git repos are cached. "
-            "'%%(workDir)s' will be substituted. Default '%(default)s'."),
-  )
-  status_parser.add_argument(
-      "--flavour", "--flavor", "--set", dest="flavours", action="append",
-      default=[], metavar="NAME[=VALUE]",
-      help="Same as `bits build --set`; pass the build's values (e.g. "
-           "release=LCG_110) for the same package hashes.")
-  status_parser.add_argument(
-      "--no-local", dest="noDevel", metavar="PACKAGE", default=[],
-      action="append",
-      help=("Do not treat the named package as a local checkout even if a "
-            "matching directory exists in the current directory. "
-            "May be repeated or comma-separated."),
-  )
-  status_parser.add_argument(
-      "--force-tracked", dest="forceTracked", default=False, action="store_true",
-      help="Ignore all local checkouts; treat every package as remote.",
-  )
-  status_parser.add_argument(
-      "--disable", dest="disable", metavar="PACKAGE", default=[],
-      action="append",
-      help="Disable the given package(s) from the build. May be repeated.",
-  )
-  status_parser.add_argument(
-      "--force-rebuild", dest="force_rebuild", metavar="PACKAGE", default=[],
-      action="append",
-      help="Force a rebuild status for the given package(s). May be repeated.",
-  )
-  status_parser.add_argument(
-      "-u", "--fetch-repos", dest="fetchRepos", action="store_true", default=True,
-      help=("Fetch / clone reference repositories, so a branch resolves to its "
-            "current commit, as bits build does (the default)."),
-  )
-  status_parser.add_argument(
-      "--no-fetch-repos", dest="fetchRepos", action="store_false",
-      help=("Use only already-cached refs (offline): a branch is its commit in "
-            "the local mirror, and packages whose refs are not cached are "
-            "reported as hash_unknown."),
-  )
-  status_parser.add_argument(
-      "--remote-store", dest="remoteStore", metavar="STORE", default="",
-      help="Remote binary store URL. Used only when --check-store is given.",
-  )
-  status_parser.add_argument(
-      "--write-store", dest="writeStore", metavar="STORE", default="",
-      help=("Writable binary store URL. Used to predict whether a hash-policy "
-            "package will use its remote or local hash."),
-  )
-  status_parser.add_argument(
-      "--no-remote-store", dest="no_remote_store", action="store_true", default=False,
-      help="Disable any remote store (even if a default is configured).",
-  )
-  status_parser.add_argument(
-      "--check-store", dest="checkStore", action="store_true", default=False,
-      help=("Probe the remote store to detect tarballs not yet mirrored "
-            "locally. Implies a network round-trip per package."),
-  )
-  status_parser.add_argument(
-      "--symlink-packages-from", dest="symlinkPackagesFrom", metavar="DEPLOYMENT-ROOT",
-      help="Report packages that bits build would link from this deployment.",
-  )
-  status_parser.add_argument(
-      "--symlink-policy", dest="symlinkPolicy", choices=["strict", "relaxed"],
-      default="strict", help="Match deployed packages by hash (strict) or path (relaxed).",
-  )
-  status_parser.add_argument(
-      "--build-local", dest="buildLocal", metavar="PKG[,PKG...]", default="",
-      help="Exclude these packages from deployment symlink selection.",
-  )
-  status_parser.add_argument(
-      "--json", dest="json_output", action="store_true", default=False,
-      help="Emit a machine-readable JSON report instead of the human-readable table.",
-  )
-  status_docker = status_parser.add_argument_group(
-      title="Use a Docker container",
-      description="As bits build --docker: the system packages and the container "
-                  "fingerprint (in the toolchain's hash) come from the container.")
-  _add_container_engine(status_docker)
-  status_docker.add_argument("--docker", dest="docker", action="store_true",
-                             help="Check for system packages inside a Docker container.")
-  status_docker.add_argument("--docker-image", dest="dockerImage", metavar="IMAGE", default=None,
-                             help=("The Docker image to use, as for the build. Implies --docker. "
-                                   "By default, an image is chosen from the architecture."))
-  status_docker.add_argument("--docker-extra-args", metavar="ARGLIST", default="",
-                             help="Command-line arguments to pass to 'docker run'. Implies --docker.")
-  return status_parser
-
-
 def add_publish_arguments(subparsers, ctx):
   """`bits publish` — copy, relocate, and hand a built package to cvmfs-prepub."""
   publish_parser = subparsers.add_parser(
@@ -871,6 +744,7 @@ def doParseArgs():
   from bits_helpers.rpm import add_rpm_arguments
   from bits_helpers.sbom_cmd import add_sbom_arguments
   from bits_helpers.stats import add_stats_arguments
+  from bits_helpers.status_cmd import add_status_arguments
   from bits_helpers.upgrade_cmd import add_upgrade_arguments
   from bits_helpers.verify import add_verify_arguments
 
