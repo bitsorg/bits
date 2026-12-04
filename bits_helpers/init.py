@@ -3,12 +3,12 @@
 
 # Standard library
 import os
-import sys
 from os.path import join
 import os.path as path
 
 # Internal
 from bits_helpers.cmd import credential_free_env, getstatusoutput
+from bits_helpers.errors import BitsError
 from bits_helpers.git import git, Git
 from bits_helpers.log import banner, debug, dieOnError, error, info, warning
 from bits_helpers.defaults import parseDefaults, readDefaults, validateDefaults, incompatibleFlavorDefaults
@@ -210,7 +210,7 @@ def _checkout_group_repo(args, group):
     lookup.referenceSources = join(scratch, "MIRROR")
     reg_spec = resolve_registry_repo(lookup, group, scratch)
   if not reg_spec:
-    sys.exit(1)
+    raise BitsError("init: cannot resolve %s in the provider registry" % group)
   source = reg_spec["source"]
   ver    = reg_spec.get("tag", reg_spec.get("version", ""))
   url    = source if ":" in source else "https://github.com/" + source
@@ -246,7 +246,8 @@ def doInit(args):
   # request to check out that repository from the provider registry, rather than
   # to develop a package source.
   if is_group_checkout(args.pkgname):
-    return _checkout_group_repo(args, pkgs[0]["name"])
+    _checkout_group_repo(args, pkgs[0]["name"])
+    return
 
   # ── No PACKAGE given ────────────────────────────────────────────────────────
   if not pkgs:
@@ -256,8 +257,10 @@ def doInit(args):
     # `bits use` profile — backward-compatible: callers that supply a PACKAGE are
     # unaffected either way.
     if os.environ.get("BITS_BRANDING", "").strip().lower() == "alibuild":
-      return _checkout_recipes_only(args)
-    return doInitConfig(args)
+      _checkout_recipes_only(args)
+    else:
+      doInitConfig(args)
+    return
 
   # ── Clone mode (existing behaviour) ────────────────────────────────────────
   assert isinstance(args.dist, dict), "args.dist must be a dict"
@@ -267,13 +270,12 @@ def doInit(args):
   if args.dryRun:
     info("This will initialise local checkouts for %s\n"
          "--dry-run / -n specified. Doing nothing.", ",".join(x["name"] for x in pkgs))
-    sys.exit(0)
+    return
   try:
     path.exists(args.develPrefix) or os.mkdir(args.develPrefix)
     path.exists(args.referenceSources) or os.makedirs(args.referenceSources)
   except OSError as e:
-    error("%s", e)
-    sys.exit(1)
+    raise BitsError(str(e)) from e
 
   # Fetch recipes first if necessary
   if path.exists(args.configDir):

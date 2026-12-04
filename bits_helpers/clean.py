@@ -6,13 +6,13 @@ import glob
 import os
 import os.path as path
 import shutil
-import sys
 from os.path import basename, dirname
 
 # Internal
 from bits_helpers import log
 from bits_helpers.arch import SHARED_ARCH
 from bits_helpers.args_common import add_dry_run_help
+from bits_helpers.errors import BitsError
 
 
 def decideClean(workDir, architecture, aggressiveCleanup):
@@ -84,27 +84,27 @@ def decideClean(workDir, architecture, aggressiveCleanup):
 
 
 def doClean(workDir, architecture, aggressiveCleanup, dryRun):
-  """ CLI API to cleanup build area """
+  """Delete what `bits clean` finds; BitsError if a directory could not be."""
   toDelete = decideClean(workDir, architecture, aggressiveCleanup)
   if not toDelete:
     log.info("Nothing to delete.")
-    sys.exit(0)
+    return
 
   log.banner("This %s delete the following directories:\n%s",
              "would" if dryRun else "will", "\n".join(toDelete))
   if dryRun:
     log.info("--dry-run / -n specified. Doing nothing.")
-    sys.exit(0)
+    return
 
-  have_error = False
+  failed = 0
   for directory in toDelete:
     try:
       shutil.rmtree(directory)
     except OSError as exc:
-      have_error = True
+      failed += 1
       log.error("Unable to delete %s:", directory, exc_info=exc)
-
-  sys.exit(1 if have_error else 0)
+  if failed:
+    raise BitsError("clean: %d of %d directories could not be deleted" % (failed, len(toDelete)))
 
 
 def add_clean_arguments(subparsers, ctx):

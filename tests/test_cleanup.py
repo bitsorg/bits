@@ -35,6 +35,7 @@ from bits_helpers.cleanup import (
     touch_sentinel,
     _SentinelEntry,
 )
+from bits_helpers.errors import Refused
 from bits_helpers.prune_cmd import doCleanup
 
 
@@ -283,16 +284,20 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
     def test_missing_workdir_exits_cleanly(self):
         args = self._args()
         args.workDir = "/nonexistent/path/xyzzy"
-        # Should not raise; exits via sys.exit(0).
-        with self.assertRaises(SystemExit) as cm:
-            doCleanup(args, parser=None)
-        self.assertEqual(cm.exception.code, 0)
+        self.assertIsNone(doCleanup(args, parser=None))
+
+    def test_retain_runs_the_sweep_and_nothing_else(self):
+        args = self._args()
+        args.retain = True
+        with patch("bits_helpers.prune_cmd.retention_sweep") as sweep, \
+             patch("bits_helpers.prune_cmd._in_use") as listed:
+            self.assertIsNone(doCleanup(args, parser="p"))
+        sweep.assert_called_once_with(args, "p")
+        listed.assert_not_called()
 
     def test_empty_sentinel_tree_exits_cleanly(self):
         # workDir exists but has no .packages directory.
-        with self.assertRaises(SystemExit) as cm:
-            doCleanup(self._args(), parser=None)
-        self.assertEqual(cm.exception.code, 0)
+        self.assertIsNone(doCleanup(self._args(), parser=None))
 
     def test_a_tree_without_a_sentinel_gets_one_and_is_evicted_later(self):
         tree = os.path.join(self.tmpdir, "share", "fam", "pkg", "1.0-1")   # family, other arch
@@ -300,8 +305,7 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
         open(os.path.join(tree, ".build-hash"), "w").close()
         args = dict(vars(self._args(max_age=7.0)), allArchitectures=True)
         spath = sentinel_path(self.tmpdir, "share", "pkg", "1.0-1", family="fam")
-        with self.assertRaises(SystemExit):                                # no sentinel at all
-            doCleanup(Namespace(**args), parser=None)
+        doCleanup(Namespace(**args), parser=None)                          # no sentinel at all
         self.assertFalse(os.path.exists(spath))                            # a build may be on it
         t = time.time() - 2 * 86400
         os.utime(os.path.join(tree, ".build-hash"), (t, t))
@@ -540,8 +544,7 @@ class LeftoversTest(unittest.TestCase):
         args = Namespace(workDir=self.wd, architecture="x86_64-el9", maxAgeDays=None, minFreeGb=None,
                          dryRun=dry_run, diskPressureOnly=True, allArchitectures=True,
                          keepRecentDays=keep_recent, leftovers=True)
-        with self.assertRaises(SystemExit):          # no package sentinels: it ends there
-            doCleanup(args, parser=None)
+        doCleanup(args, parser=None)                 # no package sentinels: it ends there
 
     def _there(self):
         return sorted("%s/%s" % (d, n)
@@ -891,7 +894,8 @@ class RetentionEmptySetTest(unittest.TestCase):
                    return_value=["b3://s/MANIFESTS/common-manifest-%s.json" % ARCH]), \
              patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
              patch("bits_helpers.trust.trusted_records", return_value=("kid", [])):
-            self.assertEqual(cleanup.retention_sweep(args, None), 1)   # refuses: nothing verified
+            with self.assertRaisesRegex(Refused, "refusing to sweep"):   # nothing verified
+                cleanup.retention_sweep(args, None)
         self.assertTrue(os.path.isdir(tree))
         shared = "b3://s/MANIFESTS/common-manifest-shared.json"       # another arch's is not
         with patch("bits_helpers.build_trust.derive_trust_manifest_srcs",
@@ -899,7 +903,7 @@ class RetentionEmptySetTest(unittest.TestCase):
              patch("bits_helpers.gc._localize_manifest", side_effect=lambda s, w: s), \
              patch("bits_helpers.trust.trusted_records", side_effect=lambda p: (
                  "kid", [{"effective_architecture": "shared"}] if p == shared else [])):
-            self.assertEqual(cleanup.retention_sweep(args, None), 0)
+            self.assertIsNone(cleanup.retention_sweep(args, None))
         self.assertTrue(os.path.isdir(tree))
 
 
@@ -922,7 +926,7 @@ class RetentionDryRunTest(unittest.TestCase):
             with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
                  patch("bits_helpers.trust.trusted_records",
                        return_value=("kid", [{"effective_architecture": "el9"}])):
-                self.assertEqual(cleanup.retention_sweep(args, None), 0)
+                self.assertIsNone(cleanup.retention_sweep(args, None))
             self.assertEqual((os.path.exists(sentinel), os.path.lexists(link)), (kept, kept))
 
     def test_a_dry_run_writes_no_publish_marker_but_uses_it(self):
@@ -943,7 +947,7 @@ class RetentionDryRunTest(unittest.TestCase):
         with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
              patch("bits_helpers.trust.trusted_records", return_value=("kid", [entry])), \
              patch("bits_helpers.cleanup.info") as said:
-            self.assertEqual(cleanup.retention_sweep(args, None), 0)
+            self.assertIsNone(cleanup.retention_sweep(args, None))
         self.assertFalse(os.path.exists(os.path.join(work, ".published")))
         self.assertIn(1, [c[0][4] for c in said.call_args_list
                           if c[0][0].startswith("retention: arches on disk")])   # released
@@ -1005,10 +1009,10 @@ class InUseTest(unittest.TestCase):
         certified = ("kid", [{"effective_architecture": ARCH, "package": "other"}])
         with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
              patch("bits_helpers.trust.trusted_records", return_value=certified):
-            self.assertEqual(retention_sweep(args, None), 0)
+            self.assertIsNone(retention_sweep(args, None))
             self.assertTrue(os.path.isdir(tree) and os.path.isdir(stored))
             _end_build()                                # once it has ended, they go
-            self.assertEqual(retention_sweep(args, None), 0)
+            self.assertIsNone(retention_sweep(args, None))
         self.assertFalse(os.path.exists(tree) or os.path.exists(stored))
 
 
@@ -1032,7 +1036,7 @@ class RetentionHashTest(unittest.TestCase):
         with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
              patch("bits_helpers.trust.trusted_records",
                    return_value=("kid", [{"effective_architecture": ARCH, "package": "x"}])):
-            self.assertEqual(cleanup.retention_sweep(args, None), 0)
+            self.assertIsNone(cleanup.retention_sweep(args, None))
         self.assertEqual({n: os.path.isdir(d) for n, d in dirs.items()},
                          {"ab" * 20: False, "ab" * 32: True})
 

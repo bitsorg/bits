@@ -51,7 +51,8 @@ import time
 from os.path import abspath, basename, dirname, exists, join
 from typing import List, NamedTuple, Optional
 
-from bits_helpers.log import debug, error, info, warning
+from bits_helpers.errors import Refused
+from bits_helpers.log import debug, info, warning
 
 
 # ---------------------------------------------------------------------------
@@ -803,7 +804,8 @@ def _on_disk_arches(work_dir):
 
 
 def retention_sweep(args, parser):
-    """Manifest-rooted retention for the local workDir. Returns exit code.
+    """Manifest-rooted retention for the local workDir. Raises Refused when no
+    architecture has a verified certified set.
 
     Policy (all architectures found in the workDir):
       * released content — uploaded to the store, in the arch's VERIFIED
@@ -934,9 +936,8 @@ def retention_sweep(args, parser):
          len(certified), released_n, len(manifests))
 
     if not verified_arches:
-        error("retention: no architecture has a verified certified set — "
-              "refusing to sweep")
-        return 1
+        raise Refused("retention: no architecture has a verified certified set — "
+                      "refusing to sweep")
 
     stats = {"evicted": 0, "freed": 0}
 
@@ -1048,7 +1049,6 @@ def retention_sweep(args, parser):
          "dry-run — would evict " if dry_run else "evicted ",
          stats["evicted"], stats["freed"] / 1e9,
          len(keep_paths), len(keep_hashes))
-    return 0
 
 
 # ---------------------------------------------------------------------------

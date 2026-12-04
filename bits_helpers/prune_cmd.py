@@ -5,7 +5,6 @@
 until enough is free, with the retention rules of cleanup.py."""
 
 import argparse
-import sys
 import time
 from os.path import abspath, exists
 
@@ -126,11 +125,12 @@ def doCleanup(args, parser):
 
   if not exists(work_dir):
     info("workDir %s does not exist — nothing to clean", work_dir)
-    sys.exit(0)
+    return
 
-  # Manifest-rooted retention mode: standalone sweep, then exit.
+  # Manifest-rooted retention mode: standalone sweep, nothing else.
   if getattr(args, "retain", False):
-    sys.exit(retention_sweep(args, parser))
+    retention_sweep(args, parser)
+    return
 
   all_archs = getattr(args, "allArchitectures", False)
   keep_recent = max(0.0, getattr(args, "keepRecentDays", 2.0) or 0.0)
@@ -155,7 +155,7 @@ def doCleanup(args, parser):
   if not entries:
     info("No package sentinels found under %s/.packages/%s", work_dir,
          "*" if all_archs else arch)
-    sys.exit(0)
+    return
 
   evicted = 0
   freed   = 0

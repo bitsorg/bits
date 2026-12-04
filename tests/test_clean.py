@@ -5,6 +5,7 @@
 from unittest.mock import patch, call
 
 from bits_helpers.clean import decideClean, doClean
+from bits_helpers.errors import BitsError
 
 import unittest
 
@@ -119,9 +120,8 @@ class CleanTestCase(unittest.TestCase):
         # To get rid of default entries like sw/TMP, sw/INSTALLROOT.
         mock_path.exists.return_value = False
 
-        with self.assertRaises(SystemExit) as cm:
-          doClean(workDir="sw", architecture="osx_x86-64", aggressiveCleanup=True, dryRun=True)
-        self.assertEqual(cm.exception.code, 0)
+        self.assertIsNone(doClean(workDir="sw", architecture="osx_x86-64",
+                                  aggressiveCleanup=True, dryRun=True))
         mock_shutil.rmtree.assert_not_called()
         mock_log.info.assert_called_with("Nothing to delete.")
         mock_log.banner.assert_not_called()
@@ -132,9 +132,8 @@ class CleanTestCase(unittest.TestCase):
         mock_glob.glob.side_effect = lambda x: GLOB_WITH_OBSOLETE_FILES[x]
         mock_path.exists.return_value = True
 
-        with self.assertRaises(SystemExit) as cm:
-          doClean(workDir="sw", architecture="osx_x86-64", aggressiveCleanup=True, dryRun=True)
-        self.assertEqual(cm.exception.code, 0)
+        self.assertIsNone(doClean(workDir="sw", architecture="osx_x86-64",
+                                  aggressiveCleanup=True, dryRun=True))
         mock_shutil.rmtree.assert_not_called()
         mock_log.banner.assert_called_with("This %s delete the following directories:\n%s",
                                            "would", files_delete_formatarg)
@@ -143,9 +142,8 @@ class CleanTestCase(unittest.TestCase):
         mock_log.banner.reset_mock()
         mock_log.info.reset_mock()
 
-        with self.assertRaises(SystemExit) as cm:
-          doClean(workDir="sw", architecture="osx_x86-64", aggressiveCleanup=True, dryRun=False)
-        self.assertEqual(cm.exception.code, 0)
+        self.assertIsNone(doClean(workDir="sw", architecture="osx_x86-64",
+                                  aggressiveCleanup=True, dryRun=False))
         self.assertEqual(mock_shutil.rmtree.mock_calls, remove_files_calls)
         mock_log.banner.assert_called_with("This %s delete the following directories:\n%s",
                                            "will", files_delete_formatarg)
@@ -160,9 +158,11 @@ class CleanTestCase(unittest.TestCase):
 
         mock_shutil.rmtree.side_effect = failing_rmtree
 
-        with self.assertRaises(SystemExit) as cm:
+        with self.assertRaises(BitsError) as cm:
           doClean(workDir="sw", architecture="osx_x86-64", aggressiveCleanup=True, dryRun=False)
-        self.assertEqual(cm.exception.code, 1)
+        self.assertEqual(cm.exception.exit_code, 1)
+        self.assertEqual(cm.exception.message, "clean: %d of %d directories could not be deleted"
+                         % (len(files_to_delete), len(files_to_delete)))
         # Make sure the function still attempts to delete all of the
         # directories, even if some fail.
         self.assertEqual(mock_shutil.rmtree.mock_calls, remove_files_calls)

@@ -142,7 +142,7 @@ class InitTestCase(unittest.TestCase):
         architecture = "slc7_x86-64",
         environment = {},
       )
-      self.assertRaises(SystemExit, doInit, args)
+      self.assertIsNone(doInit(args))
       self.assertEqual(mock_info.mock_calls, [call('This will initialise local checkouts for %s\n--dry-run / -n specified. Doing nothing.', 'zlib,AliRoot')])
 
     @patch("bits_helpers.init.banner")
@@ -215,6 +215,28 @@ def _cfg_args(**kwargs):
     return Namespace(**defaults)
 
 
+class InitFailureTest(unittest.TestCase):
+    """What stops `bits init` is a BitsError with its reason."""
+
+    def test_a_group_the_registry_does_not_have(self):
+        from bits_helpers.errors import BitsError
+        args = Namespace(pkgname="nosuch.bits", dryRun=False, develPrefix=".")
+        with patch("bits_helpers.repo_provider.resolve_registry_repo", return_value=None), \
+             self.assertRaisesRegex(BitsError, "cannot resolve nosuch.bits in the provider registry"):
+            doInit(args)
+
+    def test_a_directory_that_cannot_be_made(self):
+        from bits_helpers.errors import BitsError
+        with tempfile.TemporaryDirectory() as d:
+            blocker = os.path.join(d, "file")
+            open(blocker, "w").close()
+            args = Namespace(pkgname="zlib", dryRun=False, dist={"repo": "a/b", "ver": "m"},
+                             develPrefix=os.path.join(blocker, "sub"), referenceSources=d)
+            with self.assertRaises(BitsError) as failed:
+                doInit(args)
+            self.assertIn(blocker, failed.exception.message)
+
+
 class ExplicitRcKeysTest(unittest.TestCase):
     """Unit tests for the _explicit_rc_keys() helper."""
 
@@ -270,10 +292,7 @@ class ConfigModeDispatchTest(unittest.TestCase):
             dist={"repo": "alisw/alidist", "ver": "master"},
             dryRun=True,
         )
-        try:
-            doInit(args)
-        except SystemExit:
-            pass
+        doInit(args)
         mock_cfg.assert_not_called()
 
 
