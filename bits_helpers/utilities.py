@@ -188,6 +188,40 @@ def resolve_links_path(architecture, package):
   return "/".join(("TARS", architecture, package))
 
 
+def _pkg_install_path(workDir, architecture, spec):
+  """Return the path ``<workDir>/<arch>[/<family>]/<pkg>/<ver>[-<rev>]``.
+
+  *architecture* should already be the *effective* architecture for *spec*
+  (i.e. the result of ``effective_arch(spec, build_arch)``).  Callers are
+  responsible for that substitution so that shared packages (``architecture:
+  share``) install under ``sw/share/…`` rather than the build platform.
+
+  When ``spec["pkg_family"]`` is also set the family directory is inserted
+  between the architecture and the package name.  When it is empty the legacy
+  two-level layout ``<arch>/<pkg>/<version>-<revision>`` is preserved.
+
+  Uses :func:`ver_rev` so that packages with ``force_revision: ""`` in their
+  defaults profile install under ``<version>/`` rather than
+  ``<version>-<revision>/``.
+  """
+  family = spec.get("pkg_family", "")
+  if family:
+    return join(workDir, architecture, family, spec["package"], ver_rev(spec))
+  return join(workDir, architecture, spec["package"], ver_rev(spec))
+
+
+def build_work_dir(spec, args):
+  """Where a package's BUILD/ tree is: $BITS_BUILD_WORK_DIR, else the work dir. A
+  devel package and a --docker build (its container builds in the work dir) ignore it."""
+  if spec["is_devel_pkg"] or getattr(args, "docker", False):
+    return args.workDir
+  return os.environ.get("BITS_BUILD_WORK_DIR") or args.workDir
+
+
+def _devel_suffix(spec, args):
+  return "-" + args.develPrefix if "develPrefix" in args and spec["is_devel_pkg"] else ""
+
+
 def is_virtual_package(spec):
     """True for packages that carry no publishable binary artifact and so must
     never be uploaded to the store, published to CVMFS, or recalled from the
