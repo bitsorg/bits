@@ -11,7 +11,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import certify, compliance, orchestrated, publish, stale_boms, certify_cmd
+from bits_helpers import compliance, orchestrated, stale_boms, certify_cmd, sign_cmd
 
 MARKER = {"issuer": "bits-orchestrator/bkt", "manifests": "MANIFESTS/common-manifest",
           "since": "2026-10-20T08:00:00Z"}
@@ -243,13 +243,13 @@ class SignTest(unittest.TestCase):
     def test_sign_refuses_a_store_the_orchestrator_signs(self):
         with patch("bits_helpers.orchestrated.for_store", return_value=MARKER):
             with self.assertRaisesRegex(_Parser.Error, "bits-orchestrator/bkt signs"):
-                certify._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())
+                sign_cmd._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())
 
     def test_sign_refuses_a_store_that_cannot_say(self):
         with patch("bits_helpers.orchestrated.for_store",
                    side_effect=orchestrated.Unknown("x")):
             with self.assertRaisesRegex(_Parser.Error, "cannot tell"):
-                certify._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())
+                sign_cmd._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())
 
 
 class EnforceTest(unittest.TestCase):
