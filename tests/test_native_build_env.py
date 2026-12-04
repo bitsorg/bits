@@ -30,7 +30,7 @@ class NativeBuildEnvTest(unittest.TestCase):
     command = 'echo "${CI_JOB_TOKEN:-none} ${BITS_STORE_TOKEN:-none} ${HOME:+home}" > %s; exit 3' % out
     with patch.dict(os.environ, {"BITS_DIST_HASH": "0123456789", "CI_JOB_TOKEN": "t0k",
                                  "BITS_STORE_TOKEN": "s3cr"}), \
-         patch("bits_helpers.build.detectArch", return_value="el9"), \
+         patch("bits_helpers.build_failure.detectArch", return_value="el9"), \
          patch("bits_helpers.monitor.note_build"):
       runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, command, None, work, work, None)
     with open(out) as f:

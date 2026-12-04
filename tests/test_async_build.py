@@ -668,7 +668,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def test_summary_lists_direct_and_cascaded(self):
-        from bits_helpers.build import write_failure_summary
+        from bits_helpers.build_failure import write_failure_summary
         sched = self._Sched(
             fails=[{"package": "motif@2.3.8", "log": "/sw/BUILD/motif-latest/log",
                     "excerpt": "  Matched error lines (last 1):\n    err: boom"}],
@@ -692,7 +692,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
         self.assertIn("build:motif", Path(full).read_text())
 
     def test_banner_lists_each_failed_package_log(self):
-        from bits_helpers.build import report_failure_summary
+        from bits_helpers.build_failure import report_failure_summary
         sched = self._Sched(
             fails=[{"package": "zlib@1.3.1", "log": "/scratch/BUILD/zlib-latest/log"},
                    {"package": "motif@2.3.8", "log": "/sw/BUILD/motif-latest-dev/log"}],
@@ -708,13 +708,13 @@ class WriteFailureSummaryTest(unittest.TestCase):
         self.assertIn(os.path.join(self.dir, "LOGS", ARCH, "build-summary.log"), text)
 
     def test_success_has_no_failure_banner(self):
-        from bits_helpers.build import report_failure_summary
-        with patch("bits_helpers.build.info") as info:
+        from bits_helpers.build_failure import report_failure_summary
+        with patch("bits_helpers.build_failure.info") as info:
             report_failure_summary(self.dir, self._Sched([], {}), ARCH)
         info.assert_not_called()
 
     def test_no_failures_writes_nothing(self):
-        from bits_helpers.build import write_failure_summary
+        from bits_helpers.build_failure import write_failure_summary
         self.assertEqual(write_failure_summary(self.dir, self._Sched([], {}), "el9_x86-64"),
                          (None, None))
         self.assertFalse(os.path.exists(
@@ -743,7 +743,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
                                                      "BITS_DIST_HASH": "0123456789"}), \
                              patch("bits_helpers.build.execute",
                                    side_effect=lambda cmd, printer, **kw: printer("bits:stage:recipe") or 7), \
-                             patch("bits_helpers.build.detectArch", return_value=ARCH), \
+                             patch("bits_helpers.build_failure.detectArch", return_value=ARCH), \
                              patch("bits_helpers.monitor.note_build"):
                             if builders == 1:
                                 with self.assertLogs("bits", level="ERROR") as logs:
@@ -773,7 +773,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
             ran = []
             with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
                  patch("bits_helpers.build.execute", side_effect=lambda cmd, printer, **kw: ran.append(cmd) or 7), \
-                 patch("bits_helpers.build.detectArch", return_value=ARCH), \
+                 patch("bits_helpers.build_failure.detectArch", return_value=ARCH), \
                  patch("bits_helpers.args._rootless_podman_controllers", return_value=ctrls), \
                  patch("bits_helpers.monitor.note_build"):
                 runBuildCommand(sched, "zlib", {"zlib": spec}, args,
@@ -799,7 +799,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
         sched.log = MagicMock()
         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
              patch("bits_helpers.build.execute", side_effect=execute), \
-             patch("bits_helpers.build.detectArch", return_value=ARCH), \
+             patch("bits_helpers.build_failure.detectArch", return_value=ARCH), \
              patch("bits_helpers.monitor.note_build"):
             message = runBuildCommand(sched, "zlib", {"zlib": spec}, args, "exit 1", None,
                                       self.dir, self.dir, None)

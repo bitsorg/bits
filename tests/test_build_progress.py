@@ -116,7 +116,7 @@ class BuildProgressTest(unittest.TestCase):
         with patch.object(build, "info", messages.append), \
              patch.object(build, "execute", side_effect=lambda cmd, printer, **kw: execute(cmd, printer=printer, **kw)), \
              patch.object(build, "doFinalSync") as sync, \
-             patch.object(build, "detectArch", return_value="slc7_x86-64"), \
+             patch("bits_helpers.build_failure.detectArch", return_value="slc7_x86-64"), \
              patch.dict("os.environ", {"BITS_DIST_HASH": "0" * 40}), \
              patch("bits_helpers.monitor.note_build"), \
              patch("bits_helpers.progress.tick"):

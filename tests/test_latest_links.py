@@ -41,7 +41,7 @@ class LatestLinksTest(unittest.TestCase):
             return rc
         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
              patch("bits_helpers.build.execute", side_effect=execute), \
-             patch("bits_helpers.build.detectArch", return_value=ARCH), \
+             patch("bits_helpers.build_failure.detectArch", return_value=ARCH), \
              patch("bits_helpers.build.doFinalSync"), \
              patch("bits_helpers.build.make_own_paths") as made, \
              patch("bits_helpers.monitor.note_build"):

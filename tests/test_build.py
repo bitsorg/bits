@@ -301,6 +301,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("os.path.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("os.path.isfile", new=MagicMock(side_effect=dummy_isfile))
     @patch("bits_helpers.build.dieOnError", new=MagicMock())
+    @patch("bits_helpers.build_failure.dieOnError", new=MagicMock())
     @patch("bits_helpers.packages.dieOnError", new=MagicMock())
     @patch("bits_helpers.defaults.dieOnError", new=MagicMock())
     @patch("bits_helpers.packages.warning")
@@ -862,7 +863,7 @@ class InitdotshDependencyOrderTest(unittest.TestCase):
 
 class AfterRecipeTest(unittest.TestCase):
     def test_the_error_after_a_successful_recipe_is_shown(self):
-        from bits_helpers.build import _after_recipe
+        from bits_helpers.build_failure import _after_recipe
         with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
             log.write("+ make\nbuilt\n")
             log.flush()
@@ -878,17 +879,17 @@ class AfterRecipeTest(unittest.TestCase):
             self.assertEqual(_after_recipe(quiet, log.name), ["(in bits' package step)", "tar: x: Cannot stat"])
 
     def test_only_the_end_of_a_large_log_is_read(self):
-        from bits_helpers import build
+        from bits_helpers import build_failure
         with tempfile.NamedTemporaryFile("wb", suffix=".log") as log:
             log.write(b"x" * 5000 + b" cut\r\n" + b"filler\n" * 400
                       + b"error: the cause\r\nmake: *** [all] Error 2\n")
             log.flush()
-            with patch.object(build, "LOG_TAIL_BYTES", 1000):
+            with patch.object(build_failure, "LOG_TAIL_BYTES", 1000):
                 with patch("builtins.open", wraps=open) as opened:
-                    excerpt = build._extract_error_excerpt(log.name)
-                    lines = build._log_tail(log.name)
-                    self.assertEqual(build._after_recipe(["make: *** [all] Error 2", "+ rsync",
-                                                          "rsync: not found"], log.name),
+                    excerpt = build_failure._extract_error_excerpt(log.name)
+                    lines = build_failure._log_tail(log.name)
+                    self.assertEqual(build_failure._after_recipe(["make: *** [all] Error 2", "+ rsync",
+                                                                  "rsync: not found"], log.name),
                                      ["rsync: not found"])
             self.assertIn("    error: the cause", excerpt)
             self.assertIn("    make: *** [all] Error 2", excerpt)
@@ -897,7 +898,7 @@ class AfterRecipeTest(unittest.TestCase):
             self.assertTrue(all(call.args[1] == "rb" for call in opened.call_args_list))
 
     def test_a_cut_at_a_line_start_keeps_that_line(self):
-        from bits_helpers.build import _log_tail
+        from bits_helpers.build_failure import _log_tail
         with tempfile.NamedTemporaryFile("wb", suffix=".log") as log:
             log.write(b"first\nsecond\nthird\n")
             log.flush()
@@ -907,7 +908,7 @@ class AfterRecipeTest(unittest.TestCase):
             self.assertEqual(_log_tail(log.name, 19), ["first\n", "second\n", "third\n"])
 
     def test_a_failure_before_the_recipe_shows_its_own_lines(self):
-        from bits_helpers.build import _script_failure
+        from bits_helpers.build_failure import _script_failure
         out = ["bits:stage:prepare",
                "/sw/GCC/etc/profile.d/init.sh: line 5: /sw/defaults-release/v1-1/etc/profile.d/init.sh: "
                "No such file or directory", "bits: done building"]
