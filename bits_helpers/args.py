@@ -980,49 +980,6 @@ def add_sbom_arguments(subparsers, ctx):
   return sbom_parser
 
 
-def add_upgrade_arguments(subparsers, ctx):
-  """`bits upgrade` — set new package versions in the recipes, in place."""
-  up = subparsers.add_parser(
-      "upgrade",
-      help="set new versions of packages in the recipes, in place",
-      description=(
-          "Resolve PACKAGE as bits build would, find the file that sets each chosen "
-          "package's version (its recipe, the defaults profile whose overrides pin it, "
-          "or the recipe whose requires pin it) and set the new version, and a tag "
-          "that spells it. A file of a repository provider's cached checkout is first "
-          "copied, with its patches, into CONFIGDIR. The versions come from a plan exported "
-          "as CSV from bits-console (by default the newest upgrade-plan-*.csv in the current "
-          "directory) and --to. New tarball URLs, git tags and PyPI versions are checked; a "
-          "version with no tarball is built from a git tag instead when one is found. Exit "
-          "status 1 when a package is left for a hand edit or to check."),
-  )
-  up.add_argument("pkgname", nargs="+", metavar="PACKAGE",
-                  help="The package(s) the build builds; a .csv file among them is the plan (as --plan).")
-  up.add_argument("--to", dest="to", action="append", default=[], metavar="PACKAGE=VERSION",
-                  help="A package and its new version (repeatable).")
-  up.add_argument("--plan", metavar="FILE", default=None,
-                  help=("An upgrade plan exported as CSV from the console's Plan view (default: the "
-                        "newest upgrade-plan-*.csv in the current directory, unless only --to is given)."))
-  up.add_argument("--wave", dest="waves", type=int, action="append", default=[], metavar="N",
-                  help="A wave of a release line's plan to take (repeatable; default: every wave).")
-  up.add_argument("--line", metavar="LINE", default=None,
-                  help="The release line to take from a converged plan.")
-  ctx.defaults(up, help="Defaults profile(s), as for the build; use :: to combine. Default: %(default)s.")
-  ctx.architecture(up, help="Architecture, as for the build. Default: %(default)s.")
-  ctx.config_dir(up, help="The recipe directory, as for the build; copies go there. Default: %(default)s.")
-  ctx.work_dir(up, help="Work directory, as for the build. Default: %(default)s.")
-  up.add_argument("--set", dest="variables", action="append", default=[], metavar="NAME=VALUE",
-                  help="As for the build (e.g. release=LCG_110) (repeatable).")
-  ctx.search_path(up)
-  up.add_argument("--hold", action="append", default=[], metavar="PACKAGE",
-                  help=("Keep PACKAGE in its release series (e.g. Python 3.13.x): a version beyond "
-                        "it is replaced by the newest release in the series, looked up on PyPI or in its "
-                        "git tags even with --no-check (repeatable)."))
-  up.add_argument("--no-check", dest="no_check", action="store_true", default=False,
-                  help="Do not check the new sources (URLs, git tags, PyPI).")
-  return up
-
-
 def add_build_arguments(subparsers, ctx):
   """`bits build` — build a package."""
   build_parser = subparsers.add_parser("build", help="build a package",
@@ -1580,6 +1537,7 @@ def doParseArgs():
   from bits_helpers.init import add_init_arguments
   from bits_helpers.rpm import add_rpm_arguments
   from bits_helpers.stats import add_stats_arguments
+  from bits_helpers.upgrade_cmd import add_upgrade_arguments
   from bits_helpers.verify import add_verify_arguments
 
   # Per-command argument registration lives in the add_*_arguments() functions;
