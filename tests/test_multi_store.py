@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import sync
+from bits_helpers import sync, certify_cmd, publish_cmd
 
 ARCH = "slc9_x86-64"
 SPEC = {"package": "zlib", "version": "1.3", "remote_hashes": ["aa" * 20], "cachedTarball": ""}
@@ -210,22 +210,20 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
                                  fromManifest=None, package=None, publishView=None), **kw))
 
   def test_publish_goes_to_every_store(self):
-    from bits_helpers import publish
-    with patch.object(publish, "_publish_from_manifest") as pub:
-      publish.doPublish(self._args(publishStore="b3://a, b3://b"), MagicMock())
+    with patch.object(publish_cmd, "_publish_from_manifest") as pub:
+      publish_cmd.doPublish(self._args(publishStore="b3://a, b3://b"), MagicMock())
     self.assertEqual([c.args[2] for c in pub.call_args_list], ["b3://a", "b3://b"])
 
   def test_certify_publishes_everywhere_and_certifies_the_first(self):
-    from bits_helpers import publish
     bom = lambda sha: [(ARCH, {"packages": [{"hash": "h1", "tarball_sha256": sha}]})]
     args = self._args(publishStore="b3://a,b3://b", approval="passkey", certifyGroup=None)
-    with patch.object(publish, "_orchestrator_marker", return_value={"manifests": "m"}) as mark, \
-         patch.object(publish, "_publish_from_manifest",
+    with patch.object(certify_cmd, "_orchestrator_marker", return_value={"manifests": "m"}) as mark, \
+         patch.object(certify_cmd, "_publish_from_manifest",
                       side_effect=[("bid", bom("x"), {}), ("bid", bom("y"), {})]) as pub, \
-         patch.object(publish, "_preapprove_build") as approve, \
-         patch.object(publish, "warning") as warn, \
+         patch.object(certify_cmd, "_preapprove_build") as approve, \
+         patch.object(certify_cmd, "warning") as warn, \
          patch("bits_helpers.orchestrated.describe", return_value="the orchestrator"):
-      publish.doCertify(args, MagicMock())
+      certify_cmd.doCertify(args, MagicMock())
     self.assertEqual(mark.call_args.args[0], "b3://a")
     self.assertEqual([c.args[2] for c in pub.call_args_list], ["b3://a", "b3://b"])
     self.assertEqual(approve.call_args.args[3], bom("x"))           # the first store's

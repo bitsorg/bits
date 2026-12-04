@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits_helpers import publish
+from bits_helpers import publish_cmd
 from bits_helpers.checksum import checksum_file
 
 
@@ -47,13 +47,13 @@ class PackageTmpTest(unittest.TestCase):
                            prepubPath=None, prepubWebhook=None, prepubPollInterval=10,
                            prepubTimeout=60, prepubNoVerifyTls=False, dryRun=False)
     tars = []
-    with patch.object(publish, "_find_installroot", return_value=root), \
+    with patch.object(publish_cmd, "_find_installroot", return_value=root), \
          patch("bits_helpers.cvmfs_publish.signed_index", return_value={}), \
          patch.object(tempfile, "tempdir", systmp), \
-         patch.object(publish, "_publish_tree",
+         patch.object(publish_cmd, "_publish_tree",
                       lambda tree, *a, **kw: tars.append(kw.get("tmp_dir"))):
       try:
-        publish.doPublish(args, Parser())
+        publish_cmd.doPublish(args, Parser())
       except SystemExit:
         pass
     return work, systmp, tars

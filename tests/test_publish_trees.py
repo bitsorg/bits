@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers.publish import _PrepubConfig, _publish_tree, _resolve_repo_subpath
+from bits_helpers.publish_cmd import _PrepubConfig, _publish_tree, _resolve_repo_subpath
 
 
 class _Parser:

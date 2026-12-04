@@ -11,7 +11,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import certify, compliance, orchestrated, publish, stale_boms
+from bits_helpers import certify, compliance, orchestrated, publish, stale_boms, certify_cmd
 
 MARKER = {"issuer": "bits-orchestrator/bkt", "manifests": "MANIFESTS/common-manifest",
           "since": "2026-10-20T08:00:00Z"}
@@ -187,10 +187,10 @@ class CertifyTest(unittest.TestCase):
     def run_certify(self, marker, up=None, **over):
         bom = [("el9", {"build_id": "bid", "packages": []})]
         up = up or MagicMock(return_value=("bid", bom, {}))
-        with patch.object(publish, "_orchestrator_marker", return_value=marker), \
-             patch.object(publish, "_publish_from_manifest", up), \
+        with patch.object(certify_cmd, "_orchestrator_marker", return_value=marker), \
+             patch.object(certify_cmd, "_publish_from_manifest", up), \
              patch("bits_helpers.sign_console.preapprove_via_console") as pre:
-            publish.doCertify(self.args(**over), _Parser())
+            certify_cmd.doCertify(self.args(**over), _Parser())
         return pre, up
 
     def test_the_preapproval_is_the_end(self):
@@ -213,8 +213,8 @@ class CertifyTest(unittest.TestCase):
     def test_a_store_that_cannot_say_has_no_marker(self):
         with patch("bits_helpers.orchestrated.for_store",
                    side_effect=orchestrated.Unknown("cannot read")), \
-             patch.object(publish, "warning") as warn:
-            self.assertIsNone(publish._orchestrator_marker("b3://bkt", "/tmp/sw", "el9"))
+             patch.object(certify_cmd, "warning") as warn:
+            self.assertIsNone(certify_cmd._orchestrator_marker("b3://bkt", "/tmp/sw", "el9"))
         self.assertIn("cannot read", str(warn.call_args[0][1]))
 
     def test_the_retired_options_still_parse(self):

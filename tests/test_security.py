@@ -74,7 +74,7 @@ class TestPkgIdSlashReplacement(unittest.TestCase):
     """
 
     def _call(self, package, version_dir="1.0-1", architecture="slc7_x86-64"):
-        from bits_helpers.publish import _pkg_id
+        from bits_helpers.publish_cmd import _pkg_id
         return _pkg_id(package, version_dir, architecture)
 
     def test_normal_package_unchanged(self):

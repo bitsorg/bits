@@ -20,6 +20,8 @@ import unittest
 from unittest.mock import patch
 
 import bits_helpers.publish as publish
+import bits_helpers.certify_cmd as certify_cmd
+import bits_helpers.publish_cmd as publish_cmd
 import bits_helpers.sync as sync
 from bits_helpers.provenance import build_id_from_manifest
 from bits_helpers.utilities import resolve_store_path
@@ -80,7 +82,7 @@ class TestPublishFromManifest(unittest.TestCase):
         p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
         p.start()
         self.addCleanup(p.stop)
-        marker = patch.object(publish, "_orchestrator_marker", return_value=None)
+        marker = patch.object(certify_cmd, "_orchestrator_marker", return_value=None)
         marker.start()                         # the stores here have no orchestrator
         self.addCleanup(marker.stop)
         self.tmp = tempfile.mkdtemp()
@@ -266,10 +268,10 @@ class TestPublishFromManifest(unittest.TestCase):
             prepubWebhook=None, prepubPollInterval=10, prepubTimeout=1800,
             prepubNoVerifyTls=False, dryRun=False,
         )
-        with patch.object(publish, "_find_installroot",
+        with patch.object(publish_cmd, "_find_installroot",
                           side_effect=AssertionError("must gate BEFORE locating "
                                                      "the install tree")):
-            publish.doPublish(args, _Parser())   # returns without publishing
+            publish_cmd.doPublish(args, _Parser())   # returns without publishing
 
     def test_partial_publish_writes_no_bom(self):
         # If any package fails to upload, no BOM manifest is emitted (a partial
@@ -308,19 +310,19 @@ class TestPublishFromManifest(unittest.TestCase):
         return SimpleNamespace(**base)
 
     def _certify(self, args, published=None, marker=MARKER):
-        with patch.object(publish, "_orchestrator_marker", return_value=marker), \
-             patch.object(publish, "_publish_from_manifest", return_value=published) as up, \
+        with patch.object(certify_cmd, "_orchestrator_marker", return_value=marker), \
+             patch.object(certify_cmd, "_publish_from_manifest", return_value=published) as up, \
              patch("bits_helpers.sign_console.preapprove_via_console") as pre:
-            publish.doCertify(args, _Parser())
+            certify_cmd.doCertify(args, _Parser())
         return up, pre
 
     def test_publish_only_uploads_even_with_certify_defaults(self):
         # `bits publish` never asks for an approval, whatever the defaults configure.
         system = {"certify_group": "ship", "console_url": "https://c"}
-        with patch.object(publish, "_publish_from_manifest",
+        with patch.object(publish_cmd, "_publish_from_manifest",
                           return_value=("bid", [], system)) as up, \
              patch("bits_helpers.sign_console.preapprove_via_console") as pre:
-            publish.doPublish(self._dopublish_args(), _Parser())
+            publish_cmd.doPublish(self._dopublish_args(), _Parser())
         up.assert_called_once()
         pre.assert_not_called()
 

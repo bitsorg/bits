@@ -261,148 +261,13 @@ def add_version_arguments(subparsers, ctx):
                                            "date) and the architecture. Same as --version.")
 
 
-def add_publish_arguments(subparsers, ctx):
-  """`bits publish` — copy, relocate, and hand a built package to cvmfs-prepub."""
-  publish_parser = subparsers.add_parser(
-      "publish",
-      help="copy, relocate, and hand a built package to cvmfs-prepub",
-      description=(
-          "Copies the immutable installation from WORKDIR, relocates it to the "
-          "final CVMFS target path, and submits the result to the cvmfs-prepub "
-          "service (--prepub-url) for ingestion into CVMFS."
-      ),
-  )
-  # Options for the publish command
-  add_dry_run_help(publish_parser, "Show what would be published, without submitting anything.")
-  publish_parser.add_argument("package", metavar="PACKAGE", nargs="?", default=None,
-                              help="Name of the package to publish. With --release-view, optional: names "
-                                   "the release's top package to pick its build_id when the build area "
-                                   "holds more than one.")
-  publish_parser.add_argument("version", metavar="VERSION", nargs="?", default=None,
-                              help="Version (and optional revision) to publish. Defaults to the latest build.")
-  publish_parser.add_argument("--release-view", "--view", dest="publishView", metavar="NAME",
-                              default=None, action=_WarnAliasAction,
-                              help="Instead of a package, publish the merged VIEW for a release to "
-                                   "<cvmfs-target>/Views/NAME-<build_id>/<arch>/. The build_id is read "
-                                   "from the packages' .meta.json, not given here.")
-  publish_parser.add_argument("--cvmfs-target", dest="cvmfsTarget", required=False, metavar="PATH",
-                              help="Absolute path the package will occupy on CVMFS (e.g. /cvmfs/sft.cern.ch/lcg/releases/absl/20230802.1/x86_64-el9). With --release-view, the CVMFS root the Views/ tree lives under.")
-  publish_parser.add_argument("--module-target", dest="moduleTarget", metavar="PATH", default=None,
-                              help="CVMFS path of the separate modules tree. When given (prepub path), "
-                                   "the package's etc/modulefiles are tar'd and published as an "
-                                   "independent job here, since modulefiles live in a different tree "
-                                   "(module_dir) from the payload.")
-  ctx.work_dir(publish_parser,
-               help="bits work directory containing the installed packages. Default: %(default)s.")
-  ctx.architecture(publish_parser,
-                   help="Target architecture. Default: %(default)s.")
-  ctx.arch_defaults(publish_parser)
-  publish_parser.add_argument("--scratch-dir", dest="scratchDir", default=None, metavar="DIR",
-                              help="Directory for the temporary CVMFS working copy. Defaults to the work dir's TMP/.")
-  # `bits publish PACKAGE` is CVMFS-only. The single-package S3-store
-  # write moved to `bits store upload`; the bulk `--from-manifest` S3 upload below
-  # is unchanged. `--to`/`--write-store` were removed with the single-package s3 path.
-  publish_parser.add_argument("--manifest", "--from-manifest", dest="fromManifest", nargs="?",
-                              const="latest", default=None, metavar="MANIFEST",
-                              help=("Bulk-upload every package in a build manifest to the S3 store. "
-                                    "This is the default when no PACKAGE is given, so bare "
-                                    "'bits publish' uploads the latest manifest. Optionally give a "
-                                    "manifest file path; 'latest' (default) uses the newest under "
-                                    "WORKDIR/MANIFESTS. Use --store to pick the target."))
-  ctx.remote_store(publish_parser, dest="publishStore",
-                   help=("S3 store URL/bucket for --from-manifest, and where PACKAGE's "
-                         "tarball is fetched from when the work dir has none. Accepts an https URL "
-                         "(https://<host>/<bucket>), b3://<bucket>, or s3://<bucket>; "
-                         "several, comma-separated, each get the build. Default: %(default)s"))
-
-  # cvmfs-prepub direct-upload path (replaces the spool + bits-ingest + bits-publisher flow).
-  _prepub = publish_parser.add_argument_group(
-      "cvmfs-prepub direct upload",
-      "Upload the package directly to a running cvmfs-prepub service over HTTPS.  "
-      "Requires cvmfs-prepub ≥ 0.1.0.",
-  )
-  _prepub.add_argument("--prepub-url", dest="prepubUrl", default=None, metavar="URL",
-                       help=("Base URL of the cvmfs-prepub API (no trailing slash), e.g. "
-                             "https://prepub.example.org:8080.  Required for CVMFS publish."))
-  _prepub.add_argument("--prepub-token", dest="prepubToken", default=None, metavar="TOKEN",
-                       help=("Bearer token for the cvmfs-prepub API.  If omitted the value of the "
-                             "PREPUB_API_TOKEN environment variable is used; prefer it (on the "
-                             "command line the token shows in the process list)."))
-  _prepub.add_argument("--prepub-repo", dest="prepubRepo", default=None, metavar="REPO",
-                       help=("CVMFS repository name to pass to the API, e.g. software.cern.ch.  "
-                             "Derived automatically from --cvmfs-target when not specified."))
-  _prepub.add_argument("--prepub-path", dest="prepubPath", default=None, metavar="SUBPATH",
-                       help=("Lease sub-path relative to the repository root, e.g. atlas/24.0 "
-                             "(no leading slash).  Derived automatically from --cvmfs-target "
-                             "when not specified."))
-  _prepub.add_argument("--prepub-webhook", dest="prepubWebhook", default=None, metavar="URL",
-                       help="Optional webhook URL that cvmfs-prepub POSTs to on job completion.")
-  _prepub.add_argument("--prepub-poll-interval", dest="prepubPollInterval", type=int,
-                       default=10, metavar="SEC",
-                       help="Seconds between status polls while waiting for the job.  Default: 10.")
-  _prepub.add_argument("--prepub-timeout", dest="prepubTimeout", type=int,
-                       default=1800, metavar="SEC",
-                       help="Total seconds to wait for the job to reach a terminal state.  Default: 1800.")
-  _prepub.add_argument("--prepub-no-verify-tls", dest="prepubNoVerifyTls", action="store_true",
-                       default=False,
-                       help="Disable TLS certificate verification (self-signed certs / dev mode only).")
-  _prepub.add_argument("--prepub-bearer-auth", dest="prepubBearerAuth", action="store_true",
-                       default=False,
-                       help=("Send the token as 'Authorization: Bearer' instead of signing the "
-                             "request. Only for a cvmfs-prepub running auth_mode=bearer; the "
-                             "secret then travels on every request, so anyone who observes one "
-                             "holds publish rights until it is rotated. By default each request "
-                             "carries a per-request HMAC and the secret never leaves this host."))
-  return publish_parser
-
-
-def add_certify_arguments(subparsers, ctx):
-  """`bits certify` — make the latest (or a given) build trusted."""
-  p = subparsers.add_parser(
-      "certify",
-      help="make a build trusted: upload, approve with a passkey; bits-orchestrator certifies it",
-      description=(
-          "Make a build trusted for binary reuse. Uploads whatever is still missing "
-          "from the store (~/.bits/s3keys) and asks bits-console for a passkey approval "
-          "of this build (QR code + a code to compare, approved on your phone). The "
-          "store's bits-orchestrator then certifies it. Group and console URL default "
-          "from the defaults' `system:` block, so a configured community just runs "
-          "`bits certify`."
-      ),
-  )
-  p.add_argument("--manifest", "--from-manifest", dest="fromManifest", nargs="?",
-                 const="latest", default="latest", metavar="MANIFEST",
-                 help="Build manifest to certify: a file path, or 'latest' (default, newest under WORKDIR/MANIFESTS).")
-  p.add_argument("--group", dest="certifyGroup", metavar="GROUP", default=None,
-                 help="Group to certify for (manifests/<group>/). Default: `system: certify_group:`.")
-  for retired in ("--manifests-remote", "--ref", "--gitlab-token", "--certifier"):
-    p.add_argument(retired, action=_RetiredAction, help=argparse.SUPPRESS,
-                   const="bits-orchestrator certifies, the merge request is retired")
-  p.add_argument("--approval", dest="approval", choices=("passkey", "none"), default="passkey",
-                 help=("passkey (default): wait for a passkey approval via bits-console. "
-                       "none: only publish — for a build approved elsewhere (a console build)."))
-  p.add_argument("--console", dest="console", metavar="URL", default=None,
-                 help=("bits-console URL for the approval (default: $BITS_CONSOLE_URL, `system: console_url:`, "
-                       "then the site's console.backend_url)."))
-  p.add_argument("--console-cafile", dest="consoleCafile", metavar="PEM", default=None,
-                 help="CA bundle for the console when it is not in this host's trust store (e.g. the CERN CA).")
-  p.add_argument("--console-insecure", dest="consoleInsecure", action="store_true", default=False,
-                 help="Allow http:// / skip TLS verification to the console (trusted testbed only).")
-  ctx.remote_store(p, dest="publishStore",
-                   help="S3 store the build is uploaded to / checked in; several, comma-"
-                        "separated, each get it, the first is certified. Default: %(default)s")
-  ctx.work_dir(p, help="Work directory holding MANIFESTS/ and the build. Default: %(default)s")
-  ctx.architecture(p, help="Architecture of the build. Default: detected")
-  ctx.arch_defaults(p)
-  return p
-
-
 def doParseArgs():
   detectedArch = detectArch()
   # Each command's options are defined next to the command. Imported here, when
   # the parser is built: args.py itself does not depend on the command modules.
   from bits_helpers.brew_cmd import add_brew_arguments
   from bits_helpers.build_options import add_build_arguments
+  from bits_helpers.certify_cmd import add_certify_arguments
   from bits_helpers.checksums_cmd import add_checksums_arguments
   from bits_helpers.clean import add_clean_arguments
   from bits_helpers.compliance import add_compliance_arguments
@@ -412,6 +277,7 @@ def doParseArgs():
   from bits_helpers.doctor_cmd import add_doctor_arguments
   from bits_helpers.init import add_init_arguments
   from bits_helpers.prune_cmd import add_prune_arguments
+  from bits_helpers.publish_cmd import add_publish_arguments
   from bits_helpers.rpm import add_rpm_arguments
   from bits_helpers.sbom_cmd import add_sbom_arguments
   from bits_helpers.sign_cmd import add_sign_arguments

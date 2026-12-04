@@ -13,7 +13,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits_helpers import publish
+from bits_helpers import publish, publish_cmd
 from bits_helpers.checksum import checksum_file
 
 H = "5a" * 20
@@ -94,11 +94,11 @@ class TarballTest(unittest.TestCase):
     def publish_tree(tree, *a, **kw):
       published.update({os.path.relpath(os.path.join(dp, f), tree): read(os.path.join(dp, f))
                         for dp, _d, fs in os.walk(tree) for f in fs})
-    with patch.object(publish, "_find_installroot", return_value=self.root), \
+    with patch.object(publish_cmd, "_find_installroot", return_value=self.root), \
          patch("bits_helpers.cvmfs_publish.signed_index", return_value=signed or {}) as idx, \
          patch("bits_helpers.cvmfs_publish.fetch_store_tarball", fetch), \
-         patch.object(publish, "_publish_tree", publish_tree):
-      publish.doPublish(args, Parser())
+         patch.object(publish_cmd, "_publish_tree", publish_tree):
+      publish_cmd.doPublish(args, Parser())
     if not dry_run:
       self.assertEqual(idx.call_args[0][2], ["el9"])
     return published
@@ -176,7 +176,7 @@ class TarballTest(unittest.TestCase):
     for local in (True, False):
       if local:
         self.keep_in_work_dir()
-      with patch.object(publish, "banner") as said:
+      with patch.object(publish_cmd, "banner") as said:
         self.assertEqual(self.publish(dry_run=True), {})
       text = said.call_args[0][0] % said.call_args[0][1:]
       self.assertIn("would publish", text)
@@ -192,7 +192,7 @@ class TarballTest(unittest.TestCase):
     write(tar, "")
     self.record(checksum_file(tar), package="foo")
     with patch("bits_helpers.cvmfs_publish.signed_index", return_value={}):
-      got = publish._package_tarball(SimpleNamespace(), self.work, root, "externals/foo",
+      got = publish_cmd._package_tarball(SimpleNamespace(), self.work, root, "externals/foo",
                                      "1.0-1", os.path.join(self.work, "fetch"))
     self.assertEqual(got, tar)
 
