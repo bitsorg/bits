@@ -331,6 +331,7 @@ Extra proof for 6.1–6.3: `--help` of the command is identical.
 | Step | Patch |
 |---|---|
 | 7.1a | Before any library raises: every entry point reports a `BitsError`. `errors.run(main)` in the ten one-liners of `bits`, `bitsStore`, `bitsModules`, eleven `__main__` blocks and the `cvmfs-stage` subprocess. **Done** |
+| 7.1b | `cvmfs_publish.py`: its 31 `raise SystemExit` are 19 `BitsError` and 12 `Refused`; `NotCertified` is a `Refused`. Before converting a module, `scripts/bits/reorg-audit-raises.py MODULE` lists the handlers above each raise: a module is converted only when none catches `Exception` alone, and a handler that names `SystemExit` alone gets `BitsError` too. A function called through a variable is not seen by the tool and is looked for by hand. **Done** |
 | 7.1 | `raise SystemExit` and `sys.exit` in libraries → `BitsError` or `UsageError`: `cvmfs_publish.py` first, then `publish`, `certify`, `sync`. `parser.error` stays only where the command line is parsed |
 | 7.2 | `print(…, file=sys.stderr)`, `sys.stderr.write` and literal `"WARNING: …"` → the logger. A `print` that is the command's output stays, marked `# output` |
 | 7.3 | The handlers that only `pass` or `continue`: narrow the type, or log at debug, or keep with a one-line reason. Trust, store and publish code first |
