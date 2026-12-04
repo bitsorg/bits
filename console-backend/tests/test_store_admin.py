@@ -53,7 +53,7 @@ class StoreAdminTest(unittest.TestCase):
             self.calls.append((url, params, headers, allow_redirects, session.trust_env))
             if isinstance(self.answer, Exception):
                 raise self.answer
-            return self.answer
+            return self.answer(url) if callable(self.answer) else self.answer
         p = mock.patch.object(requests.Session, "get", fake_get)
         p.start()
         self.addCleanup(p.stop)
@@ -98,13 +98,13 @@ class StoreAdminTest(unittest.TestCase):
             self.assertEqual((url, got), ("http://bits-store:8099/_admin/" + view, params))
 
     def test_refused(self):
-        for user, path, code in ((None, "/store-admin/summary", 401), ("alice", "/store-admin/summary", 403),
+        for user, path, code in ((None, "/store-admin/summary", 401), ("alice", "/store-admin/access", 403),
                                  ("bob", "/store-admin/summary", 403), ("carol", "/store-admin/upload", 404),
                                  ("carol", "/store-admin/objects?q=" + "x" * 3000, 400),
                                  ("carol", "/store-admin/objects?q=%zz", 400), ("carol", "/store-admin/objects?q=%ff", 400)):
             self.assertEqual(self.get(user, path).status_code, code, (user, path))
         self.assertEqual(self.calls, [])                         # bits-store never asked
-        self.assertIn(("store_admin_denied", {"user": "alice", "view": "summary", "principal": "human"}), self.audited)
+        self.assertIn(("store_admin_denied", {"user": "alice", "view": "access", "principal": "human"}), self.audited)
         self.assertEqual(main.store_admin.params("q=%C3%A9"), [("q", "\u00e9")])
         for bad in ("q=\u00e9", "q=%ff", "q=%z"):
             with self.assertRaises(ValueError, msg=bad):
@@ -113,6 +113,115 @@ class StoreAdminTest(unittest.TestCase):
         self.assertEqual(self.calls[-1][1], [("q", "A/b"), ("kept", "")])
         _configure(BITS_STORE_ADMIN_URL=None)
         self.assertEqual(self.get("carol", "/store-admin/summary").status_code, 503)
+
+    # A community admin (alice, of lcg): summary, objects, object and withdrawn, cut to
+    # lcg's folder of the gated bindings. bits-store answers here with others' too.
+    ACCESS = {"bindings": [{"prefix": "/store", "key_prefix": "TARS", "format": "tarballs", "public": True},
+                           {"prefix": "/restricted", "key_prefix": "RESTRICTED/", "format": "tarballs",
+                            "public": False, "gate": "group"}]}
+
+    def store(self, answers):
+        self.answer = lambda url: answers[url.rsplit("/_admin/", 1)[1]]
+
+    def token(self, call):
+        pub = Ed25519PrivateKey.from_private_bytes(ADMIN_SEED).public_key()
+        c = jwt.decode(call[2]["Authorization"].removeprefix("Bearer "), pub, algorithms=["EdDSA"],
+                       audience="example-site/store", issuer="https://bits.example.org")
+        return c["sub"], c["exp"] - c["iat"], c["cap"]
+
+    def test_a_community_admin_sees_their_folders(self):
+        lcg, atlas = "RESTRICTED/lcg/x86_64-el9/store/ab/abc/a.tar.gz", "RESTRICTED/atlas/x86_64-el9/store/cd/cde/b.tar.gz"
+        tally = lambda name, n: {"name": name, "objects": n, "bytes": 10 * n}
+        self.store({"summary": Answer(200, {"at": "t", "reads_since": None, "index_errors": 2, "volumes": [
+            {"volume": "s3", "where": "https://s3/b", "indexed": True, "listed": "t", "drift": {"missing": 1},
+             "objects": 99, "bytes": 990, "bindings": [
+                 {"prefix": "/store", "key_prefix": "TARS", "format": "tarballs", "public": True, "objects": 9,
+                  "bytes": 90, "read_lately": 1, "by": [tally("x86_64-el9", 9)], "certified": tally("", 1)},
+                 {"prefix": "/restricted", "key_prefix": "RESTRICTED", "format": "tarballs", "gate": "group",
+                  "objects": 9, "bytes": 90, "read_lately": 4, "by": [tally("atlas/x86_64-el9", 5),
+                                                                      tally("lcg/x86_64-el9", 3), tally("lcg/aarch64", 1)]}]},
+            {"volume": "src", "indexed": True, "bindings": [{"prefix": "/sources", "format": "sources", "objects": 7}]}]}),
+            "access": Answer(200, self.ACCESS),
+            "objects": Answer(200, {"objects": [{"key": lcg}, {"key": atlas}], "next": lcg}),
+            "object": Answer(200, {"key": lcg, "group": "lcg"}),
+            "withdrawn": Answer(200, {"withdrawn": [
+                {"binding": "/restricted", "sha256": "sha256:1", "key": lcg}, {"binding": "/restricted", "sha256": "sha256:2", "key": atlas},
+                {"binding": "/restricted", "sha256": "sha256:3"}, {"binding": "/store", "sha256": "sha256:4", "key": "TARS/lcg/x"},
+                {"binding": ["/restricted"], "key": lcg}, "x"]})})
+        r = self.get("alice", "/store-admin/summary")
+        self.assertEqual((r.status_code, r.json()), (200, {"at": "t", "reads_since": None, "volumes": [
+            {"volume": "s3", "indexed": True, "listed": "t", "objects": 4, "bytes": 40, "bindings": [
+                {"prefix": "/restricted", "key_prefix": "RESTRICTED", "format": "tarballs", "public": None, "gate": "group",
+                 "objects": 4, "bytes": 40, "by": [tally("lcg/x86_64-el9", 3), tally("lcg/aarch64", 1)]}]}]}))
+        self.assertEqual([c[0].rsplit("/", 1)[1] for c in self.calls], ["summary"])      # no access view asked
+        self.assertEqual(self.token(self.calls[0]), ("admin:alice", 60, [{"m": "GET", "p": "/_admin/summary"}]))
+        self.assertEqual([self.audited[-1][0]] + [self.audited[-1][1][k] for k in ("view", "communities", "asks")],
+                         ["store_token", "summary", "lcg", "/_admin/summary"])
+        r = self.get("alice", "/store-admin/objects?binding=%2Frestricted&under=lcg%2Fx86_64-el9&q=a")
+        self.assertEqual((r.status_code, r.json()), (200, {"objects": [{"key": lcg}], "next": lcg}))
+        (access, *_), (objects, params, *_) = self.calls[-2:]
+        self.assertEqual((access, objects, params), ("http://bits-store:8099/_admin/access", "http://bits-store:8099/_admin/objects",
+                                                     [("binding", "/restricted"), ("under", "lcg/x86_64-el9"), ("q", "a")]))
+        self.assertEqual([self.token(c)[2] for c in self.calls[-2:]],
+                         [[{"m": "GET", "p": "/_admin/access"}], [{"m": "GET", "p": "/_admin/objects"}]])
+        self.assertEqual(self.get("alice", "/store-admin/objects?binding=%2Frestricted&under=lcg").status_code, 200)
+        r = self.get("alice", "/store-admin/object?binding=%2Frestricted&key=" + lcg)
+        self.assertEqual((r.status_code, r.json()), (200, {"key": lcg, "group": "lcg"}))
+        r = self.get("alice", "/store-admin/withdrawn")
+        self.assertEqual((r.status_code, r.json()), (200, {"withdrawn": [{"binding": "/restricted", "sha256": "sha256:1", "key": lcg}]}))
+        self.assertEqual(self.get("carol", "/store-admin/withdrawn").json()["withdrawn"][1]["key"], atlas)  # control: all of it
+        self.assertEqual(self.get("carol", "/store-admin/summary").json()["volumes"][0]["where"], "https://s3/b")
+        self.assertNotIn("communities", self.audited[-1][1])                          # an overall admin's, as before
+        self.assertEqual(self.store_answer_error(), (400, {"error": "under"}))
+        me = {u: self.get(u, "/me").json()["store_views"] for u in ("alice", "bob", "carol")}
+        self.assertEqual(me, {"alice": ["summary", "objects", "object", "withdrawn"], "bob": [],
+                              "carol": list(store_admin.VIEWS)})
+        _configure(BITS_STORE_ADMIN_URL=None)                                          # no store: no page
+        self.assertEqual(self.get("alice", "/me").json()["store_views"], [])
+        _configure(BITS_ADMINS_POLICY="LCG @alice\nbad/name @alice\n* @carol")          # its folder: lower case
+        self.store({"access": Answer(200, self.ACCESS), "objects": Answer(200, {"objects": [], "next": ""})})
+        self.assertEqual(self.get("alice", "/store-admin/objects?binding=%2Frestricted&under=lcg").status_code, 200)
+        self.assertEqual(self.get("alice", "/store-admin/objects?binding=%2Frestricted&under=bad%2Fname").status_code, 403)
+
+    def test_which_bindings_are_gated(self):
+        # a gated tarballs binding with its own key prefix: not empty, holding no other's
+        b = lambda prefix, kp, **kw: dict(prefix=prefix, key_prefix=kp, format="tarballs", gate="group", **kw)
+        access = {"bindings": [b("/r", "R/"), b("/empty", ""), b("/outer", "X"), b("/inner", "X/lcg"),
+                               dict(b("/src", "S"), format="sources"), dict(b("/open", "O"), gate=""), "x", {"prefix": 1}]}
+        self.assertEqual(store_admin.gated(access), {"/r": "R", "/inner": "X/lcg"})
+        self.assertEqual(store_admin.folders({"/r": "R"}, "/r", ["lcg", "cms"]), ("R/lcg/", "R/cms/"))
+        self.assertEqual(store_admin.folders({"/r": "R"}, "/store", ["lcg"]), ())
+
+    def store_answer_error(self):
+        self.store({"access": Answer(200, self.ACCESS), "objects": Answer(400, {"error": "under"})})
+        r = self.get("alice", "/store-admin/objects?binding=%2Frestricted&under=lcg")   # bits-store's refusal passed on
+        return r.status_code, r.json()
+
+    def test_a_community_admin_is_refused_the_rest(self):
+        self.store({"access": Answer(200, self.ACCESS)})
+        for view in ("access", "gc", "gc/files", "gc/log", "problems", "git", "fills"):
+            self.assertEqual(self.get("alice", "/store-admin/" + view).status_code, 403, view)
+        self.assertEqual(self.get("bob", "/store-admin/summary").status_code, 403)       # no community
+        self.assertEqual(self.calls, [])
+        for path, code in (("objects?binding=%2Frestricted", 403), ("objects?binding=%2Frestricted&under=atlas", 403),
+                           ("objects?binding=%2Frestricted&under=lcgx", 403), ("objects?binding=%2Fstore&under=lcg", 403),
+                           ("objects?binding=%2Fnone&under=lcg", 403), ("objects?under=lcg", 403),
+                           ("objects?binding=%2Frestricted&under=lcg&binding=%2Fstore", 400),
+                           ("objects?binding=%2Frestricted&under=lcg&under=atlas", 400), ("objects?binding=%2Frestricted&under=LCG", 403),
+                           ("object?binding=%2Frestricted&key=RESTRICTED/lcg/x&key=RESTRICTED/atlas/x", 400),
+                           ("object?binding=%2Frestricted&key=RESTRICTED/atlas/x", 403),
+                           ("object?binding=%2Frestricted&key=RESTRICTED/lcgx/x", 403),
+                           ("object?binding=%2Frestricted&key=lcg/x", 403), ("object?binding=%2Fstore&key=TARS/lcg/x", 403)):
+            self.assertEqual(self.get("alice", "/store-admin/" + path).status_code, code, path)
+        self.assertEqual({c[0].rsplit("/", 1)[1] for c in self.calls}, {"access"})     # only which are gated asked
+        self.assertIn(("store_admin_denied", {"user": "alice", "view": "object", "principal": "human",
+                                              "why": "key: in your community's folder"}), self.audited)
+        self.store({"access": Answer(404, {"error": "not found"})})                    # gates unknown: the store's fault
+        for path in ("objects?binding=%2Frestricted&under=lcg", "withdrawn"):
+            self.assertEqual(self.get("alice", "/store-admin/" + path).status_code, 502, path)
+        self.answer = requests.ConnectionError("down")
+        self.assertEqual(self.get("alice", "/store-admin/objects?binding=%2Frestricted&under=lcg").status_code, 502)
+        self.assertEqual(self.put("alice", "/store-admin/withdraw", b'{"binding": "/restricted"}').status_code, 403)
 
     def test_the_stores_answers(self):
         self.answer = Answer(400, {"error": "limit"})

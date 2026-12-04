@@ -79,6 +79,11 @@ members of a `developers` subgroup of the community's subgroup in `BITS_ADMINS_G
 (`bits-admins/lcg/developers`), and `BITS_DEVELOPERS_POLICY` in the admins' format
 (`lcg @alice`, `lcg &group`); `GET /me` names their communities (`developer_groups`).
 
+The **Store** page reads bits-store's admin API (`GET /store-admin/<view>`): an overall
+admin all of it; a community's admins its summary, objects, object and withdrawn
+views, cut to their communities' folders of the gated bindings (`<key prefix>/<community>/`;
+a withdrawal without its object's key is not among them), and nothing else. `GET /me` lists the views a user may read (`store_views`).
+
 Every change of state is an **action**, of a kind with a JSON schema
 (`GET /ops/actions/catalogue`). A person who administers the action's community
 requests it (`POST /ops/actions`); kinds marked `requester` are approved by

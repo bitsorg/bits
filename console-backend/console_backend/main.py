@@ -714,8 +714,11 @@ def me(request: Request):
     if not data:
         raise HTTPException(401, "not authenticated")
     overall, groups = authz.admin_groups(data["user"], _resolved_policy(data["token"]))
+    store = (() if not settings.store_admin_configured() else store_admin.VIEWS if overall
+             else store_admin.COMMUNITY_VIEWS if groups else ())
     return {"user": data["user"], "overall_admin": overall, "admin_groups": groups,
-            "developer_groups": authz.developer_groups(data["user"], _resolved_developers(data["token"]))}
+            "developer_groups": authz.developer_groups(data["user"], _resolved_developers(data["token"])),
+            "store_views": list(store)}   # the Store page's views they may read (a community admin's: own)
 
 
 _MAX_BODY = 32 * 1024 * 1024   # 32 MiB cap on a submitted manifest
@@ -896,8 +899,9 @@ async def store_admin_sbom(pipeline: int, request: Request, build: str = ""):
 
 @app.get("/store-admin/{view:path}")
 async def store_admin_view(view: str, request: Request):
-    """bits-store's admin API, read only, for overall admins (the Store page): the
-    query passed on, a minute's admin token per request (audited as store tokens are)."""
+    """bits-store's admin API, read only (the Store page): all of it for overall admins;
+    for a community admin, COMMUNITY_VIEWS cut to their communities' folders. The query
+    passed on, with a minute's admin token per request (audited as store tokens are)."""
     if view not in store_admin.VIEWS:
         raise HTTPException(404, "no such view")
     if not settings.store_admin_configured():
@@ -905,19 +909,42 @@ async def store_admin_view(view: str, request: Request):
     data = await _current_async(request)
     if not data:
         raise HTTPException(401, "not authenticated")
-    overall, _ = authz.admin_groups(data["user"], await run_in_threadpool(_resolved_policy, data["token"]))
-    if not overall:
+    overall, groups = authz.admin_groups(data["user"], await run_in_threadpool(_resolved_policy, data["token"]))
+    if not overall and not (groups and view in store_admin.COMMUNITY_VIEWS):
         audit.record("store_admin_denied", user=data["user"], view=view, principal="human")
         raise HTTPException(403, "only a bits admin may see the store's admin views")
     try:
         pairs = store_admin.params(request.url.query)
     except ValueError as exc:
         raise HTTPException(400, "query: %s" % exc)
-    out = await run_in_threadpool(_sign_store_token, "admin:" + data["user"], "admin",
-                                  [("GET", "/_admin/**")], store_admin.TOKEN_TTL, "admin",
-                                  chained=False, view=view)                     # a read
+    url = settings.store_admin_url
+    groups = [g for g in (str(g).lower() for g in groups) if store_admin.COMMUNITY.fullmatch(g)]
+
+    def sign(path):                             # reads only
+        extra = {} if overall else {"communities": ",".join(groups), "asks": path}
+        return _sign_store_token("admin:" + data["user"], "admin", [("GET", path)], store_admin.TOKEN_TTL,
+                                 "admin", chained=False, view=view, **extra)["token"]
+
+    def ask():
+        if overall:
+            return store_admin.get(url, view, pairs, sign("/_admin/**"))
+        gates = {}
+        if view != "summary":                   # which bindings are gated: bits-store's access view
+            code, access = store_admin.get(url, "access", [], sign("/_admin/access"))
+            if code != 200:
+                raise store_admin.Unreachable("bits-store's access view answered %d" % code)
+            gates = store_admin.gated(access)
+        try:
+            mine = store_admin.scoped(view, pairs, gates, groups)
+        except ValueError as exc:
+            raise HTTPException(400, "query: %s" % exc)
+        except PermissionError as exc:
+            audit.record("store_admin_denied", user=data["user"], view=view, principal="human", why=str(exc))
+            raise HTTPException(403, "a community admin sees only their communities' folders (%s)" % exc)
+        code, body = store_admin.get(url, view, pairs, sign("/_admin/" + view))
+        return code, store_admin.own(view, body, gates, groups, mine) if code == 200 else body
     try:
-        code, body = await run_in_threadpool(store_admin.get, settings.store_admin_url, view, pairs, out["token"])
+        code, body = await run_in_threadpool(ask)
     except store_admin.Unreachable as exc:
         raise HTTPException(502, str(exc))
     if isinstance(body, str):                   # a collection's log

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** bits-console backend: a community's admins read bits-store's Store page views of their own builds (`GET /store-admin/{summary,objects,object,withdrawn}`): a gated binding's folder of their communities only (objects under it, an object in it, its withdrawals, its counts by architecture), each with a minute's admin token allowed that view alone; the rest, and every action, stays an overall admin's. `GET /me` lists the views a user may read (`store_views`), so the console shows the page to them.
 - **[Feature]** Orchestrator: what goes wrong in certifying is on the Failures page (`/ops/issues`, `/ops/failures`), once each, as source `certify`: a build's certification refused or failed (as a failure of its pipeline), a certifier action deferred for over a day, and a failed withdrawal, decertification, manifest repair or certifying step (package `certified-set`). It was only an event and the build's certification tag. An overall admin sees the `certified-set` ones on every community's page; a community's admins see that a certification was refused or failed, its reason only overall admins (as `/ops/certify`).
 
 # 0.8.0 — 2026-12-02
