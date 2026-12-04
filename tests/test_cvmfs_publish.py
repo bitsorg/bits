@@ -16,6 +16,7 @@ import io
 import json
 
 from bits_helpers.checksum import checksum_file
+from bits_helpers.errors import BitsError
 from bits_helpers.cvmfs_publish import (
     expand_tmpl, repo_relative_path, relativise_symlinks, sanitize,
     resolve_pkg_path, tree_fingerprint)
@@ -480,7 +481,7 @@ class TestStageTarReplaceOnConflict(unittest.TestCase):
 
     def test_no_retry_when_disabled(self):
         cp, calls, fake = self._patch([self.CONFLICT])
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(BitsError):
             self._call(cp, fake, replace_on_conflict=False)
         self.assertEqual(len(calls), 1)            # default add-only, never retries
 
@@ -488,7 +489,7 @@ class TestStageTarReplaceOnConflict(unittest.TestCase):
         # NEGATIVE CONTROL: same swissknife UNIQUE, but the path is NOT published
         # (duplicate inside the tar). --replace must not fire — nothing to delete.
         cp, calls, fake = self._patch([self.INTAR_DUP])
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(BitsError):
             self._call(cp, fake, replace_on_conflict=True)
         self.assertEqual(len(calls), 1)
         self.assertNotIn("--replace", calls[0])
@@ -497,14 +498,14 @@ class TestStageTarReplaceOnConflict(unittest.TestCase):
         # NEGATIVE CONTROL: a failure that is NOT the path-occupied conflict must
         # not delete anything, even with the flag on.
         cp, calls, fake = self._patch([self.OTHERFAIL])
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(BitsError):
             self._call(cp, fake, replace_on_conflict=True)
         self.assertEqual(len(calls), 1)
         self.assertNotIn("--replace", calls[0])
 
     def test_retry_failure_preserves_original_error(self):
         cp, calls, fake = self._patch([self.CONFLICT, self.OTHERFAIL])
-        with self.assertRaises(SystemExit) as cm:
+        with self.assertRaises(BitsError) as cm:
             self._call(cp, fake, replace_on_conflict=True)
         self.assertEqual(len(calls), 2)
         msg = str(cm.exception)
@@ -2089,7 +2090,7 @@ class TestSubmitIngest(unittest.TestCase):
     def test_oversized_tar_refused_before_upload(self):
         # prepub cuts an oversized upload off as a bare reset; refuse it first.
         sess, posted = self._sess(limit=10)
-        with self.assertRaises(SystemExit) as cm:
+        with self.assertRaises(BitsError) as cm:
             self._submit("http://limit", sess, size=100)
         self.assertIn("max_tar_size_gib", str(cm.exception))
         self.assertEqual(posted, [])
@@ -2215,7 +2216,7 @@ class TestSubmitIngest(unittest.TestCase):
     def test_reset_upload_says_why(self):
         import requests
         sess, _ = self._sess(post_exc=requests.ConnectionError("reset by peer"))
-        with self.assertRaises(SystemExit) as cm:
+        with self.assertRaises(BitsError) as cm:
             self._submit("http://reset", sess)
         self.assertIn("cut off by prepub", str(cm.exception))
 

@@ -27,6 +27,7 @@ import uuid
 
 from bits_helpers.arch import SHARED_ARCH
 from bits_helpers.checksum import file_hexdigest
+from bits_helpers.errors import BitsError, Refused
 from bits_helpers.files import safe_relpath, write_atomic
 
 # ── pure helpers (unit-testable, no I/O) ─────────────────────────────────────
@@ -259,12 +260,12 @@ def submit_staged(prepub_url, token, repo, path, staging_prefix, catalog_hash,
     resp = _submit(post, _pp._SUBMIT_ATTEMPTS if identity_path and not bearer_auth else 1,
                    requests.RequestException)
     if resp.status_code not in (200, 201, 202):
-        raise SystemExit("prepub staged submit failed: HTTP %s: %s"
-                         % (resp.status_code, resp.text[:400]))
+        raise BitsError("prepub staged submit failed: HTTP %s: %s"
+                        % (resp.status_code, resp.text[:400]))
     jid = (resp.json() or {}).get("job_id", "")
     if not jid:
-        raise SystemExit("prepub staged submit: no job_id in response: %s"
-                         % resp.text[:400])
+        raise BitsError("prepub staged submit: no job_id in response: %s"
+                        % resp.text[:400])
     return jid
 
 
@@ -370,9 +371,9 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
     size = os.path.getsize(tar_file)
     limit = _prepub_max_tar(session, prepub_url)
     if limit and size > limit:
-        raise SystemExit("tar is %s, over prepub's per-package limit of %s"
-                         " (max_tar_size_gib on the prepub node)"
-                         % (_human(size), _human(limit)))
+        raise BitsError("tar is %s, over prepub's per-package limit of %s"
+                        " (max_tar_size_gib on the prepub node)"
+                        % (_human(size), _human(limit)))
     tar_sha256 = file_hexdigest(tar_file)
     # The signed set MUST equal the fields prepub parses, or the digest differs
     # and the publish 401s (reads as auth failure). tar itself is not signed —
@@ -429,18 +430,18 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
         resp = _submit(post, _pp._SUBMIT_ATTEMPTS if identity_path and not bearer_auth else 1,
                        requests.ConnectTimeout)
     except requests.ConnectTimeout as exc:
-        raise SystemExit("prepub at %s did not answer (%s)" % (prepub_url, exc))
+        raise BitsError("prepub at %s did not answer (%s)" % (prepub_url, exc))
     except requests.ConnectionError as exc:
-        raise SystemExit("upload of %s cut off by prepub (%s); prepub refuses"
-                         " an upload that is too large or would fill its"
-                         " spool, see its log" % (_human(size), exc))
+        raise BitsError("upload of %s cut off by prepub (%s); prepub refuses"
+                        " an upload that is too large or would fill its"
+                        " spool, see its log" % (_human(size), exc))
     if resp.status_code not in (200, 201, 202):
-        raise SystemExit("prepub ingest submit failed: HTTP %s: %s"
-                         % (resp.status_code, resp.text[:400]))
+        raise BitsError("prepub ingest submit failed: HTTP %s: %s"
+                        % (resp.status_code, resp.text[:400]))
     jid = (resp.json() or {}).get("job_id", "")
     if not jid:
-        raise SystemExit("prepub ingest submit: no job_id in response: %s"
-                         % resp.text[:400])
+        raise BitsError("prepub ingest submit: no job_id in response: %s"
+                        % resp.text[:400])
     return jid
 
 
@@ -502,7 +503,7 @@ def _locate_pkgroot(work_dir, package=None, vdir=None):
     top = [r for r in roots if r.count(os.sep) == depth]
     if len(top) == 1:
         return top[0]
-    raise SystemExit("cannot locate the package root (.meta.json) under %s: %s" % (
+    raise BitsError("cannot locate the package root (.meta.json) under %s: %s" % (
         work_dir, "none" if not top else "several, " + ", ".join(sorted(top))))
 
 
@@ -610,11 +611,11 @@ def relocate_dependencies(pkgroot, targets):
             if t == pkg_dir:
                 return t.encode()
             if not isinstance(t, str):
-                raise SystemExit("%s refers to %s, which has no CVMFS path: %s"
-                                 % (rel, old, t or "no template"))
+                raise BitsError("%s refers to %s, which has no CVMFS path: %s"
+                                % (rel, old, t or "no template"))
             if pkg_dir in t:   # relocate-me.sh would rewrite it again
-                raise SystemExit("cannot relocate %s to %s: it contains the build dir %s"
-                                 % (old, t, pkg_dir))
+                raise BitsError("cannot relocate %s to %s: it contains the build dir %s"
+                                % (old, t, pkg_dir))
             return t.encode()
         out = rx.sub(new, data)
         if left.search(rx.sub(b"", data)):
@@ -835,8 +836,8 @@ def view_root(ctx):
     """Repo-relative root of the release view (see fixed_dir)."""
     root = fixed_dir(ctx, "path")
     if not root:
-        raise SystemExit("the releases template %r has no fixed release directory "
-                         "for the release view" % ctx["templates"]["path"])
+        raise BitsError("the releases template %r has no fixed release directory "
+                        "for the release view" % ctx["templates"]["path"])
     return root
 
 
@@ -969,8 +970,8 @@ def _local_root(spec, ctx):
 def _package_tarball(spec, ctx, what):
     tar = tar_path(spec, ctx["tars_root"], ctx["arch"])
     if not os.path.isfile(tar):
-        raise SystemExit("%s@%s: no tarball to %s from (%s)"
-                         % (spec["package"], _vdir(spec), what, tar))
+        raise BitsError("%s@%s: no tarball to %s from (%s)"
+                        % (spec["package"], _vdir(spec), what, tar))
     return tar
 
 
@@ -1043,7 +1044,7 @@ def _tar_tree(tar):
         return lists[meta_dir]
     metas = [n for n in members if os.path.basename(n) == ".meta.json"]
     if not metas:
-        raise SystemExit("%s has no .meta.json" % tar)
+        raise BitsError("%s has no .meta.json" % tar)
     top = os.path.dirname(min(metas, key=len))
     tree = {}
     for name, m in members.items():
@@ -1234,7 +1235,7 @@ def view_environment(ctx, specs, view_path, top_level):
     def unsupported(what, call):
         try:
             return call()
-        except (SystemExit, OSError, ValueError, EOFError) as exc:
+        except (SystemExit, BitsError, OSError, ValueError, EOFError) as exc:
             raise mfe.Unsupported("cannot %s: %s" % (what, exc))
 
     def tree(pkg):
@@ -1585,8 +1586,8 @@ def gnu_tar():
 def _pack_tar():
     tar = gnu_tar()
     if tar is None:
-        raise SystemExit("bits cvmfs publish packs with GNU tar, which this host has not:"
-                         " install it (macOS: brew install gnu-tar)")
+        raise BitsError("bits cvmfs publish packs with GNU tar, which this host has not:"
+                        " install it (macOS: brew install gnu-tar)")
     return tar
 
 
@@ -1714,8 +1715,8 @@ def publish_one(spec, ctx):
             prefix_fallback=ctx.get("prefix_fallback"),
             templates=ctx.get("templates"))
         if not path:
-            raise SystemExit("%s@%s has no cvmfs_templates path in .meta.json"
-                             % (pkg, vdir))
+            raise BitsError("%s@%s has no cvmfs_templates path in .meta.json"
+                            % (pkg, vdir))
 
         reloc = os.path.join(pkgroot, "relocate-me.sh")
         if os.path.isfile(reloc):
@@ -1892,13 +1893,13 @@ def stage_tar(repo, tar_path, path, job_id, stratum0_url,
         p = _run(["--replace"])
         if p.returncode != 0:
             # Keep the original add-only failure: it carries the clearer verdict.
-            raise SystemExit(
+            raise BitsError(
                 "cvmfs-stage --replace retry failed for %s (rc=%s): %s\n"
                 "  original add-only failure: %s"
                 % (path, p.returncode, (p.stderr or "")[-800:], first_err[-800:]))
     if p.returncode != 0:
-        raise SystemExit("cvmfs-stage failed for %s (rc=%s): %s"
-                         % (path, p.returncode, first_err[-800:]))
+        raise BitsError("cvmfs-stage failed for %s (rc=%s): %s"
+                        % (path, p.returncode, first_err[-800:]))
     prefix = catalog = ""
     for line in p.stdout.splitlines():
         if line.startswith("BITS_STAGING_PREFIX="):
@@ -1906,7 +1907,7 @@ def stage_tar(repo, tar_path, path, job_id, stratum0_url,
         elif line.startswith("BITS_CATALOG_HASH="):
             catalog = line.split("=", 1)[1]
     if not prefix or not catalog:
-        raise SystemExit("cvmfs-stage returned no prefix/hash for %s" % path)
+        raise BitsError("cvmfs-stage returned no prefix/hash for %s" % path)
     return prefix, catalog
 
 
@@ -2319,8 +2320,8 @@ def _view_owner(ctx, view_path):
     meta_path = view_path + "/.meta.json"
     got = published_files(ctx, [meta_path])
     if got is None:
-        raise SystemExit("cannot read %s through prepub to see which build it "
-                         "was made from; --force-view replaces it" % meta_path)
+        raise BitsError("cannot read %s through prepub to see which build it "
+                        "was made from; --force-view replaces it" % meta_path)
     meta = got.get(meta_path)
     owner = meta.get("top_level") if isinstance(meta, dict) else None
     return sorted(owner) if isinstance(owner, list) and owner else None

@@ -14,6 +14,7 @@ import requests
 
 import bits_helpers.cvmfs_publish as cp
 import bits_helpers.prepub as pp
+from bits_helpers.errors import BitsError
 
 
 class Resp:
@@ -59,16 +60,16 @@ class SubmitRetryTest(unittest.TestCase):
                      ("J", 3, 3))
 
   def test_an_upload_cut_off_is_not_repeated(self):
-    with self.assertRaisesRegex(SystemExit, "cut off by prepub"):
+    with self.assertRaisesRegex(BitsError, "cut off by prepub"):
       self.submit(False, [requests.ConnectionError("reset"), 202], True)
 
   def test_once_without(self):
     for staged in (False, True):
-      with self.assertRaises(SystemExit):
+      with self.assertRaises(BitsError):
         self.submit(staged, [502, 202], False)
 
   def test_a_4xx_is_not_repeated(self):
-    with self.assertRaises(SystemExit):
+    with self.assertRaises(BitsError):
       self.submit(False, [403, 202], True)
 
 

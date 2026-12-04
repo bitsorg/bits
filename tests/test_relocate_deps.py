@@ -13,6 +13,7 @@ from unittest import mock
 
 import bits_helpers
 from bits_helpers.checksum import checksum_file
+from bits_helpers.errors import BitsError
 import bits_helpers.cvmfs_publish as cp
 
 W, A, PH = "/w/sw", "el9-gcc14-opt", "abc"
@@ -119,7 +120,7 @@ class TestRelocateDependencies(unittest.TestCase):
 
     def test_a_referenced_dependency_without_a_path_stops_the_publish(self):
         ctx = dict(CTX, templates=dict(TM, packages="{prefix}/{release}/{pkg}/{tag}"))
-        with self.assertRaisesRegex(SystemExit, r"refers to .* no CVMFS path: unresolved \{release\}"):
+        with self.assertRaisesRegex(BitsError, r"refers to .* no CVMFS path: unresolved \{release\}"):
             self._relocate(ctx)
 
     def test_an_unreferenced_dependency_without_a_path_is_fine(self):
@@ -159,7 +160,7 @@ class TestRelocateDependencies(unittest.TestCase):
         # relocate-me.sh maps the package's own path in one pass; a dependency's
         # would be rewritten again by it, so that stops the publish.
         ctx = dict(CTX, templates=dict(TM, packages="{prefix}%s/{pkg}/{tag}" % W))
-        with self.assertRaisesRegex(SystemExit, "contains the build dir"):
+        with self.assertRaisesRegex(BitsError, "contains the build dir"):
             self._relocate(ctx)
 
     def test_without_pkginfo_nothing_changes(self):

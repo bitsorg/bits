@@ -16,6 +16,7 @@ from unittest import mock
 
 import bits_helpers.cvmfs_publish as cp
 from bits_helpers.checksum import checksum_file
+from bits_helpers.errors import BitsError
 
 H = "ab" * 20
 NAME = "GCC-14-1.tc.tar.gz"
@@ -346,11 +347,11 @@ class CertifiedTest(unittest.TestCase):
       return d
     d = tree("tc/Aaa/1-1", "tc/GCC/14-1", "tc/GCC/14-1/share/bundled/0")
     self.assertEqual(cp._locate_pkgroot(d, "GCC", "14-1"), os.path.join(d, "tc/GCC/14-1"))
-    with self.assertRaisesRegex(SystemExit, "several"):        # not the walk's first
+    with self.assertRaisesRegex(BitsError, "several"):        # not the walk's first
       cp._locate_pkgroot(d)
     d = tree("tc/GCC/14-1", "tc/GCC/14-1/share/bundled/0")
     self.assertEqual(cp._locate_pkgroot(d), os.path.join(d, "tc/GCC/14-1"))   # shallowest
-    with self.assertRaisesRegex(SystemExit, "none"):
+    with self.assertRaisesRegex(BitsError, "none"):
       cp._locate_pkgroot(tree())
 
   def test_a_relocation_script_from_an_old_bits_is_refused(self):
