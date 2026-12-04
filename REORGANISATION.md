@@ -330,6 +330,7 @@ Extra proof for 6.1–6.3: `--help` of the command is identical.
 
 | Step | Patch |
 |---|---|
+| 7.1a | Before any library raises: every entry point reports a `BitsError`. `errors.run(main)` in the ten one-liners of `bits`, `bitsStore`, `bitsModules`, eleven `__main__` blocks and the `cvmfs-stage` subprocess. **Done** |
 | 7.1 | `raise SystemExit` and `sys.exit` in libraries → `BitsError` or `UsageError`: `cvmfs_publish.py` first, then `publish`, `certify`, `sync`. `parser.error` stays only where the command line is parsed |
 | 7.2 | `print(…, file=sys.stderr)`, `sys.stderr.write` and literal `"WARNING: …"` → the logger. A `print` that is the command's output stays, marked `# output` |
 | 7.3 | The handlers that only `pass` or `continue`: narrow the type, or log at debug, or keep with a one-line reason. Trust, store and publish code first |
@@ -337,7 +338,7 @@ Extra proof for 6.1–6.3: `--help` of the command is identical.
 | 7.5 | `ValueError` / `RuntimeError` raised for failures the user reads → `BitsError` |
 | 7.6 | One end-of-run summary for per-package failures, used by build, publish, cleanup and sign |
 | 7.7 | A test that fails on a new `sys.exit`, `raise SystemExit`, `print(` or `except Exception` outside a shrinking list of files |
-| 7.8 | `dieOnError` raises `BitsError` (moved from phase 1); the tests that assert `SystemExit` for it change in the same patch |
+| 7.8 | `dieOnError` raises `BitsError`. **Left as it is (decided 2026-12-04):** 113 calls in 28 modules; 17 handlers catch `SystemExit` because of it and would stop catching, and about 69 `except Exception` handlers in those modules would start catching a failure that passes through them today |
 
 Security checks fail closed throughout: a check that cannot be made raises `Refused`
 or `Unavailable`; continuing needs an option whose name says so.
