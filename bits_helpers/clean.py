@@ -12,6 +12,7 @@ from os.path import basename, dirname
 # Internal
 from bits_helpers import log
 from bits_helpers.arch import SHARED_ARCH
+from bits_helpers.args_common import add_dry_run_help
 
 
 def decideClean(workDir, architecture, aggressiveCleanup):
@@ -104,3 +105,24 @@ def doClean(workDir, architecture, aggressiveCleanup, dryRun):
       log.error("Unable to delete %s:", directory, exc_info=exc)
 
   sys.exit(1 if have_error else 0)
+
+
+def add_clean_arguments(subparsers, ctx):
+  """`bits clean` — clean up the build area."""
+  clean_parser = subparsers.add_parser("clean", help="clean up build area",
+                                       description="Clean up the build area.")
+  # Options for clean subcommand
+  add_dry_run_help(clean_parser, "List what would be deleted, without deleting it.")
+  ctx.architecture(clean_parser,
+                   help=("Clean up build results for this architecture. Default is the current system "
+                         "architecture, which is '%(default)s'."))
+  ctx.arch_defaults(clean_parser)
+  clean_parser.add_argument("--aggressive-cleanup", dest="aggressiveCleanup", action="store_true",
+                            help="Delete as much build data as possible when cleaning up.")
+  clean_dirs = clean_parser.add_argument_group(title="Customise bits directories")
+  ctx.chdir(clean_dirs,
+            help=("Change to the specified directory before cleaning up. "
+                  "Alternatively, set BITS_CHDIR. Default '%(default)s'."))
+  ctx.work_dir(clean_dirs,
+               help="The toplevel directory used in previous builds. Default '%(default)s'.")
+  return clean_parser

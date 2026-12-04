@@ -273,27 +273,6 @@ def add_version_arguments(subparsers, ctx):
                                            "date) and the architecture. Same as --version.")
 
 
-def add_clean_arguments(subparsers, ctx):
-  """`bits clean` — clean up the build area."""
-  clean_parser = subparsers.add_parser("clean", help="clean up build area",
-                                       description="Clean up the build area.")
-  # Options for clean subcommand
-  add_dry_run_help(clean_parser, "List what would be deleted, without deleting it.")
-  ctx.architecture(clean_parser,
-                   help=("Clean up build results for this architecture. Default is the current system "
-                         "architecture, which is '%(default)s'."))
-  ctx.arch_defaults(clean_parser)
-  clean_parser.add_argument("--aggressive-cleanup", dest="aggressiveCleanup", action="store_true",
-                            help="Delete as much build data as possible when cleaning up.")
-  clean_dirs = clean_parser.add_argument_group(title="Customise bits directories")
-  ctx.chdir(clean_dirs,
-            help=("Change to the specified directory before cleaning up. "
-                  "Alternatively, set BITS_CHDIR. Default '%(default)s'."))
-  ctx.work_dir(clean_dirs,
-               help="The toplevel directory used in previous builds. Default '%(default)s'.")
-  return clean_parser
-
-
 def _days(text):
   """A number of days, 0 or more."""
   try:
@@ -2001,6 +1980,9 @@ def add_build_arguments(subparsers, ctx):
 
 def doParseArgs():
   detectedArch = detectArch()
+  # Each command's options are defined next to the command; imported here, when
+  # the parser is built, so that those modules may import this one.
+  from bits_helpers.clean import add_clean_arguments
 
   # Per-command argument registration lives in the add_*_arguments() functions;
   # `ctx` carries the shared cross-cutting adders (architecture, work_dir, …).
