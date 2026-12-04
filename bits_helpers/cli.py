@@ -171,7 +171,8 @@ def doMain(args, parser):
 
   if args.action == "compliance":
     from bits_helpers.compliance import doCompliance
-    sys.exit(doCompliance(args, parser))
+    doCompliance(args, parser)
+    sys.exit(0)
 
   if args.action == "verify":
     doVerify(args, parser)
@@ -180,7 +181,8 @@ def doMain(args, parser):
 
   if args.action == "checksums":
     from bits_helpers.checksums_cmd import doChecksums
-    sys.exit(doChecksums(args, parser))
+    doChecksums(args, parser)
+    sys.exit(0)
 
   if args.action == "upgrade":
     from bits_helpers.upgrade_cmd import doUpgrade
@@ -188,7 +190,8 @@ def doMain(args, parser):
 
   if args.action == "sbom":
     from bits_helpers.sbom_cmd import doSbom
-    sys.exit(doSbom(args, parser))
+    doSbom(args, parser)
+    sys.exit(0)
 
   if args.action == "status":
     doStatus(args, parser)

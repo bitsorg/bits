@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from bits_helpers import checksums_cmd as cc
 from bits_helpers.checksum_store import parse_checksum_file
+from bits_helpers.errors import BitsError
 
 SHA = "c" * 40
 URL = "https://example.com/src/"
@@ -202,7 +203,11 @@ class _Command(_Repos):
         with patch.object(cc, "hash_source", side_effect=lambda u, *_: "sha256:" + ("a" if "1.1" in u else "b") * 64), \
              patch.object(cc, "git_pin", side_effect=lambda s, t: pins[t]), \
              redirect_stdout(buf):
-            rc = cc.doChecksums(self._args(**kw), parser=None)
+            try:
+                rc = cc.doChecksums(self._args(**kw), parser=None)
+            except BitsError as exc:      # a mismatch or a failure
+                self.assertRegex(exc.message, r"^checksums: \d+ mismatch\(es\), \d+ failed$")
+                rc = exc.exit_code
         return rc, buf.getvalue()
 
 
@@ -210,18 +215,18 @@ class TestDoChecksums(_Command):
 
     def test_report_then_write_then_verify(self):
         rc, out = self._run()
-        self.assertEqual(rc, 0)
+        self.assertIsNone(rc)
         self.assertIn("moving", out)
         self.assertFalse(os.path.exists(os.path.join(self.stack, "checksums")))
         rc, out = self._run(write=True)
-        self.assertEqual(rc, 0)
+        self.assertIsNone(rc)
         git = parse_checksum_file(os.path.join(self.stack, "checksums", "gitpkg.checksum"))
         self.assertEqual(git["commits"], {"v2": "2" * 40, "v3": "3" * 40})   # no branch pin
         tar = parse_checksum_file(os.path.join(self.stack, "checksums", "tarpkg.checksum"))
         self.assertEqual(tar["sources"], {URL + "tarpkg-1.1.tar.gz": "sha256:" + "a" * 64,
                                           URL + "osx-1.1.tar.gz": "sha256:" + "a" * 64})
         rc, out = self._run()
-        self.assertEqual(rc, 0)
+        self.assertIsNone(rc)
         self.assertNotIn("new ", out)
         self.assertIn("4 ok, 1 moving", out)
 
@@ -250,8 +255,8 @@ class TestDoChecksums(_Command):
         buf = StringIO()
         with patch.object(cc, "hash_source", side_effect=OSError("404")), \
              patch.object(cc, "git_pin", return_value=("pinned", SHA)), redirect_stdout(buf):
-            rc = cc.doChecksums(self._args(pkgname=["tarpkg"]), parser=None)
-        self.assertEqual(rc, 1)
+            with self.assertRaisesRegex(BitsError, r"checksums: 0 mismatch\(es\), 2 failed"):
+                cc.doChecksums(self._args(pkgname=["tarpkg"]), parser=None)
         self.assertIn("failed   tarpkg", buf.getvalue())
 
 
@@ -317,7 +322,7 @@ class TestDoChecksumsFollowUps(_Command):
         _w(os.path.join(self.stack, "checksums", "tarpkg.checksum"),
            "sources:\n  %starpkg-1.1.tar.gz: md5:%s\n" % (URL, "f" * 32))
         rc, out = self._run(pkgname=["tarpkg"])
-        self.assertEqual(rc, 0)
+        self.assertIsNone(rc)
         self.assertIn("unverified tarpkg", out)
 
     def test_inline_other_algorithm_still_recorded(self):
@@ -329,7 +334,7 @@ class TestDoChecksumsFollowUps(_Command):
             ---
             """ % (URL, "e" * 32))
         rc, out = self._run(configDir=self.lcg, recipeDirs=[], defaultsProfiles=None, pkgname=["inl"])
-        self.assertEqual(rc, 0)
+        self.assertIsNone(rc)
         self.assertIn("new      inl", out)
 
     def test_broken_unrelated_recipe_is_not_an_error(self):
@@ -502,6 +507,6 @@ class TestLegacyTagChecked(_Command):
         _w(os.path.join(self.lcg, "checksums", "gitpkg.checksum"), "tag: %s\n" % ("1" * 40))
         rc, out = self._run(configDir=self.lcg, recipeDirs=[], defaultsProfiles=None,
                             pkgname=["gitpkg"], write=True)
-        self.assertEqual(rc, 0)
+        self.assertIsNone(rc)
         got = parse_checksum_file(os.path.join(self.lcg, "checksums", "gitpkg.checksum"))
         self.assertEqual(got["commits"], {"v1": "1" * 40})

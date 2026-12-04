@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from bits_helpers import compliance
+from bits_helpers.errors import BitsError
 
 
 def _recipe(d, name, header):
@@ -70,9 +71,12 @@ class ScanRecipesTestCase(unittest.TestCase):
     def test_do_compliance_recipes_only(self):
         args = SimpleNamespace(recipesDir=self.d, noStoreCheck=True, workDir="sw")
         # nolicense.sh is an issue -> exit 1.
-        self.assertEqual(compliance.doCompliance(args, _Parser()), 1)
+        with self.assertRaises(BitsError) as failed:
+            compliance.doCompliance(args, _Parser())
+        self.assertEqual((failed.exception.message, failed.exception.exit_code),
+                         ("compliance: 1 issue(s) found", 1))
         os.remove(os.path.join(self.d, "nolicense.sh"))
-        self.assertEqual(compliance.doCompliance(args, _Parser()), 0)
+        self.assertIsNone(compliance.doCompliance(args, _Parser()))
 
     def test_store_findings_classified(self):
         # Restricted package in a BOM -> 'stored'; in a signed manifest ->

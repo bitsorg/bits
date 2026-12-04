@@ -364,7 +364,7 @@ class TestCLI(unittest.TestCase):
         out = os.path.join(d, "out")
         args = SimpleNamespace(manifest=path, format="both", outDir=out, buildId="rel-1")
         with self.assertLogs(level="WARNING") as logs:
-            self.assertEqual(sbom_cmd.doSbom(args, None), 0)
+            self.assertIsNone(sbom_cmd.doSbom(args, None))
         self.assertIn("no dependency edges", "\n".join(logs.output))
         self.assertEqual(sorted(os.listdir(out)), ["sbom.cdx.json", "sbom.spdx.json"])
         buf = io.StringIO()

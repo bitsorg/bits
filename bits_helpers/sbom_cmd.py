@@ -62,11 +62,10 @@ def doSbom(args, parser):  # noqa: N802
     parser.error("%s: %s" % (args.manifest, exc))
   if args.outDir == "-":
     sys.stdout.write(texts[0][1])
-    return 0
+    return
   os.makedirs(args.outDir, exist_ok=True)
   for fmt, text in texts:
     path = os.path.join(args.outDir, FILES[fmt])
     with open(path, "w", encoding="utf-8") as fh:
       fh.write(text)
     info("SBOM (%s) -> %s", fmt, path)
-  return 0

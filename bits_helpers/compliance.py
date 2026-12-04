@@ -26,6 +26,7 @@ import os
 import re
 import urllib.request
 
+from bits_helpers.errors import BitsError
 from bits_helpers.log import banner, debug, error, info, warning
 from bits_helpers.paths import recipe_files
 from bits_helpers import site
@@ -708,7 +709,8 @@ def _console(args):
 
 
 def doCompliance(args, parser):
-    """CLI entrypoint for ``bits compliance``. Returns the exit code."""
+    """CLI entrypoint for ``bits compliance``. Raises BitsError when issues are
+    found or left; with --enforce its exit code is how many are left (at most 255)."""
     roots = list(getattr(args, "packages", []) or [])
     if roots:
         # Group mode: follow the build's repository-discovery path and audit
@@ -764,7 +766,12 @@ def doCompliance(args, parser):
                                   dry_run=getattr(args, "dryRun", False),
                                   work_dir=os.path.abspath(args.workDir),
                                   console=_console(args)) or 0
-        return left or (1 if issues else 0)
+        if left:
+            raise BitsError("compliance --enforce: %d issue(s) left, see above" % left,
+                            exit_code=min(left, 255))
+        if issues:
+            raise BitsError("compliance: " + "; ".join(issues))
+        return
 
     if not getattr(args, "noStoreCheck", False):
         restricted = {p.lower() for p in rec["restricted"]}
@@ -802,9 +809,8 @@ def doCompliance(args, parser):
         banner("Compliance issues: %d", len(issues))
         for i, msg in enumerate(issues, 1):
             error("[%d] %s", i, msg)
-        return 1
+        raise BitsError("compliance: %d issue(s) found" % len(issues))
     banner("Compliance: no issues found")
-    return 0
 
 
 def add_compliance_arguments(subparsers, ctx):

@@ -43,6 +43,7 @@ from bits_helpers.checksum import checksum_file, parse_entry
 from bits_helpers.checksum_store import (find_checksum_file, parse_checksum_file,
                                          update_checksum_file, _same_checksum)
 from bits_helpers.defaults import asDict, merge_dicts
+from bits_helpers.errors import BitsError
 from bits_helpers.log import error, info, warning
 from bits_helpers.matchers import _parse_patch_entry, resolve_variables
 from bits_helpers.paths import recipe_file_name, recipe_files
@@ -382,14 +383,15 @@ def doChecksums(args, parser):  # noqa: N802
   store = "" if args.fresh else re.sub(r"::rw$", "", args.remoteStore or "")
   sync = remote_from_url(store, "", args.architecture, work_dir)
   try:
-    return _check(args, repo, todo, work_dir, sync)
+    _check(args, repo, todo, work_dir, sync)
   finally:
     if fresh is not None:
       fresh.cleanup()
 
 
 def _check(args, repo, todo, work_dir, sync):
-  """Fetch everything *todo* needs, report it, and with --write record it."""
+  """Fetch everything *todo* needs, report it, and with --write record it.
+  Raises BitsError on a mismatch or a failure."""
 
   jobs = {}
   for pkg, ent in todo.items():
@@ -493,7 +495,9 @@ def _check(args, repo, todo, work_dir, sync):
   elif counts["new"] and not args.write:
     info("Run again with --write to record the %d new entr%s.", counts["new"],
          "y" if counts["new"] == 1 else "ies")
-  return 1 if counts["MISMATCH"] or counts["failed"] else 0
+  if counts["MISMATCH"] or counts["failed"]:
+    raise BitsError("checksums: %d mismatch(es), %d failed"
+                    % (counts["MISMATCH"], counts["failed"]))
 
 
 def add_checksums_arguments(subparsers, ctx):

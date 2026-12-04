@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from bits_helpers import sync, certify_cmd, publish_cmd
+from bits_helpers.errors import BitsError
 
 ARCH = "slc9_x86-64"
 SPEC = {"package": "zlib", "version": "1.3", "remote_hashes": ["aa" * 20], "cachedTarball": ""}
@@ -255,8 +256,26 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
                         complianceStore="b3://a,b3://b", enforceKey=None)
       with patch.object(compliance, "enforce_store", side_effect=[0, 2]) as enforce, \
            patch.object(compliance, "_console", return_value=None):
-        self.assertEqual(compliance.doCompliance(args, MagicMock()), 2)
+        with self.assertRaises(BitsError) as failed:
+          compliance.doCompliance(args, MagicMock())
+        self.assertEqual(failed.exception.exit_code, 2)      # what both stores have left
+        self.assertIn("2 issue(s) left", failed.exception.message)
     self.assertEqual([c.args[0] for c in enforce.call_args_list], ["b3://a", "b3://b"])
+
+  def test_compliance_enforce_with_nothing_left_still_says_what_is_wrong(self):
+    from bits_helpers import compliance
+    with tempfile.TemporaryDirectory() as recipes:
+      with open(os.path.join(recipes, "zlib.sh"), "w") as f:
+        f.write("package: zlib\nversion: '1'\n---\n")            # no license
+      args = self._args(packages=[], recipesDir=recipes, enforce=True, noStoreCheck=False,
+                        complianceStore="b3://a", enforceKey=None)
+      with patch.object(compliance, "enforce_store", return_value=0), \
+           patch.object(compliance, "_console", return_value=None):
+        with self.assertRaisesRegex(BitsError, "missing a license: field: zlib"):
+          compliance.doCompliance(args, MagicMock())
+        with open(os.path.join(recipes, "zlib.sh"), "w") as f:
+          f.write("package: zlib\nversion: '1'\nlicense: Zlib\n---\n")
+        self.assertIsNone(compliance.doCompliance(args, MagicMock()))
 
 
 if __name__ == "__main__":
