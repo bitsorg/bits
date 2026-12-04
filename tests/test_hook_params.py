@@ -5,7 +5,7 @@
 import subprocess
 import unittest
 
-from bits_helpers.build import hook_params_exports
+from bits_helpers.build_package import hook_params_exports
 
 
 class HookParamsTest(unittest.TestCase):

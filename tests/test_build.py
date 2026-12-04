@@ -284,7 +284,7 @@ def dummy_exists(x):
 # A few errors we should handle, together with the expected result
 @patch("bits_helpers.git.clone_speedup_options",
        new=MagicMock(return_value=["--filter=blob:none"]))
-@patch("bits_helpers.build.BASH", new="/bin/bash")
+@patch("bits_helpers.build_package.BASH", new="/bin/bash")
 class BuildTestCase(unittest.TestCase):
     def setUp(self):
         p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
@@ -293,7 +293,7 @@ class BuildTestCase(unittest.TestCase):
         super().setUp()
 
     @patch("requests.Session.get", new=MagicMock())
-    @patch("bits_helpers.build.pypi_index.build_environment", new=MagicMock(return_value=[]))  # no network
+    @patch("bits_helpers.build_package.pypi_index.build_environment", new=MagicMock(return_value=[]))  # no network
     @patch("bits_helpers.sync.execute", new=dummy_execute)
     @patch("bits_helpers.git.git")
     @patch("bits_helpers.build.exists", new=MagicMock(side_effect=dummy_exists))
@@ -314,6 +314,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("shutil.rmtree", new=MagicMock(return_value=None))
     @patch("os.makedirs", new=MagicMock(return_value=None))
     @patch("bits_helpers.build.makedirs", new=MagicMock(return_value=None))
+    @patch("bits_helpers.build_package.makedirs", new=MagicMock(return_value=None))
     @patch("bits_helpers.build.symlink", new=MagicMock(return_value=None))
     @patch("bits_helpers.workarea.symlink", new=MagicMock(return_value=None))
     @patch("bits_helpers.recipe.open", new=lambda x: {
@@ -323,6 +324,7 @@ class BuildTestCase(unittest.TestCase):
     }[x])
     @patch("bits_helpers.sync.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits_helpers.build.open", new=MagicMock(side_effect=dummy_open))
+    @patch("bits_helpers.build_package.open", new=MagicMock(side_effect=dummy_open))
     @patch("codecs.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits_helpers.build.shutil", new=MagicMock())
     # On macOS doBuild records <workDir>/<arch>/Brewfile (/sw is not writable on
@@ -351,6 +353,8 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits_helpers.build.debug")
     @patch("bits_helpers.workarea.is_writeable", new=MagicMock(return_value=True))
     @patch("bits_helpers.build.basename", new=MagicMock(return_value="aliBuild"))
+    @patch("bits_helpers.build_package.basename", new=MagicMock(return_value="aliBuild"))
+    @patch("bits_helpers.build_package.dieOnError", new=MagicMock())
     @patch("bits_helpers.build.install_wrapper_script", new=MagicMock())
     # Mock out the build manifest so it does not try to write real files into
     # the mock work directory (/sw/).  The manifest's _save() calls builtins
@@ -1012,7 +1016,7 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
         with patch("bits_helpers.build.storeHook"), \
              patch("bits_helpers.build.log_current_package"), \
              patch("bits_helpers.build.readHashFile", side_effect=read_hash), \
-             patch("bits_helpers.build.open", side_effect=stop_at_script, create=True):
+             patch("bits_helpers.build_package.open", side_effect=stop_at_script, create=True):
             try:
                 result = build_one_package(spec["package"], ctx)
             except self.StopAtBuildScript as stopped:

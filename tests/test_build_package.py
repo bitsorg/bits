@@ -10,7 +10,7 @@ import unittest
 from argparse import Namespace
 from unittest import mock
 
-from bits_helpers import build, build_revision
+from bits_helpers import build, build_revision, build_package
 
 
 def a_spec(**more):
@@ -38,8 +38,8 @@ def a_cfg(**more):
 class TestPackageEnvironment(unittest.TestCase):
   def env(self, spec=None, args=None, tarball="", main="ROOT", **cfg):
     spec = spec or a_spec()
-    with mock.patch.object(build.pypi_index, "build_environment", return_value=[]):
-      pairs, bits_dir, cli_names, as_dict = build.package_environment(
+    with mock.patch.object(build_package.pypi_index, "build_environment", return_value=[]):
+      pairs, bits_dir, cli_names, as_dict = build_package.package_environment(
           spec, {"zlib": spec}, args or some_args(), a_cfg(**cfg), mock.Mock(writeStore=""), main,
           "raw", "", tarball, "")
     return dict(pairs), pairs, bits_dir, cli_names, as_dict
@@ -93,9 +93,9 @@ class TestPackageEnvironment(unittest.TestCase):
 class TestPackageBuildCommand(unittest.TestCase):
   def test_on_the_host_it_is_bash_with_the_environment_then_the_sandbox(self):
     spec = a_spec()
-    with mock.patch.object(build, "wrap_build_command", side_effect=lambda c, *a, **k: "W " + c) as wrap, \
-         mock.patch.object(build, "build_work_dir", return_value="/w"):
-      command = build.package_build_command(spec, {"zlib": spec}, some_args(), a_cfg(),
+    with mock.patch.object(build_package, "wrap_build_command", side_effect=lambda c, *a, **k: "W " + c) as wrap, \
+         mock.patch.object(build_package, "build_work_dir", return_value="/w"):
+      command = build_package.package_build_command(spec, {"zlib": spec}, some_args(), a_cfg(),
                                             [("PKGNAME", "zlib"), ("X", "a b")], {"PKGNAME": "zlib"},
                                             [], "/bits", "", "/w/SPECS/arch/zlib/1.3-1")
     self.assertTrue(command.startswith("W env -- PKGNAME=zlib "), command)
@@ -107,9 +107,9 @@ class TestPackageBuildCommand(unittest.TestCase):
   def test_in_a_container_the_script_the_recipes_and_bits_are_mounted(self):
     spec = a_spec(is_devel_pkg=False)
     args = some_args(docker=True, dockerImage="img:1", docker_extra_args=["--init"], volumes=[])
-    with mock.patch.object(build, "wrap_build_command", side_effect=lambda c, *a, **k: c), \
-         mock.patch.object(build, "build_work_dir", return_value="/w"):
-      command = build.package_build_command(
+    with mock.patch.object(build_package, "wrap_build_command", side_effect=lambda c, *a, **k: c), \
+         mock.patch.object(build_package, "build_work_dir", return_value="/w"):
+      command = build_package.package_build_command(
           spec, {"zlib": spec}, args, a_cfg(), [("PKGNAME", "zlib")], {"PKGNAME": "zlib"},
           ["FROM_BITS"], "/bits-src", "/container/bits/sw", "/w/SPECS/arch/zlib/1.3-1")
     for part in (" run --rm ", "-v /w:/container/bits/sw ", "-v /recipes:/pkgdist.bits:ro ",
@@ -130,11 +130,11 @@ class TestPrepareBuildScript(unittest.TestCase):
     spec = spec or a_spec()
     args = some_args(**dict(dict(workDir=self.work), **given))
     self.monitored, self.checksum_phase = {}, []
-    with mock.patch.object(build, "generate_initdotsh", return_value=": init"), \
-         mock.patch.object(build, "create_provenance_info", return_value="{}"), \
-         mock.patch.object(build, "checkout_sources") as self.checkout, \
-         mock.patch.object(build, "checksum_enforcement_mode", return_value="warn"):
-      return build.prepare_build_script("zlib", spec, {"zlib": spec}, args, a_cfg(), {},
+    with mock.patch.object(build_package, "generate_initdotsh", return_value=": init"), \
+         mock.patch.object(build_package, "create_provenance_info", return_value="{}"), \
+         mock.patch.object(build_package, "checkout_sources") as self.checkout, \
+         mock.patch.object(build_package, "checksum_enforcement_mode", return_value="warn"):
+      return build_package.prepare_build_script("zlib", spec, {"zlib": spec}, args, a_cfg(), {},
                                         mock.Mock(), self.work, "raw", "", False,
                                         self.monitored, self.checksum_phase), spec
 

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from bits_helpers.build import hooks_env, shell_env
+from bits_helpers.build_package import hooks_env, shell_env
 
 
 class ShellEnvTest(unittest.TestCase):

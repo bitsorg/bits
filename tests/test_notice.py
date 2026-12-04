@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the per-package NOTICE writer (bits_helpers/build.py)."""
+"""Tests for the per-package NOTICE writer (bits_helpers/build_package.py)."""
 
 import os
 import sys
@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits_helpers.build import _notice_text, _notice_block, _is_copyleft
+from bits_helpers.build_package import _notice_text, _notice_block, _is_copyleft
 
 
 class IsCopyleftTest(unittest.TestCase):
