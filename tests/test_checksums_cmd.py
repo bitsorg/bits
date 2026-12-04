@@ -373,7 +373,7 @@ class TestBuildWriteChecksums(unittest.TestCase):
 
     def _write(self, **spec):
         from unittest.mock import MagicMock
-        from bits_helpers.build import _write_checksums_for_spec
+        from bits_helpers.build_checksums import _write_checksums_for_spec
         scm = MagicMock()
         scm.checkedOutCommitName.return_value = SHA
         base = {"package": "p", "version": "1", "pkgdir": self.pkgdir, "commit_hash": "v1",
@@ -455,13 +455,13 @@ class TestSmallerPoints(unittest.TestCase):
 
     def test_build_write_respects_a_legacy_pin(self):
         from unittest.mock import MagicMock
-        from bits_helpers.build import _write_checksums_for_spec
+        from bits_helpers.build_checksums import _write_checksums_for_spec
         repo = os.path.join(self.tmp, "r")
         scm = MagicMock()
         scm.checkedOutCommitName.return_value = "b" * 40
         spec = {"package": "g", "version": "v1", "tag": "v1", "commit_hash": "v1", "pkgdir": repo,
                 "source": "https://example.com/g.git", "scm": scm, "pin_commit": "a" * 40}
-        with patch("bits_helpers.build.warning") as warn:
+        with patch("bits_helpers.build_checksums.warning") as warn:
             _write_checksums_for_spec(spec, self.tmp, "slc9_x86-64")
         self.assertFalse(os.path.exists(os.path.join(repo, "checksums")))   # B never supersedes A
         warn.assert_called_once()
@@ -471,7 +471,7 @@ class TestSmallerPoints(unittest.TestCase):
 
     def test_build_write_goes_to_the_profile_repo_and_skips_known(self):
         from unittest.mock import MagicMock
-        from bits_helpers.build import _write_checksums_for_spec
+        from bits_helpers.build_checksums import _write_checksums_for_spec
         from bits_helpers.download import getUrlChecksum
         recipes, stack, work = (os.path.join(self.tmp, x) for x in ("lcg", "stack", "sw"))
         for name in ("p-1.tgz", "p-2.tgz"):

@@ -15,7 +15,6 @@ from bits_helpers.repo_provider import (fetch_repo_providers_iteratively, load_a
 from bits_helpers.memory import effective_jobs
 from bits_helpers.checksum import (parse_entry as parse_checksum_entry,
                                     enforcement_mode as checksum_enforcement_mode,
-                                    write_checksums_enabled,
                                     checksum_file as compute_checksum_file)
 from bits_helpers.cmd import execute, DockerRunner, BASH, install_wrapper_script, getstatusoutput
 from bits_helpers.cmd import credential_free_env
@@ -43,6 +42,7 @@ from bits_helpers.sync import NoRemoteSync, remote_from_url, store_urls
 from bits_helpers.build_config import BuildConfig
 from bits_helpers import plan as _plan
 from bits_helpers import fetch_cache, packed_ledger
+from bits_helpers.build_checksums import _download_time_mode, run_checksum_phase
 from bits_helpers.build_progress import BuildProgress, package_info, package_label, set_package_progress
 from dataclasses import dataclass, field
 from bits_helpers.workarea import (logged_scm, updateReferenceRepoSpec,
@@ -1170,9 +1170,6 @@ def storeHook(package, specs, defaults) -> bool:
     return bool(spec["hook"])
 
 
-
-
-
 def hash_local_changes(spec):
   """Produce a hash of all local changes in the given git repo.
 
@@ -1258,8 +1255,6 @@ def _pkg_install_path(workDir, architecture, spec):
   if family:
     return join(workDir, architecture, family, spec["package"], ver_rev(spec))
   return join(workDir, architecture, spec["package"], ver_rev(spec))
-
-
 
 
 # Copyleft licenses carry a corresponding-source obligation when their binaries
@@ -2248,178 +2243,6 @@ def doFinalSync(spec, specs, args, syncHelper):
                     ver_rev(spec), record_size=True, family=spec.get("pkg_family", ""))
   except Exception as exc:   # pylint: disable=broad-except
     warning("%s: not marked as used for bits cleanup: %s", spec["package"], exc)
-
-
-def _download_time_mode(mode: str) -> str:
-  """Return the enforcement mode to apply *during* source download.
-
-  ``warn`` and ``enforce`` are security gates — they must fire before the
-  compiler ever sees a source file, so they remain active during download.
-
-  ``print`` and ``off`` have no pre-build security purpose: ``print`` is
-  deferred to :func:`_run_post_build_checksum_phase` so that it covers
-  packages whose tarball was already cached (and whose sources were therefore
-  not re-downloaded this run).
-  """
-  return mode if mode in ("warn", "enforce") else "off"
-
-
-def _cached_sources(spec, work_dir, architecture):
-  """``[(url, path_or_None)]`` for the tarball sources *spec* fetches on
-  *architecture* (arch-gated entries resolved as checkout_sources resolves
-  them), found in the download cache ``SOURCES/cache/`` or, failing that, the
-  package's source directory."""
-  from bits_helpers.checksum import parse_entry as _pe
-  from bits_helpers.download import fixUrl, getUrlChecksum
-  from bits_helpers.utilities import short_commit_hash
-  from bits_helpers.workarea import active_source_entries
-  src_dir = join(work_dir, "SOURCES", spec.get("package", ""), spec.get("version", ""),
-                 short_commit_hash(spec))
-  out = []
-  try:
-    entries = active_source_entries(spec, architecture)
-  except OSError as exc:
-    warning("Cannot resolve the sources of %s: %s", spec.get("package", "?"), exc)
-    entries = []
-  for entry in entries:
-    url, _ = _pe(entry)
-    fixed = fixUrl(url)
-    url_hash = getUrlChecksum(fixed)
-    fname = fixed.rsplit("/", 1)[-1]
-    local = [fixed[len("file:/"):]] if fixed.startswith("file:/") else []   # never cached
-    path = next((c for c in local + [join(work_dir, "SOURCES", "cache", url_hash[:2], url_hash, fname),
-                                     join(src_dir, fname)] if exists(c)), None)
-    out.append((url, path))
-  return out
-
-
-def _recipe_patches(spec):
-  """``[(name, path)]`` of *spec*'s active patches, in the recipe's patches/."""
-  from bits_helpers.checksum import parse_entry as _pe
-  return [(name, join(spec.get("pkgdir", ""), "patches", name))
-          for name in (_pe(p)[0] for p in spec.get("patches") or [])]
-
-
-def _print_checksums_for_spec(spec, work_dir, architecture=""):
-  """Print computed checksums for all sources and patches of *spec*.
-
-  Reads from the download cache (``SOURCES/cache/``) so that this works even
-  when the package tarball was cached and ``checkout_sources()`` was not called
-  this run.  Missing cache entries are warned about but do not abort.
-  """
-  pkgname = spec.get("package", "")
-  sources, patches = [], []
-  for url, path in _cached_sources(spec, work_dir, architecture):
-    if path:
-      sources.append("  %s: %s" % (url, compute_checksum_file(path)))
-    else:
-      warning("--print-checksums: cannot find cached source for %s in %s", pkgname, url)
-  for name, path in _recipe_patches(spec):
-    if exists(path):
-      patches.append("  %s: %s" % (name, compute_checksum_file(path)))
-  if sources or patches:
-    print("# %s" % pkgname)
-    for title, lines in (("sources:", sources), ("patches:", patches)):
-      if lines:
-        print(title)
-        print("\n".join(lines))
-    print()   # blank line between packages
-
-
-def _run_post_build_checksum_phase(specs, work_dir, do_print, do_write, architecture=""):
-  """Run print / write checksum operations for *all* packages in one pass.
-
-  Called after the main build loop so that:
-
-  * Output from ``--print-checksums`` appears as a single consolidated block
-    rather than being scattered through the build log.
-  * Both operations cover packages whose tarball was already cached (and whose
-    sources were therefore not re-downloaded this run), as long as the source
-    files are still present in ``SOURCES/cache/``.
-
-  ``warn`` / ``enforce`` verification is intentionally **not** handled here —
-  those modes are security gates that run during download via
-  :func:`_download_time_mode`.
-  """
-  if do_print:
-    banner("Checksums")
-  for spec in specs:
-    if do_print:
-      _print_checksums_for_spec(spec, work_dir, architecture)
-    if do_write:
-      _write_checksums_for_spec(spec, work_dir, architecture)
-
-
-def _write_checksums_for_spec(spec, work_dir, architecture=""):
-  """Record *spec*'s checksums in a ``checksums/<pkgname>.checksum`` file.
-
-  Called when ``--write-checksums`` is active: the SHA-256 of every source
-  tarball in the download cache, of every patch in the recipe's patches/, and
-  the checked-out commit of a git ``tag:`` (not of a branch, which moves).
-  Entries not yet recorded are added to the recipe repository's file, or to
-  the file of the profile repository whose override changed the sources; a
-  recorded one that disagrees is kept and warned about.  Entries whose files
-  cannot be found are skipped.
-  """
-  from bits_helpers.checksum_store import update_checksum_file
-  from bits_helpers.utilities import short_commit_hash
-
-  pkgdir = spec.get("pkgdir", "")
-  pkgname = spec.get("package", "")
-  if not pkgdir or not pkgname or spec.get("is_devel_pkg"):
-    return
-
-  new = {"commits": {}, "sources": {}, "patches": {}}
-  for url, path in _cached_sources(spec, work_dir, architecture):
-    if path:
-      new["sources"][url] = compute_checksum_file(path)
-    else:
-      warning("--write-checksums: could not find downloaded file for %s", url)
-  for name, path in _recipe_patches(spec):
-    if exists(path):
-      new["patches"][name] = compute_checksum_file(path)
-
-  # A tag, not a branch: the build resolves a branch to its tip commit_hash.
-  tag = str(spec.get("tag") or "")
-  scm = spec.get("scm")
-  if spec.get("source") and tag and scm is not None and spec.get("commit_hash") == tag:
-    src_dir = join(work_dir, "SOURCES", pkgname, spec.get("version", ""), short_commit_hash(spec))
-    try:
-      new["commits"][tag] = scm.checkedOutCommitName(src_dir).strip().lower()
-    except Exception as exc:  # noqa: BLE001
-      warning("--write-checksums: could not read HEAD for %s: %s", pkgname, exc)
-
-  # Entries the build already knows (from any checksum file) stay where they
-  # are; the rest go to the recipe repository or, for a package a defaults
-  # profile's override changed, to that profile's repository.
-  from bits_helpers.checksum_store import _same_checksum
-  known = {"sources": spec.get("source_checksums") or {},
-           "patches": spec.get("patch_checksums") or {},
-           "commits": spec.get("pin_commits") or {}}
-  legacy = spec.get("pin_commit")   # the recipe's own tag: a match migrates it
-  for section, entries in new.items():
-    for key, value in list(entries.items()):
-      have = known[section].get(key)
-      if section == "commits" and not have and legacy and not _same_checksum(legacy, value):
-        have = legacy
-      if have:
-        del entries[key]
-        if not _same_checksum(have, value):
-          warning("--write-checksums: %s %s %s: kept the recorded %s, computed %s",
-                  pkgname, section, key, have, value)
-  target = spec.get("checksums_dir") or pkgdir
-  try:
-    path, conflicts = update_checksum_file(target, pkgname, new)
-  except (OSError, ValueError) as exc:
-    warning("--write-checksums: %s: %s", pkgname, exc)
-    return
-  for section, key, old, value in conflicts:
-    warning("--write-checksums: %s %s %s: kept the recorded %s, computed %s",
-            pkgname, section, key, old, value)
-  if path:
-    info("Wrote checksum file: %s", path)
-  else:
-    debug("--write-checksums: nothing new to record for %s", pkgname)
 
 
 @dataclass
@@ -4179,27 +4002,6 @@ def open_stores(args):
   return syncHelper
 
 
-def run_checksum_phase(args, defaultsMeta, specs_for_checksum_phase, workDir, raw_architecture):
-  """After the build: print or write the source checksums of the packages in
-  *specs_for_checksum_phase*, when the run asks for either."""
-  # ── Post-build checksum phase ──────────────────────────────────────────────
-  # Runs after all packages have been built (or confirmed up-to-date) so that
-  # output is consolidated and so that already-cached packages are covered.
-  # warn/enforce remain in checkout_sources (pre-build security gate);
-  # only print/write are handled here.
-  #
-  # The mode is resolved from the global config (CLI flags + defaults profile),
-  # not from the per-spec effective_checksum_mode of the last loop iteration.
-  _global_mode = checksum_enforcement_mode({}, args, defaultsMeta)
-  _do_print = (_global_mode == "print")
-  _do_write = write_checksums_enabled(args, defaultsMeta)
-  if (_do_print or _do_write) and specs_for_checksum_phase:
-    _run_post_build_checksum_phase(specs_for_checksum_phase, workDir,
-                                   do_print=_do_print, do_write=_do_write,
-                                   architecture=raw_architecture)
-
-
-
 def report_build_done(args, specs, mainPackage, mainBuildFamily, raw_architecture, buildWorkDir,
                       untrackedFilesDirectories):
   """Say that the build of *mainPackage* is done: where it is installed and how to enter
@@ -4267,7 +4069,6 @@ def report_build_done(args, specs, mainPackage, mainBuildFamily, raw_architectur
            "the associated package and its dependencies:\n%s\n\nPlease commit or remove them to avoid useless rebuilds.", "\n".join(untrackedFilesDirectories))
 
 
-
 def finish_manifest(args, cfg, defaultsMeta, specs, mainPackage, _mon_url, _mon_on):
   """Complete the build manifest, report what was reused, sign the manifest when asked,
   and send the reuse beacon when one is configured."""
@@ -4290,7 +4091,6 @@ def finish_manifest(args, cfg, defaultsMeta, specs, mainPackage, _mon_url, _mon_
     from bits_helpers.beacon import send_reuse_beacon
     from bits_helpers.provenance import compute_build_id
     send_reuse_beacon(_beaconUrl, compute_build_id(specs, args), sorted(_reused))
-
 
 
 def locate_recipes(args, workDir):
@@ -4448,7 +4248,6 @@ def start_manifest(args, packages, provider_dirs, workDir):
   args.manifest.add_providers(provider_dirs)
 
 
-
 def announce_build(args, defaultsMeta):
   """Say what is about to be built with what: the container, the host, the release,
   the bits version and branch, the recipes directory and the recipe search path."""
@@ -4475,7 +4274,6 @@ def announce_build(args, defaultsMeta):
          (os.environ.get("BITS_DIST_HASH") or "?")[:10])
   banner("Configured directory:\n%s", os.path.abspath(args.configDir))
   banner("Package Recipe will be searched in the following order \n%s", os.environ.get("BITS_PATH"))
-
 
 
 def start_host_monitor(args, cfg, defaultsMeta):
@@ -4653,7 +4451,6 @@ def compute_full_requires(specs, buildOrder):
     spec["full_build_requires"] -= spec["full_runtime_requires"]
 
 
-
 def record_brewfile(args, cfg, provider_dirs, workDir):
   """On macOS, write the Brewfile of this build's recipes under the work directory.
   The first time, without --brew and outside a dry run, say how to install it and
@@ -4684,7 +4481,6 @@ def record_brewfile(args, cfg, provider_dirs, workDir):
       # Exit 2: the one non-zero code bitsBuild does not wrap in a misleading
       # "malformed defaults" message, so the banner above stands on its own.
       sys.exit(2)
-
 
 
 def plan_what_to_build(args, cfg, specs, buildOrder, syncHelper, workDir, raw_architecture,
@@ -4919,7 +4715,6 @@ def announce_build_order(args, specs, buildOrder, develPkgs):
            os.getcwd())
 
 
-
 def warn_untracked_dependencies(specs):
   """Name the dependencies that are left out of the hash of what requires them, and
   check their labels."""
@@ -4934,7 +4729,6 @@ def warn_untracked_dependencies(specs):
            "in .meta.json. You are responsible for keeping them ABI-compatible.",
            ", ".join(untrackedTargets))
     check_untracked_labels(specs, untrackedTargets)
-
 
 
 def set_sources(args, defaultsMeta, specs, develPkgs):
@@ -4969,7 +4763,6 @@ def set_sources(args, defaultsMeta, specs, develPkgs):
     reference_repo = join(os.path.abspath(args.referenceSources), pkg.lower())
     if exists(reference_repo):
       spec["reference"] = reference_repo
-
 
 
 def resolve_hash_inputs(args, defaultsMeta, specs, buildOrder, branch_basename, branch_stream):

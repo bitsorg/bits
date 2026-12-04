@@ -10,7 +10,7 @@ import unittest
 from argparse import Namespace
 from unittest import mock
 
-from bits_helpers import build
+from bits_helpers import build, build_checksums
 
 
 def options(**given):
@@ -343,10 +343,10 @@ class TestOpenStores(unittest.TestCase):
 
 class TestRunChecksumPhase(unittest.TestCase):
   def run_phase(self, mode, write, specs):
-    with mock.patch.object(build, "checksum_enforcement_mode", return_value=mode), \
-         mock.patch.object(build, "write_checksums_enabled", return_value=write), \
-         mock.patch.object(build, "_run_post_build_checksum_phase") as phase:
-      build.run_checksum_phase(Namespace(), {}, specs, "/w", "arch")
+    with mock.patch.object(build_checksums, "checksum_enforcement_mode", return_value=mode), \
+         mock.patch.object(build_checksums, "write_checksums_enabled", return_value=write), \
+         mock.patch.object(build_checksums, "_run_post_build_checksum_phase") as phase:
+      build_checksums.run_checksum_phase(Namespace(), {}, specs, "/w", "arch")
     return phase
 
   def test_it_runs_only_when_asked_and_with_something_to_do(self):
