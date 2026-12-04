@@ -980,47 +980,6 @@ def add_sbom_arguments(subparsers, ctx):
   return sbom_parser
 
 
-def add_checksums_arguments(subparsers, ctx):
-  """`bits checksums` — compute/record the checksums of a whole recipe repository."""
-  cp = subparsers.add_parser(
-      "checksums",
-      help="compute and record source/patch checksums and git commit pins of a recipe repository",
-      description=(
-          "Check every recipe of a recipe repository without building: download each "
-          "tarball source (through the download cache; the remote store first when "
-          "given) and hash it, hash each patch, and resolve each git tag to its commit "
-          "(a branch moves and is never pinned). With --defaults, also the sources the "
-          "repository's defaults-*.sh profiles override recipes to (from --recipes "
-          "repositories), recorded in this repository's checksums/. Results are compared "
-          "with the existing checksums/<pkg>.checksum files and inline url,algo:hex "
-          "suffixes; --write adds the new entries and never overwrites one that "
-          "disagrees. Exit status 1 on a mismatch or a failure."),
-  )
-  cp.add_argument("pkgname", nargs="*", metavar="PACKAGE",
-                  help="Only these packages (default: all).")
-  ctx.config_dir(cp, help="The recipe repository to check and write (default: %(default)s).")
-  cp.add_argument("--recipes", dest="recipeDirs", action="append", default=[], metavar="DIR",
-                  help=("Another recipe repository, searched after CONFIGDIR for the recipes "
-                        "the profiles override (repeatable; e.g. lcg.bits)."))
-  cp.add_argument("--defaults", dest="defaultsProfiles", metavar="PROFILES", default=None,
-                  help=("Also check the overrides of CONFIGDIR's defaults-*.sh profiles: "
-                        "'all' or a comma-separated list (e.g. dev3,dev4)."))
-  cp.add_argument("--write", dest="write", action="store_true", default=False,
-                  help="Record new entries in CONFIGDIR/checksums/. Default: report only.")
-  ctx.work_dir(cp, help="Work directory holding the download cache (SOURCES/cache). Default: %(default)s.")
-  ctx.architecture(cp, help=("Architecture for $(...) source expressions; every (arch)url "
-                             "variant is checked regardless. Default: %(default)s."))
-  cp.add_argument("--remote-store", dest="remoteStore", metavar="URL", default="",
-                  help=("Store whose source mirror is tried before upstream (read only). "
-                        "Default: upstream only."))
-  cp.add_argument("--fresh", dest="fresh", action="store_true", default=False,
-                  help=("Download every source again from upstream into a private cache, "
-                        "ignoring the download cache and the remote store."))
-  cp.add_argument("-j", "--jobs", dest="jobs", type=int, default=8, metavar="N",
-                  help="Parallel downloads / git queries. Default: %(default)s.")
-  return cp
-
-
 def add_upgrade_arguments(subparsers, ctx):
   """`bits upgrade` — set new package versions in the recipes, in place."""
   up = subparsers.add_parser(
@@ -1613,6 +1572,7 @@ def doParseArgs():
   detectedArch = detectArch()
   # Each command's options are defined next to the command; imported here, when
   # the parser is built, so that those modules may import this one.
+  from bits_helpers.checksums_cmd import add_checksums_arguments
   from bits_helpers.clean import add_clean_arguments
   from bits_helpers.compliance import add_compliance_arguments
   from bits_helpers.cvmfs_import_cmd import add_import_arguments
