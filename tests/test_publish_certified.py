@@ -136,10 +136,10 @@ class CertifiedTest(unittest.TestCase):
     return cp.certified_tarball(self.spec(sha), ctx, self.local, os.path.join(self.t, "fetch"))
 
   def test_the_signed_manifest_wins_over_the_build_manifest(self):
-    with self.store({"b3://bucket": self.stored}), mock.patch("sys.stderr") as err:
+    with self.store({"b3://bucket": self.stored}), self.assertLogs("bits", "WARNING") as warned:
       got = self.signed(checksum_file(self.local), checksum_file(self.stored))
     self.assertEqual(checksum_file(got), checksum_file(self.stored))   # not the local one
-    self.assertIn("another tarball", "".join(str(c) for c in err.write.call_args_list))
+    self.assertIn("the build manifest names another tarball", warned.records[0].getMessage())
 
   def test_a_signed_entry_checks_an_old_manifest_too(self):
     self.assertEqual(self.signed(None, checksum_file(self.local)), self.local)

@@ -2372,6 +2372,24 @@ class PublishedStatesTest(unittest.TestCase):
         self.assertEqual([p for p, s in got.items() if s["exists"]], ["p1", "p11"])
         self.assertGreater(peak[0], 1)
 
+    def test_what_prepub_cannot_tell_is_a_warning(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        import bits_helpers.cvmfs_publish as cp
+        ctx = {"repo": "r"}
+        for answer, said in ((None, "[publish] cannot ask prepub whether p/A is published; "
+                                    "publishing it"),
+                             (SimpleNamespace(status_code=500),
+                              "[publish] published check for p/A: HTTP 500; publishing it")):
+            with mock.patch.object(cp, "_prepub_post", return_value=answer), \
+                 self.assertLogs("bits", "WARNING") as warned:
+                self.assertIsNone(cp.published_state(ctx, "p/A"))
+            self.assertEqual([r.getMessage() for r in warned.records], [said])
+        with mock.patch.object(cp, "_prepub_post", return_value=SimpleNamespace(status_code=404)), \
+             mock.patch.object(cp, "warning") as warned:
+            self.assertIsNone(cp.published_state(ctx, "p/A"))       # an older prepub: not a warning
+        warned.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

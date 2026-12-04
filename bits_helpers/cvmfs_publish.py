@@ -28,12 +28,19 @@ import uuid
 from bits_helpers.arch import SHARED_ARCH
 from bits_helpers.checksum import file_hexdigest
 from bits_helpers.errors import BitsError, Refused
+from bits_helpers.log import warning
 from bits_helpers.files import safe_relpath, write_atomic
 
 # ── pure helpers (unit-testable, no I/O) ─────────────────────────────────────
 
 _TOKENS = ("pkg", "tag", "version", "revision", "platform", "arch",
            "install_dir", "commit", "user", "family")
+
+
+def _say(line):
+    """A line of the publish's own progress, on stderr: stdout is what a caller
+    parses (FINGERPRINT, the per-package report). Warnings go through the logger."""
+    sys.stderr.write(line + "\n")    # output
 
 
 def expand_tmpl(tmpl, pkg="", tag="", version="", revision="", platform="",
@@ -751,7 +758,7 @@ def _prepub_post(ctx, endpoint, payload):
     try:
         return session.post(url, data=body, headers=headers, timeout=120)
     except Exception as exc:
-        sys.stderr.write("[publish] cannot reach prepub at %s (%s)\n" % (endpoint, exc))
+        warning("%s", "[publish] cannot reach prepub at %s (%s)" % (endpoint, exc))
         return None
 
 
@@ -760,16 +767,16 @@ def published_state(ctx, path):
     None when prepub cannot tell (older prepub, no stratum0) — then publish."""
     resp = _prepub_post(ctx, "/api/v1/published", {"repo": ctx["repo"], "path": path})
     if resp is None:
-        sys.stderr.write("[publish] cannot ask prepub whether %s is published; "
-                         "publishing it\n" % path)
+        warning("%s", "[publish] cannot ask prepub whether %s is published; "
+                      "publishing it" % path)
         return None
     if resp.status_code == 200:
         return resp.json() or {}
     if resp.status_code == 403:
         raise Refused("prepub refused %s: outside the authorized namespace" % path)
     if resp.status_code not in (404, 405, 501):   # 404/405: older prepub
-        sys.stderr.write("[publish] published check for %s: HTTP %s; publishing it\n"
-                         % (path, resp.status_code))
+        warning("%s", "[publish] published check for %s: HTTP %s; publishing it"
+                      % (path, resp.status_code))
     return None
 
 
@@ -800,15 +807,15 @@ def published_files(ctx, paths):
             continue
         if resp is None or resp.status_code != 200:
             if resp is not None and resp.status_code not in (404, 405, 501):
-                sys.stderr.write("[publish] reading published metadata: HTTP %s\n"
-                                 % resp.status_code)
+                warning("%s", "[publish] reading published metadata: HTTP %s"
+                              % resp.status_code)
             return None
         try:
             files = resp.json().get("files")
         except (ValueError, AttributeError):
             files = None
         if not isinstance(files, dict):
-            sys.stderr.write("[publish] reading published metadata: unexpected answer\n")
+            warning("%s", "[publish] reading published metadata: unexpected answer")
             return None
         for p_ in part:
             out[p_] = files.get(p_)
@@ -1451,7 +1458,7 @@ def _orchestrated(stores, work_dir, arch):
             if url and orchestrated.for_store(url, work_dir, arch) is not None:
                 return True
         except orchestrated.Unknown as exc:
-            print("WARNING: %s: taken as the orchestrator's" % exc, file=sys.stderr)
+            warning("%s", "%s: taken as the orchestrator's" % exc)
             return True
     return False
 
@@ -1502,9 +1509,8 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
     arch = spec.get("effective_architecture") or ctx["arch"]
     signed = (ctx.get("signed") or {}).get((arch, spec.get("hash")))
     if signed and spec.get("tarball_sha256") not in (None, signed):
-        print("WARNING: %s: the build manifest names another tarball (%s) than the signed "
-              "manifest (%s): the signed one is published" % (label, spec["tarball_sha256"],
-                                                              signed), file=sys.stderr)
+        warning("%s: the build manifest names another tarball (%s) than the signed manifest "
+                "(%s): the signed one is published", label, spec["tarball_sha256"], signed)
     broken = [u for u, a in getattr(ctx.get("signed"), "unverified", {}).items() if a in (None, arch)]
     if not signed and broken:   # its own manifest could be the one an attacker broke
         raise NotCertified("%s: no signed entry, and its architecture's signed manifest (%s) does "
@@ -1527,9 +1533,9 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
 
     def alone(path):   # consistency with the build, not provenance
         if not signed:
-            print("%s: publishing on its build manifest's tarball_sha256 alone (%s)" % (
+            _say("%s: publishing on its build manifest's tarball_sha256 alone (%s)" % (
                 label, "no signed manifest certifies it yet" if "signed" in ctx
-                else "--trust-manifest none"), file=sys.stderr)
+                else "--trust-manifest none"))
         return path
     if tar_gz and checksum_file(tar_gz) == want:
         return alone(tar_gz)
@@ -1540,8 +1546,8 @@ def certified_tarball(spec, ctx, tar_gz, fetch_dir):
                            "(%s) has it" % (label, "%s is not" % tar_gz if tar_gz else "no work dir has",
                                             want, ", ".join(stores) or "none given"), "no_store")
     if tar_gz:
-        print("%s: the local tarball is another packing of the hash; publishing the "
-              "certified one from the store" % label, file=sys.stderr)
+        _say("%s: the local tarball is another packing of the hash; publishing the "
+             "certified one from the store" % label)
     return alone(got)
 
 
@@ -1562,7 +1568,7 @@ def fetch_store_tarball(spec, stores, arch, fetch_dir, want=None):
         try:
             remote_from_url(url, "", arch, where).fetch_tarball(fspec)
         except (Exception, SystemExit) as exc:   # pylint: disable=broad-except
-            print("WARNING: %s: store %s: %s" % (label, url, exc), file=sys.stderr)
+            warning("%s", "%s: store %s: %s" % (label, url, exc))
             continue
         from bits_helpers.utilities import resolve_store_path
         hash_dir = os.path.join(where, resolve_store_path(arch, spec["hash"]))
@@ -1724,9 +1730,9 @@ def publish_one(spec, ctx):
             refuse_old_relocation(reloc, "%s@%s" % (pkg, vdir), own)
             stray = relocate_dependencies(pkgroot, dependency_targets(pkgroot, ctx))
             if stray:
-                print("WARNING: %s@%s: %d file(s) name the build area outside the package "
-                      "and its dependencies: %s" % (pkg, vdir, len(stray), " ".join(stray[:5])
-                      + (" ..." if len(stray) > 5 else "")), file=sys.stderr)
+                warning("%s@%s: %d file(s) name the build area outside the package and its "
+                        "dependencies: %s", pkg, vdir, len(stray),
+                        " ".join(stray[:5]) + (" ..." if len(stray) > 5 else ""))
             from bits_helpers.cmd import credential_free_env
             # the package's own scripts: none of the job's credentials (PREPUB_API_TOKEN)
             env = dict(credential_free_env(), INSTALL_BASE=own,
@@ -2072,7 +2078,7 @@ def main(argv=None, token=None):
     # The publishing build's layout places the whole closure (reused packages
     # included); a manifest without it falls back to each package's .meta.json.
     templates = _man.get("cvmfs_templates") or None
-    sys.stderr.write("[publish] layout: %s\n" % (
+    _say("[publish] layout: %s" % (
         "%s (this build's templates)" % templates.get("path") if templates
         else "each package's own .meta.json (manifest has no cvmfs_templates)"))
     ctx = {"repo": a.repo, "tars_root": a.tars_root, "arch": a.arch, "store": a.store,
@@ -2100,7 +2106,7 @@ def main(argv=None, token=None):
                                              for p in pkgs} | {a.arch}),
                                      a.trust_manifest or None,
                                      (_man.get("system") or {}).get("trust_manifest_prefix"))
-        sys.stderr.write("[publish] signed manifests: %d entr(y/ies)\n" % len(ctx["signed"]))
+        _say("[publish] signed manifests: %d entr(y/ies)" % len(ctx["signed"]))
     if a.compress:
         ctx["compress"] = compressor(ctx, ctx["publish_path"])
 
@@ -2115,7 +2121,7 @@ def main(argv=None, token=None):
         # false, unknown -> fail closed): never in public CVMFS. Same gate as
         # the store uploads.
         if not binary_redistributable(s):
-            sys.stderr.write("[publish] SKIPPED %s@%s: redistributable: %s\n" % (
+            _say("[publish] SKIPPED %s@%s: redistributable: %s" % (
                 s.get("package"), s.get("version"), s.get("redistributable")))
             return False
         if a.one and s.get("package") != a.one:
@@ -2150,7 +2156,7 @@ def main(argv=None, token=None):
         rel_links = not why and bool(tm.get("path")) and tm["path"] != tm["packages"]
         rel_view = not why and bool(tm.get("views"))
         if not (rel_links or rel_view):
-            sys.stderr.write("[publish] no release: %s\n" % (
+            _say("[publish] no release: %s" % (
                 why or "the group has neither cvmfs_releases_template nor "
                        "cvmfs_views_template"))
     in_view = []   # specs the release view links to (published now or before)
@@ -2198,10 +2204,10 @@ def main(argv=None, token=None):
         # Cross-check: print the biggest-first order with sizes (to stderr, so it
         # does not disturb the PUBLISHED stdout the CI parses). If the size source
         # is degenerate this shows as manifest order with equal sizes.
-        sys.stderr.write("[publish] fan-out: %d workers; biggest-first order, %d packages:\n"
-                         % (a.workers, len(ordered)))
+        _say("[publish] fan-out: %d workers; biggest-first order, %d packages:"
+             % (a.workers, len(ordered)))
         for i, s in enumerate(ordered, 1):
-            sys.stderr.write("  %3d. %9s  %s@%s\n" % (
+            _say("  %3d. %9s  %s@%s" % (
                 i, _human(payload_size(s, ctx["tars_root"], a.arch)),
                 s.get("package", ""), s.get("version", "")))
         sys.stderr.flush()
@@ -2232,7 +2238,7 @@ def main(argv=None, token=None):
                 label = "BASE@%s(modules)" % mods
                 _emit(["PUBLISHED %s %s" % (_publish_tar(ctx, mods + "/BASE", btar, label), label)])
             except (SystemExit, Exception) as exc:
-                sys.stderr.write("[publish] WARNING: BASE module not published: %s\n" % exc)
+                warning("%s", "[publish] BASE module not published: %s" % exc)
             finally:
                 shutil.rmtree(stage, ignore_errors=True)
 
@@ -2354,12 +2360,12 @@ def _publish_merged_view(ctx, specs, emit, top_level=None, force=False):
         os.chmod(staging, 0o755)
         res = merged_view(ctx, specs, staging, view_path)
         for path, winner, loser in res["conflicts"]:
-            sys.stderr.write("[publish] merged view: %s from %s, not %s\n"
-                             % (path, winner, loser))
+            _say("[publish] merged view: %s from %s, not %s"
+                 % (path, winner, loser))
         env, problems = view_environment(ctx, specs, view_path, top_level)
         for why in problems:
-            sys.stderr.write("[publish] merged view: setup.sh does not set what the "
-                             "modules do: %s\n" % why)
+            warning("%s", "[publish] merged view: setup.sh does not set what the "
+                          "modules do: %s" % why)
         write_view_setup(staging, "/cvmfs/%s/%s" % (ctx["repo"], view_path), env)
         # The one top-level module setup.sh stands in for, when it does.
         top = next((sp for sp in specs if sp["package"] in top_level), None) \
@@ -2408,8 +2414,8 @@ def _publish_merged_view(ctx, specs, emit, top_level=None, force=False):
         os.close(fd)
         subprocess.run(["tar", "-cf", tar, "-C", staging, "."], check=True)
         label = "merged-view@%s" % view_path
-        sys.stderr.write("[publish] merged view %s: %d packages, %d links, %d conflicts\n"
-                         % (view_path, len(specs), len(res["linked"]), len(res["conflicts"])))
+        _say("[publish] merged view %s: %d packages, %d links, %d conflicts"
+             % (view_path, len(specs), len(res["linked"]), len(res["conflicts"])))
         jid = _publish_tar(ctx, view_path, tar, label, identity=view_path,
                            identity_hash=fp, replace=replace)
         emit(["PUBLISHED %s %s" % (jid, label)])
