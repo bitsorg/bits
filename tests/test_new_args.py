@@ -49,8 +49,11 @@ class CleanupSubparserTest(unittest.TestCase):
 
     def test_cleanup_alias_forwards_to_prune(self):
         # 'cleanup' is a deprecated alias that warns and forwards to 'prune'.
-        args = _parse(["cleanup"])
+        with self.assertLogs("bits", "WARNING") as warned:
+            args = _parse(["cleanup"])
         self.assertEqual(args.action, "prune")
+        self.assertEqual(warned.records[0].getMessage(),
+                         "'bits cleanup' is deprecated; use 'bits prune'")
 
     def test_defaults(self):
         args = _parse(["prune"])

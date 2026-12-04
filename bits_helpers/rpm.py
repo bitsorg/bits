@@ -20,7 +20,7 @@ def run(cmd, **kw):
   try:
     return subprocess.run(cmd, check=True, **kw)
   except (OSError, subprocess.CalledProcessError) as e:
-    sys.stderr.write(getattr(e, "stderr", None) or "")
+    sys.stderr.write(getattr(e, "stderr", None) or "")    # output: the tool's own
     raise BitsError("%s failed: %s" % (cmd[0], e)) from e
 
 
@@ -330,6 +330,7 @@ def doRpm(args, parser):
   if args.rpmSignKey:
     signed = run(["rpmsign", "--define", "_gpg_name " + args.rpmSignKey, "--addsign"] + rpms,
                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    # output: what rpmsign said
     sys.stderr.write("".join(l for l in signed.stderr.splitlines(True) if "GPG_TTY" not in l))
   if args.rpmRepo:
     repo = abspath(args.rpmRepo)

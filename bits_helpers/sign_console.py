@@ -12,7 +12,6 @@ import hashlib
 import http.client
 import json
 import ssl
-import sys
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +19,7 @@ import urllib.request
 
 from bits_helpers import trust
 from bits_helpers.errors import BitsError, Refused
+from bits_helpers.log import warning
 
 _TIMEOUT = 30
 # TLS context for backend calls. None = the system default (verifies). Set by each
@@ -122,7 +122,7 @@ def sign_via_console(backend, manifest_path, sig_path=None, timeout=300,
 def _tls_context(cafile, insecure):
     """The TLS context for *cafile*/*insecure*: None is the system default (verifies)."""
     if insecure:
-        print("WARNING: TLS verification disabled (--insecure).", file=sys.stderr)
+        warning("TLS verification disabled (--insecure).")
         return ssl._create_unverified_context()
     return ssl.create_default_context(cafile=cafile) if cafile else None
 

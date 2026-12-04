@@ -152,11 +152,11 @@ class TestStoreLogin(unittest.TestCase):
             calls.clear()
             with patch.object(sign_console, "_json_call", call), \
                  patch("sys.stdout", new_callable=io.StringIO), \
-                 patch("sys.stderr", new_callable=io.StringIO) as err:
+                 self.assertLogs("bits", "WARNING") as warned:
                 self.assertTrue(store_login.logout(self.session))
             self.assertFalse(os.path.exists(self.session))
             self.assertEqual(calls, [])                            # never over plain http
-            self.assertIn("ends when it expires", err.getvalue())
+            self.assertIn("the session ends when it expires", warned.records[0].getMessage())
 
 
 if __name__ == "__main__":

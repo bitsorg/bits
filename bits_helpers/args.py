@@ -186,8 +186,8 @@ def _apply_deprecated_aliases(rest):
   for i, tok in enumerate(rest):
     if tok in DEPRECATED_ALIASES:
       new = DEPRECATED_ALIASES[tok]
-      sys.stderr.write("warning: 'bits %s' is deprecated; use 'bits %s'\n"
-                       % (tok, " ".join(new)))
+      from bits_helpers.log import warning
+      warning("'bits %s' is deprecated; use 'bits %s'", tok, " ".join(new))
       return rest[:i] + new + rest[i + 1:]
     if not tok.startswith("-"):
       break   # first non-flag token is the subcommand; not an alias

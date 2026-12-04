@@ -190,6 +190,12 @@ class TestPreapproveViaConsole(unittest.TestCase):
 
 
 class TestTlsSetting(unittest.TestCase):
+    def test_skipping_verification_is_said(self):
+        with self.assertLogs("bits", "WARNING") as warned:
+            sign_console._tls_context(None, True)
+        self.assertEqual([r.getMessage() for r in warned.records],
+                         ["TLS verification disabled (--insecure)."])
+
     def test_insecure_does_not_carry_over(self):
         import ssl
         from unittest import mock

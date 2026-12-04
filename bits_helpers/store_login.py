@@ -15,13 +15,13 @@ import getpass
 import json
 import os
 import socket
-import sys
 import tempfile
 import time
 import urllib.parse
 
 from bits_helpers import sign_console
 from bits_helpers.errors import BitsError, Refused
+from bits_helpers.log import warning
 
 from bits_helpers import orchestrated
 from bits_helpers.source_store import TOKEN_FILE
@@ -141,7 +141,7 @@ def logout(session_file=None, cafile=None, insecure=False):
         except Refused as exc:            # not https: the session is not sent
             why = str(exc)
     if why:
-        print("warning: %s: the session ends when it expires" % why, file=sys.stderr)
+        warning("%s: the session ends when it expires", why)
     print("Logged out" + (" of %s" % base if base else ""))
     return True
 

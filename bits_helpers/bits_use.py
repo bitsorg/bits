@@ -74,7 +74,8 @@ def _local_read_path():
         if os.path.exists(name):
             if _owned_by_user(name):
                 return name
-            sys.stderr.write("bits use: ignoring %s (not owned by you)\n" % name)
+            from bits_helpers.log import warning
+            warning("bits use: ignoring %s (not owned by you)", name)
     return None
 
 
@@ -316,6 +317,7 @@ def main(argv=None):
             n = len(out) - len(rest)
             path = _read_path() or PROFILE
             label = path if _is_home_path(path) else os.path.basename(path)
+            # output: stdout carries the arguments for the launcher
             sys.stderr.write("using %s (+%d arg%s)\n" % (label, n, "" if n == 1 else "s"))
         # NUL-terminate EVERY token (trailing NUL included) so the wrapper's
         # `while read -d ''` loop captures the final token.
