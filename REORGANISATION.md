@@ -215,7 +215,8 @@ threads, which pass an exception on only when the caller asks for the result.
 `Refused` matters most: a broad handler that logs and goes on turns "no" into "yes".
 
 Noted for step 6.5: `doParseArgs()` runs before the dispatcher's `try`, so a
-`UsageError` raised while parsing would not be caught there.
+`UsageError` raised while parsing would not be caught there. Still so after 6.5 and 6.4:
+moving the call inside the `try` is its own patch.
 
 ## Phase 2 — One copy of each small helper
 
@@ -319,7 +320,7 @@ that other modules import (publish, certify, cleanup, status, deps, sbom, doctor
 | 6.1 | `publish.py` held two commands: `doPublish` with what only it uses → `publish_cmd.py`, `doCertify` with what only it uses → `certify_cmd.py`, each with its options. `publish.py` (1,147 → 696 lines) keeps what both share and what other modules import. **Done** |
 | 6.2 | `certify.py` held `bits sign`: `doSign`, the two functions that report through its parser and its options → `sign_cmd.py`. `certify.py` (976 → 806 lines) keeps the signing itself; it is the library of `bits sign`, not of `bits certify`, which is worth a rename in phase 9. sbom, deps, status, doctor, prune and brew were done in 6.0b and 6.0c; compliance, verify, rpm, stats, clean, init, checksums, upgrade, import and cvmfs-path are not split (nothing imports them). **Done** |
 | 6.3 | The remaining commands: their options moved in 6.0; they are not split. `args.py` keeps the shared context, `doParseArgs` and `finaliseArgs`. **Done** |
-| 6.4 | Every `doX` returns nothing and raises `BitsError` on failure, and no `sys.exit(n)` is left in a command (agreed 2026-12-04); its line in the dispatcher becomes a plain call. Exit codes stay as they are. Order: deps, brew, import, cvmfs-path (**done**: no bools) → clean, prune, init (**done**: no `sys.exit`; `retention_sweep` raises `Refused`) → the commands whose code is a result: sbom, compliance, checksums (**done**: a `BitsError` with the code and one line saying how many), then verify, doctor, upgrade (**done**: the documented codes travel in the `BitsError`) → rpm, stats, publish (**done**; `publish._find_installroot` and what `cvmfs_publish.py` raises as `SystemExit` are libraries: step 7.1) → build → the dispatcher as a table |
+| 6.4 | Every `doX` returns nothing and raises `BitsError` on failure, and no `sys.exit(n)` is left in a command (agreed 2026-12-04); its line in the dispatcher becomes a plain call. Exit codes stay as they are. Order: deps, brew, import, cvmfs-path (**done**: no bools) → clean, prune, init (**done**: no `sys.exit`; `retention_sweep` raises `Refused`) → the commands whose code is a result: sbom, compliance, checksums (**done**: a `BitsError` with the code and one line saying how many), then verify, doctor, upgrade (**done**: the documented codes travel in the `BitsError`) → rpm, stats, publish (**done**; `publish._find_installroot` and what `cvmfs_publish.py` raises as `SystemExit` are libraries: step 7.1) → build (**done**: the Brewfile stop) → the dispatcher as a table (**done**: `cli.COMMANDS`; an action without a function is a `UsageError`). **6.4 is done**; what is left of `sys.exit` is `dieOnError` (7.8) and the libraries (7.1) |
 | 6.5 | The dispatcher moved to `bits_helpers/cli.py` as it is: `doMain`, and what ran under `__main__` as `main()`. `bitsBuild` imports `main` and calls it. One line differs: `requirements.txt`, named when a Python module is missing, is looked up beside the package. Found on the way: the parser rejects `--profile`, so the profiler in `main()` cannot be started. **Done** |
 
 Extra proof for 6.1–6.3: `--help` of the command is identical.
