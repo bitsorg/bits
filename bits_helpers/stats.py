@@ -319,3 +319,28 @@ def doStats(args, parser):
         print(render_text(resources, metrics,
                           top=getattr(args, "top", 10),
                           sort_key=getattr(args, "sort", "time")))
+
+
+def add_stats_arguments(subparsers, ctx):
+  """`bits stats` — human-readable resource report from a monitored build."""
+  stats_parser = subparsers.add_parser(
+      "stats",
+      help="show a human-readable resource report from a monitored build",
+      description=(
+          "Summarise the resource usage recorded when a build ran with "
+          "--resource-monitoring. Reads <work-dir>/LOGS/<arch>/bits_build_stats.json and the "
+          "per-package traces under SPECS/, leads with the heaviest/slowest "
+          "packages, and flags likely memory or parallelism problems."
+      ),
+  )
+  ctx.work_dir(stats_parser,
+               help="Build work area to read stats from (default: %(default)s).")
+  stats_parser.add_argument("--package", dest="package", metavar="NAME", default=None,
+                            help="Show the resource timeline detail for a single package.")
+  stats_parser.add_argument("--top", dest="top", type=int, default=10, metavar="N",
+                            help="Show the top N packages in the table (default: %(default)s).")
+  stats_parser.add_argument("--sort", dest="sort", choices=["time", "rss", "cpu"],
+                            default="time", help="Sort the table by this metric (default: %(default)s).")
+  stats_parser.add_argument("--json", dest="json_output", action="store_true",
+                            help="Emit machine-readable JSON instead of the text report.")
+  return stats_parser
