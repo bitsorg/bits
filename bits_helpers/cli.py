@@ -115,6 +115,7 @@ def doMain(args, parser):
 
   if args.action == "doctor":
     doDoctor(args, parser)
+    sys.exit(0)
 
   if args.action == "deps":
     doDeps(args, parser)
@@ -176,7 +177,6 @@ def doMain(args, parser):
 
   if args.action == "verify":
     doVerify(args, parser)
-    # doVerify calls sys.exit() internally, but be explicit
     sys.exit(0)
 
   if args.action == "checksums":
@@ -187,6 +187,7 @@ def doMain(args, parser):
   if args.action == "upgrade":
     from bits_helpers.upgrade_cmd import doUpgrade
     doUpgrade(args, parser)
+    sys.exit(0)
 
   if args.action == "sbom":
     from bits_helpers.sbom_cmd import doSbom

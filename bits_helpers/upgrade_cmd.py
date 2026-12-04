@@ -32,6 +32,7 @@ import urllib.request
 
 import yaml
 
+from bits_helpers.errors import BitsError
 from bits_helpers.log import banner, info, warning
 from bits_helpers.paths import RECIPE_SUBDIR, checkForFilename
 
@@ -848,7 +849,8 @@ def doUpgrade(args, parser):
         warning("Not edited: %s", ", ".join(left))
     if check:
         warning("Edited, to check: %s", ", ".join(check))
-    sys.exit(1 if left or check else 0)
+    if left or check:
+        raise BitsError("upgrade: %d package(s) not edited, %d to check" % (len(left), len(check)))
 
 
 def add_upgrade_arguments(subparsers, ctx):

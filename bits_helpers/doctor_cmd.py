@@ -16,6 +16,7 @@ from bits_helpers.args_common import (
 from bits_helpers.cmd import DockerRunner, getstatusoutput
 from bits_helpers.defaults import (
     incompatibleFlavorDefaults, parseDefaults, readDefaults, validateDefaults)
+from bits_helpers.errors import BitsError
 from bits_helpers.doctor import (
     CheckResult, FAIL, PASS, SKIP, WARN, _COLOUR, _RESET, _run_check_store_checks,
     _run_runner_checks, checkPreferSystem, checkRequirements, prunePaths, systemInfo)
@@ -261,6 +262,8 @@ def _emit_runner_json(checks: List[CheckResult], arch: str, exit_code: int,
 
 
 def doDoctor(args, parser):
+  """`bits doctor`. Raises BitsError when a check failed; for recipes its exit
+  code is 1 (system packages), 2 (defaults do not fit) or 3 (no valid defaults)."""
     # ── --runner mode: full environment checklist ────────────────────────────
   if getattr(args, "runner", False):
     arch = getattr(args, "architecture", "")
@@ -271,19 +274,24 @@ def doDoctor(args, parser):
       _emit_runner_json(checks, arch, exit_code)
     else:
       _emit_runner_text(checks, arch)
-    sys.exit(exit_code)
+    if exit_code:
+      raise BitsError("doctor: %d check(s) failed" % n_fail)
+    return
 
   # ── No packages: check that this machine is set up to run bits ───────────
   if not args.packages and not getattr(args, "checkStore", False):
     from bits_helpers.doctor_setup import run_setup_checks
     arch = getattr(args, "architecture", "")
     checks = run_setup_checks(args)
-    exit_code = 1 if any(s == FAIL for _, s, _ in checks) else 0
+    n_fail = sum(1 for _, s, _ in checks if s == FAIL)
+    exit_code = 1 if n_fail else 0
     if getattr(args, "json_output", False):
       _emit_runner_json(checks, arch, exit_code, mode="setup")
     else:
       _emit_runner_text(checks, arch, title="bits doctor (setup)")
-    sys.exit(exit_code)
+    if exit_code:
+      raise BitsError("doctor: %d check(s) failed" % n_fail)
+    return
 
   # ── Standard recipe-check mode ───────────────────────────────────────────
   if not exists(args.configDir):
@@ -348,8 +356,7 @@ def doDoctor(args, parser):
     defaultsReader = lambda: readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
     (err_def, overrides, taps, _defaultsMeta) = parseDefaults(args.disable, defaultsReader, info)
     if err_def:
-      error("%s", err_def)
-      sys.exit(1)
+      raise BitsError(str(err_def))
 
     def performValidateDefaults(spec):
       (ok, msg, valid) = validateDefaults(spec, args.defaults)
@@ -383,7 +390,7 @@ def doDoctor(args, parser):
       _emit_check_store_json(store_checks, args.architecture, store_url)
     else:
       _emit_check_store_text(store_checks, args.architecture, store_url)
-    sys.exit(0)
+    return
 
   # ── Standard recipe-check output ────────────────────────────────────────────
   if alwaysBuilt:
@@ -416,5 +423,5 @@ def doDoctor(args, parser):
     banner("No valid defaults combination was found for the given list of packages, check your recipes!")
     exitcode = 3
   if exitcode:
-    error("There were errors: build cannot be performed if they are not resolved. Check the messages above.")
-  sys.exit(exitcode)
+    raise BitsError("There were errors: build cannot be performed if they are not resolved. "
+                    "Check the messages above.", exit_code=exitcode)

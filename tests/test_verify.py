@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+from bits_helpers.errors import BitsError
 from bits_helpers.verify import (
     FAIL, MISS, PASS, SKIP,
     _find_tarball, _git_head, _store_rel,
@@ -257,6 +258,22 @@ class TestVerifyProvider(unittest.TestCase):
             self.assertEqual(status, MISS)
 
 
+class _Ends:
+    """`with _Ends() as end:` runs a command; end.code is then 0 when it
+    returned and the exit code of the BitsError when it raised one."""
+    code = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, tb):
+        if kind is not None and issubclass(kind, BitsError):
+            self.code = exc.exit_code
+            self.message = exc.message
+            return True
+        return False
+
+
 # ── doVerify (integration-level) ──────────────────────────────────────────────
 
 class TestDoVerify(unittest.TestCase):
@@ -298,9 +315,10 @@ class TestDoVerify(unittest.TestCase):
     def test_exits_3_for_missing_manifest(self):
         from bits_helpers.verify import doVerify
         args = self._args("/nonexistent/manifest.json")
-        with self.assertRaises(SystemExit) as ctx:
+        with _Ends() as ctx:
             doVerify(args, None)
-        self.assertEqual(ctx.exception.code, 3)
+        self.assertEqual((ctx.code, ctx.message),
+                         (3, "Manifest not found: /nonexistent/manifest.json"))
 
     def test_exits_3_for_malformed_manifest(self):
         from bits_helpers.verify import doVerify
@@ -309,9 +327,9 @@ class TestDoVerify(unittest.TestCase):
             path = fh.name
         try:
             args = self._args(path)
-            with self.assertRaises(SystemExit) as ctx:
+            with _Ends() as ctx:
                 doVerify(args, None)
-            self.assertEqual(ctx.exception.code, 3)
+            self.assertEqual(ctx.code, 3)
         finally:
             os.unlink(path)
 
@@ -328,9 +346,9 @@ class TestDoVerify(unittest.TestCase):
             with open(manifest_path, "w") as fh:
                 json.dump(manifest, fh)
             args = self._args(manifest_path, work_dir=tmp, no_providers=True)
-            with self.assertRaises(SystemExit) as ctx:
+            with _Ends() as ctx:
                 doVerify(args, None)
-            self.assertEqual(ctx.exception.code, 0)
+            self.assertEqual(ctx.code, 0)
 
     def test_exits_1_on_sha256_mismatch(self):
         from bits_helpers.verify import doVerify
@@ -352,18 +370,18 @@ class TestDoVerify(unittest.TestCase):
             with open(manifest_path, "w") as fh:
                 json.dump(manifest, fh)
             args = self._args(manifest_path, work_dir=tmp, no_providers=True)
-            with self.assertRaises(SystemExit) as ctx:
+            with _Ends() as ctx:
                 doVerify(args, None)
-            self.assertEqual(ctx.exception.code, 1)
+            self.assertEqual((ctx.code, ctx.message), (1, "verify: 1 FAIL, 0 MISS"))
 
     def _verify_exit(self, tmp, manifest):
         from bits_helpers.verify import doVerify
         path = os.path.join(tmp, "manifest.json")
         with open(path, "w") as fh:
             json.dump(manifest, fh)
-        with self.assertRaises(SystemExit) as ctx:
+        with _Ends() as ctx:
             doVerify(self._args(path, work_dir=tmp, no_providers=True), None)
-        return ctx.exception.code
+        return ctx.code
 
     def test_share_package_found_under_its_effective_architecture(self):
         # An `architecture: share` package lives under TARS/share/…, not under
@@ -403,9 +421,9 @@ class TestDoVerify(unittest.TestCase):
             with open(manifest_path, "w") as fh:
                 json.dump(manifest, fh)
             args = self._args(manifest_path, work_dir=tmp, no_providers=True)
-            with self.assertRaises(SystemExit) as ctx:
+            with _Ends() as ctx:
                 doVerify(args, None)
-            self.assertEqual(ctx.exception.code, 0)
+            self.assertEqual(ctx.code, 0)
 
     def test_exits_2_on_missing_tarball(self):
         from bits_helpers.verify import doVerify
@@ -420,9 +438,9 @@ class TestDoVerify(unittest.TestCase):
             with open(manifest_path, "w") as fh:
                 json.dump(manifest, fh)
             args = self._args(manifest_path, work_dir=tmp, no_providers=True)
-            with self.assertRaises(SystemExit) as ctx:
+            with _Ends() as ctx:
                 doVerify(args, None)
-            self.assertEqual(ctx.exception.code, 2)
+            self.assertEqual((ctx.code, ctx.message), (2, "verify: 0 FAIL, 1 MISS"))
 
     def test_json_output_structure(self):
         """--json flag emits parseable JSON with expected keys."""
@@ -450,7 +468,7 @@ class TestDoVerify(unittest.TestCase):
             old_stdout = sys.stdout
             sys.stdout = captured
             try:
-                with self.assertRaises(SystemExit):
+                with _Ends():
                     doVerify(args, None)
             finally:
                 sys.stdout = old_stdout

@@ -37,7 +37,8 @@ import sys
 from typing import List, Optional, Tuple
 
 from bits_helpers.checksum import checksum_file
-from bits_helpers.log import banner, error
+from bits_helpers.errors import BitsError
+from bits_helpers.log import banner
 
 
 # ── Constants ─────────────────────────────────────────────────────────────────
@@ -182,20 +183,20 @@ def _print_prov_row(status: str, name: str, detail: str) -> None:
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 def doVerify(args, parser) -> None:  # noqa: N802
-    """Verify a live deployment against a build manifest."""
+    """Verify a live deployment against a build manifest. Raises BitsError with
+    exit code 1 for a FAIL, 2 for a MISS only, 3 for a manifest it cannot read."""
     from bits_helpers.arch import detectArch
 
     manifest_path = args.fromManifest
     if not os.path.isfile(manifest_path):
-        error("Manifest not found: %s", manifest_path)
-        sys.exit(3)
+        raise BitsError("Manifest not found: %s" % manifest_path, exit_code=3)
 
     try:
         with open(manifest_path) as fh:
             manifest = json.load(fh)
     except (ValueError, OSError) as exc:
-        error("Cannot read manifest %s: %s", manifest_path, exc)
-        sys.exit(3)
+        raise BitsError("Cannot read manifest %s: %s" % (manifest_path, exc),
+                        exit_code=3) from exc
 
     arch = manifest.get("architecture", "")
     packages = manifest.get("packages", [])
@@ -246,7 +247,9 @@ def doVerify(args, parser) -> None:  # noqa: N802
         _emit_text(manifest_path, manifest, arch, host_arch, arch_status,
                    pkg_results, prov_results, counts, skip_providers)
 
-    sys.exit(exit_code)
+    if exit_code:
+        raise BitsError("verify: %d FAIL, %d MISS" % (counts[FAIL], counts[MISS]),
+                        exit_code=exit_code)
 
 
 def _emit_text(manifest_path, manifest, arch, host_arch, arch_status,

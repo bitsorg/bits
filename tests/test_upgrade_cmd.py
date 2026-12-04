@@ -447,7 +447,10 @@ class InPlaceTest(unittest.TestCase):
     self.assertIn("not in the build", out)
     with open(os.path.join(self.cfg, "app.sh"), "w") as f:
       f.write('package: app\nversion: "1.0"\ntag: master\nrequires:\n  - curl\n---\n')
-    self.assertIn("edit by hand", self._upgrade("--to", "app=2.0", code=1))
+    out = self._upgrade("--to", "app=2.0", code=1)
+    self.assertIn("edit by hand", out)
+    self.assertIn("upgrade: 1 package(s) not edited, 0 to check", out)
+    self.assertNotIn("exited with status", out)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from argparse import Namespace
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
+from bits_helpers.errors import BitsError
 from bits_helpers.doctor import (
     FAIL,
     PASS,
@@ -78,6 +79,22 @@ valid_defaults:
 
 # ── Existing recipe-check tests (preserved, extended) ─────────────────────────
 
+class _Ends:
+    """`with _Ends() as end:` runs a command; end.code is then 0 when it
+    returned and the exit code of the BitsError when it raised one."""
+    code = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, tb):
+        if kind is not None and issubclass(kind, BitsError):
+            self.code = exc.exit_code
+            self.message = exc.message
+            return True
+        return False
+
+
 class DoctorTestCase(unittest.TestCase):
 
     @patch("bits_helpers.doctor.warning", new=MagicMock())   # the checks' own messages
@@ -141,32 +158,33 @@ class DoctorTestCase(unittest.TestCase):
 
         # All OK
         out = resetOut()
-        with self.assertRaises(SystemExit) as cm:
+        with _Ends() as cm:
             args.packages = ["Package1"]
             doDoctor(args, MagicMock())
-        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(cm.code, 0)
 
         # System dependency not found
         out = resetOut()
-        with self.assertRaises(SystemExit) as cm:
+        with _Ends() as cm:
             args.packages = ["SysDep"]
             doDoctor(args, MagicMock())
-        self.assertEqual(cm.exception.code, 1)
+        self.assertEqual(cm.code, 1)
+        self.assertIn("There were errors: build cannot be performed", cm.message)
 
         # Invalid default
         out = resetOut()
-        with self.assertRaises(SystemExit) as cm:
+        with _Ends() as cm:
             args.packages = ["BreakDefaults"]
             doDoctor(args, MagicMock())
-        self.assertEqual(cm.exception.code, 2)
+        self.assertEqual(cm.code, 2)
         self.assertRegex(out["error"].getvalue(), "- its_not_there")
 
         # Common defaults
         out = resetOut()
-        with self.assertRaises(SystemExit) as cm:
+        with _Ends() as cm:
             args.packages = ["TestDef1"]
             doDoctor(args, MagicMock())
-        self.assertEqual(cm.exception.code, 2)
+        self.assertEqual(cm.code, 2)
         self.assertRegex(out["banner"].getvalue(), "- common_default")
         self.assertNotRegex(out["banner"].getvalue(), "- default1")
         self.assertNotRegex(out["banner"].getvalue(), "- default2")
@@ -481,25 +499,25 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         all_pass = [("git", PASS, "ok"), ("C++ compiler", PASS, "ok")]
         with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=all_pass), \
              patch("bits_helpers.doctor_cmd._emit_runner_text"):
-            with self.assertRaises(SystemExit) as ctx:
+            with _Ends() as ctx:
                 doDoctor(self._args(), MagicMock())
-        self.assertEqual(ctx.exception.code, 0)
+        self.assertEqual(ctx.code, 0)
 
     def test_exits_1_when_any_fail(self):
         checks = [("git", PASS, "ok"), ("C++ compiler", FAIL, "not found")]
         with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=checks), \
              patch("bits_helpers.doctor_cmd._emit_runner_text"):
-            with self.assertRaises(SystemExit) as ctx:
+            with _Ends() as ctx:
                 doDoctor(self._args(), MagicMock())
-        self.assertEqual(ctx.exception.code, 1)
+        self.assertEqual((ctx.code, ctx.message), (1, "doctor: 1 check(s) failed"))
 
     def test_exits_0_when_only_warn(self):
         checks = [("podman (sandbox)", WARN, "podman not found")]
         with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=checks), \
              patch("bits_helpers.doctor_cmd._emit_runner_text"):
-            with self.assertRaises(SystemExit) as ctx:
+            with _Ends() as ctx:
                 doDoctor(self._args(), MagicMock())
-        self.assertEqual(ctx.exception.code, 0)
+        self.assertEqual(ctx.code, 0)
 
     def test_json_output_structure(self):
         import io
@@ -513,7 +531,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
             old_stdout = sys.stdout
             sys.stdout = captured
             try:
-                with self.assertRaises(SystemExit):
+                with _Ends():
                     doDoctor(self._args(json_output=True), MagicMock())
             finally:
                 sys.stdout = old_stdout
@@ -833,9 +851,9 @@ class TestRunCheckStoreChecks(unittest.TestCase):
                    side_effect=__import__("urllib.error", fromlist=["HTTPError"])
                    .HTTPError(None, 404, "Not Found", {}, None)), \
              patch("sys.stdout", captured):
-            with self.assertRaises(SystemExit) as ctx:
+            with _Ends() as ctx:
                 doDoctor(args, MagicMock())
-        self.assertEqual(ctx.exception.code, 0)
+        self.assertEqual(ctx.code, 0)
         report = json.loads(captured.getvalue())
         self.assertEqual(report["mode"], "check-store")
         self.assertIn("packages", report)
