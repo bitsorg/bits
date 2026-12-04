@@ -38,35 +38,53 @@ def _missing_module(exc):
 
 # Internal
 try:
-  from bits_helpers.errors import BitsError, quiet_interrupt, report as report_error
+  from bits_helpers.errors import BitsError, UsageError, quiet_interrupt, report as report_error
   quiet_interrupt()   # early: covers the imports and the parsing below
   from bits_helpers import __version__, _VERSION_INFO
   from bits_helpers.version import version_line
   from bits_helpers.args import doParseArgs
-  from bits_helpers.build import doBuild
-  from bits_helpers.clean import doClean
-  from bits_helpers.prune_cmd import doCleanup
-  from bits_helpers.deps_cmd import doDeps
   from bits_helpers.brew_cmd import doBrew
+  from bits_helpers.build import doBuild
+  from bits_helpers.certify_cmd import doCertify
+  from bits_helpers.checksums_cmd import doChecksums
+  from bits_helpers.clean import doClean
+  from bits_helpers.compliance import doCompliance
   from bits_helpers.cvmfs_import_cmd import doImport
+  from bits_helpers.cvmfs_path import doCvmfsPath
+  from bits_helpers.deps_cmd import doDeps
   from bits_helpers.doctor_cmd import doDoctor
   from bits_helpers.init import doInit, is_group_checkout
+  from bits_helpers.prune_cmd import doCleanup
   from bits_helpers.publish_cmd import doPublish
-  from bits_helpers.verify import doVerify
-  from bits_helpers.status_cmd import doStatus
+  from bits_helpers.rpm import doRpm
+  from bits_helpers.sbom_cmd import doSbom
+  from bits_helpers.sign_cmd import doSign
   from bits_helpers.stats import doStats
+  from bits_helpers.status_cmd import doStatus
+  from bits_helpers.upgrade_cmd import doUpgrade
+  from bits_helpers.verify import doVerify
   from bits_helpers.log import debug, error, info, logger, warning
   from bits_helpers.arch import detectArch
 except ModuleNotFoundError as _exc:
   _missing_module(_exc)
 
 
+# What each sub-command runs, called as f(args, parser): it returns when it is
+# done and raises BitsError when it failed. build, clean and init are in doMain.
+COMMANDS = {
+  "brew": doBrew, "certify": doCertify, "checksums": doChecksums, "compliance": doCompliance,
+  "cvmfs-path": doCvmfsPath, "deps": doDeps, "doctor": doDoctor, "import": doImport,
+  "prune": doCleanup, "publish": doPublish, "rpm": doRpm, "sbom": doSbom, "sign": doSign,
+  "stats": doStats, "status": doStatus, "upgrade": doUpgrade, "verify": doVerify,
+}
+
+
 def doMain(args, parser):
   """Dispatch the requested sub-command after applying environment overrides.
 
   Called once argument parsing is complete.  Sets locale/environment variables
-  that affect downstream shell commands, then delegates to the appropriate
-  ``do*`` function.
+  that affect downstream shell commands, then calls the command's function and
+  exits 0 when it returns; a failed command raises BitsError.
   """
   if not hasattr(args, "architecture"):
     args.architecture = detectArch()
@@ -95,8 +113,7 @@ def doMain(args, parser):
       os.chdir(os.path.expanduser(args.chdir))
       debug("Current working directory is %s", os.getcwd())
     except OSError as e:
-      error("Cannot change to directory %r: %s", args.chdir, e)
-      sys.exit(1)
+      raise BitsError("Cannot change to directory %r: %s" % (args.chdir, e)) from e
 
   if args.action in ("version", None):
     print("{line} [{arch}]".format(
@@ -113,99 +130,23 @@ def doMain(args, parser):
     except OSError as e:
       warning("Cannot create directory %s: %s", args.workDir, e)
 
-  if args.action == "doctor":
-    doDoctor(args, parser)
-    sys.exit(0)
-
-  if args.action == "deps":
-    doDeps(args, parser)
-    sys.exit(0)
-
-  if args.action == "brew":
-    doBrew(args, parser)
-    sys.exit(0)
-
-  if args.action == "import":
-    doImport(args, parser)
-    sys.exit(0)
-
   if args.action == "clean":
     doClean(workDir=args.workDir, architecture=args.architecture,
             aggressiveCleanup=args.aggressiveCleanup, dryRun=args.dryRun)
-    sys.exit(0)
-
-  if args.action == "prune":
-    doCleanup(args, parser)
-    sys.exit(0)
-
-  if args.action == "init":
+  elif args.action == "init":
     doInit(args)
-    sys.exit(0)
-
-  if args.action == "build":
+  elif args.action == "build":
     try:
       doBuild(args, parser)
     except BaseException as exc:
       if getattr(args, "manifest", None) is not None:
         args.manifest.stopped(exc)   # an error or Ctrl-C does not leave it "in_progress"
       raise
-    sys.exit(0)
-
-  if args.action == "publish":
-    doPublish(args, parser)
-    sys.exit(0)
-
-  if args.action == "rpm":
-    from bits_helpers.rpm import doRpm
-    doRpm(args, parser)
-    sys.exit(0)
-
-  if args.action == "certify":
-    from bits_helpers.certify_cmd import doCertify
-    doCertify(args, parser)
-    sys.exit(0)
-
-  if args.action == "sign":
-    from bits_helpers.sign_cmd import doSign
-    doSign(args, parser)
-    sys.exit(0)
-
-  if args.action == "compliance":
-    from bits_helpers.compliance import doCompliance
-    doCompliance(args, parser)
-    sys.exit(0)
-
-  if args.action == "verify":
-    doVerify(args, parser)
-    sys.exit(0)
-
-  if args.action == "checksums":
-    from bits_helpers.checksums_cmd import doChecksums
-    doChecksums(args, parser)
-    sys.exit(0)
-
-  if args.action == "upgrade":
-    from bits_helpers.upgrade_cmd import doUpgrade
-    doUpgrade(args, parser)
-    sys.exit(0)
-
-  if args.action == "sbom":
-    from bits_helpers.sbom_cmd import doSbom
-    doSbom(args, parser)
-    sys.exit(0)
-
-  if args.action == "status":
-    doStatus(args, parser)
-    sys.exit(0)
-
-  if args.action == "cvmfs-path":
-    from bits_helpers.cvmfs_path import doCvmfsPath
-    doCvmfsPath(args, parser)
-    sys.exit(0)
-
-  if args.action == "stats":
-    doStats(args, parser)
-    sys.exit(0)
+  elif args.action in COMMANDS:
+    COMMANDS[args.action](args, parser)
+  else:
+    raise UsageError("bits: no such command: %s" % args.action)
+  sys.exit(0)
 
 
 def main():
