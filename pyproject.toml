@@ -59,7 +59,7 @@ script-files = ["bits", "bitsBuild", "bitsDoctor", "bitsDeps", "pb", "aliBuild"]
 write_to = "src/bits/_version.py"
 
 [tool.setuptools.package-data]
-bits = ['build/scripts/*.sh', 'site.d/*.yaml']
+bits = ['build/scripts/*.sh']
 
 [tool.setuptools.packages.find]
 where = ["src"]

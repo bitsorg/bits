@@ -74,7 +74,7 @@ def check_site():
   from bits import site
   found = site.files()
   if not found:
-    return WARN, "no site configuration files (bits' own site.d is missing)"
+    return WARN, "no site configuration files in %s" % (site.directory() or "any site.d")
   keys = ("store.read", "store.operations", "store.s3_endpoint", "store.sources", "containers.registry",
           "containers.tag", "providers.url")
   values = ["%s=%s [%s]" % (k, site.get(k), os.path.basename(site.origin(k) or "?"))

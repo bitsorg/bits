@@ -1,5 +1,5 @@
 # CERN: the bits stores, pip index, images and SBOM namespace, and ALICE's public store for
-# its architectures. Elsewhere, mask this file with an empty 10-CERN.yaml.
+# its architectures. Elsewhere, use a site.d of your own without this file.
 store:
   # Builds read what the bits CI builds publish (signed reuse still applies);
   # ALICE's architectures read ALICE's public store instead.

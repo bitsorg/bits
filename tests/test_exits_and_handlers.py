@@ -23,7 +23,7 @@ import bits
 # the other files keep on purpose.
 EXITS = {
   "cli.py": 8, "container_engine.py": 1, "errors.py": 2, "log.py": 1, "overlay/__init__.py": 1,
-  "overlay/lcg.py": 1, "publish.py": 3, "recipes/defaults.py": 2, "site.py": 2,
+  "overlay/lcg.py": 1, "publish.py": 3, "recipes/defaults.py": 2, "site.py": 3,
   "store/sync.py": 2, "store/upload_cmd.py": 3,
 }
 # Handlers that catch Exception, BaseException or everything, per file. Each

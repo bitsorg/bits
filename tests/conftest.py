@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The tests see bits' own site configuration only, not this machine's.
-# tox (unittest discover) does the same through BITS_SITE_ISOLATED in tox.ini.
+# tox (unittest discover) does the same through BITS_SITE_DIR in tox.ini.
 import os
 import sys
 
@@ -12,6 +12,8 @@ sys.path.insert(0, _SRC)
 os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [_SRC, os.environ.get("PYTHONPATH")]))
 
 os.environ["BITS_SITE_ISOLATED"] = "1"
+# bits' own site.d, also when the tests run against an installed copy.
+os.environ["BITS_SITE_DIR"] = os.path.join(os.path.dirname(_SRC), "site.d")
 # ... and no git mirror or sources store: CERN's (store.git, store.sources) are never
 # asked from the tests.
 os.environ["BITS_GIT_MIRROR"] = ""

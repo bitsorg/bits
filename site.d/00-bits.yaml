@@ -1,5 +1,5 @@
-# bits' own defaults, site-neutral. Override any key in a later NN-<name>.yaml
-# (see "Site configuration" in docs/REFERENCE.md); null removes a value.
+# bits' own defaults, site-neutral. A later NN-<name>.yaml of this directory
+# overrides any key ("Site configuration" in docs/REFERENCE.md); null removes a value.
 store:
   read:                 # read store of build and doctor when none is given
   read_by_arch: {}      # architecture -> read store, before `read`

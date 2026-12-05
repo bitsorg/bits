@@ -3,51 +3,57 @@
 """Site configuration: the defaults and assumptions an installation may change
 (stores, container images, providers, ...).
 
-Files named NN-<name>.yaml are read from, in this order: bits' own site.d, then
-/etc/bits/site.d, ~/.config/bits/site.d ($XDG_CONFIG_HOME) and $BITS_SITE_DIR.
-A file in a later directory replaces the one of the same name (an empty file
-masks it); all are then merged in name order, the last one winning. Mappings
-merge key by key; any other value replaces; null removes. The command line, the
-environment and the community's defaults (system:) still come first.
+One directory is read, the first of: $BITS_SITE_DIR, ~/.bits/site.d,
+/etc/bits/site.d and the site.d beside the `bits` script, which holds bits' own
+defaults and CERN's. Its files NN-<name>.yaml are merged in name order, the last
+one winning: mappings merge key by key; any other value replaces; null removes.
+The command line, the environment and the community's defaults (system:) still
+come first.
 """
 
 import os
 import re
 import sys
-from os.path import abspath, dirname, expanduser, isfile, join
+from os.path import expanduser, isabs, isdir, isfile, join
 
-SHIPPED = join(dirname(abspath(__file__)), "site.d")
+from bits.paths import bits_dir
+
+USER_DIR = "~/.bits/site.d"
 SYSTEM_DIR = "/etc/bits/site.d"
-SEARCH = None          # the directories to read instead (tests)
+DIRECTORY = None       # the directory to read instead (tests)
 _NAME = re.compile(r"^\d\d-[^/]+\.yaml$")
 _loaded = None
 
 
-def dirs():
-  """The directories read, lowest priority first."""
-  if SEARCH is not None:
-    return list(SEARCH)
-  if os.environ.get("BITS_SITE_ISOLATED", "").strip().lower() in ("1", "true", "yes", "on"):
-    return [SHIPPED]          # bits' own files only (tests, reproducible runs)
-  user = join(os.environ.get("XDG_CONFIG_HOME") or expanduser("~/.config"), "bits", "site.d")
-  out = [SHIPPED, SYSTEM_DIR, user]
-  if os.environ.get("BITS_SITE_DIR"):
-    out.append(os.environ["BITS_SITE_DIR"])
-  return out
+def directory():
+  """The one directory read, or None: a pip-installed bits ships none."""
+  if DIRECTORY is not None:
+    return DIRECTORY
+  named = os.environ.get("BITS_SITE_DIR")
+  if named:
+    if not isdir(named):      # a mistyped name must not mean "no configuration"
+      sys.exit("bits: site configuration: $BITS_SITE_DIR is not a directory: %s" % named)
+    return named
+  # BITS_SITE_ISOLATED: not this user's or this host's (tests, reproducible runs).
+  if os.environ.get("BITS_SITE_ISOLATED", "").strip().lower() not in ("1", "true", "yes", "on"):
+    # isabs: with no home to expand to, "~/…" would be read under the current directory.
+    for d in (expanduser(USER_DIR), SYSTEM_DIR):
+      if isabs(d) and isdir(d):
+        return d
+  # What bits ships, beside the `bits` script of a checkout or a deployed tree.
+  # A bare copy of the package has no script there and trusts no neighbour.
+  root = bits_dir()
+  return join(root, "site.d") if isfile(join(root, "bits")) else None
 
 
 def files():
   """The files read, in the order they are merged."""
-  by_name = {}
-  for d in dirs():
-    try:
-      names = os.listdir(d)
-    except OSError:
-      continue
-    for n in names:
-      if _NAME.match(n) and isfile(join(d, n)):
-        by_name[n] = join(d, n)
-  return [by_name[n] for n in sorted(by_name)]
+  d = directory()
+  try:
+    names = os.listdir(d) if d else []
+  except OSError:
+    names = []
+  return [join(d, n) for n in sorted(names) if _NAME.match(n) and isfile(join(d, n))]
 
 
 def _merge(into, src, path, origin, origins):

@@ -1286,13 +1286,13 @@
   sources:
   - docs/REFERENCE.md#site-configuration
   must:
-  - an empty /etc/bits/site.d/10-CERN.yaml switches off CERN's values
+  - a site directory of your own (e.g. /etc/bits/site.d) without 10-CERN.yaml
   - add your own NN-<name>.yaml file
   - bits doctor shows the files in effect
   must_not: []
-  answer: 'Mask CERN''s site file and add your own: e.g. an empty `/etc/bits/site.d/10-CERN.yaml` plus
-    `/etc/bits/site.d/10-mylab.yaml` with your stores and console. A file in a later directory replaces
-    the one of the same name. `bits doctor` lists the site files in effect and where the main values come
+  answer: 'Give bits a site directory of your own: copy the shipped `site.d/` to `/etc/bits/site.d/`
+    without `10-CERN.yaml` and add `10-mylab.yaml` with your stores and console. bits reads one site
+    directory only. `bits doctor` lists the site files in effect and where the main values come
     from.'
 - id: architecture-share
   kind: docs
@@ -2194,14 +2194,15 @@
   sources:
   - docs/USERGUIDE.md#where-defaults-come-from
   must:
-  - empty /etc/bits/site.d/10-CERN.yaml masks CERN's values
+  - a site directory of your own (e.g. /etc/bits/site.d) without 10-CERN.yaml
   - add your own site.d YAML file
   - '`bits doctor` lists the files in effect'
   must_not: []
-  answer: CERN's values live in the site file `10-CERN.yaml` shipped with bits. Put an empty `10-CERN.yaml`
-    in `/etc/bits/site.d/` to switch them off and add a file of your own, e.g. `/etc/bits/site.d/10-mylab.yaml`
-    with `store:` (`read`, `operations`, `s3_endpoint`) and `console:` (`backend_url`) keys. A host or
-    a person can override single keys in a later file (`50-...` or `90-...`), and `bits doctor` lists
+  answer: CERN's values live in the site file `10-CERN.yaml`, in the `site.d/` shipped beside the `bits`
+    script. bits reads one site directory, so copy the shipped `site.d/` to `/etc/bits/site.d/` without
+    `10-CERN.yaml` and add a file of your own, e.g. `10-mylab.yaml` with `store:` (`read`, `operations`,
+    `s3_endpoint`) and `console:` (`backend_url`) keys. A host or
+    a person can override single keys in a later file of that directory (`50-...` or `90-...`), and `bits doctor` lists
     the files in effect.
 - id: upload-to-store
   kind: docs

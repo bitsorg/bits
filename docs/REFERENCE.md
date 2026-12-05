@@ -3643,14 +3643,14 @@ The content-addressed store path (`TARS/<arch>/store/<h2>/<hash>/`) is unaffecte
 
 ### Site configuration
 
-To use bits outside CERN, with your own binary stores and bits-console instead of CERN's, change its site configuration. The defaults and assumptions an installation may change (stores, container images, the console, the providers repository, the SBOM namespace and a few paths) are in YAML files named `NN-<name>.yaml`; CERN's values are in its `10-CERN.yaml`. The files are read from these directories in order:
+To use bits outside CERN, with your own binary stores and bits-console instead of CERN's, change its site configuration. The defaults and assumptions an installation may change (stores, container images, the console, the providers repository, the SBOM namespace and a few paths) are in YAML files named `NN-<name>.yaml`; CERN's values are in its `10-CERN.yaml`. One directory is read, the first of these that applies:
 
-1. `src/bits/site.d/` in bits: `00-bits.yaml` (site-neutral) and `10-CERN.yaml` (CERN);
-2. `/etc/bits/site.d/` (a host, a runner);
-3. `~/.config/bits/site.d/` (`$XDG_CONFIG_HOME`);
-4. `$BITS_SITE_DIR`.
+1. `$BITS_SITE_DIR`, when set;
+2. `~/.bits/site.d/` (a person);
+3. `/etc/bits/site.d/` (a host, a runner);
+4. `site.d/` beside the `bits` script: `00-bits.yaml` (site-neutral) and `10-CERN.yaml` (CERN).
 
-A file in a later directory replaces the one of the same name, so an empty `10-CERN.yaml` in `/etc/bits/site.d` switches off CERN's. All files are then merged in name order, the last winning: mappings key by key, other values replaced whole, `null` removing a value. Suggested ranges: `00`–`09` bits, `10`–`49` organisation, `50`–`89` host or runner, `90`–`99` personal. The command line, the environment and the community's `system:` defaults come before all of them. `bits doctor` lists the files in effect and where the main values come from; a file that does not parse stops bits.
+`$BITS_SITE_DIR`, when set, must be a directory; otherwise the first of the others that exists is read. Its files are not merged with those of another directory. So a directory of your own must be complete: start from a copy of the `site.d/` shipped with bits, drop `10-CERN.yaml` and add your file. A pip-installed bits ships no `site.d/`; give it one with `$BITS_SITE_DIR`. The files of the directory are merged in name order, the last winning: mappings key by key, other values replaced whole, `null` removing a value. Suggested ranges: `00`–`09` bits, `10`–`49` organisation, `50`–`89` host or runner, `90`–`99` personal. The command line, the environment and the community's `system:` defaults come before all of them. `bits doctor` lists the files in effect and where the main values come from; a file that does not parse stops bits.
 
 | Key | Use |
 |-----|-----|
@@ -3671,10 +3671,11 @@ A file in a later directory replaces the one of the same name, so an empty `10-C
 | `console.docs` | The console's own docs that the help chat answers from beside the bits repositories, unless `BITS_CHAT_DOCS` lists the sources: GitLab projects (`https://host/group/project`, all their markdown files) or raw `https://…/file.md` addresses (none; at CERN bits-console). On the site's own GitLab they are read with the console's read token, a private project too. |
 | `paths.work_dir`, `paths.gitlab_token_file`, `paths.s3_keys_file` | Defaults after `$BITS_WORK_DIR`, the token and S3 key file variables. |
 
-Outside CERN, mask CERN's file and give your own, e.g. an empty `/etc/bits/site.d/10-CERN.yaml` and a `/etc/bits/site.d/10-mylab.yaml` with your stores and console. The order in which a value is looked for, from the command line down to these files, is in [USERGUIDE — Where defaults come from](USERGUIDE.md#where-defaults-come-from).
+Outside CERN, give bits a directory of your own, e.g. `/etc/bits/site.d/` with a copy of `00-bits.yaml` and a `10-mylab.yaml` with your stores and console. The order in which a value is looked for, from the command line down to these files, is in [USERGUIDE — Where defaults come from](USERGUIDE.md#where-defaults-come-from).
 
 ```yaml
-# /etc/bits/site.d/50-runner.yaml: this runner reads and writes its own bucket
+# /etc/bits/site.d/50-runner.yaml, beside copies of the files this runner keeps:
+# it reads and writes its own bucket
 store:
   read: b3://my-bucket
   operations: b3://my-bucket
