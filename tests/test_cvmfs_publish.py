@@ -1402,7 +1402,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
             open(os.path.join(root, f), "w").close()
         with open(os.path.join(root, ".meta.json"), "w") as fh:
             json.dump({"package": {"hash": "h1"}}, fh)
-        subprocess.run(["bash", os.path.join(paths.PACKAGE_DIR, "view-list.sh"), root],
+        subprocess.run(["bash", os.path.join(paths.SCRIPTS_DIR, "view-list.sh"), root],
                        check=True)
         # A file added to the local tree after the build is not in the list.
         open(os.path.join(root, "bin", "added-later"), "w").close()
@@ -1429,7 +1429,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         os.makedirs(os.path.join(root, "bin"))
         open(os.path.join(root, "bin", "x"), "w").close()
         open(os.path.join(root, ".meta.json"), "w").close()
-        subprocess.run(["bash", os.path.join(paths.PACKAGE_DIR, "view-list.sh"), root],
+        subprocess.run(["bash", os.path.join(paths.SCRIPTS_DIR, "view-list.sh"), root],
                        check=True)
         open(os.path.join(root, "bin", "not-listed"), "w").close()
         tar = os.path.join(src, "p.tar.gz")

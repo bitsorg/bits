@@ -65,7 +65,7 @@ def _pkgroot(base):
              "version": v, "revision": r} for n, f, a, v, r in DEPS]
     with open(os.path.join(root, ".meta.json"), "w") as fh:
         json.dump({"dependencies": {"recursive": {"build": deps, "runtime": deps[:2]}}}, fh)
-    shutil.copy(os.path.join(os.path.dirname(bits.__file__), "relocate-me.sh"), root)
+    shutil.copy(os.path.join(os.path.dirname(bits.__file__), "build", "scripts", "relocate-me.sh"), root)
     return root
 
 

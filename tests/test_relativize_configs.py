@@ -10,7 +10,7 @@ import tempfile
 
 import bits
 
-HELPER = os.path.join(os.path.dirname(bits.__file__), "relativize-configs.sh")
+HELPER = os.path.join(os.path.dirname(bits.__file__), "build", "scripts", "relativize-configs.sh")
 
 
 def _write(path, text):
@@ -171,7 +171,7 @@ def test_relocate_list_built_after_hooks_and_relativize():
     # .bits-relocate must be written after the POST_INSTALL hooks and the
     # relativize pass, or it lists configs already made relative and misses
     # files the hooks wrote.
-    tmpl = os.path.join(os.path.dirname(bits.__file__), "build_template.sh")
+    tmpl = os.path.join(os.path.dirname(bits.__file__), "build", "scripts", "build_template.sh")
     src = open(tmpl).read()
     writer = src.index('> "$INSTALLROOT/etc/profile.d/.bits-relocate"')
     assert src.count("etc/profile.d/.bits-relocate\"") == 1

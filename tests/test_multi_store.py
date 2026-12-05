@@ -156,7 +156,7 @@ class S3SettingsTest(unittest.TestCase):
 class TemplateTest(unittest.TestCase):
   def test_recipes_see_no_s3_secret(self):
     import subprocess
-    with open(os.path.join(paths.PACKAGE_DIR, "build_template.sh")) as f:
+    with open(os.path.join(paths.SCRIPTS_DIR, "build_template.sh")) as f:
       text = f.read()
     start = text.index("# Cleanup variables which should not be exposed")
     snippet = text[start:text.index("unset _bits_v", start)] + "unset _bits_v\nenv\n"

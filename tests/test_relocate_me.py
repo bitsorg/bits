@@ -11,7 +11,7 @@ import unittest
 
 import bits
 
-SCRIPT = os.path.join(os.path.dirname(bits.__file__), "relocate-me.sh")
+SCRIPT = os.path.join(os.path.dirname(bits.__file__), "build", "scripts", "relocate-me.sh")
 PH, PP = "abc123", "x86_64/mypkg/1.0-1"
 
 

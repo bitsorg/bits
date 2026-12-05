@@ -11,10 +11,10 @@ import tempfile
 import unittest
 import unittest.mock
 
-from bits import fetch_cache
+from bits import fetch_cache, paths
 
 ARCH = "slc9_x86-64"
-TEMPLATE = os.path.join(os.path.dirname(fetch_cache.__file__), "build_template.sh")
+TEMPLATE = os.path.join(paths.SCRIPTS_DIR, "build_template.sh")
 
 
 def template_listing():

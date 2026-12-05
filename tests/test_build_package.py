@@ -50,7 +50,7 @@ class TestPackageEnvironment(unittest.TestCase):
     env, _, bits_dir, _, _ = self.env(args=some_args(docker=True))
     self.assertEqual(env["BITS_SCRIPT_DIR"], "/bits")
     self.assertEqual(env["BITS_HELPERS_DIR"],
-                     "/bits/" + os.path.relpath(paths.PACKAGE_DIR, bits_dir))
+                     "/bits/" + os.path.relpath(paths.SCRIPTS_DIR, bits_dir))
 
   def test_bits_dir_is_above_src_in_a_checkout_and_beside_an_installed_copy(self):
     from bits import paths
@@ -69,7 +69,7 @@ class TestPackageEnvironment(unittest.TestCase):
                      ("defaults-release", "defaults-release", "release"))
     self.assertEqual((env["SOURCE_COUNT"], env["PATCH_COUNT"], env["CACHED_TARBALL"]), ("0", "0", ""))
     self.assertEqual(env["BITS_SCRIPT_DIR"], bits_dir)
-    # The helper scripts are found beside the package, wherever that is.
+    # The helper scripts are found in the package, wherever that is.
     self.assertTrue(os.path.isfile(os.path.join(env["BITS_HELPERS_DIR"], "relocate-me.sh")))
     self.assertEqual(as_dict["PKGNAME"], "zlib")
     self.assertEqual(len(pairs), len(env))            # no name twice

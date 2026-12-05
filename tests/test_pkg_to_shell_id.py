@@ -205,7 +205,7 @@ class TestBuildEnvSearchPaths(unittest.TestCase):
         # Deps built since 377f619 export CPATH from their installed init.sh;
         # the build must keep only the CPATH it inherited.
         import os, re, subprocess, tempfile, bits
-        with open(os.path.join(os.path.dirname(bits.__file__), "build_template.sh")) as f:
+        with open(os.path.join(os.path.dirname(bits.__file__), "build", "scripts", "build_template.sh")) as f:
             src = f.read()
         m = re.search(r'\n(_bits_cpath=.*?\nunset _bits_cpath _bits_cpath_set\n)', src, re.S)
         self.assertIsNotNone(m, "CPATH save/restore around the dependency init.sh is missing")

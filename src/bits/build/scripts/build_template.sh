@@ -205,7 +205,7 @@ mkdir -p "$INSTALLROOT" "$BUILDROOT" "$BUILDDIR" "$WORK_DIR/INSTALLROOT/$PKGHASH
 # (or another recipe repo) reuses, so give this build a PRIVATE writable copy and
 # point SOURCEDIR at it. The copy carries the patch sentinels, so patches are not
 # re-applied. cleanup() removes it on exit (success or failure). Only active in
-# legacy mode (BITS_PRIVATE_SOURCE=1, set by build.py). Done HERE, after the
+# legacy mode (BITS_PRIVATE_SOURCE=1, set by build/run.py). Done HERE, after the
 # BUILDROOT reset above (which would otherwise delete the copy) and before the
 # recipe runs.
 if [ "${BITS_PRIVATE_SOURCE:-}" = 1 ] && [ -n "$PKGHASH" ] && [ -d "$SOURCEDIR" ]; then
@@ -257,7 +257,7 @@ EOF
 
 cd "$BUILDROOT"
 # The "latest" links with /bin/ln: GNU ln -f replaces a link through a temporary
-# name beside it, which the macOS sandbox (sandbox.py) does not allow.
+# name beside it, which the macOS sandbox (build/sandbox.py) does not allow.
 if [ "${BITS_CONFINE_WORK_DIR:-}" != 1 ]; then   # confined: made by bits on the host
   /bin/ln -snf "$PKGHASH" "$BITS_BUILD_WORK_DIR/BUILD/$PKGNAME-latest"
   if [[ $DEVEL_PREFIX ]]; then

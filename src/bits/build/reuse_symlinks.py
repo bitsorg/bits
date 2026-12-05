@@ -170,7 +170,7 @@ def serialize_relocation_table(replacements):
 
 
 def _relocate_references(root, replacements):
-    script = Path(paths.PACKAGE_DIR, "relocate-references.sh")
+    script = Path(paths.SCRIPTS_DIR, "relocate-references.sh")
     _run_checked(["bash", str(script), str(root), serialize_relocation_table(replacements)])
 
 

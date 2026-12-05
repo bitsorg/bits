@@ -362,7 +362,7 @@ class CertifiedTest(unittest.TestCase):
     target = "/cvmfs/r/lcg/GCC/14"
     with self.assertRaisesRegex(Refused, "GCC@14: .*older than 2026-07-11"):
       cp.refuse_old_relocation(script, "GCC@14", target)
-    with open(os.path.join(paths.PACKAGE_DIR, "relocate-me.sh")) as f:
+    with open(os.path.join(paths.SCRIPTS_DIR, "relocate-me.sh")) as f:
       current = f.read()
     with open(script, "w") as f:
       f.write(current)

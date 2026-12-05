@@ -13,7 +13,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits import publish, publish_cmd
+from bits import paths, publish, publish_cmd
 from bits.checksum import checksum_file
 from bits.errors import BitsError, Refused
 
@@ -21,7 +21,7 @@ H = "5a" * 20
 PP = "el9/zlib/1.3-1"
 BUILD = "/build/sw"            # the build's work dir, in the tarball's paths
 TARGET = "/cvmfs/r/x"
-RELOCATE_ME = os.path.join(os.path.dirname(publish.__file__), "relocate-me.sh")
+RELOCATE_ME = os.path.join(paths.SCRIPTS_DIR, "relocate-me.sh")
 
 
 def write(path, text):

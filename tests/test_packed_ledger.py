@@ -69,7 +69,7 @@ class BuildScriptRecordTest(unittest.TestCase):
   tarball takes its place (so another bits process never finds it unrecorded)."""
 
   def test_where_and_when(self):
-    template = os.path.join(paths.PACKAGE_DIR, "build_template.sh")
+    template = os.path.join(paths.SCRIPTS_DIR, "build_template.sh")
     with open(template) as f:
       text = f.read()
     entry = '"$WORK_DIR/PACKED/TARS/$HASH_PATH/$PACKAGE_WITH_REV.sha256"'

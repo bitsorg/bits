@@ -26,13 +26,13 @@ BUILD_EPOCH = 0
 
 # The bits files that shape what a build produces.
 COVERED = (
-  "build_template.sh",
+  "build/scripts/build_template.sh",
   "initdotsh.py",
-  "relativize-configs.sh",
-  "relocate-references.sh",
+  "build/scripts/relativize-configs.sh",
+  "build/scripts/relocate-references.sh",
   "build/reuse_symlinks.py",
-  "relocate-me.sh",
-  "view-list.sh",
+  "build/scripts/relocate-me.sh",
+  "build/scripts/view-list.sh",
 )
 # Not covered, because it changes too often for a checksum: build/run.py, which
 # fills in the build script (the template parameters and buildEnvironment) and
@@ -62,9 +62,10 @@ COVERED = (
 # relocate-me.sh refuses a .bits-relocate entry through a link out of the package: relocation is unchanged.
 # relocate-me.sh takes an entry's directory without forking dirname: relocation is unchanged.
 # The helper scripts are found through BITS_HELPERS_DIR, the same files: builds are unchanged.
-# The package is src/bits, imported as bits; the covered files are named without a directory: unchanged.
+# The package is src/bits, imported as bits; unchanged.
 # reuse_symlinks.py is build/reuse_symlinks.py and finds its script through paths: unchanged.
-COVERED_SHA256 = "08d76c303f568e1fbad79709549ff59835c7dc068bd43286fc5223f77fd80562"
+# The covered files are named from the package (build/scripts/…); two template comments: unchanged.
+COVERED_SHA256 = "5e89ab2576d479615d551bdeee2d81e67f8ed7dea36a5d5e93ba7cc94d725b62"
 
 
 def covered_sha256(root=None):

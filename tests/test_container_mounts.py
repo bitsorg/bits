@@ -10,7 +10,7 @@ from bits.build.package import container_mounts, host_dirs_read_only, make_own_p
 
 ENV = {"PKGHASH": "ab12cd", "PKGNAME": "zlib", "PKGVERSION": "v1.3", "PKGREVISION": "2",
        "EFFECTIVE_ARCHITECTURE": "el9", "BITS_FETCH_CACHE": "FETCH_CACHE/el9/zlib/v1.3"}
-TEMPLATE = os.path.join(os.path.dirname(__file__), "..", "src", "bits", "build_template.sh")
+TEMPLATE = os.path.join(os.path.dirname(__file__), "..", "src", "bits", "build", "scripts", "build_template.sh")
 
 
 class ContainerMountsTest(unittest.TestCase):

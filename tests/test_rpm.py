@@ -24,7 +24,7 @@ def make_package(work_dir, name, pkg_hash, deps=(), build=(), arch=ARCH):
   pp = rpm.work_path(pkg)
   root = os.path.join(work_dir, pp)
   os.makedirs(os.path.join(root, "etc", "profile.d"))
-  shutil.copy(os.path.join(os.path.dirname(bits.__file__), "relocate-me.sh"), root)
+  shutil.copy(os.path.join(os.path.dirname(bits.__file__), "build", "scripts", "relocate-me.sh"), root)
   files = {
     "etc/profile.d/.bits-pkginfo": 'OP=%s\nPP=${PKGPATH:-%s}\nPH=%s\nPKG_DIR="%s"\n'
                                    % (pp, pp, pkg_hash, work_dir),

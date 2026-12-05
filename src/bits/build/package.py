@@ -360,8 +360,8 @@ def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_arc
     ("BITS_PREFER_SYSTEM_KEY", spec.get("key", "")),
     ("BITS_SCRIPT_DIR", "/bits" if args.docker else bits_dir),
     # The package's helper scripts; in a container bits is mounted at /bits.
-    ("BITS_HELPERS_DIR", join("/bits", relpath(paths.PACKAGE_DIR, bits_dir))
-                         if args.docker else paths.PACKAGE_DIR),
+    ("BITS_HELPERS_DIR", join("/bits", relpath(paths.SCRIPTS_DIR, bits_dir))
+                         if args.docker else paths.SCRIPTS_DIR),
     # In legacy mode (aliBuild/alidist) recipes patch their source in place;
     # build_template.sh makes a private writable copy so the shared read-only
     # SOURCES tree is never mutated. Empty (off) for modern out-of-tree builds.
@@ -540,7 +540,7 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
   to reuse as the build sees it, the work directory inside the container, the checksum
   mode, the script directory and the relocation table's path."""
   # The actual build script.
-  with open(join(paths.PACKAGE_DIR, "build_template.sh")) as fp:
+  with open(join(paths.SCRIPTS_DIR, "build_template.sh")) as fp:
     cmd_raw = fp.read()
 
   container_workDir = ""

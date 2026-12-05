@@ -11,7 +11,7 @@ import unittest
 from bits.build.reuse_symlinks import serialize_relocation_table
 
 
-RELOCATE = Path(__file__).parents[1] / "src/bits/relocate-references.sh"
+RELOCATE = Path(__file__).parents[1] / "src/bits/build/scripts/relocate-references.sh"
 
 
 def relocate_references(root, replacements):
@@ -134,7 +134,7 @@ class ReferenceRelocationTest(unittest.TestCase):
 
     def test_template_rewrites_before_relocation_list_and_later_move(self):
         checkout = Path(__file__).parents[1]
-        template = (checkout / "src/bits/build_template.sh").read_text()
+        template = (checkout / "src/bits/build/scripts/build_template.sh").read_text()
         # Execute the actual post-install block, including relativization,
         # relocation-list collection and view generation, without compiling.
         block = template.split("# Make pkg-config and CMake package files relocation-independent:", 1)[1]
@@ -168,7 +168,7 @@ class ReferenceRelocationTest(unittest.TestCase):
                     continue
                 (install / "etc/profile.d/.bits-pkginfo").write_text(
                     'PKG_DIR="%s"\nPP="%s"\nPH=hash\n' % (work, pkgpath))
-                shutil.copy(checkout / "src/bits/relocate-me.sh", install)
+                shutil.copy(checkout / "src/bits/build/scripts/relocate-me.sh", install)
                 moved = self.root / "downloaded" / pkgpath
                 moved.parent.mkdir(parents=True)
                 shutil.move(str(install), moved)

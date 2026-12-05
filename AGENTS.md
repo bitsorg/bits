@@ -3,7 +3,7 @@
 ## Repository map
 
 - `bits`, `bitsBuild`, and the compatibility wrappers expose the CLI. Some environment commands have shell fast paths in `bits`; check those as well as Python argument parsing when changing CLI behavior.
-- `src/bits/build/run.py` coordinates resolution, reuse, source checkout, scheduling, and final synchronization. The generated package build script comes from `src/bits/build_template.sh`.
+- `src/bits/build/run.py` coordinates resolution, reuse, source checkout, scheduling, and final synchronization. The generated package build script comes from `src/bits/build/scripts/build_template.sh`.
 - `src/bits/build/workarea.py` handles source checkout, extraction, and patches; `src/bits/build/download.py` handles downloads and source caches; `src/bits/store/sync.py` implements store backends.
 - `src/bits/build/progress.py` owns package labels and human-readable stage reporting. `src/bits/progress.py` handles CI progress separately.
 - Package recipes normally live in separate `*.bits` repositories. Use `tests/testdist` for local recipe fixtures.
@@ -52,7 +52,7 @@ Ruff is a check-only gate with a deliberately limited ruleset. Preserve surround
 
 - Changes to build environments, generated initialization scripts, relocation, or installed layouts can affect every artifact. Review `src/bits/build/epoch.py`: bump `BUILD_EPOCH` when artifact contents or compatibility change. `tests/test_build_epoch.py` checks the fingerprint of covered files.
 - A reporting-only change to a covered file still needs a refreshed `COVERED_SHA256`, but does not require an epoch bump. Compute the fingerprint with `python -c 'from bits.build.epoch import covered_sha256; print(covered_sha256())'` and document the decision.
-- `src/bits/build_template.sh` is formatted with Python's `%` operator. Escape literal percent signs as `%%`, preserve the named placeholders, and validate a generated script when changing shell behavior.
+- `src/bits/build/scripts/build_template.sh` is formatted with Python's `%` operator. Escape literal percent signs as `%%`, preserve the named placeholders, and validate a generated script when changing shell behavior.
 - Preserve real recipe exit codes across `tee` pipelines. Read `${PIPESTATUS[0]}` immediately after the pipeline, before another command overwrites it.
 - Exercise source builds, cached archive reuse, and incremental builds when changing shared build-script paths. A successful source build alone does not cover all branches.
 - Keep raw source architecture separate from effective installation architecture. Architecture-conditional source entries are resolved with the raw architecture; shared package paths may use an effective architecture.

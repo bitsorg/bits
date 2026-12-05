@@ -12,8 +12,10 @@ from os.path import basename, dirname, exists, isdir, isfile, join
 from bits.log import dieOnError, error
 
 RECIPE_SUBDIR = "recipes"
-# Where this package is: its helper scripts (*.sh) and site.d are beside it.
+# Where this package is: site.d is in it.
 PACKAGE_DIR = dirname(os.path.realpath(__file__))
+# The shell scripts of a build: the template and what it runs or installs.
+SCRIPTS_DIR = join(PACKAGE_DIR, "build", "scripts")
 
 
 def bits_dir():

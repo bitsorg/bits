@@ -425,7 +425,7 @@ class ReuseSymlinksTest(unittest.TestCase):
         (app / "etc/profile.d/.bits-relocate").write_text("flags.pc\n")
         (app / "etc/profile.d/.bits-pkginfo").write_text(
             'PKG_DIR="%s"\nPP="%s"\nPH=hash\n' % (self.work, suffix))
-        shutil.copy(Path(__file__).parents[1] / "src/bits/relocate-me.sh", app)
+        shutil.copy(Path(__file__).parents[1] / "src/bits/build/scripts/relocate-me.sh", app)
         relocated = self.root / "downloaded" / suffix
         relocated.parent.mkdir(parents=True)
         shutil.move(str(app), relocated)

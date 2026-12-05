@@ -13,7 +13,7 @@ import unittest
 
 import bits
 
-TEMPLATE = os.path.join(os.path.dirname(bits.__file__), "build_template.sh")
+TEMPLATE = os.path.join(os.path.dirname(bits.__file__), "build", "scripts", "build_template.sh")
 
 
 def _unpack_block():
