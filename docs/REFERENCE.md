@@ -66,7 +66,7 @@ bits  (Bash)
                  ├─ scheduler.py      parallel build scheduler
                  ├─ store/sync.py     remote binary store backends
                  ├─ build/workarea.py source checkout management
-                 ├─ git.py / sl.py    SCM wrappers
+                 ├─ scm/              SCM wrappers (git, sl)
                  └─ ...
 ```
 

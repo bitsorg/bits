@@ -14,7 +14,7 @@ from os import readlink, unlink
 from os.path import basename, isdir, islink, join
 
 # Internal
-from bits.git import git
+from bits.scm.git import git
 from bits.log import debug, dieOnError, warning
 
 # Backward-compatibility re-exports: yamlLoad moved to bits.recipe and

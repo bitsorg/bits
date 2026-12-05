@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from bits import git as bits_git
+from bits.scm import git as bits_git
 
 
 class RepoConfigTest(unittest.TestCase):

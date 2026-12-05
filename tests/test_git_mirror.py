@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The site's git mirror (bits.git_mirror): git's configuration for it, and
+"""The site's git mirror (bits.scm.git_mirror): git's configuration for it, and
 bits' git commands through it, upstream again when they fail there."""
 
 import os
@@ -11,8 +11,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from bits import git as bits_git
-from bits import git_mirror
+from bits.scm import git as bits_git
+from bits.scm import git_mirror
 
 
 class Health(BaseHTTPRequestHandler):

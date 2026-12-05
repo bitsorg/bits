@@ -9,7 +9,7 @@ import os.path as path
 # Internal
 from bits.cmd import credential_free_env, getstatusoutput
 from bits.errors import BitsError
-from bits.git import git, Git
+from bits.scm.git import git, Git
 from bits.log import banner, debug, dieOnError, error, info, warning
 from bits.defaults import parseDefaults, readDefaults, validateDefaults, incompatibleFlavorDefaults
 from bits.packages import getPackageList

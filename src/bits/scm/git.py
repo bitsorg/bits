@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from shlex import quote
-from bits import git_mirror
+from bits.scm import git_mirror
 from bits.cmd import getstatusoutput
 from bits.log import debug
 from bits.scm import SCM, SCMError

@@ -17,9 +17,9 @@ from typing import Dict, List
 
 from bits.arch import SHARED_ARCH
 from bits.args_common import _add_container_engine
-from bits.git import Git
+from bits.scm.git import Git
 from bits.log import debug, warning
-from bits.sl import Sapling
+from bits.scm.sl import Sapling
 from bits.status import (
     ALREADY_INSTALLED, BUILD_FROM_SOURCE, FROM_REMOTE_STORE, FROM_STORE, HASH_UNKNOWN,
     LOCAL_CHECKOUT, LOCAL_CHECKOUT_UNCHANGED, SYMLINK_FROM_DEPLOYMENT, _ANSI, _RESET,

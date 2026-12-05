@@ -226,7 +226,7 @@ class SourceProgressTest(unittest.TestCase):
         self.assertEqual(messages, ["https://cache.example.com (source: {})".format(url)])
 
     def test_git_checkout_reports_package_url_and_ref(self):
-        from bits.git import Git
+        from bits.scm.git import Git
         spec = {"package": "demo", "version": "1", "source": "https://example.com/demo.git",
                 "scm": Git(), "tag": "v1", "commit_hash": "v1", "is_devel_pkg": False,
                 "_build_progress": (3, 16)}

@@ -297,7 +297,7 @@ def dummy_exists(x):
 
 
 # A few errors we should handle, together with the expected result
-@patch("bits.git.clone_speedup_options",
+@patch("bits.scm.git.clone_speedup_options",
        new=MagicMock(return_value=["--filter=blob:none"]))
 @patch("bits.build.package.BASH", new="/bin/bash")
 class BuildTestCase(unittest.TestCase):
@@ -310,7 +310,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("requests.Session.get", new=MagicMock())
     @patch("bits.build.package.pypi_index.build_environment", new=MagicMock(return_value=[]))  # no network
     @patch("bits.store.sync.execute", new=dummy_execute)
-    @patch("bits.git.git")
+    @patch("bits.scm.git.git")
     @patch("bits.build.run.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("bits.paths.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("os.path.exists", new=MagicMock(side_effect=dummy_exists))

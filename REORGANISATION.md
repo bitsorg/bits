@@ -365,8 +365,10 @@ code had when they were done.
 One package per patch: `git mv` to the final path under `src/bits`, then the import
 lines. No stub per module: the temporary `bits_helpers` alias in the root covers every
 old path. Where a package would have the name of a module, the module gets a name inside the
-package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit`); the
-build package gets a name that does not collide with `build.py`.
+package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit`,
+`build/run`). The one exception is a package's base class: it is the `__init__.py`
+(`bits.scm` is `SCM`, `bits.scm.git` is `Git`) when it imports nothing heavy
+(`scm` imports only `bits.errors`).
 
 | Step | Package | Contents |
 |---|---|---|
@@ -379,6 +381,7 @@ build package gets a name that does not collide with `build.py`.
 | 8.3 | `src/bits/cvmfs/` | the `cvmfs_*` modules without the prefix, `prepub`. **Done**. Two take another name: `cvmfs_import` → `cvmfs/importer` (`import` is a keyword) and `cvmfs_inspect` → `cvmfs/inspection` (an `inspect.py` would hide the standard library when a file beside it runs as a script). `stage.py` imported on its own on a publisher needs `catalog.py` beside it |
 | 8.4a | `src/bits/build/` | `build` → `build/run` (the `bits build` command), the `build_*` modules without the prefix (`build_trust` → `build/trusted_reuse`: it is the build's use of `bits.trust`, not more trust), and `workarea`, `sandbox`, `download`, `reuse_symlinks`. **Done**. `.gitignore` ignored every `build`; it now ignores `/build` |
 | 8.4b | `src/bits/build/scripts/` | the shell scripts (`build_template.sh`, `relocate-*.sh`, `relativize-configs.sh`, `view-list.sh`) **Done**. `paths.SCRIPTS_DIR` is where they are and what `BITS_HELPERS_DIR` is set to; `pyproject.toml` packages `build/scripts/*.sh` |
+| 8.4c | `src/bits/scm/` | `scm` (the base class) is the `__init__.py`; `git`, `sl`, `git_mirror`. **Done** |
 | 8.5 | `src/bits/compliance/` | `compliance`, `notice`, `sbom`, `spdx_ids` |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
 | 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |

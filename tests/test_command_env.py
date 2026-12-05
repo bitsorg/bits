@@ -23,9 +23,9 @@ REVIEWED = {
   "arch.py": 1, "args.py": 2, "build/download.py": 3, "build/failure.py": 1,
   "build/reuse_symlinks.py": 1, "build/run.py": 3, "build/sandbox.py": 2, "build/workarea.py": 2,
   "cvmfs/catalog.py": 1, "cvmfs/publish.py": 9, "cvmfs/stage_cmd.py": 1, "deps_cmd.py": 3,
-  "doctor.py": 15, "doctor_cmd.py": 2, "doctor_setup.py": 1, "git.py": 2, "manifest.py": 1,
-  "memory.py": 2, "monitor.py": 2, "nice_ladder.py": 1, "preload_cmd.py": 1, "pypi_index.py": 1,
-  "recipe.py": 1, "rpm.py": 3, "sl.py": 2, "store/sync.py": 11, "upgrade_cmd.py": 1,
+  "doctor.py": 15, "doctor_cmd.py": 2, "doctor_setup.py": 1, "manifest.py": 1, "memory.py": 2,
+  "monitor.py": 2, "nice_ladder.py": 1, "preload_cmd.py": 1, "pypi_index.py": 1, "recipe.py": 1,
+  "rpm.py": 3, "scm/git.py": 2, "scm/sl.py": 2, "store/sync.py": 11, "upgrade_cmd.py": 1,
   "verify.py": 1, "version.py": 1,
 }
 

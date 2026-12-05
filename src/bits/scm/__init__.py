@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+"""Source-code management: the base class SCM. Git (scm/git) and Sapling
+(scm/sl) derive from it; this file imports nothing they do not need."""
+
 from bits.errors import BitsError
 
 class SCMError(BitsError):

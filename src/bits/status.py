@@ -32,7 +32,7 @@ from glob import glob
 from os.path import abspath, dirname, join
 from typing import Dict, Optional, Tuple
 
-from bits.git import Git
+from bits.scm.git import Git
 from bits.log import debug, info, warning, banner
 from bits.packages import getPackageList
 from bits.utilities import (
@@ -298,7 +298,7 @@ def resolve_specs(args, parser):
         providers_and_defaults, resolve_defaults_variables, resolve_initdotsh_mode)
     from bits.repo_provider import announce_providers
     from bits.log import dieOnError
-    from bits.git import git
+    from bits.scm.git import git
 
     packages = args.pkgname
     specs: dict = {}

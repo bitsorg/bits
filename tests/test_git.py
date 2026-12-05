@@ -5,7 +5,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from bits.git import git
+from bits.scm.git import git
 from bits.scm import SCMError
 
 EXISTING_REPO = "https://github.com/alisw/alibuild"
@@ -45,7 +45,7 @@ class GitWrapperTestCase(unittest.TestCase):
             "abc123def456abc123def456abc123def456abc1\trefs/heads/main\n"
             "def456abc123def456abc123def456abc123def4\trefs/tags/v1.0\n"
         )
-        with patch("bits.git.getstatusoutput",
+        with patch("bits.scm.git.getstatusoutput",
                    return_value=(0, fake_ls_remote)):
             err, out = git(("ls-remote", "-ht", EXISTING_REPO),
                            check=False, prompt=False)

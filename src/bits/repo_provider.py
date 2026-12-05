@@ -59,7 +59,7 @@ from os.path import join, exists, abspath
 from typing import Optional
 
 from bits.log import debug, info, warning, banner, dieOnError
-from bits.git import Git
+from bits.scm.git import Git
 from bits.build.workarea import updateReferenceRepoSpec, logged_scm
 from bits.utilities import resolve_spec_data, symlink
 from bits.recipe import getGeneratedPackages, getRecipeReader, parseRecipe

@@ -21,7 +21,7 @@ import yaml
 
 from bits.cmd import getoutput
 from bits.errors import BitsError
-from bits.git import git
+from bits.scm.git import git
 from bits.log import dieOnError
 from bits.paths import RECIPE_SUBDIR, checkForFilename, getConfigPaths, resolveFilename
 

@@ -11,7 +11,7 @@ from unittest.mock import call, patch, MagicMock  # In Python 3, mock is built-i
 from collections import OrderedDict
 
 from bits.build.workarea import updateReferenceRepoSpec, _apply_patches, _extract_source_archives
-from bits.git import Git
+from bits.scm.git import Git
 
 
 class ExtractSourceArchivesTest(unittest.TestCase):
@@ -69,13 +69,13 @@ MOCK_SPEC = OrderedDict((
 
 
 @patch("bits.build.workarea.debug", new=MagicMock())
-@patch("bits.git.clone_speedup_options",
+@patch("bits.scm.git.clone_speedup_options",
        new=MagicMock(return_value=["--filter=blob:none"]))
 class WorkareaTestCase(unittest.TestCase):
 
     @patch("os.path.exists")
     @patch("os.makedirs")
-    @patch("bits.git")
+    @patch("bits.scm.git")
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=False))
     def test_reference_sources_reused(self, mock_git, mock_makedirs, mock_exists):
         """Check mirrors are reused when pre-existing, but not writable.
@@ -94,7 +94,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.path.exists")
     @patch("os.makedirs")
     @patch("codecs.open")
-    @patch("bits.git.git")
+    @patch("bits.scm.git.git")
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_sources_updated(self, mock_git, mock_open, mock_makedirs, mock_exists):
         """Check mirrors are updated when possible and git output is logged."""
@@ -117,7 +117,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.path.exists")
     @patch("os.makedirs")
     @patch("codecs.open")
-    @patch("bits.git.git")
+    @patch("bits.scm.git.git")
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_sources_fetch_fails(self, mock_git, mock_open, mock_makedirs, mock_exists):
         """An existing mirror that cannot be fetched (offline) is used as it is."""
@@ -133,7 +133,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.path.exists")
     @patch("os.makedirs")
     @patch("codecs.open")
-    @patch("bits.git.git")
+    @patch("bits.scm.git.git")
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_sources_updated_custom_refspec(self, mock_git, mock_open, mock_makedirs, mock_exists):
         """Check mirrors are updated with custom refspec when provided."""
@@ -155,7 +155,7 @@ class WorkareaTestCase(unittest.TestCase):
 
     @patch("os.path.exists")
     @patch("os.makedirs")
-    @patch("bits.git")
+    @patch("bits.scm.git")
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=False))
     def test_reference_sources_not_writable(self, mock_git, mock_makedirs, mock_exists):
         """Check nothing is fetched when mirror directory isn't writable."""
@@ -171,7 +171,7 @@ class WorkareaTestCase(unittest.TestCase):
 
     @patch("os.path.exists")
     @patch("os.makedirs")
-    @patch("bits.git.git")
+    @patch("bits.scm.git.git")
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_sources_created(self, mock_git, mock_makedirs, mock_exists):
         """Check the mirror directory is created when possible."""
@@ -191,7 +191,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.path.exists")
     @patch("os.makedirs")
     @patch("shutil.rmtree")
-    @patch("bits.git.git")
+    @patch("bits.scm.git.git")
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_repo_corrupt_reclone(self, mock_git, mock_rmtree,
                                             mock_makedirs, mock_exists):

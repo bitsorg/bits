@@ -30,8 +30,8 @@ from bits.utilities import Hasher
 from bits.utilities import resolve_tag, resolve_version, resolve_spec_data
 from bits.utilities import apply_version_from
 from bits.paths import resolveLocalPath, getConfigPaths
-from bits.git import Git, git
-from bits.sl import Sapling
+from bits.scm.git import Git, git
+from bits.scm.sl import Sapling
 from bits.scm import SCMError
 from bits.store.sync import NoRemoteSync, remote_from_url
 from bits.build.config import BuildConfig
