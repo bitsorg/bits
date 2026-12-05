@@ -309,6 +309,7 @@ def _gl_ok(resp):
         try:
             body = resp.text[:500]
         except Exception:
+            # The body only explains the error raised below; do without it.
             pass
         raise RuntimeError("GitLab %s %s: %s"
                            % (resp.status_code, getattr(resp, "reason", ""), body))

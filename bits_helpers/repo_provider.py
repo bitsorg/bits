@@ -999,6 +999,8 @@ def fetch_repo_providers_iteratively(
                 try:
                     _dep_name, _matcher, _pin = _parse_req_matcher(_r)
                 except Exception:  # pylint: disable=broad-except
+                    # Only a diagnostic is at stake: a requirement that does
+                    # not parse is reported where it is resolved.
                     continue
                 if _pin and _dep_name in cloned and _pin != cloned_tag.get(_dep_name):
                     _key = (_dep_name, _pin)

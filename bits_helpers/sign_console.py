@@ -38,6 +38,7 @@ def _urlopen(req_or_url):
         try:
             detail = (json.load(e) or {}).get("detail", "")
         except Exception:
+            # Not the backend's JSON error body: report the HTTP reason instead.
             pass
         raise BitsError("signing backend error (HTTP %s): %s" % (e.code, detail or e.reason))
 
