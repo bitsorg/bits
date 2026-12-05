@@ -11,7 +11,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import forge, manifest, publish, stale_boms, view_publish_cmd
+from bits_helpers import (cvmfs_import, forge, manifest, monitor, publish,
+                          stale_boms, view, view_publish_cmd)
 
 
 class SwallowedErrorsTest(unittest.TestCase):
@@ -65,6 +66,34 @@ class SwallowedErrorsTest(unittest.TestCase):
       entries = self._logged(lambda: manifest._source_entries(spec),
                              "no store path for https://example.org/zlib-1.3.tar.gz")
     self.assertNotIn("store_path", entries[0])
+
+  def test_view_metadata_that_is_not_an_object_is_skipped(self):
+    with open(os.path.join(self.work, ".meta.json"), "w") as fh:
+      json.dump(["not", "an", "object"], fh)
+    self.assertEqual(view.layout_views_dir([self.work]), view.layout_views_dir([]))
+
+  def test_view_does_not_hide_an_unexpected_error(self):
+    with open(os.path.join(self.work, ".meta.json"), "w") as fh:
+      fh.write("{}")
+    with patch("bits_helpers.view.json.load", side_effect=RuntimeError("bug")):
+      with self.assertRaises(RuntimeError):
+        view.layout_views_dir([self.work])
+      with self.assertRaises(RuntimeError):
+        view.collect_build_id_roots(self.work, "b1")
+
+  def test_modulecmd_does_not_hide_an_unexpected_error(self):
+    garbled = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+    with patch("subprocess.run", side_effect=garbled):
+      self.assertIsNone(cvmfs_import.harvest_display("zlib/1.3", "/m"))
+    with patch("subprocess.run", side_effect=RuntimeError("bug")):
+      with self.assertRaises(RuntimeError):
+        cvmfs_import.harvest_display("zlib/1.3", "/m")
+
+  def test_monitor_numbers_that_do_not_parse_give_none(self):
+    self.assertIsNone(monitor.BuildMonitor._pct("n/a"))
+    self.assertIsNone(monitor.BuildMonitor._bytes("1e999GiB"))
+    self.assertIsNone(monitor.BuildMonitor._bytes("lots"))
+    self.assertEqual(monitor.BuildMonitor._bytes("2KiB"), 2048)
 
 
 if __name__ == "__main__":

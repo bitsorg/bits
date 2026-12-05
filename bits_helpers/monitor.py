@@ -318,7 +318,7 @@ class BuildMonitor:
     def _pct(s):
         try:
             return "%.1f" % float(str(s).strip().rstrip("%"))
-        except Exception:
+        except ValueError:
             return None
 
     @staticmethod
@@ -330,11 +330,11 @@ class BuildMonitor:
             if s.upper().endswith(u):
                 try:
                     return int(float(s[:-len(u)].strip()) * units[u])
-                except Exception:
+                except (ValueError, OverflowError):
                     return None
         try:
             return int(float(s))
-        except Exception:
+        except (ValueError, OverflowError):
             return None
 
 

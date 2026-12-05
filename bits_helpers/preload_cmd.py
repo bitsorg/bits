@@ -403,6 +403,7 @@ def main(argv=None):
 
     def recipe_reader(pkg):
         from bits_helpers.paths import checkForFilename
+        from bits_helpers.log import debug
         from bits_helpers.recipe import parseRecipe, FileReader
         path = checkForFilename({}, pkg, a.config_dir)
         if not os.path.isfile(path):
@@ -410,7 +411,8 @@ def main(argv=None):
         try:
             _err, spec, _body = parseRecipe(FileReader(path, repo_dir=a.config_dir))
             return spec
-        except Exception:
+        except Exception as exc:
+            debug("preload: recipe %s does not parse: %s", path, exc)
             return None
 
     import tempfile

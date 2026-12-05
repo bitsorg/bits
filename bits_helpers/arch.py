@@ -346,14 +346,11 @@ def detectArch():
   except OSError:
     osReleaseLines = []
     hasOsRelease = False
-  try:
-    if platform.system() == "Darwin":
-      if platform.machine() == "x86_64":
-        return "osx_x86-64"
-      else:
-        return "osx_arm64"
-  except Exception:
-    pass
+  if platform.system() == "Darwin":
+    if platform.machine() == "x86_64":
+      return "osx_x86-64"
+    else:
+      return "osx_arm64"
   try:
     platformTuple = _platform_tuple()
     platformSystem = platform.system()

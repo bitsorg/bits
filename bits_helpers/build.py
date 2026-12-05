@@ -58,6 +58,8 @@ from bits_helpers.workarea import (logged_scm, updateReferenceRepoSpec,
 try:
   from bits_helpers.resource_monitor import run_monitor_on_command
 except Exception:
+  # It needs psutil, and a broken psutil must not stop every bits command.
+  # The parser switches resource monitoring off when psutil is unusable.
   pass
 from bits_helpers.log import ProgressPrint, log_current_package
 from glob import glob

@@ -47,7 +47,8 @@ def layout_views_dir(roots):
         try:
             with open(os.path.join(root, ".meta.json")) as fh:
                 layout = json.load(fh).get("cvmfs_layout")
-        except Exception:
+        except (OSError, ValueError, AttributeError):
+            # This root has no readable metadata, so the next one is tried.
             continue
         if isinstance(layout, dict) and layout.get("views_dir"):
             return layout["views_dir"]
@@ -144,7 +145,8 @@ def collect_build_id_roots(scan_root, build_id, architecture=None):
         try:
             with open(os.path.join(dirpath, ".meta.json")) as fh:
                 meta = json.load(fh)
-        except Exception:
+        except (OSError, ValueError):
+            # The metadata cannot be read, so this is not taken for a package.
             continue
         dirs[:] = []   # a package root: do not descend into its contents
         if meta.get("build_id") != build_id:

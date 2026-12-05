@@ -572,7 +572,8 @@ def harvest_display(module_id, modulepath, modulecmd="modulecmd", base_prefix=No
         proc = subprocess.run([modulecmd, "sh", "display", module_id],
                               env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, universal_newlines=True)
-    except Exception:
+    except (OSError, ValueError):
+        # modulecmd cannot be run, or its output is not text: nothing to show.
         return None
     text = proc.stderr or proc.stdout or ""
     ver = module_id.split("/", 1)[1] if "/" in module_id else None
