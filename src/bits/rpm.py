@@ -76,7 +76,7 @@ def dependencies(meta, kind):
 
 
 def stage(root, meta, prefix, top):
-  from bits.cvmfs_publish import _pkginfo, relocate_dependencies
+  from bits.cvmfs.publish import _pkginfo, relocate_dependencies
 
   pkg = meta["package"]
   pkgs = [pkg] + dependencies(meta, "recursive")

@@ -10,7 +10,7 @@ them at publish time. But the pre-build *reserve* — which takes a gateway leas
 on the target namespace before spending hours building — runs before any
 .meta.json exists. Rather than re-deriving the path from scattered ui-config
 keys (which could drift from what the build records), the reserve asks bits:
-this command resolves the very same templates (cvmfs_layout.resolve_cvmfs_templates)
+this command resolves the very same templates (layout.resolve_cvmfs_templates)
 and prints the target path, so the reserved namespace and the published path
 cannot diverge.
 
@@ -27,7 +27,7 @@ from bits.utilities import git
 from bits.defaults import parseDefaults, readDefaults
 from bits.matchers import resolve_variables
 from bits.arch import compute_combined_arch
-from bits.cvmfs_layout import (
+from bits.cvmfs.layout import (
     resolve_cvmfs_templates, resolve_release, path_release, bake_release,
     resolve_day, bake_day, bake_variables)
 
@@ -101,7 +101,7 @@ def doCvmfsPath(args, parser):
     tmpl = bake_release(
         tmpl, path_release(resolve_release(defaults_meta, _branch_basename)))
     # {day} baked identically to the build so the reserved path matches the
-    # published one (see cvmfs_layout.resolve_day for the auto-weekday / --day rule).
+    # published one (see layout.resolve_day for the auto-weekday / --day rule).
     tmpl = bake_day(tmpl, resolve_day(defaults_meta, getattr(args, "day", None)))
     try:
         tmpl = bake_variables(tmpl, defaults_meta.get("variables"))   # as the build

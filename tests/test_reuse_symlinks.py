@@ -688,7 +688,7 @@ class ReuseSymlinksTest(unittest.TestCase):
         with patch("bits.build.storeHook"), \
              patch("bits.build.storeHashes"), \
              patch("bits.build.log_current_package"), \
-             patch("bits.cvmfs_import.overlay_reuse_module", return_value="gcc/14-hash"):
+             patch("bits.cvmfs.importer.overlay_reuse_module", return_value="gcc/14-hash"):
             build_one_package("gcc", ctx)
         self.assertNotIn("reuse_symlinked", spec)
         self.assertFalse(self.work.exists())

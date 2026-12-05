@@ -269,7 +269,7 @@ class TestImportReuseOverlay(unittest.TestCase):
   def run_import(self, result=None, layout=None, **given):
     args = Namespace(**dict(dict(reuseFrom=None, symlinkPackagesFrom=None, architecture="a"),
                             **given))
-    with mock.patch("bits.cvmfs_import.import_trusted_release",
+    with mock.patch("bits.cvmfs.importer.import_trusted_release",
                     return_value=result or {}) as imported, \
          mock.patch.object(build, "warning") as warned, mock.patch.object(build, "info"), \
          mock.patch("bits.log.error"):

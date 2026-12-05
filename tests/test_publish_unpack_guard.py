@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from bits.checksum import checksum_file
-import bits.cvmfs_publish as cp
+import bits.cvmfs.publish as cp
 from bits.errors import Refused
 
 

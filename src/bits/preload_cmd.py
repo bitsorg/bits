@@ -124,8 +124,8 @@ def bundle_exists(pkg_dir, exe):
 
 
 def discover_archs(cvmfs_root):
-    """Deployed platforms under *cvmfs_root* (reuses cvmfs_inspect)."""
-    from bits import cvmfs_inspect as I
+    """Deployed platforms under *cvmfs_root* (reuses cvmfs.inspection)."""
+    from bits.cvmfs import inspection as I
     return I.list_platforms(cvmfs_root)
 
 
@@ -135,13 +135,13 @@ def package_dir(cvmfs_root, arch, pkg, verrev):
 
 
 def package_versions(cvmfs_root, arch, pkg, want=None):
-    """Deployed ``<verrev>`` dirs for *pkg* (reuses cvmfs_inspect), newest last.
+    """Deployed ``<verrev>`` dirs for *pkg* (reuses cvmfs.inspection), newest last.
 
     *want* is an optional list of version globs (from config ``versions:``); a
     bare version matches its ``<version>-<rev>`` dir too (``5.9.1`` ⇒ ``5.9.1-1``).
     """
     import fnmatch
-    from bits import cvmfs_inspect as I
+    from bits.cvmfs import inspection as I
     vers = I.list_packages(cvmfs_root, arch).get(pkg, [])
     if want:
         vers = [v for v in vers
@@ -358,7 +358,7 @@ def _sweep_packages(cvmfs_root, arch, config, recipe_reader):
         for name, cfg_pkg in pkgs.items():
             yield name, cfg_pkg
         return
-    from bits import cvmfs_inspect as I
+    from bits.cvmfs import inspection as I
     for name in sorted(I.list_packages(cvmfs_root, arch)):
         if recipe_tests(recipe_reader(name)):
             yield name, None

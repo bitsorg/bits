@@ -768,7 +768,7 @@ fi
 # S3, not the local install tree.
 if [[ "${1:-}" == "cvmfs" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.cvmfs_inspect import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.cvmfs.inspection import main; run(main)' "$@"
 fi
 
 for arg in "$@"

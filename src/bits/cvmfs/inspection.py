@@ -5,9 +5,9 @@
 host compatibility, and present a package's build/provenance from .meta.json
 without jq. Prototype — runs standalone as::
 
-    python3 -m bits.cvmfs_inspect platforms --cvmfs <root>
-    python3 -m bits.cvmfs_inspect show Davix --cvmfs <root> --arch <a> --deps
-    python3 -m bits.cvmfs_inspect summary --cvmfs <root> --arch <a>
+    python3 -m bits.cvmfs.inspection platforms --cvmfs <root>
+    python3 -m bits.cvmfs.inspection show Davix --cvmfs <root> --arch <a> --deps
+    python3 -m bits.cvmfs.inspection summary --cvmfs <root> --arch <a>
 
 `<root>` is the directory holding the per-arch trees, i.e. it contains
 ``<arch>/Packages/<pkg>/<verrev>/.meta.json``.
@@ -303,13 +303,13 @@ def main(argv=None):
     # Producer-side ops are folded into this group (`bits cvmfs stage|publish`).
     # They have their own arg sets (no --cvmfs), so dispatch before argparse.
     if argv and argv[0] == "stage":
-        from bits.cvmfs_stage_cmd import main as _stage_main
+        from bits.cvmfs.stage_cmd import main as _stage_main
         return _stage_main(argv[1:])
     if argv and argv[0] == "publish":
-        from bits.cvmfs_publish import main as _publish_main
+        from bits.cvmfs.publish import main as _publish_main
         return _publish_main(argv[1:])
     if argv and argv[0] == "release":
-        from bits.cvmfs_release import main as _release_main
+        from bits.cvmfs.release import main as _release_main
         return _release_main(argv[1:])
 
     # Shared options live on a parent parser so they work AFTER the subcommand
@@ -339,7 +339,7 @@ def main(argv=None):
     ss.add_argument("--arch", help="platform (default: first found)")
     a = ap.parse_args(argv)
     if not a.cvmfs:
-        from bits.cvmfs_layout import read_layout_file
+        from bits.cvmfs.layout import read_layout_file
         try:
             a.cvmfs = read_layout_file(".").get("prefix")
         except ValueError as exc:

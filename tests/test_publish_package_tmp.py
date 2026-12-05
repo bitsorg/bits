@@ -50,7 +50,7 @@ class PackageTmpTest(unittest.TestCase):
     tars = []
     self.failed = None
     with patch.object(publish_cmd, "_find_installroot", return_value=root), \
-         patch("bits.cvmfs_publish.signed_index", return_value={}), \
+         patch("bits.cvmfs.publish.signed_index", return_value={}), \
          patch.object(tempfile, "tempdir", systmp), \
          patch.object(publish_cmd, "_publish_tree",
                       lambda tree, *a, **kw: tars.append(kw.get("tmp_dir"))):

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""bits.prepub — HTTP client for the cvmfs-prepub REST API.
+"""bits.cvmfs.prepub — HTTP client for the cvmfs-prepub REST API.
 
 This module is used by ``bits publish --prepub-url`` to submit a tar archive
 to a running cvmfs-prepub service and wait for the publish to complete.

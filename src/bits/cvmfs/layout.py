@@ -311,7 +311,7 @@ def bake_variables(template, variables):
     like {release}. A value must be one path segment; an empty one drops its slot,
     which must then be a whole segment. Raises ValueError, also for a {name} that is
     neither a defaults variable nor a token bits fills itself."""
-    from bits.cvmfs_publish import _TOKENS   # the per-package tokens
+    from bits.cvmfs.publish import _TOKENS   # the per-package tokens
     if not template:
         return template
     variables = variables or {}

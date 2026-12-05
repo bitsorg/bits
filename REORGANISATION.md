@@ -199,7 +199,7 @@ Not made `BitsError`s, on purpose:
   `Unknown`, `NeedsHand`, `UntrackedChangesError`, `PartialDownloadError`. Each is
   caught by its caller to choose another path; a later `except BitsError` must not
   catch them.
-- **`StageError`** (and `PrepareTimeout`): `cvmfs_stage.py` is also imported on its
+- **`StageError`** (and `PrepareTimeout`): `cvmfs/stage.py` is also imported on its
   own, outside the package (`cvmfs-testbed` does), so it cannot depend on
   `bits_helpers.errors`.
 
@@ -376,7 +376,7 @@ build package gets a name that does not collide with `build.py`.
 | 8.0d | — | Patches for the other repositories (`bits-console`, `cvmfs-testbed`, `atlas.bits`, `lhcb.bits`, `bits.bits`), then the alias is removed |
 | 8.1 | `src/bits/store/` | `sync` (the backends), `bits_store_sync`, `source_store`, `checksum_store`, `rev_index`, `packed_ledger`, and `store_cache`, `store_integrity`, `store_login`, `store_stats` without their prefix (`store/cache` …). **Done**: every reference follows in the same patch (`scripts/bits/reorg-move-to-package.py` in the workspace); the three tests that count per file now look into sub-packages, which brought `overlay/` under them for the first time |
 | 8.2 | `src/bits/trust/` | `trust` → `trust/signatures`, and `certify`, `sign_console`, `orchestrated`, `httpsig`, `forge`. **Done**. The package's `__init__.py` is empty (decided 2026-12-05, replacing "the module becomes the `__init__.py`"): `signatures` loads the cryptography library, and `orchestrated`, `httpsig` and `forge` must not need it. Callers keep the name they used: `from bits.trust import signatures as trust` |
-| 8.3 | `src/bits/cvmfs/` | the `cvmfs_*` modules without the prefix, `prepub` |
+| 8.3 | `src/bits/cvmfs/` | the `cvmfs_*` modules without the prefix, `prepub`. **Done**. Two take another name: `cvmfs_import` → `cvmfs/importer` (`import` is a keyword) and `cvmfs_inspect` → `cvmfs/inspection` (an `inspect.py` would hide the standard library when a file beside it runs as a script). `stage.py` imported on its own on a publisher needs `catalog.py` beside it |
 | 8.4 | `src/bits/` build package | `build.py` and what phase 5 extracted, `workarea`, `sandbox`, `download`, `reuse_symlinks`; the shell scripts under `build/scripts/` |
 | 8.5 | `src/bits/compliance/` | `compliance`, `notice`, `sbom`, `spdx_ids` |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |

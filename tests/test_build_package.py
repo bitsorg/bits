@@ -402,7 +402,7 @@ class TestReuseFromOverlay(Settled):
   def reuse(self, module="zlib/1.3-7", spec=None, **cfg):
     spec = spec or self.spec(remote_revision_hash="r" * 40)
     cfg = a_cfg(**dict(dict(reuse_overlay="/overlay", build_local=None, reuse_policy="strict"), **cfg))
-    with mock.patch("bits.cvmfs_import.overlay_reuse_module", return_value=module) as self.asked:
+    with mock.patch("bits.cvmfs.importer.overlay_reuse_module", return_value=module) as self.asked:
       return build_reuse.reuse_from_overlay(spec, cfg, self.args, self.work), spec
 
   def test_a_module_of_the_overlay_settles_the_package(self):

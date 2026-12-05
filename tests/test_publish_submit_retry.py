@@ -12,8 +12,8 @@ from unittest import mock
 
 import requests
 
-import bits.cvmfs_publish as cp
-import bits.prepub as pp
+import bits.cvmfs.publish as cp
+import bits.cvmfs.prepub as pp
 from bits.errors import BitsError
 
 

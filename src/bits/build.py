@@ -1293,7 +1293,7 @@ def import_reuse_overlay(args, _cvmfs, workDir):
                "--reuse-from needs the deployment's Packages root; declare "
                "install_dir / cvmfs_dir in the defaults system: layout, or point "
                "--reuse-from at a .../Modules/modulefiles tree.")
-    from bits.cvmfs_import import import_trusted_release
+    from bits.cvmfs.importer import import_trusted_release
     _res = import_trusted_release(args.reuseFrom, _install_base, args.architecture,
                                   os.path.join(workDir, "MODULES"))
     if _res.get("build_id"):
@@ -2375,7 +2375,7 @@ def resolve_defaults_variables(meta, args, branch_basename):
       meta.get("variables"), flavours, args.architecture, args.defaults)
   # The release: an explicit non-trunk release:, else the recipe branch, else
   # main; %(release)s then picks the lcg.bits branch, as the CVMFS {release} does.
-  from bits.cvmfs_layout import (
+  from bits.cvmfs.layout import (
       resolve_release as _resolve_release, _declared_release as _declared)
   if isinstance(meta.get("variables"), dict) and _declared(meta):
     meta["variables"]["release"] = _resolve_release(meta, branch_basename)
@@ -2416,7 +2416,7 @@ def doBuild(args, parser):
   # may use %(architecture)s), resolve them so create_provenance_info can record
   # the tree paths in each package's .meta.json. Reusing deployed components is
   # driven by --reuse-from (module overlay), not the remote/tarball store.
-  from bits.cvmfs_layout import resolve_cvmfs_layout
+  from bits.cvmfs.layout import resolve_cvmfs_layout
   _cvmfs = resolve_cvmfs_layout(defaultsMeta, args.architecture)
   # Stash the resolved layout so create_provenance_info can record it in each
   # package's .meta.json — that way publish (targets) and the view client

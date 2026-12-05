@@ -219,7 +219,7 @@ def _submit(post, attempts, retried):
   """resp of post(), repeated on a 5xx or an exception in *retried* up to *attempts*
   times (a fresh signature each time): only with an identity_path, which prepub
   re-checks, so a job whose reply was lost is not published twice."""
-  from bits import prepub as _pp
+  from bits.cvmfs import prepub as _pp
   for attempt in range(1, attempts + 1):
     try:
       resp = post()
@@ -239,7 +239,7 @@ def submit_staged(prepub_url, token, repo, path, staging_prefix, catalog_hash,
     session/auth helpers; mirrors the CI staged submit — including build_id in
     BOTH the body and the signed field set (omitting it breaks the signature),
     and signing by default (bearer puts the token on every request)."""
-    from bits import prepub as _pp
+    from bits.cvmfs import prepub as _pp
     url = "%s/api/v1/jobs" % prepub_url.rstrip("/")
     session = _pp._make_session(no_verify_tls, signed=not bearer_auth)
     fields = {
@@ -305,7 +305,7 @@ def _prepub_max_tar(session, prepub_url):
 def prepub_replace_allowed(ctx):
     """Whether prepub replaces what another build published (its health says
     replace_allowed). False for an older prepub, or one that cannot be asked."""
-    from bits import prepub as _pp
+    from bits.cvmfs import prepub as _pp
     session = _pp._make_session(ctx.get("no_verify_tls", False),
                                 signed=not ctx.get("bearer_auth", False))
     return bool(_prepub_health(session, ctx["prepub_url"]).get("replace_allowed"))
@@ -314,7 +314,7 @@ def prepub_replace_allowed(ctx):
 def prepub_takes_gzip(ctx):
     """Whether prepub takes gzip-compressed tars (its health lists "gzip" in
     tar_encodings). False for an older prepub, or one that cannot be asked."""
-    from bits import prepub as _pp
+    from bits.cvmfs import prepub as _pp
     session = _pp._make_session(ctx.get("no_verify_tls", False),
                                 signed=not ctx.get("bearer_auth", False))
     return "gzip" in (_prepub_health(session, ctx["prepub_url"]).get("tar_encodings") or ())
@@ -371,7 +371,7 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
     the ingest). Signed by default; bearer puts the token on the request
     instead. Returns the job id."""
     import requests
-    from bits import prepub as _pp
+    from bits.cvmfs import prepub as _pp
     url = "%s/api/v1/jobs" % prepub_url.rstrip("/")
     session = _pp._make_session(no_verify_tls, signed=not bearer_auth)
     # Refuse here what prepub would refuse: it cuts an oversized upload off
@@ -746,7 +746,7 @@ def _prepub_post(ctx, endpoint, payload):
     """POST *payload* (JSON) to prepub's *endpoint*, signed like a submission.
     The response, or None when prepub cannot be reached."""
     import hashlib
-    from bits import prepub as _pp
+    from bits.cvmfs import prepub as _pp
     url = "%s%s" % (ctx["prepub_url"].rstrip("/"), endpoint)
     body = json.dumps(payload).encode()
     headers = _pp._auth_headers(ctx["token"], "POST", _pp._signed_uri(url),
@@ -1854,14 +1854,14 @@ def _safe_rmtree(p):
 def stage_tar(repo, tar_path, path, job_id, stratum0_url,
               no_stats_db=False, no_prepare_lock=False, swissknife=None,
               base_root=None, replace_on_conflict=False):
-    """Run `bits cvmfs-stage` in-process (cvmfs_stage_cmd.main) and return
+    """Run `bits cvmfs-stage` (stage_cmd.main) and return
     (staging_prefix, catalog_hash). Reuses ALL of cvmfs-stage's logic (prepare,
     D16 base retry, subtree-catalog walk, probe) rather than reimplementing it.
     base_root pins the base revision (else cvmfs-stage reads the current root):
     the verify hook uses it to re-prepare against the base BEFORE the package was
     published, avoiding the add-only UNIQUE conflict.
 
-    Runs cvmfs-stage as a SUBPROCESS, not in-process: cvmfs_stage_cmd.main prints
+    Runs cvmfs-stage as a SUBPROCESS, not in-process: stage_cmd.main prints
     to stdout and capturing that via redirect_stdout mutates sys.stdout
     process-wide, which is NOT thread-safe. A subprocess has its own stdout, so
     several publish_one() may run concurrently in a thread pool."""
@@ -1883,7 +1883,7 @@ def stage_tar(repo, tar_path, path, job_id, stratum0_url,
     def _run(extra):
         return subprocess.run(
             [sys.executable, "-c",
-             "from bits.errors import run; from bits.cvmfs_stage_cmd import main; "
+             "from bits.errors import run; from bits.cvmfs.stage_cmd import main; "
              "run(main)",
              *argv, *extra],
             env=env, capture_output=True, text=True)
@@ -2492,7 +2492,7 @@ def _publish_release_links(ctx, specs, emit):
 def _wait_for(ctx, jobs, emit):
     """Poll each (job id, label) to a final state, all within one --wait-timeout (prepub
     runs them together). Returns the rc contribution."""
-    from bits.prepub import poll_job
+    from bits.cvmfs.prepub import poll_job
     rc = 0
     deadline = time.monotonic() + ctx.get("wait_timeout", 3600)
     for jid, label in jobs:

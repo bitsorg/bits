@@ -270,8 +270,8 @@ def doParseArgs():
   from bits.checksums_cmd import add_checksums_arguments
   from bits.clean import add_clean_arguments
   from bits.compliance import add_compliance_arguments
-  from bits.cvmfs_import_cmd import add_import_arguments
-  from bits.cvmfs_path import add_cvmfs_path_arguments
+  from bits.cvmfs.import_cmd import add_import_arguments
+  from bits.cvmfs.path import add_cvmfs_path_arguments
   from bits.deps_cmd import add_deps_arguments
   from bits.doctor_cmd import add_doctor_arguments
   from bits.init import add_init_arguments

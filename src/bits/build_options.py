@@ -167,7 +167,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
   # is the ROOT and OVERRIDES any recipe system.prefix — the prefix is an auth
   # boundary, so a recipe cannot redirect the publish into another group's tree; a
   # recipe prefix is only a local-dev fallback. The recipe still owns the LAYOUT.
-  from bits.cvmfs_layout import (
+  from bits.cvmfs.layout import (
       resolve_cvmfs_templates, resolve_release, path_release, bake_release,
       resolve_day, bake_day, bake_variables)
   args.cvmfsTemplates = resolve_cvmfs_templates(
@@ -309,7 +309,7 @@ def resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_ba
   Returns the policy given with it (::strict, ::relaxed), or None."""
   # Resolve --reuse-from into an absolute modules-tree path ('cvmfs' -> the
   # defaults system: layout module_path). Nothing consumes it yet (later step).
-  from bits.cvmfs_layout import (resolve_reuse_from, split_reuse_policy,
+  from bits.cvmfs.layout import (resolve_reuse_from, split_reuse_policy,
                                          reuse_module_path_from_templates,
                                          resolve_release, path_release, reuse_from_option)
   # $BITS_REUSE_FROM is the default of --reuse-from (see reuse_from_option).

@@ -207,7 +207,7 @@ def reuse_from_overlay(spec, cfg, args, workDir):
     _want = None if _relaxed else spec.get("remote_revision_hash")
     # In strict mode a missing hash must NOT fall through to match-any.
     if spec["package"] not in _bl and (_relaxed or _want):
-      from bits.cvmfs_import import overlay_reuse_module
+      from bits.cvmfs.importer import overlay_reuse_module
       # want_version guards against reusing a DIFFERENT version than the recipe
       # asks for (relaxed used to graft any deployed version by name alone).
       _mid = overlay_reuse_module(cfg.reuse_overlay, spec["package"],

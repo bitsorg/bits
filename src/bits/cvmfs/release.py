@@ -139,7 +139,7 @@ def merge_boms(boms, arch=None):
     or for a noarch top level the one most of its packages have. Returns
     (manifest, architecture)."""
     from bits.arch import SHARED_ARCH
-    from bits.cvmfs_publish import dependency_order
+    from bits.cvmfs.publish import dependency_order
     if not boms:
         raise ReleaseError("no BOM found for this build")
     templates = [b.get("cvmfs_templates") for b in boms if b.get("cvmfs_templates")]
@@ -194,7 +194,7 @@ def fetch_missing(reader, packages, tars_root, published):
     how many were fetched."""
     from bits.checksum import checksum_file
     from bits.trust.certify import norm_sha
-    from bits.cvmfs_publish import tar_path
+    from bits.cvmfs.publish import tar_path
     from bits.utilities import resolve_store_path
     store = os.path.join(os.path.dirname(tars_root.rstrip("/")), "store")
     n = 0
@@ -225,7 +225,7 @@ def fetch_missing(reader, packages, tars_root, published):
 
 def _published_check(ctx):
     """A predicate: is this package on CVMFS already, under this hash?"""
-    from bits.cvmfs_publish import package_path, published_state
+    from bits.cvmfs.publish import package_path, published_state
 
     def published(p):
         st = published_state(ctx, package_path(p, ctx))
@@ -309,7 +309,7 @@ def main(argv=None):
         path = os.path.join(work, "release-manifest.json")
         with open(path, "w") as fh:
             json.dump(manifest, fh, indent=1)
-        from bits.cvmfs_publish import main as publish_main
+        from bits.cvmfs.publish import main as publish_main
         argv2 = ["--manifest", path, "--repo", a.repo, "--tars-root", tars_root,
                  "--arch", arch, "--release-view", "--wait",
                  "--prepub-url", a.prepub_url,

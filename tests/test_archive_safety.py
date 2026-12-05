@@ -114,7 +114,7 @@ class PrepubTokenTestCase(unittest.TestCase):
     # header the way a bearer token was.
 
     def test_session_carries_no_credential(self):
-        from bits.prepub import _make_session
+        from bits.cvmfs.prepub import _make_session
         s = _make_session(no_verify_tls=True)
         self.assertNotIn("Authorization", s.headers)
         self.assertNotIn("X-Bits-Auth", s.headers)
@@ -123,13 +123,13 @@ class PrepubTokenTestCase(unittest.TestCase):
     def test_bearer_not_sent_over_unverified_tls(self):
         """An unverified connection can be intercepted and a captured bearer
         grants publish rights until it is rotated, so it is withheld."""
-        from bits.prepub import _auth_headers
+        from bits.cvmfs.prepub import _auth_headers
         h = _auth_headers("secret-token", "GET", "/api/v1/jobs/x",
                           bearer_auth=True, no_verify_tls=True)
         self.assertEqual(h, {})
 
     def test_bearer_sent_over_verified_tls(self):
-        from bits.prepub import _auth_headers
+        from bits.cvmfs.prepub import _auth_headers
         h = _auth_headers("secret-token", "GET", "/api/v1/jobs/x",
                           bearer_auth=True, no_verify_tls=False)
         self.assertEqual(h.get("Authorization"), "Bearer secret-token")
@@ -138,7 +138,7 @@ class PrepubTokenTestCase(unittest.TestCase):
         """Signing has no TLS caveat: the secret never leaves this process and
         the MAC is useless for any other request, so an intercepted request
         yields nothing reusable."""
-        from bits.prepub import _auth_headers
+        from bits.cvmfs.prepub import _auth_headers
         h = _auth_headers("secret-token", "GET", "/api/v1/jobs/x",
                           no_verify_tls=True)
         self.assertTrue(h.get("X-Bits-Auth", "").startswith("v1 key_id=prepub "))
@@ -146,7 +146,7 @@ class PrepubTokenTestCase(unittest.TestCase):
         self.assertNotIn("secret-token", h["X-Bits-Auth"])
 
     def test_no_credential_when_token_is_empty(self):
-        from bits.prepub import _auth_headers
+        from bits.cvmfs.prepub import _auth_headers
         self.assertEqual(_auth_headers("", "GET", "/api/v1/jobs/x"), {})
 
 

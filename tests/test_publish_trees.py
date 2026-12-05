@@ -69,8 +69,8 @@ class TestPublishTree(unittest.TestCase):
             tree = os.path.join(d, "tree")
             os.makedirs(os.path.join(tree, "bin"))
             open(os.path.join(tree, "bin", "tool"), "w").close()
-            with patch("bits.prepub.submit_job", new=fake_submit), \
-                 patch("bits.prepub.poll_job", new=fake_poll):
+            with patch("bits.cvmfs.prepub.submit_job", new=fake_submit), \
+                 patch("bits.cvmfs.prepub.poll_job", new=fake_poll):
                 _publish_tree(tree, "myrepo", "modules/ROOT/v6", _cfg(), "modulefiles")
 
         self.assertIn("bin/tool", captured["names"])
@@ -87,8 +87,8 @@ class TestPublishTree(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "t"))
-            with patch("bits.prepub.submit_job", new=boom), \
-                 patch("bits.prepub.poll_job", new=lambda **k: None):
+            with patch("bits.cvmfs.prepub.submit_job", new=boom), \
+                 patch("bits.cvmfs.prepub.poll_job", new=lambda **k: None):
                 with self.assertRaises(RuntimeError):
                     _publish_tree(os.path.join(d, "t"), "r", "p", _cfg(), "x")
         self.assertFalse(os.path.exists(seen["tar"]))   # temp tar removed

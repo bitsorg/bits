@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-import bits.cvmfs_release as rel
+import bits.cvmfs.release as rel
 from bits.checksum import checksum_file
 from bits.utilities import resolve_store_path
 
@@ -231,7 +231,7 @@ class MainTest(unittest.TestCase):
              mock.patch.object(rel, "find_boms", return_value=boms), \
              mock.patch.object(rel, "fetch_missing", return_value=0), \
              mock.patch.object(rel, "_published_check", return_value=lambda p: True), \
-             mock.patch("bits.cvmfs_publish.main", publish), \
+             mock.patch("bits.cvmfs.publish.main", publish), \
              mock.patch("sys.stderr", io.StringIO()):
             rc = rel.main(["--pipeline", "4242", "--repo", "r", "--remote-store", "b3://bkt",
                            "--publish-path", "staged"])
@@ -255,7 +255,7 @@ class MainTest(unittest.TestCase):
         with mock.patch("bits.store.sync.remote_from_url", return_value=reader), \
              mock.patch.object(rel, "find_boms", return_value=boms), \
              mock.patch("bits.build_trust.load_trusted_reuse_index", return_value=({}, [], [])), \
-             mock.patch("bits.cvmfs_publish.main", side_effect=AssertionError), \
+             mock.patch("bits.cvmfs.publish.main", side_effect=AssertionError), \
              mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(rel.main(["--pipeline", "1", "--repo", "r",
                                        "--trust-manifest", "https://x/m.json"]), 1)

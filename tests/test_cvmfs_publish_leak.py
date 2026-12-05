@@ -6,7 +6,7 @@ helpers _files_under / _writes_outside_pkgroot.
 import os
 import tempfile
 
-from bits.cvmfs_publish import _files_under, _writes_outside_pkgroot
+from bits.cvmfs.publish import _files_under, _writes_outside_pkgroot
 
 
 def _touch(path):

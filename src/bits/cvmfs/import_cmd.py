@@ -11,7 +11,7 @@ one deterministic ``build_id``, and generate a per-build_id overlay
 can graft without recompiling.
 
 This is the thin CLI driver; all transform logic lives in
-``bits.cvmfs_import`` (stdlib-only, fully unit-tested). The only
+``bits.cvmfs.importer`` (stdlib-only, fully unit-tested). The only
 non-deterministic step is the ``modulecmd`` shell-out during harvest.
 """
 
@@ -20,7 +20,7 @@ import os
 
 from bits.errors import BitsError
 from bits.log import info, warning
-from bits.cvmfs_import import (
+from bits.cvmfs.importer import (
     AliasMap, harvest_display, corpus_from_manifest, import_release,
 )
 from bits.args_common import _WarnAliasAction
@@ -61,7 +61,7 @@ def doImport(args, parser):
     # Trusted mode: harvest a bits-built deployment directly (no modulecmd) and
     # re-anchor its own modulefiles to the absolute Packages root.
     if getattr(args, "importTrusted", False):
-        from bits.cvmfs_import import import_trusted_release
+        from bits.cvmfs.importer import import_trusted_release
         install_base = getattr(args, "importInstallBase", None)
         if not (modulepath and install_base):
             raise BitsError("import --trusted needs --modulepath <modules-tree> and "

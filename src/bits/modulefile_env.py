@@ -3,7 +3,7 @@
 
 """The environment a release's bits modulefiles set, read without Tcl.
 
-A release's merged view carries a setup.sh (cvmfs_publish.write_view_setup).
+A release's merged view carries a setup.sh (cvmfs.publish.write_view_setup).
 With what this module reads from the release's modulefiles in it as well, that
 setup.sh gives what loading the release's modules does (the path entries the
 view collapses being the view's), and `bits setenv` can source it instead of

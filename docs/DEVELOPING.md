@@ -65,8 +65,8 @@ but are not enforced by CI.
 | `src/bits/gc.py` | `bits store gc` — reachability garbage collection of the S3 store |
 | `src/bits/compliance.py`, `sbom.py`, `notice.py` | `bits compliance`, `bits sbom` (CycloneDX / SPDX), NOTICE and source-offer generation |
 | `src/bits/verify.py` | `bits verify` — check a deployment against a build manifest |
-| `src/bits/cvmfs_inspect.py` | `bits cvmfs` group — `platforms`/`show`/`summary`; dispatches `stage`/`publish` |
-| `src/bits/cvmfs_publish.py` | `bits cvmfs publish` — place a build's packages, release view and merged view on CVMFS |
+| `src/bits/cvmfs/inspection.py` | `bits cvmfs` group — `platforms`/`show`/`summary`; dispatches `stage`/`publish` |
+| `src/bits/cvmfs/publish.py` | `bits cvmfs publish` — place a build's packages, release view and merged view on CVMFS |
 | `src/bits/modulefile_env.py` | What a release's bits modulefiles set, read without Tcl, for the merged view's `setup.sh` |
 | `src/bits/upgrade_cmd.py` | `bits upgrade`: new package versions set in the recipes |
 | `src/bits/plan.py` | The build plan (`bits build`, `--dry-run`): per-package reuse and what is not needed |

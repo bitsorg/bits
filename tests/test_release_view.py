@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import unittest
 
-from bits import cvmfs_publish as cp
+from bits.cvmfs import publish as cp
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARCH = "x86_64-el9-gcc14-opt"

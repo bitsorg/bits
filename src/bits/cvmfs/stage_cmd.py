@@ -66,14 +66,14 @@ import time
 import uuid
 
 try:
-    from bits.cvmfs_stage import (
+    from bits.cvmfs.stage import (
         StageError, fetch_published_root, find_subtree_catalog, http_fetcher,
         fetch_repo_catalog, parse_manifest, prepare_argv,
         probe_staged_object, repo_upstream,
         scratch_dir, staging_prefix, staging_url,
     )
-except ImportError:  # pragma: no cover
-    from cvmfs_stage import (  # type: ignore
+except ImportError:  # pragma: no cover - standalone use: stage.py beside this file
+    from stage import (  # type: ignore
         StageError, fetch_published_root, find_subtree_catalog, http_fetcher,
         fetch_repo_catalog, parse_manifest, prepare_argv,
         probe_staged_object, repo_upstream,

@@ -193,7 +193,7 @@ def _overlay_predicate(cfg):
   """The build's reuse-overlay check (build_one_package), or None when unused."""
   if not getattr(cfg, "reuse_overlay", None):
     return None
-  from bits.cvmfs_import import overlay_reuse_module
+  from bits.cvmfs.importer import overlay_reuse_module
   build_local = cfg.build_local or []
   if isinstance(build_local, str):
     build_local = build_local.split(",")

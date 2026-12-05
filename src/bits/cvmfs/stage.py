@@ -63,10 +63,10 @@ import time
 import zlib
 
 try:  # reuse the existing primitives when running inside bits
-    from bits.cvmfs_catalog import (
+    from bits.cvmfs.catalog import (
         FastPathUnavailable, data_url_for_hash, fetch_and_decompress)
-except ImportError:  # pragma: no cover - standalone use
-    from cvmfs_catalog import (
+except ImportError:  # pragma: no cover - standalone use: catalog.py beside this file
+    from catalog import (
         FastPathUnavailable, data_url_for_hash, fetch_and_decompress)
 
 
@@ -561,7 +561,7 @@ def prepare_argv(repo, lease_path, tar_path, stage_prefix, s3_conf,
         # it passes -C true, but --replace takes an arbitrary lease_path.
         #
         # -f is fork-local (like -n, -S, -3): a stock swissknife rejects the
-        # unknown option, prints usage and exits 1, and cvmfs_stage_cmd adds a
+        # unknown option, prints usage and exits 1, and stage_cmd adds a
         # hint pointing here.
         argv += ["-D", lease_path.strip("/"), "-f"]
     if no_stats_db:
@@ -576,7 +576,7 @@ def prepare_argv(repo, lease_path, tar_path, stage_prefix, s3_conf,
         # lock.
         #
         # Requires a swissknife carrying -n. An older one rejects the unknown
-        # option, prints usage and exits 1 -- loud, and cvmfs_stage_cmd adds a
+        # option, prints usage and exits 1 -- loud, and stage_cmd adds a
         # hint pointing here.
         argv += ["-n"]
     for forbidden in ("-P", "-H"):

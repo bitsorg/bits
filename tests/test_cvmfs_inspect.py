@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for src/bits/cvmfs_inspect — read-only CVMFS tree inspection."""
+"""Tests for src/bits/cvmfs/inspection — read-only CVMFS tree inspection."""
 
 import json
 import os
@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits import cvmfs_inspect as I
+from bits.cvmfs import inspection as I
 
 
 def _meta(arch, name, ver, rev, build_id="bid-1", provenance="pure", deps=None):
@@ -226,7 +226,7 @@ class TestGroupDispatch(unittest.TestCase):
     everything else still goes through the inspect subparser."""
 
     def test_stage_delegates_with_remaining_argv(self):
-        import bits.cvmfs_stage_cmd as S
+        import bits.cvmfs.stage_cmd as S
         seen = {}
         orig = S.main
         def fake(argv=None):
@@ -241,7 +241,7 @@ class TestGroupDispatch(unittest.TestCase):
         self.assertEqual(seen["argv"], ["--repo", "r", "--tar", "t"])
 
     def test_publish_delegates_with_remaining_argv(self):
-        import bits.cvmfs_publish as P
+        import bits.cvmfs.publish as P
         seen = {}
         orig = P.main
         def fake(argv=None):

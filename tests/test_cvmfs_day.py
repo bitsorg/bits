@@ -2,7 +2,7 @@
 """{day} nightly path slot: resolve_day (override/system/auto-weekday) and
 bake_day (substitute/collapse/no-op). Layout-only — never hashed or stored."""
 from datetime import datetime, timezone
-from bits.cvmfs_layout import resolve_day, bake_day, bake_release
+from bits.cvmfs.layout import resolve_day, bake_day, bake_release
 
 FRI = datetime(2026, 9, 18, 12, 0, tzinfo=timezone.utc)   # a Friday
 MON = datetime(2026, 9, 14, 0, 30, tzinfo=timezone.utc)   # a Monday

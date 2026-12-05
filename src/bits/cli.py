@@ -49,8 +49,8 @@ try:
   from bits.checksums_cmd import doChecksums
   from bits.clean import doClean
   from bits.compliance import doCompliance
-  from bits.cvmfs_import_cmd import doImport
-  from bits.cvmfs_path import doCvmfsPath
+  from bits.cvmfs.import_cmd import doImport
+  from bits.cvmfs.path import doCvmfsPath
   from bits.deps_cmd import doDeps
   from bits.doctor_cmd import doDoctor
   from bits.init import doInit, is_group_checkout

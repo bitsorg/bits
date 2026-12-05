@@ -4,8 +4,8 @@ build like {release}, collapsed when empty; reserved tokens are never taken from
 the variables, and a value must be one path segment."""
 import unittest
 
-from bits.cvmfs_layout import bake_variables
-from bits.cvmfs_publish import fixed_dir
+from bits.cvmfs.layout import bake_variables
+from bits.cvmfs.publish import fixed_dir
 
 T = "{prefix}/nightlies/ROOT/{arch}/LCG_110/Wed/{root_release}"
 

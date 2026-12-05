@@ -125,7 +125,8 @@ class TestKnownFailures(unittest.TestCase):
   """The library's own failure classes are BitsErrors, built as before."""
 
   def _classes(self):
-    from bits import cvmfs_release, recipe, scm, source_upload
+    from bits import recipe, scm, source_upload
+    from bits.cvmfs import release as cvmfs_release
     from bits.trust import certify, orchestrated
     from bits.store import bits_store_sync
     return (bits_store_sync.StoreWriteError, certify.CertifyError, certify.CertifyConflict,
@@ -179,7 +180,7 @@ class TestKnownFailures(unittest.TestCase):
   def test_one_escaping_bitsModules_is_a_line_not_a_traceback(self):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     script = ("import sys, runpy; sys.path.insert(0, %r)\n"
-              "import bits.cvmfs_catalog as catalog\n"
+              "import bits.cvmfs.catalog as catalog\n"
               "from bits.errors import Refused\n"
               "def fail(): raise Refused('not a catalog I may read')\n"
               "catalog.main = fail\n"

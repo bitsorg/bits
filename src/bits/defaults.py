@@ -230,7 +230,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
     if os.path.abspath(d) not in search:
       search.append(os.path.abspath(d))
   layout_rank = {}             # layout key -> most specific rank that set it
-  from bits.cvmfs_layout import read_layout_file, LAYOUT_KEYS
+  from bits.cvmfs.layout import read_layout_file, LAYOUT_KEYS
   _rank = lambda d: search.index(d) if d in search else len(search)
 
   def _layout(directory, meta):

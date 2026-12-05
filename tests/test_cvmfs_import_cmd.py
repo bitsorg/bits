@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the `bits import` CLI driver (src/bits/cvmfs_import_cmd)."""
+"""Tests for the `bits import` CLI driver (src/bits/cvmfs/import_cmd)."""
 
 import json
 import os
@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
-from bits.cvmfs_import_cmd import doImport, _list_modules
+from bits.cvmfs.import_cmd import doImport, _list_modules
 from bits.errors import BitsError
 
 

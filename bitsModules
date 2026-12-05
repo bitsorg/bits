@@ -5,7 +5,7 @@
 """bits module-listing helper (entry point).
 
 Thin driver, in the same family as ``bitsBuild``/``bitsDeps``: it runs the CVMFS
-serving-catalog fast path (``bits.cvmfs_catalog``) so the shell ``bits``
+serving-catalog fast path (``bits.cvmfs.catalog``) so the shell ``bits``
 frontend can enumerate modulefiles on CVMFS with a single catalog fetch instead
 of a per-file FUSE walk.
 
@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "sr
 
 from bits.errors import quiet_interrupt, run
 quiet_interrupt()
-from bits.cvmfs_catalog import main
+from bits.cvmfs.catalog import main
 
 if __name__ == "__main__":
   run(main)

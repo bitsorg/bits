@@ -14,7 +14,7 @@ from unittest import mock
 import bits
 from bits.checksum import checksum_file
 from bits.errors import BitsError
-import bits.cvmfs_publish as cp
+import bits.cvmfs.publish as cp
 
 W, A, PH = "/w/sw", "el9-gcc14-opt", "abc"
 PP = "%s/Athena/25.0.1-1" % A
@@ -168,7 +168,7 @@ class TestRelocateDependencies(unittest.TestCase):
         self.assertEqual(cp.dependency_targets(self.root, CTX), {})
 
     def test_publish_one_leaves_no_build_path(self):
-        from bits.cvmfs_publish import gnu_tar
+        from bits.cvmfs.publish import gnu_tar
         if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         tar = os.path.join(self.t, "Athena.tar.gz")

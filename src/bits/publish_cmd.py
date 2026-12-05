@@ -188,7 +188,7 @@ def _package_tarball(args, work_dir, installroot, package, version_dir, fetch_di
   if not fetch:
     return local if os.path.isfile(local) else None
   from bits.args import DEFAULT_S3_STORE
-  from bits import cvmfs_publish
+  from bits.cvmfs import publish as cvmfs_publish
   from bits.store.sync import store_urls
   stores = [u.split("::")[0] for u in
             store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)]
@@ -333,7 +333,7 @@ def doPublish(args, parser):
     unpack_dir = tempfile.mkdtemp(prefix="bits-cvmfs-", dir=join(work_dir, "TMP"))
 
   try:   # the working copy goes, whatever stops the publish
-    from bits import cvmfs_publish
+    from bits.cvmfs import publish as cvmfs_publish
     # ------------------------------------------------------------------
     # 3. Relocate the tarball's tree to the target, as cvmfs-publish does:
     #    its own script, run from the unpack dir; the content goes to the
@@ -386,7 +386,7 @@ def doPublish(args, parser):
     #     module_dir), so a single tar would land the modulefiles inside the
     #     package tree; they are submitted as a separate job to --module-target.
     # ------------------------------------------------------------------
-    from bits.prepub import resolve_token
+    from bits.cvmfs.prepub import resolve_token
 
     prepub_cfg = _PrepubConfig(
         url=prepub_url, token=resolve_token(prepub_token),
@@ -436,7 +436,7 @@ class _PrepubConfig:
 def _resolve_repo_subpath(prepub_repo, prepub_path, cvmfs_target, parser):
   """Return ``(repo, subpath)`` for a CVMFS target, from explicit
   ``--prepub-repo/--prepub-path`` or derived from the target path."""
-  from bits.prepub import _cvmfs_repo_and_path
+  from bits.cvmfs.prepub import _cvmfs_repo_and_path
   if prepub_repo and prepub_path:
     return prepub_repo, prepub_path.strip("/")
   if prepub_repo or prepub_path:
@@ -453,7 +453,7 @@ def _publish_tree(tree_dir, repo, subpath, cfg, what, tmp_dir=None):
   polling to completion. This is the single per-tree primitive: the package
   payload, the modulefiles tree and a release view are each published with it,
   to their own independent CVMFS path."""
-  from bits.prepub import poll_job, submit_job
+  from bits.cvmfs.prepub import poll_job, submit_job
   tar_fd, tar_path = tempfile.mkstemp(prefix="bits-prepub-", suffix=".tar.gz", dir=tmp_dir)
   os.close(tar_fd)
   try:

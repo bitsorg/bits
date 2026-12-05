@@ -19,7 +19,7 @@ per-file FUSE walk.
 This helper is self-contained (stdlib only) and imports nothing from bits, so it
 runs as a plain script:
 
-    python3 src/bits/cvmfs_catalog.py <dir> [--regex RE] [--depth2-dirs]
+    python3 src/bits/cvmfs/catalog.py <dir> [--regex RE] [--depth2-dirs]
 
 Exit status is a contract for the shell frontend:
     0  success — the listing was printed; use it.
