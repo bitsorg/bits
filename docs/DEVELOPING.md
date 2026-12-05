@@ -63,7 +63,7 @@ but are not enforced by CI.
 | `src/bits/trust/signatures.py` | Manifest signing and verification, trust-key directories, key policy (`trusted_index`) |
 | `src/bits/manifest.py` | Build manifest (`MANIFESTS/bits-manifest-*.json`) |
 | `src/bits/gc.py` | `bits store gc` — reachability garbage collection of the S3 store |
-| `src/bits/compliance.py`, `sbom.py`, `notice.py` | `bits compliance`, `bits sbom` (CycloneDX / SPDX), NOTICE and source-offer generation |
+| `src/bits/compliance/` (`audit.py`, `sbom.py`, `notice.py`) | `bits compliance`, `bits sbom` (CycloneDX / SPDX), NOTICE and source-offer generation |
 | `src/bits/verify.py` | `bits verify` — check a deployment against a build manifest |
 | `src/bits/cvmfs/inspection.py` | `bits cvmfs` group — `platforms`/`show`/`summary`; dispatches `stage`/`publish` |
 | `src/bits/cvmfs/publish.py` | `bits cvmfs publish` — place a build's packages, release view and merged view on CVMFS |

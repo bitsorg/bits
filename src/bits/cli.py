@@ -48,7 +48,7 @@ try:
   from bits.certify_cmd import doCertify
   from bits.checksums_cmd import doChecksums
   from bits.clean import doClean
-  from bits.compliance import doCompliance
+  from bits.compliance.audit import doCompliance
   from bits.cvmfs.import_cmd import doImport
   from bits.cvmfs.path import doCvmfsPath
   from bits.deps_cmd import doDeps

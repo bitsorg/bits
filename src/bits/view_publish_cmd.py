@@ -117,7 +117,7 @@ def doPublishView(args, parser):
     # manifest. Best-effort — never fails the view publish.
     try:
         from bits.trust.certify import load_build_manifests
-        from bits.notice import write_release_compliance
+        from bits.compliance.notice import write_release_compliance
         from bits.provenance import build_id_from_manifest
         for man in load_build_manifests(os.path.join(work_dir, "MANIFESTS")):
             if build_id_from_manifest(man) == build_id:

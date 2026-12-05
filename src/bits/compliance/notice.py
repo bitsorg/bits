@@ -179,7 +179,7 @@ def _release_files(entries, build_id, store_url=None, manifest=None, archived=No
               generate_source_offer(entries, store_url, build_id, archived))]
     if manifest:
         try:
-            from bits import sbom
+            from bits.compliance import sbom
             files += [(sbom.FILES[f], sbom.render(manifest, f, build_id)) for f in sbom.FILES]
         except Exception as exc:          # pylint: disable=broad-except
             warning("could not generate the SBOMs: %s", exc)

@@ -5,7 +5,7 @@
 
 import json
 
-from bits.sbom import FILES, has_dependency_graph, render
+from bits.compliance.sbom import FILES, has_dependency_graph, render
 
 
 def add_sbom_arguments(subparsers, ctx):

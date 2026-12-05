@@ -249,7 +249,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
     self.assertIn("one --trust-manifest per store", parser.error.call_args.args[0])
 
   def test_compliance_enforces_on_every_store(self):
-    from bits import compliance
+    from bits.compliance import audit as compliance
     with tempfile.TemporaryDirectory() as recipes:
       with open(os.path.join(recipes, "zlib.sh"), "w") as f:
         f.write("package: zlib\nversion: '1'\nlicense: Zlib\n---\n")
@@ -264,7 +264,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
     self.assertEqual([c.args[0] for c in enforce.call_args_list], ["b3://a", "b3://b"])
 
   def test_compliance_enforce_with_nothing_left_still_says_what_is_wrong(self):
-    from bits import compliance
+    from bits.compliance import audit as compliance
     with tempfile.TemporaryDirectory() as recipes:
       with open(os.path.join(recipes, "zlib.sh"), "w") as f:
         f.write("package: zlib\nversion: '1'\n---\n")            # no license

@@ -464,7 +464,7 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
 
     def _publish(self, writer, **kw):
         with patch.object(sync, "remote_from_url", return_value=writer), \
-             patch("bits.notice.upload_release_compliance"):
+             patch("bits.compliance.notice.upload_release_compliance"):
             return publish._publish_from_manifest(ARCH, self.work, "https://s3.example/mybucket",
                                                   _Parser(), manifest=self.man_path, **kw)
 

@@ -35,7 +35,7 @@ try:
 except ImportError:
     __version__ = None
 
-from bits.spdx_ids import EXCEPTIONS, LICENSES
+from bits.compliance.spdx_ids import EXCEPTIONS, LICENSES
 from bits.store.sync import redistributable_forms
 from bits import site
 

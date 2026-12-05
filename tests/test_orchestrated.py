@@ -11,7 +11,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from bits import compliance, stale_boms, certify_cmd, sign_cmd
+from bits import stale_boms, certify_cmd, sign_cmd
+from bits.compliance import audit as compliance
 from bits.trust import orchestrated
 
 MARKER = {"issuer": "bits-orchestrator/bkt", "manifests": "MANIFESTS/common-manifest",

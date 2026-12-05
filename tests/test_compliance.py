@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for `bits compliance` (src/bits/compliance.py)."""
+"""Tests for `bits compliance` (src/bits/compliance/audit.py)."""
 
 import json
 import os
@@ -10,7 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits import compliance
+from bits.compliance import audit as compliance
 from bits.errors import BitsError
 
 

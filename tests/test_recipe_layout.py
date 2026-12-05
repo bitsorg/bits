@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from bits.checksums_cmd import plan, recipes_in
-from bits.compliance import scan_recipes
+from bits.compliance.audit import scan_recipes
 from bits.paths import resolveDefaultsFilename, resolveFilename, resolveLocalPath
 from bits.recipe import GitReader, getGeneratedPackages, getRecipeReader, parseRecipe
 from bits.repo_provider import (

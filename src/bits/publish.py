@@ -629,7 +629,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
                 for x in entries if isinstance(x, dict) and (
                     x.get("hash") in _stored
                     or "binaries" not in _forms(x.get("redistributable", "all")))])
-            from bits.notice import upload_release_compliance
+            from bits.compliance.notice import upload_release_compliance
             _compliance = upload_release_compliance(getattr(w, "s3", None), w.writeStore,
                                                     build_id, entries,
                                                     store_url=store_url, manifest=_sbom_manifest,
