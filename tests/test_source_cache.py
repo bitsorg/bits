@@ -20,14 +20,14 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits import sync
+from bits.store import sync
 
 try:
     import botocore  # noqa: F401
     _HAVE_BOTOCORE = True
 except ImportError:
     _HAVE_BOTOCORE = False
-from bits.sync import _source_remote_path
+from bits.store.sync import _source_remote_path
 from bits.download import download, getUrlChecksum, fixUrl
 
 
@@ -192,7 +192,7 @@ class RsyncRemoteSyncSourceTest(unittest.TestCase):
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=True)
-    @patch("bits.sync.execute", return_value=0)
+    @patch("bits.store.sync.execute", return_value=0)
     def test_fetch_success(self, mock_exec, _exists, _makedirs):
         syncer = self._make_syncer()
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
@@ -206,13 +206,13 @@ class RsyncRemoteSyncSourceTest(unittest.TestCase):
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=False)
-    @patch("bits.sync.execute", return_value=1)   # rsync exit code 1 = failure
+    @patch("bits.store.sync.execute", return_value=1)   # rsync exit code 1 = failure
     def test_fetch_miss(self, _exec, _exists, _makedirs):
         syncer = self._make_syncer()
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
         self.assertFalse(result)
 
-    @patch("bits.sync.execute", return_value=0)
+    @patch("bits.store.sync.execute", return_value=0)
     def test_upload_calls_rsync(self, mock_exec):
         syncer = self._make_syncer()
         syncer.upload_source("/tmp/libfoo-1.2.tar.gz", TEST_URL_HASH, TEST_FILENAME)
@@ -224,7 +224,7 @@ class RsyncRemoteSyncSourceTest(unittest.TestCase):
         self.assertIn(TEST_URL_HASH, cmd)
         self.assertIn("/tmp/libfoo-1.2.tar.gz", cmd)
 
-    @patch("bits.sync.execute")
+    @patch("bits.store.sync.execute")
     def test_upload_skipped_with_no_write_store(self, mock_exec):
         syncer = self._make_syncer(write_store="")
         syncer.upload_source("/tmp/libfoo.tar.gz", TEST_URL_HASH, TEST_FILENAME)
@@ -248,7 +248,7 @@ class S3RemoteSyncSourceTest(unittest.TestCase):
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=True)
-    @patch("bits.sync.execute", return_value=0)
+    @patch("bits.store.sync.execute", return_value=0)
     def test_fetch_success(self, mock_exec, _exists, _makedirs):
         syncer = self._make_syncer()
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
@@ -262,13 +262,13 @@ class S3RemoteSyncSourceTest(unittest.TestCase):
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=False)
-    @patch("bits.sync.execute", return_value=1)
+    @patch("bits.store.sync.execute", return_value=1)
     def test_fetch_miss(self, _exec, _exists, _makedirs):
         syncer = self._make_syncer()
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
         self.assertFalse(result)
 
-    @patch("bits.sync.execute", return_value=0)
+    @patch("bits.store.sync.execute", return_value=0)
     def test_upload_calls_s3cmd(self, mock_exec):
         syncer = self._make_syncer()
         syncer.upload_source("/tmp/libfoo-1.2.tar.gz", TEST_URL_HASH, TEST_FILENAME)
@@ -280,7 +280,7 @@ class S3RemoteSyncSourceTest(unittest.TestCase):
         self.assertIn(TEST_URL_HASH[:2], cmd)
         self.assertIn(TEST_URL_HASH, cmd)
 
-    @patch("bits.sync.execute")
+    @patch("bits.store.sync.execute")
     def test_upload_skipped_with_no_write_store(self, mock_exec):
         syncer = self._make_syncer(write_store="")
         syncer.upload_source("/tmp/libfoo.tar.gz", TEST_URL_HASH, TEST_FILENAME)
@@ -292,7 +292,7 @@ class S3RemoteSyncSourceTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 @unittest.skipIf(not _HAVE_BOTOCORE, "botocore not installed")
-@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class Boto3RemoteSyncSourceTest(unittest.TestCase):
     """Boto3RemoteSync fetch/upload use the boto3 S3 client."""
 

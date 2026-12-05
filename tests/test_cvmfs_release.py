@@ -227,7 +227,7 @@ class MainTest(unittest.TestCase):
                 got["manifest"] = json.load(fh)
             got["argv"], got["token"] = argv, token
             return 0
-        with mock.patch("bits.sync.remote_from_url", return_value=reader), \
+        with mock.patch("bits.store.sync.remote_from_url", return_value=reader), \
              mock.patch.object(rel, "find_boms", return_value=boms), \
              mock.patch.object(rel, "fetch_missing", return_value=0), \
              mock.patch.object(rel, "_published_check", return_value=lambda p: True), \
@@ -247,12 +247,12 @@ class MainTest(unittest.TestCase):
         self.assertEqual(got["manifest"]["requested_packages"], ["LCG"])
 
     def test_refuses_a_non_s3_store_and_an_unsigned_build(self):
-        with mock.patch("bits.sync.remote_from_url", return_value=object()), \
+        with mock.patch("bits.store.sync.remote_from_url", return_value=object()), \
              mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(rel.main(["--pipeline", "1", "--repo", "r"]), 1)
         boms = [_bom(ARCH, [_pkg("ROOT", "r1")])]
         reader = mock.Mock(s3=object(), remoteStore="bkt")
-        with mock.patch("bits.sync.remote_from_url", return_value=reader), \
+        with mock.patch("bits.store.sync.remote_from_url", return_value=reader), \
              mock.patch.object(rel, "find_boms", return_value=boms), \
              mock.patch("bits.build_trust.load_trusted_reuse_index", return_value=({}, [], [])), \
              mock.patch("bits.cvmfs_publish.main", side_effect=AssertionError), \

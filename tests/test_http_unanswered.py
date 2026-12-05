@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from requests.exceptions import ConnectionError as Down
 
-from bits import sync
+from bits.store import sync
 
 ARCH, H = "el9", "ab" * 20
 SPEC = {"package": "zlib", "version": "1", "revision": "1", "hash": H, "remote_hashes": [H]}
@@ -20,7 +20,7 @@ class Absent:
   status_code = 404
 
 
-@patch("bits.sync.ProgressPrint", new=MagicMock())
+@patch("bits.store.sync.ProgressPrint", new=MagicMock())
 class UnansweredTest(unittest.TestCase):
   def store(self, answer):
     work = tempfile.mkdtemp()
@@ -31,7 +31,7 @@ class UnansweredTest(unittest.TestCase):
 
   def run_both(self, answer, hashes=(H,)):
     s, a, b = self.store(answer)
-    with a, b, patch("bits.sync.warning") as warned, patch("bits.sync.error"):
+    with a, b, patch("bits.store.sync.warning") as warned, patch("bits.store.sync.error"):
       s.fetch_tarball(dict(SPEC, remote_hashes=list(hashes)))
       s.fetch_source("cafe" * 10, "zlib.tar.gz", s.workdir + "/SOURCES/x")
     return [c.args[1:] for c in warned.call_args_list]

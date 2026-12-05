@@ -174,7 +174,8 @@ class TestPreapproveViaConsole(unittest.TestCase):
         sign_console._check_console_url("http://localhost:8080", True, secret=True)
 
     def test_a_token_never_goes_over_plain_http(self):
-        from bits import orchestrated, store_login
+        from bits import orchestrated
+        from bits.store import login as store_login
         with self.assertRaisesRegex(orchestrated.RequestError, "a token goes over it"):
             orchestrated.Console("http://tb:8080", "tok", insecure=True).groups()
         for local in ("http://[::1]:8080", "http://LOCALHOST"):

@@ -35,7 +35,7 @@ class CredentialReadTest(unittest.TestCase):
     token = os.path.join(tempfile.gettempdir(), "elsewhere", "store-token")
     gitlab = os.path.join(tempfile.gettempdir(), "elsewhere", "gitlab-token")
     with patch.dict(os.environ, {"BITS_AWS_KEYS_FILE": keys, "BITS_GITLAB_TOKEN_FILE": gitlab}), \
-         patch("bits.source_store.TOKEN_FILE", token):
+         patch("bits.store.source_store.TOKEN_FILE", token):
       text = self.profile(os.path.join(tempfile.gettempdir(), "sw"))
     for f in (keys, token, gitlab):
       self.assertIn('(deny file-read* (subpath "%s"))' % f, text)

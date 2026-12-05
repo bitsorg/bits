@@ -22,7 +22,7 @@ from unittest.mock import patch
 import bits.publish as publish
 import bits.certify_cmd as certify_cmd
 import bits.publish_cmd as publish_cmd
-import bits.sync as sync
+import bits.store.sync as sync
 from bits.errors import BitsError, Refused
 from bits.provenance import build_id_from_manifest
 from bits.utilities import resolve_store_path
@@ -624,7 +624,7 @@ class TestStoreUploadRedistributable(unittest.TestCase):
              patch.dict(os.environ, {}, clear=False):
             publish._publish_s3(entry["package"], entry.get("version"), ARCH,
                                 "/wd", store, _Parser())
-            from bits.sync import bucket_endpoint     # the store's own
+            from bits.store.sync import bucket_endpoint     # the store's own
             self.endpoint = bucket_endpoint(rfu.call_args[0][0][5:]) if rfu.call_args else None
         self.store_used = rfu.call_args[0][0] if rfu.call_args else None
         return writer

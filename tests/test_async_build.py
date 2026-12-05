@@ -40,7 +40,7 @@ class NoRemoteSyncUploadCmdTest(unittest.TestCase):
     """NoRemoteSync has no write store — always returns None."""
 
     def test_returns_none(self):
-        from bits.sync import NoRemoteSync
+        from bits.store.sync import NoRemoteSync
         sync = NoRemoteSync()
         self.assertIsNone(sync.upload_shell_command(GOOD_SPEC))
 
@@ -49,7 +49,7 @@ class HttpRemoteSyncUploadCmdTest(unittest.TestCase):
     """HttpRemoteSync is read-only — upload_shell_command returns None."""
 
     def test_returns_none(self):
-        from bits.sync import HttpRemoteSync
+        from bits.store.sync import HttpRemoteSync
         with patch("requests.Session"):
             sync = HttpRemoteSync(
                 remoteStore="https://example.com/store/",
@@ -64,7 +64,7 @@ class RsyncRemoteSyncUploadCmdTest(unittest.TestCase):
     """RsyncRemoteSync returns None without write store, shell cmd with one."""
 
     def _make_sync(self, write="rsync://server/repo"):
-        from bits.sync import RsyncRemoteSync
+        from bits.store.sync import RsyncRemoteSync
         return RsyncRemoteSync(
             remoteStore="rsync://server/repo",
             writeStore=write,
@@ -107,7 +107,7 @@ class S3RemoteSyncListTest(unittest.TestCase):
 
     def test_listing(self):
         from unittest import mock
-        from bits.sync import S3RemoteSync
+        from bits.store.sync import S3RemoteSync
         from bits.plan import store_can_list
         sync = S3RemoteSync("s3://bkt", "", "slc9_x86-64", "/sw")
         self.assertTrue(store_can_list(sync))
@@ -126,7 +126,7 @@ class S3RemoteSyncUploadCmdTest(unittest.TestCase):
     """S3RemoteSync (s3cmd backend) upload_shell_command tests."""
 
     def _make_sync(self, write="s3-bucket"):
-        from bits.sync import S3RemoteSync
+        from bits.store.sync import S3RemoteSync
         return S3RemoteSync(
             remoteStore="s3-bucket",
             writeStore=write,
@@ -155,7 +155,7 @@ class Boto3RemoteSyncUploadCmdTest(unittest.TestCase):
     """Boto3RemoteSync delegates to upload_cmd.py and returns a python3 invocation."""
 
     def _make_sync(self, write="b3://write-bucket"):
-        from bits.sync import Boto3RemoteSync
+        from bits.store.sync import Boto3RemoteSync
         with patch.object(Boto3RemoteSync, "_s3_init"):
             s = Boto3RemoteSync(
                 remoteStore="b3://read-bucket",

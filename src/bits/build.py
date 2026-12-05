@@ -33,7 +33,7 @@ from bits.paths import resolveLocalPath, getConfigPaths
 from bits.git import Git, git
 from bits.sl import Sapling
 from bits.scm import SCMError
-from bits.sync import NoRemoteSync, remote_from_url
+from bits.store.sync import NoRemoteSync, remote_from_url
 from bits.build_config import BuildConfig
 from bits import plan as _plan
 from bits import fetch_cache
@@ -315,7 +315,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
   # Same source-upload gate as checkout_sources: prefetch may be the first
   # fetch of an upstream archive, and a redistribution-forbidden source must
   # not be archived to a (possibly world-readable) store from here either.
-  from bits.sync import source_sync_for
+  from bits.store.sync import source_sync_for
   sync_helper = source_sync_for(spec, sync_helper)
   checksums = spec.get("source_checksums") or {}
   try:
@@ -845,7 +845,7 @@ def _report_reuse(args, main_package, metrics_url, instance):
 
 def _rebuild_reason(spec, sync_helper):
   """Why a package with no tarball to reuse is built here, in a few words."""
-  from bits.sync import NoRemoteSync, may_upload
+  from bits.store.sync import NoRemoteSync, may_upload
   if spec.get("is_devel_pkg"):
     return "development package"
   if spec.get("force_rebuild"):
@@ -875,7 +875,7 @@ def doFinalSync(spec, specs, args, syncHelper):
   # trigger recipe-repo loading during resolution; they carry no publishable
   # artifacts and must NOT be pushed to the store (nor published to CVMFS). Skip
   # their upload the same way local-only builds are skipped.
-  from bits.sync import may_upload
+  from bits.store.sync import may_upload
   if not spec["revision"].startswith("local") and not is_virtual_package(spec) \
      and not may_upload(syncHelper, spec):
     # redistributable: sources|none (QGRAF, the CPC family, vendor EULAs …): never
@@ -899,7 +899,7 @@ def doFinalSync(spec, specs, args, syncHelper):
     # Only active when --store-integrity is set (or store_integrity = true
     # in bits.rc); off by default for backward compatibility.
     if getattr(args, "storeIntegrity", False):
-      from bits.store_integrity import record_tarball_checksum
+      from bits.store.integrity import record_tarball_checksum
       record_tarball_checksum(spec, args.workDir, args.architecture)
 
   # A pip package: what pip installed recorded; built here and unpinned, pinned
@@ -1323,7 +1323,7 @@ def open_stores(args):
                                s3_addressing_style=getattr(args, "s3AddressingStyle", None))
   # Read-only stores that cannot be reached (an offline laptop): build without them
   # rather than retry every request. With a write store nothing changes.
-  from bits.sync import drop_unreachable, NoRemoteSync
+  from bits.store.sync import drop_unreachable, NoRemoteSync
   syncHelper, _down = drop_unreachable(syncHelper, getattr(args, "insecure", False))
   for _url, _why in _down:
     warning("The store %s cannot be reached (%s): building without it "

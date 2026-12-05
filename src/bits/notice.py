@@ -35,7 +35,7 @@ import datetime
 import os
 
 from bits.log import debug, info, warning
-from bits.sync import redistributable_forms
+from bits.store.sync import redistributable_forms
 
 # Attribution texts required by specific licences, keyed by bits package name
 # (lower-case). Only emitted when the package is actually in the release.

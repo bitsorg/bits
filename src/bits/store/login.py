@@ -24,7 +24,7 @@ from bits.errors import BitsError, Refused
 from bits.log import warning
 
 from bits import orchestrated
-from bits.source_store import TOKEN_FILE
+from bits.store.source_store import TOKEN_FILE
 
 
 def login(console, group, token_file=TOKEN_FILE, timeout=600, cafile=None, insecure=False,

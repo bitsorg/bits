@@ -374,7 +374,7 @@ does not collide with `build.py`.
 | 8.0b | `src/bits/` | `bits_helpers` → `src/bits`, imported as `bits`; `pyproject.toml`, the launchers and the docs follow; `bits_helpers` in the root is a temporary alias that gives the same module objects. **Done** |
 | 8.0c | — | The tests and console-backend import `bits` |
 | 8.0d | — | Patches for the other repositories (`bits-console`, `cvmfs-testbed`, `atlas.bits`, `lhcb.bits`, `bits.bits`), then the alias is removed |
-| 8.1 | `src/bits/store/` | the backends, `bits_store_sync`, `store_*`, `source_store`, `checksum_store`, `rev_index`, `packed_ledger` |
+| 8.1 | `src/bits/store/` | `sync` (the backends), `bits_store_sync`, `source_store`, `checksum_store`, `rev_index`, `packed_ledger`, and `store_cache`, `store_integrity`, `store_login`, `store_stats` without their prefix (`store/cache` …). **Done**: every reference follows in the same patch (`scripts/bits/reorg-move-to-package.py` in the workspace); the three tests that count per file now look into sub-packages, which brought `overlay/` under them for the first time |
 | 8.2 | `src/bits/trust/` | `trust`, `certify`, `sign_console`, `orchestrated`, `httpsig`, `forge` |
 | 8.3 | `src/bits/cvmfs/` | the `cvmfs_*` modules without the prefix, `prepub` |
 | 8.4 | `src/bits/` build package | `build.py` and what phase 5 extracted, `workarea`, `sandbox`, `download`, `reuse_symlinks`; the shell scripts under `build/scripts/` |

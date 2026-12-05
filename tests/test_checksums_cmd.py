@@ -14,7 +14,7 @@ from io import StringIO
 from unittest.mock import patch
 
 from bits import checksums_cmd as cc
-from bits.checksum_store import parse_checksum_file
+from bits.store.checksum_store import parse_checksum_file
 from bits.errors import BitsError
 
 SHA = "c" * 40
@@ -420,7 +420,7 @@ class TestSmallerPoints(unittest.TestCase):
                 "sources": ["(osx.*)" + URL + "mac.tgz", "((?!osx).*)" + URL + "linux.tgz"]}
         calls = []
         with patch("bits.download.download", side_effect=lambda *a, **k: calls.append(a)), \
-             patch("bits.sync.source_sync_for", side_effect=lambda s, h: h):
+             patch("bits.store.sync.source_sync_for", side_effect=lambda s, h: h):
             build._prefetch_package(dict(spec, hash="ab12"), None, self.tmp,
                                     "slc9_x86-64-gcc14", "slc9_x86-64")
         self.assertEqual(calls, [(URL + "linux.tgz", None, self.tmp)])
@@ -442,7 +442,7 @@ class TestSmallerPoints(unittest.TestCase):
         from bits import build
         spec = {"package": "p", "version": "1", "is_devel_pkg": True, "hash": "ab12",
                 "sources": ["weird://x/y.tgz"]}
-        with patch("bits.sync.source_sync_for", side_effect=lambda s, h: h):
+        with patch("bits.store.sync.source_sync_for", side_effect=lambda s, h: h):
             build._prefetch_package(spec, None, self.tmp, "slc9_x86-64")   # no SystemExit
 
     def test_readdefaults_records_override_dirs(self):

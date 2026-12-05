@@ -10,8 +10,8 @@ not be passed on goes to the restricted store (--restricted): build jobs read it
 import os
 import urllib.parse
 
-from bits import source_store
-from bits.bits_store_sync import SCHEME, BitsStoreSync
+from bits.store import source_store
+from bits.store.bits_store_sync import SCHEME, BitsStoreSync
 from bits.checksum import parse_entry, verify_file
 from bits.download import fixUrl, getUrlChecksum
 from bits.errors import BitsError

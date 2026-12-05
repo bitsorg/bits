@@ -273,7 +273,7 @@ def _source_entries(spec: dict) -> list:
     try:
         from os.path import basename
         from bits.download import getUrlChecksum
-        from bits.sync import _source_remote_path
+        from bits.store.sync import _source_remote_path
     except Exception:  # noqa: BLE001
         # Without these helpers the entries are written with no store path.
         getUrlChecksum = _source_remote_path = None
@@ -570,7 +570,7 @@ class BuildManifest:
             the publish pipeline to locate the tarball and choose the correct
             CVMFS path template.
         """
-        from bits.sync import redistributable_forms
+        from bits.store.sync import redistributable_forms
         _forms = redistributable_forms(spec.get("redistributable"))
         _refs = _references(spec)
         entry = {
@@ -601,7 +601,7 @@ class BuildManifest:
             # Which forms of this package may be redistributed — recorded as
             # the CANONICAL enum value (all | binaries | sources | none),
             # normalised by the same parser the upload gates use
-            # (bits.sync.redistributable_forms) so the manifest can
+            # (bits.store.sync.redistributable_forms) so the manifest can
             # never disagree with what the build actually did. Legacy recipe
             # booleans normalise to all/none.
             "redistributable":        ("all" if _forms == {"binaries", "sources"}

@@ -83,7 +83,7 @@ if sys.flags.ignore_environment:   # bits' own runtime: PYTHONPATH is not read
 from bits.errors import quiet_interrupt, run
 quiet_interrupt()
 from bits.publish import _normalize_s3_store
-from bits.sync import remote_from_url, resolve_and_export_s3_config
+from bits.store.sync import remote_from_url, resolve_and_export_s3_config
 resolve_and_export_s3_config()      # the keys file and environment, as bits build reads them
 from bits.utilities import resolve_store_path, resolve_links_path
 from bits import orchestrated, stale_boms
@@ -387,7 +387,7 @@ def orphan_markers(s3, bucket, orphan_keys):
 def select_stale_rev_markers(s3, bucket, f):
     """rev-index markers of revisions no stored tarball carries, older than
     --older-than DAYS (default 7): claims of builds that failed."""
-    from bits.rev_index import REV_INDEX_ROOT, marker_selected, stale_markers
+    from bits.store.rev_index import REV_INDEX_ROOT, marker_selected, stale_markers
     prefixes = ["TARS/%s/store/" % a for a in f.arch] if f.arch else ["TARS/"]
     stored = {k.rsplit("/", 1)[-1] for p in prefixes for k, _s, _lm in list_objs(s3, bucket, p)
               if "/store/" in k}
@@ -1060,7 +1060,7 @@ def main():
     args = ap.parse_args(argv)
 
     if args.verb == "add-source":           # through bits-store, with the bits login token
-        from bits.bits_store_sync import StoreWriteError
+        from bits.store.bits_store_sync import StoreWriteError
         from bits.source_upload import SourceUploadError, add_source
         try:
             where, stored = add_source(args.entry, args.file, store=args.sourceStore, restricted=args.restricted)
@@ -1074,7 +1074,7 @@ def main():
     # selection-attr normalisation below (which would csv-mangle package/version).
     if args.verb in ("gc", "stats", "upload"):
         from bits.publish import _normalize_s3_store
-        from bits.sync import resolve_and_export_s3_config, s3_settings, store_urls
+        from bits.store.sync import resolve_and_export_s3_config, s3_settings, store_urls
         resolve_and_export_s3_config()
         stores = store_urls(getattr(args, {"gc": "gcStore", "stats": "storeStatsStore",
                                            "upload": "uploadStore"}[args.verb], ""))
@@ -1092,7 +1092,7 @@ def main():
             doGc(args, ap)
             return 0
         if args.verb == "stats":
-            from bits.store_stats import doStoreStats
+            from bits.store.stats import doStoreStats
             return doStoreStats(args, ap) or 0
         from bits.publish import _publish_s3       # upload, to every store given
         for url in stores:

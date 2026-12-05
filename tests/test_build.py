@@ -309,7 +309,7 @@ class BuildTestCase(unittest.TestCase):
 
     @patch("requests.Session.get", new=MagicMock())
     @patch("bits.build_package.pypi_index.build_environment", new=MagicMock(return_value=[]))  # no network
-    @patch("bits.sync.execute", new=dummy_execute)
+    @patch("bits.store.sync.execute", new=dummy_execute)
     @patch("bits.git.git")
     @patch("bits.build.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("bits.paths.exists", new=MagicMock(side_effect=dummy_exists))
@@ -337,7 +337,7 @@ class BuildTestCase(unittest.TestCase):
         "/alidist/zlib.sh": StringIO(TEST_ZLIB_RECIPE),
         "/alidist/defaults-release.sh": StringIO(TEST_DEFAULT_RELEASE)
     }[x])
-    @patch("bits.sync.open", new=MagicMock(side_effect=dummy_open))
+    @patch("bits.store.sync.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits.build.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits.build_package.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits.utilities.open", new=MagicMock(side_effect=dummy_open), create=True)
@@ -1244,7 +1244,7 @@ class PackedHereTest(unittest.TestCase):
     def test_a_tarball_that_cannot_be_moved_aside_is_not_reused(self):
         with tempfile.TemporaryDirectory() as work_dir:
             path = self._tarball(work_dir)
-            with patch("bits.packed_ledger.quarantine", side_effect=OSError("EXDEV")), \
+            with patch("bits.store.packed_ledger.quarantine", side_effect=OSError("EXDEV")), \
                  self.assertLogs("bits", "WARNING"):
                 spec = self._run(work_dir)
             self.assertEqual((spec["cachedTarball"], spec["store_tarball_refused"]), ("", True))

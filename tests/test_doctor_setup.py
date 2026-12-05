@@ -93,7 +93,7 @@ class ContainerEngineTest(unittest.TestCase):
 class S3StoreTest(unittest.TestCase):
   def test_no_credentials(self):
     with patch.dict(os.environ, {}, clear=True), \
-         patch("bits.sync._load_aws_keys_file", return_value={}):
+         patch("bits.store.sync._load_aws_keys_file", return_value={}):
       status, detail = ds.check_s3_store("b3://bucket", object(), "write store")
     self.assertEqual(status, FAIL)
     self.assertIn("no S3 credentials", detail)

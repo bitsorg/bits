@@ -80,7 +80,7 @@ def _marker(body):
 def s3_of(store_url, work_dir="sw", arch="x86_64"):
     """(s3 client, bucket) of *store_url*, or None for a store that is not S3."""
     from bits.publish import _normalize_s3_store
-    from bits.sync import remote_from_url
+    from bits.store.sync import remote_from_url
     if str(store_url or "").startswith("bits-store+"):
         return None
     store = _normalize_s3_store(store_url)
@@ -100,7 +100,7 @@ def for_store(store_url, work_dir="sw", arch="x86_64"):
     """The marker of the store at *store_url* (see :func:`read`), read by name through
     bits-store; None for a store that is neither, which no orchestrator writes."""
     if str(store_url or "").startswith("bits-store+"):
-        from bits.bits_store_sync import BitsStoreSync
+        from bits.store.bits_store_sync import BitsStoreSync
         try:
             body = BitsStoreSync(store_url.split("::")[0], arch, work_dir).get_key(MARKER)
         except Exception as exc:          # pylint: disable=broad-except

@@ -1557,7 +1557,7 @@ def fetch_store_tarball(spec, stores, arch, fetch_dir, want=None):
     fetched under *fetch_dir*: the object of the hash whose sha256 is *want*, or without
     *want* the one named for spec's revision. None when no store has it."""
     from bits.checksum import checksum_file
-    from bits.sync import remote_from_url
+    from bits.store.sync import remote_from_url
     label = "%s@%s" % (spec.get("package"), spec.get("version"))
     fspec = {k: spec.get(k) for k in ("package", "version", "revision", "hash")}
     fspec["remote_hashes"] = [spec.get("hash")]
@@ -2113,7 +2113,7 @@ def main(argv=None, token=None):
         ctx["compress"] = compressor(ctx, ctx["publish_path"])
 
     from bits.utilities import is_virtual_package
-    from bits.sync import binary_redistributable
+    from bits.store.sync import binary_redistributable
 
     def _publishable(s):
         # virtual / repository-loader packages produce nothing for CVMFS

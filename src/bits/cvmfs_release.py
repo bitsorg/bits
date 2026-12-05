@@ -273,7 +273,7 @@ def main(argv=None):
     if not (a.pipeline or a.bom_build_id):
         ap.error("name the build with --pipeline and/or --build-id")
 
-    from bits.sync import remote_from_url
+    from bits.store.sync import remote_from_url
     work = a.work_dir or tempfile.mkdtemp(prefix="bits-release-")
     try:
         if "," in a.remote_store:

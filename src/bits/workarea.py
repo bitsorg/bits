@@ -914,7 +914,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
   should always pass the value explicitly.
 
   ``sync_helper`` is an optional sync-backend instance (from
-  ``bits.sync``).  When provided it is forwarded to every
+  ``bits.store.sync``).  When provided it is forwarded to every
   ``download()`` call so that source archives are fetched from / archived
   to the remote store as described in ``bits.download.download``.
 
@@ -927,7 +927,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
   # redistributable: false) may still READ the store's source mirror, but a
   # fresh upstream download must never be archived to it — the store may be
   # world-readable, and "no redistribution" covers the source form too.
-  from bits.sync import source_sync_for
+  from bits.store.sync import source_sync_for
   sync_helper = source_sync_for(spec, sync_helper)
   scm = spec["scm"]
 

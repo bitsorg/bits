@@ -23,24 +23,26 @@ import bits
 # the other files keep on purpose.
 EXITS = {
   "cli.py": 8, "container_engine.py": 1, "defaults.py": 2, "errors.py": 2, "log.py": 1,
-  "publish.py": 3, "site.py": 2, "sync.py": 2, "upload_cmd.py": 3,
+  "overlay/__init__.py": 1, "overlay/lcg.py": 1, "publish.py": 3, "site.py": 2,
+  "store/sync.py": 2, "upload_cmd.py": 3,
 }
 # Handlers that catch Exception, BaseException or everything, per file. Each
 # logs, keeps, converts or re-raises the error, or says why it is broad.
 BROAD = {
-  "arch.py": 2, "args.py": 5, "beacon.py": 2, "bits_store_sync.py": 3, "build.py": 18,
-  "build_checksums.py": 1, "build_failure.py": 3, "build_reuse.py": 4, "build_revision.py": 2,
-  "build_stats.py": 1, "build_trust.py": 5, "certify.py": 4, "checksum_store.py": 1,
-  "checksums_cmd.py": 1, "cleanup.py": 2, "cli.py": 2, "compliance.py": 7, "cvmfs_catalog.py": 2,
-  "cvmfs_import_cmd.py": 1, "cvmfs_inspect.py": 1, "cvmfs_publish.py": 9, "cvmfs_release.py": 3,
-  "cvmfs_stage.py": 5, "cvmfs_stage_cmd.py": 4, "deps_cmd.py": 1, "doctor.py": 5,
-  "doctor_setup.py": 1, "download.py": 3, "fetch_cache.py": 3, "files.py": 1, "forge.py": 3,
-  "gc.py": 1, "init.py": 1, "manifest.py": 5, "memory.py": 5, "monitor.py": 10,
-  "nice_ladder.py": 3, "notice.py": 3, "orchestrated.py": 4, "packages.py": 1, "pip_pins.py": 2,
-  "plan.py": 3, "preload_cmd.py": 3, "progress.py": 2, "publish.py": 10, "recipe.py": 2,
-  "repo_provider.py": 5, "reuse_symlinks.py": 3, "sandbox.py": 1, "scheduler.py": 3,
-  "sign_cmd.py": 1, "sign_console.py": 3, "stale_boms.py": 2, "status.py": 2, "status_cmd.py": 4,
-  "store_login.py": 1, "store_stats.py": 4, "sync.py": 13, "test_results.py": 1, "trust.py": 5,
+  "arch.py": 2, "args.py": 5, "beacon.py": 2, "build.py": 18, "build_checksums.py": 1,
+  "build_failure.py": 3, "build_reuse.py": 4, "build_revision.py": 2, "build_stats.py": 1,
+  "build_trust.py": 5, "certify.py": 4, "checksums_cmd.py": 1, "cleanup.py": 2, "cli.py": 2,
+  "compliance.py": 7, "cvmfs_catalog.py": 2, "cvmfs_import_cmd.py": 1, "cvmfs_inspect.py": 1,
+  "cvmfs_publish.py": 9, "cvmfs_release.py": 3, "cvmfs_stage.py": 5, "cvmfs_stage_cmd.py": 4,
+  "deps_cmd.py": 1, "doctor.py": 5, "doctor_setup.py": 1, "download.py": 3, "fetch_cache.py": 3,
+  "files.py": 1, "forge.py": 3, "gc.py": 1, "init.py": 1, "manifest.py": 5, "memory.py": 5,
+  "monitor.py": 10, "nice_ladder.py": 3, "notice.py": 3, "orchestrated.py": 4,
+  "overlay/__init__.py": 1, "packages.py": 1, "pip_pins.py": 2, "plan.py": 3, "preload_cmd.py": 3,
+  "progress.py": 2, "publish.py": 10, "recipe.py": 2, "repo_provider.py": 5,
+  "reuse_symlinks.py": 3, "sandbox.py": 1, "scheduler.py": 3, "sign_cmd.py": 1,
+  "sign_console.py": 3, "stale_boms.py": 2, "status.py": 2, "status_cmd.py": 4,
+  "store/bits_store_sync.py": 3, "store/checksum_store.py": 1, "store/login.py": 1,
+  "store/stats.py": 4, "store/sync.py": 13, "test_results.py": 1, "trust.py": 5,
   "upgrade_cmd.py": 2, "upload_cmd.py": 1, "utilities.py": 1, "verify.py": 1, "version.py": 1,
   "view_publish_cmd.py": 1, "workarea.py": 4,
 }
@@ -68,15 +70,26 @@ def exits_and_broad_handlers(path):
   return exits, broad
 
 
+def package_files():
+  """Every module of the package, in its sub-packages too."""
+  top = os.path.dirname(bits.__file__)
+  return sorted(glob.glob(os.path.join(top, "**", "*.py"), recursive=True))
+
+
+def name_of(path):
+  """A module's path inside the package, as the tables name it: store/sync.py."""
+  return os.path.relpath(path, os.path.dirname(bits.__file__)).replace(os.sep, "/")
+
+
 class TestExitsAndHandlers(unittest.TestCase):
   def test_every_exit_and_broad_handler_is_reviewed(self):
     exits, broad = {}, {}
-    for path in sorted(glob.glob(os.path.join(os.path.dirname(bits.__file__), "*.py"))):
+    for path in package_files():
       e, b = exits_and_broad_handlers(path)
       if e:
-        exits[os.path.basename(path)] = e
+        exits[name_of(path)] = e
       if b:
-        broad[os.path.basename(path)] = b
+        broad[name_of(path)] = b
     self.assertEqual(exits, EXITS,
                      "the ways out of the process are not the reviewed ones. A failure: raise "
                      "a bits.errors.BitsError and let the entry point end bits. One "

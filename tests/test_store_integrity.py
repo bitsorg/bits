@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits.store_integrity — local tarball integrity ledger.
+"""Tests for bits.store.integrity — local tarball integrity ledger.
 
 Coverage:
     record_tarball_checksum  — happy path, missing tarball, idempotent, overwrite warning
@@ -20,9 +20,9 @@ from unittest.mock import patch
 # Ensure the repo root is on sys.path so we can import bits directly.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits import store_integrity as si
+from bits.store import integrity as si
 from bits.errors import Refused
-from bits.store_integrity import (
+from bits.store.integrity import (
     LEDGER_SUBDIR,
     _ledger_path,
     record_tarball_checksum,
@@ -138,7 +138,7 @@ class TestRecordTarballChecksum(unittest.TestCase):
 
         # Simulate a new tarball written to the same path (e.g. rebuild)
         _write_file(self._local_tar_path(), content_v2)
-        with patch("bits.store_integrity.warning") as mock_warn:
+        with patch("bits.store.integrity.warning") as mock_warn:
             record_tarball_checksum(self.spec, self.tmp, self.arch)
             mock_warn.assert_called_once()
 
@@ -154,7 +154,7 @@ class TestRecordTarballChecksum(unittest.TestCase):
         # Capture the real os.replace BEFORE the patch replaces it on the
         # os module object (patching is global — it modifies os.replace itself).
         real_replace = os.replace
-        with patch("bits.store_integrity.os.replace") as mock_replace:
+        with patch("bits.store.integrity.os.replace") as mock_replace:
             mock_replace.side_effect = real_replace  # delegate to captured real impl
             record_tarball_checksum(self.spec, self.tmp, self.arch)
             mock_replace.assert_called_once()
@@ -198,7 +198,7 @@ class TestVerifyTarballChecksum(unittest.TestCase):
 
     def test_missing_ledger_warns_and_records(self):
         """First recall with no ledger: warn, record digest, do not exit."""
-        with patch("bits.store_integrity.warning") as mock_warn:
+        with patch("bits.store.integrity.warning") as mock_warn:
             verify_tarball_checksum(self.spec, self.tmp, self.arch, self.local_tar)
             mock_warn.assert_called_once()
         self.assertTrue(os.path.isfile(self.ledger))

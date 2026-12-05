@@ -72,7 +72,7 @@ class ReadTest(unittest.TestCase):
         self.assertIsNone(orchestrated.for_store("rsync://host/path"))
 
     def test_through_bits_store_the_marker_by_name(self):
-        from bits import bits_store_sync as bss
+        from bits.store import bits_store_sync as bss
         url = "bits-store+https://bits.example:8444/store"
         with patch.object(bss.BitsStoreSync, "get_key", return_value=None) as get:
             self.assertIsNone(orchestrated.for_store(url + "::rw"))

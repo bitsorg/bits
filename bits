@@ -754,11 +754,11 @@ fi
 # bits-store token (~/.bits/token); `bits logout` ends the session. Backend only.
 if [[ "${1:-}" == "login" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store_login import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store.login import main; run(main)' "$@"
 fi
 if [[ "${1:-}" == "logout" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store_login import logout_main; run(logout_main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store.login import logout_main; run(logout_main)' "$@"
 fi
 
 # `bits cvmfs {platforms,show,summary,stage,publish} …` → the CVMFS group.

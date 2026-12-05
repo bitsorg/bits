@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The sources store client (bits.source_store) against a local stand-in
+"""The sources store client (bits.store.source_store) against a local stand-in
 for bits-store: a token may ask for a fetch, anyone may read."""
 
 import hashlib
@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from bits import source_store, sync
+from bits.store import source_store, sync
 from bits.download import download
 
 SRC = "https://example.org/dl/pkg+1.0.tar.gz"
@@ -96,7 +96,7 @@ class SourceStoreTest(unittest.TestCase):
     with open(os.path.join(self.dest, FILE), "rb") as f:
       return f.read()
 
-  @patch("bits.source_store.time.sleep")
+  @patch("bits.store.source_store.time.sleep")
   def test_a_token_asks_for_the_fetch_and_waits(self, sleep):
     Store.waits = 2
     self.assertTrue(self.store("good").fetch(H, FILE, self.dest, SRC))
@@ -154,7 +154,7 @@ class SourceStoreTest(unittest.TestCase):
     self.assertIsNone(s._token())
     self.assertEqual(source_store.SourceStore("https://store.example.org/s", token_file=self.token)._token(), "good")
 
-  @patch("bits.source_store.time.sleep")
+  @patch("bits.store.source_store.time.sleep")
   def test_retry_after_is_clamped(self, sleep):
     for value, want in (("0", 1), ("600", 60), ("Wed, 21 Oct 2026 07:28:00 GMT", 5)):
       Store.waits, Store.objects = 1, {}
@@ -184,7 +184,7 @@ class SourceStoreTest(unittest.TestCase):
   def test_without_cryptography(self):
     import subprocess, sys
     code = ("import sys; sys.modules['cryptography'] = None\n"
-            "from bits import sync\n"
+            "from bits.store import sync\n"
             "print(type(sync.source_sync_for({}, None)).__name__)")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          env=dict(os.environ, BITS_SOURCE_STORE=self.base))
@@ -195,7 +195,7 @@ class SourceStoreTest(unittest.TestCase):
     short = MagicMock(status_code=200, headers={"Content-Length": "100"})
     short.raw.stream.return_value = [b"0123456789"]
     short.__enter__.return_value = short
-    with patch("bits.source_store.requests.get", return_value=short):
+    with patch("bits.store.source_store.requests.get", return_value=short):
       self.assertFalse(self.store()._download("http://x/y", self.dest, FILE))
     self.assertEqual(os.listdir(self.dest), [])
 
@@ -222,7 +222,7 @@ def _retry_after(value):
 class SourceSyncTest(unittest.TestCase):
   def setUp(self):
     self.store = MagicMock()
-    patcher = patch("bits.source_store.configured", return_value=self.store)
+    patcher = patch("bits.store.source_store.configured", return_value=self.store)
     patcher.start()
     self.addCleanup(patcher.stop)
 
@@ -245,7 +245,7 @@ class SourceSyncTest(unittest.TestCase):
 
   def test_restricted_sources_from_the_restricted_store_which_may_fetch_them(self):
     restricted, inner = MagicMock(), MagicMock()
-    with patch("bits.source_store.configured_restricted", return_value=restricted):
+    with patch("bits.store.source_store.configured_restricted", return_value=restricted):
       helper = sync.source_sync_for({"redistributable": "binaries"}, inner)
       restricted.fetch.return_value = False
       self.store.fetch.return_value = False
@@ -343,7 +343,7 @@ class TokenFileTest(unittest.TestCase):
       path = os.path.join(d, "job-token")
       with open(path, "w") as f:
         f.write("job's\n")
-      code = ("from bits import source_store, store_login, bits_store_sync as b\n"
+      code = ("from bits.store import source_store, login as store_login, bits_store_sync as b\n"
               "print(source_store.store_token('https://s/x'), store_login.login.__defaults__[0] == %r,"
               " b.BitsStoreSync('bits-store+https://s/store', 'a', '.').token)" % path)
       env = dict(os.environ, BITS_STORE_TOKEN_FILE=path)

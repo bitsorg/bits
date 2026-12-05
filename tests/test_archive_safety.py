@@ -84,26 +84,26 @@ class SafeLinkPairTestCase(unittest.TestCase):
     """One shared rule for every fetch_symlinks backend."""
 
     def test_valid_pairs(self):
-        from bits.sync import safe_link_pair
+        from bits.store.sync import safe_link_pair
         self.assertEqual(safe_link_pair("pkg-1.tar.gz", "TARS/x/store/ab/h/t.gz"),
                          "../../TARS/x/store/ab/h/t.gz")
         # An already-prefixed target is normalised, not double-prefixed.
         self.assertEqual(safe_link_pair("l", "../../TARS/x/y"), "../../TARS/x/y")
 
     def test_unsafe_names_rejected(self):
-        from bits.sync import safe_link_pair
+        from bits.store.sync import safe_link_pair
         for name in ("", ".", "..", "a/b", "..\\x"):
             self.assertIsNone(safe_link_pair(name, "TARS/x"), name)
 
     def test_climbing_targets_rejected(self):
-        from bits.sync import safe_link_pair
+        from bits.store.sync import safe_link_pair
         for target in ("../../../x",          # climbs after the prefix strip
                        "../x", "a/../../x", "/etc/passwd",
                        "../../..", ".."):
             self.assertIsNone(safe_link_pair("l", target), target)
 
     def test_inner_dotdot_that_normalises_away_is_fine(self):
-        from bits.sync import safe_link_pair
+        from bits.store.sync import safe_link_pair
         self.assertEqual(safe_link_pair("l", "a/../b"), "../../b")
 
 

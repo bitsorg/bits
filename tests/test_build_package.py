@@ -485,7 +485,7 @@ class TestFindReusableTarball(Settled):
     with mock.patch.object(build_reuse, "fetch_cached_tarball", return_value={"on disk"}) as self.fetch, \
          mock.patch.object(build_reuse, "gate_tarball_by_signature") as self.gate, \
          mock.patch.object(build_reuse, "fall_back_to_local_hash", return_value=fallback) as self.fallback, \
-         mock.patch("bits.store_integrity.verify_tarball_checksum") as self.integrity:
+         mock.patch("bits.store.integrity.verify_tarball_checksum") as self.integrity:
       return build_reuse.find_reusable_tarball(spec, self.args, self.cfg, self.work, self.store, self.work, None)
 
   def test_fetch_then_gate_then_fall_back(self):
@@ -511,7 +511,7 @@ class TestFindReusableTarball(Settled):
     with mock.patch.object(build_reuse, "fetch_cached_tarball", side_effect=self.fetch_sets), \
          mock.patch.object(build_reuse, "gate_tarball_by_signature"), \
          mock.patch.object(build_reuse, "fall_back_to_local_hash", return_value=False), \
-         mock.patch("bits.store_integrity.verify_tarball_checksum") as integrity:
+         mock.patch("bits.store.integrity.verify_tarball_checksum") as integrity:
       build_reuse.find_reusable_tarball(spec, self.args, a_cfg(store_integrity=False), self.work, self.store, self.work, None)
       integrity.assert_not_called()
       build_reuse.find_reusable_tarball(spec, self.args, a_cfg(store_integrity=True), self.work, self.store, self.work, None)
@@ -622,8 +622,8 @@ class TestRequeueSkippedDependencies(Settled):
     self.ctx = Namespace(skipped=set(skipped), planned={"zlib": planned}, full_order=["cmake", "gcc", "zlib"],
                          build_order=["ROOT"])
     with mock.patch.object(build_reuse._plan, "needed", return_value={"cmake", "zlib"}), \
-         mock.patch("bits.store_cache.StoreCache") as self.cache, \
-         mock.patch("bits.store_cache.store_id", return_value="s"), \
+         mock.patch("bits.store.cache.StoreCache") as self.cache, \
+         mock.patch("bits.store.cache.store_id", return_value="s"), \
          mock.patch.object(build_reuse, "warning"):
       return build_reuse.requeue_skipped_dependencies("zlib", spec, self.specs, self.args, self.work, self.store, self.ctx)
 

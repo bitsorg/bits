@@ -4,7 +4,7 @@
 
 - `bits`, `bitsBuild`, and the compatibility wrappers expose the CLI. Some environment commands have shell fast paths in `bits`; check those as well as Python argument parsing when changing CLI behavior.
 - `src/bits/build.py` coordinates resolution, reuse, source checkout, scheduling, and final synchronization. The generated package build script comes from `src/bits/build_template.sh`.
-- `src/bits/workarea.py` handles source checkout, extraction, and patches; `src/bits/download.py` handles downloads and source caches; `src/bits/sync.py` implements store backends.
+- `src/bits/workarea.py` handles source checkout, extraction, and patches; `src/bits/download.py` handles downloads and source caches; `src/bits/store/sync.py` implements store backends.
 - `src/bits/build_progress.py` owns package labels and human-readable stage reporting. `src/bits/progress.py` handles CI progress separately.
 - Package recipes normally live in separate `*.bits` repositories. Use `tests/testdist` for local recipe fixtures.
 - `console-backend/` is a separate Python project with its own README, dependencies, and tests. Root CLI tests do not validate backend changes.

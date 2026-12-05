@@ -7,14 +7,15 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits import sync, certify_cmd, publish_cmd
+from bits import certify_cmd, paths, publish_cmd
+from bits.store import sync
 from bits.errors import BitsError
 
 ARCH = "slc9_x86-64"
 SPEC = {"package": "zlib", "version": "1.3", "remote_hashes": ["aa" * 20], "cachedTarball": ""}
 
 
-@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 @patch.dict(os.environ, {"BITS_AWS_KEYS_FILE": "/nonexistent"})
 class RemoteFromUrlTest(unittest.TestCase):
   def test_lists_give_one_helper_per_store(self):
@@ -96,7 +97,7 @@ class MultiRemoteSyncTest(unittest.TestCase):
 
   def test_unreachable_read_stores_are_dropped_one_by_one(self):
     multi = sync.MultiRemoteSync(self.readers, [])
-    with patch("bits.sync.store_unreachable", side_effect=["ConnectionError", ""]):
+    with patch("bits.store.sync.store_unreachable", side_effect=["ConnectionError", ""]):
       kept, down = sync.drop_unreachable(multi)
     self.assertEqual((kept, down), (self.readers[1], [("prod", "ConnectionError")]))
     self.assertEqual(sync.drop_unreachable(self.multi), (self.multi, []))   # it writes
@@ -155,7 +156,7 @@ class S3SettingsTest(unittest.TestCase):
 class TemplateTest(unittest.TestCase):
   def test_recipes_see_no_s3_secret(self):
     import subprocess
-    with open(os.path.join(os.path.dirname(sync.__file__), "build_template.sh")) as f:
+    with open(os.path.join(paths.PACKAGE_DIR, "build_template.sh")) as f:
       text = f.read()
     start = text.index("# Cleanup variables which should not be exposed")
     snippet = text[start:text.index("unset _bits_v", start)] + "unset _bits_v\nenv\n"
@@ -233,7 +234,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
   def test_gc_sweeps_every_store(self):
     from bits import gc
     writers = {"b3://a": MagicMock(remoteStore="a"), "b3://b": MagicMock(remoteStore="b")}
-    with patch("bits.sync.remote_from_url", side_effect=lambda r, w, a, d: writers[r]), \
+    with patch("bits.store.sync.remote_from_url", side_effect=lambda r, w, a, d: writers[r]), \
          patch.object(gc, "_localize_manifest", return_value="/m.json"), \
          patch.object(gc, "gather_s3_store_objects", return_value=[]) as gather, \
          patch.object(gc, "collect_garbage",

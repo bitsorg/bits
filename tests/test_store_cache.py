@@ -1,4 +1,4 @@
-"""Tests for the plan's cache of store listings (src/bits/store_cache.py)."""
+"""Tests for the plan's cache of store listings (src/bits/store/cache.py)."""
 import json
 import os
 import tempfile
@@ -7,7 +7,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits import plan, store_cache
+from bits import plan
+from bits.store import cache as store_cache
 
 ARCH = "x86_64-el9-gcc14-opt"
 
@@ -140,7 +141,7 @@ class RoundsTest(unittest.TestCase):
       def list_store_tarballs(self, arch, h):
         calls.append((h, threading.current_thread() is threading.main_thread()))
         return ["curl-1-1.%s.tar.gz" % arch] if h.startswith("in-curl-") else []
-    from bits.sync import RemoteSync
+    from bits.store.sync import RemoteSync
     store = type("S", (Store, RemoteSync), {})()
     store.remoteStore = "b3://store"
     args = SimpleNamespace(defaults=["release"], architecture=ARCH)

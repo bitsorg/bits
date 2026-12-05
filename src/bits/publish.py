@@ -93,7 +93,7 @@ def _load_manifest_spec(work_dir, package, version):
 
 def _publish_s3(package, version, architecture, work_dir, write_store, parser, dry_run=False):
     """Upload an already-built package's tarball to the S3 write store for reuse."""
-    from bits.sync import remote_from_url, binary_redistributable
+    from bits.store.sync import remote_from_url, binary_redistributable
     e = _load_manifest_spec(work_dir, package, version)
     if not e or not e.get("hash"):
         parser.error("no built manifest entry for %s%s in %s — build it first"
@@ -364,7 +364,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     are returned instead of publishing again.
     """
     import json as _json
-    from bits.sync import remote_from_url
+    from bits.store.sync import remote_from_url
     if manifest and manifest != "latest":
         man = os.path.abspath(os.path.expanduser(manifest))
         if not os.path.isfile(man):
@@ -456,7 +456,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
         # the BOM either: what is not in the store cannot be certified or
         # reused. Parsed with the gates' own parser, so legacy booleans in old
         # manifests keep working (false == none).
-        from bits.sync import redistributable_forms
+        from bits.store.sync import redistributable_forms
         if "redistributable" in e and \
            "binaries" not in redistributable_forms(e.get("redistributable")):
             info("  skip %s — redistributable: %s (licence forbids binary "
@@ -622,7 +622,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
             # BOM (and so the signed manifest) records, not the local build's.
             # They list what was published plus, marked, what the licence keeps
             # out; a package skipped for having no tarball is not in the release.
-            from bits.sync import redistributable_forms as _forms
+            from bits.store.sync import redistributable_forms as _forms
             _stored = {m["hash"]: m.get("tarball_sha256") for m in packages if m.get("hash")}
             _sbom_manifest = dict(manifest_doc, build_id=build_id, packages=[
                 dict(x, tarball_sha256=_stored[x["hash"]]) if x.get("hash") in _stored else x

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""bits.packed_ledger: the tarballs builds here packed, the only ones the
+"""bits.store.packed_ledger: the tarballs builds here packed, the only ones the
 signed-reuse gate exempts."""
 
 import hashlib
@@ -9,7 +9,8 @@ import shutil
 import tempfile
 import unittest
 
-from bits import packed_ledger
+from bits import paths
+from bits.store import packed_ledger
 
 
 def record(work, tar):
@@ -68,7 +69,7 @@ class BuildScriptRecordTest(unittest.TestCase):
   tarball takes its place (so another bits process never finds it unrecorded)."""
 
   def test_where_and_when(self):
-    template = os.path.join(os.path.dirname(packed_ledger.__file__), "build_template.sh")
+    template = os.path.join(paths.PACKAGE_DIR, "build_template.sh")
     with open(template) as f:
       text = f.read()
     entry = '"$WORK_DIR/PACKED/TARS/$HASH_PATH/$PACKAGE_WITH_REV.sha256"'

@@ -40,7 +40,7 @@ from bits.utilities import (
 from bits.defaults import parseDefaults, readDefaults, validateDefaults
 from bits.arch import compute_combined_arch, compute_own_hash_arch, effective_arch
 from bits.cmd import DockerRunner
-from bits.rev_index import REVISION_TOKEN_PATTERN
+from bits.store.rev_index import REVISION_TOKEN_PATTERN
 from bits.workarea import updateReferenceRepoSpec
 
 # NOTE: bits.build is imported lazily inside resolve_specs() to avoid pulling

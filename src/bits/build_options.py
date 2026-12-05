@@ -28,7 +28,7 @@ def defaults_store_url(defaults_meta):
   writable = url.endswith("::rw")
   dieOnError("::rw" in url and "," in url,
              "system: remote_store: ::rw takes one store, not a list (%s)" % url)
-  from bits.sync import normalise_store_url
+  from bits.store.sync import normalise_store_url
   return normalise_store_url(url[:-4] if writable else url), writable
 
 

@@ -65,7 +65,7 @@ class CertifiedTest(unittest.TestCase):
           os.makedirs(d)
           shutil.copy(copy, os.path.join(d, "GCC-14-2.tc.tar.gz"))   # any revision name
       return mock.Mock(fetch_tarball=fetch_tarball)
-    return mock.patch("bits.sync.remote_from_url", remote_from_url)
+    return mock.patch("bits.store.sync.remote_from_url", remote_from_url)
 
   def certified(self, sha, store="b3://bucket::rw"):
     return cp.certified_tarball(self.spec(sha), {"store": store, "arch": "el9"}, self.local,

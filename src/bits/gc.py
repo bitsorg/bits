@@ -203,7 +203,7 @@ def doGc(args, parser):
     """CLI entrypoint for ``bits gc``: each store of the (comma-separated) list is
     swept against its own signed manifest (--trust-manifest, one per store)."""
     from bits.publish import _normalize_s3_store
-    from bits.sync import remote_from_url, store_urls
+    from bits.store.sync import remote_from_url, store_urls
     from bits.log import banner
 
     # Each store's own certified set: deleting must never use another store's roots.

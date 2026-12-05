@@ -210,7 +210,7 @@ class ListingsTest(unittest.TestCase):
 
 class StoreListableTest(unittest.TestCase):
   def test_listing_backends(self):
-    from bits.sync import RemoteSync, NoRemoteSync
+    from bits.store.sync import RemoteSync, NoRemoteSync
 
     class Listing(RemoteSync):
       def list_store_tarballs(self, arch, pkg_hash):

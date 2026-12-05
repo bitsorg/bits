@@ -124,7 +124,7 @@ def _write_checksums_for_spec(spec, work_dir, architecture=""):
   recorded one that disagrees is kept and warned about.  Entries whose files
   cannot be found are skipped.
   """
-  from bits.checksum_store import update_checksum_file
+  from bits.store.checksum_store import update_checksum_file
   from bits.utilities import short_commit_hash
 
   pkgdir = spec.get("pkgdir", "")
@@ -155,7 +155,7 @@ def _write_checksums_for_spec(spec, work_dir, architecture=""):
   # Entries the build already knows (from any checksum file) stay where they
   # are; the rest go to the recipe repository or, for a package a defaults
   # profile's override changed, to that profile's repository.
-  from bits.checksum_store import _same_checksum
+  from bits.store.checksum_store import _same_checksum
   known = {"sources": spec.get("source_checksums") or {},
            "patches": spec.get("patch_checksums") or {},
            "commits": spec.get("pin_commits") or {}}

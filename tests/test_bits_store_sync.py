@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The bits-store package store (bits.bits_store_sync) against a local
+"""The bits-store package store (bits.store.bits_store_sync) against a local
 stand-in for bits-store's tarballs format: a build by its hash, never a listing;
 writes staged, then promoted once."""
 
@@ -14,9 +14,10 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import MagicMock, patch
 
-from bits import plan, source_store, sync
-from bits import bits_store_sync
-from bits.bits_store_sync import BitsStoreSync, StoreWriteError
+from bits import plan
+from bits.store import source_store, sync
+from bits.store import bits_store_sync
+from bits.store.bits_store_sync import BitsStoreSync, StoreWriteError
 
 ARCH = "x86_64-el9"
 H1, H2 = "1" * 40, "2" * 40
@@ -196,7 +197,7 @@ class StandIn(unittest.TestCase):
     Store.private, Store.group, Store.sigs, Store.unsigned = {}, "lhcb", {}, False
     Store.markers, Store.meta, Store.staged, Store.busy, Store.racer, Store.put_fails = {}, {}, {}, 0, None, 0
     Store.refused, Store.failing_completes, Store.by = "", 0, {}
-    p = patch("bits.bits_store_sync.time.sleep")
+    p = patch("bits.store.bits_store_sync.time.sleep")
     p.start()
     self.addCleanup(p.stop)
     self.server = ThreadingHTTPServer(("127.0.0.1", 0), Store)
@@ -278,7 +279,7 @@ class BitsStoreSyncTest(StandIn):
     store._local.session = MagicMock()
     store._local.session.get.return_value = short
     d = os.path.join(self.work, "d")
-    with patch("bits.bits_store_sync.warning") as warned:
+    with patch("bits.store.bits_store_sync.warning") as warned:
       store._download("http://x/y", d, NAME, self.spec(H2))
     self.assertEqual(os.listdir(d), [])
     warned.assert_called_once()
@@ -298,7 +299,7 @@ class BitsStoreSyncTest(StandIn):
       f.write("refused")
     Store.public = True
     store = self.store()
-    with patch("bits.bits_store_sync.warning") as warned:
+    with patch("bits.store.bits_store_sync.warning") as warned:
       self.assertEqual(store.list_store_tarballs(ARCH, H2), [NAME])
       self.assertEqual(store.list_store_tarballs(ARCH, H2), [NAME])
     warned.assert_called_once()
@@ -504,7 +505,7 @@ class BitsStoreWriteTest(StandIn):
   def test_a_race_lost_keeps_the_winner(self):
     Store.racer, Store.busy = ("zlib-v1.3-3.%s.tar.gz" % ARCH, b"first"), 1
     spec = self.built()
-    with patch("bits.bits_store_sync.warning") as warned:
+    with patch("bits.store.bits_store_sync.warning") as warned:
       self.writer().upload_symlinks_and_tarball(spec)
     self.assertEqual(Store.builds[H1][1], b"first")
     self.assertEqual(spec["store_tarball_sha256"], "sha256:" + hashlib.sha256(b"first").hexdigest())

@@ -97,7 +97,7 @@ def main():
     # Import the sync backend.  We import here (not at module level) so that a
     # missing boto3 gives a clear error at runtime rather than import time.
     try:
-        from bits.sync import Boto3RemoteSync
+        from bits.store.sync import Boto3RemoteSync
     except ImportError as exc:
         print("upload_cmd: error: cannot import Boto3RemoteSync: %s" % exc, file=sys.stderr)
         sys.exit(1)

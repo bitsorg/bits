@@ -40,7 +40,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 from bits.checksum import checksum_file, parse_entry
-from bits.checksum_store import (find_checksum_file, parse_checksum_file,
+from bits.store.checksum_store import (find_checksum_file, parse_checksum_file,
                                          update_checksum_file, _same_checksum)
 from bits.defaults import asDict, merge_dicts
 from bits.errors import BitsError
@@ -364,7 +364,7 @@ def _chain_sets(chain, pkg):
 
 def doChecksums(args, parser):  # noqa: N802
   """`bits checksums [PACKAGE ...]`: report, and with --write record, checksums."""
-  from bits.sync import remote_from_url
+  from bits.store.sync import remote_from_url
   repo = os.path.abspath(args.configDir)
   if not os.path.isdir(repo):
     parser.error("no recipe repository %s" % args.configDir)

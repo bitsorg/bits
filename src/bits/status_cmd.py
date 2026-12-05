@@ -350,7 +350,7 @@ def doStatus(args, parser) -> None:
   sync_helper = None
   if getattr(args, "checkStore", False) and remote_store_url:
     try:
-      from bits.sync import remote_from_url
+      from bits.store.sync import remote_from_url
       sync_helper = remote_from_url(
           remote_store_url, "", args.architecture, work_dir,
           getattr(args, "insecure", False)

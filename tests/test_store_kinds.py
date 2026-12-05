@@ -7,11 +7,11 @@ rsync or s3cmd backend as its write store."""
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits import sync
+from bits.store import sync
 
 
-@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
-@patch("bits.sync.resolve_and_export_s3_config", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.resolve_and_export_s3_config", new=MagicMock())
 class StoreKindsTest(unittest.TestCase):
   def kinds(self, read, write):
     h = sync.remote_from_url(read, write, "el9", "/tmp/sw")

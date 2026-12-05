@@ -725,7 +725,7 @@ def make_s3_probe(store_url, work_dir, default_arch, cache=None):
     by a manifest that lies about a tarball), or None when the object is absent.
     """
     from bits.publish import _normalize_s3_store
-    from bits.sync import remote_from_url
+    from bits.store.sync import remote_from_url
 
     store = _normalize_s3_store(store_url)
     writer = remote_from_url(store, store, default_arch, work_dir)

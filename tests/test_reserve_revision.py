@@ -6,7 +6,7 @@ is picked, before the build: a build of another hash meanwhile gets the next num
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits import rev_index, sync
+from bits.store import rev_index, sync
 from bits.build_revision import reserve_revision
 
 ARCH = "el9_x86-64"
@@ -53,7 +53,7 @@ class ReserveRevisionTest(unittest.TestCase):
     self.assertEqual(reserve_revision(spec(), ARCH, multi, {1, 2}), "4")
 
 
-@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class Boto3ClaimTest(unittest.TestCase):
   def store(self, objects, racer=None, conditional=True):
     from botocore.exceptions import ClientError

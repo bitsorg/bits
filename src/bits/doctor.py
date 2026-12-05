@@ -390,7 +390,7 @@ def _check_store(url: str, insecure: bool = False) -> Tuple[str, str]:
         return WARN, "s3:// store configured but ~/.s3cfg not found: %s" % url
 
     if url.startswith("b3://"):
-        from bits.sync import s3_settings
+        from bits.store.sync import s3_settings
         if s3_settings(url[5:].split("/", 1)[0])["access_key"]:
             return PASS, "S3 credentials set for b3:// store %s" % url
         return WARN, "b3:// store configured but no S3 credentials for it: %s" % url
@@ -407,7 +407,7 @@ def _probe_in_stores(spec: dict, arch: str, store_urls: str,
                      insecure: bool = False) -> Tuple[str, str]:
     """_probe_tarball_in_store over every store of a comma-separated list, in
     order: the first that has the tarball, else the first store's answer."""
-    from bits.sync import store_urls as _split
+    from bits.store.sync import store_urls as _split
     urls = _split(store_urls) or [""]
     results = [(url, _probe_tarball_in_store(spec, arch, url, insecure)) for url in urls]
     for url, (status, detail) in results:
@@ -641,7 +641,7 @@ def _run_runner_checks(args) -> List[CheckResult]:
     checks.append(("disk space (%s)" % work_dir, disk_status, disk_detail))
 
     # ── Remote store ─────────────────────────────────────────────────────────
-    from bits.sync import store_urls
+    from bits.store.sync import store_urls
     insecure   = getattr(args, "insecure", False)
     reads = store_urls(getattr(args, "remoteStore", ""))
     writes = [w for w in store_urls(getattr(args, "writeStore", "")) if w not in reads]

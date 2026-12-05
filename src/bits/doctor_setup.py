@@ -202,7 +202,7 @@ def _s3_client(settings):
 
 def check_s3_store(url, args, label):
   """Credentials and bucket access for a b3:// (boto3) store."""
-  from bits.sync import resolve_and_export_s3_config, s3_settings
+  from bits.store.sync import resolve_and_export_s3_config, s3_settings
   resolve_and_export_s3_config(getattr(args, "s3Endpoint", None),
                                getattr(args, "s3AccessKey", None),
                                getattr(args, "s3SecretKey", None),
@@ -226,7 +226,7 @@ def check_s3_store(url, args, label):
 
 
 def run_setup_checks(args):
-  from bits.sync import store_urls
+  from bits.store.sync import store_urls
   reads = [u.rstrip("/") for u in store_urls(getattr(args, "remoteStore", ""))]
   writes = [u.rstrip("/") for u in store_urls(getattr(args, "writeStore", ""))]
   b3 = any(u.startswith("b3://") for u in reads + writes)

@@ -11,7 +11,8 @@ from glob import glob
 from os import rmdir, unlink
 from os.path import dirname, join, realpath
 
-from bits import packed_ledger, plan as _plan
+from bits import plan as _plan
+from bits.store import packed_ledger
 from bits.arch import effective_arch
 from bits.build_progress import package_info, package_label
 from bits.build_revision import _select_cached_tarball, create_version_link
@@ -83,7 +84,7 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
     # it. upload_symlinks_and_tarball HEAD-skips when the object already exists,
     # so this is a cheap no-op in the common case. Guards mirror doFinalSync
     # (skip local revisions, repository packages, non-redistributable binaries).
-    from bits.sync import may_upload
+    from bits.store.sync import may_upload
     if getattr(syncHelper, "writeStore", "") \
        and not spec["revision"].startswith("local") \
        and not spec.get("provides_repository") \
@@ -433,7 +434,7 @@ def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _p
     # Only active when --store-integrity is set (or store_integrity = true
     # in bits.rc); off by default for backward compatibility.
     if spec["cachedTarball"] and cfg.store_integrity:
-      from bits.store_integrity import verify_tarball_checksum
+      from bits.store.integrity import verify_tarball_checksum
       verify_tarball_checksum(spec, workDir, args.architecture, spec["cachedTarball"])
     gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir, _on_disk)
 
@@ -455,7 +456,7 @@ def requeue_skipped_dependencies(p, spec, specs, args, workDir, syncHelper, ctx)
     _back = [d for d in ctx.full_order if d in ctx.skipped and d in _want]
   if ctx.planned.get(p) == _plan.REMOTE and not spec["cachedTarball"]:
     try:                     # not in the store after all: asked for again next time
-      from bits.store_cache import StoreCache, store_id
+      from bits.store.cache import StoreCache, store_id
       _kept = StoreCache(workDir, store_id(syncHelper))
       _kept.forget(effective_arch(spec, args.architecture), spec.get("remote_hashes") or ())
       _kept.save()

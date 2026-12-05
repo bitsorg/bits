@@ -12,7 +12,7 @@ import re
 from collections import OrderedDict
 from shlex import quote
 
-from bits.checksum_store import load_for_spec, merge_into_spec
+from bits.store.checksum_store import load_for_spec, merge_into_spec
 from bits.log import banner, debug, dieOnError, warning
 from bits.manifest import sbom_tool
 from bits.matchers import (_collect_version_pins, _matcher_active,

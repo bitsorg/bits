@@ -587,7 +587,7 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
         One of ``"off"`` (default), ``"warn"``, ``"enforce"``, ``"print"``.
         Passed directly to ``bits.checksum.check_file``.
     sync_helper:
-        Optional sync-backend instance (any class from ``bits.sync``).
+        Optional sync-backend instance (any class from ``bits.store.sync``).
         When provided:
 
         * A cache miss first attempts ``sync_helper.fetch_source_from()`` before

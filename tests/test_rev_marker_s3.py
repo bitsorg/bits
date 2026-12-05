@@ -13,8 +13,8 @@ from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
 
-from bits import sync
-from bits import rev_index as ri
+from bits.store import sync
+from bits.store import rev_index as ri
 
 ARCH = "x86_64-el9"
 
@@ -55,7 +55,7 @@ class FakeS3:
         return _P()
 
 
-@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class RevMarkerS3TestCase(unittest.TestCase):
 
     def _syncer(self, s3, writeStore="wbucket", remoteStore="rbucket"):

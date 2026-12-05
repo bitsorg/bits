@@ -78,7 +78,7 @@ class TestRecorded(unittest.TestCase):
 
     def test_reasons(self):
         from bits import build
-        from bits.sync import NoRemoteSync
+        from bits.store.sync import NoRemoteSync
         store = SimpleNamespace(writeStore="b3://bucket",     # e.g. a CVMFS read + S3 write sync
                                 stores_restricted=lambda: False)
         private = SimpleNamespace(writeStore="bits-store+https://h/store", stores_restricted=lambda: True)

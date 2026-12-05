@@ -18,8 +18,8 @@ from glob import glob
 
 from bits.arch import effective_arch
 from bits.log import ProgressPrint, banner, debug
-from bits.sync import may_upload
-from bits.rev_index import revision_from_tarball
+from bits.store.sync import may_upload
+from bits.store.rev_index import revision_from_tarball
 from bits.utilities import is_virtual_package, resolve_store_path
 
 INSTALLED = "installed"
@@ -40,7 +40,7 @@ def store_can_list(sync_helper):
 
   The base RemoteSync.list_store_tarballs is a no-op; rsync stores keep it, so
   their contents cannot be checked without downloading."""
-  from bits.sync import RemoteSync, MultiRemoteSync
+  from bits.store.sync import RemoteSync, MultiRemoteSync
   if isinstance(sync_helper, MultiRemoteSync):
     return any(store_can_list(r) for r in sync_helper.readers)
   return getattr(type(sync_helper), "list_store_tarballs", None) not in (
@@ -460,7 +460,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
   from bits.hashing import storeHashes
   from bits.arch import SHARED_ARCH
   write_store = bool(getattr(sync_helper, "writeStore", ""))
-  from bits.sync import NoRemoteSync
+  from bits.store.sync import NoRemoteSync
   # None: there is no store, so nothing to check.
   can_list = None if isinstance(sync_helper, NoRemoteSync) else store_can_list(sync_helper)
   trusted = trusted_index_fn() if (cfg.require_signed_reuse and can_list) else None
@@ -473,7 +473,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
       spec, cfg, args.architecture, trusted=sym_trusted)
   lister, kept = sync_helper, None
   if can_list:
-    from bits.store_cache import StoreCache, store_id
+    from bits.store.cache import StoreCache, store_id
     kept = StoreCache(work_dir, store_id(sync_helper))
     lister = _Listings(sync_helper, kept, trusted)
     try:

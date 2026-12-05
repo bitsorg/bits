@@ -310,13 +310,13 @@ class TestImportReuseOverlay(unittest.TestCase):
 
 class TestOpenStores(unittest.TestCase):
   def open(self, down, left, **given):
-    from bits.sync import NoRemoteSync
+    from bits.store.sync import NoRemoteSync
     args = Namespace(**dict(dict(remoteStore="https://s/x", writeStore="", architecture="a",
                                  workDir="/w", trustManifest="https://s/x/m.json"), **given))
     helper = object()
     kept = NoRemoteSync() if left is None else helper
     with mock.patch.object(build, "remote_from_url", return_value=helper) as made, \
-         mock.patch("bits.sync.drop_unreachable", return_value=(kept, down)), \
+         mock.patch("bits.store.sync.drop_unreachable", return_value=(kept, down)), \
          mock.patch.object(build, "warning") as warned:
       got = build.open_stores(args)
     self.assertEqual(made.call_args[0][:4], ("https://s/x", "", "a", "/w"))
@@ -673,7 +673,7 @@ class TestStartPrefetch(unittest.TestCase):
     return got, pool
 
   def test_off_or_nothing_wanted_or_no_store_starts_nothing(self):
-    from bits.sync import NoRemoteSync
+    from bits.store.sync import NoRemoteSync
     for got, pool in (self.start(0), self.start(2, wanted=()), self.start(2, helper=NoRemoteSync())):
       self.assertEqual(got, (None, []))
       pool.assert_not_called()

@@ -10,7 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits import sign_console, store_login
+from bits import sign_console
+from bits.store import login as store_login
 from bits.errors import BitsError, Refused
 
 

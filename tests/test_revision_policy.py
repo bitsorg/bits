@@ -6,11 +6,11 @@ import unittest
 from unittest.mock import patch
 
 from bits.build import create_version_link, storeHashes
-from bits.sync import RsyncRemoteSync
-from bits.sync import HttpRemoteSync
+from bits.store.sync import RsyncRemoteSync
+from bits.store.sync import HttpRemoteSync
 from bits.packages import getPackageList
 from bits.utilities import resolve_store_path, ver_rev
-from bits.rev_index import marker_key, revision_from_tarball, revision_of
+from bits.store.rev_index import marker_key, revision_from_tarball, revision_of
 from bits.status import _scan_local_tars
 
 
@@ -113,7 +113,7 @@ class RevisionPolicyTest(unittest.TestCase):
             # The HTTP backend's early local-cache path must recognize the
             # uploaded content-object basename and avoid a remote request.
             sync = HttpRemoteSync("https://example.invalid", arch, workdir, False)
-            with patch("bits.sync.requests.get",
+            with patch("bits.store.sync.requests.get",
                        side_effect=AssertionError("unexpected network fetch")):
                 sync.fetch_tarball(spec)
 

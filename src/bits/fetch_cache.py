@@ -26,7 +26,7 @@ import tempfile
 
 from bits.checksum import file_hexdigest
 from bits.log import debug, info, warning
-from bits.sync import source_sync_for, sources_redistributable
+from bits.store.sync import source_sync_for, sources_redistributable
 
 LISTING = "fetched-sources.sha256"
 BLOB = "fetched"

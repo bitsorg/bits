@@ -286,7 +286,7 @@ class DeploymentSelectionTest(unittest.TestCase):
         from types import SimpleNamespace
         from bits import plan
         from bits.reuse_symlinks import select_symlink_package
-        from bits.sync import NoRemoteSync
+        from bits.store.sync import NoRemoteSync
         self.deploy()
         certified = {("share", "expected"): "sha256"}
         cfg = SimpleNamespace(symlink_packages_from=str(self.root), symlink_policy="strict",
@@ -309,7 +309,7 @@ class DeploymentSelectionTest(unittest.TestCase):
     def test_plan_does_not_list_symlinked_packages_in_the_store(self):
         from types import SimpleNamespace
         from bits import plan
-        from bits.sync import RemoteSync
+        from bits.store.sync import RemoteSync
         self.deploy()
         listed = []
 

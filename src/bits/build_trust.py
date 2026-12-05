@@ -11,7 +11,7 @@ import urllib.parse
 from bits import site
 from bits.errors import Refused
 from bits.log import debug, dieOnError, warning
-from bits.sync import store_urls
+from bits.store.sync import store_urls
 
 
 def _localize_manifest(src, work_dir):
@@ -290,7 +290,7 @@ def stores_trust_manifest_srcs(stores, prefix, s3_endpoint, work_dir, arches):
   # Endpoint precedence matches the S3 client: --s3-endpoint > env > CERN S3.
   ep = (s3_endpoint or os.environ.get("BITS_S3_ENDPOINT_URL") or os.environ.get("S3_ENDPOINT_URL")
         or os.environ.get("AWS_ENDPOINT_URL_S3") or os.environ.get("AWS_ENDPOINT_URL"))
-  from bits.sync import store_urls, bucket_endpoint
+  from bits.store.sync import store_urls, bucket_endpoint
   srcs, guessed = [], set()
   for store in store_urls(stores):
     sep = (bucket_endpoint(store[5:].split("/", 1)[0]) if store.startswith("b3://") else None) or ep

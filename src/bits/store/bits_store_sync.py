@@ -28,13 +28,13 @@ import time
 import requests
 import urllib3
 
-from bits import rev_index
+from bits.store import rev_index
 from bits.arch import effective_arch
 from bits.errors import BitsError
 from bits.log import debug, info, warning, dieOnError, ProgressPrint
-from bits.rev_index import REVISION_TOKEN_PATTERN
-from bits.source_store import store_token
-from bits.sync import RemoteSync, binary_redistributable, writer_name
+from bits.store.rev_index import REVISION_TOKEN_PATTERN
+from bits.store.source_store import store_token
+from bits.store.sync import RemoteSync, binary_redistributable, writer_name
 from bits.utilities import resolve_store_path, tarball_name
 
 SCHEME = "bits-store+"

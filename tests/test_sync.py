@@ -9,7 +9,7 @@ from io import BytesIO
 
 from unittest.mock import patch, MagicMock
 
-from bits import sync
+from bits.store import sync
 from bits.utilities import resolve_links_path, resolve_store_path
 
 
@@ -68,7 +68,7 @@ class MockRequest:
                 self._bytes_left -= toread
 
 
-@patch("bits.sync.ProgressPrint", new=MagicMock())
+@patch("bits.store.sync.ProgressPrint", new=MagicMock())
 class SyncTestCase(unittest.TestCase):
     def mock_get(self, url, *args, **kw):
         if NONEXISTENT_HASH in url:
@@ -86,15 +86,15 @@ class SyncTestCase(unittest.TestCase):
                                 {"name": tarball_name(BAD_SPEC)}])
         raise NotImplementedError(url)
 
-    @patch("bits.sync.open", new=lambda fn, mode: BytesIO())
+    @patch("bits.store.sync.open", new=lambda fn, mode: BytesIO())
     @patch("os.path.isfile", new=MagicMock(return_value=False))
     @patch("os.rename", new=MagicMock(return_value=None))
     @patch("os.makedirs", new=MagicMock(return_value=None))
     @patch("os.listdir", new=MagicMock(return_value=[]))
-    @patch("bits.sync.symlink", new=MagicMock(return_value=None))
-    @patch("bits.sync.execute", new=MagicMock(return_value=None))
-    @patch("bits.sync.debug")
-    @patch("bits.sync.error")
+    @patch("bits.store.sync.symlink", new=MagicMock(return_value=None))
+    @patch("bits.store.sync.execute", new=MagicMock(return_value=None))
+    @patch("bits.store.sync.debug")
+    @patch("bits.store.sync.error")
     @patch("requests.Session.get")
     def test_http_remote(self, mock_get, mock_error, mock_debug):
         """Test HTTPS remote store."""
@@ -140,8 +140,8 @@ class SyncTestCase(unittest.TestCase):
         mock_debug.assert_called_with("Nothing fetched for %s (%s)",
                                       MISSING_SPEC["package"], NONEXISTENT_HASH)
 
-    @patch("bits.sync.execute", new=lambda cmd, printer=None: 0)
-    @patch("bits.sync.os")
+    @patch("bits.store.sync.execute", new=lambda cmd, printer=None: 0)
+    @patch("bits.store.sync.os")
     def test_sync(self, mock_os):
         """Check NoRemoteSync, rsync:// and s3:// remote stores."""
         # file does not exist locally: force download
@@ -214,10 +214,10 @@ class RedistributableFormsTestCase(unittest.TestCase):
 
 @unittest.skipIf(sys.version_info < (3, 6), "python >= 3.6 is required for boto3")
 @patch("os.makedirs", new=MagicMock(return_value=None))
-@patch("bits.sync.symlink", new=MagicMock(return_value=None))
-@patch("bits.sync.ProgressPrint", new=MagicMock())
+@patch("bits.store.sync.symlink", new=MagicMock(return_value=None))
+@patch("bits.store.sync.ProgressPrint", new=MagicMock())
 @patch("bits.log.error", new=MagicMock())
-@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class Boto3TestCase(unittest.TestCase):
     """Check the b3:// remote is working properly."""
 
@@ -333,7 +333,7 @@ class Boto3TestCase(unittest.TestCase):
     @patch("os.path.exists", new=MagicMock(return_value=False))
     @patch("os.path.isfile", new=MagicMock(return_value=False))
     @patch("os.path.islink", new=MagicMock(return_value=False))
-    @patch("bits.sync.execute", new=MagicMock(return_value=0))
+    @patch("bits.store.sync.execute", new=MagicMock(return_value=0))
     def test_tarball_download(self) -> None:
         """Test boto3 behaviour when downloading tarballs from the remote."""
         b3sync = sync.Boto3RemoteSync(
@@ -364,7 +364,7 @@ class Boto3TestCase(unittest.TestCase):
     ))
     @patch("os.readlink", new=MagicMock(return_value="dummy path"))
     @patch("os.path.islink", new=MagicMock(return_value=True))
-    @patch("bits.sync.Boto3RemoteSync.write_rev_marker", new=MagicMock())
+    @patch("bits.store.sync.Boto3RemoteSync.write_rev_marker", new=MagicMock())
     def test_tarball_upload(self) -> None:
         """Hash-only upload: the STORE object is authoritative.
 
@@ -479,7 +479,7 @@ class Boto3TestCase(unittest.TestCase):
         [] if path.endswith("-" + MISSING_SPEC["revision"]) else NotImplemented))
     @patch("os.readlink", new=MagicMock(return_value="dummy path"))
     @patch("os.path.islink", new=MagicMock(return_value=True))
-    @patch("bits.sync.Boto3RemoteSync.write_rev_marker")
+    @patch("bits.store.sync.Boto3RemoteSync.write_rev_marker")
     def test_upload_writes_rev_marker(self, mock_marker) -> None:
         """Every upload records the build's rev-index marker."""
         b3sync = sync.Boto3RemoteSync(
@@ -520,7 +520,7 @@ class Boto3TestCase(unittest.TestCase):
                         "tarball key %r not named with effective arch" % key)
 
 
-@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class DualRemoteSyncTestCase(unittest.TestCase):
     """Cross-backend stores: recall from an HTTP mirror, upload freshly-built to S3/B3."""
     def setUp(self):
@@ -569,18 +569,18 @@ class DualRemoteSyncTestCase(unittest.TestCase):
         self.assertIsInstance(sync.remote_from_url("", "", ARCHITECTURE, "/work"),
                               sync.NoRemoteSync)
 
-    @patch("bits.sync.error", new=MagicMock())
+    @patch("bits.store.sync.error", new=MagicMock())
     def test_cvmfs_read_store_is_rejected(self):
         # cvmfs:// --remote-store is retired; deployed reuse is via --reuse-from.
         with self.assertRaises(SystemExit):
             sync.remote_from_url("cvmfs:///cvmfs/x/", "", ARCHITECTURE, "/work")
 
-    @patch("bits.sync.error", new=MagicMock())
+    @patch("bits.store.sync.error", new=MagicMock())
     def test_cvmfs_write_store_alone_is_rejected(self):
         with self.assertRaises(SystemExit):
             sync.remote_from_url("", "cvmfs:///somewhere", ARCHITECTURE, "/work")
 
-    @patch("bits.sync.error", new=MagicMock())
+    @patch("bits.store.sync.error", new=MagicMock())
     def test_cvmfs_write_target_is_rejected(self):
         # cvmfs is read-only: reject it as a --write-store (via the dual path).
         with self.assertRaises(SystemExit):
@@ -625,7 +625,7 @@ class UnreachableStoreTestCase(unittest.TestCase):
     """An offline laptop: the store does not answer."""
 
     def test_a_failed_listing_is_an_empty_one(self):
-        with patch("bits.sync.symlink"), patch("os.makedirs"), \
+        with patch("bits.store.sync.symlink"), patch("os.makedirs"), \
              patch("os.listdir", return_value=[]):
             syncer = sync.HttpRemoteSync("https://store.invalid", ARCHITECTURE, "/sw", False)
             with patch.object(syncer, "getRetry", return_value=None):
@@ -639,7 +639,7 @@ class UnreachableStoreTestCase(unittest.TestCase):
         import requests
         syncer = sync.HttpRemoteSync("https://store.invalid", ARCHITECTURE, "/sw", False)
         with patch("requests.head", side_effect=requests.ConnectionError("down")) as head, \
-             patch("bits.sync.time.sleep"):
+             patch("bits.store.sync.time.sleep"):
             self.assertEqual(sync.store_unreachable(syncer), "ConnectionError")
             self.assertEqual(head.call_count, 2)
             self.assertEqual(head.call_args.kwargs["timeout"][0], 5)

@@ -71,7 +71,7 @@ def scan_recipes(recipes_dir):
     ``restricted_sources`` those whose SOURCE archives may not
     (``binaries|none``). One enum key covers both forms.
     """
-    from bits.sync import redistributable_forms
+    from bits.store.sync import redistributable_forms
     out = {"total": 0, "missing_license": [], "licenseref": [],
            "noassertion": [], "restricted": [], "restricted_sources": [],
            "by_package": {}}
@@ -192,7 +192,7 @@ def scan_specs(specs):
     ``scan_recipes``, but over discovery-resolved specs, so the result covers
     exactly the packages of the selected group (conditionals evaluated,
     first-repo-wins already applied)."""
-    from bits.sync import redistributable_forms
+    from bits.store.sync import redistributable_forms
     out = {"total": 0, "missing_license": [], "licenseref": [],
            "noassertion": [], "restricted": [], "restricted_sources": [],
            "by_package": {}}
@@ -244,7 +244,7 @@ def _s3_client(store_url):
     from botocore import UNSIGNED
     from botocore.client import Config
     from bits.publish import _normalize_s3_store
-    from bits.sync import resolve_and_export_s3_config, s3_settings
+    from bits.store.sync import resolve_and_export_s3_config, s3_settings
     store = _normalize_s3_store(store_url)
     bucket = store.split("://", 1)[-1].strip("/")
     resolve_and_export_s3_config()
@@ -509,7 +509,7 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
     restricted = {p.lower() for p in rec["restricted"]}
     restricted_src = {p.lower() for p in rec["restricted_sources"]}
     s3, bucket, _endpoint = _s3_client(store_url)
-    from bits.sync import s3_settings
+    from bits.store.sync import s3_settings
     if not dry_run and not (s3_settings(bucket)["access_key"]
                             and s3_settings(bucket)["secret_key"]):
         error("--enforce needs S3 write credentials (a dry run does not)")
@@ -758,7 +758,7 @@ def doCompliance(args, parser):
         if getattr(args, "noStoreCheck", False):
             parser.error("--enforce audits and cleans the store; it cannot be "
                          "combined with --no-store-check")
-        from bits.sync import store_urls
+        from bits.store.sync import store_urls
         left = 0
         for url in store_urls(args.complianceStore):      # each store in turn
             left += enforce_store(url, rec, recipes_dir,
@@ -775,7 +775,7 @@ def doCompliance(args, parser):
 
     if not getattr(args, "noStoreCheck", False):
         restricted = {p.lower() for p in rec["restricted"]}
-        from bits.sync import store_urls
+        from bits.store.sync import store_urls
         for store in store_urls(args.complianceStore):    # each store in turn
             try:
                 st = audit_store(store, restricted,

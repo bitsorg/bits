@@ -174,7 +174,7 @@ def doStoreStats(args, parser):
         parser.error("store-stats needs --store (or --remote-store)")
 
     from bits.publish import _normalize_s3_store
-    from bits.sync import remote_from_url
+    from bits.store.sync import remote_from_url
     store = _normalize_s3_store(store)
     writer = remote_from_url(store, store, str(getattr(args, "architecture", "") or ""),
                              args.workDir)

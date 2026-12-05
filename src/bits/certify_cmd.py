@@ -100,7 +100,7 @@ def doCertify(args, parser):
   dry = getattr(args, "dryRun", False)
   passkey = getattr(args, "approval", "passkey") == "passkey"
   architecture = getattr(args, "architecture", None) or detectArch()
-  from bits.sync import store_urls
+  from bits.store.sync import store_urls
   stores = store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)
   if not stores:
     parser.error(_NO_STORE)

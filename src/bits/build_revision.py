@@ -12,7 +12,7 @@ from os.path import dirname, join
 from bits.arch import effective_arch
 from bits.build_trust import trusted_reuse_records
 from bits.log import debug, dieOnError, warning
-from bits.rev_index import REVISION_TOKEN_PATTERN
+from bits.store.rev_index import REVISION_TOKEN_PATTERN
 from bits.utilities import (
     _pkg_install_path, call_ignoring_oserrors, resolve_links_path, resolve_store_path, symlink,
     tarball_name, ver_rev)
@@ -66,7 +66,7 @@ def _store_revision_records(spec, spec_arch, work_dir, sync_helper):
   Returns at most one ``(revision, hash)`` pair, so the fold cannot tie against
   itself.
   """
-  from bits import rev_index
+  from bits.store import rev_index
 
   def _revs(names):
     # Skip revision-less objects (force_revision="" -> ""), and localN objects:
@@ -150,7 +150,7 @@ def _revision_index_records(spec, spec_arch, args, work_dir, sync_helper):
   stale ``(revision, our-hash)`` pairing can never out-rank the real object name.
   Pairs for other hashes are kept: they still reserve their revision numbers.
   """
-  from bits import rev_index
+  from bits.store import rev_index
   manifest_recs = rev_index.manifest_records(
     trusted_reuse_records(args, work_dir),
     spec["package"], spec["version"], spec_arch)
@@ -239,7 +239,7 @@ def check_fixed_label(spec, arch, sync_helper, write_store):
   if not write_store or not rev or spec.get("_revision_policy_hash_injected"):
     return
   recorded = sync_helper.read_rev_markers(spec["package"], spec["version"], arch).get(rev)
-  from bits.rev_index import fixed_label_taken
+  from bits.store.rev_index import fixed_label_taken
   dieOnError(bool(recorded) and recorded not in spec["remote_hashes"],
              fixed_label_taken(spec["package"], spec["version"], rev, recorded,
                                spec["remote_revision_hash"]))

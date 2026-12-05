@@ -20,15 +20,19 @@ STDOUT = {
   "args.py": 1, "bits_use.py": 8, "brew_cmd.py": 1, "build_checksums.py": 4, "checksum.py": 1,
   "checksums_cmd.py": 4, "cli.py": 5, "cvmfs_catalog.py": 1, "cvmfs_inspect.py": 18,
   "cvmfs_path.py": 1, "cvmfs_publish.py": 4, "cvmfs_stage_cmd.py": 3, "doctor_cmd.py": 16,
-  "preload_cmd.py": 4, "sbom_cmd.py": 1, "scheduler.py": 1, "sign_console.py": 11, "site.py": 1,
-  "stats.py": 4, "status_cmd.py": 8, "store_login.py": 7, "templating_plugin.py": 1,
-  "trace.py": 3, "upload_cmd.py": 2, "verify.py": 20, "view_cmd.py": 1, "workarea.py": 1,
+  "overlay/lcg.py": 1, "preload_cmd.py": 4, "sbom_cmd.py": 1, "scheduler.py": 1,
+  "sign_console.py": 11, "site.py": 1, "stats.py": 4, "status_cmd.py": 8, "store/login.py": 7,
+  "templating_plugin.py": 1, "trace.py": 3, "upload_cmd.py": 2, "verify.py": 20, "view_cmd.py": 1,
+  "workarea.py": 1,
 }
 # print(file=sys.stderr) and sys.stderr.write() per file: the logger itself, the
 # entry points whose stderr a parent process reads, and tool output passed on.
+# overlay/ was not counted before the package had sub-packages: its `lcg-view:`
+# lines are messages and should use the logger.
 STDERR = {
   "bits_use.py": 1, "cvmfs_catalog.py": 3, "cvmfs_publish.py": 1, "cvmfs_stage_cmd.py": 18,
-  "errors.py": 1, "log.py": 6, "rpm.py": 2, "upload_cmd.py": 3,
+  "errors.py": 1, "log.py": 6, "overlay/__init__.py": 1, "overlay/lcg.py": 10, "rpm.py": 2,
+  "upload_cmd.py": 3,
 }
 
 
@@ -61,15 +65,26 @@ def direct_writes(path):
   return count["stdout"], count["stderr"]
 
 
+def package_files():
+  """Every module of the package, in its sub-packages too."""
+  top = os.path.dirname(bits.__file__)
+  return sorted(glob.glob(os.path.join(top, "**", "*.py"), recursive=True))
+
+
+def name_of(path):
+  """A module's path inside the package, as the tables name it: store/sync.py."""
+  return os.path.relpath(path, os.path.dirname(bits.__file__)).replace(os.sep, "/")
+
+
 class TestDirectOutput(unittest.TestCase):
   def test_every_direct_write_is_reviewed(self):
     out, err = {}, {}
-    for path in sorted(glob.glob(os.path.join(os.path.dirname(bits.__file__), "*.py"))):
+    for path in package_files():
       o, e = direct_writes(path)
       if o:
-        out[os.path.basename(path)] = o
+        out[name_of(path)] = o
       if e:
-        err[os.path.basename(path)] = e
+        err[name_of(path)] = e
     why = ("the direct writes to %s are not the reviewed ones. A new message: use "
            "bits.log (warning, error, info). A command's result, or one removed: "
            "update %s in this file.")

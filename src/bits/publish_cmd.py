@@ -189,7 +189,7 @@ def _package_tarball(args, work_dir, installroot, package, version_dir, fetch_di
     return local if os.path.isfile(local) else None
   from bits.args import DEFAULT_S3_STORE
   from bits import cvmfs_publish
-  from bits.sync import store_urls
+  from bits.store.sync import store_urls
   stores = [u.split("::")[0] for u in
             store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)]
   version, _, revision = version_dir.rpartition("-")
@@ -237,7 +237,7 @@ def doPublish(args, parser):
   if _fm is not None:
     architecture = getattr(args, "architecture", None) or detectArch()
     from bits.args import DEFAULT_S3_STORE
-    from bits.sync import store_urls
+    from bits.store.sync import store_urls
     stores = store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)
     if not stores:
       parser.error(_NO_STORE)
@@ -284,7 +284,7 @@ def doPublish(args, parser):
   # enforcement point for the flag. Skipping (rather than failing) keeps
   # whole-stack publish loops running: the desired end state IS this package
   # being absent from CVMFS. Legacy boolean values parse as all/none.
-  from bits.sync import redistributable_forms
+  from bits.store.sync import redistributable_forms
   _entry = _load_manifest_spec(work_dir, package, version)
   if _entry is not None and "redistributable" in _entry and \
      "binaries" not in redistributable_forms(_entry.get("redistributable")):

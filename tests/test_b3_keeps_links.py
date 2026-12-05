@@ -13,12 +13,12 @@ from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
 
-from bits import sync
+from bits.store import sync
 
 ARCH, H1, H2 = "el9_x86-64", "a" * 40, "b" * 40
 
 
-@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class KeepsLinksTest(unittest.TestCase):
   def test_local_links_stay_and_the_stores_are_added(self):
     work = tempfile.mkdtemp()

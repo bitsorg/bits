@@ -530,7 +530,7 @@ class TestClassify(unittest.TestCase):
             os.makedirs(tar_dir, exist_ok=True)
             with open(os.path.join(tar_dir, "geant4-11.2.0-1.{}.tar.gz".format(self.arch)), "wb") as f:
                 f.write(b"data")
-        from bits.sync import RemoteSync
+        from bits.store.sync import RemoteSync
 
         class _NoListing(RemoteSync):   # a store that cannot list: fetch fallback
             fetch_tarball = staticmethod(fake_fetch)
@@ -542,7 +542,7 @@ class TestClassify(unittest.TestCase):
         rh = "9900" + "0" * 36
         spec = self._spec(pkg="geant4", version="11.2.0",
                           remote_revision_hash=rh, remote_hashes=[rh])
-        from bits.sync import RemoteSync
+        from bits.store.sync import RemoteSync
 
         class _Listing(RemoteSync):
             names = []

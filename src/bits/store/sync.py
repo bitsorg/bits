@@ -18,7 +18,7 @@ from bits.cmd import execute
 from bits.log import debug, info, error, warning, dieOnError, ProgressPrint
 from bits.utilities import resolve_store_path, resolve_links_path, symlink, tarball_name, ver_rev
 from bits.arch import effective_arch
-from bits.rev_index import REVISION_TOKEN_PATTERN
+from bits.store.rev_index import REVISION_TOKEN_PATTERN
 from bits import site
 
 
@@ -157,7 +157,7 @@ def source_sync_for(spec, sync_helper):
   when *spec* forbids source redistribution; then the site's restricted sources
   store is asked first, and may fetch (it keeps them private). None passes through
   without a store."""
-  from bits import source_store
+  from bits.store import source_store
   store = source_store.configured()
   if store is not None:
     sync_helper = SourceStoreSync(sync_helper or NoRemoteSync(), store)
@@ -396,7 +396,7 @@ def remote_from_url(read_url, write_url, architecture, work_dir, insecure=False,
   if read_url.startswith("http"):
     return HttpRemoteSync(read_url, architecture, work_dir, insecure)
   if read_url.startswith("bits-store+"):
-    from bits.bits_store_sync import BitsStoreSync
+    from bits.store.bits_store_sync import BitsStoreSync
     return BitsStoreSync(read_url, architecture, work_dir, insecure, writable=bool(write_url))
   if read_url.startswith("s3://"):
     return S3RemoteSync(read_url, write_url, architecture, work_dir)
@@ -426,7 +426,7 @@ def _reader_from_url(url, architecture, work_dir, insecure):
   if url.startswith("http"):
     return HttpRemoteSync(url, architecture, work_dir, insecure)
   if url.startswith("bits-store+"):
-    from bits.bits_store_sync import BitsStoreSync
+    from bits.store.bits_store_sync import BitsStoreSync
     return BitsStoreSync(url, architecture, work_dir, insecure)
   if url.startswith("s3://"):
     return S3RemoteSync(url, "", architecture, work_dir)
@@ -443,7 +443,7 @@ def _writer_from_url(write_url, architecture, work_dir, insecure=False):
   consult the write store itself; only its upload_* methods are ever called.
   """
   if write_url.startswith("bits-store+"):
-    from bits.bits_store_sync import BitsStoreSync
+    from bits.store.bits_store_sync import BitsStoreSync
     return BitsStoreSync(write_url, architecture, work_dir, insecure, writable=True)
   if write_url.startswith("s3://"):
     return S3RemoteSync(write_url, write_url, architecture, work_dir)
@@ -1575,7 +1575,7 @@ class Boto3RemoteSync(RemoteSync):
     rev = str(spec.get("revision", "") or "")
     if not rev or rev.startswith("local"):
       return
-    from bits import rev_index
+    from bits.store import rev_index
     key = rev_index.marker_key(effective_arch(spec, self.architecture),
                                spec["package"], spec["version"], rev)
     recorded = None
@@ -1597,7 +1597,7 @@ class Boto3RemoteSync(RemoteSync):
   def claim_rev_marker(self, package, version, revision, arch, pkg_hash):
     if not self.writeStore:
       return None
-    from bits import rev_index
+    from bits.store import rev_index
     key = rev_index.marker_key(arch, package, version, revision)
     existed = self._s3_key_exists(key)
     if not existed:
@@ -1645,7 +1645,7 @@ class Boto3RemoteSync(RemoteSync):
     Best-effort: returns {} on any error, because the common manifest is the
     primary revision source and the markers only supplement uncertified rebuilds.
     """
-    from bits import rev_index
+    from bits.store import rev_index
     prefix = rev_index.marker_prefix(arch, package, version)
     out = {}
     try:

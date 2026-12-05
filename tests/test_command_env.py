@@ -22,11 +22,10 @@ OS_RUNNERS = {"system", "popen"}
 REVIEWED = {
   "arch.py": 1, "args.py": 2, "build.py": 3, "build_failure.py": 1, "cvmfs_catalog.py": 1,
   "cvmfs_publish.py": 9, "cvmfs_stage_cmd.py": 1, "deps_cmd.py": 3, "doctor.py": 15,
-  "doctor_cmd.py": 2, "doctor_setup.py": 1, "download.py": 3,
-  "git.py": 2, "manifest.py": 1, "memory.py": 2, "monitor.py": 2, "nice_ladder.py": 1,
-  "preload_cmd.py": 1, "pypi_index.py": 1, "recipe.py": 1, "reuse_symlinks.py": 1, "rpm.py": 3,
-  "sandbox.py": 2, "sl.py": 2, "sync.py": 11, "upgrade_cmd.py": 1, "verify.py": 1,
-  "version.py": 1, "workarea.py": 2,
+  "doctor_cmd.py": 2, "doctor_setup.py": 1, "download.py": 3, "git.py": 2, "manifest.py": 1,
+  "memory.py": 2, "monitor.py": 2, "nice_ladder.py": 1, "preload_cmd.py": 1, "pypi_index.py": 1,
+  "recipe.py": 1, "reuse_symlinks.py": 1, "rpm.py": 3, "sandbox.py": 2, "sl.py": 2,
+  "store/sync.py": 11, "upgrade_cmd.py": 1, "verify.py": 1, "version.py": 1, "workarea.py": 2,
 }
 
 
@@ -55,11 +54,22 @@ def commands_without_env(path):
   return count
 
 
+def package_files():
+  """Every module of the package, in its sub-packages too."""
+  top = os.path.dirname(bits.__file__)
+  return sorted(glob.glob(os.path.join(top, "**", "*.py"), recursive=True))
+
+
+def name_of(path):
+  """A module's path inside the package, as the tables name it: store/sync.py."""
+  return os.path.relpath(path, os.path.dirname(bits.__file__)).replace(os.sep, "/")
+
+
 class TestCommandEnvironment(unittest.TestCase):
   def test_every_command_without_env_is_reviewed(self):
     found = {}
-    for path in sorted(glob.glob(os.path.join(os.path.dirname(bits.__file__), "*.py"))):
-      name = os.path.basename(path)
+    for path in package_files():
+      name = name_of(path)
       count = 0 if name == "cmd.py" else commands_without_env(path)   # cmd.py's take env= from the caller
       if count:
         found[name] = count

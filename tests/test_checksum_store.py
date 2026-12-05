@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits.checksum_store."""
+"""Tests for bits.store.checksum_store."""
 
 from pathlib import Path
 import os
@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits.checksum_store import (
+from bits.store.checksum_store import (
     find_checksum_file,
     parse_checksum_file,
     load_for_spec,
@@ -189,7 +189,7 @@ class TestLoadForSpec(unittest.TestCase):
         """A bad checksum file logs a warning but does not raise."""
         path = os.path.join(self.pkgdir, "checksums", "mylib.checksum")
         _write(path, "tag: notvalid\n")
-        with patch("bits.checksum_store.warning"):
+        with patch("bits.store.checksum_store.warning"):
             result = load_for_spec(self._spec())
         self.assertIsNone(result["tag"])
 
@@ -492,7 +492,7 @@ class TestCommitsAndProfileRepos(unittest.TestCase):
         self.assertEqual(spec["pin_commits"], {"v1": GOOD_SHA256})
 
     def test_update_merges_and_never_overwrites(self):
-        from bits.checksum_store import update_checksum_file
+        from bits.store.checksum_store import update_checksum_file
         self._file(self.stack, "sources:\n  https://a/x.tar.gz: sha256:%s\n" % ("1" * 64))
         path, conflicts = update_checksum_file(self.stack, "root", {
             "sources": {"https://a/x.tar.gz": "sha256:" + "2" * 64,
@@ -506,14 +506,14 @@ class TestCommitsAndProfileRepos(unittest.TestCase):
                                       "sha256:" + "1" * 64, "sha256:" + "2" * 64)])
 
     def test_update_without_news_writes_nothing(self):
-        from bits.checksum_store import update_checksum_file
+        from bits.store.checksum_store import update_checksum_file
         self._file(self.stack, "commits:\n  v1: %s\n" % GOOD_SHA1)
         path, conflicts = update_checksum_file(self.stack, "root", {"commits": {"v1": GOOD_SHA1.upper()}})
         self.assertIsNone(path)
         self.assertEqual(conflicts, [])
 
     def test_other_algorithm_is_not_a_conflict(self):
-        from bits.checksum_store import _same_checksum
+        from bits.store.checksum_store import _same_checksum
         self.assertTrue(_same_checksum("sha512:" + "1" * 128, "sha256:" + "2" * 64))
         self.assertFalse(_same_checksum("sha256:" + "1" * 64, "sha256:" + "2" * 64))
 
@@ -545,7 +545,7 @@ class TestUpdateKeepsLayout(unittest.TestCase):
         self.repo = tempfile.mkdtemp()
 
     def _update(self, text, new):
-        from bits.checksum_store import update_checksum_file
+        from bits.store.checksum_store import update_checksum_file
         _write(os.path.join(self.repo, "checksums", "p.checksum"), text)
         path, _ = update_checksum_file(self.repo, "p", new)
         return Path(path).read_text(), parse_checksum_file(path)

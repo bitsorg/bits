@@ -74,7 +74,7 @@ but are not enforced by CI.
 | `src/bits/overlay/lcg.py` | `bits overlay lcg` — LCG release view over a built closure |
 | `src/bits/bits_use.py` | `bits use` — per-directory saved-argument profiles |
 | `src/bits/scheduler.py` | Multi-threaded parallel build scheduler |
-| `src/bits/sync.py` | Remote binary store backends (HTTP, S3, Boto3, rsync; `cvmfs://` is rejected) |
+| `src/bits/store/sync.py` | Remote binary store backends (HTTP, S3, Boto3, rsync; `cvmfs://` is rejected) |
 | `src/bits/git.py` | Git SCM wrapper |
 | `src/bits/sl.py` | Sapling (`sl`) SCM wrapper |
 | `src/bits/workarea.py` | Source-checkout and reference-mirror management |

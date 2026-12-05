@@ -95,7 +95,7 @@ def store_lookup(s3, bucket, deep=False):
     recorded sha256 unless *deep* asks to hash the object itself.
     """
     from botocore.exceptions import ClientError
-    from bits.sync import recorded_sha256
+    from bits.store.sync import recorded_sha256
     from bits.utilities import resolve_store_path
     cache = {}
 

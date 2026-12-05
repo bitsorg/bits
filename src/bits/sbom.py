@@ -36,7 +36,7 @@ except ImportError:
     __version__ = None
 
 from bits.spdx_ids import EXCEPTIONS, LICENSES
-from bits.sync import redistributable_forms
+from bits.store.sync import redistributable_forms
 from bits import site
 
 CDX_SPEC = "1.6"
