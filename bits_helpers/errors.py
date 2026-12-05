@@ -39,6 +39,16 @@ class Refused(BitsError):
   """A security check said no. Not an Unavailable: a retry must not pass it."""
 
 
+class InvalidValue(BitsError, ValueError):
+  """A value bits was given (a file, an option, a URL) is not acceptable.
+  Also a ValueError, so the handlers that catch one keep catching it."""
+
+
+class ToolFailed(BitsError, RuntimeError):
+  """A tool or a service that bits called did not do what was asked.
+  Also a RuntimeError, so the handlers that catch one keep catching it."""
+
+
 def report(exc):
   """Log a BitsError as the user sees it; return the exit code to end with."""
   error("%s", exc.message)

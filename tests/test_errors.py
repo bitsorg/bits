@@ -39,6 +39,19 @@ class TestExitCodes(unittest.TestCase):
       self.assertTrue(issubclass(kind, errors.BitsError))
     self.assertFalse(issubclass(errors.BitsError, SystemExit))
 
+  def test_the_two_that_are_also_builtin_errors(self):
+    # Handlers written for ValueError and RuntimeError keep catching these.
+    for kind, builtin in ((errors.InvalidValue, ValueError), (errors.ToolFailed, RuntimeError)):
+      with self.assertRaises(builtin):
+        raise kind("m")
+      exc = kind("m", hint="h")
+      self.assertIsInstance(exc, errors.BitsError)
+      self.assertEqual((str(exc), exc.message, exc.hint, exc.exit_code), ("m", "m", "h", 1))
+      again = pickle.loads(pickle.dumps(kind("m")))
+      self.assertEqual((type(again), again.message), (kind, "m"))
+    self.assertFalse(issubclass(errors.InvalidValue, RuntimeError))
+    self.assertFalse(issubclass(errors.ToolFailed, ValueError))
+
   def test_refused_is_not_unavailable(self):
     self.assertFalse(issubclass(errors.Refused, errors.Unavailable))
     self.assertFalse(issubclass(errors.Unavailable, errors.Refused))
