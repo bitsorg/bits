@@ -22,6 +22,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from bits_helpers import certify, trust, sign_cmd
+from bits_helpers.errors import InvalidValue, ToolFailed
 
 
 class _SignHandler(http.server.BaseHTTPRequestHandler):
@@ -103,6 +104,36 @@ class TestSignViaProxy(unittest.TestCase):
         self.srv.malformed = True
         with self.assertRaises(RuntimeError):
             trust.sign_bytes_via_proxy(b"x", self.url, "gate-token")
+
+    def test_proxy_failures_are_for_the_user_and_still_runtime_errors(self):
+        # A BitsError ends bits with one line; console-backend retries on RuntimeError.
+        for token in ("wrong-token", "gate-token"):
+            self.srv.malformed = token == "gate-token"
+            with self.assertRaises(ToolFailed) as raised:
+                trust.sign_bytes_via_proxy(b"x", self.url, token)
+            self.assertIsInstance(raised.exception, RuntimeError)
+            self.assertIn(self.url, raised.exception.message)
+        with self.assertRaises(InvalidValue):
+            trust.sign_bytes_via_proxy(b"x", self.url, "")
+
+    def test_a_key_that_is_not_ed25519_is_for_the_user(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "ec.pem")
+        with open(path, "wb") as fh:
+            fh.write(ec.generate_private_key(ec.SECP256R1()).private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption()))
+        os.chmod(path, 0o600)
+        with self.assertRaises(InvalidValue) as raised:
+            trust.load_private_key(path)
+        self.assertIsInstance(raised.exception, ValueError)
+        with open(path, "w") as fh:
+            fh.write("not a key\n")
+        with self.assertRaisesRegex(InvalidValue, "is not a private key bits can use"):
+            trust.load_private_key(path)
 
     def test_proxy_pubkey_keyid(self):
         kid, pub = trust.proxy_pubkey(self.url, "gate-token")

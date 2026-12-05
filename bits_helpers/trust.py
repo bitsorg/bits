@@ -29,7 +29,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey)
 
-from bits_helpers.errors import Refused
+from bits_helpers.errors import InvalidValue, Refused, ToolFailed
 from bits_helpers.files import write_atomic
 from bits_helpers.log import debug
 
@@ -59,9 +59,14 @@ def load_private_key(pem_path: str) -> Ed25519PrivateKey:
   except OSError:
     pass
   with open(pem_path, "rb") as fh:
-    key = serialization.load_pem_private_key(fh.read(), password=None)
+    pem = fh.read()
+  try:
+    key = serialization.load_pem_private_key(pem, password=None)
+  except (ValueError, TypeError) as exc:
+    # Not PEM, or protected by a passphrase: the library's text says which.
+    raise InvalidValue("%s is not a private key bits can use: %s" % (pem_path, exc))
   if not isinstance(key, Ed25519PrivateKey):
-    raise ValueError("%s is not an Ed25519 private key" % pem_path)
+    raise InvalidValue("%s is not an Ed25519 private key" % pem_path)
   return key
 
 
@@ -202,30 +207,30 @@ _PROXY_OPENER = urllib.request.build_opener(_NoRedirect)
 
 def _bearer(token):
   if not token or not isinstance(token, str):
-    raise ValueError("sign proxy gate token is empty")
+    raise InvalidValue("sign proxy gate token is empty")
   return "Bearer " + token
 
 
 def _proxy_json(req, url):
   """Open *req*, returning parsed JSON. Every failure — transport, HTTP status,
-  redirect, non-JSON body — becomes a RuntimeError naming *url* (never the token)."""
+  redirect, non-JSON body — becomes a ToolFailed naming *url* (never the token)."""
   try:
     with _PROXY_OPENER.open(req, timeout=_PROXY_TIMEOUT) as fh:
       return json.load(fh)
   except urllib.error.HTTPError as e:
-    raise RuntimeError("sign proxy %s failed: HTTP %s %s"
-                       % (url, e.code, e.reason))
+    raise ToolFailed("sign proxy %s failed: HTTP %s %s"
+                     % (url, e.code, e.reason))
   except urllib.error.URLError as e:
-    raise RuntimeError("sign proxy %s unreachable: %s" % (url, e.reason))
+    raise ToolFailed("sign proxy %s unreachable: %s" % (url, e.reason))
   except ValueError:  # includes json.JSONDecodeError
-    raise RuntimeError("sign proxy %s returned a non-JSON body" % url)
+    raise ToolFailed("sign proxy %s returned a non-JSON body" % url)
 
 
 def sign_bytes_via_proxy(data: bytes, url: str, token: str) -> dict:
   """Envelope over *data*, signed by the security-proxy sign route at *url*.
 
   Same shape as :func:`sign_bytes`; the proxy's full-length keyid is truncated
-  to our 16-char key_id. Raises RuntimeError on any transport/HTTP/shape error.
+  to our 16-char key_id. Raises ToolFailed on any transport/HTTP/shape error.
   """
   req = urllib.request.Request(
       url, data=data, method="POST",
@@ -235,7 +240,7 @@ def sign_bytes_via_proxy(data: bytes, url: str, token: str) -> dict:
   try:
     keyid, sig = str(resp["keyid"]), resp["sig"]
   except (TypeError, KeyError):
-    raise RuntimeError("sign proxy %s returned an unexpected response" % url)
+    raise ToolFailed("sign proxy %s returned an unexpected response" % url)
   return {"alg": _ALG, "key_id": keyid[:16], "sig": sig}
 
 
@@ -247,7 +252,7 @@ def proxy_pubkey(url: str, token: str):
   try:
     pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(resp["publicKey"]))
   except (TypeError, KeyError, ValueError):
-    raise RuntimeError("sign proxy %s returned an invalid public key" % u)
+    raise ToolFailed("sign proxy %s returned an invalid public key" % u)
   return key_id(pub), pub
 
 
