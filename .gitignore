@@ -4,7 +4,7 @@
 /build
 /console-backend/build
 dist
-bits.egg-info
+/*.egg-info
 src/*.egg-info
 _site
 .rubyversion
