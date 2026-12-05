@@ -785,7 +785,14 @@ async def _do_sign(body, groups, signer, principal):
     authorization (and, on the approval path, the WebAuthn assertion) passed."""
     kid, _pub = await run_in_threadpool(
         _proxy_call, "signing proxy pubkey failed", trust.proxy_pubkey)
-    policy = trust.load_key_policy()
+    from bits_helpers.errors import Refused as PolicyRefused
+    try:
+        policy = trust.load_key_policy()
+    except PolicyRefused as exc:
+        audit.record("sign_denied", signer=signer, groups=groups,
+                     reason="key_policy_unreadable", key_id=kid, detail=exc.message,
+                     **principal)
+        raise HTTPException(503, "the key policy cannot be read")
     if policy is not None:
         badk = [g for g in groups if not trust.key_authorized(kid, g, policy)]
         if badk:

@@ -550,9 +550,7 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
     live = {(r["build_id"], r["arch"]): r["path"] for r in conn.execute(
         "SELECT build_id, arch, path FROM certified WHERE added_version <= ? AND"
         " (removed_version IS NULL OR removed_version > ?)", (version, version))}
-    policy = trust.load_key_policy()
-    if policy is None:
-        raise Refused("no key policy (key-policy.json): the worker fails closed")
+    policy = replay.key_policy(Refused)
     tmp = tempfile.mkdtemp(prefix="certify-")
     try:
         root = certified.materialize(conn, version, os.path.join(tmp, "set"), sorted(boms))
@@ -657,9 +655,7 @@ def _sign_and_write(conn, settings, store, row, sign=None, writer=None):
     if row["signature"]:
         env = json.loads(row["signature"])
     else:
-        policy = trust.load_key_policy()
-        if policy is None:
-            raise Refused("no key policy (key-policy.json): the worker fails closed")
+        policy = replay.key_policy(Refused)
         groups = replay._groups({arch: json.loads(body)})
         if _is_withdrawal(row):
             why = removal_only(settings, store, arch, body, conn)

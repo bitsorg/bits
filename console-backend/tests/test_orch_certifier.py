@@ -9,7 +9,7 @@ import os
 import tempfile
 from unittest.mock import patch
 
-from bits_helpers import trust
+from bits_helpers import errors, trust
 from console_backend import config
 from console_backend.orch import actions, certified, certifier, db, events
 from bearer_sessions import BearerSessions
@@ -247,6 +247,14 @@ class CertifierTest(CertifierBase):
             self.approve()
             self.certify()
         self.assertIn("fails closed", self.rows()["*"]["reason"])
+
+    def test_an_unreadable_key_policy_refuses_the_run(self):
+        with patch.object(trust, "load_key_policy", side_effect=errors.Refused("key policy /k/key-policy.json cannot be read: bad")):
+            self.approve()
+            self.certify()
+        self.assertEqual(self.rows()["*"]["state"], "refused")
+        self.assertIn("cannot be read", self.rows()["*"]["reason"])
+        self.assertEqual(self.writer.puts, [])
 
     def test_a_revoked_approval_stops_the_run(self):
         aid = self.approve()
@@ -778,6 +786,17 @@ class WithdrawTest(_StoreBase):
         self.assertEqual(row["state"], "refused")
         self.assertEqual(self.withdraw(), 1)                                   # asked again
         self.assertEqual(self.written()["packages"], [])
+
+    def test_an_unreadable_key_policy_refuses_a_withdrawal(self):
+        self.approve()
+        self.certify()
+        self.set_at("bbbb000", 8, {"lcg/b2.el9.host-1.json": dict(self.bom, certified_by=["alice"])})
+        self.set_at("cccc000", 9, {})                                          # b2 removed
+        with patch.object(trust, "load_key_policy", side_effect=errors.Refused("key policy /k/key-policy.json cannot be read: bad")):
+            self.withdraw()
+        row = self.conn.execute("SELECT * FROM certify_runs WHERE pipeline_id = 0").fetchone()
+        self.assertEqual(row["state"], "refused")
+        self.assertIn("cannot be read", row["reason"])
 
     def test_a_withdrawal_that_would_add_an_entry_is_refused(self):
         self.approve()

@@ -208,6 +208,19 @@ def _groups(manifests):
     return sorted(groups) or ["common"]
 
 
+def key_policy(refuse):
+    """bits' key policy, or the caller's refusal *refuse(reason)*: the worker
+    signs nothing without a policy it can read."""
+    from bits_helpers import errors, trust
+    try:
+        policy = trust.load_key_policy()
+    except errors.Refused as e:
+        raise refuse(e.message)
+    if policy is None:
+        raise refuse("no key policy (key-policy.json): the worker fails closed")
+    return policy
+
+
 def runs(conn, settings, console, store, sha, new_root, old_root, job, parsed, key_id,
          compute):
     """The replay's sign runs for this certification. *compute(root)* is the
@@ -271,9 +284,7 @@ def _runs(conn, settings, console, store, new_root, old_root, job, parsed, key_i
     if denied:
         raise Refuse("%s (who pre-approved pipeline %s) is not an admin for %s"
                      % (user, pid, ", ".join(denied)))
-    policy = trust.load_key_policy()
-    if policy is None:
-        raise Refuse("no key policy (key-policy.json): the worker fails closed")
+    policy = key_policy(Refuse)
     badk = [g for g in groups if not trust.key_authorized(key_id, g, policy)]
     if badk:
         raise Refuse("signing key %s is not allowed for %s" % (key_id, ", ".join(badk)))

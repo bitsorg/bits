@@ -162,6 +162,26 @@ class TestSignProxy(unittest.TestCase):
         self.assertEqual(out["signed_by"], "alice")
         self.assertEqual(seen, ["t1", "t2"])
 
+    def test_an_unreadable_key_policy_signs_nothing(self):
+        import asyncio
+        from fastapi import HTTPException
+        from bits_helpers import errors
+        signed = []
+        st = config.Settings(env={"BITS_SIGN_PROXY_AGENT_SOCKET": self.sock})
+        with patch.object(main, "settings", st), \
+                patch.object(main.trust, "sign_bytes_via_proxy", lambda *a: signed.append(a)), \
+                patch.object(main.trust, "proxy_pubkey", lambda url, tok: ("kid", None)), \
+                patch.object(main.trust, "load_key_policy",
+                             side_effect=errors.Refused("key policy /k cannot be read: bad")), \
+                patch.object(main.audit, "record") as record:
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(main._do_sign(b"{}", ["lcg"], "alice", {"principal": "human"}))
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.detail, "the key policy cannot be read")
+        self.assertEqual(record.call_args[0][0], "sign_denied")
+        self.assertEqual(signed, [])
+        self.assertEqual(record.call_args[1]["reason"], "key_policy_unreadable")
+
     def test_agent_errors_are_runtime_errors(self):
         bad = config.Settings(env={"BITS_SIGN_PROXY_AGENT_SOCKET": self.sock,
                                    "BITS_SIGN_PROXY_ROUTE": "nope"})
