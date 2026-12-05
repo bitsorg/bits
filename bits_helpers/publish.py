@@ -498,6 +498,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     # first.
     from concurrent.futures import ThreadPoolExecutor, as_completed
     done_ok = {}
+    failed = []                            # the packages named in the final error
     if jobs:
         pool = ThreadPoolExecutor(max_workers=min(_publish_jobs(), len(jobs)))
         futures = {}
@@ -509,6 +510,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
                     fut.result()
                 except Exception as exc:  # pylint: disable=broad-except
                     error("  FAILED %s (%s): %s", _spec["package"], _spec["hash"][:12], exc)
+                    failed.append(_spec["package"])
                     continue
                 # The upload path records the sha256 of the object actually in
                 # the store (kept-as-found or freshly uploaded). It overrides
@@ -539,9 +541,6 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     # Only emit the BOM when every candidate uploaded: a partial publish must not
     # produce a manifest that certification would treat as a complete build.
     build_id = bom = None
-    if not dry_run and ok != n:
-        error("%d of %d package(s) failed to upload — not writing a BOM manifest "
-              "for a partial publish", n - ok, n)
     if not dry_run and ok == n:
         w = next(iter(writers.values()), None)
         if _object_writer(w):
@@ -662,7 +661,12 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     banner("%s %d package(s) to %s",
            "[dry-run] would publish" if dry_run else "Published", ok, write_store)
     if not dry_run and n and ok != n:
-        raise BitsError("publish: %d of %d package(s) not uploaded to %s" % (n - ok, n, write_store))
+        names = sorted(failed, key=str.lower)
+        more = " and %d more" % (len(names) - 5) if len(names) > 5 else ""
+        raise BitsError("publish: %d of %d package(s) not uploaded to %s: %s%s"
+                        % (n - ok, n, write_store, ", ".join(names[:5]) or "?", more),
+                        hint="This run wrote no BOM manifest: a partial publish is "
+                             "not a build that can be certified.")
     if dry_run or not bom:
         return None
     return build_id, bom, _system_from_manifest(manifest_doc)

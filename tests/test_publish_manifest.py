@@ -284,10 +284,13 @@ class TestPublishFromManifest(unittest.TestCase):
 
         self.writer.upload_symlinks_and_tarball = _boom
         with patch.object(sync, "remote_from_url", return_value=self.writer):
-            with self.assertRaisesRegex(BitsError, r"1 of 1 package\(s\) not uploaded"):
+            with self.assertRaisesRegex(BitsError, r"1 of 1 package\(s\) not uploaded") as raised:
                 publish._publish_from_manifest(
                     ARCH, self.work, "https://s3.example/mybucket", _Parser(),
                     manifest=self.man_path)
+        # The error names the package; its hint says that no BOM was written.
+        self.assertTrue(raised.exception.message.endswith("mybucket: Top"))
+        self.assertIn("wrote no BOM manifest", raised.exception.hint)
         self.assertEqual(self.writer.s3.uploads, [])   # no BOM on partial publish
 
     def _dopublish_args(self, **over):
@@ -479,6 +482,22 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
         self.assertNotEqual(w.tarballs, self.hashes)                  # finished out of order
         self.assertEqual([p["hash"] for p in bom[0][1]["packages"]], self.hashes)
         self.assertEqual(bom[0][1]["packages"][0]["tarball_sha256"], "sha256:" + self.hashes[0])
+
+    def test_many_failed_packages_are_named_up_to_five(self):
+        w = _StoreWriter(self.s3, {})
+        upload = w.upload_symlinks_and_tarball
+
+        def some_fail(spec):
+            if int(spec["package"][1:]) < 7:                          # P0 to P6
+                raise OSError("no space left")
+            return upload(spec)
+
+        w.upload_symlinks_and_tarball = some_fail
+        with self.assertRaises(BitsError) as raised:
+            self._publish(w)
+        self.assertIn("7 of 12 package(s) not uploaded", raised.exception.message)
+        self.assertTrue(raised.exception.message.endswith(": P0, P1, P2, P3, P4 and 2 more"))
+        self.assertEqual(self._boms(), [])
 
     def test_certify_uses_the_bom_the_publish_step_wrote(self):
         first = self._publish(_StoreWriter(self.s3))
