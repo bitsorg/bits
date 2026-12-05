@@ -509,7 +509,7 @@ class AliasMap(object):
         try:
             with open(path) as fh:
                 data = json.load(fh)
-        except Exception:
+        except (OSError, ValueError):
             return cls()
         if isinstance(data, dict):
             data = data.get("aliases", data)
@@ -518,7 +518,7 @@ class AliasMap(object):
         if isinstance(data, list):
             try:
                 return cls({str(a): str(b) for a, b in data})
-            except Exception:
+            except (TypeError, ValueError):
                 return cls()
         return cls()
 
@@ -552,7 +552,8 @@ def _infer_base_prefix(ops, module_id=""):
         return ""
     try:
         return os.path.commonpath(vals)
-    except Exception:
+    except ValueError:
+        # Not expected for absolute paths; the first one's directory is used.
         return os.path.dirname(vals[0])
 
 

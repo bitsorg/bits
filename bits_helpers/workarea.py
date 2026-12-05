@@ -310,7 +310,7 @@ def is_writeable(dirpath):
   try:
     with tempfile.NamedTemporaryFile(dir=dirpath):
       return True
-  except Exception:
+  except OSError:
     return False
 
 

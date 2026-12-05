@@ -1598,7 +1598,8 @@ def announce_build(args, defaultsMeta):
     _bits_branch = subprocess.check_output(
         ["git", "-C", _bits_src, "rev-parse", "--abbrev-ref", "HEAD"],
         stderr=subprocess.DEVNULL).decode().strip()
-  except Exception:
+  except (OSError, subprocess.SubprocessError, ValueError):
+    # No git, or bits is not run from a checkout: the banner shows no branch.
     _bits_branch = ""
   banner("bits build tool: %s%s (dist@%s)",
          __version__ or "unknown",

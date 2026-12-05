@@ -60,7 +60,8 @@ def closure_build_id(roots):
         try:
             with open(os.path.join(root, ".meta.json")) as fh:
                 ids.add(json.load(fh).get("build_id"))
-        except Exception:
+        except (OSError, ValueError, AttributeError, TypeError):
+            # No usable metadata: this root counts as having no build id.
             ids.add(None)
     if len(ids) == 1:
         only = ids.pop()

@@ -7,12 +7,14 @@ that "nothing found" can be told from "could not look"."""
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import (cvmfs_import, forge, manifest, monitor, publish,
-                          stale_boms, view, view_publish_cmd)
+from bits_helpers import (cvmfs_import, forge, manifest, monitor, nice_ladder,
+                          publish, sandbox, stale_boms, view, view_cmd,
+                          view_publish_cmd, workarea)
 
 
 class SwallowedErrorsTest(unittest.TestCase):
@@ -88,6 +90,37 @@ class SwallowedErrorsTest(unittest.TestCase):
     with patch("subprocess.run", side_effect=RuntimeError("bug")):
       with self.assertRaises(RuntimeError):
         cvmfs_import.harvest_display("zlib/1.3", "/m")
+
+  def test_tool_probes_do_not_hide_an_unexpected_error(self):
+    slow = subprocess.TimeoutExpired("tool", 5)
+    with patch("shutil.which", return_value="/usr/bin/podman"):
+      with patch("subprocess.run", side_effect=slow):
+        self.assertFalse(sandbox.podman_available())
+        self.assertEqual(nice_ladder._run_docker_exec(["docker", "exec"]), (1, "", ""))
+      with patch("subprocess.run", side_effect=RuntimeError("bug")):
+        with self.assertRaises(RuntimeError):
+          sandbox.podman_available()
+        with self.assertRaises(RuntimeError):
+          nice_ladder._run_docker_exec(["docker", "exec"])
+
+  def test_file_readers_do_not_hide_an_unexpected_error(self):
+    path = os.path.join(self.work, ".meta.json")
+    with open(path, "w") as fh:
+      json.dump(["not", "an", "object"], fh)
+    self.assertIsNone(view_cmd.closure_build_id([self.work]))
+    self.assertEqual(cvmfs_import.AliasMap.load(path).to_bits("ROOT"), "ROOT")
+    with patch("json.load", side_effect=RuntimeError("bug")):
+      with self.assertRaises(RuntimeError):
+        view_cmd.closure_build_id([self.work])
+      with self.assertRaises(RuntimeError):
+        cvmfs_import.AliasMap.load(path)
+
+  def test_is_writeable_does_not_hide_an_unexpected_error(self):
+    self.assertTrue(workarea.is_writeable(self.work))
+    self.assertFalse(workarea.is_writeable(os.path.join(self.work, "missing")))
+    with patch("tempfile.NamedTemporaryFile", side_effect=RuntimeError("bug")):
+      with self.assertRaises(RuntimeError):
+        workarea.is_writeable(self.work)
 
   def test_monitor_numbers_that_do_not_parse_give_none(self):
     self.assertIsNone(monitor.BuildMonitor._pct("n/a"))

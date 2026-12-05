@@ -52,7 +52,8 @@ def _run_docker_exec(cmd):
         return (p.returncode,
                 p.stdout.decode("utf-8", "replace"),
                 p.stderr.decode("utf-8", "replace"))
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # The container engine cannot be run: reported as a failed command.
         return 1, "", ""
 
 

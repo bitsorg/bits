@@ -256,7 +256,8 @@ class BuildMonitor:
                 capture_output=True, text=True, timeout=8)
             if r.returncode != 0:
                 return out
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
+            # The engine cannot be run right now: no container metrics this time.
             return out
         for row in r.stdout.splitlines():
             name, _, rest = row.partition("\t")

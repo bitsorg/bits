@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import types
+import subprocess
 import unittest
 from unittest.mock import patch, mock_open, MagicMock
 
@@ -82,8 +83,8 @@ class PodmanAvailableTests(unittest.TestCase):
         self.assertFalse(podman_available())
 
     @patch("shutil.which", return_value="/usr/bin/podman")
-    @patch("subprocess.run", side_effect=Exception("timeout"))
-    def test_exception(self, _run, _which):
+    @patch("subprocess.run", side_effect=subprocess.TimeoutExpired("podman", 5))
+    def test_timeout(self, _run, _which):
         self.assertFalse(podman_available())
 
 

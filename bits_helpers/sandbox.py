@@ -70,7 +70,8 @@ def podman_available() -> bool:
             timeout=5,
         )
         return result.returncode == 0
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # podman cannot be run, or does not answer in time: it is not usable.
         return False
 
 
