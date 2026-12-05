@@ -54,7 +54,7 @@ but are not enforced by CI.
 | `src/bits/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yamlLoad`/`yamlDump` for external generators |
 | `src/bits/recipes/repo_provider.py` | Iterative repository-provider discovery and caching |
 | `src/bits/deps.py` | DOT/PDF dependency graph generation via Graphviz |
-| `src/bits/commands/` | One module per command: `bits NAME` is `commands/NAME.py`. The commands of `cvmfs/` and `compliance/` are in those packages |
+| `src/bits/commands/` | One module per command: `bits NAME` is `commands/NAME.py`; `shared_options.py` holds the options several commands share. The commands of `cvmfs/` and `compliance/` are in those packages |
 | `src/bits/commands/init.py` | `bits init` — writable development checkouts |
 | `src/bits/doctor.py` | `bits doctor` — system-requirements checking |
 | `src/bits/commands/clean.py` | `bits clean` — stale artifact removal from temporary build area |

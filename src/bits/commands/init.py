@@ -14,7 +14,7 @@ from bits.log import banner, debug, dieOnError, error, info, warning
 from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults, incompatibleFlavorDefaults
 from bits.recipes.packages import getPackageList
 from bits.build.workarea import updateReferenceRepoSpec
-from bits.args_common import add_dry_run_help
+from bits.commands.shared_options import add_dry_run_help
 
 
 def parsePackagesDefinition(pkgname):

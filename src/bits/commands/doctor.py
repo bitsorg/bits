@@ -11,7 +11,7 @@ import sys
 from os.path import abspath, exists, expanduser
 from typing import List
 
-from bits.args_common import (
+from bits.commands.shared_options import (
     _WarnAliasAction, _add_container_engine, _add_s3_connection_opts)
 from bits.cmd import DockerRunner, getstatusoutput
 from bits.recipes.defaults import (

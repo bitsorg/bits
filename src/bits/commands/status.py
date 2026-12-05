@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Dict, List
 
 from bits.arch import SHARED_ARCH
-from bits.args_common import _add_container_engine
+from bits.commands.shared_options import _add_container_engine
 from bits.scm.git import Git
 from bits.log import debug, warning
 from bits.scm.sl import Sapling

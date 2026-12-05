@@ -9,7 +9,7 @@ from bits.arch import (detectArch, arch_distro_token, arch_machine_token,
                                apply_arch_template, qualified_arch)
 from bits.build.workarea import cleanup_git_log
 from bits import site
-from bits.args_common import BUILDERS_AUTO, _WarnAliasAction
+from bits.commands.shared_options import BUILDERS_AUTO, _WarnAliasAction
 
 import re
 import os

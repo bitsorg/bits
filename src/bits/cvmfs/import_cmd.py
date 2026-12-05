@@ -23,7 +23,7 @@ from bits.log import info, warning
 from bits.cvmfs.importer import (
     AliasMap, harvest_display, corpus_from_manifest, import_release,
 )
-from bits.args_common import _WarnAliasAction
+from bits.commands.shared_options import _WarnAliasAction
 
 _MODULERC_NAMES = ("modulerc", ".modulerc", ".version")
 

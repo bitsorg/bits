@@ -26,7 +26,7 @@ import tempfile
 from os.path import abspath, basename, exists, join
 
 from bits.arch import detectArch
-from bits.args_common import _WarnAliasAction, add_dry_run_help
+from bits.commands.shared_options import _WarnAliasAction, add_dry_run_help
 from bits.errors import BitsError
 from bits.log import banner, debug, info
 from bits.publish import (

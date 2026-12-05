@@ -9,7 +9,7 @@ from heapq import heapify, heappop, heappush
 from os import remove
 from tempfile import NamedTemporaryFile
 
-from bits.args_common import _WarnAliasAction, _add_container_engine
+from bits.commands.shared_options import _WarnAliasAction, _add_container_engine
 from bits.cmd import credential_free_env, execute, getstatusoutput
 from bits.recipes.defaults import (
     incompatibleFlavorDefaults, parseDefaults, readDefaults, validateDefaults)

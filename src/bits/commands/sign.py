@@ -7,7 +7,7 @@ store and sign it, with the signing logic of certify.py."""
 import argparse
 import os
 
-from bits.args_common import _RetiredAction
+from bits.commands.shared_options import _RetiredAction
 from bits.trust.certify import (
     CertifyError, DigestFile, certify_by_arch, load_build_manifests, make_s3_probe)
 from bits.log import warning

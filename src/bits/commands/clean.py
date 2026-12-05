@@ -11,7 +11,7 @@ from os.path import basename, dirname
 # Internal
 from bits import log
 from bits.arch import SHARED_ARCH
-from bits.args_common import add_dry_run_help
+from bits.commands.shared_options import add_dry_run_help
 from bits.errors import BitsError
 
 

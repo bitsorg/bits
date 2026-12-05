@@ -8,7 +8,7 @@ import argparse
 from os.path import abspath
 
 from bits.arch import detectArch
-from bits.args_common import _RetiredAction
+from bits.commands.shared_options import _RetiredAction
 from bits.log import banner, info, warning
 from bits.publish import _NO_STORE, _publish_from_manifest
 

@@ -12,7 +12,7 @@ from bits.build.trusted_reuse import stores_trust_manifest_srcs, trust_arches
 from bits.log import banner, debug, dieOnError, warning
 import argparse
 import multiprocessing
-from bits.args_common import (
+from bits.commands.shared_options import (
     BUILDERS_AUTO, _WarnAliasAction, _add_container_engine, _add_s3_connection_opts)
 
 

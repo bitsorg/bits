@@ -31,7 +31,7 @@ from bits.log import banner, debug, error, info, warning
 from bits.paths import recipe_files
 from bits import site
 import argparse
-from bits.args_common import _RetiredAction
+from bits.commands.shared_options import _RetiredAction
 
 # Front-matter keys read from each recipe. Values may be quoted (the header
 # auto-quoting writes them back quoted); strip one level of quotes.
