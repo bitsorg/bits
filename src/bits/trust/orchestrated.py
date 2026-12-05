@@ -155,7 +155,7 @@ class Console:
 
     def check(self):
         """Raise RequestError for a URL a token must not be sent to (not https)."""
-        from bits import sign_console
+        from bits.trust import sign_console
         try:
             sign_console._check_console_url(self.base, self._tls[1], secret=True)
         except Refused as exc:
@@ -163,7 +163,7 @@ class Console:
 
     def _json(self, path, obj=None):
         if self._call is None:
-            from bits import sign_console
+            from bits.trust import sign_console
             self.check()                                   # a token is sent
             ctx = sign_console._tls_context(*self._tls)   # this console's, not a global
             self._call = lambda url, obj, bearer: sign_console._json_call(url, obj, bearer, ctx)

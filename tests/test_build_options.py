@@ -407,7 +407,7 @@ class TestFinishManifest(unittest.TestCase):
     cfg = mock.Mock(reuse_beacon=None, monitor_instance=None)
     with mock.patch.object(build, "_report_reuse") as reported, \
          mock.patch.object(build, "banner"), \
-         mock.patch("bits.trust.sign_manifest", return_value="/w/m.sig") as signed, \
+         mock.patch("bits.trust.signatures.sign_manifest", return_value="/w/m.sig") as signed, \
          mock.patch("bits.beacon.send_reuse_beacon") as beacon, \
          mock.patch("bits.provenance.compute_build_id", return_value="bid"), \
          mock.patch.dict("os.environ", {"BITS_REUSE_BEACON": given.get("_beacon", "")}):

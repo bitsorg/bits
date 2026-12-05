@@ -22,7 +22,9 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits import build, build_trust, certify, trust, build_revision
+from bits import build, build_trust, build_revision
+from bits.trust import certify
+from bits.trust import signatures as trust
 
 
 def _pkg(package, h, sha, rev, arch="x86_64-el9", version="3.3.10"):
@@ -107,16 +109,16 @@ class TestTrustUnavailable(unittest.TestCase):
 
     @contextlib.contextmanager
     def _no_trust(self):
-        """bits.trust cannot be imported, even where it already was."""
+        """bits.trust.signatures cannot be imported, even where it already was."""
         import sys
-        import bits
-        loaded = bits.__dict__.pop("trust", None)
+        import bits.trust
+        loaded = bits.trust.__dict__.pop("signatures", None)
         try:
-            with patch.dict(sys.modules, {"bits.trust": None}):
+            with patch.dict(sys.modules, {"bits.trust.signatures": None}):
                 yield
         finally:
             if loaded is not None:
-                bits.trust = loaded
+                bits.trust.signatures = loaded
 
     def test_trusted_reuse_records_empty_and_cached(self):
         args = types.SimpleNamespace()

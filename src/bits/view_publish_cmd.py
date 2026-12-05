@@ -116,7 +116,7 @@ def doPublishView(args, parser):
     # GPL source offer in the published view, generated from this build's
     # manifest. Best-effort — never fails the view publish.
     try:
-        from bits.certify import load_build_manifests
+        from bits.trust.certify import load_build_manifests
         from bits.notice import write_release_compliance
         from bits.provenance import build_id_from_manifest
         for man in load_build_manifests(os.path.join(work_dir, "MANIFESTS")):

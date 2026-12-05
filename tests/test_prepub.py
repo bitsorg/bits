@@ -175,7 +175,7 @@ class TestSubmitJob(unittest.TestCase):
         Authorization header is absent. Sending both would hand an observer the
         very credential the signature exists to protect.
         """
-        from bits import httpsig
+        from bits.trust import httpsig
         from bits.prepub import submit_job
         tar = self._make_tar()
         try:
@@ -190,7 +190,7 @@ class TestSubmitJob(unittest.TestCase):
 
     def test_submit_signature_binds_the_fields_and_payload(self):
         """The signature must commit to the exact fields and tar sent."""
-        from bits import httpsig
+        from bits.trust import httpsig
         from bits.checksum import file_hexdigest
         from bits.prepub import submit_job
         tar = self._make_tar()
@@ -210,7 +210,7 @@ class TestSubmitJob(unittest.TestCase):
 
     def test_submit_bearer_auth_opt_in(self):
         """--prepub-bearer-auth restores the legacy header for an old server."""
-        from bits import httpsig
+        from bits.trust import httpsig
         from bits.prepub import submit_job
         tar = self._make_tar()
         try:
@@ -386,7 +386,7 @@ class TestSignedURI(unittest.TestCase):
 
     def test_submission_signs_the_prefixed_uri(self):
         """End to end: a prefixed base URL yields a signature over the prefix."""
-        from bits import httpsig
+        from bits.trust import httpsig
         from bits.prepub import _signed_uri, submit_job
 
         server, url = _start_fake_prepub()
@@ -446,7 +446,7 @@ class TestSignedRequestsAreNotReplayed(unittest.TestCase):
 
     def test_submit_retries_with_a_fresh_signature(self):
         """A 5xx is retried, and the retry carries a DIFFERENT nonce."""
-        from bits import httpsig
+        from bits.trust import httpsig
         from bits.prepub import submit_job
 
         seen = []

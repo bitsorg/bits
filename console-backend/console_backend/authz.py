@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Community-admin authorization, reusing bits_helpers.forge's policy model.
+"""Community-admin authorization, reusing bits_helpers.trust.forge's policy model.
 
 The policy is bits' ADMINS format (``* @root`` overall, ``lcg @alice`` per-group,
 ``& <gitlab-group>`` resolved via the API). bits-admins are represented as an
@@ -10,7 +10,7 @@ single source of truth — no separate role lookup.
 
 import time
 
-from bits_helpers import forge
+from bits_helpers.trust import forge
 
 # Access-token bots and service accounts are no admins (a resolve-token bot is a
 # member of the admin group): gitlab_group_members leaves them out, and so does this.

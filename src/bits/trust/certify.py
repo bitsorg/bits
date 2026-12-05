@@ -12,7 +12,7 @@ that ``bits publish`` uploads (MANIFESTS/<build_id>/<host>-<UTC>.json), it:
   2. validates every hash against the actual store (the object exists and its
      bytes hash to the recorded tarball_sha256), via an injected ``probe`` so the
      core stays testable and forge/-store-agnostic;
-  3. signs the merged manifest with the release Ed25519 key (bits.trust),
+  3. signs the merged manifest with the release Ed25519 key (bits.trust.signatures),
      producing exactly what a client's ``trust.trusted_index()`` consumes.
 
 A CI job (GitLab first, GitHub later) is a thin wrapper: it verifies MR approvals,
@@ -25,7 +25,7 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 
-from bits import trust
+from bits.trust import signatures as trust
 from bits.errors import BitsError
 from bits.files import write_atomic
 from bits.log import debug, warning

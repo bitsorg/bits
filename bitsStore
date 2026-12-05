@@ -86,9 +86,10 @@ from bits.publish import _normalize_s3_store
 from bits.store.sync import remote_from_url, resolve_and_export_s3_config
 resolve_and_export_s3_config()      # the keys file and environment, as bits build reads them
 from bits.utilities import resolve_store_path, resolve_links_path
-from bits import orchestrated, stale_boms
+from bits import stale_boms
+from bits.trust import orchestrated
 try:
-    from bits import trust
+    from bits.trust import signatures as trust
 except Exception:
     trust = None
 

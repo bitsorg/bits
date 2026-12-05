@@ -16,7 +16,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
-from bits_helpers import certify, trust
+from bits_helpers.trust import certify
+from bits_helpers.trust import signatures as trust
 from console_backend import config, forge_ops, main
 from console_backend.orch import certified, db, events, shadow, worker
 from bearer_sessions import BearerSessions

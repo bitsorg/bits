@@ -17,7 +17,7 @@ from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from console_backend import config, credentials, main, webauthn_rp
 from bearer_sessions import BearerSessions
-from bits_helpers import trust
+from bits_helpers.trust import signatures as trust
 
 RP_ID = "example.org"
 ORIGIN = "https://example.org"

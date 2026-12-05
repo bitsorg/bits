@@ -219,7 +219,7 @@ def _bom_documents(published, manifest_doc, architecture, build_id):
     # emit one BOM per architecture, with the architecture in the file
     # name. This is the invariant that lets certification be scoped per
     # platform (a BOM pairs with exactly one common-manifest-<arch>) —
-    # bits.certify.bom_architecture() refuses mixed BOMs.
+    # bits.trust.certify.bom_architecture() refuses mixed BOMs.
     by_arch = {}
     for m in packages:
         by_arch.setdefault(m.get("effective_architecture") or "shared", []).append(m)

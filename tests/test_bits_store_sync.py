@@ -214,7 +214,7 @@ class StandIn(unittest.TestCase):
     p.start()
     self.addCleanup(p.stop)
     self.work = os.path.join(self.tmp.name, "sw")
-    from bits import trust                # no restricted keys but a test's own
+    from bits.trust import signatures as trust                # no restricted keys but a test's own
     p = patch.object(trust, "default_trust_dirs", lambda: [os.path.join(self.tmp.name, "no-keys")])
     p.start()
     self.addCleanup(p.stop)
@@ -454,7 +454,7 @@ class BitsStoreWriteTest(StandIn):
     from bits.publish import _normalize_s3_store
     with self.assertRaises(SystemExit):
       _normalize_s3_store(self.url)
-    from bits.orchestrated import s3_of
+    from bits.trust.orchestrated import s3_of
     self.assertIsNone(s3_of(self.url))
 
   def test_in_parts(self):
@@ -547,7 +547,7 @@ class RestrictedTest(StandIn):
     super().setUp()
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from bits import trust
+    from bits.trust import signatures as trust
     self.key = Ed25519PrivateKey.generate()
     keys = os.path.join(self.tmp.name, "keys")
     os.makedirs(os.path.join(keys, "restricted"))
@@ -566,7 +566,7 @@ class RestrictedTest(StandIn):
     return "%s:%s" % (self.kid, base64.b64encode(sig).decode())
 
   def test_its_keys_sign_nothing_else(self):
-    from bits import trust
+    from bits.trust import signatures as trust
     self.assertIn(self.kid, trust.load_restricted_keys())
     self.assertNotIn(self.kid, trust.load_trusted_keys())          # never a manifest's
 
@@ -616,7 +616,7 @@ class RestrictedTest(StandIn):
     self.assertEqual(len([p for m, p, _ in Store.asked if m == "GET" and p.startswith("/bucket/")]), 1)
 
   def test_without_its_keys_never_used(self):
-    from bits import trust
+    from bits.trust import signatures as trust
     Store.builds, Store.private, Store.sigs = {}, {H2: (NAME, DATA)}, {H2: self.sign()}
     for why, keys in (("no key", lambda: {}), ("no cryptography", lambda: (_ for _ in ()).throw(ImportError("x")))):
       with self.subTest(why), patch.object(trust, "load_restricted_keys", keys):

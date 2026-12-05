@@ -185,7 +185,7 @@ def doStoreStats(args, parser):
     # manifest set just yields an all-uncertified breakdown, never an error.
     hash_to_build, signed = {}, set()
     try:
-        from bits import certify
+        from bits.trust import certify
         srcs = list(getattr(args, "manifests", None) or [])
         if not srcs:
             srcs = [os.path.join(args.workDir, "MANIFESTS")]
@@ -237,7 +237,7 @@ def _load_common_manifests(trust_manifest):
     if not trust_manifest:
         return []
     import urllib.request
-    from bits import trust
+    from bits.trust import signatures as trust
     trusted = trust.load_trusted_keys()
 
     def _read(u):

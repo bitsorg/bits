@@ -233,7 +233,7 @@ class CertifiedTest(unittest.TestCase):
     self.markers.stop()
     with mock.patch("bits.build_trust._load_trusted_index", load), \
          mock.patch("bits.build_trust.warning"), \
-         mock.patch("bits.orchestrated.for_store", marker), \
+         mock.patch("bits.trust.orchestrated.for_store", marker), \
          mock.patch("bits.build_trust.stores_trust_manifest_srcs", lambda *a: (urls, set())):
       got = cp.signed_index("b3://b", self.t, ["share", "tc"], prefix="M/common-manifest")
       self.assertEqual((got.covered, got.orchestrated, asked), ({"tc", "shared", "share"}, False, []))
@@ -242,11 +242,11 @@ class CertifiedTest(unittest.TestCase):
       self.assertEqual((got.missing("el8"), got.missing("tc")), (True, False))
       got = cp.signed_index("", self.t, ["el8"], ",".join(urls[:1]))          # given by name
       self.assertFalse(got.missing("el8"))
-    from bits import orchestrated
+    from bits.trust import orchestrated
 
     def unknown(url, *a):
       raise orchestrated.Unknown("no")
-    with mock.patch("bits.orchestrated.for_store", unknown), mock.patch("sys.stderr"):
+    with mock.patch("bits.trust.orchestrated.for_store", unknown), mock.patch("sys.stderr"):
       self.assertTrue(cp._orchestrated("b3://b", self.t, "tc"))             # taken as having it
     self.markers.start()
 

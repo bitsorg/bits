@@ -12,9 +12,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits import (build_trust, cvmfs_import, cvmfs_publish, forge, manifest,
-                          monitor, nice_ladder, orchestrated, publish, sandbox,
-                          stale_boms, view, view_cmd, view_publish_cmd, workarea)
+from bits import (
+    build_trust, cvmfs_import, cvmfs_publish, manifest, monitor, nice_ladder, publish, sandbox,
+    stale_boms, view, view_cmd, view_publish_cmd, workarea)
+from bits.trust import forge, orchestrated
 
 
 class SwallowedErrorsTest(unittest.TestCase):

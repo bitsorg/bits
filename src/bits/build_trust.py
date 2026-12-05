@@ -30,7 +30,7 @@ _TRUST_IMPORT_WARNED = False
 
 
 def _try_import_trust():
-  """Return the ``bits.trust`` module, or ``None`` if it can't be imported.
+  """Return the ``bits.trust.signatures`` module, or ``None`` if it can't be imported.
 
   ``trust`` hard-depends on the optional ``cryptography`` package. When it (or any
   other import dependency) is absent, signed-reuse verification is simply
@@ -40,7 +40,7 @@ def _try_import_trust():
   """
   global _TRUST_IMPORT_WARNED
   try:
-    from bits import trust
+    from bits.trust import signatures as trust
     return trust
   except Exception as exc:  # ImportError (cryptography missing) or anything else
     if not _TRUST_IMPORT_WARNED:
@@ -150,7 +150,7 @@ def load_trusted_reuse_index(sources, work_dir, accept_groups=None, guessed=None
   marker = (sources and len(absent) == len(sources) and through
             and _orchestrator_marker(through[0], work_dir))
   if marker:
-    from bits import orchestrated
+    from bits.trust import orchestrated
     warning("--require-signed-reuse: nothing is certified for this architecture yet (its first "
             "build?): nothing will be reused. The store's /MANIFESTS holds the marker of %s, "
             "so the build goes on: check that is this store's orchestrator.",
@@ -168,7 +168,7 @@ def load_trusted_reuse_index(sources, work_dir, accept_groups=None, guessed=None
 def _orchestrator_marker(store_url, work_dir):
   """The MANIFESTS/orchestrator.json the bits-store at *store_url* serves (its /MANIFESTS
   binding is one an orchestrator certifies in); None when none, or unsure."""
-  from bits import orchestrated
+  from bits.trust import orchestrated
   try:
     return orchestrated.for_store(store_url, work_dir)
   except orchestrated.Unknown as exc:

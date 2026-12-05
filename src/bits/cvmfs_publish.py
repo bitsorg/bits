@@ -1453,7 +1453,7 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
 def _orchestrated(stores, work_dir, arch):
     """Whether a store in *stores* has the orchestrator's marker; one that cannot say
     counts as having it (it only makes publishing refuse more)."""
-    from bits import orchestrated
+    from bits.trust import orchestrated
     for url in stores.split(","):
         try:
             if url and orchestrated.for_store(url, work_dir, arch) is not None:

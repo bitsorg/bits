@@ -320,7 +320,7 @@ class StoreAdminTest(unittest.TestCase):
         self.assertEqual(self.calls[-1][0], "http://bits-store:8099/_admin/gc/log")
 
     def test_signed_by_the_security_proxy(self):
-        from bits_helpers import trust
+        from bits_helpers.trust import signatures as trust
         key, seen = Ed25519PrivateKey.from_private_bytes(ADMIN_SEED), []
 
         def call(settings, fn, data, route=None, prefix=None, agent_socket=None, host=None):

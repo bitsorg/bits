@@ -11,7 +11,8 @@ import unittest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits import certify, gc, build_trust
+from bits import gc, build_trust
+from bits.trust import certify
 
 ARCH = "slc7_x86-64"
 
@@ -258,7 +259,7 @@ class TestLocalizeManifest(unittest.TestCase):
         for n in ("common-manifest-x86_64-el9.json", "common-manifest-x86_64-el9.json.sig"):
             Path(os.path.join(d, n)).write_text("{}")
         with patch("bits.download._http_get", side_effect=self._serve({})), \
-             patch("bits.trust.trusted_index",
+             patch("bits.trust.signatures.trusted_index",
                    side_effect=AssertionError("the cached copy was verified")):
             self.assertEqual(build_trust._load_trusted_index(url, self.tmp, None), (None, {}))
 

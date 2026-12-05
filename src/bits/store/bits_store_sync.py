@@ -130,7 +130,7 @@ class BitsStoreSync(RemoteSync):
     none, and /restricted is neither read nor written (nothing could be reused)."""
     if self._restricted_keys is None:
       try:
-        from bits.trust import load_restricted_keys
+        from bits.trust.signatures import load_restricted_keys
         self._restricted_keys = load_restricted_keys()
       except Exception as exc:  # pylint: disable=broad-except
         debug("restricted keys: %s", exc)

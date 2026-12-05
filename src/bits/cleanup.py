@@ -819,7 +819,7 @@ def retention_sweep(args, parser):
       * per-arch fail-closed: an architecture whose signed manifest cannot
         be fetched/verified, or certifies nothing, is skipped entirely.
     """
-    from bits import trust
+    from bits.trust import signatures as trust
     from bits.build_trust import derive_trust_manifest_srcs
     from bits.gc import _localize_manifest
 

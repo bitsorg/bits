@@ -59,8 +59,8 @@ def _preapprove_build(args, parser, build_id, bom, system):
   (bits-orchestrator certifies a pre-approved build, see orchestrated.py).
   *bom* is the list of (arch, bom_dict) just published; the approval binds their
   packages. Exits if it is refused or times out."""
-  from bits import orchestrated
-  from bits.sign_console import preapprove_via_console
+  from bits.trust import orchestrated
+  from bits.trust.sign_console import preapprove_via_console
   if not args.certifyGroup:
     parser.error("certify: needs a group (--group or `system: certify_group:`) before "
                  "asking for an approval")
@@ -83,7 +83,7 @@ def _bom_shas(bom):
 def _orchestrator_marker(store_url, work_dir, architecture):
   """The store's orchestrator marker (see orchestrated.py), or None when the store
   has none or cannot say."""
-  from bits import orchestrated
+  from bits.trust import orchestrated
   try:
     return orchestrated.for_store(store_url, work_dir, architecture)
   except orchestrated.Unknown as exc:
@@ -95,7 +95,7 @@ def doCertify(args, parser):
   """`bits certify`: make a build trusted — upload what is missing and get a passkey
   approval via bits-console (unless --approval none); bits-orchestrator, which owns
   the store's certified set, then certifies it. (The merge-request path is retired.)"""
-  from bits import orchestrated
+  from bits.trust import orchestrated
   from bits.args import DEFAULT_S3_STORE
   dry = getattr(args, "dryRun", False)
   passkey = getattr(args, "approval", "passkey") == "passkey"

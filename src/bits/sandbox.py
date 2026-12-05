@@ -373,7 +373,7 @@ CREDENTIAL_PATHS = (".bits", ".ssh", ".aws", ".netrc", ".gnupg",
 
 def _configured_credential_files() -> list:
     """The key and token files bits is configured with, wherever they are."""
-    from bits.forge import DEFAULT_GITLAB_TOKEN_FILE
+    from bits.trust.forge import DEFAULT_GITLAB_TOKEN_FILE
     from bits.store.source_store import TOKEN_FILE
     from bits.store.sync import _keys_file
     gitlab = os.environ.get("BITS_GITLAB_TOKEN_FILE") or DEFAULT_GITLAB_TOKEN_FILE

@@ -33,7 +33,7 @@ It is used one of two ways, matching the server's ``auth_mode``:
 
 * **signed** (default) — the secret stays here and each request carries an
   ``X-Bits-Auth`` MAC bound to its method, URI, fields and payload
-  (:mod:`bits.httpsig`). Observing a request yields
+  (:mod:`bits.trust.httpsig`). Observing a request yields
   nothing reusable.
 * **bearer** (``--prepub-bearer-auth``) — the legacy header, for a server
   still running ``auth_mode: bearer``. The secret travels on every request.
@@ -57,7 +57,7 @@ from urllib.parse import urlsplit
 import requests
 from requests.adapters import HTTPAdapter, Retry
 
-from bits import httpsig
+from bits.trust import httpsig
 from bits.checksum import file_hexdigest
 from bits.errors import BitsError
 from bits.log import debug, error, info

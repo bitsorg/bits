@@ -364,9 +364,9 @@ code had when they were done.
 
 One package per patch: `git mv` to the final path under `src/bits`, then the import
 lines. No stub per module: the temporary `bits_helpers` alias in the root covers every
-old path. Where a package would have the name of a module, the module becomes the
-package's `__init__.py` (`trust`, `compliance`); the build package gets a name that
-does not collide with `build.py`.
+old path. Where a package would have the name of a module, the module gets a name inside the
+package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit`); the
+build package gets a name that does not collide with `build.py`.
 
 | Step | Package | Contents |
 |---|---|---|
@@ -375,7 +375,7 @@ does not collide with `build.py`.
 | 8.0c | — | The tests and console-backend import `bits` |
 | 8.0d | — | Patches for the other repositories (`bits-console`, `cvmfs-testbed`, `atlas.bits`, `lhcb.bits`, `bits.bits`), then the alias is removed |
 | 8.1 | `src/bits/store/` | `sync` (the backends), `bits_store_sync`, `source_store`, `checksum_store`, `rev_index`, `packed_ledger`, and `store_cache`, `store_integrity`, `store_login`, `store_stats` without their prefix (`store/cache` …). **Done**: every reference follows in the same patch (`scripts/bits/reorg-move-to-package.py` in the workspace); the three tests that count per file now look into sub-packages, which brought `overlay/` under them for the first time |
-| 8.2 | `src/bits/trust/` | `trust`, `certify`, `sign_console`, `orchestrated`, `httpsig`, `forge` |
+| 8.2 | `src/bits/trust/` | `trust` → `trust/signatures`, and `certify`, `sign_console`, `orchestrated`, `httpsig`, `forge`. **Done**. The package's `__init__.py` is empty (decided 2026-12-05, replacing "the module becomes the `__init__.py`"): `signatures` loads the cryptography library, and `orchestrated`, `httpsig` and `forge` must not need it. Callers keep the name they used: `from bits.trust import signatures as trust` |
 | 8.3 | `src/bits/cvmfs/` | the `cvmfs_*` modules without the prefix, `prepub` |
 | 8.4 | `src/bits/` build package | `build.py` and what phase 5 extracted, `workarea`, `sandbox`, `download`, `reuse_symlinks`; the shell scripts under `build/scripts/` |
 | 8.5 | `src/bits/compliance/` | `compliance`, `notice`, `sbom`, `spdx_ids` |

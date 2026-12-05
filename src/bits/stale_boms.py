@@ -156,7 +156,7 @@ def decertify_targets(boms):
     checkout: ``({(group, build_id, arch): [path, ...]}, [path not understood])``.
     The group is the file's directory (manifests/<group>/), the architecture the
     one the certified set files the BOM under."""
-    from bits.certify import CertifyError, bom_architecture
+    from bits.trust.certify import CertifyError, bom_architecture
     wanted, bad = {}, []
     for path, bom in sorted(boms.items()):
         group_dir = os.path.dirname(os.path.abspath(path))

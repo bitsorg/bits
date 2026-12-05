@@ -139,7 +139,7 @@ class TestSignProxy(unittest.TestCase):
     def test_the_backends_sign_retries_with_the_rotated_token(self):
         import asyncio
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        from bits_helpers import trust
+        from bits_helpers.trust import signatures as trust
         priv = Ed25519PrivateKey.generate()
         signproxy.endpoint(self.s)                  # cached t1
         self.agent.token = "t2"                     # rotated

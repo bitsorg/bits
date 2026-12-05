@@ -224,7 +224,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
                       side_effect=[("bid", bom("x"), {}), ("bid", bom("y"), {})]) as pub, \
          patch.object(certify_cmd, "_preapprove_build") as approve, \
          patch.object(certify_cmd, "warning") as warn, \
-         patch("bits.orchestrated.describe", return_value="the orchestrator"):
+         patch("bits.trust.orchestrated.describe", return_value="the orchestrator"):
       certify_cmd.doCertify(args, MagicMock())
     self.assertEqual(mark.call_args.args[0], "b3://a")
     self.assertEqual([c.args[2] for c in pub.call_args_list], ["b3://a", "b3://b"])

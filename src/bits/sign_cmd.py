@@ -8,7 +8,7 @@ import argparse
 import os
 
 from bits.args_common import _RetiredAction
-from bits.certify import (
+from bits.trust.certify import (
     CertifyError, DigestFile, certify_by_arch, load_build_manifests, make_s3_probe)
 from bits.log import warning
 
@@ -114,7 +114,7 @@ def _make_approval_check(args, parser):
   group's admin approved the merge request (forge identity). *unmet* groups
   abort via *parser*. Returns the approver usernames so certify records them.
   """
-  from bits import forge as _forge
+  from bits.trust import forge as _forge
   from bits.log import info
   if not getattr(args, "admins", None):
     parser.error("--require-approval needs --admins FILE (admin policy)")
@@ -202,7 +202,7 @@ def _refuse_orchestrated(store_url, work_dir, arch, parser):
   """`bits sign` signs what is then put in the store: refuse a store whose
   manifests bits-orchestrator signs (see orchestrated.py), or that cannot say
   whether it does (the manifests CI would overwrite numbered manifests)."""
-  from bits import orchestrated
+  from bits.trust import orchestrated
   try:
     marker = orchestrated.for_store(store_url, work_dir, arch)
   except orchestrated.Unknown as exc:

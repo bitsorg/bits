@@ -243,7 +243,7 @@ class EnforceTestCase(unittest.TestCase):
         """A signed manifest for el9 (Secret, Good and *extra*) and the key: (pem, uploads)."""
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        from bits import trust
+        from bits.trust import signatures as trust
         priv = Ed25519PrivateKey.generate()
         pem = os.path.join(self.d, "key.pem")
         with open(pem, "wb") as fh:
@@ -279,7 +279,7 @@ class EnforceTestCase(unittest.TestCase):
         return compliance.enforce_store("b3://bkt", self.rec, self.d, key_pem=pem, dry_run=dry_run)
 
     def test_with_a_key_the_signed_manifest_loses_the_restricted_entries_only(self):
-        from bits import trust
+        from bits.trust import signatures as trust
         pem, uploads = self.signed_store()
         self.assertEqual(self.enforce(pem, dry_run=True), 0)
         self.assertEqual(uploads, {})
@@ -301,7 +301,7 @@ class EnforceTestCase(unittest.TestCase):
     def test_what_cannot_be_signed_again_is_reported(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from bits.utilities import resolve_store_path
-        from bits import trust
+        from bits.trust import signatures as trust
         other = Ed25519PrivateKey.generate()
         for kw in ({"signer": Ed25519PrivateKey.generate()},          # does not verify
                    {"signer": other, "trust_signer": True,             # the key may not sign it
@@ -318,7 +318,7 @@ class EnforceTestCase(unittest.TestCase):
 
     def test_a_manifest_certified_again_meanwhile_is_waited_for(self):
         # NEGATIVE CONTROL: no wait (SIG_WAIT_TRIES 0) and it is not signed again.
-        from bits import trust
+        from bits.trust import signatures as trust
         pem, uploads = self.signed_store()
         key = "MANIFESTS/common-manifest-el9.json"
         new = json.dumps({"packages": [{"package": "Secret", "hash": "beef01"},

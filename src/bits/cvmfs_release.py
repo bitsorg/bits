@@ -176,7 +176,7 @@ def merge_boms(boms, arch=None):
 def check_signed(packages, index):
     """Refuse a package the signed manifests do not attest with this sha256
     (*index*: {(effective_architecture, hash): sha256})."""
-    from bits.certify import norm_sha
+    from bits.trust.certify import norm_sha
     def certified(p):
         return index.get((p.get("effective_architecture"), p.get("hash")))
     bad = [p["package"] for p in packages
@@ -193,7 +193,7 @@ def fetch_missing(reader, packages, tars_root, published):
     BOM's sha256, and place it where `bits cvmfs publish` looks for it. Returns
     how many were fetched."""
     from bits.checksum import checksum_file
-    from bits.certify import norm_sha
+    from bits.trust.certify import norm_sha
     from bits.cvmfs_publish import tar_path
     from bits.utilities import resolve_store_path
     store = os.path.join(os.path.dirname(tars_root.rstrip("/")), "store")

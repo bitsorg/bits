@@ -11,7 +11,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from bits import compliance, orchestrated, stale_boms, certify_cmd, sign_cmd
+from bits import compliance, stale_boms, certify_cmd, sign_cmd
+from bits.trust import orchestrated
 
 MARKER = {"issuer": "bits-orchestrator/bkt", "manifests": "MANIFESTS/common-manifest",
           "since": "2026-10-20T08:00:00Z"}
@@ -116,7 +117,7 @@ class ConsoleTest(unittest.TestCase):
 
     def test_settle_follows_the_action(self):
         self.answers = [(200, {"id": 7, "state": "running"}), (200, {"id": 7, "state": "done"})]
-        with patch("bits.orchestrated.time.sleep"):
+        with patch("bits.trust.orchestrated.time.sleep"):
             a = self.console.settle({"id": 7, "state": "approved"})
         self.assertEqual(a["state"], "done")
         self.assertEqual(self.calls[-1][0], "https://console.example/ops/actions/7")
@@ -162,7 +163,7 @@ class ConsoleTest(unittest.TestCase):
                 pass
         srv = http.server.HTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=srv.handle_request, daemon=True).start()
-        from bits import sign_console
+        from bits.trust import sign_console
         code, _ = sign_console._json_call("http://127.0.0.1:%d/ops/x" % srv.server_port,
                                           bearer="tok")
         srv.server_close()
@@ -189,7 +190,7 @@ class CertifyTest(unittest.TestCase):
         up = up or MagicMock(return_value=("bid", bom, {}))
         with patch.object(certify_cmd, "_orchestrator_marker", return_value=marker), \
              patch.object(certify_cmd, "_publish_from_manifest", up), \
-             patch("bits.sign_console.preapprove_via_console") as pre:
+             patch("bits.trust.sign_console.preapprove_via_console") as pre:
             certify_cmd.doCertify(self.args(**over), _Parser())
         return pre, up
 
@@ -211,7 +212,7 @@ class CertifyTest(unittest.TestCase):
             up.assert_not_called()
 
     def test_a_store_that_cannot_say_has_no_marker(self):
-        with patch("bits.orchestrated.for_store",
+        with patch("bits.trust.orchestrated.for_store",
                    side_effect=orchestrated.Unknown("cannot read")), \
              patch.object(certify_cmd, "warning") as warn:
             self.assertIsNone(certify_cmd._orchestrator_marker("b3://bkt", "/tmp/sw", "el9"))
@@ -241,12 +242,12 @@ class CertifyTest(unittest.TestCase):
 class SignTest(unittest.TestCase):
 
     def test_sign_refuses_a_store_the_orchestrator_signs(self):
-        with patch("bits.orchestrated.for_store", return_value=MARKER):
+        with patch("bits.trust.orchestrated.for_store", return_value=MARKER):
             with self.assertRaisesRegex(_Parser.Error, "bits-orchestrator/bkt signs"):
                 sign_cmd._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())
 
     def test_sign_refuses_a_store_that_cannot_say(self):
-        with patch("bits.orchestrated.for_store",
+        with patch("bits.trust.orchestrated.for_store",
                    side_effect=orchestrated.Unknown("x")):
             with self.assertRaisesRegex(_Parser.Error, "cannot tell"):
                 sign_cmd._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())

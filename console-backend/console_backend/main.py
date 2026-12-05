@@ -33,7 +33,7 @@ from .orch import events as orch_events
 from .orch import read_tokens as orch_read_tokens
 
 try:  # bits_helpers is provided by the surrounding bits repo (on PYTHONPATH).
-    from bits_helpers import trust
+    from bits_helpers.trust import signatures as trust
     _BITS_HELPERS = True
 except Exception:  # pragma: no cover - environment check only
     trust = None

@@ -19,7 +19,7 @@ import datetime
 import os
 import re
 
-from bits import trust
+from bits.trust import signatures as trust
 from bits.log import debug, warning
 
 # A deletable store key is EXACTLY one payload file inside the content-addressed

@@ -1413,7 +1413,7 @@ def finish_manifest(args, cfg, defaultsMeta, specs, mainPackage, _mon_url, _mon_
     _report_reuse(args, mainPackage, _mon_url if _mon_on else None,
                   lambda: cfg.monitor_instance or system_option(defaultsMeta, "monitor_instance", None))
     if getattr(args, "signManifest", None):
-      from bits import trust
+      from bits.trust import signatures as trust
       sig = trust.sign_manifest(args.manifest.path, args.signManifest)
       banner("Signed build manifest for trusted reuse:\n  %s", sig)
 

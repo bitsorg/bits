@@ -316,7 +316,7 @@ class TestPublishFromManifest(unittest.TestCase):
     def _certify(self, args, published=None, marker=MARKER):
         with patch.object(certify_cmd, "_orchestrator_marker", return_value=marker), \
              patch.object(certify_cmd, "_publish_from_manifest", return_value=published) as up, \
-             patch("bits.sign_console.preapprove_via_console") as pre:
+             patch("bits.trust.sign_console.preapprove_via_console") as pre:
             certify_cmd.doCertify(args, _Parser())
         return up, pre
 
@@ -325,7 +325,7 @@ class TestPublishFromManifest(unittest.TestCase):
         system = {"certify_group": "ship", "console_url": "https://c"}
         with patch.object(publish_cmd, "_publish_from_manifest",
                           return_value=("bid", [], system)) as up, \
-             patch("bits.sign_console.preapprove_via_console") as pre:
+             patch("bits.trust.sign_console.preapprove_via_console") as pre:
             publish_cmd.doPublish(self._dopublish_args(), _Parser())
         up.assert_called_once()
         pre.assert_not_called()
@@ -367,7 +367,7 @@ class TestPublishFromManifest(unittest.TestCase):
         pre.assert_not_called()
 
     def test_the_console_url_defaults_to_the_site_s(self):
-        from bits import orchestrated
+        from bits.trust import orchestrated
         with patch.dict("os.environ", {"BITS_CONSOLE_URL": ""}):
             self.assertEqual(orchestrated.console_url(), "https://bits.cern.ch")   # 10-CERN.yaml
             self.assertEqual(orchestrated.console_url(system={"console_url": "https://c"}),

@@ -14,7 +14,7 @@ from unittest import mock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits import trust
+from bits.trust import signatures as trust
 from bits.errors import Refused
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

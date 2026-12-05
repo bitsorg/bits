@@ -17,7 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from bits import trust
+from bits.trust import signatures as trust
 from bits.errors import BitsError, Refused
 from bits.log import warning
 

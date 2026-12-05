@@ -59,8 +59,8 @@ but are not enforced by CI.
 | `src/bits/clean.py` | `bits clean` — stale artifact removal from temporary build area |
 | `src/bits/cleanup.py` | `bits prune` — LRU + disk-pressure eviction from persistent workDir; sentinel management |
 | `src/bits/publish.py` | `bits publish` — copy, relocate and hand a package to cvmfs-prepub; bulk manifest upload to the S3 store; `bits certify` |
-| `src/bits/certify.py` | `bits sign` — merge BOMs, validate against the store, sign the common manifest |
-| `src/bits/trust.py` | Manifest signing and verification, trust-key directories, key policy (`trusted_index`) |
+| `src/bits/trust/certify.py` | `bits sign` — merge BOMs, validate against the store, sign the common manifest |
+| `src/bits/trust/signatures.py` | Manifest signing and verification, trust-key directories, key policy (`trusted_index`) |
 | `src/bits/manifest.py` | Build manifest (`MANIFESTS/bits-manifest-*.json`) |
 | `src/bits/gc.py` | `bits store gc` — reachability garbage collection of the S3 store |
 | `src/bits/compliance.py`, `sbom.py`, `notice.py` | `bits compliance`, `bits sbom` (CycloneDX / SPDX), NOTICE and source-offer generation |

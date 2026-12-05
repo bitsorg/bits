@@ -32,25 +32,25 @@ class RefusedTrustTest(unittest.TestCase):
                      dryRun=True, trustManifests=["m"])
 
   def test_reuse_index_stops(self):
-    with patch("bits.trust.trusted_object_index", side_effect=REFUSED):
+    with patch("bits.trust.signatures.trusted_object_index", side_effect=REFUSED):
       with self.assertRaises(Refused):
         build_trust._load_trusted_index("m", self.work, None)
 
   def test_reuse_index_still_degrades_on_other_errors(self):
-    with patch("bits.trust.trusted_object_index", side_effect=OSError("gone")):
+    with patch("bits.trust.signatures.trusted_object_index", side_effect=OSError("gone")):
       self.assertEqual(build_trust._load_trusted_index("m", self.work, None), (None, {}))
 
   def test_reuse_records_stop(self):
-    with patch("bits.trust.trusted_records", side_effect=REFUSED):
+    with patch("bits.trust.signatures.trusted_records", side_effect=REFUSED):
       with self.assertRaises(Refused):
         build_trust.trusted_reuse_records(self._args(), self.work)
 
   def test_reuse_records_still_degrade_on_other_errors(self):
-    with patch("bits.trust.trusted_records", side_effect=OSError("gone")):
+    with patch("bits.trust.signatures.trusted_records", side_effect=OSError("gone")):
       self.assertEqual(build_trust.trusted_reuse_records(self._args(), self.work), [])
 
   def test_retention_sweep_stops_on_the_policy(self):
-    with patch("bits.trust.trusted_records", side_effect=REFUSED):
+    with patch("bits.trust.signatures.trusted_records", side_effect=REFUSED):
       with self.assertRaises(Refused) as raised:
         cleanup.retention_sweep(self._args(), None)
     # The sweep has a refusal of its own ("no verified set"): the text tells them apart.

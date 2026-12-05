@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits import sign_console
+from bits.trust import sign_console
 from bits.store import login as store_login
 from bits.errors import BitsError, Refused
 
@@ -56,7 +56,7 @@ class TestStoreLogin(unittest.TestCase):
 
     def test_writes_the_console_session(self):
         # NEGATIVE CONTROL: write no session file and console_session is None.
-        from bits import orchestrated
+        from bits.trust import orchestrated
         for group in ("lcg", None):
             _user, calls, _ = self._run([{"status": "approved", "user": "alice",
                                           **({"token": "t"} if group else {}),

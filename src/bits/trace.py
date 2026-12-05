@@ -75,7 +75,7 @@ def query(backend, token, repo, path, build_id, cafile=None, timeout=30):
             return json.load(resp)
     except urllib.error.HTTPError as e:
         e.close()
-        from bits.orchestrated import REFUSED
+        from bits.trust.orchestrated import REFUSED
         hint = {401: REFUSED,
                 404: "this backend has no /ops/trace (an older bits-console backend?)"}
         raise BitsError("bits trace: %s: HTTP %s%s"
@@ -159,7 +159,7 @@ def main(argv=None):
     if not backend:
         note = "no backend: give --backend or set console.backend_url in a site configuration file"
     else:
-        from bits.orchestrated import console_session
+        from bits.trust.orchestrated import console_session
         token = console_session(backend)
         if not token:
             note = "not logged in to the backend (bits login): package only"

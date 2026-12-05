@@ -374,7 +374,7 @@ def _decertify_packages(console, groups, packages, dry_run):
     of *groups* (those the caller administers): each BOM is replaced by itself
     without them (removal only), and the manifests are re-signed. Returns the
     number of requests that did not succeed."""
-    from bits import orchestrated
+    from bits.trust import orchestrated
     if dry_run:
         for name in sorted(packages):
             info("  [dry-run] would ask the orchestrator to decertify %s in %s", name,
@@ -412,7 +412,8 @@ def _resign_without(s3, bucket, keys, restricted, key_pem, dry_run, check=False,
     import shutil
     import tempfile
     import time
-    from bits import certify, trust
+    from bits.trust import certify
+    from bits.trust import signatures as trust
     signer = certify._LocalSigner(key_pem)
     kid, trusted, policy, rc = signer.key_id(), trust.load_trusted_keys(), trust.load_key_policy(), 0
     tmp = tempfile.mkdtemp(prefix="bits-enforce-")
@@ -434,7 +435,7 @@ def _resign_without(s3, bucket, keys, restricted, key_pem, dry_run, check=False,
                     try:
                         envelope = json.loads(s3.get_object(Bucket=bucket, Key=key + ".sig")["Body"].read())
                     except Exception as exc:          # pylint: disable=broad-except
-                        from bits.orchestrated import _absent
+                        from bits.trust.orchestrated import _absent
                         if not _absent(exc):
                             raise                     # the store, not a .sig not up yet
                         envelope = None
@@ -505,7 +506,7 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
     With *dry_run* every action is printed and nothing is touched. Returns the
     number of issues remaining (0 = store clean after enforcement).
     """
-    from bits import orchestrated
+    from bits.trust import orchestrated
     restricted = {p.lower() for p in rec["restricted"]}
     restricted_src = {p.lower() for p in rec["restricted_sources"]}
     s3, bucket, _endpoint = _s3_client(store_url)
@@ -525,7 +526,7 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
               "packages are decertified instead", orchestrated.describe(marker))
         return 1
     if key_pem and not marker:
-        from bits import trust
+        from bits.trust import signatures as trust
         try:   # before anything is removed
             trust.load_private_key(key_pem)
         except Exception as exc:          # pylint: disable=broad-except
@@ -699,7 +700,7 @@ def _console(args):
     """The bits-console the decertify requests of --enforce go to, or None
     without a URL or a login (bits login; needed only where the orchestrator owns
     the set; enforce_store says so then)."""
-    from bits import orchestrated
+    from bits.trust import orchestrated
     url = orchestrated.console_url(getattr(args, "console", None))
     token = orchestrated.console_session(url) if url else None
     if not (url and token):

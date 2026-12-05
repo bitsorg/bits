@@ -19,11 +19,11 @@ import tempfile
 import time
 import urllib.parse
 
-from bits import sign_console
+from bits.trust import sign_console
 from bits.errors import BitsError, Refused
 from bits.log import warning
 
-from bits import orchestrated
+from bits.trust import orchestrated
 from bits.store.source_store import TOKEN_FILE
 
 

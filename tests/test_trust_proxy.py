@@ -21,7 +21,9 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits import certify, trust, sign_cmd
+from bits import sign_cmd
+from bits.trust import certify
+from bits.trust import signatures as trust
 from bits.errors import InvalidValue, ToolFailed
 
 
@@ -185,7 +187,7 @@ class TestCertifyViaProxy(TestSignViaProxy):
         d = tempfile.mkdtemp()
         try:
             out = os.path.join(d, "common.json")
-            with patch("bits.certify.trust.load_key_policy",
+            with patch("bits.trust.certify.trust.load_key_policy",
                        return_value=None):
                 op, sp = certify.certify([self._bom(d)], None, out, probe=None,
                                          sign_proxy=(self.url, "gate-token"))
@@ -205,7 +207,7 @@ class TestCertifyViaProxy(TestSignViaProxy):
         d = tempfile.mkdtemp()
         try:
             out = os.path.join(d, "common.json")
-            with patch("bits.certify.trust.load_key_policy",
+            with patch("bits.trust.certify.trust.load_key_policy",
                        return_value={"default": []}):
                 with self.assertRaises(certify.CertifyError):
                     certify.certify([self._bom(d)], None, out, probe=None,
@@ -235,7 +237,7 @@ class TestCertifyCLIViaProxy(TestSignViaProxy):
         os.environ["BITS_SIGN_PROXY_TOKEN"] = "gate-token"
         try:
             args = self._args(d, signViaProxy=True, signProxyUrl=self.url)
-            with patch("bits.certify.trust.load_key_policy", return_value=None):
+            with patch("bits.trust.certify.trust.load_key_policy", return_value=None):
                 sign_cmd.doSign(args, _FakeParser())
             op = os.path.join(d, "common-slc7_x86-64.json")
             with open(op, "rb") as fh:
