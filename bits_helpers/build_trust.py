@@ -68,7 +68,8 @@ def _load_trusted_index(src, work_dir, accept_groups, fetched=None):
       fetched.add(src)
     return trust.trusted_object_index(local, accept_groups=accept_groups)
   except Refused:
-    raise      # a broken trust setup, not a manifest that is missing
+    # A broken trust setup, not a missing manifest: it must stop the build.
+    raise
   except Exception as exc:
     warning("--require-signed-reuse: could not fetch/verify %s (%s); those "
             "entries will not be reused.", src, exc)

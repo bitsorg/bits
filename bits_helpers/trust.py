@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 from bits_helpers.errors import Refused
 from bits_helpers.files import write_atomic
+from bits_helpers.log import debug
 
 _ALG = "ed25519"
 
@@ -96,7 +97,10 @@ def load_trusted_keys(dirs=None) -> dict:
                        + glob.glob(os.path.join(d, "*.pub"))):
       try:
         pub = load_public_key(path)
-      except Exception:
+      except Exception as exc:
+        # Not a usable key, so what it signed will not verify. Logged at debug
+        # level because this runs once for every manifest.
+        debug("trust: %s cannot be used as a public key: %s", path, exc)
         continue
       trusted[key_id(pub)] = pub
   return trusted
@@ -129,6 +133,7 @@ def verify_bytes(data: bytes, envelope: dict, trusted: dict):
   try:
     sig = base64.b64decode(envelope["sig"])
   except Exception:
+    # The envelope is untrusted input: whatever is wrong with it, not verified.
     return None
   kid = envelope.get("key_id")
   candidates = []
@@ -170,6 +175,7 @@ def verify_manifest(manifest_path: str, sig_path=None, dirs=None):
     with open(manifest_path, "rb") as fh:
       data = fh.read()
   except Exception:
+    # Both files are untrusted input: whatever is wrong with them, not verified.
     return None
   return verify_bytes(data, envelope, load_trusted_keys(dirs))
 

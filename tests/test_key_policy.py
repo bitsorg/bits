@@ -83,6 +83,24 @@ class UnreadablePolicyTest(unittest.TestCase):
         self.assertIsNone(trust.load_key_policy(dirs=[d]))
 
 
+class UnusableKeyTest(unittest.TestCase):
+    """A file in a trust directory that is not a public key is skipped, and
+    named in the debug log so that a failed verification can be explained."""
+
+    def test_a_file_that_is_not_a_key_is_skipped_and_named_at_debug(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        shutil.copy(os.path.join(_KEYS_DIR, "public-key-26.0.pem"), d)
+        bad = os.path.join(d, "broken.pem")
+        with open(bad, "w") as fh:
+            fh.write("not a key\n")
+        with self.assertLogs("bits", "DEBUG") as logs:
+            keys = trust.load_trusted_keys([d])
+        self.assertEqual(list(keys), [_ADMIN_KID])
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("%s cannot be used as a public key" % bad, logs.records[0].getMessage())
+
+
 class KeyPolicyStrictTest(unittest.TestCase):
     def test_key_authorized_logic_with_strict_default(self):
         policy = {_ADMIN_KID: {"*"}, "default": set()}
