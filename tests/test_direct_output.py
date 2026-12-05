@@ -17,10 +17,10 @@ import bits
 
 # print() and sys.stdout.write() per file: results and dialogue.
 STDOUT = {
-  "args.py": 1, "bits_use.py": 8, "build/checksums.py": 4, "build/scheduling/scheduler.py": 1,
+  "args.py": 1, "build/checksums.py": 4, "build/scheduling/scheduler.py": 1,
   "build/workarea.py": 1, "checksum.py": 1, "cli.py": 5, "commands/brew.py": 1,
   "commands/checksums.py": 4, "commands/doctor.py": 16, "commands/sbom.py": 1,
-  "commands/stats.py": 4, "commands/status.py": 8, "commands/trace.py": 3,
+  "commands/stats.py": 4, "commands/status.py": 8, "commands/trace.py": 3, "commands/use.py": 8,
   "commands/verify.py": 20, "commands/view.py": 1, "cvmfs/catalog.py": 1,
   "cvmfs/inspection.py": 18, "cvmfs/path.py": 1, "cvmfs/preload.py": 4, "cvmfs/publish.py": 4,
   "cvmfs/stage_cmd.py": 3, "overlay/lcg.py": 1, "site.py": 1, "store/login.py": 7,
@@ -31,7 +31,7 @@ STDOUT = {
 # overlay/ was not counted before the package had sub-packages: its `lcg-view:`
 # lines are messages and should use the logger.
 STDERR = {
-  "bits_use.py": 1, "commands/rpm.py": 2, "cvmfs/catalog.py": 3, "cvmfs/publish.py": 1,
+  "commands/rpm.py": 2, "commands/use.py": 1, "cvmfs/catalog.py": 3, "cvmfs/publish.py": 1,
   "cvmfs/stage_cmd.py": 18, "errors.py": 1, "log.py": 6, "overlay/__init__.py": 1,
   "overlay/lcg.py": 10, "store/upload_cmd.py": 3,
 }

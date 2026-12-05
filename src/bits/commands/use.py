@@ -30,10 +30,10 @@ name and is still read as a fallback.
 
 Prototype — runs standalone::
 
-    python3 -m bits.bits_use common --architecture x86_64-el9 --defaults gcc14::opt
-    python3 -m bits.bits_use build  --docker --sandbox off
-    python3 -m bits.bits_use            # show the active profile + source
-    python3 -m bits.bits_use --clear [SECTION]
+    python3 -m bits.commands.use common --architecture x86_64-el9 --defaults gcc14::opt
+    python3 -m bits.commands.use build  --docker --sandbox off
+    python3 -m bits.commands.use            # show the active profile + source
+    python3 -m bits.commands.use --clear [SECTION]
 """
 
 import hashlib

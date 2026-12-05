@@ -90,7 +90,7 @@ _INIT_ENV_ONLY = {"organisation": ("BITS_COMMUNITY",    "organisation"),
 
 def _saved(section):
     """The active profile's *section* tokens ([] without one)."""
-    from bits import bits_use
+    from bits.commands import use as bits_use
     path = bits_use._read_path()
     return bits_use.read_all(path).get(section, []) if path else []
 
@@ -120,7 +120,7 @@ def doInitConfig(args):
     those the user is pointed at ``$BITS_COMMUNITY`` / ``$BITS_PROVIDERS``. With --dry-run the
     resulting profile is printed without writing.
     """
-    from bits import bits_use
+    from bits.commands import use as bits_use
 
     explicit = getattr(args, "_init_explicit", set())
     rc_keys  = _explicit_rc_keys(explicit)

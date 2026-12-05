@@ -300,7 +300,7 @@ class ConfigModeWriteTest(unittest.TestCase):
     """doInitConfig() records a bits use (.bitsuse) profile."""
 
     def setUp(self):
-        from bits import bits_use
+        from bits.commands import use as bits_use
         self._bu = bits_use
         self._cwd0 = os.getcwd()
         self._tmpdir = tempfile.mkdtemp()

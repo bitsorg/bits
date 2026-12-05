@@ -73,7 +73,7 @@ but are not enforced by CI.
 | `src/bits/plan.py` | The build plan (`bits build`, `--dry-run`): per-package reuse and what is not needed |
 | `src/bits/brew.py` | `bits brew` — macOS Brewfile from the recipes |
 | `src/bits/overlay/lcg.py` | `bits overlay lcg` — LCG release view over a built closure |
-| `src/bits/bits_use.py` | `bits use` — per-directory saved-argument profiles |
+| `src/bits/commands/use.py` | `bits use` — per-directory saved-argument profiles |
 | `src/bits/build/scheduling/scheduler.py` | Multi-threaded parallel build scheduler |
 | `src/bits/store/sync.py` | Remote binary store backends (HTTP, S3, Boto3, rsync; `cvmfs://` is rejected) |
 | `src/bits/scm/git.py` | Git SCM wrapper |

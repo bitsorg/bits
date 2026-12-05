@@ -106,7 +106,7 @@ esac
 # path and the module commands (q/enter/…, which read ARGV below) see them.
 # The profile is a local ./.bitsuse (or legacy ./.bitscmd) or this directory's
 # record under ~/.bits/use (~/.bits/use/<first 16 of sha256 of its real path>.use,
-# as bits_use names it); python reads it only when one is there, so the
+# as commands/use.py names it); python reads it only when one is there, so the
 # environment commands start no Python otherwise. `use` opts out; explicit args
 # stay last.
 function bitsUseProfile() {
@@ -122,7 +122,7 @@ function bitsUseProfile() {
 if bitsUseProfile; then
   _bits_prof=()
   while IFS= read -r -d '' _bits_t; do _bits_prof+=("$_bits_t"); done \
-    < <(BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.bits_use import main; run(main)' --rewrite0 -- "$@")
+    < <(BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.commands.use import main; run(main)' --rewrite0 -- "$@")
   [[ ${#_bits_prof[@]} -gt 0 ]] && set -- "${_bits_prof[@]}"
   unset _bits_prof _bits_t
 fi
@@ -740,7 +740,7 @@ fi
 # before work-dir/module setup: it only touches the profile.
 if [[ "${1:-}" == "use" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.bits_use import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.commands.use import main; run(main)' "$@"
 fi
 
 # `bits trace FILE`: its package, and from the console backend who built,
