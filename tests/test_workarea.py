@@ -75,7 +75,7 @@ class WorkareaTestCase(unittest.TestCase):
 
     @patch("os.path.exists")
     @patch("os.makedirs")
-    @patch("bits.scm.git")
+    @patch("bits.scm.git.git")
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=False))
     def test_reference_sources_reused(self, mock_git, mock_makedirs, mock_exists):
         """Check mirrors are reused when pre-existing, but not writable.
@@ -155,7 +155,7 @@ class WorkareaTestCase(unittest.TestCase):
 
     @patch("os.path.exists")
     @patch("os.makedirs")
-    @patch("bits.scm.git")
+    @patch("bits.scm.git.git")
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=False))
     def test_reference_sources_not_writable(self, mock_git, mock_makedirs, mock_exists):
         """Check nothing is fetched when mirror directory isn't writable."""
