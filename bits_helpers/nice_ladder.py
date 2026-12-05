@@ -205,6 +205,7 @@ class ReniceWatchdog:
         try:
             children = psutil.Process(os.getpid()).children(recursive=False)
         except Exception:
+            # psutil cannot list the children right now: nothing is boosted.
             return out
         for p in children:
             try:
@@ -329,6 +330,7 @@ class ReniceWatchdog:
                 try:
                     pname = proc.name()
                 except Exception:
+                    # The name is only used in the log line below.
                     pname = "pid %d" % proc.pid
                 self._handled.add(proc.pid)  # don't retry this pid either way
                 if self._boost(proc):

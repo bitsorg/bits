@@ -47,6 +47,7 @@ def default_instance():
     try:
         host = socket.getfqdn() or socket.gethostname()
     except Exception:
+        # The host name is only a label: any failure gives "unknown".
         host = "unknown"
     host = (host or "unknown").strip()
     rid = ""

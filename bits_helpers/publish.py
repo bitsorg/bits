@@ -212,6 +212,7 @@ def _bom_documents(published, manifest_doc, architecture, build_id):
     try:
         _user = getpass.getuser()
     except Exception:
+        # getpass raises different errors on different Python versions.
         _user = "unknown"
     # A BOM is per-platform: partition the entries by their effective
     # architecture ("shared" — noarch — is just another platform) and

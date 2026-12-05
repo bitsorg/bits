@@ -60,6 +60,7 @@ def _is_rootless_podman():
     out = commands.run(["docker", "--version"], capture_output=True,
                        text=True, timeout=30).stdout
   except Exception:  # pylint: disable=broad-except
+    # docker cannot be asked for its version, so it is not taken for podman.
     return False
   return isinstance(out, str) and "podman" in out.lower()
 

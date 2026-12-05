@@ -359,6 +359,7 @@ def detectArch():
       platformProcessor = platform.machine()
     return doDetectArch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor)
   except Exception:
+    # An unknown platform must still give an architecture string.
     return doDetectArch(hasOsRelease, osReleaseLines, ["unknown", "", ""], "", "")
 
 
@@ -383,6 +384,7 @@ def detectArchComponents():
     return arch_components(hasOsRelease, osReleaseLines, _platform_tuple(),
                            platform.system(), platformProcessor)
   except Exception:
+    # An unknown platform must still give its components.
     return arch_components(hasOsRelease, osReleaseLines, ["unknown", "", ""], "", "")
 def predefined_arch_vars(architecture):
   """Predefined, architecture-derived boolean variables (truthy ones only).

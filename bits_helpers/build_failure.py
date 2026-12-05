@@ -251,6 +251,7 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
       join(buildWorkDir, "INSTALLROOT", spec["hash"]),
       effective_arch(spec, args.architecture), spec)
   except Exception:  # pylint: disable=broad-except
+    # The path only helps the report, which stands without it.
     install_root = None
 
   # Relative paths for the build and install directories when they are under the

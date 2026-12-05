@@ -205,6 +205,7 @@ def preapprove_via_console(backend, build_id, groups, boms, timeout=600,
     try:
         user = getpass.getuser()
     except Exception:
+        # getpass raises different errors on different Python versions.
         user = ""
     code, resp = _json_call(base + "/preapprove/cli/request", {
         "build_id": build_id, "groups": list(groups), "boms": list(boms),

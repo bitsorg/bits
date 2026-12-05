@@ -503,6 +503,7 @@ def _verified_entries(manifest_path, sig_path, dirs, accept_groups, now):
     with open(manifest_path, "rb") as fh:
       raw = fh.read()
   except Exception:
+    # Both files are untrusted input: whatever is wrong with them, not verified.
     return None, []
   kid = verify_bytes(raw, envelope, load_trusted_keys(dirs))
   if not kid:
@@ -510,6 +511,7 @@ def _verified_entries(manifest_path, sig_path, dirs, accept_groups, now):
   try:
     data = json.loads(raw)
   except Exception:
+    # A signed manifest that is not JSON certifies nothing.
     return None, []
   if is_expired(data, now):
     return None, []

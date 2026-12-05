@@ -96,6 +96,7 @@ def _do_post(headers, body):
         try:
             detail = exc.read().decode("utf-8", "replace").strip()[:400]
         except Exception:
+            # The body only explains the HTTP error that is returned below.
             detail = ""
         return (exc.code, detail)
     except Exception as exc:

@@ -360,6 +360,7 @@ def main(argv=None):
     try:
         user = a.user or getpass.getuser()
     except Exception:
+        # getpass raises different errors on different Python versions.
         user = os.environ.get("USER", "")
 
     try:

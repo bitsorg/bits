@@ -518,6 +518,7 @@ def _archive_prefix_depth(archive_path):
         break
     return max(depth, 1)
   except Exception:
+    # The depth is a guess for tar: any surprise falls back to one level.
     return 1
 
 

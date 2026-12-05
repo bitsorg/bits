@@ -195,6 +195,7 @@ def _builder_id() -> str:
     try:
         user = getpass.getuser()
     except Exception:
+        # getpass raises different errors on different Python versions.
         user = "unknown"
     return "%s@%s" % (user, socket.gethostname().split(".")[0])
 
@@ -274,6 +275,7 @@ def _source_entries(spec: dict) -> list:
         from bits_helpers.download import getUrlChecksum
         from bits_helpers.sync import _source_remote_path
     except Exception:  # noqa: BLE001
+        # Without these helpers the entries are written with no store path.
         getUrlChecksum = _source_remote_path = None
     sources = spec.get("sources") or []
     result = []

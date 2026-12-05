@@ -68,6 +68,7 @@ def _login(base, group, files, timeout):
     try:
         user = getpass.getuser()
     except Exception:
+        # getpass raises different errors on different Python versions.
         user = ""
     code, resp = sign_console._json_call(base + "/store/cli/request", dict(
         {"host": socket.gethostname().split(".")[0], "user": user}, **({"group": group} if group else {})))

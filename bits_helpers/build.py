@@ -1353,6 +1353,7 @@ def report_build_done(args, specs, mainPackage, mainBuildFamily, raw_architectur
                                       effective_arch(_main_spec, args.architecture),
                                       _main_spec)))
         except Exception:  # pylint: disable=broad-except
+          # The line only decorates the summary, which stands without it.
           _install_root_line = ""
       # When --defaults qualified the architecture (qualify_arch), the install
       # tree lives under the combined arch string, but `bits enter` auto-detects

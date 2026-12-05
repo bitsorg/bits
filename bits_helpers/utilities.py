@@ -469,6 +469,7 @@ def recipeSourceLabel(pkgdir, provider_dirs=None):
       if err == 0 and out.strip():
         commit = out.strip()
     except Exception:
+      # The commit only decorates the label: without git it is left out.
       commit = ""
   label = "{}@{}".format(name, commit) if commit else name
   _recipeSourceLabelCache[pkgdir] = label
