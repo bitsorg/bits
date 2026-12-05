@@ -123,6 +123,7 @@ class BuildMonitor:
         try:                                   # one final flush on shutdown
             self._push(self._fast_lines())
         except Exception:
+            # Monitoring is best effort and must never affect a build.
             pass
 
     def _slow_loop(self):
@@ -140,6 +141,7 @@ class BuildMonitor:
                 if cl:
                     self._push(cl)
             except Exception:
+                # Monitoring is best effort and must never affect a build.
                 pass
 
     def _fast_lines(self):
@@ -165,6 +167,7 @@ class BuildMonitor:
                     "node_load5{%s} %s" % (b, l5),
                     "node_load15{%s} %s" % (b, l15)]
         except Exception:
+            # This is only a metric: what the host cannot report is left out.
             pass
         try:
             mem = {}
@@ -182,10 +185,12 @@ class BuildMonitor:
                 if key in mem:
                     out.append("%s{%s} %d" % (metric, b, mem[key]))
         except Exception:
+            # This is only a metric: what the host cannot report is left out.
             pass
         try:
             out.append("node_cpu_count{%s} %d" % (self._lbl(), os.cpu_count() or 1))
         except Exception:
+            # This is only a metric: what the host cannot report is left out.
             pass
         return out
 
@@ -204,6 +209,7 @@ class BuildMonitor:
             out.append("node_filesystem_size_bytes{%s} %d" % (lbl, size))
             out.append("node_filesystem_avail_bytes{%s} %d" % (lbl, avail))
         except Exception:
+            # This is only a metric: what the host cannot report is left out.
             pass
         return out
 
@@ -298,6 +304,7 @@ class BuildMonitor:
             if r.returncode == 0:
                 return int(r.stdout.split()[0])
         except Exception:
+            # This is only a metric: what the host cannot report is left out.
             pass
         return None
 

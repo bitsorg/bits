@@ -51,6 +51,7 @@ def send_reuse_beacon(console_url, build_id, hashes, timeout=2.0,
                     try:
                         resp.close()
                     except Exception:
+                        # The reply is not used: a failed close changes nothing.
                         pass
 
     t = threading.Thread(target=_worker, name="bits-reuse-beacon", daemon=True)

@@ -689,6 +689,7 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
       from bits_helpers import progress as _progress
       _progress.tick(spec["package"])
     except Exception:
+      # The monitor shows this progress; reporting it must never fail a build.
       pass
 
   # Optional nice-ladder: claim a priority slot for this concurrent build so CPU
@@ -1848,6 +1849,7 @@ def plan_what_to_build(args, cfg, specs, buildOrder, syncHelper, workDir, raw_ar
     _progress.set_total(len([x for x in buildOrder if x != "defaults-release"])
                         - (1 if args.onlyDeps and len(buildOrder) > 1 else 0))
   except Exception:
+    # The monitor shows this progress; reporting it must never fail a build.
     pass
   return buildOrder, _full_order, _skipped, _states
 
@@ -1900,6 +1902,7 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
       if _fp_rc == 0 and _fp_out.strip():
         args.container_fingerprint = _fp_out.strip()
     except Exception:
+      # This is best effort: without it the fingerprint stays empty.
       pass
 
   _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, defaultsMeta)
@@ -2581,6 +2584,7 @@ def doBuild(args, parser):
     from bits_helpers import progress as _progress
     _progress.finish()
   except Exception:
+    # The monitor shows this progress; reporting it must never fail a build.
     pass
 
   run_checksum_phase(args, defaultsMeta, specs_for_checksum_phase, workDir, raw_architecture)
