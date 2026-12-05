@@ -191,7 +191,7 @@ Makes every later step safer: a failure becomes an exception the tests can see.
 | 1.2c | Ctrl-C never prints a traceback: `errors.quiet_interrupt()`, called first by `bitsBuild`, `bitsStore`, `bitsModules` and the ten Python one-liners of `bits` | done |
 | 1.4 | Seven failure classes get `BitsError` as base: `StoreWriteError`, `CertifyError` (and `CertifyConflict`), `ReleaseError`, `RequestError`, `SpecError`, `SCMError`, `SourceUploadError`. One that escapes `bitsBuild` prints its message, not a traceback | done |
 | 1.4a | `BitsError` takes `exit_code` and `hint` by name only | done |
-| 1.4b | `MalformedUrl` (`download.py`): a failure nobody catches, with its own constructor and "ERROR:" in its text. To become a `BitsError` in a patch of its own | open |
+| 1.4b | `MalformedUrl` (`download.py`): a failure nobody catches, with its own constructor and "ERROR:" in its text. To become a `BitsError` in a patch of its own | done 2026-12-05 with step 7.5b: it is an `InvalidValue`, and its text has no "ERROR:" |
 
 Not made `BitsError`s, on purpose:
 
@@ -429,7 +429,7 @@ up that the list of rule 2 did not have.
 | Phase | State | Commit range | Notes |
 |---|---|---|---|
 | 0 | done 2026-12-02 | `6c31b93` | baseline in `notes/bits/reorganisation-baseline/` |
-| 1 | started 2026-12-02 | | done except 1.4b; 1.3 moved to 7.8 |
+| 1 | done 2026-12-05 | | 1.4b done with step 7.5b; 1.3 moved to 7.8 |
 | 2 | done 2026-12-03 | | 2.1, 2.2 and 2.3 done; 2.4 needs no change; 2.5 dropped; 2.6 reduced to one fix; 2.7 reduced to a guard test; 2.8 passed over, improvements noted |
 | 3 | done 2026-12-03 | | 3.2 done, reduced; 3.3 postponed; 3.1, 3.4, 3.5 no change |
 | 4 | done 2026-12-03 | | 4.2 done; 4.3 and 4.4 already so; 4.5 goes with phase 5 |
