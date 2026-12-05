@@ -120,7 +120,8 @@ def store_lookup(s3, bucket, deep=False):
                 code = str((err.response.get("Error") or {}).get("Code", ""))
                 cache[key] = _absent(s3, bucket, prefix) \
                     if code in ("404", "NoSuchKey", "NotFound") else None
-            except Exception:              # pylint: disable=broad-except
+            except Exception as exc:       # pylint: disable=broad-except
+                debug("stale BOMs: %s could not be checked: %s", key, exc)
                 cache[key] = None
         return cache[key]
     return lookup

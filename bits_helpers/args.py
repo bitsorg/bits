@@ -926,10 +926,11 @@ def finaliseArgs(args, parser):
     if args.resourceMonitoring:
       try:
         import psutil  # noqa: F401  # availability probe: imported for its ImportError side effect, not used by name
-      except Exception:
+      except Exception as exc:
         args.resourceMonitoring = False
-        from bits_helpers.log import warning
+        from bits_helpers.log import debug, warning
         warning("Unable to use psutil. Disabling resource monitoring")
+        debug("psutil: %s", exc)
     pass
   elif args.action == "clean":
     pass

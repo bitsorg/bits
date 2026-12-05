@@ -28,7 +28,7 @@ import uuid
 from bits_helpers.arch import SHARED_ARCH
 from bits_helpers.checksum import file_hexdigest
 from bits_helpers.errors import BitsError, Refused
-from bits_helpers.log import warning
+from bits_helpers.log import debug, warning
 from bits_helpers.files import safe_relpath, write_atomic
 
 # ── pure helpers (unit-testable, no I/O) ─────────────────────────────────────
@@ -286,7 +286,8 @@ def _prepub_health(session, prepub_url):
         try:
             r = session.get("%s/api/v1/health" % prepub_url.rstrip("/"), timeout=30)
             body = r.json() if getattr(r, "status_code", 200) == 200 else None
-        except Exception:                   # best-effort: never blocks a publish
+        except Exception as exc:            # best-effort: never blocks a publish
+            debug("prepub %s did not answer its health check: %s", prepub_url, exc)
             return {}
         if not isinstance(body, dict):      # e.g. a node restarting: ask again later
             return {}

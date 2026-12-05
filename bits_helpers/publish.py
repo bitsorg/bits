@@ -686,7 +686,8 @@ def _system_from_manifest(manifest_doc):
         meta, _ = readDefaults(cfg, defs, lambda _m: None, None)
         sysd = meta.get("system")
         return sysd if isinstance(sysd, dict) else {}
-    except Exception:
+    except Exception as exc:
+        debug("publish: the defaults in %s could not be read: %s", cfg, exc)
         return {}
 
 

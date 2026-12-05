@@ -22,6 +22,7 @@ import os
 import time
 
 from bits_helpers.errors import BitsError, Refused
+from bits_helpers.log import debug
 
 MARKER = "MANIFESTS/orchestrator.json"
 
@@ -46,7 +47,8 @@ def _not_listed(s3, bucket):
     missing object to a client that may not list the bucket."""
     try:
         page = s3.list_objects_v2(Bucket=bucket, Prefix=MARKER, MaxKeys=1)
-    except Exception:                     # pylint: disable=broad-except
+    except Exception as exc:              # pylint: disable=broad-except
+        debug("bucket %s could not be listed: %s", bucket, exc)
         return False
     return not any(o.get("Key") == MARKER for o in page.get("Contents") or [])
 

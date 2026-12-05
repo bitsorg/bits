@@ -12,9 +12,9 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import (cvmfs_import, forge, manifest, monitor, nice_ladder,
-                          publish, sandbox, stale_boms, view, view_cmd,
-                          view_publish_cmd, workarea)
+from bits_helpers import (build_trust, cvmfs_import, cvmfs_publish, forge, manifest,
+                          monitor, nice_ladder, orchestrated, publish, sandbox,
+                          stale_boms, view, view_cmd, view_publish_cmd, workarea)
 
 
 class SwallowedErrorsTest(unittest.TestCase):
@@ -90,6 +90,19 @@ class SwallowedErrorsTest(unittest.TestCase):
     with patch("subprocess.run", side_effect=RuntimeError("bug")):
       with self.assertRaises(RuntimeError):
         cvmfs_import.harvest_display("zlib/1.3", "/m")
+
+  def test_store_probes_that_cannot_ask(self):
+    s3 = MagicMock()
+    s3.list_objects_v2.side_effect = OSError("timed out")
+    self.assertFalse(self._logged(lambda: orchestrated._not_listed(s3, "bucket"),
+                                  "bucket bucket could not be listed: timed out"))
+    with patch("urllib.request.urlopen", side_effect=OSError("no route")):
+      self.assertFalse(self._logged(lambda: build_trust._url_not_found("https://s/m.json"),
+                                    "https://s/m.json could not be asked: no route"))
+    session = MagicMock()
+    session.get.side_effect = OSError("refused")
+    self.assertEqual(self._logged(lambda: cvmfs_publish._prepub_health(session, "https://p"),
+                                  "prepub https://p did not answer its health check: refused"), {})
 
   def test_tool_probes_do_not_hide_an_unexpected_error(self):
     slow = subprocess.TimeoutExpired("tool", 5)

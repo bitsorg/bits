@@ -128,7 +128,8 @@ def _try_populate_refs(spec: dict, reference_sources: str, package: str) -> None
             prompt=False,
         )[1]
         spec["scm_refs"] = scm.parseRefs(output)
-    except Exception:
+    except Exception as exc:
+        debug("%s: its refs could not be listed: %s", package, exc)
         spec.setdefault("scm_refs", {})
 
 

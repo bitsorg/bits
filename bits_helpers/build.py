@@ -1683,8 +1683,8 @@ def make_scheduler(args, cfg, buildOrder, workDir):
           import psutil  # noqa: F401  (availability probe only)
           args.resourceMonitoring = True
           debug("Enabled resource monitoring (--builders > 1) to record build stats")
-        except Exception:  # pylint: disable=broad-except
-          debug("psutil unavailable; resource monitoring stays off")
+        except Exception as exc:  # pylint: disable=broad-except
+          debug("psutil unavailable (%s); resource monitoring stays off", exc)
 
     scheduler = Scheduler(args.builders, logDelegate=logger, buildStats=args.resources,
                           parallelDownloads=max(1, cfg.parallel_downloads),

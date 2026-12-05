@@ -389,7 +389,8 @@ def doStatus(args, parser) -> None:
             prompt=False,
         )[1]
         spec["scm_refs"] = scm.parseRefs(out)
-      except Exception:
+      except Exception as exc:
+        debug("%s: its refs could not be listed: %s", spec["package"], exc)
         spec.setdefault("scm_refs", {})
     else:
       spec.setdefault("scm_refs", {})

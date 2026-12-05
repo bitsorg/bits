@@ -186,7 +186,8 @@ def _url_not_found(url):
     urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=10).close()
   except urllib.error.HTTPError as exc:
     return exc.code == 404
-  except Exception:  # pylint: disable=broad-except
+  except Exception as exc:  # pylint: disable=broad-except
+    debug("%s could not be asked: %s", url, exc)
     return False
   return False
 
