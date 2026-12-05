@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from bits_helpers import download as dl
+from bits_helpers.errors import BitsError
 
 
 class NoShellTest(unittest.TestCase):
@@ -168,6 +169,28 @@ class UrllibTest(unittest.TestCase):
       self.assertFalse(dl.downloadUrllib2("https://example.org/x.tgz", self.work, self.work))
     self.assertEqual(os.listdir(self.work), [])          # no file, no .tmp left
     self.assertEqual(asked, [dl.URL_TIMEOUT])
+
+
+class MalformedUrlTest(unittest.TestCase):
+  """A source URL bits cannot use is an error for the user: one line at the
+  top of bits, and still catchable as a ValueError."""
+
+  def test_a_source_that_is_not_a_url(self):
+    work = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, work, True)
+    with self.assertRaises(dl.MalformedUrl) as raised:
+      dl.download("not-a-url-1.0.tar.gz", None, work)
+    self.assertIsInstance(raised.exception, BitsError)
+    self.assertIsInstance(raised.exception, ValueError)
+    self.assertEqual(raised.exception.message,
+                     "The following url is malformed: not-a-url-1.0.tar.gz.")
+
+  def test_a_url_that_lacks_a_parameter(self):
+    with self.assertRaises(dl.MalformedUrl) as raised:
+      dl.parseUrl("git://example.org/x?a=1", required=["obj"])
+    self.assertEqual(raised.exception.message,
+                     "The following parameters are missing from url "
+                     "git://example.org/x?a=1: ['obj']")
 
 
 if __name__ == "__main__":

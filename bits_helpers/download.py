@@ -18,6 +18,7 @@ import base64
 import hashlib
 from time import time, sleep
 from types import SimpleNamespace
+from bits_helpers.errors import InvalidValue
 from bits_helpers.log import error, warning, debug, info
 from bits_helpers.checksum import check_file
 from bits_helpers.files import write_atomic
@@ -108,12 +109,15 @@ urlRe = re.compile(r".*:.*/.*")
 urlAuthRe = re.compile(r'^(http(s|)://)([^:]+:[^@]+)@(.+)$')
 
 
-class MalformedUrl(Exception):
-    def __init__(self, url, missingParams=[]):
+class MalformedUrl(InvalidValue):
+    """A source URL that bits cannot parse, or that lacks a parameter it needs."""
+
+    def __init__(self, url, missingParams=()):
         if not missingParams:
-            self.args = ["ERROR: The following url is malformed: %(url)s." % locals()]
+            super().__init__("The following url is malformed: %s." % url)
         else:
-            self.args = ["ERROR: The following parameters are missing from url %(url)s: %(missingParams)s" % locals()]
+            super().__init__("The following parameters are missing from url %s: %s"
+                             % (url, missingParams))
 
 def format(s, **kwds):
     return s % kwds
