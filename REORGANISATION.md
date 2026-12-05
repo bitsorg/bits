@@ -357,15 +357,28 @@ or `Unavailable`; continuing needs an option whose name says so.
 
 ## Phase 8 — Directories and indentation (needs a quiet branch)
 
-One package per patch: `git mv`, then the import lines, then a stub at each old path.
+Decided 2026-12-05: the package is renamed to `bits` and moves to `src/bits`; the
+launchers stay in the repository root; console-backend stays where it is, as a
+separate distribution. The earlier phases above say `bits_helpers`, the name the
+code had when they were done.
+
+One package per patch: `git mv` to the final path under `src/bits`, then the import
+lines. No stub per module: the temporary `bits_helpers` alias in the root covers every
+old path. Where a package would have the name of a module, the module becomes the
+package's `__init__.py` (`trust`, `compliance`); the build package gets a name that
+does not collide with `build.py`.
 
 | Step | Package | Contents |
 |---|---|---|
-| 8.1 | `bits_helpers/store/` | the backends, `bits_store_sync`, `store_*`, `source_store`, `checksum_store`, `rev_index`, `packed_ledger` |
-| 8.2 | `bits_helpers/trust/` | `trust`, `certify`, `sign_console`, `orchestrated`, `httpsig`, `forge` |
-| 8.3 | `bits_helpers/cvmfs/` | the `cvmfs_*` modules without the prefix, `prepub` |
-| 8.4 | `bits_helpers/build/` | `build.py` and what phase 5 extracted, `workarea`, `sandbox`, `download`, `reuse_symlinks`; the shell scripts under `build/scripts/` |
-| 8.5 | `bits_helpers/compliance/` | `compliance`, `notice`, `sbom`, `spdx_ids` |
+| 8.0a | — | `paths.bits_dir()` and `PACKAGE_DIR` say where bits and its helper scripts are; the build template finds its scripts through `BITS_HELPERS_DIR`. `BITS_SCRIPT_DIR` keeps its meaning: where the `bits` launcher is. **Done** |
+| 8.0b | `src/bits/` | `bits_helpers` → `src/bits`, imported as `bits`; `pyproject.toml`, the launchers and the docs follow; `bits_helpers` in the root is a temporary alias that gives the same module objects. **Done** |
+| 8.0c | — | The tests and console-backend import `bits` |
+| 8.0d | — | Patches for the other repositories (`bits-console`, `cvmfs-testbed`, `atlas.bits`, `lhcb.bits`, `bits.bits`), then the alias is removed |
+| 8.1 | `src/bits/store/` | the backends, `bits_store_sync`, `store_*`, `source_store`, `checksum_store`, `rev_index`, `packed_ledger` |
+| 8.2 | `src/bits/trust/` | `trust`, `certify`, `sign_console`, `orchestrated`, `httpsig`, `forge` |
+| 8.3 | `src/bits/cvmfs/` | the `cvmfs_*` modules without the prefix, `prepub` |
+| 8.4 | `src/bits/` build package | `build.py` and what phase 5 extracted, `workarea`, `sandbox`, `download`, `reuse_symlinks`; the shell scripts under `build/scripts/` |
+| 8.5 | `src/bits/compliance/` | `compliance`, `notice`, `sbom`, `spdx_ids` |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
 | 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
 | 8.8 | Indentation to 2 spaces (D-2): one file per patch, whitespace only, right after a merge of `optimisation` so no fix is in flight for that file. `bits_helpers` first, then `console-backend/console_backend`. Test files are not converted |
