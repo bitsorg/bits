@@ -803,7 +803,8 @@ def bootstrap_default_config(args, work_dir: str) -> Optional[str]:
       list(default_spec.get("requires", []))
       + list(default_spec.get("build_requires", []))
     )
-  except Exception:  # pylint: disable=broad-except
+  except (AttributeError, TypeError):
+    # A recipe whose requires cannot be listed seeds no sibling providers.
     pass
   return checkout_dir
 

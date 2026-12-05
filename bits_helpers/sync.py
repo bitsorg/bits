@@ -871,7 +871,8 @@ class HttpRemoteSync(RemoteSync):
         if dest:
           try:
             os.unlink(tmp)
-          except Exception:
+          except OSError:
+            # The partial download was never created, or is already gone.
             pass
     if failed is not None:
       failed.append(url)

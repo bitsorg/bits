@@ -72,7 +72,8 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
       try:
         rmdir(join(buildWorkDir, "BUILD"))
         rmdir(join(workDir, "INSTALLROOT"))
-      except Exception:
+      except OSError:
+        # Best effort: a directory that cannot be removed stays where it is.
         pass
     # The install dir is present at the right hash, but that does NOT prove the
     # content tarball is in the write store: a store wipe (or the first publish

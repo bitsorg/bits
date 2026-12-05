@@ -750,6 +750,16 @@ class TestGitRemoteUrl(unittest.TestCase):
             url = _git_remote_url(td)
             self.assertEqual(url, "https://example.com/test.git")
 
+    def test_a_slow_git_gives_none(self):
+        slow = subprocess.TimeoutExpired("git", 10)
+        with patch("bits_helpers.manifest.subprocess.run", side_effect=slow):
+            self.assertIsNone(_git_remote_url("."))
+
+    def test_an_unexpected_error_is_not_hidden(self):
+        with patch("bits_helpers.manifest.subprocess.run", side_effect=RuntimeError("bug")):
+            with self.assertRaises(RuntimeError):
+                _git_remote_url(".")
+
 
 # ── source_checksums ──────────────────────────────────────────────────────────
 

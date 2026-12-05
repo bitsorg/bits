@@ -88,7 +88,8 @@ def _git_head(directory: str) -> Optional[str]:
         )
         if result.returncode == 0:
             return result.stdout.decode(errors="replace").strip() or None
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # No git, no such directory, or git took too long: the commit is unknown.
         pass
     return None
 

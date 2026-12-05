@@ -213,7 +213,8 @@ def _git_remote_url(directory: str):
             url = result.stdout.decode(errors="replace").strip()
             return url or None
         return None
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # No git, no such directory, or git took too long: the URL is unknown.
         return None
 
 
