@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The site's git mirror (bits_helpers.git_mirror): git's configuration for it, and
+"""The site's git mirror (bits.git_mirror): git's configuration for it, and
 bits' git commands through it, upstream again when they fail there."""
 
 import os
@@ -11,8 +11,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from bits_helpers import git as bits_git
-from bits_helpers import git_mirror
+from bits import git as bits_git
+from bits import git_mirror
 
 
 class Health(BaseHTTPRequestHandler):
@@ -55,7 +55,7 @@ class GitMirrorTest(unittest.TestCase):
       self.assertEqual(git_mirror.configured(), "")                               # set empty: off
 
   def test_cern_default(self):
-    from bits_helpers import site
+    from bits import site
     self.assertEqual(site.get("store.git"), "https://bits.cern.ch:8444/git")
 
   def test_answers_asked_once(self):

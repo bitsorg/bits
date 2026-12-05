@@ -10,7 +10,7 @@ import unittest
 from argparse import Namespace
 from unittest import mock
 
-from bits_helpers import build, build_revision, build_package, build_reuse
+from bits import build, build_revision, build_package, build_reuse
 
 
 def a_spec(**more):
@@ -45,17 +45,17 @@ class TestPackageEnvironment(unittest.TestCase):
     return dict(pairs), pairs, bits_dir, cli_names, as_dict
 
   def test_in_a_container_the_helper_scripts_are_under_the_bits_mount(self):
-    from bits_helpers import paths
+    from bits import paths
     env, _, bits_dir, _, _ = self.env(args=some_args(docker=True))
     self.assertEqual(env["BITS_SCRIPT_DIR"], "/bits")
     self.assertEqual(env["BITS_HELPERS_DIR"],
                      "/bits/" + os.path.relpath(paths.PACKAGE_DIR, bits_dir))
 
   def test_bits_dir_is_above_src_in_a_checkout_and_beside_an_installed_copy(self):
-    from bits_helpers import paths
+    from bits import paths
     for package_dir, expected in (("/opt/bits/src/bits", "/opt/bits"),
                                   ("/usr/lib/python3/site-packages/bits", "/usr/lib/python3/site-packages"),
-                                  ("/opt/bits/bits_helpers", "/opt/bits")):
+                                  ("/opt/tool/helpers", "/opt/tool")):
       with mock.patch.object(paths, "PACKAGE_DIR", package_dir):
         self.assertEqual(paths.bits_dir(), expected)
 
@@ -365,11 +365,11 @@ class TestReuseFromSymlinks(Settled):
 
   def reuse(self, linked, existing=None, stage=None):
     spec = self.spec()
-    with mock.patch("bits_helpers.reuse_symlinks.select_symlink_package", return_value=linked), \
-         mock.patch("bits_helpers.reuse_symlinks.matching_local_install", return_value=existing), \
-         mock.patch("bits_helpers.reuse_symlinks.stage_reused_package", side_effect=stage,
+    with mock.patch("bits.reuse_symlinks.select_symlink_package", return_value=linked), \
+         mock.patch("bits.reuse_symlinks.matching_local_install", return_value=existing), \
+         mock.patch("bits.reuse_symlinks.stage_reused_package", side_effect=stage,
                     return_value="/w/arch/zlib/1.3-7") as self.stage, \
-         mock.patch("bits_helpers.reuse_symlinks.stage_hook_scripts", return_value=[]), \
+         mock.patch("bits.reuse_symlinks.stage_hook_scripts", return_value=[]), \
          mock.patch.object(build_reuse, "dieOnError") as self.die:
       return build_reuse.reuse_from_symlinks("zlib", spec, a_cfg(symlink_policy="strict"), self.args, self.work), spec
 
@@ -402,7 +402,7 @@ class TestReuseFromOverlay(Settled):
   def reuse(self, module="zlib/1.3-7", spec=None, **cfg):
     spec = spec or self.spec(remote_revision_hash="r" * 40)
     cfg = a_cfg(**dict(dict(reuse_overlay="/overlay", build_local=None, reuse_policy="strict"), **cfg))
-    with mock.patch("bits_helpers.cvmfs_import.overlay_reuse_module", return_value=module) as self.asked:
+    with mock.patch("bits.cvmfs_import.overlay_reuse_module", return_value=module) as self.asked:
       return build_reuse.reuse_from_overlay(spec, cfg, self.args, self.work), spec
 
   def test_a_module_of_the_overlay_settles_the_package(self):
@@ -485,7 +485,7 @@ class TestFindReusableTarball(Settled):
     with mock.patch.object(build_reuse, "fetch_cached_tarball", return_value={"on disk"}) as self.fetch, \
          mock.patch.object(build_reuse, "gate_tarball_by_signature") as self.gate, \
          mock.patch.object(build_reuse, "fall_back_to_local_hash", return_value=fallback) as self.fallback, \
-         mock.patch("bits_helpers.store_integrity.verify_tarball_checksum") as self.integrity:
+         mock.patch("bits.store_integrity.verify_tarball_checksum") as self.integrity:
       return build_reuse.find_reusable_tarball(spec, self.args, self.cfg, self.work, self.store, self.work, None)
 
   def test_fetch_then_gate_then_fall_back(self):
@@ -511,7 +511,7 @@ class TestFindReusableTarball(Settled):
     with mock.patch.object(build_reuse, "fetch_cached_tarball", side_effect=self.fetch_sets), \
          mock.patch.object(build_reuse, "gate_tarball_by_signature"), \
          mock.patch.object(build_reuse, "fall_back_to_local_hash", return_value=False), \
-         mock.patch("bits_helpers.store_integrity.verify_tarball_checksum") as integrity:
+         mock.patch("bits.store_integrity.verify_tarball_checksum") as integrity:
       build_reuse.find_reusable_tarball(spec, self.args, a_cfg(store_integrity=False), self.work, self.store, self.work, None)
       integrity.assert_not_called()
       build_reuse.find_reusable_tarball(spec, self.args, a_cfg(store_integrity=True), self.work, self.store, self.work, None)
@@ -622,8 +622,8 @@ class TestRequeueSkippedDependencies(Settled):
     self.ctx = Namespace(skipped=set(skipped), planned={"zlib": planned}, full_order=["cmake", "gcc", "zlib"],
                          build_order=["ROOT"])
     with mock.patch.object(build_reuse._plan, "needed", return_value={"cmake", "zlib"}), \
-         mock.patch("bits_helpers.store_cache.StoreCache") as self.cache, \
-         mock.patch("bits_helpers.store_cache.store_id", return_value="s"), \
+         mock.patch("bits.store_cache.StoreCache") as self.cache, \
+         mock.patch("bits.store_cache.store_id", return_value="s"), \
          mock.patch.object(build_reuse, "warning"):
       return build_reuse.requeue_skipped_dependencies("zlib", spec, self.specs, self.args, self.work, self.store, self.ctx)
 

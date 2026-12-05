@@ -21,8 +21,8 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import certify, trust, sign_cmd
-from bits_helpers.errors import InvalidValue, ToolFailed
+from bits import certify, trust, sign_cmd
+from bits.errors import InvalidValue, ToolFailed
 
 
 class _SignHandler(http.server.BaseHTTPRequestHandler):
@@ -185,7 +185,7 @@ class TestCertifyViaProxy(TestSignViaProxy):
         d = tempfile.mkdtemp()
         try:
             out = os.path.join(d, "common.json")
-            with patch("bits_helpers.certify.trust.load_key_policy",
+            with patch("bits.certify.trust.load_key_policy",
                        return_value=None):
                 op, sp = certify.certify([self._bom(d)], None, out, probe=None,
                                          sign_proxy=(self.url, "gate-token"))
@@ -205,7 +205,7 @@ class TestCertifyViaProxy(TestSignViaProxy):
         d = tempfile.mkdtemp()
         try:
             out = os.path.join(d, "common.json")
-            with patch("bits_helpers.certify.trust.load_key_policy",
+            with patch("bits.certify.trust.load_key_policy",
                        return_value={"default": []}):
                 with self.assertRaises(certify.CertifyError):
                     certify.certify([self._bom(d)], None, out, probe=None,
@@ -235,7 +235,7 @@ class TestCertifyCLIViaProxy(TestSignViaProxy):
         os.environ["BITS_SIGN_PROXY_TOKEN"] = "gate-token"
         try:
             args = self._args(d, signViaProxy=True, signProxyUrl=self.url)
-            with patch("bits_helpers.certify.trust.load_key_policy", return_value=None):
+            with patch("bits.certify.trust.load_key_policy", return_value=None):
                 sign_cmd.doSign(args, _FakeParser())
             op = os.path.join(d, "common-slc7_x86-64.json")
             with open(op, "rb") as fh:

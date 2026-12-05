@@ -11,15 +11,15 @@ from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
 
-from bits_helpers import sync
-from bits_helpers.checksum import tarball_checksum
-from bits_helpers.utilities import resolve_store_path
+from bits import sync
+from bits.checksum import tarball_checksum
+from bits.utilities import resolve_store_path
 
 ARCH, H = "el9", "ab" * 20
 SPEC = {"package": "zlib", "version": "1", "revision": "1", "hash": H, "redistributable": True}
 
 
-@patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class UploadRaceTest(unittest.TestCase):
   def upload(self, other):
     work = tempfile.mkdtemp()

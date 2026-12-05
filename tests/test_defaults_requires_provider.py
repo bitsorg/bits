@@ -47,8 +47,8 @@ from unittest.mock import MagicMock, patch, call
 
 # ── path setup ────────────────────────────────────────────────────────────────
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bits_helpers.defaults import parseDefaults
-from bits_helpers.recipe import parseRecipe, getRecipeReader
+from bits.defaults import parseDefaults
+from bits.recipe import parseRecipe, getRecipeReader
 
 
 # ---------------------------------------------------------------------------
@@ -217,8 +217,8 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
     def _write_recipe(self, name: str, yaml_header: str) -> str:
         return _write_sh(self.config_dir, name, yaml_header)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.repo_provider._add_to_bits_path")
+    @patch("bits.repo_provider.clone_or_update_provider")
     def test_provider_in_defaults_requires_is_cloned_when_seeded(
             self, mock_clone, mock_add):
         """When doBuild seeds the scan with defaults_provider_seed,
@@ -236,7 +236,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
             provides_repository: true
         """))
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.repo_provider import fetch_repo_providers_iteratively
 
         # The user only builds "zlib"; defaults requires ["myorg-recipes"]
         # doBuild adds "myorg-recipes" to the seed → packages + seed below
@@ -257,8 +257,8 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
         self.assertEqual(spec_arg["package"], "myorg-recipes")
         self.assertIn(checkout, result)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.repo_provider._add_to_bits_path")
+    @patch("bits.repo_provider.clone_or_update_provider")
     def test_provider_not_cloned_without_seed(self, mock_clone, mock_add):
         """Without the seed, a provider only in defaults requires is NOT found."""
         self._write_recipe("myorg-recipes", textwrap.dedent("""\
@@ -269,7 +269,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
             provides_repository: true
         """))
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.repo_provider import fetch_repo_providers_iteratively
 
         # User only builds "zlib"; no seed → myorg-recipes never visited
         result = fetch_repo_providers_iteratively(
@@ -284,8 +284,8 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
         mock_clone.assert_not_called()
         self.assertEqual(result, {})
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.repo_provider._add_to_bits_path")
+    @patch("bits.repo_provider.clone_or_update_provider")
     def test_non_provider_in_defaults_requires_no_error(self, mock_clone, mock_add):
         """A normal (non-provider) package in defaults requires is skipped
         silently by the provider scanner — no exception is raised."""
@@ -297,7 +297,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
             tag: v3.28
         """))
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.repo_provider import fetch_repo_providers_iteratively
 
         # Should complete without error; cmake is visited but not cloned
         result = fetch_repo_providers_iteratively(
@@ -312,13 +312,13 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
         mock_clone.assert_not_called()
         self.assertEqual(result, {})
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.repo_provider._add_to_bits_path")
+    @patch("bits.repo_provider.clone_or_update_provider")
     def test_backward_compat_empty_seed_unchanged_behaviour(
             self, mock_clone, mock_add):
         """When defaults has no requires, the seed is empty and behaviour is
         identical to the pre-feature code (only user packages are walked)."""
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.repo_provider import fetch_repo_providers_iteratively
 
         defaults_seed = []  # no requires in defaults
 
@@ -353,8 +353,8 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.repo_provider._add_to_bits_path")
+    @patch("bits.repo_provider.clone_or_update_provider")
     def test_full_pipeline_provider_in_defaults_requires(
             self, mock_clone, mock_add):
         """A provider listed in defaults requires is cloned when the seed from
@@ -397,7 +397,7 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
             + list(defaultsMeta.get("build_requires", []))
         )
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.repo_provider import fetch_repo_providers_iteratively
 
         result = fetch_repo_providers_iteratively(
             packages          = ["zlib"] + defaults_provider_seed,
@@ -413,8 +413,8 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
         self.assertIn(checkout, result)
         self.assertEqual(result[checkout][0], "org-recipes")
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.repo_provider._add_to_bits_path")
+    @patch("bits.repo_provider.clone_or_update_provider")
     def test_full_pipeline_no_requires_no_extra_clone(self, mock_clone, mock_add):
         """Existing defaults files without requires: backward-compat check."""
         defaults_yaml = textwrap.dedent("""\
@@ -439,7 +439,7 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
         )
         self.assertEqual(defaults_provider_seed, [])  # seed is empty
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.repo_provider import fetch_repo_providers_iteratively
 
         result = fetch_repo_providers_iteratively(
             packages          = ["zlib"] + defaults_provider_seed,
@@ -486,8 +486,8 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
 
     def _call_getPackageList(self, packages, overrides=None, architecture="slc7_x86-64"):
         """Thin wrapper around getPackageList using the test config dir."""
-        from bits_helpers.packages import getPackageList
-        from bits_helpers.cmd import getstatusoutput
+        from bits.packages import getPackageList
+        from bits.cmd import getstatusoutput
 
         specs = {}
         result = getPackageList(
@@ -642,11 +642,11 @@ class TestBootstrapStashesProviderRequires(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.repo_provider._add_to_bits_path")
+    @patch("bits.repo_provider.clone_or_update_provider")
     def test_org_pointer_requires_are_stashed(self, mock_clone, mock_add):
         from argparse import Namespace
-        from bits_helpers.repo_provider import bootstrap_default_config
+        from bits.repo_provider import bootstrap_default_config
 
         # alice.bits.sh in the bits-providers checkout: the org-pointer provider
         # recipe, which requires the alidist.bits provider repo.
@@ -698,11 +698,11 @@ class TestProviderVersionConflictWarning(unittest.TestCase):
         """))
         _write_sh(self.config_dir, "consumer",
                   "package: consumer\nversion: '1'\nrequires:\n  - %s\n" % consumer_requires)
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
-        with patch("bits_helpers.repo_provider.clone_or_update_provider",
+        from bits.repo_provider import fetch_repo_providers_iteratively
+        with patch("bits.repo_provider.clone_or_update_provider",
                    return_value=(checkout, "abc1234")), \
-             patch("bits_helpers.repo_provider._add_to_bits_path"), \
-             patch("bits_helpers.repo_provider.warning") as mock_warn:
+             patch("bits.repo_provider._add_to_bits_path"), \
+             patch("bits.repo_provider.warning") as mock_warn:
             fetch_repo_providers_iteratively(
                 packages=["myprov", "consumer"], config_dir=self.config_dir,
                 work_dir=self.work_dir,

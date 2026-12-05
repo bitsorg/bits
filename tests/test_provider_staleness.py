@@ -15,7 +15,7 @@ import unittest
 from collections import OrderedDict
 from unittest.mock import MagicMock, call, patch
 
-from bits_helpers.repo_provider import (
+from bits.repo_provider import (
     _provider_cache_root,
     clone_or_update_provider,
 )
@@ -75,9 +75,9 @@ class TestProviderStalenessCheck(unittest.TestCase):
 
     # ── Core staleness-check behaviour ────────────────────────────────────
 
-    @patch("bits_helpers.repo_provider.updateReferenceRepoSpec")
-    @patch("bits_helpers.repo_provider.logged_scm")
-    @patch("bits_helpers.repo_provider.Git")
+    @patch("bits.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.repo_provider.logged_scm")
+    @patch("bits.repo_provider.Git")
     def test_mirror_always_refreshed_when_cache_exists(
             self, MockGit, mock_logged_scm, mock_update_ref):
         """When a 'latest' symlink exists, fetch=True regardless of fetch_repos."""
@@ -103,9 +103,9 @@ class TestProviderStalenessCheck(unittest.TestCase):
             "an existing cached checkout",
         )
 
-    @patch("bits_helpers.repo_provider.updateReferenceRepoSpec")
-    @patch("bits_helpers.repo_provider.logged_scm")
-    @patch("bits_helpers.repo_provider.Git")
+    @patch("bits.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.repo_provider.logged_scm")
+    @patch("bits.repo_provider.Git")
     def test_no_cache_respects_fetch_repos_false(
             self, MockGit, mock_logged_scm, mock_update_ref):
         """On the first run (no cache) fetch_repos=False is respected."""
@@ -128,9 +128,9 @@ class TestProviderStalenessCheck(unittest.TestCase):
             "and no cached checkout exists",
         )
 
-    @patch("bits_helpers.repo_provider.updateReferenceRepoSpec")
-    @patch("bits_helpers.repo_provider.logged_scm")
-    @patch("bits_helpers.repo_provider.Git")
+    @patch("bits.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.repo_provider.logged_scm")
+    @patch("bits.repo_provider.Git")
     def test_no_cache_with_fetch_repos_true_fetches(
             self, MockGit, mock_logged_scm, mock_update_ref):
         """fetch_repos=True always fetches, cache-or-not."""
@@ -150,9 +150,9 @@ class TestProviderStalenessCheck(unittest.TestCase):
 
     # ── New-version detection ──────────────────────────────────────────────
 
-    @patch("bits_helpers.repo_provider.updateReferenceRepoSpec")
-    @patch("bits_helpers.repo_provider.logged_scm")
-    @patch("bits_helpers.repo_provider.Git")
+    @patch("bits.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.repo_provider.logged_scm")
+    @patch("bits.repo_provider.Git")
     def test_upstream_update_triggers_new_clone(
             self, MockGit, mock_logged_scm, mock_update_ref):
         """If the upstream tag moved to a new commit, a fresh clone is performed."""
@@ -184,9 +184,9 @@ class TestProviderStalenessCheck(unittest.TestCase):
         with open(marker) as fh:
             self.assertEqual(fh.read().strip(), new_commit)
 
-    @patch("bits_helpers.repo_provider.updateReferenceRepoSpec")
-    @patch("bits_helpers.repo_provider.logged_scm")
-    @patch("bits_helpers.repo_provider.Git")
+    @patch("bits.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.repo_provider.logged_scm")
+    @patch("bits.repo_provider.Git")
     def test_cache_hit_still_skips_clone_when_hash_unchanged(
             self, MockGit, mock_logged_scm, mock_update_ref):
         """When the upstream hash hasn't changed, no clone is performed."""

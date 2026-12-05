@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers.manifest — incremental build manifest.
+"""Tests for bits.manifest — incremental build manifest.
 
 Coverage:
     BuildManifest.__init__      — file created, schema correct, status in_progress
@@ -27,7 +27,7 @@ from unittest.mock import patch, MagicMock
 # Ensure the repo root is on sys.path.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits_helpers.manifest import BuildManifest, _git_remote_url, _now_iso
+from bits.manifest import BuildManifest, _git_remote_url, _now_iso
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -282,7 +282,7 @@ class TestManifestInit(unittest.TestCase):
 
     def test_atomic_write_used(self):
         real_replace = os.replace
-        with patch("bits_helpers.manifest.os.replace") as mock_replace:
+        with patch("bits.manifest.os.replace") as mock_replace:
             mock_replace.side_effect = real_replace
             m = _make_manifest(self.tmp)
             self.assertTrue(mock_replace.called)
@@ -313,7 +313,7 @@ class TestAddProviders(unittest.TestCase):
         m = _make_manifest(self.tmp)
         checkout = os.path.join(self.tmp, "prov1")
         os.makedirs(checkout, exist_ok=True)
-        with patch("bits_helpers.manifest._git_remote_url", return_value="https://example.com/repo"):
+        with patch("bits.manifest._git_remote_url", return_value="https://example.com/repo"):
             m.add_providers({checkout: ("my-provider", "deadbeef" * 5)})
         data = self._load(m)
         self.assertEqual(len(data["providers"]), 1)
@@ -329,7 +329,7 @@ class TestAddProviders(unittest.TestCase):
             d = os.path.join(self.tmp, "prov%d" % i)
             os.makedirs(d, exist_ok=True)
             dirs[d] = ("provider-%d" % i, "aa%02d" % i * 20)
-        with patch("bits_helpers.manifest._git_remote_url", return_value=None):
+        with patch("bits.manifest._git_remote_url", return_value=None):
             m.add_providers(dirs)
         data = self._load(m)
         self.assertEqual(len(data["providers"]), 3)
@@ -493,7 +493,7 @@ class TestAddPackage(unittest.TestCase):
     def test_packages_are_written_at_most_every_few_seconds(self):
         """The whole manifest is written each time: not for every package (quadratic)."""
         from unittest import mock
-        import bits_helpers.manifest as manifest_mod
+        import bits.manifest as manifest_mod
         clock = [1000.0]
         with mock.patch.object(manifest_mod.time, "monotonic", lambda: clock[0]):
             m = _make_manifest(self.tmp)
@@ -521,9 +521,9 @@ class TestAddPackage(unittest.TestCase):
         with open(tar, "wb") as f:
             f.write(b"bytes")
         m = _make_manifest(self.tmp)
-        from bits_helpers.utilities import _file_id
+        from bits.utilities import _file_id
         spec = dict(_make_spec(pkg="Reused"), _checked_tarball=(_file_id(tar), "sha256:cc"))
-        with mock.patch("bits_helpers.checksum.checksum_file", side_effect=AssertionError):
+        with mock.patch("bits.checksum.checksum_file", side_effect=AssertionError):
             m.add_package(spec, "from_store", tar)
         other = os.path.join(self.tmp, "q.tar.gz")             # another file: hashed
         with open(other, "wb") as f:
@@ -718,7 +718,7 @@ class TestLatestSymlink(unittest.TestCase):
             @classmethod
             def now(cls, tz=None):
                 return fixed
-        with patch("bits_helpers.manifest.datetime", _Clock):
+        with patch("bits.manifest.datetime", _Clock):
             m1, m2 = _make_manifest(self.tmp), _make_manifest(self.tmp)
         self.assertNotEqual(m1.path, m2.path)
         m1.add_package(_make_spec(pkg="A"), "already_installed")
@@ -752,11 +752,11 @@ class TestGitRemoteUrl(unittest.TestCase):
 
     def test_a_slow_git_gives_none(self):
         slow = subprocess.TimeoutExpired("git", 10)
-        with patch("bits_helpers.manifest.subprocess.run", side_effect=slow):
+        with patch("bits.manifest.subprocess.run", side_effect=slow):
             self.assertIsNone(_git_remote_url("."))
 
     def test_an_unexpected_error_is_not_hidden(self):
-        with patch("bits_helpers.manifest.subprocess.run", side_effect=RuntimeError("bug")):
+        with patch("bits.manifest.subprocess.run", side_effect=RuntimeError("bug")):
             with self.assertRaises(RuntimeError):
                 _git_remote_url(".")
 

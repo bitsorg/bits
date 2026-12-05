@@ -22,7 +22,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import build, build_trust, certify, trust, build_revision
+from bits import build, build_trust, certify, trust, build_revision
 
 
 def _pkg(package, h, sha, rev, arch="x86_64-el9", version="3.3.10"):
@@ -107,12 +107,12 @@ class TestTrustUnavailable(unittest.TestCase):
 
     @contextlib.contextmanager
     def _no_trust(self):
-        """bits_helpers.trust cannot be imported, even where it already was."""
+        """bits.trust cannot be imported, even where it already was."""
         import sys
         import bits
         loaded = bits.__dict__.pop("trust", None)
         try:
-            with patch.dict(sys.modules, {"bits.trust": None, "bits_helpers.trust": None}):
+            with patch.dict(sys.modules, {"bits.trust": None}):
                 yield
         finally:
             if loaded is not None:
@@ -212,7 +212,7 @@ class TestStoreRevisionRecords(unittest.TestCase):
                 "remote_hashes": list(hashes), "local_hashes": []}
 
     def _seed_local(self, pkg_hash, name):
-        from bits_helpers.utilities import resolve_store_path
+        from bits.utilities import resolve_store_path
         d = os.path.join(self.tmp, resolve_store_path(self.ARCH, pkg_hash))
         os.makedirs(d, exist_ok=True)
         if name:
@@ -352,7 +352,7 @@ class TestPrefetchPackage(unittest.TestCase):
         self.assertNotIn("prefetched_tarballs", spec)
 
     def test_fetches_the_tarball_into_its_hash_dir(self):
-        from bits_helpers.utilities import resolve_store_path
+        from bits.utilities import resolve_store_path
         h = "a888a899"
         spec = {"package": "bzip2", "version": "1.0.6", "hash": h,
                 "is_devel_pkg": False}

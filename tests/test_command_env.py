@@ -12,7 +12,7 @@ import os
 import tokenize
 import unittest
 
-import bits_helpers
+import bits
 
 RUNNERS = {"run", "Popen", "call", "check_call", "check_output", "getoutput",
            "getstatusoutput", "execute"}
@@ -58,7 +58,7 @@ def commands_without_env(path):
 class TestCommandEnvironment(unittest.TestCase):
   def test_every_command_without_env_is_reviewed(self):
     found = {}
-    for path in sorted(glob.glob(os.path.join(os.path.dirname(bits_helpers.__file__), "*.py"))):
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(bits.__file__), "*.py"))):
       name = os.path.basename(path)
       count = 0 if name == "cmd.py" else commands_without_env(path)   # cmd.py's take env= from the caller
       if count:

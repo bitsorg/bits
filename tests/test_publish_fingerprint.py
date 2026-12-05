@@ -11,8 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from bits_helpers.checksum import checksum_file
-import bits_helpers.cvmfs_publish as cp
+from bits.checksum import checksum_file
+import bits.cvmfs_publish as cp
 
 
 class FingerprintTest(unittest.TestCase):

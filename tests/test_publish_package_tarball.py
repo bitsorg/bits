@@ -13,9 +13,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits_helpers import publish, publish_cmd
-from bits_helpers.checksum import checksum_file
-from bits_helpers.errors import BitsError, Refused
+from bits import publish, publish_cmd
+from bits.checksum import checksum_file
+from bits.errors import BitsError, Refused
 
 H = "5a" * 20
 PP = "el9/zlib/1.3-1"
@@ -96,8 +96,8 @@ class TarballTest(unittest.TestCase):
       published.update({os.path.relpath(os.path.join(dp, f), tree): read(os.path.join(dp, f))
                         for dp, _d, fs in os.walk(tree) for f in fs})
     with patch.object(publish_cmd, "_find_installroot", return_value=self.root), \
-         patch("bits_helpers.cvmfs_publish.signed_index", return_value=signed or {}) as idx, \
-         patch("bits_helpers.cvmfs_publish.fetch_store_tarball", fetch), \
+         patch("bits.cvmfs_publish.signed_index", return_value=signed or {}) as idx, \
+         patch("bits.cvmfs_publish.fetch_store_tarball", fetch), \
          patch.object(publish_cmd, "_publish_tree", publish_tree):
       publish_cmd.doPublish(args, Parser())
     if not dry_run:
@@ -192,7 +192,7 @@ class TarballTest(unittest.TestCase):
     tar = os.path.join(self.work, "TARS", "el9", "store", H[:2], H, "foo-1.0-1.el9.tar.gz")
     write(tar, "")
     self.record(checksum_file(tar), package="foo")
-    with patch("bits_helpers.cvmfs_publish.signed_index", return_value={}):
+    with patch("bits.cvmfs_publish.signed_index", return_value={}):
       got = publish_cmd._package_tarball(SimpleNamespace(), self.work, root, "externals/foo",
                                      "1.0-1", os.path.join(self.work, "fetch"))
     self.assertEqual(got, tar)

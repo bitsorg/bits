@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import download as dl
-from bits_helpers.errors import BitsError
+from bits import download as dl
+from bits.errors import BitsError
 
 
 class NoShellTest(unittest.TestCase):
@@ -56,7 +56,7 @@ class NoShellTest(unittest.TestCase):
     with tarfile.open(os.path.join(out, "repov1.tar.gz")) as tf:
       self.assertEqual(sorted(tf.getnames()), ["repov1", "repov1/hello.txt"])
     for bad in ("main/v1;touch pwned", "main/v1$(touch pwned)", "main/--help"):
-      with patch("bits_helpers.download.warning"):
+      with patch("bits.download.warning"):
         self.assertFalse(dl.downloadGit("git+file://%s?obj=%s" % (repo, bad), out, self.work))
     self.assertFalse(os.path.exists(os.path.join(self.work, "pwned")))
 
@@ -67,7 +67,7 @@ class NoShellTest(unittest.TestCase):
     def opened(url, **kw):
       asked.append((url, kw.get("timeout")))
       raise OSError("offline")
-    with patch("bits_helpers.download.urlopen", side_effect=opened):
+    with patch("bits.download.urlopen", side_effect=opened):
       with self.assertRaises(OSError):
         dl.downloadPip("pip://flask/3.1.1?output=/flask-3.1.1.tar.gz", self.work, self.work)
     self.assertEqual(asked[-1], ("https://pypi.org/pypi/flask/json", dl.URL_TIMEOUT))
@@ -76,9 +76,9 @@ class NoShellTest(unittest.TestCase):
     import subprocess
     out = os.path.join(self.work, "out")
     os.makedirs(out)
-    with patch("bits_helpers.download.downloadUrllib2", return_value=False), \
-         patch("bits_helpers.download.urlopen", side_effect=OSError("offline")), \
-         patch("bits_helpers.download.warning") as warned:
+    with patch("bits.download.downloadUrllib2", return_value=False), \
+         patch("bits.download.urlopen", side_effect=OSError("offline")), \
+         patch("bits.download.warning") as warned:
       for opts in ("pip=touch pwned;pip", "pip=/bin/sh", "pip=/usr/bin/pipewire", "pip=bin/pip"):
         self.assertFalse(dl.downloadPip("pip://flask/3.1.1?%s&pip_options=--only-binary=:all:&output=/f.tgz"
                                         % opts, out, self.work))
@@ -150,7 +150,7 @@ class UrllibTest(unittest.TestCase):
     def urlopen(req, *a, **kw):
       seen.append((req.full_url, req.get_header("Authorization")))
       return io.BytesIO(b"data")
-    with patch("bits_helpers.download.urlopen", side_effect=urlopen):
+    with patch("bits.download.urlopen", side_effect=urlopen):
       self.assertTrue(dl.downloadUrllib2("https://user:pw@example.org/x.tgz", self.work, self.work))
     self.assertEqual(seen, [("https://example.org/x.tgz", "Basic dXNlcjpwdw==")])
 
@@ -165,7 +165,7 @@ class UrllibTest(unittest.TestCase):
     def urlopen(req, *a, **kw):
       asked.append(kw.get("timeout"))
       return Cut(b"only")
-    with patch("bits_helpers.download.urlopen", side_effect=urlopen):
+    with patch("bits.download.urlopen", side_effect=urlopen):
       self.assertFalse(dl.downloadUrllib2("https://example.org/x.tgz", self.work, self.work))
     self.assertEqual(os.listdir(self.work), [])          # no file, no .tmp left
     self.assertEqual(asked, [dl.URL_TIMEOUT])

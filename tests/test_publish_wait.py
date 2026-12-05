@@ -5,7 +5,7 @@
 import unittest
 from unittest import mock
 
-import bits_helpers.cvmfs_publish as cp
+import bits.cvmfs_publish as cp
 
 
 class WaitTest(unittest.TestCase):
@@ -19,7 +19,7 @@ class WaitTest(unittest.TestCase):
       return "published"
     lines = []
     jobs = [("j1", "a"), ("j2", "b"), ("j3", "c"), ("j4", "d")]
-    with mock.patch("bits_helpers.prepub.poll_job", poll), \
+    with mock.patch("bits.prepub.poll_job", poll), \
          mock.patch.object(cp.time, "monotonic", lambda: clock[0]):
       rc = cp._wait_for({"prepub_url": "u", "token": "t", "wait_timeout": 600}, jobs,
                         lines.extend)
@@ -32,7 +32,7 @@ class WaitTest(unittest.TestCase):
     def poll(url, token, jid, timeout, **kw):
       raise SystemExit("Timeout waiting for job %s" % jid)
     lines = []
-    with mock.patch("bits_helpers.prepub.poll_job", poll):
+    with mock.patch("bits.prepub.poll_job", poll):
       rc = cp._wait_for({"prepub_url": "u", "token": "t", "wait_timeout": 0}, [("j", "a")],
                         lines.extend)
     self.assertEqual(rc, 1)

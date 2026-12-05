@@ -5,7 +5,7 @@ bits' environment, as `docker run -e NAME` does, never written on a command line
 
 import unittest
 
-from bits_helpers.utilities import cli_environment
+from bits.utilities import cli_environment
 
 
 class CliEnvironmentTest(unittest.TestCase):

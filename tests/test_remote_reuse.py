@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import build, build_revision
+from bits import build, build_revision
 
 
 class TestRemoteReuse(unittest.TestCase):

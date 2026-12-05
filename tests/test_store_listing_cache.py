@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import build_revision, plan
+from bits import build_revision, plan
 
 
 class _Helper:
@@ -102,8 +102,8 @@ class TestForeseenCoversTheCounter(unittest.TestCase):
     args = type("A", (), {"defaults": ["release"], "architecture": "x86_64-el9",
                           "dryRun": dry_run})()
     with patch.object(plan, "classify", return_value=(state, "aa", revision)), \
-         patch("bits_helpers.hashing.storeHashes"), \
-         patch("bits_helpers.build.storeHook"):
+         patch("bits.hashing.storeHashes"), \
+         patch("bits.build.storeHook"):
       return plan._foreseen(["fftw"], specs, args, "x86_64-el9", "/nonexistent", False)
 
   def test_a_localn_reuse_is_foreseen(self):

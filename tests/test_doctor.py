@@ -11,8 +11,8 @@ from argparse import Namespace
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
-from bits_helpers.errors import BitsError
-from bits_helpers.doctor import (
+from bits.errors import BitsError
+from bits.doctor import (
     FAIL,
     PASS,
     SKIP,
@@ -28,7 +28,7 @@ from bits_helpers.doctor import (
     _run_check_store_checks,
     _run_runner_checks,
 )
-from bits_helpers.doctor_cmd import _emit_check_store_json, _emit_check_store_text, doDoctor
+from bits.doctor_cmd import _emit_check_store_json, _emit_check_store_text, doDoctor
 
 # ── Recipe stubs (unchanged) ───────────────────────────────────────────────────
 
@@ -97,15 +97,15 @@ class _Ends:
 
 class DoctorTestCase(unittest.TestCase):
 
-    @patch("bits_helpers.doctor.warning", new=MagicMock())   # the checks' own messages
-    @patch("bits_helpers.doctor.error", new=MagicMock())
-    @patch("bits_helpers.doctor_cmd.banner")
-    @patch("bits_helpers.doctor_cmd.warning")
-    @patch("bits_helpers.doctor_cmd.error")
-    @patch("bits_helpers.doctor_cmd.exists")
-    @patch("bits_helpers.paths.exists")
-    @patch("bits_helpers.defaults.exists")
-    @patch("bits_helpers.recipe.open")
+    @patch("bits.doctor.warning", new=MagicMock())   # the checks' own messages
+    @patch("bits.doctor.error", new=MagicMock())
+    @patch("bits.doctor_cmd.banner")
+    @patch("bits.doctor_cmd.warning")
+    @patch("bits.doctor_cmd.error")
+    @patch("bits.doctor_cmd.exists")
+    @patch("bits.paths.exists")
+    @patch("bits.defaults.exists")
+    @patch("bits.recipe.open")
     def test_doctor(self, mockOpen, mockUtilitiesExists, mockPathsExists, mockDoctorExists,
                     mockPrintError, mockPrintWarning, mockPrintBanner):
         recipes = lambda: {
@@ -219,7 +219,7 @@ class TestCheckCompiler(unittest.TestCase):
     def test_fail_when_no_compiler_on_path(self):
         # Patch the underlying 'which' calls inside _check_compiler so every
         # compiler probe reports not found.
-        with patch("bits_helpers.doctor.getstatusoutput", return_value=(127, "not found")):
+        with patch("bits.doctor.getstatusoutput", return_value=(127, "not found")):
             status, detail = _check_compiler()
         self.assertEqual(status, FAIL)
         self.assertIn("compiler", detail.lower())
@@ -229,7 +229,7 @@ class TestCheckCompiler(unittest.TestCase):
             if "which" in cmd:
                 return (0, "/usr/bin/c++")
             return (1, "")
-        with patch("bits_helpers.doctor.getstatusoutput", side_effect=mock_gso):
+        with patch("bits.doctor.getstatusoutput", side_effect=mock_gso):
             status, detail = _check_compiler()
         self.assertEqual(status, PASS)
         self.assertIn("/usr/bin/c++", detail)
@@ -254,7 +254,7 @@ class TestCheckQemuBinfmt(unittest.TestCase):
             with open(handler_path, "w") as fh:
                 fh.write("enabled\ninterpreter /usr/bin/qemu-aarch64-static\n")
             # Redirect the binfmt_misc constant and the isdir/exists checks.
-            import bits_helpers.doctor as doc
+            import bits.doctor as doc
             with patch.object(doc.os.path, "isdir", lambda p: True), \
                  patch.object(doc.os.path, "exists", lambda p: True), \
                  patch.object(doc.os.path, "join",
@@ -266,9 +266,9 @@ class TestCheckQemuBinfmt(unittest.TestCase):
     def test_fail_when_handler_missing(self):
         with tempfile.TemporaryDirectory() as bfdir:
             # Directory exists but no handler file
-            with patch("bits_helpers.doctor.os.path.isdir", return_value=True), \
-                 patch("bits_helpers.doctor.os.path.exists", return_value=False):
-                import bits_helpers.doctor as doc
+            with patch("bits.doctor.os.path.isdir", return_value=True), \
+                 patch("bits.doctor.os.path.exists", return_value=False):
+                import bits.doctor as doc
                 orig_join = doc.os.path.join
                 def mock_join(*args):
                     if len(args) == 2 and "binfmt_misc" in str(args[0]):
@@ -311,14 +311,14 @@ class TestCheckDiskSpace(unittest.TestCase):
         with patch("shutil.disk_usage") as mock_du:
             mock_du.return_value = shutil.disk_usage.__class__  # namedtuple-like
             mock_du.return_value = type("du", (), {"free": 100 * 1024**3, "total": 200 * 1024**3})()
-            import bits_helpers.doctor as doc
+            import bits.doctor as doc
             with patch.object(doc.shutil, "disk_usage",
                               return_value=type("du", (), {"free": 100 * 1024**3, "total": 200 * 1024**3})()):
                 status, detail = _check_disk_space("/tmp", min_free_gib=10.0)
         self.assertEqual(status, PASS)
 
     def test_warn_when_low_space(self):
-        import bits_helpers.doctor as doc
+        import bits.doctor as doc
         with patch.object(doc.shutil, "disk_usage",
                           return_value=type("du", (), {"free": 1 * 1024**3, "total": 200 * 1024**3})()):
             status, detail = _check_disk_space("/tmp", min_free_gib=10.0)
@@ -335,7 +335,7 @@ class TestCheckDiskSpace(unittest.TestCase):
 class TestCheckStore(unittest.TestCase):
     def test_an_unreachable_site_default_read_store_is_a_warning(self):
         from types import SimpleNamespace
-        from bits_helpers import doctor
+        from bits import doctor
         with patch.object(doctor, "_check_store", return_value=(FAIL, "cannot reach store x")):
             self.assertEqual(doctor.check_read_store("https://x", SimpleNamespace(remoteStoreExplicit=False))[0], WARN)
             self.assertEqual(doctor.check_read_store("https://x", SimpleNamespace(remoteStoreExplicit=True))[0], FAIL)
@@ -382,14 +382,14 @@ class TestCheckStore(unittest.TestCase):
             fh.write(b"[default]\naccess_key = test\n")
             s3cfg = fh.name
         try:
-            with patch("bits_helpers.doctor.expanduser", return_value=s3cfg):
+            with patch("bits.doctor.expanduser", return_value=s3cfg):
                 status, detail = _check_store("s3://my-bucket/bits")
             self.assertEqual(status, PASS)
         finally:
             os.unlink(s3cfg)
 
     def test_warn_s3_no_credentials(self):
-        with patch("bits_helpers.doctor.expanduser", return_value="/nonexistent/.s3cfg"):
+        with patch("bits.doctor.expanduser", return_value="/nonexistent/.s3cfg"):
             status, detail = _check_store("s3://my-bucket/bits")
         self.assertEqual(status, WARN)
         self.assertIn("~/.s3cfg not found", detail)
@@ -446,7 +446,7 @@ class TestRunRunnerChecks(unittest.TestCase):
 
     def test_patch_missing_is_a_failure(self):
         real = _check_host_tool
-        with patch("bits_helpers.doctor._check_host_tool",
+        with patch("bits.doctor._check_host_tool",
                    side_effect=lambda t: (FAIL, "patch not found on PATH") if t == "patch" else real(t)):
             checks = dict((n, (s, d)) for n, s, d in _run_runner_checks(self._args()))
         self.assertEqual(checks["patch"], (FAIL, "patch not found on PATH"))
@@ -497,24 +497,24 @@ class TestDoDocorRunnerMode(unittest.TestCase):
 
     def test_exits_0_when_all_pass(self):
         all_pass = [("git", PASS, "ok"), ("C++ compiler", PASS, "ok")]
-        with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=all_pass), \
-             patch("bits_helpers.doctor_cmd._emit_runner_text"):
+        with patch("bits.doctor_cmd._run_runner_checks", return_value=all_pass), \
+             patch("bits.doctor_cmd._emit_runner_text"):
             with _Ends() as ctx:
                 doDoctor(self._args(), MagicMock())
         self.assertEqual(ctx.code, 0)
 
     def test_exits_1_when_any_fail(self):
         checks = [("git", PASS, "ok"), ("C++ compiler", FAIL, "not found")]
-        with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=checks), \
-             patch("bits_helpers.doctor_cmd._emit_runner_text"):
+        with patch("bits.doctor_cmd._run_runner_checks", return_value=checks), \
+             patch("bits.doctor_cmd._emit_runner_text"):
             with _Ends() as ctx:
                 doDoctor(self._args(), MagicMock())
         self.assertEqual((ctx.code, ctx.message), (1, "doctor: 1 check(s) failed"))
 
     def test_exits_0_when_only_warn(self):
         checks = [("podman (sandbox)", WARN, "podman not found")]
-        with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=checks), \
-             patch("bits_helpers.doctor_cmd._emit_runner_text"):
+        with patch("bits.doctor_cmd._run_runner_checks", return_value=checks), \
+             patch("bits.doctor_cmd._emit_runner_text"):
             with _Ends() as ctx:
                 doDoctor(self._args(), MagicMock())
         self.assertEqual(ctx.code, 0)
@@ -526,7 +526,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
             ("C++ compiler", PASS, "/usr/bin/c++"),
             ("podman (sandbox)", WARN, "podman not found"),
         ]
-        with patch("bits_helpers.doctor_cmd._run_runner_checks", return_value=checks):
+        with patch("bits.doctor_cmd._run_runner_checks", return_value=checks):
             captured = io.StringIO()
             old_stdout = sys.stdout
             sys.stdout = captured
@@ -567,7 +567,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         # configDir doesn't exist → parser.error is called, which raises
         mock_parser.error.side_effect = SystemExit(2)
         with self.assertRaises(SystemExit) as ctx:
-            with patch("bits_helpers.doctor_cmd.exists", return_value=False):
+            with patch("bits.doctor_cmd.exists", return_value=False):
                 doDoctor(args, mock_parser)
         # parser.error called for missing configDir — non-zero
         self.assertNotEqual(ctx.exception.code, 0)
@@ -727,8 +727,8 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             specs[pkg]["remote_hashes"] = ["deadbeef01234567" * 2]
             specs[pkg]["local_hashes"]  = ["deadbeef01234567" * 2]
 
-        with patch("bits_helpers.hashing.storeHashes", side_effect=fake_store_hashes), \
-             patch("bits_helpers.doctor._probe_tarball_in_store",
+        with patch("bits.hashing.storeHashes", side_effect=fake_store_hashes), \
+             patch("bits.doctor._probe_tarball_in_store",
                    return_value=(PASS, "available")) as mock_probe:
             checks = _run_check_store_checks(
                 self._args(), self._specs(),
@@ -750,7 +750,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             specs_[pkg].setdefault("remote_hashes", [])
             specs_[pkg].setdefault("local_hashes",  [])
 
-        with patch("bits_helpers.hashing.storeHashes", side_effect=fake_store_hashes):
+        with patch("bits.hashing.storeHashes", side_effect=fake_store_hashes):
             checks = _run_check_store_checks(
                 self._args(), specs,
                 own={"Foo"}, always_built=set())
@@ -797,7 +797,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
         )
         mock_parser = MagicMock()
         mock_parser.error.side_effect = SystemExit(2)
-        with patch("bits_helpers.doctor_cmd.exists", return_value=False):
+        with patch("bits.doctor_cmd.exists", return_value=False):
             with self.assertRaises(SystemExit) as ctx:
                 doDoctor(args, mock_parser)
         # configDir doesn't exist → exits via parser.error before reaching --check-store
@@ -836,17 +836,17 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             configDir="/tmp",
         )
         captured = io.StringIO()
-        with patch("bits_helpers.doctor_cmd.exists", return_value=True), \
-             patch("bits_helpers.doctor_cmd.expanduser", return_value="/tmp/.rootlogon.C"), \
-             patch("bits_helpers.doctor.expanduser", return_value="/tmp/.rootlogon.C"), \
-             patch("bits_helpers.doctor.os.path.exists", return_value=False), \
-             patch("bits_helpers.doctor_cmd.getPackageList", side_effect=fake_gpl), \
-             patch("bits_helpers.doctor_cmd.parseDefaults",
+        with patch("bits.doctor_cmd.exists", return_value=True), \
+             patch("bits.doctor_cmd.expanduser", return_value="/tmp/.rootlogon.C"), \
+             patch("bits.doctor.expanduser", return_value="/tmp/.rootlogon.C"), \
+             patch("bits.doctor.os.path.exists", return_value=False), \
+             patch("bits.doctor_cmd.getPackageList", side_effect=fake_gpl), \
+             patch("bits.doctor_cmd.parseDefaults",
                    return_value=(None, {}, [], {})), \
-             patch("bits_helpers.doctor_cmd.readDefaults", return_value={}), \
-             patch("bits_helpers.doctor_cmd.validateDefaults",
+             patch("bits.doctor_cmd.readDefaults", return_value={}), \
+             patch("bits.doctor_cmd.validateDefaults",
                    return_value=(True, "", ["release"])), \
-             patch("bits_helpers.hashing.storeHashes", side_effect=fake_store_hashes), \
+             patch("bits.hashing.storeHashes", side_effect=fake_store_hashes), \
              patch("urllib.request.urlopen",
                    side_effect=__import__("urllib.error", fromlist=["HTTPError"])
                    .HTTPError(None, 404, "Not Found", {}, None)), \

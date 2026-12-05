@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest import mock
 
-from bits_helpers.cmd import credential_free_env
+from bits.cmd import credential_free_env
 
 
 class CredentialFreeEnvTest(unittest.TestCase):

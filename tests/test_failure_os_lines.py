@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits_helpers.build_failure import failure_os_lines
+from bits.build_failure import failure_os_lines
 
 
 class FailureOsLinesTest(unittest.TestCase):

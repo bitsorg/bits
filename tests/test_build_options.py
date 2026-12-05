@@ -10,8 +10,8 @@ import unittest
 from argparse import Namespace
 from unittest import mock
 
-from bits_helpers import build, build_checksums, build_options
-from bits_helpers.errors import BitsError
+from bits import build, build_checksums, build_options
+from bits.errors import BitsError
 
 
 def options(**given):
@@ -116,14 +116,14 @@ class TestResolveReusePolicy(unittest.TestCase):
     self.assertEqual(self.policy({"reuse_policy": "anything"}), "strict")
 
   def test_two_given_that_disagree_stop_the_build(self):
-    with mock.patch("bits_helpers.log.error"), self.assertRaises(SystemExit):
+    with mock.patch("bits.log.error"), self.assertRaises(SystemExit):
       self.policy(suffix="strict", reusePolicy="relaxed")
     self.assertEqual(self.policy(suffix="relaxed", reusePolicy="relaxed"), "relaxed")
 
   def test_a_relaxed_policy_is_never_published(self):
-    with mock.patch("bits_helpers.log.error"), self.assertRaises(SystemExit):
+    with mock.patch("bits.log.error"), self.assertRaises(SystemExit):
       self.policy(reusePolicy="relaxed", writeStore="b3://w")
-    with mock.patch("bits_helpers.log.error"), self.assertRaises(SystemExit):
+    with mock.patch("bits.log.error"), self.assertRaises(SystemExit):
       self.policy(writeStore="b3://w", symlinkPackagesFrom="/x", symlinkPolicy="relaxed")
     self.assertEqual(self.policy(writeStore="b3://w", symlinkPolicy="relaxed"), "strict")
 
@@ -193,10 +193,10 @@ class TestResolveRunOptions(unittest.TestCase):
     self.assertRegex(self.resolve().testRunId, r"^\d+-\d+$")
 
   def test_a_sandbox_that_cannot_run_stops_a_real_build(self):
-    with mock.patch("bits_helpers.sandbox.refusal_at_start", return_value="no"), \
-         mock.patch("bits_helpers.log.error"), self.assertRaises(SystemExit):
+    with mock.patch("bits.sandbox.refusal_at_start", return_value="no"), \
+         mock.patch("bits.log.error"), self.assertRaises(SystemExit):
       self.resolve(dryRun=False)
-    with mock.patch("bits_helpers.sandbox.refusal_at_start", return_value="no"):
+    with mock.patch("bits.sandbox.refusal_at_start", return_value="no"):
       self.resolve(dryRun=True)               # a dry run is not stopped
 
 
@@ -223,7 +223,7 @@ class TestResolveReuseSource(unittest.TestCase):
   def resolve(self, layout=None, env=None, **given):
     args = Namespace(**dict(dict(reuseFrom=None, reusePolicy=None, architecture="a"), **given))
     with mock.patch.dict("os.environ", {"BITS_REUSE_FROM": env or "", "BITS_CVMFS_PREFIX": ""}), \
-         mock.patch.object(build_options, "warning") as warned, mock.patch("bits_helpers.log.error"), \
+         mock.patch.object(build_options, "warning") as warned, mock.patch("bits.log.error"), \
          mock.patch("os.path.isdir", return_value=True):
       policy = build_options.resolve_reuse_source(args, {}, layout, "a", "main")
     return args.reuseFrom, policy, warned
@@ -269,10 +269,10 @@ class TestImportReuseOverlay(unittest.TestCase):
   def run_import(self, result=None, layout=None, **given):
     args = Namespace(**dict(dict(reuseFrom=None, symlinkPackagesFrom=None, architecture="a"),
                             **given))
-    with mock.patch("bits_helpers.cvmfs_import.import_trusted_release",
+    with mock.patch("bits.cvmfs_import.import_trusted_release",
                     return_value=result or {}) as imported, \
          mock.patch.object(build, "warning") as warned, mock.patch.object(build, "info"), \
-         mock.patch("bits_helpers.log.error"):
+         mock.patch("bits.log.error"):
       build.import_reuse_overlay(args, layout, "/w")
     return args, imported, warned
 
@@ -310,13 +310,13 @@ class TestImportReuseOverlay(unittest.TestCase):
 
 class TestOpenStores(unittest.TestCase):
   def open(self, down, left, **given):
-    from bits_helpers.sync import NoRemoteSync
+    from bits.sync import NoRemoteSync
     args = Namespace(**dict(dict(remoteStore="https://s/x", writeStore="", architecture="a",
                                  workDir="/w", trustManifest="https://s/x/m.json"), **given))
     helper = object()
     kept = NoRemoteSync() if left is None else helper
     with mock.patch.object(build, "remote_from_url", return_value=helper) as made, \
-         mock.patch("bits_helpers.sync.drop_unreachable", return_value=(kept, down)), \
+         mock.patch("bits.sync.drop_unreachable", return_value=(kept, down)), \
          mock.patch.object(build, "warning") as warned:
       got = build.open_stores(args)
     self.assertEqual(made.call_args[0][:4], ("https://s/x", "", "a", "/w"))
@@ -407,9 +407,9 @@ class TestFinishManifest(unittest.TestCase):
     cfg = mock.Mock(reuse_beacon=None, monitor_instance=None)
     with mock.patch.object(build, "_report_reuse") as reported, \
          mock.patch.object(build, "banner"), \
-         mock.patch("bits_helpers.trust.sign_manifest", return_value="/w/m.sig") as signed, \
-         mock.patch("bits_helpers.beacon.send_reuse_beacon") as beacon, \
-         mock.patch("bits_helpers.provenance.compute_build_id", return_value="bid"), \
+         mock.patch("bits.trust.sign_manifest", return_value="/w/m.sig") as signed, \
+         mock.patch("bits.beacon.send_reuse_beacon") as beacon, \
+         mock.patch("bits.provenance.compute_build_id", return_value="bid"), \
          mock.patch.dict("os.environ", {"BITS_REUSE_BEACON": given.get("_beacon", "")}):
       build.finish_manifest(args, cfg, {}, {}, "ROOT", "https://metrics", mon_on)
     return manifest, reported, signed, beacon
@@ -455,15 +455,15 @@ class TestLocateRecipes(unittest.TestCase):
 
   def test_without_recipes_the_build_stops(self):
     args = Namespace(configDir=os.path.join(self.dir, "absent"))
-    with mock.patch("bits_helpers.repo_provider.bootstrap_default_config", return_value=None), \
-         mock.patch("bits_helpers.repo_provider.cwd_is_recipe_dir", return_value=False), \
-         mock.patch("bits_helpers.log.error"), self.assertRaises(SystemExit):
+    with mock.patch("bits.repo_provider.bootstrap_default_config", return_value=None), \
+         mock.patch("bits.repo_provider.cwd_is_recipe_dir", return_value=False), \
+         mock.patch("bits.log.error"), self.assertRaises(SystemExit):
       build.locate_recipes(args, "/w")
 
   def test_recipes_fetched_for_the_community_are_used(self):
     args = Namespace(configDir=os.path.join(self.dir, "absent"))
-    with mock.patch("bits_helpers.repo_provider.bootstrap_default_config", return_value=self.dir), \
-         mock.patch("bits_helpers.repo_provider.cwd_is_recipe_dir", return_value=False), \
+    with mock.patch("bits.repo_provider.bootstrap_default_config", return_value=self.dir), \
+         mock.patch("bits.repo_provider.cwd_is_recipe_dir", return_value=False), \
          mock.patch.object(build, "git", return_value=(0, "refs/heads/main")):
       build.locate_recipes(args, "/w")
     self.assertEqual(args.configDir, self.dir)
@@ -484,7 +484,7 @@ class TestResolveArchitecture(unittest.TestCase):
     self.assertEqual((args.architecture, args.architecture_own_hash), ("x86_64-el9",) * 2)
 
   def test_an_architecture_that_cannot_be_a_directory_name_stops_the_build(self):
-    with mock.patch("bits_helpers.log.error"), self.assertRaises(SystemExit):
+    with mock.patch("bits.log.error"), self.assertRaises(SystemExit):
       build.resolve_architecture(Namespace(architecture="../x", defaults=["release"]), {})
 
 
@@ -500,7 +500,7 @@ class TestIdentifyRecipes(unittest.TestCase):
              **{"checkedOutCommitName.return_value": "sapling-commit"})), \
          mock.patch.object(build, "install_wrapper_script") as wrapper, \
          mock.patch("shutil.which", return_value=sl_on_path), \
-         mock.patch.dict("os.environ", {}, clear=False), mock.patch("bits_helpers.log.error"):
+         mock.patch.dict("os.environ", {}, clear=False), mock.patch("bits.log.error"):
       sapling = build.identify_recipes(args, "/w")
       return sapling, os.environ["BITS_DIST_HASH"], wrapper
 
@@ -552,7 +552,7 @@ class TestStartManifest(unittest.TestCase):
   def test_it_is_started_with_the_providers_and_flushed_at_exit(self):
     args = Namespace(architecture="a", defaults=["release"], configDir="/recipes",
                      cvmfsTemplates={"prefix": "/cvmfs/x"})
-    with mock.patch("bits_helpers.manifest.BuildManifest") as made, \
+    with mock.patch("bits.manifest.BuildManifest") as made, \
          mock.patch("atexit.register") as at_exit, \
          mock.patch.dict("os.environ", {"BITS_DIST_HASH": "abc"}):
       build.start_manifest(args, ["zlib", "ROOT"], ["/p1"], "/w")
@@ -590,7 +590,7 @@ class TestStartHostMonitor(unittest.TestCase):
   def start(self, system=None, env_url="", fails=False, **cfg):
     cfg = mock.Mock(**dict(dict(monitor=None, monitor_url=None, monitor_instance=None,
                                 monitor_interval=None, monitor_disk_interval=None), **cfg))
-    with mock.patch("bits_helpers.monitor.start_monitor",
+    with mock.patch("bits.monitor.start_monitor",
                     side_effect=RuntimeError("no") if fails else None) as started, \
          mock.patch("atexit.register"), mock.patch.object(build, "info"), \
          mock.patch.object(build, "warning") as warned, \
@@ -632,9 +632,9 @@ class TestMakeScheduler(unittest.TestCase):
     args = Namespace(**dict(dict(builders=2, resources=None, resourceMonitoring=False,
                                  architecture="a"), **given))
     cfg = mock.Mock(auto_resources=False, parallel_downloads=0, critical_path_schedule=True)
-    with mock.patch("bits_helpers.scheduler.Scheduler") as made, \
-         mock.patch("bits_helpers.nice_ladder.NiceLadder") as ladder, \
-         mock.patch("bits_helpers.nice_ladder.ReniceWatchdog") as watchdog, \
+    with mock.patch("bits.scheduler.Scheduler") as made, \
+         mock.patch("bits.nice_ladder.NiceLadder") as ladder, \
+         mock.patch("bits.nice_ladder.ReniceWatchdog") as watchdog, \
          mock.patch.object(build, "info"):
       return build.make_scheduler(args, cfg, list(order), "/w"), made, ladder, watchdog
 
@@ -673,7 +673,7 @@ class TestStartPrefetch(unittest.TestCase):
     return got, pool
 
   def test_off_or_nothing_wanted_or_no_store_starts_nothing(self):
-    from bits_helpers.sync import NoRemoteSync
+    from bits.sync import NoRemoteSync
     for got, pool in (self.start(0), self.start(2, wanted=()), self.start(2, helper=NoRemoteSync())):
       self.assertEqual(got, (None, []))
       pool.assert_not_called()
@@ -715,9 +715,9 @@ class TestRecordBrewfile(unittest.TestCase):
   def record(self, architecture="osx_arm64", existed=False, brew=False, formulae=("f",),
              dry=False):
     args = Namespace(architecture=architecture, configDir="/recipes", dryRun=dry)
-    with mock.patch("bits_helpers.brew.collect_homebrew", return_value=(list(formulae), [])), \
-         mock.patch("bits_helpers.brew.default_brewfile_path", return_value="/w/a/Brewfile"), \
-         mock.patch("bits_helpers.brew.write_brewfile") as written, \
+    with mock.patch("bits.brew.collect_homebrew", return_value=(list(formulae), [])), \
+         mock.patch("bits.brew.default_brewfile_path", return_value="/w/a/Brewfile"), \
+         mock.patch("bits.brew.write_brewfile") as written, \
          mock.patch("os.path.isfile", return_value=existed), \
          mock.patch.object(build, "info"), mock.patch.object(build, "banner"):
       build.record_brewfile(args, mock.Mock(brew=brew), ["/p"], "/w")
@@ -745,8 +745,8 @@ class TestPlanWhatToBuild(unittest.TestCase):
     with mock.patch.object(build._plan, "decide", side_effect=RuntimeError("no store") if fails
                            else None, return_value=decided) as decide, \
          mock.patch.object(build._plan, "adopt") as adopt, \
-         mock.patch("bits_helpers.cleanup.touch_sentinel") as touched, \
-         mock.patch("bits_helpers.progress.set_total") as total, \
+         mock.patch("bits.cleanup.touch_sentinel") as touched, \
+         mock.patch("bits.progress.set_total") as total, \
          mock.patch.object(build, "warning") as warned:
       got = build.plan_what_to_build(args, mock.Mock(), specs, ["a", "b"], object(), "/w", "raw",
                                      {"targets": ["b"]})
@@ -781,7 +781,7 @@ class TestResolvePackages(unittest.TestCase):
     in_container.return_value = fingerprint
     with mock.patch.object(build, "DockerRunner", runner), \
          mock.patch.object(build, "getPackageList", return_value=listed) as asked, \
-         mock.patch("bits_helpers.log.error"):
+         mock.patch("bits.log.error"):
       got = build.resolve_packages(args, ["ROOT"], {}, "raw", {}, {}, ["/p"], {}, {"E": "1"})
     return got, args, asked, runner
 
@@ -820,7 +820,7 @@ class TestPrepareSpecs(unittest.TestCase):
     args = Namespace(**dict(dict(disable=["off"], docker=False, architecture="arch-opt",
                                  architecture_own_hash="arch", container_fingerprint="",
                                  manifest=mock.Mock()), **given))
-    with mock.patch.object(build, "banner") as banner, mock.patch("bits_helpers.log.error"):
+    with mock.patch.object(build, "banner") as banner, mock.patch("bits.log.error"):
       build.prepare_specs(args, mock.Mock(auto_patch=auto_patch), meta or {}, specs,
                           list(system), ["p"], set(satisfied), info or {})
     return args, banner
@@ -875,7 +875,7 @@ class InDirectory(unittest.TestCase):
 class TestFindDevelPackages(InDirectory):
   def find(self, order, **given):
     args = Namespace(**dict(dict(forceTracked=False, noDevel=[]), **given))
-    with mock.patch("bits_helpers.log.error"):
+    with mock.patch("bits.log.error"):
       return build.find_devel_packages(args, order)
 
   def test_a_checkout_named_like_a_package_makes_it_a_development_package(self):
@@ -971,7 +971,7 @@ class TestResolveHashInputs(unittest.TestCase):
     args = Namespace(**dict(dict(defaults=["release"], configDir="/recipes"), **given))
     with mock.patch.object(build, "prepare_hash_inputs", side_effect=hash_inputs) as prepared, \
          mock.patch.object(build, "hash_local_changes", return_value=("+local", ["/src/a"])), \
-         mock.patch("bits_helpers.log.error"):
+         mock.patch("bits.log.error"):
       return build.resolve_hash_inputs(args, {}, specs, order, "main", ""), prepared
 
   def test_nothing_to_build(self):
@@ -1015,7 +1015,7 @@ class TestLoadDefaults(unittest.TestCase):
                            return_value=({"o": 2}, {"t": 2}, meta, ["/p"], ["/p"])) as provided, \
          mock.patch.object(build, "announce_providers") as announced, \
          mock.patch.object(build, "getConfigPaths", return_value=["/recipes"]), \
-         mock.patch.object(build, "info"), mock.patch("bits_helpers.log.error"):
+         mock.patch.object(build, "info"), mock.patch("bits.log.error"):
       got = build.load_defaults(args, parser, ["ROOT"], "/w", "main")
     return got, parsed, provided, announced, args, parser
 
@@ -1060,11 +1060,11 @@ class TestRunScheduledBuilds(unittest.TestCase):
     self.watchdog = scheduler.renice_watchdog
     args = Namespace(resourceMonitoring=bool(monitored), builders=4, jobs=8, architecture="a")
     with mock.patch.object(build, "report_failure_summary") as summary, \
-         mock.patch("bits_helpers.build_stats.tuning_report", return_value=tuning) as report, \
-         mock.patch("bits_helpers.build_stats.aggregate_and_write") as written, \
-         mock.patch("bits_helpers.build_stats.default_stats_path", return_value="/w/stats.json"), \
+         mock.patch("bits.build_stats.tuning_report", return_value=tuning) as report, \
+         mock.patch("bits.build_stats.aggregate_and_write") as written, \
+         mock.patch("bits.build_stats.default_stats_path", return_value="/w/stats.json"), \
          mock.patch.object(build, "info") as info, mock.patch.object(build, "banner") as banner, \
-         mock.patch("bits_helpers.log.error"):
+         mock.patch("bits.log.error"):
       self.stopped = False
       try:
         build.run_scheduled_builds(args, mock.Mock(oversubscribe=1.0), scheduler,

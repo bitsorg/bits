@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the templated CVMFS layout resolver (bits_helpers/cvmfs_layout.py)."""
+"""Tests for the templated CVMFS layout resolver (src/bits/cvmfs_layout.py)."""
 
 import os
 import sys
@@ -9,9 +9,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits_helpers.cvmfs_layout import resolve_cvmfs_layout as R
-from bits_helpers.cvmfs_layout import resolve_cvmfs_templates as RT
-from bits_helpers.cvmfs_layout import (
+from bits.cvmfs_layout import resolve_cvmfs_layout as R
+from bits.cvmfs_layout import resolve_cvmfs_templates as RT
+from bits.cvmfs_layout import (
     resolve_release, path_release, bake_release, _declared_release,
     resolve_reuse_from, split_reuse_policy, reuse_module_path_from_templates,
     reuse_from_option)
@@ -443,7 +443,7 @@ class LayoutFileTest(unittest.TestCase):
 
     def _read(self, config_dir, chain, path=""):
         from unittest import mock
-        from bits_helpers.defaults import readDefaults
+        from bits.defaults import readDefaults
         with mock.patch.dict(os.environ, {"BITS_PATH": path}):
             return RT(readDefaults(config_dir, chain, lambda *_: None, "slc9_x86-64")[0])
 
@@ -529,7 +529,7 @@ class LayoutFileTest(unittest.TestCase):
         self.assertEqual(t["modules"], "{prefix}/{arch}/Modules/modulefiles/{pkg}")   # the file's
 
     def test_bad_files_are_errors(self):
-        from bits_helpers.cvmfs_layout import read_layout_file
+        from bits.cvmfs_layout import read_layout_file
         for text, msg in (("prefx: /cvmfs/x\n", "unknown key(s) prefx"),
                           ("- /cvmfs/x\n", "expected `key: value` lines"),
                           ("prefix: [\n", "cvmfs.yaml"),
@@ -541,7 +541,7 @@ class LayoutFileTest(unittest.TestCase):
             self.assertIn(msg, str(cm.exception))
 
     def test_read_defaults_takes_it(self):
-        from bits_helpers.defaults import readDefaults
+        from bits.defaults import readDefaults
         self._write("defaults-release.sh", "package: defaults-release\nversion: v1\n---\n")
         self._write("cvmfs.yaml", self.LAYOUT)
         from unittest import mock

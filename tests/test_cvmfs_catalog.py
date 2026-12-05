@@ -10,7 +10,7 @@ import unittest
 import zlib
 from unittest import mock
 
-from bits_helpers.cvmfs_catalog import (
+from bits.cvmfs_catalog import (
     FastPathUnavailable,
     fetch_and_decompress,
     kFlagDir,
@@ -129,7 +129,7 @@ class _Response(io.BytesIO):
 
 def _serving(blob):
     """urlopen stand-in that answers every request with blob."""
-    return mock.patch("bits_helpers.cvmfs_catalog.urllib.request.urlopen",
+    return mock.patch("bits.cvmfs_catalog.urllib.request.urlopen",
                       lambda req, timeout=None: _Response(blob))
 
 

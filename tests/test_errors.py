@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""bits_helpers.errors: the exit codes, and what report() logs."""
+"""bits.errors: the exit codes, and what report() logs."""
 
 import os
 import pickle
@@ -12,7 +12,7 @@ import sys
 import unittest
 from unittest import mock
 
-from bits_helpers import errors
+from bits import errors
 
 
 class TestExitCodes(unittest.TestCase):
@@ -81,9 +81,9 @@ class TestReport(unittest.TestCase):
 
 class TestQuietInterrupt(unittest.TestCase):
   def _run(self, code):
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = os.path.dirname(os.path.dirname(os.path.abspath(errors.__file__)))   # holds the package
     return subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, %r)\n"
-                           "from bits_helpers.errors import quiet_interrupt\n"
+                           "from bits.errors import quiet_interrupt\n"
                            "quiet_interrupt()\n%s" % (root, code)],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
 
@@ -125,7 +125,7 @@ class TestKnownFailures(unittest.TestCase):
   """The library's own failure classes are BitsErrors, built as before."""
 
   def _classes(self):
-    from bits_helpers import (bits_store_sync, certify, cvmfs_release, orchestrated,
+    from bits import (bits_store_sync, certify, cvmfs_release, orchestrated,
                               recipe, scm, source_upload)
     return (bits_store_sync.StoreWriteError, certify.CertifyError, certify.CertifyConflict,
             cvmfs_release.ReleaseError, orchestrated.RequestError, recipe.SpecError,
@@ -141,8 +141,8 @@ class TestKnownFailures(unittest.TestCase):
   def test_one_escaping_bitsBuild_is_a_line_not_a_traceback(self):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     script = ("import sys, runpy; sys.path.insert(0, %r)\n"
-              "import bits_helpers.deps_cmd as deps\n"
-              "from bits_helpers.scm import SCMError\n"
+              "import bits.deps_cmd as deps\n"
+              "from bits.scm import SCMError\n"
               "def fail(args, parser): raise SCMError('Error 128 from git ls-remote X: not found')\n"
               "deps.doDeps = fail\n"
               "sys.argv = [%r, 'deps', 'zlib']\n"
@@ -178,8 +178,8 @@ class TestKnownFailures(unittest.TestCase):
   def test_one_escaping_bitsModules_is_a_line_not_a_traceback(self):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     script = ("import sys, runpy; sys.path.insert(0, %r)\n"
-              "import bits_helpers.cvmfs_catalog as catalog\n"
-              "from bits_helpers.errors import Refused\n"
+              "import bits.cvmfs_catalog as catalog\n"
+              "from bits.errors import Refused\n"
               "def fail(): raise Refused('not a catalog I may read')\n"
               "catalog.main = fail\n"
               "sys.argv = [%r, '/cvmfs/x']\n"

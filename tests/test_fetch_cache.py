@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""bits_helpers.fetch_cache: the sources a build downloads itself (issue #129)."""
+"""bits.fetch_cache: the sources a build downloads itself (issue #129)."""
 
 import hashlib
 import json
@@ -11,7 +11,7 @@ import tempfile
 import unittest
 import unittest.mock
 
-from bits_helpers import fetch_cache
+from bits import fetch_cache
 
 ARCH = "slc9_x86-64"
 TEMPLATE = os.path.join(os.path.dirname(fetch_cache.__file__), "build_template.sh")

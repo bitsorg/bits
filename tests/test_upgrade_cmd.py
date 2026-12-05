@@ -13,8 +13,8 @@ import tempfile
 import unittest
 
 
-from bits_helpers import upgrade_cmd as up
-from bits_helpers.upgrade_cmd import NeedsHand
+from bits import upgrade_cmd as up
+from bits.upgrade_cmd import NeedsHand
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]

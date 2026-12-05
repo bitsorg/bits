@@ -10,7 +10,7 @@ import threading
 import unittest
 from unittest.mock import MagicMock
 
-from bits_helpers import sync
+from bits import sync
 
 
 class Response:

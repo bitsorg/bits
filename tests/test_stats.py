@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the `bits stats` resource report (bits_helpers/stats.py)."""
+"""Tests for the `bits stats` resource report (src/bits/stats.py)."""
 
 from pathlib import Path
 import json
@@ -13,7 +13,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits_helpers import stats
+from bits import stats
 
 GB = 1024 ** 3
 
@@ -149,7 +149,7 @@ class CollectAndRenderTest(unittest.TestCase):
 class CommandTest(unittest.TestCase):
     def test_no_stats_is_an_error_that_says_what_to_do(self):
         from argparse import Namespace
-        from bits_helpers.errors import BitsError
+        from bits.errors import BitsError
         with tempfile.TemporaryDirectory() as work:
             args = Namespace(workDir=work, architecture="x86_64-el9", json_output=False,
                              package=None)

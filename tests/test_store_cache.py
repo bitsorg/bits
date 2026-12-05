@@ -1,4 +1,4 @@
-"""Tests for the plan's cache of store listings (bits_helpers/store_cache.py)."""
+"""Tests for the plan's cache of store listings (src/bits/store_cache.py)."""
 import json
 import os
 import tempfile
@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits_helpers import plan, store_cache
+from bits import plan, store_cache
 
 ARCH = "x86_64-el9-gcc14-opt"
 
@@ -140,13 +140,13 @@ class RoundsTest(unittest.TestCase):
       def list_store_tarballs(self, arch, h):
         calls.append((h, threading.current_thread() is threading.main_thread()))
         return ["curl-1-1.%s.tar.gz" % arch] if h.startswith("in-curl-") else []
-    from bits_helpers.sync import RemoteSync
+    from bits.sync import RemoteSync
     store = type("S", (Store, RemoteSync), {})()
     store.remoteStore = "b3://store"
     args = SimpleNamespace(defaults=["release"], architecture=ARCH)
     cfg = SimpleNamespace(require_signed_reuse=False, fetch_build_requires=False)
-    with patch("bits_helpers.build.storeHook"), \
-         patch("bits_helpers.hashing.storeHashes", hashes), \
+    with patch("bits.build.storeHook"), \
+         patch("bits.hashing.storeHashes", hashes), \
          patch.object(plan, "_overlay_predicate", lambda cfg: None):
       states, _, _ = plan.plan(["zlib", "curl"], specs, args, tmp.name, store, "slc9", cfg, None)
     self.assertEqual(states, {"zlib": plan.BUILD, "curl": plan.REMOTE})
@@ -162,8 +162,8 @@ class RoundsTest(unittest.TestCase):
     cfg.require_signed_reuse = True
     for run in (1, 2):
       del calls[:]
-      with patch("bits_helpers.build.storeHook"), \
-           patch("bits_helpers.hashing.storeHashes", hashes), \
+      with patch("bits.build.storeHook"), \
+           patch("bits.hashing.storeHashes", hashes), \
            patch.object(plan, "_overlay_predicate", lambda cfg: None):
         states, _, _ = plan.plan(["zlib", "curl"], specs, args, tmp.name, store, "slc9", cfg,
                                  lambda: trusted)

@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from bits_helpers import version as v
+from bits import version as v
 
 
 class VersionTest(unittest.TestCase):

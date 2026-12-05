@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from bits_helpers.reuse_symlinks import serialize_relocation_table
+from bits.reuse_symlinks import serialize_relocation_table
 
 
 RELOCATE = Path(__file__).parents[1] / "src/bits/relocate-references.sh"

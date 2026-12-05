@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A build's pip index (bits_helpers.pypi_index) against a local stand-in for
+"""A build's pip index (bits.pypi_index) against a local stand-in for
 bits-store's public /pypi: set when it answers, the environment's own kept."""
 
 import json
@@ -10,7 +10,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from bits_helpers import pypi_index
+from bits import pypi_index
 
 
 class Index(BaseHTTPRequestHandler):

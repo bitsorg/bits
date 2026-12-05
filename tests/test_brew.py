@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for `bits brew` Brewfile generation (bits_helpers.brew)."""
+"""Tests for `bits brew` Brewfile generation (bits.brew)."""
 
 import os
 import tempfile
 import unittest
 
-from bits_helpers.brew import (collect_homebrew, render_brewfile, _as_list,
+from bits.brew import (collect_homebrew, render_brewfile, _as_list,
                                default_brewfile_path)
 
 
@@ -137,14 +137,14 @@ class TestBrewCommand(unittest.TestCase):
     return Namespace(**values)
 
   def test_write_then_check(self):
-    from bits_helpers.brew_cmd import doBrew
+    from bits.brew_cmd import doBrew
     with tempfile.TemporaryDirectory() as d:
       self.assertIsNone(doBrew(self._args(d), None))
       self.assertIsNone(doBrew(self._args(d, check=True), None))
 
   def test_check_missing_or_out_of_date(self):
-    from bits_helpers.brew_cmd import doBrew
-    from bits_helpers.errors import BitsError
+    from bits.brew_cmd import doBrew
+    from bits.errors import BitsError
     with tempfile.TemporaryDirectory() as d:
       with self.assertRaisesRegex(BitsError, "is missing"):
         doBrew(self._args(d, check=True), None)

@@ -21,7 +21,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers.args import doParseArgs
+from bits.args import doParseArgs
 
 # Exactly what bits/aliBuild exports before exec'ing bits.
 _ALIBUILD_ENV = {

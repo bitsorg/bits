@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""pip pins (bits_helpers/pip_pins.py): read from a bits-store, written once from
+"""pip pins (src/bits/pip_pins.py): read from a bits-store, written once from
 what PythonPipRecipe recorded, by a build writing through one."""
 
 import json
@@ -8,7 +8,7 @@ import os
 import tempfile
 import unittest
 
-from bits_helpers import pip_pins
+from bits import pip_pins
 
 SHA, OTHER = "ab" * 32, "cd" * 32
 
@@ -95,7 +95,7 @@ class DoFinalSyncTest(unittest.TestCase):
   def test_pip_source_recorded(self):
     from types import SimpleNamespace
     from unittest import mock
-    from bits_helpers import build
+    from bits import build
     work = tempfile.mkdtemp()
     self.addCleanup(lambda: __import__("shutil").rmtree(work))
     spec = {"package": "six", "version": "1.17.0", "revision": "1", "hash": "h" * 40,
@@ -106,7 +106,7 @@ class DoFinalSyncTest(unittest.TestCase):
       json.dump({"url": "https://x/six.whl", "file": "six-1.17.0-py2.py3-none-any.whl", "sha256": SHA}, f)
     args = SimpleNamespace(workDir=work, architecture="x86_64-el9", aggressiveCleanup=False,
                            manifest=None, storeIntegrity=False)
-    with mock.patch.object(build, "createDistLinks"), mock.patch("bits_helpers.sync.may_upload", return_value=False):
+    with mock.patch.object(build, "createDistLinks"), mock.patch("bits.sync.may_upload", return_value=False):
       build.doFinalSync(spec, {"six": spec}, args, SimpleNamespace(writeStore=""))
     self.assertEqual(spec["pip_source"]["sha256"], SHA)
 

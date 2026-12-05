@@ -10,7 +10,7 @@ from unittest.mock import call, patch, MagicMock  # In Python 3, mock is built-i
 from io import StringIO
 from collections import OrderedDict
 
-from bits_helpers.init import (
+from bits.init import (
     doInit,
     doInitConfig,
     parsePackagesDefinition,
@@ -36,7 +36,7 @@ CLONE_EVERYTHING = [
 
 class InitTestCase(unittest.TestCase):
     def test_is_group_checkout(self) -> None:
-        from bits_helpers.init import is_group_checkout
+        from bits.init import is_group_checkout
         self.assertTrue(is_group_checkout("stacks.bits"))
         self.assertTrue(is_group_checkout("stacks.bits@main"))
         self.assertFalse(is_group_checkout("zlib"))
@@ -52,9 +52,9 @@ class InitTestCase(unittest.TestCase):
                         {'ver': 'v5-08-16-01', 'name': 'AliPhysics'}])
 
     @patch.dict(os.environ, {"BITS_BRANDING": "aliBuild"})
-    @patch("bits_helpers.init.banner")
-    @patch("bits_helpers.init.git")
-    @patch("bits_helpers.init.path")
+    @patch("bits.init.banner")
+    @patch("bits.init.git")
+    @patch("bits.init.path")
     def test_alibuild_init_no_package_checks_out_recipes(self, mock_path, mock_git, _banner) -> None:
         # `aliBuild init` with no PACKAGE clones the alidist recipes and exits.
         mock_path.exists.return_value = False  # configDir not present yet
@@ -65,10 +65,10 @@ class InitTestCase(unittest.TestCase):
             ["clone", "--origin", "upstream", "https://github.com/alisw/alidist",
              "-b", "master", "alidist"])
 
-    @patch("bits_helpers.init.banner")
-    @patch("bits_helpers.init.git")
-    @patch("bits_helpers.init.path")
-    @patch("bits_helpers.repo_provider.resolve_registry_repo")
+    @patch("bits.init.banner")
+    @patch("bits.init.git")
+    @patch("bits.init.path")
+    @patch("bits.repo_provider.resolve_registry_repo")
     def test_init_group_bits_checks_out_repo(self, mock_resolve, mock_path, mock_git, _banner) -> None:
         # `bits init alice.bits` resolves the group in the registry and clones it.
         mock_resolve.return_value = {"source": "bitsorg/alice.bits", "tag": "main"}
@@ -87,14 +87,14 @@ class InitTestCase(unittest.TestCase):
             ["clone", "--origin", "upstream",
              "https://github.com/bitsorg/alice.bits", "-b", "main", dest])
 
-    @patch("bits_helpers.init.git")
-    @patch("bits_helpers.init.os")
-    @patch("bits_helpers.init.path")
-    @patch("bits_helpers.init.getPackageList")
-    @patch("bits_helpers.init.parseDefaults")
-    @patch("bits_helpers.repo_provider.fetch_repo_providers_iteratively")
-    @patch("bits_helpers.repo_provider.load_always_on_providers")
-    @patch("bits_helpers.repo_provider.resolve_registry_repo")
+    @patch("bits.init.git")
+    @patch("bits.init.os")
+    @patch("bits.init.path")
+    @patch("bits.init.getPackageList")
+    @patch("bits.init.parseDefaults")
+    @patch("bits.repo_provider.fetch_repo_providers_iteratively")
+    @patch("bits.repo_provider.load_always_on_providers")
+    @patch("bits.repo_provider.resolve_registry_repo")
     def test_package_init_seeds_group_requires(self, mock_resolve, mock_always, mock_fetch,
                                                mock_parsedefaults, mock_getpkglist,
                                                mock_path, _mock_os, _mock_git) -> None:
@@ -118,16 +118,16 @@ class InitTestCase(unittest.TestCase):
         self.assertIn("alidist.bits", seeded)
 
     @patch.dict(os.environ, {"BITS_BRANDING": ""})
-    @patch("bits_helpers.init.doInitConfig")
+    @patch("bits.init.doInitConfig")
     def test_plain_bits_init_no_package_writes_config(self, mock_cfg) -> None:
         # Plain `bits init` (not aliBuild) keeps the settings-writing behaviour.
         args = Namespace(pkgname="", configDir="alidist", dryRun=False, dist={})
         doInit(args)
         mock_cfg.assert_called_once()
 
-    @patch("bits_helpers.init.info")
-    @patch("bits_helpers.init.path")
-    @patch("bits_helpers.init.os")
+    @patch("bits.init.info")
+    @patch("bits.init.path")
+    @patch("bits.init.os")
     def test_doDryRunInit(self, mock_os, mock_path,  mock_info) -> None:
       fake_dist = {"repo": "alisw/alidist", "ver": "master"}
       args = Namespace(
@@ -145,15 +145,15 @@ class InitTestCase(unittest.TestCase):
       self.assertIsNone(doInit(args))
       self.assertEqual(mock_info.mock_calls, [call('This will initialise local checkouts for %s\n--dry-run / -n specified. Doing nothing.', 'zlib,AliRoot')])
 
-    @patch("bits_helpers.init.banner")
-    @patch("bits_helpers.init.info")
-    @patch("bits_helpers.init.path")
-    @patch("bits_helpers.paths.exists")
-    @patch("bits_helpers.init.os")
-    @patch("bits_helpers.init.git")
-    @patch("bits_helpers.init.updateReferenceRepoSpec")
-    @patch("bits_helpers.recipe.open")
-    @patch("bits_helpers.init.readDefaults")
+    @patch("bits.init.banner")
+    @patch("bits.init.info")
+    @patch("bits.init.path")
+    @patch("bits.paths.exists")
+    @patch("bits.init.os")
+    @patch("bits.init.git")
+    @patch("bits.init.updateReferenceRepoSpec")
+    @patch("bits.recipe.open")
+    @patch("bits.init.readDefaults")
     def test_doRealInit(self, mock_read_defaults, mock_open, mock_update_reference, mock_git, mock_os, mock_exists, mock_path,  mock_info, mock_banner) -> None:
       fake_dist = {"repo": "alisw/alidist", "ver": "master"}
       mock_open.side_effect = lambda x: {
@@ -219,14 +219,14 @@ class InitFailureTest(unittest.TestCase):
     """What stops `bits init` is a BitsError with its reason."""
 
     def test_a_group_the_registry_does_not_have(self):
-        from bits_helpers.errors import BitsError
+        from bits.errors import BitsError
         args = Namespace(pkgname="nosuch.bits", dryRun=False, develPrefix=".")
-        with patch("bits_helpers.repo_provider.resolve_registry_repo", return_value=None), \
+        with patch("bits.repo_provider.resolve_registry_repo", return_value=None), \
              self.assertRaisesRegex(BitsError, "cannot resolve nosuch.bits in the provider registry"):
             doInit(args)
 
     def test_a_directory_that_cannot_be_made(self):
-        from bits_helpers.errors import BitsError
+        from bits.errors import BitsError
         with tempfile.TemporaryDirectory() as d:
             blocker = os.path.join(d, "file")
             open(blocker, "w").close()
@@ -276,14 +276,14 @@ class ExplicitRcKeysTest(unittest.TestCase):
 class ConfigModeDispatchTest(unittest.TestCase):
     """doInit() dispatches to doInitConfig when no PACKAGE is given."""
 
-    @patch("bits_helpers.init.doInitConfig")
+    @patch("bits.init.doInitConfig")
     def test_no_package_calls_config(self, mock_cfg):
         """doInit with empty pkgname must delegate to doInitConfig."""
         args = _cfg_args(pkgname="", _init_explicit=set())
         doInit(args)
         mock_cfg.assert_called_once_with(args)
 
-    @patch("bits_helpers.init.doInitConfig")
+    @patch("bits.init.doInitConfig")
     def test_with_package_does_not_call_config(self, mock_cfg):
         """doInit with a PACKAGE name must NOT call doInitConfig."""
         # We patch everything that the clone path needs so it doesn't blow up.
@@ -300,7 +300,7 @@ class ConfigModeWriteTest(unittest.TestCase):
     """doInitConfig() records a bits use (.bitsuse) profile."""
 
     def setUp(self):
-        from bits_helpers import bits_use
+        from bits import bits_use
         self._bu = bits_use
         self._cwd0 = os.getcwd()
         self._tmpdir = tempfile.mkdtemp()

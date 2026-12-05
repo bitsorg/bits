@@ -16,7 +16,7 @@ import tempfile
 import tokenize
 import unittest
 
-import bits_helpers
+import bits
 
 # sys.exit(), os._exit(), exit(), quit() and `raise SystemExit` per file: the
 # entry points (cli, errors, upload_cmd), dieOnError (log), and the exits that
@@ -71,7 +71,7 @@ def exits_and_broad_handlers(path):
 class TestExitsAndHandlers(unittest.TestCase):
   def test_every_exit_and_broad_handler_is_reviewed(self):
     exits, broad = {}, {}
-    for path in sorted(glob.glob(os.path.join(os.path.dirname(bits_helpers.__file__), "*.py"))):
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(bits.__file__), "*.py"))):
       e, b = exits_and_broad_handlers(path)
       if e:
         exits[os.path.basename(path)] = e
@@ -79,7 +79,7 @@ class TestExitsAndHandlers(unittest.TestCase):
         broad[os.path.basename(path)] = b
     self.assertEqual(exits, EXITS,
                      "the ways out of the process are not the reviewed ones. A failure: raise "
-                     "a bits_helpers.errors.BitsError and let the entry point end bits. One "
+                     "a bits.errors.BitsError and let the entry point end bits. One "
                      "removed, or a new entry point: update EXITS in this file.")
     self.assertEqual(broad, BROAD,
                      "the handlers that catch everything are not the reviewed ones. Catch the "

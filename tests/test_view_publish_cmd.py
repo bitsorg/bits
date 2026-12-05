@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
-from bits_helpers import view_publish_cmd as vp
-from bits_helpers.errors import BitsError
+from bits import view_publish_cmd as vp
+from bits.errors import BitsError
 
 
 def _deployed(store, rel, build_id, files=("bin/x",), arch="el9", package=None):

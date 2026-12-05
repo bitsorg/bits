@@ -10,7 +10,7 @@ import tempfile
 import types
 import unittest
 
-from bits_helpers.build import (
+from bits.build import (
     reconstruct_local_layout, create_version_link, createDistLinks,
 )
 
@@ -83,7 +83,7 @@ class TestReconstructLayout(unittest.TestCase):
 
     def test_shared_noarch_uses_shared_arch(self):
         # A package with architecture: share installs under TARS/share/…
-        from bits_helpers.arch import SHARED_ARCH
+        from bits.arch import SHARED_ARCH
         specs = _specs()
         specs["fftw"]["architecture"] = SHARED_ARCH
         with tempfile.TemporaryDirectory() as d:

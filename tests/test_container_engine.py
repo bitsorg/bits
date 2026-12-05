@@ -7,8 +7,8 @@ import types
 import unittest
 from unittest import mock
 
-from bits_helpers import container_engine
-from bits_helpers.cmd import DockerRunner
+from bits import container_engine
+from bits.cmd import DockerRunner
 
 
 class EngineTest(unittest.TestCase):
@@ -29,8 +29,8 @@ class EngineTest(unittest.TestCase):
     with self.assertRaises(SystemExit):
       container_engine.engine()
 
-  @mock.patch("bits_helpers.cmd.getoutput", return_value="cid\n")
-  @mock.patch("bits_helpers.cmd.getstatusoutput")
+  @mock.patch("bits.cmd.getoutput", return_value="cid\n")
+  @mock.patch("bits.cmd.getstatusoutput")
   def test_the_helper_container(self, run, _out):
     container_engine.choose("podman")
     with DockerRunner("image", []) as inside:
@@ -42,14 +42,14 @@ class EngineTest(unittest.TestCase):
   @mock.patch("platform.system", return_value="Linux")
   @mock.patch("os.geteuid", return_value=1000)
   def test_podman_by_a_user_is_rootless(self, _uid, _sys):
-    from bits_helpers.args import _is_rootless_podman
+    from bits.args import _is_rootless_podman
     container_engine.choose("podman")
-    with mock.patch("bits_helpers.args.commands.run") as run:
+    with mock.patch("bits.args.commands.run") as run:
       self.assertTrue(_is_rootless_podman())
     run.assert_not_called()                     # no `docker --version` asked
 
   def test_the_option_on_a_host_without_docker(self):
-    from bits_helpers import args as bits_args
+    from bits import args as bits_args
     a = types.SimpleNamespace(dockerImage="img", docker_extra_args="", docker=False,
                               architecture="x86_64-el9", dockerPlatform=None,
                               containerEngine="podman")

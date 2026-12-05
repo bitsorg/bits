@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Unit tests for the bits-native S3 store statistics (bits_helpers.store_stats)."""
+"""Unit tests for the bits-native S3 store statistics (bits.store_stats)."""
 import unittest
 
-from bits_helpers import store_stats as S
+from bits import store_stats as S
 
 
 class ParseTests(unittest.TestCase):

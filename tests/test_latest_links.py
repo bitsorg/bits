@@ -12,7 +12,7 @@ import unittest
 from argparse import Namespace
 from unittest.mock import MagicMock, patch
 
-from bits_helpers.build import runBuildCommand
+from bits.build import runBuildCommand
 
 ARCH = "slc7_x86-64"
 HASH = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
@@ -40,11 +40,11 @@ class LatestLinksTest(unittest.TestCase):
             os.makedirs(os.path.join(self.dir, ARCH, "zlib", "v1.3.1-1"), exist_ok=True)
             return rc
         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
-             patch("bits_helpers.build.execute", side_effect=execute), \
-             patch("bits_helpers.build_failure.detectArch", return_value=ARCH), \
-             patch("bits_helpers.build.doFinalSync"), \
-             patch("bits_helpers.build.make_own_paths") as made, \
-             patch("bits_helpers.monitor.note_build"):
+             patch("bits.build.execute", side_effect=execute), \
+             patch("bits.build_failure.detectArch", return_value=ARCH), \
+             patch("bits.build.doFinalSync"), \
+             patch("bits.build.make_own_paths") as made, \
+             patch("bits.monitor.note_build"):
             spec = dict(SPEC, is_devel_pkg=devel, _own_paths=["own"] if confined else None)
             runBuildCommand(sched, "zlib", {"zlib": spec}, args, "true", None, self.dir, self.dir, None)
         self.assertEqual(made.call_count, int(confined))

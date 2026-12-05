@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import unittest
 
-from bits_helpers import cvmfs_publish as cp
+from bits import cvmfs_publish as cp
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARCH = "x86_64-el9-gcc14-opt"
@@ -176,7 +176,7 @@ class SameAsTheModulesTest(unittest.TestCase):
     import sys
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     from test_modulefile_env import ROOT as ROOT_MF, ZLIB as ZLIB_MF, MEMBERS
-    from bits_helpers import modulefile_env as mfe
+    from bits import modulefile_env as mfe
     tmp = os.path.realpath(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
     pkgs = os.path.join(tmp, ARCH, "Packages")
     mods = os.path.join(tmp, ARCH, "Modules", "modulefiles")

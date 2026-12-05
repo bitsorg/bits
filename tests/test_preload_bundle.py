@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers/preload_bundle — post-publish filebundle spec emitter."""
+"""Tests for src/bits/preload_bundle — post-publish filebundle spec emitter."""
 
 import json
 import os
@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits_helpers import preload_bundle as P
+from bits import preload_bundle as P
 
 REPO = "/cvmfs/sft.cern.ch"
 BASE = REPO + "/lcg/releases/x86_64-el9/xrootd/5.9.1"   # deployed package dir

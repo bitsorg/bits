@@ -91,10 +91,12 @@ but are not enforced by CI.
 ## Writing and running tests
 
 Tests live in the `tests/` directory and use Python's built-in `unittest` framework.
+They import the `bits` package: install the checkout once with `pip install -e .`,
+or put `src` on the path as below. `pytest` finds `src` by itself.
 
 ```bash
 # Run the full suite
-python -m unittest discover -s tests -p "test_*.py" -v
+PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py" -v
 
 # Run a single test file
 python -m unittest tests/test_repo_provider.py -v

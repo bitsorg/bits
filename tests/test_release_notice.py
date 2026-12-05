@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for per-RELEASE NOTICE / source-offer generation (bits_helpers/notice.py).
+"""Tests for per-RELEASE NOTICE / source-offer generation (src/bits/notice.py).
 
 Complements tests/test_notice.py, which covers the per-PACKAGE NOTICE the build
 script writes into each $INSTALLROOT.
@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock
 
-from bits_helpers import notice
+from bits import notice
 
 
 def _e(pkg, lic, version="1", redistributable=None, sources=None, commit=None):
@@ -79,7 +79,7 @@ class ReleaseNoticeTestCase(unittest.TestCase):
 
     def test_the_publish_asks_an_s3_store_only(self):
         from types import SimpleNamespace
-        from bits_helpers.publish import _archived
+        from bits.publish import _archived
 
         class _Err(Exception):
             def __init__(self, code):
@@ -130,7 +130,7 @@ class ReleaseNoticeTestCase(unittest.TestCase):
                                                  "sbom.cdx.json", "sbom.spdx.json"])
         # An SBOM failure never costs the NOTICE.
         from unittest import mock
-        with mock.patch("bits_helpers.sbom.render", side_effect=RuntimeError("x")):
+        with mock.patch("bits.sbom.render", side_effect=RuntimeError("x")):
             files = [n for n, _ in notice._release_files(ENTRIES, "b1", manifest=man)]
         self.assertEqual(files, ["NOTICE", "LICENSE-SOURCE-OFFER.txt"])
 

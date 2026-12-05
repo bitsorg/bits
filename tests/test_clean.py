@@ -4,8 +4,8 @@
 # Assuming you are using the mock library to ... mock things
 from unittest.mock import patch, call
 
-from bits_helpers.clean import decideClean, doClean
-from bits_helpers.errors import BitsError
+from bits.clean import decideClean, doClean
+from bits.errors import BitsError
 
 import unittest
 
@@ -66,9 +66,9 @@ READLINK_MOCKUP_DB = {
 
 
 class CleanTestCase(unittest.TestCase):
-    @patch('bits_helpers.clean.glob')
-    @patch('bits_helpers.clean.os')
-    @patch('bits_helpers.clean.path')
+    @patch('bits.clean.glob')
+    @patch('bits.clean.os')
+    @patch('bits.clean.path')
     def test_decideClean(self, mock_path, mock_os, mock_glob):
         mock_path.realpath.side_effect = lambda x : REALPATH_WITH_OBSOLETE_FILES[x]
         mock_path.islink.side_effect = lambda x : "latest" in x
@@ -92,11 +92,11 @@ class CleanTestCase(unittest.TestCase):
                                     'sw/TARS/shared/store',
                                     'sw/SOURCES', 'sw/BUILD/somethingtodelete'])
 
-    @patch('bits_helpers.clean.glob')
-    @patch('bits_helpers.clean.os')
-    @patch('bits_helpers.clean.path')
-    @patch('bits_helpers.clean.shutil')
-    @patch('bits_helpers.clean.log')
+    @patch('bits.clean.glob')
+    @patch('bits.clean.os')
+    @patch('bits.clean.path')
+    @patch('bits.clean.shutil')
+    @patch('bits.clean.log')
     def test_doClean(self, mock_log, mock_shutil, mock_path, mock_os, mock_glob):
         mock_path.realpath.side_effect = lambda x: REALPATH_WITH_OBSOLETE_FILES[x]
         mock_path.islink.side_effect = lambda x: "latest" in x

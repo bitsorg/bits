@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for the certification core (bits_helpers/certify.py)."""
+"""Tests for the certification core (src/bits/certify.py)."""
 
 from pathlib import Path
 import json
@@ -14,7 +14,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import certify, trust, build_trust, sign_cmd
+from bits import certify, trust, build_trust, sign_cmd
 
 
 def _pkg(package, h, sha, arch="slc7_x86-64", **kw):
@@ -453,7 +453,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
         return SimpleNamespace(**base)
 
     def test_identity_token_records_authenticated_certifier(self):
-        from bits_helpers import forge
+        from bits import forge
         out = os.path.join(self.tmp, "out", "common.json")
         args = self._identity_args("@alice\n", out)            # alice = overall admin
 
@@ -467,7 +467,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
         self.assertEqual(json.loads(Path(per_arch).read_text())["certified_by"], ["alice"])
 
     def test_identity_token_rejects_unauthorised_user(self):
-        from bits_helpers import forge
+        from bits import forge
         out = os.path.join(self.tmp, "out", "common.json")
         args = self._identity_args("lcg @bob\n", out)          # only lcg admin bob
 
@@ -508,7 +508,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
     def test_gitlab_user_login_is_no_certifier(self):
         # Every pipeline has it and a pipeline variable overrides it: the forge decides.
         # NEGATIVE CONTROL: default --certifier to $GITLAB_USER_LOGIN and alice signs.
-        from bits_helpers import forge
+        from bits import forge
         admins = os.path.join(self.tmp, "ADMINS")
         with open(admins, "w") as fh:
             fh.write("@alice\n")
@@ -638,7 +638,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
     def test_build_trusted_reuse_index_honours_trust_groups(self):
         # End-to-end through the consumer gate: --trust-groups lcg parsed and
         # applied to the verified signed manifest.
-        from bits_helpers import build
+        from bits import build
         pkgs = [_pkg("Base", "hbase", "sha256:00"),
                 _pkg("Lcg", "hlcg", "sha256:aa", group="lcg"),
                 _pkg("Ship", "hship", "sha256:bb", group="ship")]
@@ -658,7 +658,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
         # A hash does not include the architecture: the same one certified for
         # two architectures is two tarballs, each with its own sha256, and
         # reuse checks each against its own (not whichever manifest came last).
-        from bits_helpers import build
+        from bits import build
         store = {("el9-opt", "h"): "sha256:11", ("el9", "h"): "sha256:22"}
         srcs = []
         for arch in ("el9-opt", "el9"):           # the bare one read last
@@ -673,13 +673,13 @@ class TestCertifyEndToEnd(unittest.TestCase):
 
     def test_one_object_certified_with_two_sha256_is_not_trusted(self):
         from unittest import mock
-        from bits_helpers import build
+        from bits import build
         parts = {"m1": ("k", {("a", "h"): "sha256:11", ("a", "g"): "sha256:33"}),
                  "m2": ("k", {("a", "h"): "sha256:22"}),
                  "m3": ("k", {("a", "h"): "sha256:11"})}
-        with mock.patch("bits_helpers.build_trust._load_trusted_index",
+        with mock.patch("bits.build_trust._load_trusted_index",
                         side_effect=lambda src, *a: parts[src]), \
-             mock.patch("bits_helpers.build_trust.warning") as warn:
+             mock.patch("bits.build_trust.warning") as warn:
             args = SimpleNamespace(trustManifest="m1,m2,m3", trustGroups=None)
             self.assertEqual(build.trusted_reuse_index(args, self.tmp),
                              {("a", "g"): "sha256:33"})
@@ -688,7 +688,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
     def test_build_trusted_reuse_index_missing_manifest_degrades(self):
         # Default-on safety: an unreachable/absent signed manifest (e.g. an
         # uncertified store) must degrade to an empty index (rebuild), NOT crash.
-        from bits_helpers import build
+        from bits import build
         args = SimpleNamespace(
             trustManifest="https://s3.invalid/lcgapp/MANIFESTS/common-manifest.json",
             trustGroups=None, requireSignedReuse=True)
@@ -699,15 +699,15 @@ class TestCertifyEndToEnd(unittest.TestCase):
         # No signed manifest readable: through bits-store the binding is likely wrong and
         # the revision markers out of reach too; a write store of another kind only warns
         from unittest import mock
-        from bits_helpers import build
+        from bits import build
         url = "https://bits.example.org:8444/MANIFESTS/common-manifest-x86_64-el9.json"
         bs = "bits-store+https://bits.example.org:8444/store"
         for write, absent, stops in ((bs, True, True), (bs, False, True),     # 404, or e.g. 403
                                      ("b3://bucket", True, False), ("", True, False)):
-            with mock.patch("bits_helpers.build_trust._load_trusted_index", return_value=(None, {})), \
-                 mock.patch("bits_helpers.build_trust._url_not_found", return_value=absent), \
-                 mock.patch("bits_helpers.build_trust._orchestrator_marker", return_value=None), \
-                 mock.patch("bits_helpers.build_trust.warning"):
+            with mock.patch("bits.build_trust._load_trusted_index", return_value=(None, {})), \
+                 mock.patch("bits.build_trust._url_not_found", return_value=absent), \
+                 mock.patch("bits.build_trust._orchestrator_marker", return_value=None), \
+                 mock.patch("bits.build_trust.warning"):
                 args = SimpleNamespace(trustManifest=url, trustGroups=None, writeStore=write,
                                        _guessedTrustManifests={url})
                 if stops:
@@ -716,9 +716,9 @@ class TestCertifyEndToEnd(unittest.TestCase):
                 else:
                     self.assertEqual(build.trusted_reuse_index(args, self.tmp), {})
         found = lambda src: (("kid", {("a", "h"): "sha"}) if src == url else (None, {}))
-        with mock.patch("bits_helpers.build_trust._load_trusted_index", side_effect=lambda src, *a: found(src)), \
-             mock.patch("bits_helpers.build_trust._url_not_found", return_value=True), \
-             mock.patch("bits_helpers.build_trust.warning"):
+        with mock.patch("bits.build_trust._load_trusted_index", side_effect=lambda src, *a: found(src)), \
+             mock.patch("bits.build_trust._url_not_found", return_value=True), \
+             mock.patch("bits.build_trust.warning"):
             shared = url.replace("x86_64-el9", "shared")          # one found: no stop
             args = SimpleNamespace(trustManifest=url + "," + shared, trustGroups=None,
                                    writeStore="bits-store+https://bits.example.org:8444/store",
@@ -730,15 +730,15 @@ class TestCertifyEndToEnd(unittest.TestCase):
         # marker: the binding is right, nothing is certified for it yet. A manifest there
         # that does not verify, or a store without the marker, still stops.
         from unittest import mock
-        from bits_helpers import build
+        from bits import build
         url = "https://bits.example.org:8444/MANIFESTS/common-manifest-x86_64-ubuntu2404.json"
         bs = "bits-store+https://bits.example.org:8444/store"
         marked = {"issuer": "bits-orchestrator/site", "since": "2026-10-19"}
         for absent, marker, stops in ((True, marked, False), (False, marked, True), (True, None, True)):
-            with mock.patch("bits_helpers.build_trust._load_trusted_index", return_value=(None, {})), \
-                 mock.patch("bits_helpers.build_trust._url_not_found", return_value=absent), \
-                 mock.patch("bits_helpers.build_trust._orchestrator_marker", return_value=marker), \
-                 mock.patch("bits_helpers.build_trust.warning") as warned:
+            with mock.patch("bits.build_trust._load_trusted_index", return_value=(None, {})), \
+                 mock.patch("bits.build_trust._url_not_found", return_value=absent), \
+                 mock.patch("bits.build_trust._orchestrator_marker", return_value=marker), \
+                 mock.patch("bits.build_trust.warning") as warned:
                 args = SimpleNamespace(trustManifest=url, trustGroups=None, writeStore=bs,
                                        _guessedTrustManifests={url})
                 if stops:
@@ -750,10 +750,10 @@ class TestCertifyEndToEnd(unittest.TestCase):
                     self.assertIn("bits-orchestrator/site, since 2026-10-19", said)
         # its own manifest absent, the shared one there but not verifying: still stops
         shared = url.replace("x86_64-ubuntu2404", "shared")
-        with mock.patch("bits_helpers.build_trust._load_trusted_index", return_value=(None, {})), \
-             mock.patch("bits_helpers.build_trust._url_not_found", side_effect=lambda u: u == url), \
-             mock.patch("bits_helpers.build_trust._orchestrator_marker", return_value=marked), \
-             mock.patch("bits_helpers.build_trust.warning"):
+        with mock.patch("bits.build_trust._load_trusted_index", return_value=(None, {})), \
+             mock.patch("bits.build_trust._url_not_found", side_effect=lambda u: u == url), \
+             mock.patch("bits.build_trust._orchestrator_marker", return_value=marked), \
+             mock.patch("bits.build_trust.warning"):
             args = SimpleNamespace(trustManifest=url + "," + shared, trustGroups=None,
                                    writeStore=bs, _guessedTrustManifests={url, shared})
             with self.assertRaises(SystemExit):
@@ -761,14 +761,14 @@ class TestCertifyEndToEnd(unittest.TestCase):
 
     def test_the_orchestrator_marker_is_read_through_the_store(self):
         from unittest import mock
-        from bits_helpers import build, orchestrated
-        with mock.patch("bits_helpers.orchestrated.for_store", return_value={"issuer": "o"}) as fs:
+        from bits import build, orchestrated
+        with mock.patch("bits.orchestrated.for_store", return_value={"issuer": "o"}) as fs:
             self.assertEqual(build_trust._orchestrator_marker("bits-store+https://s/store::rw", self.tmp),
                              {"issuer": "o"})
             fs.assert_called_once_with("bits-store+https://s/store::rw", self.tmp)
-        with mock.patch("bits_helpers.orchestrated.for_store", return_value=None):
+        with mock.patch("bits.orchestrated.for_store", return_value=None):
             self.assertIsNone(build_trust._orchestrator_marker("bits-store+https://s/store", self.tmp))
-        with mock.patch("bits_helpers.orchestrated.for_store", side_effect=orchestrated.Unknown("x")):
+        with mock.patch("bits.orchestrated.for_store", side_effect=orchestrated.Unknown("x")):
             self.assertIsNone(build_trust._orchestrator_marker("bits-store+https://s/store", self.tmp))
 
     def test_guessed_absent_manifest_is_not_warned(self):
@@ -776,14 +776,14 @@ class TestCertifyEndToEnd(unittest.TestCase):
         # (e.g. no -shared manifest in the store) is skipped quietly; an absent
         # manifest the user named still warns.
         from unittest import mock
-        from bits_helpers import build
+        from bits import build
         url = "https://s3.cern.ch/swift/v1/b/MANIFESTS/common-manifest-shared.json"
         arch_url = url.replace("-shared", "-x86_64-el9")
         found = lambda src: (("kid", {("a", "h"): "sha"}) if src == arch_url else (None, {}))
-        with mock.patch("bits_helpers.build_trust._load_trusted_index",
+        with mock.patch("bits.build_trust._load_trusted_index",
                         side_effect=lambda src, *a: found(src)), \
-             mock.patch("bits_helpers.build_trust._url_not_found", return_value=True), \
-             mock.patch("bits_helpers.build_trust.warning") as warn:
+             mock.patch("bits.build_trust._url_not_found", return_value=True), \
+             mock.patch("bits.build_trust.warning") as warn:
             args = SimpleNamespace(trustManifest=arch_url + "," + url, trustGroups=None,
                                    _guessedTrustManifests={arch_url, url})
             self.assertEqual(build.trusted_reuse_index(args, self.tmp), {("a", "h"): "sha"})
@@ -798,9 +798,9 @@ class TestCertifyEndToEnd(unittest.TestCase):
             args = SimpleNamespace(trustManifest=url, trustGroups=None)
             build.trusted_reuse_index(args, self.tmp)
             self.assertIn("could not verify", warn.call_args[0][0])
-        with mock.patch("bits_helpers.build_trust._load_trusted_index", return_value=(None, {})), \
-             mock.patch("bits_helpers.build_trust._url_not_found", return_value=False), \
-             mock.patch("bits_helpers.build_trust.warning") as warn:
+        with mock.patch("bits.build_trust._load_trusted_index", return_value=(None, {})), \
+             mock.patch("bits.build_trust._url_not_found", return_value=False), \
+             mock.patch("bits.build_trust.warning") as warn:
             # Guessed but not a 404 (timeout, 403, bad signature): still warns.
             args = SimpleNamespace(trustManifest=url, trustGroups=None,
                                    _guessedTrustManifests={url})
@@ -808,7 +808,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
             self.assertIn("could not verify", warn.call_args[0][0])
 
     def test_build_trusted_reuse_index_missing_local_file_degrades(self):
-        from bits_helpers import build
+        from bits import build
         args = SimpleNamespace(
             trustManifest=os.path.join(self.tmp, "does-not-exist.json"),
             trustGroups=None, requireSignedReuse=True)
@@ -897,7 +897,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
 
     def test_consumer_merges_arch_and_shared(self):
         # A build node fetches its own arch file + shared and merges the indexes.
-        from bits_helpers import build
+        from bits import build
         pkgs = [_pkg("A", "h1", "sha256:aa", arch="slc7_x86-64"),
                 _pkg("B", "h2", "sha256:bb", arch="osx_arm64"),
                 _pkg("Data", "h3", "sha256:cc", arch="shared")]
@@ -1028,7 +1028,7 @@ class TestCertifyApprovalGate(unittest.TestCase):
             raise self._Err(msg)
 
     def test_refuses_without_admin_approval(self):
-        from bits_helpers import forge
+        from bits import forge
         with patch.object(forge, "forge_from_env",
                           return_value=forge.StaticForge(["eve"], "proj MR !1")):
             with self.assertRaises(self._Parser._Err):
@@ -1036,7 +1036,7 @@ class TestCertifyApprovalGate(unittest.TestCase):
         self.assertFalse(os.path.exists(self.out))   # never signed
 
     def test_refuses_when_no_forge_context(self):
-        from bits_helpers import forge
+        from bits import forge
         with patch.object(forge, "forge_from_env", return_value=None):
             with self.assertRaises(self._Parser._Err):
                 sign_cmd.doSign(self._args(), self._Parser())
@@ -1044,7 +1044,7 @@ class TestCertifyApprovalGate(unittest.TestCase):
     def test_proceeds_past_gate_when_admin_approved(self):
         # Approval passes; certify then fails on the (bogus) key — proving the
         # gate was cleared and signing was attempted.
-        from bits_helpers import forge
+        from bits import forge
         with patch.object(forge, "forge_from_env",
                           return_value=forge.StaticForge(["alice"], "proj MR !1")):
             with self.assertRaises(Exception) as ctx:

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""bits_helpers.packed_ledger: the tarballs builds here packed, the only ones the
+"""bits.packed_ledger: the tarballs builds here packed, the only ones the
 signed-reuse gate exempts."""
 
 import hashlib
@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import unittest
 
-from bits_helpers import packed_ledger
+from bits import packed_ledger
 
 
 def record(work, tar):

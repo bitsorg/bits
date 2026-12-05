@@ -13,9 +13,9 @@ Covers:
 import unittest
 from unittest.mock import patch
 
-from bits_helpers.arch import effective_arch, SHARED_ARCH
-from bits_helpers.build import _pkg_install_path
-from bits_helpers.initdotsh import generate_initdotsh
+from bits.arch import effective_arch, SHARED_ARCH
+from bits.build import _pkg_install_path
+from bits.initdotsh import generate_initdotsh
 
 
 # ---------------------------------------------------------------------------

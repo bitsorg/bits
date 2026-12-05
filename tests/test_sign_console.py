@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for the cross-device console signing client (bits_helpers.sign_console)."""
+"""Tests for the cross-device console signing client (bits.sign_console)."""
 
 from pathlib import Path
 import hashlib
@@ -12,8 +12,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import sign_console
-from bits_helpers.errors import BitsError, Refused
+from bits import sign_console
+from bits.errors import BitsError, Refused
 
 
 class TestSignConsole(unittest.TestCase):
@@ -174,7 +174,7 @@ class TestPreapproveViaConsole(unittest.TestCase):
         sign_console._check_console_url("http://localhost:8080", True, secret=True)
 
     def test_a_token_never_goes_over_plain_http(self):
-        from bits_helpers import orchestrated, store_login
+        from bits import orchestrated, store_login
         with self.assertRaisesRegex(orchestrated.RequestError, "a token goes over it"):
             orchestrated.Console("http://tb:8080", "tok", insecure=True).groups()
         for local in ("http://[::1]:8080", "http://LOCALHOST"):
@@ -209,7 +209,7 @@ class TestTlsSetting(unittest.TestCase):
     def test_a_console_keeps_its_own(self):
         import ssl
         from unittest import mock
-        from bits_helpers import orchestrated
+        from bits import orchestrated
         seen = []
         self.addCleanup(setattr, sign_console, "_CTX", sign_console._CTX)
         with mock.patch("sys.stderr"):

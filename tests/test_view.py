@@ -1,14 +1,14 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers/view.py (merged symlink-farm view)."""
+"""Tests for src/bits/view.py (merged symlink-farm view)."""
 
 import json
 import os
 import tempfile
 import unittest
 
-from bits_helpers.view import (build_view, view_env, DEFAULT_SUBDIRS,
+from bits.view import (build_view, view_env, DEFAULT_SUBDIRS,
                                collect_build_id_roots, build_published_view,
                                find_published_view, published_view_dirname,
                                CATALOG_FILE)

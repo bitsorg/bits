@@ -7,7 +7,7 @@ import unittest
 from collections import OrderedDict
 from unittest import mock
 
-from bits_helpers import build_epoch, hashing
+from bits import build_epoch, hashing
 
 
 class BuildEpochTest(unittest.TestCase):
@@ -17,7 +17,7 @@ class BuildEpochTest(unittest.TestCase):
       got, build_epoch.COVERED_SHA256,
       "\n%s changed. If the change can alter what a build produces (the build\n"
       "environment, the generated init.sh, what relocation bakes in, the layout\n"
-      "of INSTALLROOT), bump BUILD_EPOCH in bits_helpers/build_epoch.py: every\n"
+      "of INSTALLROOT), bump BUILD_EPOCH in src/bits/build_epoch.py: every\n"
       "package then rebuilds once. Either way, set COVERED_SHA256 to\n  %s\n"
       % (", ".join(build_epoch.COVERED), got))
 

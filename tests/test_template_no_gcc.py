@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 import unittest
 
-import bits_helpers
+import bits
 
-TEMPLATE = os.path.join(os.path.dirname(bits_helpers.__file__), "build_template.sh")
+TEMPLATE = os.path.join(os.path.dirname(bits.__file__), "build_template.sh")
 
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash")

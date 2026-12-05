@@ -11,8 +11,18 @@ import sys
 import unittest
 from unittest import mock
 
-import bits_helpers
+import os
+
 import bits
+
+# The alias is in the checkout root, beside tests/: found there even when the
+# tests run against an installed copy. Skipped only once it has been removed.
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if not os.path.isdir(os.path.join(_ROOT, "bits_helpers")):
+  raise unittest.SkipTest("the bits_helpers alias has been removed")
+if _ROOT not in sys.path:
+  sys.path.append(_ROOT)
+import bits_helpers  # noqa: E402
 
 
 class TestAlias(unittest.TestCase):

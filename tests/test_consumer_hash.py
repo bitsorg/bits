@@ -2,7 +2,7 @@
 import unittest
 from collections import OrderedDict
 
-from bits_helpers.hashing import storeHashes
+from bits.hashing import storeHashes
 
 REFS = {"refs/tags/v0.0.35": "bca9f7e", "refs/tags/v0.0.36": "2b63992",
         "refs/heads/main": "2b63992"}

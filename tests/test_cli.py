@@ -1,4 +1,4 @@
-"""The dispatcher (bits_helpers/cli.py): which function a command runs and how it ends."""
+"""The dispatcher (src/bits/cli.py): which function a command runs and how it ends."""
 import argparse
 import os
 import sys
@@ -7,9 +7,9 @@ from argparse import Namespace
 from unittest import mock
 
 _hook = sys.excepthook
-from bits_helpers import cli            # installs the Ctrl-C hook: not for the test run
+from bits import cli            # installs the Ctrl-C hook: not for the test run
 sys.excepthook = _hook
-from bits_helpers.errors import BitsError, UsageError
+from bits.errors import BitsError, UsageError
 
 
 class DispatchTest(unittest.TestCase):

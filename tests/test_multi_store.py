@@ -7,14 +7,14 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import sync, certify_cmd, publish_cmd
-from bits_helpers.errors import BitsError
+from bits import sync, certify_cmd, publish_cmd
+from bits.errors import BitsError
 
 ARCH = "slc9_x86-64"
 SPEC = {"package": "zlib", "version": "1.3", "remote_hashes": ["aa" * 20], "cachedTarball": ""}
 
 
-@patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 @patch.dict(os.environ, {"BITS_AWS_KEYS_FILE": "/nonexistent"})
 class RemoteFromUrlTest(unittest.TestCase):
   def test_lists_give_one_helper_per_store(self):
@@ -96,7 +96,7 @@ class MultiRemoteSyncTest(unittest.TestCase):
 
   def test_unreachable_read_stores_are_dropped_one_by_one(self):
     multi = sync.MultiRemoteSync(self.readers, [])
-    with patch("bits_helpers.sync.store_unreachable", side_effect=["ConnectionError", ""]):
+    with patch("bits.sync.store_unreachable", side_effect=["ConnectionError", ""]):
       kept, down = sync.drop_unreachable(multi)
     self.assertEqual((kept, down), (self.readers[1], [("prod", "ConnectionError")]))
     self.assertEqual(sync.drop_unreachable(self.multi), (self.multi, []))   # it writes
@@ -171,7 +171,7 @@ class TemplateTest(unittest.TestCase):
 
 class SystemCheckEnvTest(unittest.TestCase):
   def test_recipe_checks_see_no_s3_secret(self):
-    from bits_helpers.cmd import DockerRunner
+    from bits.cmd import DockerRunner
     with patch.dict(os.environ, {"BITS_S3_CMS_PR_SECRET_ACCESS_KEY": "3", "AWS_SESSION_TOKEN": "2"}):
       with DockerRunner(None) as run:
         _, out = run("env")
@@ -181,7 +181,7 @@ class SystemCheckEnvTest(unittest.TestCase):
 
 class DoctorTest(unittest.TestCase):
   def test_a_package_is_looked_up_in_every_store(self):
-    from bits_helpers import doctor
+    from bits import doctor
     answers = {"https://a": (doctor.WARN, "not found"), "https://b": (doctor.PASS, "available")}
     with patch.object(doctor, "_probe_tarball_in_store", side_effect=lambda s, a, u, i: answers[u]):
       self.assertEqual(doctor._probe_in_stores({}, ARCH, "https://a,https://b"),
@@ -192,7 +192,7 @@ class DoctorTest(unittest.TestCase):
 
 class HttpsStoresTest(unittest.TestCase):
   def test_each_https_store_keeps_its_host(self):
-    from bits_helpers.publish import _normalize_s3_store
+    from bits.publish import _normalize_s3_store
     with patch.dict(os.environ, {"BITS_AWS_KEYS_FILE": "/nonexistent"}, clear=False):
       for k in [k for k in os.environ if k.startswith("BITS_S3_")]:
         os.environ.pop(k)
@@ -223,7 +223,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
                       side_effect=[("bid", bom("x"), {}), ("bid", bom("y"), {})]) as pub, \
          patch.object(certify_cmd, "_preapprove_build") as approve, \
          patch.object(certify_cmd, "warning") as warn, \
-         patch("bits_helpers.orchestrated.describe", return_value="the orchestrator"):
+         patch("bits.orchestrated.describe", return_value="the orchestrator"):
       certify_cmd.doCertify(args, MagicMock())
     self.assertEqual(mark.call_args.args[0], "b3://a")
     self.assertEqual([c.args[2] for c in pub.call_args_list], ["b3://a", "b3://b"])
@@ -231,9 +231,9 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
     self.assertIn("h1@" + ARCH, warn.call_args.args[3])            # b holds another tarball
 
   def test_gc_sweeps_every_store(self):
-    from bits_helpers import gc
+    from bits import gc
     writers = {"b3://a": MagicMock(remoteStore="a"), "b3://b": MagicMock(remoteStore="b")}
-    with patch("bits_helpers.sync.remote_from_url", side_effect=lambda r, w, a, d: writers[r]), \
+    with patch("bits.sync.remote_from_url", side_effect=lambda r, w, a, d: writers[r]), \
          patch.object(gc, "_localize_manifest", return_value="/m.json"), \
          patch.object(gc, "gather_s3_store_objects", return_value=[]) as gather, \
          patch.object(gc, "collect_garbage",
@@ -248,7 +248,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
     self.assertIn("one --trust-manifest per store", parser.error.call_args.args[0])
 
   def test_compliance_enforces_on_every_store(self):
-    from bits_helpers import compliance
+    from bits import compliance
     with tempfile.TemporaryDirectory() as recipes:
       with open(os.path.join(recipes, "zlib.sh"), "w") as f:
         f.write("package: zlib\nversion: '1'\nlicense: Zlib\n---\n")
@@ -263,7 +263,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
     self.assertEqual([c.args[0] for c in enforce.call_args_list], ["b3://a", "b3://b"])
 
   def test_compliance_enforce_with_nothing_left_still_says_what_is_wrong(self):
-    from bits_helpers import compliance
+    from bits import compliance
     with tempfile.TemporaryDirectory() as recipes:
       with open(os.path.join(recipes, "zlib.sh"), "w") as f:
         f.write("package: zlib\nversion: '1'\n---\n")            # no license

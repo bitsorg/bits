@@ -3,7 +3,7 @@ repository-loader packages out of every store path (upload, reuse, CVMFS
 publish). Regression guard for the drift that leaked defaults-release into S3:
 CVMFS publish excluded it, the upload/reuse gate did not.
 """
-from bits_helpers.utilities import is_virtual_package
+from bits.utilities import is_virtual_package
 
 
 def test_defaults_release_is_virtual():

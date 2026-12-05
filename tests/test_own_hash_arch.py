@@ -9,9 +9,9 @@ defaults.readDefaults collection.
 import os
 import tempfile
 
-from bits_helpers.arch import (
+from bits.arch import (
     compute_combined_arch, compute_own_hash_arch, effective_arch, SHARED_ARCH)
-from bits_helpers.defaults import readDefaults
+from bits.defaults import readDefaults
 
 
 def test_own_hash_arch_drops_marked_qualifier():

@@ -6,21 +6,21 @@ import unittest
 # Assuming you are using the mock library to ... mock things
 from unittest.mock import patch
 
-from bits_helpers.matchers import filterByArchitectureDefaults, disabledByArchitectureDefaults
-from bits_helpers.matchers import resolve_variables
-from bits_helpers.arch import doDetectArch, predefined_arch_vars
-from bits_helpers.utilities import Hasher
-from bits_helpers.utilities import asList
-from bits_helpers.utilities import prunePaths
-from bits_helpers.utilities import resolve_version, resolve_spec_data, resolve_tag
-from bits_helpers.utilities import apply_version_from
-from bits_helpers.utilities import topological_sort
-from bits_helpers.matchers import _parse_req_matcher, _collect_version_pins
-from bits_helpers.defaults import asDict, merge_dicts, parseDefaults
-from bits_helpers.matchers import _version_compare, _parse_patch_entry, filterPatches, _matcher_active
+from bits.matchers import filterByArchitectureDefaults, disabledByArchitectureDefaults
+from bits.matchers import resolve_variables
+from bits.arch import doDetectArch, predefined_arch_vars
+from bits.utilities import Hasher
+from bits.utilities import asList
+from bits.utilities import prunePaths
+from bits.utilities import resolve_version, resolve_spec_data, resolve_tag
+from bits.utilities import apply_version_from
+from bits.utilities import topological_sort
+from bits.matchers import _parse_req_matcher, _collect_version_pins
+from bits.defaults import asDict, merge_dicts, parseDefaults
+from bits.matchers import _version_compare, _parse_patch_entry, filterPatches, _matcher_active
 from collections import OrderedDict
-import bits_helpers
-import bits_helpers.log
+import bits
+import bits.log
 import os
 import string
 
@@ -403,7 +403,7 @@ class TestUtilities(unittest.TestCase):
 
   def test_variables_not_exported(self) -> None:
     """`export: false`: a --set of the variable sets it, but stays out of the env."""
-    from bits_helpers.matchers import exported_flavours
+    from bits.matchers import exported_flavours
     linux = "ubuntu2510_x86-64-gcc15"
     block = {"release": "main", "athena_release": {"value": "main", "export": False}}
     self.assertEqual("main", resolve_variables(block, {}, linux, ["atlas"])["athena_release"])
@@ -412,7 +412,7 @@ class TestUtilities(unittest.TestCase):
                      resolve_variables(block, cli, linux, ["atlas"])["athena_release"])
     self.assertEqual({"release": "LCG_110"}, dict(exported_flavours(block, cli)))
     self.assertEqual(cli, dict(exported_flavours({"release": "main"}, cli)))
-    with patch("bits_helpers.matchers.dieOnError", side_effect=SystemExit):
+    with patch("bits.matchers.dieOnError", side_effect=SystemExit):
       with self.assertRaises(SystemExit):
         exported_flavours({"x": {"value": 1, "export": "no"}}, {})
 
@@ -574,7 +574,7 @@ class TestTopologicalSort(unittest.TestCase):
             "C": {"package": "C", "requires": ["D"]},
             "D": {"package": "D", "requires": ["A"]}
         }
-        with patch.object(bits_helpers.log, 'error') as mock_error:
+        with patch.object(bits.log, 'error') as mock_error:
           with self.assertRaises(SystemExit) as cm:
             list(topological_sort(specs))
           self.assertEqual(cm.exception.code, 1)
@@ -632,7 +632,7 @@ class TestResolveSpecDataVariables(unittest.TestCase):
         self.assertEqual(out, "bar")
 
     def test_strict_unknown_is_fatal(self):
-        with patch("bits_helpers.utilities.dieOnError") as die:
+        with patch("bits.utilities.dieOnError") as die:
             resolve_spec_data(self._spec(), "%(nope)s", ["release"], strict=True)
         self.assertTrue(die.called)
         self.assertIs(die.call_args[0][0], True)  # dieOnError(True, ...)
@@ -766,7 +766,7 @@ class ArchTemplateTest(unittest.TestCase):
     UBUNTU = ("ubuntu", "25.10", "")
 
     def _comp(self, processor="x86_64"):
-        from bits_helpers.arch import arch_components
+        from bits.arch import arch_components
         return arch_components(True, [], self.UBUNTU, "Linux", processor)
 
     def test_components(self):
@@ -775,35 +775,35 @@ class ArchTemplateTest(unittest.TestCase):
 
     def test_default_layouts(self):
         # Platform names by default; aliBuild's (legacy) byte-for-byte as before.
-        from bits_helpers.arch import doDetectArch, LEGACY_ARCH_TEMPLATE, apply_arch_template
+        from bits.arch import doDetectArch, LEGACY_ARCH_TEMPLATE, apply_arch_template
         self.assertEqual(doDetectArch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=False), "x86_64-ubuntu2510")
         self.assertEqual(doDetectArch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=True), "ubuntu2510_x86-64")
         self.assertEqual(apply_arch_template(LEGACY_ARCH_TEMPLATE, self._comp()), "ubuntu2510_x86-64")
 
     def test_three_layouts(self):
-        from bits_helpers.arch import apply_arch_template
+        from bits.arch import apply_arch_template
         c = self._comp()
         self.assertEqual(apply_arch_template("%(os)s_%(machine)s", c), "ubuntu2510_x86-64")
         self.assertEqual(apply_arch_template("%(os)s_%(_machine)s", c), "ubuntu2510_x86_64")
         self.assertEqual(apply_arch_template("%(_machine)s-%(os)s", c), "x86_64-ubuntu2510")
 
     def test_literal_template_passthrough(self):
-        from bits_helpers.arch import apply_arch_template
+        from bits.arch import apply_arch_template
         self.assertEqual(apply_arch_template("ubuntu2510_x86-64", self._comp()), "ubuntu2510_x86-64")
 
     def test_bad_template_raises(self):
-        from bits_helpers.arch import apply_arch_template
+        from bits.arch import apply_arch_template
         with self.assertRaises(ValueError):
             apply_arch_template("%(nope)s", self._comp())
 
     def test_osx_components(self):
-        from bits_helpers.arch import arch_components
+        from bits.arch import arch_components
         c = arch_components(False, [], ("", "", ""), "Darwin", "arm64")
         self.assertEqual(c["os"], "osx")
         self.assertEqual(c["machine"], "arm64")
 
     def test_tokens(self):
-        from bits_helpers.arch import arch_distro_token, arch_machine_token
+        from bits.arch import arch_distro_token, arch_machine_token
         self.assertEqual(arch_distro_token("x86_64-ubuntu2510"), "ubuntu2510")
         self.assertEqual(arch_distro_token("slc9_aarch64"), "slc9")
         self.assertEqual(arch_machine_token("ubuntu2510_x86_64"), "x86_64")
@@ -811,7 +811,7 @@ class ArchTemplateTest(unittest.TestCase):
         self.assertIsNone(arch_distro_token("garbage123"))
 
     def test_normalise_arch_key_equivalence(self):
-        from bits_helpers.arch import normalise_arch_key
+        from bits.arch import normalise_arch_key
         # underscore and dash machine forms collapse to the same key
         self.assertEqual(normalise_arch_key("ubuntu2404_x86_64"),
                          normalise_arch_key("ubuntu2404_x86-64"))
@@ -820,14 +820,14 @@ class ArchTemplateTest(unittest.TestCase):
                          normalise_arch_key("ubuntu2404_x86-64"))
 
     def test_matchValidArch_layouts(self):
-        from bits_helpers.args import matchValidArch
+        from bits.args import matchValidArch
         for a in ("ubuntu2510_x86-64", "ubuntu2510_x86_64", "x86_64-ubuntu2510",
                   "slc9_aarch64", "osx_arm64"):
             self.assertTrue(matchValidArch(a), a)
         self.assertFalse(matchValidArch("garbage123"))
 
     def test_cmdline_detection(self):
-        from bits_helpers.args import _architecture_given_on_cmdline as g
+        from bits.args import _architecture_given_on_cmdline as g
         self.assertTrue(g(["bits", "build", "-a", "x", "pkg"]))
         self.assertTrue(g(["bits", "build", "--architecture", "x"]))
         self.assertTrue(g(["bits", "build", "--architecture=x"]))
@@ -962,7 +962,7 @@ class TestResolveTag(unittest.TestCase):
 
     def test_unknown_variable_still_fatal(self):
         spec = {"package": "p", "tag": "%(nope)s"}
-        with patch("bits_helpers.utilities.dieOnError") as die:
+        with patch("bits.utilities.dieOnError") as die:
             resolve_tag(spec, {"release": "main"})
         die.assert_called_once()
         self.assertIn("nope", die.call_args[0][1])
@@ -972,18 +972,18 @@ class TestResolveTag(unittest.TestCase):
 
 class YamlCompatReexportTest(unittest.TestCase):
     """External recipe generators (e.g. cms.bits) import yamlLoad/yamlDump from
-    bits_helpers.utilities. yamlLoad moved to bits_helpers.recipe and yamlDump was
+    bits.utilities. yamlLoad moved to bits.recipe and yamlDump was
     restored there; both must stay importable at the OLD utilities location so a
     future move does not silently break out-of-repo callers."""
 
     def test_reexported_from_utilities(self):
-        from bits_helpers.utilities import yamlLoad, yamlDump
-        from bits_helpers import recipe
+        from bits.utilities import yamlLoad, yamlDump
+        from bits import recipe
         self.assertIs(yamlLoad, recipe.yamlLoad)
         self.assertIs(yamlDump, recipe.yamlDump)
 
     def test_round_trip_preserves_content(self):
-        from bits_helpers.utilities import yamlLoad, yamlDump
+        from bits.utilities import yamlLoad, yamlDump
         d = yamlLoad("package: Foo\nversion: 1.0\ntag: v1\n")
         out = yamlDump(d)
         self.assertIn("package: Foo", out)
@@ -1005,7 +1005,7 @@ class TestApplyVersionFrom(unittest.TestCase):
 
     def test_unknown_variable_is_fatal(self):
         spec = OrderedDict(package="lcg-view", version_from="bogus")
-        with patch("bits_helpers.utilities.dieOnError") as die:
+        with patch("bits.utilities.dieOnError") as die:
             apply_version_from(spec, {"release": "LCG_110"})
         self.assertTrue(die.called)
         self.assertIs(die.call_args[0][0], True)  # dieOnError(True, ...)

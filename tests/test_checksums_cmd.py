@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for `bits checksums` (bits_helpers.checksums_cmd)."""
+"""Tests for `bits checksums` (bits.checksums_cmd)."""
 
 import os
 import subprocess
@@ -13,9 +13,9 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from bits_helpers import checksums_cmd as cc
-from bits_helpers.checksum_store import parse_checksum_file
-from bits_helpers.errors import BitsError
+from bits import checksums_cmd as cc
+from bits.checksum_store import parse_checksum_file
+from bits.errors import BitsError
 
 SHA = "c" * 40
 URL = "https://example.com/src/"
@@ -165,7 +165,7 @@ class TestGitPin(unittest.TestCase):
 
     def _run(self, stdout, rc=0):
         res = subprocess.CompletedProcess([], rc, stdout=stdout, stderr="fatal: nope\n")
-        return patch("bits_helpers.checksums_cmd.subprocess.run", return_value=res)
+        return patch("bits.checksums_cmd.subprocess.run", return_value=res)
 
     def test_annotated_tag_peeled(self):
         out = "%s\trefs/tags/v1\n%s\trefs/tags/v1^{}\n" % ("1" * 40, "2" * 40)
@@ -268,7 +268,7 @@ class TestHashSource(unittest.TestCase):
         def fetch(source, dest_dir, work_dir):   # stands in for the https download
             with open(os.path.join(dest_dir, "x-1.tar.gz"), "wb") as fh:
                 fh.write(b"abc")
-        with patch.dict("bits_helpers.download.downloadHandlers", {"https": fetch}):
+        with patch.dict("bits.download.downloadHandlers", {"https": fetch}):
             got = cc.hash_source("https://example.com/x-1.tar.gz", os.path.join(tmp, "sw"), None)
         self.assertEqual(got, "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         self.assertTrue(os.path.isdir(os.path.join(tmp, "sw", "SOURCES", "cache")))
@@ -365,7 +365,7 @@ class TestBuildWriteChecksums(unittest.TestCase):
     merging into the existing file."""
 
     def setUp(self):
-        from bits_helpers.download import getUrlChecksum
+        from bits.download import getUrlChecksum
         self.tmp = tempfile.mkdtemp()
         self.work = os.path.join(self.tmp, "sw")
         self.pkgdir = os.path.join(self.tmp, "repo.bits")
@@ -378,7 +378,7 @@ class TestBuildWriteChecksums(unittest.TestCase):
 
     def _write(self, **spec):
         from unittest.mock import MagicMock
-        from bits_helpers.build_checksums import _write_checksums_for_spec
+        from bits.build_checksums import _write_checksums_for_spec
         scm = MagicMock()
         scm.checkedOutCommitName.return_value = SHA
         base = {"package": "p", "version": "1", "pkgdir": self.pkgdir, "commit_hash": "v1",
@@ -415,18 +415,18 @@ class TestSmallerPoints(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
 
     def test_prefetch_resolves_arch_gates_and_only_warms_the_cache(self):
-        from bits_helpers import build
+        from bits import build
         spec = {"package": "p", "version": "1", "is_devel_pkg": True,
                 "sources": ["(osx.*)" + URL + "mac.tgz", "((?!osx).*)" + URL + "linux.tgz"]}
         calls = []
-        with patch("bits_helpers.download.download", side_effect=lambda *a, **k: calls.append(a)), \
-             patch("bits_helpers.sync.source_sync_for", side_effect=lambda s, h: h):
+        with patch("bits.download.download", side_effect=lambda *a, **k: calls.append(a)), \
+             patch("bits.sync.source_sync_for", side_effect=lambda s, h: h):
             build._prefetch_package(dict(spec, hash="ab12"), None, self.tmp,
                                     "slc9_x86-64-gcc14", "slc9_x86-64")
         self.assertEqual(calls, [(URL + "linux.tgz", None, self.tmp)])
 
     def test_prefetch_follows_the_plan(self):
-        from bits_helpers import build, plan
+        from bits import build, plan
         states = {"a": plan.INSTALLED, "b": plan.LOCAL_TARBALL, "c": plan.REMOTE,
                   "d": plan.BUILD, "e": plan.DEVEL, "g": plan.SYMLINK}
         self.assertEqual(build.prefetch_wanted(list("abcdefg"), states),
@@ -434,19 +434,19 @@ class TestSmallerPoints(unittest.TestCase):
         self.assertEqual(build.prefetch_wanted(["a"], {}), [("a", True)])  # no plan
         spec = {"package": "p", "version": "1", "is_devel_pkg": True, "hash": "ab12",
                 "sources": [URL + "p.tgz"]}
-        with patch("bits_helpers.download.download") as download:
+        with patch("bits.download.download") as download:
             build._prefetch_package(spec, None, self.tmp, "slc9_x86-64", sources=False)
         download.assert_not_called()
 
     def test_prefetch_survives_a_fatal_url(self):
-        from bits_helpers import build
+        from bits import build
         spec = {"package": "p", "version": "1", "is_devel_pkg": True, "hash": "ab12",
                 "sources": ["weird://x/y.tgz"]}
-        with patch("bits_helpers.sync.source_sync_for", side_effect=lambda s, h: h):
+        with patch("bits.sync.source_sync_for", side_effect=lambda s, h: h):
             build._prefetch_package(spec, None, self.tmp, "slc9_x86-64")   # no SystemExit
 
     def test_readdefaults_records_override_dirs(self):
-        from bits_helpers.defaults import readDefaults
+        from bits.defaults import readDefaults
         a, b = os.path.join(self.tmp, "a"), os.path.join(self.tmp, "b")
         _w(os.path.join(a, "defaults-release.sh"),
            "package: defaults-release\nversion: v1\noverrides:\n  ROOT:\n    tag: v1\n---\n")
@@ -460,13 +460,13 @@ class TestSmallerPoints(unittest.TestCase):
 
     def test_build_write_respects_a_legacy_pin(self):
         from unittest.mock import MagicMock
-        from bits_helpers.build_checksums import _write_checksums_for_spec
+        from bits.build_checksums import _write_checksums_for_spec
         repo = os.path.join(self.tmp, "r")
         scm = MagicMock()
         scm.checkedOutCommitName.return_value = "b" * 40
         spec = {"package": "g", "version": "v1", "tag": "v1", "commit_hash": "v1", "pkgdir": repo,
                 "source": "https://example.com/g.git", "scm": scm, "pin_commit": "a" * 40}
-        with patch("bits_helpers.build_checksums.warning") as warn:
+        with patch("bits.build_checksums.warning") as warn:
             _write_checksums_for_spec(spec, self.tmp, "slc9_x86-64")
         self.assertFalse(os.path.exists(os.path.join(repo, "checksums")))   # B never supersedes A
         warn.assert_called_once()
@@ -476,8 +476,8 @@ class TestSmallerPoints(unittest.TestCase):
 
     def test_build_write_goes_to_the_profile_repo_and_skips_known(self):
         from unittest.mock import MagicMock
-        from bits_helpers.build_checksums import _write_checksums_for_spec
-        from bits_helpers.download import getUrlChecksum
+        from bits.build_checksums import _write_checksums_for_spec
+        from bits.download import getUrlChecksum
         recipes, stack, work = (os.path.join(self.tmp, x) for x in ("lcg", "stack", "sw"))
         for name in ("p-1.tgz", "p-2.tgz"):
             h = getUrlChecksum(URL + name)

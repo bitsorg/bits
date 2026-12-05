@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import sync
+from bits import sync
 
 ARCH = "el9_x86-64"
 HASH = "ab" * 20
@@ -19,7 +19,7 @@ TARBALL = "zlib-v1.3.1-2.%s.tar.gz" % ARCH
 LISTED = ["README", "other-v1.3.1-2.%s.tar.gz" % ARCH, TARBALL]   # the tarball is not first
 
 
-@patch("bits_helpers.sync.ProgressPrint", new=MagicMock())
+@patch("bits.sync.ProgressPrint", new=MagicMock())
 class FetchTarballNameTest(unittest.TestCase):
   def setUp(self):
     self.work = tempfile.mkdtemp()

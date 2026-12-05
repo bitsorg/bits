@@ -11,7 +11,7 @@ import unittest
 from argparse import Namespace
 from unittest.mock import MagicMock, patch
 
-from bits_helpers.build import runBuildCommand
+from bits.build import runBuildCommand
 
 SPEC = {"package": "zlib", "version": "v1.3.1", "revision": "1", "hash": "ab" * 20,
         "architecture": "", "is_devel_pkg": False, "requires": []}
@@ -26,10 +26,10 @@ class FailureReportTest(unittest.TestCase):
                      manifest=manifest)
     sched = Namespace(buildFailures=[], errors={}, buildFailuresLock=threading.Lock(), log=MagicMock())
     with patch.dict(os.environ, {"BITS_DIST_HASH": "0123456789"}), \
-         patch("bits_helpers.build.execute", return_value=rc), \
-         patch("bits_helpers.build_failure.detectArch", return_value="osx_arm64") as arch, \
-         patch("bits_helpers.build_failure.getstatusoutput", return_value=(0, "Xcode 16\nBuild 1")) as xcode, \
-         patch("bits_helpers.build.doFinalSync"), patch("bits_helpers.monitor.note_build"):
+         patch("bits.build.execute", return_value=rc), \
+         patch("bits.build_failure.detectArch", return_value="osx_arm64") as arch, \
+         patch("bits.build_failure.getstatusoutput", return_value=(0, "Xcode 16\nBuild 1")) as xcode, \
+         patch("bits.build.doFinalSync"), patch("bits.monitor.note_build"):
       message = runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None, work, work, None)
     return message, arch.call_count, xcode.call_count, sched.buildFailures
 

@@ -12,9 +12,9 @@ from unittest import mock
 
 import requests
 
-import bits_helpers.cvmfs_publish as cp
-import bits_helpers.prepub as pp
-from bits_helpers.errors import BitsError
+import bits.cvmfs_publish as cp
+import bits.prepub as pp
+from bits.errors import BitsError
 
 
 class Resp:

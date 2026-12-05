@@ -8,7 +8,7 @@ import os
 import subprocess
 import unittest
 
-from bits_helpers.recipe import parseRecipe
+from bits.recipe import parseRecipe
 
 _RECIPE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _MODULE_RECIPE = os.path.join(_RECIPE_DIR, "bits-recipe-tools", "ModuleRecipe")

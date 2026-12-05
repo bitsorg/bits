@@ -11,10 +11,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-import bits_helpers
-from bits_helpers.checksum import checksum_file
-from bits_helpers.errors import BitsError
-import bits_helpers.cvmfs_publish as cp
+import bits
+from bits.checksum import checksum_file
+from bits.errors import BitsError
+import bits.cvmfs_publish as cp
 
 W, A, PH = "/w/sw", "el9-gcc14-opt", "abc"
 PP = "%s/Athena/25.0.1-1" % A
@@ -65,7 +65,7 @@ def _pkgroot(base):
              "version": v, "revision": r} for n, f, a, v, r in DEPS]
     with open(os.path.join(root, ".meta.json"), "w") as fh:
         json.dump({"dependencies": {"recursive": {"build": deps, "runtime": deps[:2]}}}, fh)
-    shutil.copy(os.path.join(os.path.dirname(bits_helpers.__file__), "relocate-me.sh"), root)
+    shutil.copy(os.path.join(os.path.dirname(bits.__file__), "relocate-me.sh"), root)
     return root
 
 
@@ -168,7 +168,7 @@ class TestRelocateDependencies(unittest.TestCase):
         self.assertEqual(cp.dependency_targets(self.root, CTX), {})
 
     def test_publish_one_leaves_no_build_path(self):
-        from bits_helpers.cvmfs_publish import gnu_tar
+        from bits.cvmfs_publish import gnu_tar
         if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         tar = os.path.join(self.t, "Athena.tar.gz")

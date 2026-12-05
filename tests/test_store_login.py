@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import sign_console, store_login
-from bits_helpers.errors import BitsError, Refused
+from bits import sign_console, store_login
+from bits.errors import BitsError, Refused
 
 
 class TestStoreLogin(unittest.TestCase):
@@ -55,7 +55,7 @@ class TestStoreLogin(unittest.TestCase):
 
     def test_writes_the_console_session(self):
         # NEGATIVE CONTROL: write no session file and console_session is None.
-        from bits_helpers import orchestrated
+        from bits import orchestrated
         for group in ("lcg", None):
             _user, calls, _ = self._run([{"status": "approved", "user": "alice",
                                           **({"token": "t"} if group else {}),
@@ -121,7 +121,7 @@ class TestStoreLogin(unittest.TestCase):
 
     def test_needs_a_console(self):
         with patch.dict(os.environ, {}, clear=True), \
-             patch("bits_helpers.site.get", lambda *a, **k: None), \
+             patch("bits.site.get", lambda *a, **k: None), \
              patch("sys.stderr", new_callable=io.StringIO):
             with self.assertRaises(SystemExit):
                 store_login.main(["--group", "lcg"])

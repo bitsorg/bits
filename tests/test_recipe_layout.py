@@ -8,14 +8,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from bits_helpers.checksums_cmd import plan, recipes_in
-from bits_helpers.compliance import scan_recipes
-from bits_helpers.paths import resolveDefaultsFilename, resolveFilename, resolveLocalPath
-from bits_helpers.recipe import GitReader, getGeneratedPackages, getRecipeReader, parseRecipe
-from bits_helpers.repo_provider import (
+from bits.checksums_cmd import plan, recipes_in
+from bits.compliance import scan_recipes
+from bits.paths import resolveDefaultsFilename, resolveFilename, resolveLocalPath
+from bits.recipe import GitReader, getGeneratedPackages, getRecipeReader, parseRecipe
+from bits.repo_provider import (
     _local_provider_dir, load_always_on_providers, resolve_registry_repo,
 )
-from bits_helpers.upgrade_cmd import _bring_in, _cached_repo
+from bits.upgrade_cmd import _bring_in, _cached_repo
 
 
 def recipe(name):
@@ -92,7 +92,7 @@ class TestRecipeLayout(unittest.TestCase):
         self.assertEqual(load_always_on_providers(root, root, '', True), {str(provider): ('base.bits', 'local')})
         self.assertEqual(resolveFilename({}, 'foo', root, {}), (str(provider / 'recipes' / 'foo.sh'), str(provider)))
         args = type('Args', (), {'bits_providers': 'https://example.invalid/repo'})()
-        with patch('bits_helpers.repo_provider.clone_or_update_provider', return_value=(root, 'hash')):
+        with patch('bits.repo_provider.clone_or_update_provider', return_value=(root, 'hash')):
             self.assertEqual(resolve_registry_repo(args, 'base.bits', root)['source'], 'example')
 
     def test_git_reader_uses_layout_of_requested_reference(self):
@@ -180,7 +180,7 @@ class TestRecipeLayout(unittest.TestCase):
                 raise PermissionError(path)
             return scandir(path)
 
-        with patch('bits_helpers.paths.os.scandir', side_effect=deny_recipes):
+        with patch('bits.paths.os.scandir', side_effect=deny_recipes):
             with self.assertRaises(PermissionError):
                 recipes_in(root)
 

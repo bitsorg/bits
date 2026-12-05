@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for `bits compliance` (bits_helpers/compliance.py)."""
+"""Tests for `bits compliance` (src/bits/compliance.py)."""
 
 import json
 import os
@@ -10,8 +10,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits_helpers import compliance
-from bits_helpers.errors import BitsError
+from bits import compliance
+from bits.errors import BitsError
 
 
 def _recipe(d, name, header):
@@ -137,8 +137,8 @@ class EnforceTestCase(unittest.TestCase):
         _recipe(self.d, "good.sh", "package: Good\nlicense: MIT")
         self.rec = compliance.scan_recipes(self.d)
 
-        from bits_helpers.utilities import resolve_store_path
-        from bits_helpers.download import getUrlChecksum
+        from bits.utilities import resolve_store_path
+        from bits.download import getUrlChecksum
         sp = resolve_store_path("el9", "beef01")
         src_h = getUrlChecksum("https://example.org/secret-1.tar.gz")
         self.objects = {
@@ -198,7 +198,7 @@ class EnforceTestCase(unittest.TestCase):
     def test_enforce_purges_and_rewrites(self):
         rc = compliance.enforce_store("b3://bkt", self.rec, self.d)
         self.assertEqual(rc, 0)
-        from bits_helpers.utilities import resolve_store_path
+        from bits.utilities import resolve_store_path
         sp = resolve_store_path("el9", "beef01")
         # Tarball, rev-index marker and source archive deleted; b2's BOM
         # (emptied) deleted; b1's BOM rewritten with only Good left.
@@ -210,7 +210,7 @@ class EnforceTestCase(unittest.TestCase):
         self.assertEqual([p["package"] for p in kept["packages"]], ["Good"])
 
     def test_a_bom_naming_another_builds_hash_deletes_nothing_of_it(self):
-        from bits_helpers.utilities import resolve_store_path
+        from bits.utilities import resolve_store_path
         good = resolve_store_path("el9", "aa11") + "/Good-1-1.el9.tar.gz"
         self.objects[good] = "bytes"
         self.objects["MANIFESTS/b3/p77-run.el9.json"] = json.dumps({"packages": [
@@ -220,7 +220,7 @@ class EnforceTestCase(unittest.TestCase):
         self.assertIn(resolve_store_path("el9", "beef01") + "/Secret-1-1.el9.tar.gz", self.deleted)
 
     def test_a_package_whose_name_starts_like_it_is_not_held(self):
-        from bits_helpers.utilities import resolve_store_path
+        from bits.utilities import resolve_store_path
         other = resolve_store_path("el9", "cc33") + "/Secret-tools-1-1.el9.tar.gz"
         self.objects[other] = "bytes"
         self.objects["MANIFESTS/rev-index/el9/Secret-tools/1-1"] = "cc33"   # known to the store
@@ -243,7 +243,7 @@ class EnforceTestCase(unittest.TestCase):
         """A signed manifest for el9 (Secret, Good and *extra*) and the key: (pem, uploads)."""
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        from bits_helpers import trust
+        from bits import trust
         priv = Ed25519PrivateKey.generate()
         pem = os.path.join(self.d, "key.pem")
         with open(pem, "wb") as fh:
@@ -279,7 +279,7 @@ class EnforceTestCase(unittest.TestCase):
         return compliance.enforce_store("b3://bkt", self.rec, self.d, key_pem=pem, dry_run=dry_run)
 
     def test_with_a_key_the_signed_manifest_loses_the_restricted_entries_only(self):
-        from bits_helpers import trust
+        from bits import trust
         pem, uploads = self.signed_store()
         self.assertEqual(self.enforce(pem, dry_run=True), 0)
         self.assertEqual(uploads, {})
@@ -300,8 +300,8 @@ class EnforceTestCase(unittest.TestCase):
 
     def test_what_cannot_be_signed_again_is_reported(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        from bits_helpers.utilities import resolve_store_path
-        from bits_helpers import trust
+        from bits.utilities import resolve_store_path
+        from bits import trust
         other = Ed25519PrivateKey.generate()
         for kw in ({"signer": Ed25519PrivateKey.generate()},          # does not verify
                    {"signer": other, "trust_signer": True,             # the key may not sign it
@@ -318,7 +318,7 @@ class EnforceTestCase(unittest.TestCase):
 
     def test_a_manifest_certified_again_meanwhile_is_waited_for(self):
         # NEGATIVE CONTROL: no wait (SIG_WAIT_TRIES 0) and it is not signed again.
-        from bits_helpers import trust
+        from bits import trust
         pem, uploads = self.signed_store()
         key = "MANIFESTS/common-manifest-el9.json"
         new = json.dumps({"packages": [{"package": "Secret", "hash": "beef01"},
@@ -365,9 +365,9 @@ class GroupChecksEnvTest(unittest.TestCase):
         def get_package_list(**kw):
             seen["check"] = kw["performPreferCheck"]
             raise SystemExit(0)
-        with patch("bits_helpers.packages.getPackageList", side_effect=get_package_list), \
-             patch("bits_helpers.repo_provider.load_always_on_providers", return_value={}), \
-             patch("bits_helpers.cmd.getstatusoutput", return_value=(0, "")) as run:
+        with patch("bits.packages.getPackageList", side_effect=get_package_list), \
+             patch("bits.repo_provider.load_always_on_providers", return_value={}), \
+             patch("bits.cmd.getstatusoutput", return_value=(0, "")) as run:
             with self.assertRaises(SystemExit):
                 compliance.resolve_group_specs(args, SimpleNamespace(error=self.fail))
             with patch.dict(os.environ, {"AWS_SECRET_ACCESS_KEY": "s"}):
@@ -381,7 +381,7 @@ class RecipeSourcePrefixNameTest(unittest.TestCase):
     kkmcee, starlight, …) have their SOURCES/cache/ archives purged too."""
 
     def test_name_substitution_resolves_prefix(self):
-        from bits_helpers.download import getUrlChecksum
+        from bits.download import getUrlChecksum
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         base = "https://example.cern.ch/src"

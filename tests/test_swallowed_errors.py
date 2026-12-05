@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import (build_trust, cvmfs_import, cvmfs_publish, forge, manifest,
+from bits import (build_trust, cvmfs_import, cvmfs_publish, forge, manifest,
                           monitor, nice_ladder, orchestrated, publish, sandbox,
                           stale_boms, view, view_cmd, view_publish_cmd, workarea)
 
@@ -64,7 +64,7 @@ class SwallowedErrorsTest(unittest.TestCase):
 
   def test_source_without_a_store_path(self):
     spec = {"sources": ["https://example.org/zlib-1.3.tar.gz"]}
-    with patch("bits_helpers.download.getUrlChecksum", side_effect=RuntimeError("bug")):
+    with patch("bits.download.getUrlChecksum", side_effect=RuntimeError("bug")):
       entries = self._logged(lambda: manifest._source_entries(spec),
                              "no store path for https://example.org/zlib-1.3.tar.gz")
     self.assertNotIn("store_path", entries[0])
@@ -77,7 +77,7 @@ class SwallowedErrorsTest(unittest.TestCase):
   def test_view_does_not_hide_an_unexpected_error(self):
     with open(os.path.join(self.work, ".meta.json"), "w") as fh:
       fh.write("{}")
-    with patch("bits_helpers.view.json.load", side_effect=RuntimeError("bug")):
+    with patch("bits.view.json.load", side_effect=RuntimeError("bug")):
       with self.assertRaises(RuntimeError):
         view.layout_views_dir([self.work])
       with self.assertRaises(RuntimeError):

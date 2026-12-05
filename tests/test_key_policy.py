@@ -14,8 +14,8 @@ from unittest import mock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import trust
-from bits_helpers.errors import Refused
+from bits import trust
+from bits.errors import Refused
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _KEYS_DIR = os.path.join(_ROOT, "keys")
@@ -164,7 +164,7 @@ class KeyPolicyDropDiagnosticTest(unittest.TestCase):
         denying = {"deadbeefdeadbeef": {"lcg"}, "default": set()}  # signer kid not listed
         with mock.patch.object(trust, "verify_bytes", return_value="ffffffffffffffff"), \
              mock.patch.object(trust, "load_key_policy", return_value=denying), \
-             mock.patch("bits_helpers.log.warning") as w:
+             mock.patch("bits.log.warning") as w:
             kid, entries = trust._verified_entries(path, None, None, None, None)
         self.assertEqual(entries, [])
         self.assertTrue(w.called, "a policy-denied verified key must be diagnosed")
@@ -174,7 +174,7 @@ class KeyPolicyDropDiagnosticTest(unittest.TestCase):
         allowing = {"ffffffffffffffff": {"*"}, "default": set()}
         with mock.patch.object(trust, "verify_bytes", return_value="ffffffffffffffff"), \
              mock.patch.object(trust, "load_key_policy", return_value=allowing), \
-             mock.patch("bits_helpers.log.warning") as w:
+             mock.patch("bits.log.warning") as w:
             kid, entries = trust._verified_entries(path, None, None, None, None)
         self.assertEqual(len(entries), 1)
         self.assertFalse(w.called)

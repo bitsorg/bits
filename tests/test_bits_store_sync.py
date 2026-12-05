@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The bits-store package store (bits_helpers.bits_store_sync) against a local
+"""The bits-store package store (bits.bits_store_sync) against a local
 stand-in for bits-store's tarballs format: a build by its hash, never a listing;
 writes staged, then promoted once."""
 
@@ -14,9 +14,9 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import plan, source_store, sync
-from bits_helpers import bits_store_sync
-from bits_helpers.bits_store_sync import BitsStoreSync, StoreWriteError
+from bits import plan, source_store, sync
+from bits import bits_store_sync
+from bits.bits_store_sync import BitsStoreSync, StoreWriteError
 
 ARCH = "x86_64-el9"
 H1, H2 = "1" * 40, "2" * 40
@@ -196,7 +196,7 @@ class StandIn(unittest.TestCase):
     Store.private, Store.group, Store.sigs, Store.unsigned = {}, "lhcb", {}, False
     Store.markers, Store.meta, Store.staged, Store.busy, Store.racer, Store.put_fails = {}, {}, {}, 0, None, 0
     Store.refused, Store.failing_completes, Store.by = "", 0, {}
-    p = patch("bits_helpers.bits_store_sync.time.sleep")
+    p = patch("bits.bits_store_sync.time.sleep")
     p.start()
     self.addCleanup(p.stop)
     self.server = ThreadingHTTPServer(("127.0.0.1", 0), Store)
@@ -213,7 +213,7 @@ class StandIn(unittest.TestCase):
     p.start()
     self.addCleanup(p.stop)
     self.work = os.path.join(self.tmp.name, "sw")
-    from bits_helpers import trust                # no restricted keys but a test's own
+    from bits import trust                # no restricted keys but a test's own
     p = patch.object(trust, "default_trust_dirs", lambda: [os.path.join(self.tmp.name, "no-keys")])
     p.start()
     self.addCleanup(p.stop)
@@ -278,7 +278,7 @@ class BitsStoreSyncTest(StandIn):
     store._local.session = MagicMock()
     store._local.session.get.return_value = short
     d = os.path.join(self.work, "d")
-    with patch("bits_helpers.bits_store_sync.warning") as warned:
+    with patch("bits.bits_store_sync.warning") as warned:
       store._download("http://x/y", d, NAME, self.spec(H2))
     self.assertEqual(os.listdir(d), [])
     warned.assert_called_once()
@@ -298,7 +298,7 @@ class BitsStoreSyncTest(StandIn):
       f.write("refused")
     Store.public = True
     store = self.store()
-    with patch("bits_helpers.bits_store_sync.warning") as warned:
+    with patch("bits.bits_store_sync.warning") as warned:
       self.assertEqual(store.list_store_tarballs(ARCH, H2), [NAME])
       self.assertEqual(store.list_store_tarballs(ARCH, H2), [NAME])
     warned.assert_called_once()
@@ -316,7 +316,7 @@ class BitsStoreSyncTest(StandIn):
     self.assertEqual(helper.list_store_tarballs(ARCH, H2), [NAME])
 
   def test_signed_manifests_are_asked_of_the_service(self):
-    from bits_helpers.build_trust import _store_container_root
+    from bits.build_trust import _store_container_root
     self.assertEqual(_store_container_root("bits-store+https://store.example.org/store"),
                      "https://store.example.org")
     self.assertIsNone(_store_container_root("bits-store+ftp://x/store"))
@@ -450,10 +450,10 @@ class BitsStoreWriteTest(StandIn):
     self.assertNotIn(H1, Store.builds)
 
   def test_bucket_commands_refuse_it(self):
-    from bits_helpers.publish import _normalize_s3_store
+    from bits.publish import _normalize_s3_store
     with self.assertRaises(SystemExit):
       _normalize_s3_store(self.url)
-    from bits_helpers.orchestrated import s3_of
+    from bits.orchestrated import s3_of
     self.assertIsNone(s3_of(self.url))
 
   def test_in_parts(self):
@@ -504,7 +504,7 @@ class BitsStoreWriteTest(StandIn):
   def test_a_race_lost_keeps_the_winner(self):
     Store.racer, Store.busy = ("zlib-v1.3-3.%s.tar.gz" % ARCH, b"first"), 1
     spec = self.built()
-    with patch("bits_helpers.bits_store_sync.warning") as warned:
+    with patch("bits.bits_store_sync.warning") as warned:
       self.writer().upload_symlinks_and_tarball(spec)
     self.assertEqual(Store.builds[H1][1], b"first")
     self.assertEqual(spec["store_tarball_sha256"], "sha256:" + hashlib.sha256(b"first").hexdigest())
@@ -546,7 +546,7 @@ class RestrictedTest(StandIn):
     super().setUp()
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from bits_helpers import trust
+    from bits import trust
     self.key = Ed25519PrivateKey.generate()
     keys = os.path.join(self.tmp.name, "keys")
     os.makedirs(os.path.join(keys, "restricted"))
@@ -565,7 +565,7 @@ class RestrictedTest(StandIn):
     return "%s:%s" % (self.kid, base64.b64encode(sig).decode())
 
   def test_its_keys_sign_nothing_else(self):
-    from bits_helpers import trust
+    from bits import trust
     self.assertIn(self.kid, trust.load_restricted_keys())
     self.assertNotIn(self.kid, trust.load_trusted_keys())          # never a manifest's
 
@@ -615,7 +615,7 @@ class RestrictedTest(StandIn):
     self.assertEqual(len([p for m, p, _ in Store.asked if m == "GET" and p.startswith("/bucket/")]), 1)
 
   def test_without_its_keys_never_used(self):
-    from bits_helpers import trust
+    from bits import trust
     Store.builds, Store.private, Store.sigs = {}, {H2: (NAME, DATA)}, {H2: self.sign()}
     for why, keys in (("no key", lambda: {}), ("no cryptography", lambda: (_ for _ in ()).throw(ImportError("x")))):
       with self.subTest(why), patch.object(trust, "load_restricted_keys", keys):

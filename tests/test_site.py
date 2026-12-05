@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import unittest
 
-from bits_helpers import site
+from bits import site
 
 
 class SiteTest(unittest.TestCase):

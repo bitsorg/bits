@@ -11,9 +11,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-import bits_helpers.cvmfs_release as rel
-from bits_helpers.checksum import checksum_file
-from bits_helpers.utilities import resolve_store_path
+import bits.cvmfs_release as rel
+from bits.checksum import checksum_file
+from bits.utilities import resolve_store_path
 
 ARCH, TOOL = "x86_64-el9-gcc15-opt", "x86_64-el9-gcc15"
 TM = {"packages": "{prefix}/{arch}/Packages/{pkg}/{tag}", "release": "LCG_110",
@@ -227,11 +227,11 @@ class MainTest(unittest.TestCase):
                 got["manifest"] = json.load(fh)
             got["argv"], got["token"] = argv, token
             return 0
-        with mock.patch("bits_helpers.sync.remote_from_url", return_value=reader), \
+        with mock.patch("bits.sync.remote_from_url", return_value=reader), \
              mock.patch.object(rel, "find_boms", return_value=boms), \
              mock.patch.object(rel, "fetch_missing", return_value=0), \
              mock.patch.object(rel, "_published_check", return_value=lambda p: True), \
-             mock.patch("bits_helpers.cvmfs_publish.main", publish), \
+             mock.patch("bits.cvmfs_publish.main", publish), \
              mock.patch("sys.stderr", io.StringIO()):
             rc = rel.main(["--pipeline", "4242", "--repo", "r", "--remote-store", "b3://bkt",
                            "--publish-path", "staged"])
@@ -247,15 +247,15 @@ class MainTest(unittest.TestCase):
         self.assertEqual(got["manifest"]["requested_packages"], ["LCG"])
 
     def test_refuses_a_non_s3_store_and_an_unsigned_build(self):
-        with mock.patch("bits_helpers.sync.remote_from_url", return_value=object()), \
+        with mock.patch("bits.sync.remote_from_url", return_value=object()), \
              mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(rel.main(["--pipeline", "1", "--repo", "r"]), 1)
         boms = [_bom(ARCH, [_pkg("ROOT", "r1")])]
         reader = mock.Mock(s3=object(), remoteStore="bkt")
-        with mock.patch("bits_helpers.sync.remote_from_url", return_value=reader), \
+        with mock.patch("bits.sync.remote_from_url", return_value=reader), \
              mock.patch.object(rel, "find_boms", return_value=boms), \
-             mock.patch("bits_helpers.build_trust.load_trusted_reuse_index", return_value=({}, [], [])), \
-             mock.patch("bits_helpers.cvmfs_publish.main", side_effect=AssertionError), \
+             mock.patch("bits.build_trust.load_trusted_reuse_index", return_value=({}, [], [])), \
+             mock.patch("bits.cvmfs_publish.main", side_effect=AssertionError), \
              mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(rel.main(["--pipeline", "1", "--repo", "r",
                                        "--trust-manifest", "https://x/m.json"]), 1)

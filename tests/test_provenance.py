@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """
-Tests for bits_helpers/provenance.py (build_id / abi_tag) and the additive
+Tests for src/bits/provenance.py (build_id / abi_tag) and the additive
 provenance fields in create_provenance_info().
 
 Doubles as the backward-compatibility guard: the new fields
@@ -19,8 +19,8 @@ from unittest.mock import patch
 import unittest
 from types import SimpleNamespace
 
-from bits_helpers import provenance as pv
-from bits_helpers.build_package import create_provenance_info
+from bits import provenance as pv
+from bits.build_package import create_provenance_info
 
 
 def _spec(name, **kw):
@@ -197,7 +197,7 @@ class TestProvenanceRecord(unittest.TestCase):
         # `bits publish --release-view` keeps packages whose top-level architecture
         # is the build arch; noarch and toolchain packages must not drop out.
         import tempfile
-        from bits_helpers.view import collect_build_id_roots
+        from bits.view import collect_build_id_roots
         specs = {
             "a": _spec("a", runtime_requires=["s", "t"], full_runtime_requires=["s", "t"]),
             "s": _spec("s", architecture="share"),
@@ -258,9 +258,9 @@ class TestProvenanceRecord(unittest.TestCase):
         original = deepcopy(specs)
         expected = {"a": ["alpha", "beta", "plugin"], "alpha": ["base"],
                     "base": [], "beta": ["base"], "plugin": ["base"]}
-        with patch("bits_helpers.build_package.topological_sort", create=True,
+        with patch("bits.build_package.topological_sort", create=True,
                    side_effect=AssertionError("must not sort")), \
-             patch("bits_helpers.deps_cmd._makefile_order", side_effect=AssertionError("must not sort")):
+             patch("bits.deps_cmd._makefile_order", side_effect=AssertionError("must not sort")):
             graph = self._record_specs(specs)["dependency_graph"]
         self.assertEqual(json.dumps(graph), json.dumps(expected))
         self.assertEqual(specs, original)
@@ -273,7 +273,7 @@ class TestProvenanceRecord(unittest.TestCase):
 import json
 from types import SimpleNamespace
 from tests.test_provenance import _spec
-from bits_helpers.build_package import create_provenance_info
+from bits.build_package import create_provenance_info
 edges = {"a": ["z", "b"], "z": ["base"], "b": ["base"], "base": []}
 specs = {p: _spec(p, runtime_requires=set(edges[p])) for p in set(edges)}
 specs["a"]["runtime_requires"] = ["z", "b"]

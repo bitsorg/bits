@@ -8,8 +8,8 @@ import shutil
 import tempfile
 import unittest
 
-from bits_helpers.arch import compute_combined_arch, compute_own_hash_arch
-from bits_helpers.defaults import readDefaults
+from bits.arch import compute_combined_arch, compute_own_hash_arch
+from bits.defaults import readDefaults
 
 PROFILES = {
     "release": "",

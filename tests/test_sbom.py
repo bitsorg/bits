@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""bits_helpers.sbom — CycloneDX 1.6 / SPDX 2.3 export of a build manifest."""
+"""bits.sbom — CycloneDX 1.6 / SPDX 2.3 export of a build manifest."""
 
 import contextlib
 import io
@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
-from bits_helpers import sbom, sbom_cmd
+from bits import sbom, sbom_cmd
 
 H = "a" * 40
 

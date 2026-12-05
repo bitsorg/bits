@@ -24,7 +24,7 @@ from argparse import Namespace
 
 # ---------------------------------------------------------------------------
 # Helper that replicates the container_workDir + cachedTarball logic
-# extracted from bits_helpers/build.py so we can test it in isolation.
+# extracted from src/bits/build.py so we can test it in isolation.
 # ---------------------------------------------------------------------------
 
 def _compute_container_paths(work_dir, cached_tarball, docker, container_use_workdir):

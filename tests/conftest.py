@@ -3,6 +3,13 @@
 # The tests see bits' own site configuration only, not this machine's.
 # tox (unittest discover) does the same through BITS_SITE_ISOLATED in tox.ini.
 import os
+import sys
+
+# pytest in a checkout: the package is under src/ and need not be installed.
+# PYTHONPATH too, for the tests that start another Python.
+_SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+sys.path.insert(0, _SRC)
+os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [_SRC, os.environ.get("PYTHONPATH")]))
 
 os.environ["BITS_SITE_ISOLATED"] = "1"
 # ... and no git mirror or sources store: CERN's (store.git, store.sources) are never

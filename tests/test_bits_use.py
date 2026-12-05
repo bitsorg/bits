@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers/bits_use — the .bitsuse saved-arg profile."""
+"""Tests for src/bits/bits_use — the .bitsuse saved-arg profile."""
 
 from pathlib import Path
 import os
@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits_helpers import bits_use as U
+from bits import bits_use as U
 
 
 class BitsUseTest(unittest.TestCase):
@@ -200,7 +200,7 @@ class BitsUseTwoTierTest(unittest.TestCase):
         self.assertIn("--new", out)
         self.assertNotIn("--old", out)
 
-    @patch("bits_helpers.bits_use.os.access", return_value=False)
+    @patch("bits.bits_use.os.access", return_value=False)
     def test_home_fallback_when_cwd_not_writeable(self, _access):
         p = U.write_section("build", ["--docker"])
         self.assertTrue(U._is_home_path(p))
@@ -218,7 +218,7 @@ class BitsUseTwoTierTest(unittest.TestCase):
         self.assertEqual(sec.get("build"), ["--docker"])
         self.assertEqual(os.path.basename(U._read_path()), ".bitsuse")
 
-    @patch("bits_helpers.bits_use.os.access")
+    @patch("bits.bits_use.os.access")
     def test_updates_local_when_dir_readonly(self, access):
         # A local .bitsuse exists; the dir is not writeable but the file is.
         with open(os.path.join(self.work, ".bitsuse"), "w") as fh:
@@ -235,7 +235,7 @@ class BitsUseTwoTierTest(unittest.TestCase):
         os.makedirs(os.path.dirname(home), exist_ok=True)
         with open(home, "w") as fh:
             fh.write("[build]\n--trusted\n")
-        with patch("bits_helpers.bits_use._owned_by_user", return_value=False):
+        with patch("bits.bits_use._owned_by_user", return_value=False):
             path = U._read_path()
             out = U.rewrite_argv(["build", "x"])
         self.assertTrue(U._is_home_path(path))

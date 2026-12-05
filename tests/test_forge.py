@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for the forge approval gate (bits_helpers/forge.py)."""
+"""Tests for the forge approval gate (src/bits/forge.py)."""
 
 import os
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import forge
+from bits import forge
 
 
 class TestGitLabForge(unittest.TestCase):

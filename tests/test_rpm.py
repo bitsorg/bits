@@ -11,9 +11,9 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-import bits_helpers
-from bits_helpers import rpm
-from bits_helpers.errors import BitsError
+import bits
+from bits import rpm
+from bits.errors import BitsError
 
 ARCH = "x86_64-el9"
 
@@ -24,7 +24,7 @@ def make_package(work_dir, name, pkg_hash, deps=(), build=(), arch=ARCH):
   pp = rpm.work_path(pkg)
   root = os.path.join(work_dir, pp)
   os.makedirs(os.path.join(root, "etc", "profile.d"))
-  shutil.copy(os.path.join(os.path.dirname(bits_helpers.__file__), "relocate-me.sh"), root)
+  shutil.copy(os.path.join(os.path.dirname(bits.__file__), "relocate-me.sh"), root)
   files = {
     "etc/profile.d/.bits-pkginfo": 'OP=%s\nPP=${PKGPATH:-%s}\nPH=%s\nPKG_DIR="%s"\n'
                                    % (pp, pp, pkg_hash, work_dir),

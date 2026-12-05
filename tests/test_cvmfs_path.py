@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for `bits cvmfs-path` (bits_helpers/cvmfs_path.py).
+"""Tests for `bits cvmfs-path` (src/bits/cvmfs_path.py).
 
 The handler loads a defaults profile and expands the group's publish-path
 templates. Here the defaults loading is stubbed (parseDefaults/readDefaults and
@@ -18,8 +18,8 @@ from contextlib import redirect_stdout
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits_helpers import cvmfs_path as CP
-from bits_helpers import repo_provider as RP
+from bits import cvmfs_path as CP
+from bits import repo_provider as RP
 
 
 _META = {"system": {

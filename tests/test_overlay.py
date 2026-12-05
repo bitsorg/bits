@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import overlay
+from bits import overlay
 
 
 class TestOverlayDispatch(unittest.TestCase):
@@ -20,7 +20,7 @@ class TestOverlayDispatch(unittest.TestCase):
         self.assertEqual(overlay.main(["nope"]), 2)
 
     def test_delegates_to_format_main(self):
-        with patch("bits_helpers.overlay.lcg.main", return_value=0) as m:
+        with patch("bits.overlay.lcg.main", return_value=0) as m:
             rc = overlay.main(["lcg", "-a", "x"])
         self.assertEqual(rc, 0)
         m.assert_called_once_with(["-a", "x"])
@@ -41,7 +41,7 @@ class TestLcgCollect(unittest.TestCase):
             json.dump({"package": {"name": name, "version": "1", "pkg_family": family}}, fh)
 
     def test_family_packages_are_found(self):
-        from bits_helpers.overlay.lcg import collect
+        from bits.overlay.lcg import collect
         with tempfile.TemporaryDirectory() as wd:
             a = os.path.join(wd, "x86_64-el9-gcc14-opt")
             self._meta(os.path.join(a, "ROOT", "1-1"), "ROOT")
@@ -60,7 +60,7 @@ class TestLcgCollect(unittest.TestCase):
 
     def test_closure_only(self):
         # Another build's packages and versions in the work dir stay out.
-        from bits_helpers.overlay.lcg import closure_of, collect
+        from bits.overlay.lcg import closure_of, collect
         with tempfile.TemporaryDirectory() as wd:
             a = os.path.join(wd, "x86_64-el9-gcc14-opt")
             for pkg, ver in (("ROOT", "1"), ("ROOT", "2"), ("Athena", "1")):

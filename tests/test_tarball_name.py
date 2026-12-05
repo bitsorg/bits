@@ -5,7 +5,7 @@
 
 import unittest
 
-from bits_helpers.utilities import tarball_name
+from bits.utilities import tarball_name
 
 
 class TestTarballName(unittest.TestCase):

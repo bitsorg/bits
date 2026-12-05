@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Unit tests for the ported producer helpers in bits_helpers.cvmfs_publish.
+"""Unit tests for the ported producer helpers in bits.cvmfs_publish.
 
 These cover the bits that were hand-written bash in cvmfs-prepub-publish.yml and
 carry hard-won fixes (template expansion, the reused-artefact re-root, the
@@ -15,9 +15,9 @@ import unittest
 import io
 import json
 
-from bits_helpers.checksum import checksum_file
-from bits_helpers.errors import BitsError, Refused
-from bits_helpers.cvmfs_publish import (
+from bits.checksum import checksum_file
+from bits.errors import BitsError, Refused
+from bits.cvmfs_publish import (
     expand_tmpl, repo_relative_path, relativise_symlinks, sanitize,
     resolve_pkg_path, tree_fingerprint)
 
@@ -226,7 +226,7 @@ class TestOrderBiggestFirst(unittest.TestCase):
         return t
 
     def test_largest_first_missing_tar_last(self):
-        from bits_helpers.cvmfs_publish import order_biggest_first
+        from bits.cvmfs_publish import order_biggest_first
         os.environ.pop("BITS_WORK_DIR", None)   # no sentinels -> tar-size fallback
         t = self._tars([("GEANT4", 100), ("O2", 50), ("Clang", 80)])
         specs = [{"package": p, "version": "1.0"}
@@ -239,7 +239,7 @@ class TestOrderBiggestFirst(unittest.TestCase):
         # The §32 bug: every publish tar is a ~4 KB relocate stub, so sizing it
         # collapsed the order to manifest order and sent the biggest payload last.
         # With recorded install sizes, order must follow the PAYLOAD.
-        from bits_helpers.cvmfs_publish import order_biggest_first
+        from bits.cvmfs_publish import order_biggest_first
         work = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, work, True)
         tars = os.path.join(work, "TARS")
         for p in ("GEANT4", "protobuf", "safe_int"):        # identical 4 KB tars
@@ -260,8 +260,8 @@ class TestOrderBiggestFirst(unittest.TestCase):
             ["GEANT4", "protobuf", "safe_int"])
 
     def test_the_payload_of_a_shared_or_family_package(self):
-        from bits_helpers.cvmfs_publish import payload_size
-        from bits_helpers.cleanup import sentinel_path
+        from bits.cvmfs_publish import payload_size
+        from bits.cleanup import sentinel_path
         work = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, work, True)
         self.addCleanup(os.environ.pop, "BITS_WORK_DIR", None)
         os.environ["BITS_WORK_DIR"] = work
@@ -276,7 +276,7 @@ class TestOrderBiggestFirst(unittest.TestCase):
 
     def test_empty_or_corrupt_sentinel_falls_back_not_raises(self):
         # A blank/garbage sentinel must degrade to the tar-size fallback, never raise.
-        from bits_helpers.cvmfs_publish import order_biggest_first
+        from bits.cvmfs_publish import order_biggest_first
         work = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, work, True)
         tars = os.path.join(work, "TARS")
         for p, sz in (("big", 90), ("small", 10)):
@@ -313,7 +313,7 @@ class TestBatchDriver(unittest.TestCase):
 
     def _run(self, m, tars, workers, fake):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         argv = ["--manifest", m, "--repo", "r", "--tars-root", tars,
                 "--arch", "el9", "--workers", str(workers)]
         if workers > 1:                       # satisfy the concurrency gate
@@ -326,7 +326,7 @@ class TestBatchDriver(unittest.TestCase):
         # exiting — concurrent prepares would then abort on the shared stats DB.
         m, tars = self._manifest([("a", 10)])
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         with mock.patch.object(cp, "publish_one", lambda s, c: []):
             with self.assertRaises(SystemExit):
                 cp.main(["--manifest", m, "--repo", "r", "--tars-root", tars,
@@ -337,7 +337,7 @@ class TestBatchDriver(unittest.TestCase):
         # ingest POSTs the tar, no local prepare, so N>1 needs no extra flags.
         m, tars = self._manifest([("a", 10)])
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         with mock.patch.object(cp, "publish_one", lambda s, c: []):
             rc = cp.main(["--manifest", m, "--repo", "r", "--tars-root", tars,
                           "--arch", "el9", "--workers", "4"])   # default ingest
@@ -452,7 +452,7 @@ class TestStageTarReplaceOnConflict(unittest.TestCase):
     OTHERFAIL = (1, "", "prepare failed with exit 3")
 
     def _patch(self, responses):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         calls = []
         seq = list(responses)
 
@@ -525,7 +525,7 @@ class TestMainThreadsReplaceOnConflict(unittest.TestCase):
 
     def _run_capture_ctx(self, argv):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         seen = {}
 
         def fake_publish_one(spec, ctx):
@@ -559,7 +559,7 @@ class TestMainTemplatesAndSkipped(unittest.TestCase):
     def _main(self, manifest, fake):
         import io, contextlib
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         m = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
         json.dump(manifest, m); m.close()
         self.addCleanup(os.unlink, m.name)
@@ -597,11 +597,11 @@ class TestPublishOneLayout(unittest.TestCase):
 
     def test_modules_use_build_arch_and_hook_gets_templates(self):
         import subprocess
-        from bits_helpers.cvmfs_publish import gnu_tar
+        from bits.cvmfs_publish import gnu_tar
         if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         # A package tar: <arch>/<pkg>/<ver>/ with .meta.json, modulefile and a
         # relocate hook that records BITS_CVMFS_TEMPLATES.
@@ -667,11 +667,11 @@ class TestPublishOneLayout(unittest.TestCase):
         # tree and modulefile get the time the build recorded the package.
         import subprocess
         import tarfile
-        from bits_helpers.cvmfs_publish import gnu_tar
+        from bits.cvmfs_publish import gnu_tar
         if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         src = os.path.join(t, "src"); root = os.path.join(src, "el9", "zlib", "1.3-1")
         os.makedirs(os.path.join(root, "etc", "modulefiles"))
@@ -710,8 +710,8 @@ class TestCompressedTars(unittest.TestCase):
 
     def test_submit_ingest_sends_and_signs_the_encoding(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         tarf = os.path.join(t, "p.tar.gz"); Path(tarf).write_bytes(b"\x1f\x8bz")
         cap = {}
@@ -745,7 +745,7 @@ class TestCompressedTars(unittest.TestCase):
     def test_compressor_only_when_everything_is_there(self):
         import io
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = {"prepub_url": "http://p"}
         for path, pigz, takes, want, said in (
                 ("staged", "/bin/pigz", True, None, "takes no compressed tar"),
@@ -762,8 +762,8 @@ class TestCompressedTars(unittest.TestCase):
         import subprocess
         import tarfile
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        from bits_helpers.cvmfs_publish import gnu_tar
+        import bits.cvmfs_publish as cp
+        from bits.cvmfs_publish import gnu_tar
         if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
@@ -800,7 +800,7 @@ class TestCompressedTars(unittest.TestCase):
 
 
 def cp_tar_path(spec, ctx):
-    import bits_helpers.cvmfs_publish as cp
+    import bits.cvmfs_publish as cp
     return cp.tar_path(spec, ctx["tars_root"], ctx["arch"])
 
 
@@ -826,7 +826,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
             "effective_architecture": "el9-gcc15-opt"}
 
     def test_tree_goes_to_packages_and_view_to_releases(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         self.assertEqual(cp.package_path(self.SPEC, ctx), "g/el9-gcc15-opt/ROOT/6.36-2")
         self.assertEqual(cp._spec_path(self.SPEC, ctx, "view"),
@@ -839,7 +839,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_already_published_is_skipped_or_refused(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         with mock.patch.object(cp, "published_state", lambda c, p: {"exists": True, "hash": "h1"}):
             with self.assertRaises(cp.AlreadyPublished):
@@ -856,7 +856,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         """Without a packages template (ALICE's layout) the same build is not sent
         again either; another build's is refused on ingest, sent on staged."""
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = {"prefix": "/cvmfs/r/g", "path": "{prefix}/{platform}/Packages/{pkg}/{tag}",
               "modules": "{prefix}/{platform}/Modules/modulefiles/{pkg}"}
         asked = []
@@ -888,7 +888,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_view_tar_has_relative_links(self):
         import tarfile
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         self.assertEqual(cp.view_root(ctx), "g/releases/LCG_110")
         tar = cp.build_view_tar([("g/releases/LCG_110/ROOT/6.36/x86_64-el9",
@@ -906,7 +906,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
     def _main(self, fake, extra=(), templates=None, base_state={"exists": True}, manifest=None):
         import io, contextlib
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         m = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
         json.dump(dict({"cvmfs_templates": templates or self.TM, "architecture": "el9-gcc15-opt",
                         "packages": [self.SPEC, dict(self.SPEC, package="six", hash="h2")]},
@@ -926,7 +926,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         return rc, sent, out.getvalue(), err.getvalue()
 
     def test_release_view_published_once_over_all_packages(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
 
         def fake(spec, ctx):
             if spec["package"] == "six":
@@ -947,7 +947,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
     def test_modulefiles_linked_in_one_job(self):
         import tarfile
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
 
         def fake(spec, ctx):
             if spec["package"] == "six":
@@ -984,7 +984,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_dry_run_links_are_not_failures(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
 
         def fake(spec, ctx):
             spec["_modulefile"] = True
@@ -997,7 +997,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         self.assertIn("modulefiles@g/el9-gcc15-opt/Modules", out)
 
     def test_noarch_modulefile_link_crosses_to_its_tree(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx(submit=False)
         noarch = dict(self.SPEC, package="six", effective_architecture="share",
                       _modulefile=True)
@@ -1010,7 +1010,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_release_view_links_only_what_is_missing(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         links = []
         orig = cp.publish_links
 
@@ -1042,7 +1042,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
     def test_view_falls_back_to_the_configured_path_without_ingest(self):
         import io, contextlib
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         m = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
         json.dump({"cvmfs_templates": self.TM, "packages": [self.SPEC]}, m); m.close()
         self.addCleanup(os.unlink, m.name)
@@ -1118,7 +1118,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         """The merged view links into the packages, so a group with a views
         template but no releases template still gets one."""
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         fake = lambda s, c: [("J", "x(pkg)")]
         tm = dict(self.TM, path=self.TM["packages"], views="{prefix}/views/{release}/{arch}")
         called = []
@@ -1136,7 +1136,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_skipped_package_leaves_its_modulefile_to_the_links(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         asked = []
 
@@ -1154,11 +1154,11 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_replace_on_conflict_overrides_a_different_build(self):
         import subprocess
-        from bits_helpers.cvmfs_publish import gnu_tar
+        from bits.cvmfs_publish import gnu_tar
         if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx(replace_on_conflict=True)
         self._tarball(ctx, self.SPEC, ["bin/root", "etc/modulefiles/ROOT"])
         sent = []
@@ -1175,7 +1175,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_replace_needs_this_builds_hash(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         spec = dict(self.SPEC, hash="")
         with mock.patch.object(cp, "published_state", lambda c, p: {"exists": True, "hash": "other"}), \
              mock.patch.object(cp, "prepub_replace_allowed", lambda c: True), \
@@ -1186,7 +1186,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_replace_refused_before_the_upload(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx(replace_on_conflict=True)
         self._tarball(ctx, self.SPEC, ["bin/root"])
         for state, allowed, why in (({"exists": True, "hash": "other"}, False, "does not allow"),
@@ -1199,7 +1199,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
             self.assertIn(why, str(cm.exception))
 
     def test_view_root_is_a_whole_directory(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, path="{prefix}/releases/rel-{version}/{pkg}")
         self.assertEqual(cp.view_root(self._ctx(templates=tm)), "g/releases")
         # {arch}/{platform} are fixed for a build, so they stay in the root.
@@ -1208,7 +1208,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_base_module_points_at_the_packages_dir(self):
         import subprocess
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, packages="{prefix}/{arch}/Packages/{family}{pkg}/{tag}",
                   modules="{prefix}/{arch}/Modules/modulefiles/{pkg}")
         mods, text = cp.base_module(self._ctx(templates=tm))
@@ -1235,7 +1235,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
     def test_packages_outside_the_arch_dir_get_an_alias(self):
         import io, contextlib, tarfile
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         specs = [dict(self.SPEC, package="GCC", hash="g", effective_architecture="el9-gcc15"),
                  dict(self.SPEC, package="six", hash="s", effective_architecture="share"),
                  self.SPEC]
@@ -1279,7 +1279,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         ctx.setdefault("signed", {})[(arch, spec.get("hash"))] = checksum_file(tar)   # signed
 
     def test_merged_view_links_files_into_the_packages(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         dep = dict(self.SPEC, package="zlib", hash="z")
         top = dict(self.SPEC, package="ROOT")
@@ -1311,7 +1311,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         self.assertEqual(sorted(res["linked"]), ["include/zlib.h", "lib/libz.so", "lib64/libz.so"])
 
     def test_merged_view_folds_directories_one_package_fills(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         dep = dict(self.SPEC, package="boost", hash="b")
         top = dict(self.SPEC, package="ROOT", view={"exclude": ["share/root/icons"]})
@@ -1346,7 +1346,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
     def test_merged_view_keeps_share_man_for_manpath(self):
         # One package with man pages: share/man stays a real directory (not
         # folded into a link), so setup.sh finds it and adds it to MANPATH.
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         self._tarball(ctx, self.SPEC, ["bin/root", "share/man/man1/root.1"])
         staging = os.path.join(ctx["tmp_dir"], "stage")
@@ -1364,7 +1364,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
             self.assertEqual(r.stdout.strip(), "ok", r.stderr)
 
     def test_merged_view_folding_respects_roots_and_leaves(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         vp = "g/views/LCG_110/el9-gcc15-opt"
         # A deep include root: only below it folds, nothing beside it shows.
@@ -1390,7 +1390,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_view_list_from_the_build_is_used_and_rules_apply(self):
         import subprocess
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         spec = dict(self.SPEC, package="ROOT", hash="h1")
         # The local install of this very build, with the list the build wrote.
@@ -1422,7 +1422,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_tarball_view_list_is_preferred_over_listing(self):
         import subprocess
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         src = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, src, True)
         root = os.path.join(src, "a", "p", "1-1")
         os.makedirs(os.path.join(root, "bin"))
@@ -1437,7 +1437,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_a_view_list_entry_out_of_the_package_fails_the_view(self):
         import tarfile
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         src = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, src, True)
         for bad in ("bin/../../../x", "/tmp/x", "..", ""):
             with self.subTest(bad=bad):
@@ -1459,7 +1459,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_view_setup_locates_itself(self):
         import subprocess
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         # realpath: setup.sh reports the logical dir; keep it equal to the real
         # one on a symlinked temp dir (macOS: /var -> /private/var).
         d = os.path.realpath(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d, True)
@@ -1486,7 +1486,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_view_setup_adds_man_pages_only_to_a_set_manpath(self):
         import subprocess
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         d = os.path.realpath(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d, True)
         for sub in ("bin", "share/man/man1"):
             os.makedirs(os.path.join(d, sub))
@@ -1504,7 +1504,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
     def test_merged_view_published_once(self):
         import tarfile
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")   # {release} baked by the build
         ctx = self._ctx(templates=tm)
         self._tarball(ctx, self.SPEC, ["bin/root"])
@@ -1535,7 +1535,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_merged_view_fingerprint_does_not_depend_on_umask(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")
         ctx = self._ctx(templates=tm)
         self._tarball(ctx, self.SPEC, ["bin/root", "include/x/a.h", "lib/libA.so"])
@@ -1556,7 +1556,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
     def test_merged_view_replaced_only_when_it_differs(self):
         import tarfile
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")
         ctx = self._ctx(templates=tm, replace_on_conflict=True)
         self._tarball(ctx, self.SPEC, ["bin/root"])
@@ -1602,7 +1602,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         top-level packages (then only with force)."""
         import tarfile
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")
         ctx = self._ctx(templates=tm, replace_on_conflict=False, build_id="4242")
         self._tarball(ctx, self.SPEC, ["bin/root"])
@@ -1645,7 +1645,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         self.assertIn("--force-view", lines[0])
 
     def test_dependency_order_does_not_depend_on_the_input_order(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         pk = lambda n, *r: {"package": n, "requires": list(r)}
         a = [pk("LCG", "ROOT", "zlib"), pk("ROOT", "zlib"), pk("zlib"), pk("six")]
         names = lambda l: [p["package"] for p in cp.dependency_order(l)]
@@ -1658,7 +1658,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         """With --wait the release goes in only once the packages are published,
         and the command fails when a job does."""
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         order, states = [], {}
 
         def poll(url, token, jid, **k):
@@ -1669,7 +1669,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         rel = lambda c, sp, e: (order.append("links"), e(["PUBLISHED JL release-view@x"]), 0)[2]
         view = lambda c, sp, e, top_level=None, force=False: (
             order.append("view"), e(["PUBLISHED JV merged-view@x"]), 0)[2]
-        with mock.patch("bits_helpers.prepub.poll_job", poll), \
+        with mock.patch("bits.prepub.poll_job", poll), \
              mock.patch.object(cp, "_publish_release_links", rel), \
              mock.patch.object(cp, "_publish_merged_view", view):
             rc, _, _, _ = self._main(fake, ["--release-view", "--wait"], templates=tm)
@@ -1685,7 +1685,7 @@ class TestPackagesAndReleaseView(unittest.TestCase):
 
     def test_published_files_batches_and_halves_on_413(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = self._ctx()
         calls = []
 
@@ -1766,7 +1766,7 @@ setenv ZLIB_ROOT $PKG_ROOT
 
     def test_view_setup_sets_what_the_modules_set(self):
         import subprocess
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")
         ctx = self._ctx(templates=tm)
         specs = self._release(ctx)
@@ -1796,7 +1796,7 @@ setenv ZLIB_ROOT $PKG_ROOT
         self.assertIn('setenv ROOTSYS "$_b/ROOT/6.36-2"', csh)
 
     def test_view_setup_guards_follow_links_as_the_file_system(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")
         ctx = self._ctx(templates=tm)
         zlib, root = self._release(ctx)
@@ -1817,7 +1817,7 @@ setenv ZLIB_ROOT $PKG_ROOT
         self.assertEqual(problems, ["ROOT: data is a link out of the package"])
 
     def test_view_setup_problems_instead_of_failing(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")
         ctx = self._ctx(templates=tm)
         zlib, root = self._release(ctx)
@@ -1838,7 +1838,7 @@ setenv ZLIB_ROOT $PKG_ROOT
     def test_view_records_whether_setup_sets_what_the_modules_set(self):
         import tarfile
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")
         ctx = self._ctx(templates=tm, publish_path="ingest")
         specs = self._release(ctx)
@@ -1874,7 +1874,7 @@ setenv ZLIB_ROOT $PKG_ROOT
 
     def test_view_pointer_is_added_once_also_to_an_unchanged_view(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")
         ctx = self._ctx(templates=tm, publish_path="ingest")
         specs = self._release(ctx)
@@ -1900,7 +1900,7 @@ setenv ZLIB_ROOT $PKG_ROOT
 
     def test_no_view_pointer_for_several_top_level_modules(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}")
         ctx = self._ctx(templates=tm, publish_path="ingest")
         specs = self._release(ctx)
@@ -1919,8 +1919,8 @@ class TestSubmitIngest(unittest.TestCase):
     def test_posts_tar_with_sha256_and_signs_ingest_path(self):
         import hashlib
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         tarf = os.path.join(t, "p.tar"); Path(tarf).write_bytes(b"hello-tar-bytes")
         want = hashlib.sha256(b"hello-tar-bytes").hexdigest()
@@ -1959,8 +1959,8 @@ class TestSubmitIngest(unittest.TestCase):
 
     def test_ingest_batch_path_sent_and_signed(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         tarf = os.path.join(t, "p.tar"); Path(tarf).write_bytes(b"z")
         cap = {}
@@ -1991,8 +1991,8 @@ class TestSubmitIngest(unittest.TestCase):
 
     def test_direct_s3_sent_and_signed_when_enabled(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         tarf = os.path.join(t, "p.tar"); Path(tarf).write_bytes(b"z")
         cap = {}
@@ -2020,8 +2020,8 @@ class TestSubmitIngest(unittest.TestCase):
 
     def test_object_list_and_prewarm_sent_and_signed(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         tarf = os.path.join(t, "p.tar"); Path(tarf).write_bytes(b"z")
         cap = {}
@@ -2048,7 +2048,7 @@ class TestSubmitIngest(unittest.TestCase):
             self.assertEqual(cap["signed"][k], "true")
 
     def test_cli_rejects_object_list_and_prewarm_without_prerequisites(self):
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         for argv in (["--manifest", "m", "--repo", "r", "--object-list"],
                      ["--manifest", "m", "--repo", "r", "--direct-s3", "--prewarm"],
                      ["--manifest", "m", "--repo", "r", "--publish-path", "staged",
@@ -2077,8 +2077,8 @@ class TestSubmitIngest(unittest.TestCase):
 
     def _submit(self, url, sess, size=100):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         tarf = os.path.join(t, "p.tar"); Path(tarf).write_bytes(b"z" * size)
         cp._HEALTH.pop(url, None)
@@ -2099,8 +2099,8 @@ class TestSubmitIngest(unittest.TestCase):
 
     def test_identity_path_sent_and_signed(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         tarf = os.path.join(t, "p.tar"); Path(tarf).write_bytes(b"z")
         sess, _ = self._sess()
@@ -2123,8 +2123,8 @@ class TestSubmitIngest(unittest.TestCase):
 
     def test_replace_sent_and_signed_only_with_identity_and_hash(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         tarf = os.path.join(t, "p.tar")
         sess, _ = self._sess()
@@ -2148,8 +2148,8 @@ class TestSubmitIngest(unittest.TestCase):
 
     def test_staged_submit_carries_identity_and_replace(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         sess, _ = self._sess()
         cap = {}
         orig_post = sess.post
@@ -2169,7 +2169,7 @@ class TestSubmitIngest(unittest.TestCase):
 
     def test_identity_kept_when_replacing(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         tarf = os.path.join(t, "p.tar"); Path(tarf).write_bytes(b"z")
         got = []
@@ -2185,8 +2185,8 @@ class TestSubmitIngest(unittest.TestCase):
 
     def test_health_not_cached_from_a_bad_answer(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         answers = [(503, {"status": "draining"}), (200, ["not", "a", "dict"]),
                    (200, {"replace_allowed": True})]
 
@@ -2202,8 +2202,8 @@ class TestSubmitIngest(unittest.TestCase):
 
     def test_replace_allowed_from_health(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
-        import bits_helpers.prepub as pp
+        import bits.cvmfs_publish as cp
+        import bits.prepub as pp
         for health, want in (({"replace_allowed": True}, True), ({}, False)):
             class Sess:
                 def get(self, url, timeout=None):
@@ -2228,7 +2228,7 @@ class TestPublishTar(unittest.TestCase):
 
     def test_ingest_posts_tar_and_skips_stage(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tarf = self._tar()
         with mock.patch.object(cp, "submit_ingest", lambda *a, **k: "IJID"), \
              mock.patch.object(cp, "stage_tar", _boom):        # never on ingest
@@ -2240,7 +2240,7 @@ class TestPublishTar(unittest.TestCase):
 
     def test_ingest_batch_posts_tar_on_its_path(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tarf = self._tar(); seen = {}
         with mock.patch.object(cp, "submit_ingest", lambda *a, **k: seen.update(k) or "BJID"), \
              mock.patch.object(cp, "stage_tar", _boom):
@@ -2251,7 +2251,7 @@ class TestPublishTar(unittest.TestCase):
 
     def test_staged_stages_then_submits(self):
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tarf = self._tar()
         with mock.patch.object(cp, "stage_tar", lambda *a, **k: ("PFX", "HASHC")), \
              mock.patch.object(cp, "submit_staged", lambda *a, **k: "SJID"), \
@@ -2266,7 +2266,7 @@ class TestPublishTar(unittest.TestCase):
     def test_dry_run_staged_stages_but_does_not_submit(self):
         import io, contextlib
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tarf = self._tar(); out = io.StringIO()
         with contextlib.redirect_stdout(out), \
              mock.patch.object(cp, "stage_tar", lambda *a, **k: ("PFX", "HASHC")), \
@@ -2282,7 +2282,7 @@ class TestPublishTar(unittest.TestCase):
     def test_dry_run_ingest_no_submit_prints_fingerprint(self):
         import io, contextlib
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         tarf = self._tar(); out = io.StringIO()
         with contextlib.redirect_stdout(out), \
              mock.patch.object(cp, "submit_ingest", _boom):    # dry-run submits nothing
@@ -2299,7 +2299,7 @@ class TestIngestConcurrencyGate(unittest.TestCase):
         # --no-stats-db/--no-prepare-lock (it runs no local prepare).
         import json
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         m = os.path.join(t, "man.json")
         Path(m).write_text(json.dumps({"packages": [{"package": "a", "version": "1.0"}]}))
@@ -2319,7 +2319,7 @@ class TestPublishOverlayTars(unittest.TestCase):
     published). The actual stage/submit is proven on a build host separately."""
 
     def test_overlay_publish(self):
-        import bits_helpers.cvmfs_publish as P
+        import bits.cvmfs_publish as P
         calls = []
 
         def fake_publish_tar(ctx, path, tar, label, fp=None):
@@ -2354,7 +2354,7 @@ class PublishedStatesTest(unittest.TestCase):
         import threading
         import time as _t
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         lock, live, peak = threading.Lock(), [0], [0]
 
         def state(ctx, path):
@@ -2375,7 +2375,7 @@ class PublishedStatesTest(unittest.TestCase):
     def test_what_prepub_cannot_tell_is_a_warning(self):
         from types import SimpleNamespace
         from unittest import mock
-        import bits_helpers.cvmfs_publish as cp
+        import bits.cvmfs_publish as cp
         ctx = {"repo": "r"}
         for answer, said in ((None, "[publish] cannot ask prepub whether p/A is published; "
                                     "publishing it"),
@@ -2400,7 +2400,7 @@ class JobIdBaseTest(unittest.TestCase):
         """Its staging prefix is named after it: two manual runs of one path by one
         user on one host would otherwise share it, and prepub removes it once promoted."""
         from unittest import mock
-        from bits_helpers import cvmfs_publish
+        from bits import cvmfs_publish
         seen = []
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)

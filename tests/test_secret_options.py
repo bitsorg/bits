@@ -5,12 +5,12 @@
 import unittest
 from unittest import mock
 
-from bits_helpers import log
+from bits import log
 
 
 class SecretOptionsTest(unittest.TestCase):
   def said(self, argv):
-    from bits_helpers import args
+    from bits import args
     with mock.patch("sys.argv", ["bits"] + argv), \
          mock.patch.object(log, "warning") as warning, \
          mock.patch.object(args, "finaliseArgs", side_effect=SystemExit(0)), \
@@ -26,7 +26,7 @@ class SecretOptionsTest(unittest.TestCase):
     self.assertEqual(self.said(["build", "zlib"]), [])
 
   def test_prepub_token_differing_from_the_environment(self):
-    from bits_helpers import cvmfs_publish
+    from bits import cvmfs_publish
     for env, argv, warned in (({}, ["--token", "t"], True),
                               ({"PREPUB_API_TOKEN": "t"}, ["--token", "t"], True),   # "$PREPUB_API_TOKEN"
                               ({"PREPUB_API_TOKEN": "t"}, [], False)):
@@ -37,7 +37,7 @@ class SecretOptionsTest(unittest.TestCase):
       self.assertEqual(any("command line" in c[0][0] for c in warning.call_args_list), warned)
 
   def test_a_release_hands_its_token_on_without_the_command_line(self):
-    from bits_helpers import cvmfs_publish
+    from bits import cvmfs_publish
     with mock.patch.object(log, "warning") as warning, \
          mock.patch.object(cvmfs_publish, "tree_fingerprint", return_value="FP"):
       self.assertEqual(cvmfs_publish.main(["--fingerprint", "."], token="t"), 0)

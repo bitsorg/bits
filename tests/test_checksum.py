@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """
-Tests for bits_helpers/checksum.py and the related changes to
-bits_helpers/download.py, bits_helpers/workarea.py, and bits_helpers/build.py.
+Tests for src/bits/checksum.py and the related changes to
+src/bits/download.py, src/bits/workarea.py, and src/bits/build.py.
 
 All filesystem and network operations are mocked so the suite runs offline.
 """
@@ -17,7 +17,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, mock_open, patch
 
-from bits_helpers.checksum import (
+from bits.checksum import (
     SUPPORTED_ALGORITHMS,
     check_file,
     checksum_file,
@@ -264,13 +264,13 @@ class TestCheckFile(unittest.TestCase):
     # ── mode=warn ────────────────────────────────────────────────────────────
 
     def test_warn_correct_checksum_no_warning(self):
-        with patch("bits_helpers.checksum.verify_file", return_value=True):
-            with patch("bits_helpers.checksum.warning") as mock_warn:
+        with patch("bits.checksum.verify_file", return_value=True):
+            with patch("bits.checksum.warning") as mock_warn:
                 check_file(self.path, "foo.tar.gz", self.good, "warn")
         mock_warn.assert_not_called()
 
     def test_warn_mismatch_emits_warning(self):
-        with patch("bits_helpers.checksum.warning") as mock_warn:
+        with patch("bits.checksum.warning") as mock_warn:
             check_file(self.path, "foo.tar.gz", self.bad, "warn")
         mock_warn.assert_called_once()
         self.assertIn("MISMATCH", mock_warn.call_args[0][0])
@@ -282,11 +282,11 @@ class TestCheckFile(unittest.TestCase):
     # ── mode=enforce ─────────────────────────────────────────────────────────
 
     def test_enforce_correct_checksum_no_error(self):
-        with patch("bits_helpers.checksum.verify_file", return_value=True):
+        with patch("bits.checksum.verify_file", return_value=True):
             check_file(self.path, "foo.tar.gz", self.good, "enforce")
 
     def test_enforce_mismatch_dies(self):
-        with patch("bits_helpers.checksum.dieOnError") as mock_die:
+        with patch("bits.checksum.dieOnError") as mock_die:
             check_file(self.path, "foo.tar.gz", self.bad, "enforce")
         mock_die.assert_called_once()
         args = mock_die.call_args[0]
@@ -294,7 +294,7 @@ class TestCheckFile(unittest.TestCase):
         self.assertIn("MISMATCH", args[1])
 
     def test_enforce_no_declaration_dies(self):
-        with patch("bits_helpers.checksum.dieOnError") as mock_die:
+        with patch("bits.checksum.dieOnError") as mock_die:
             check_file(self.path, "foo.tar.gz", None, "enforce")
         mock_die.assert_called_once()
         args = mock_die.call_args[0]
@@ -313,7 +313,7 @@ class TestCheckFile(unittest.TestCase):
 
     def test_print_does_not_verify(self):
         # Even a declared checksum is not verified in print mode
-        with patch("bits_helpers.checksum.verify_file") as mock_verify:
+        with patch("bits.checksum.verify_file") as mock_verify:
             with patch("builtins.print"):
                 check_file(self.path, "foo.tar.gz", self.bad, "print")
         mock_verify.assert_not_called()
@@ -332,9 +332,9 @@ class TestDownloadChecksum(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    @patch("bits_helpers.download.check_file")
-    @patch("bits_helpers.download.executeWithErrorCheck", return_value=True)
-    @patch("bits_helpers.download.makedirs")
+    @patch("bits.download.check_file")
+    @patch("bits.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.download.makedirs")
     def test_checksum_passed_to_check_file(self, _mkd, _exec, mock_check):
         # Simulate a cache hit so no real network call happens.
         fake_cache = os.path.join(self.tmp, "XX", "XXXX")
@@ -342,11 +342,11 @@ class TestDownloadChecksum(unittest.TestCase):
         fake_file = os.path.join(fake_cache, "foo.tar.gz")
         open(fake_file, "w").close()
 
-        with patch("bits_helpers.download.abspath", return_value=self.tmp), \
-             patch("bits_helpers.download.join", side_effect=os.path.join), \
-             patch("bits_helpers.download.exists", return_value=True), \
-             patch("bits_helpers.download.getUrlChecksum", return_value="XX" * 2):
-            from bits_helpers.download import download
+        with patch("bits.download.abspath", return_value=self.tmp), \
+             patch("bits.download.join", side_effect=os.path.join), \
+             patch("bits.download.exists", return_value=True), \
+             patch("bits.download.getUrlChecksum", return_value="XX" * 2):
+            from bits.download import download
             download("https://example.com/foo.tar.gz", self.tmp, self.tmp,
                      checksum="sha256:abc123", enforce_mode="warn")
 
@@ -355,16 +355,16 @@ class TestDownloadChecksum(unittest.TestCase):
         self.assertEqual(passed_checksum, "sha256:abc123")
         self.assertEqual(passed_mode, "warn")
 
-    @patch("bits_helpers.download.check_file")
-    @patch("bits_helpers.download.executeWithErrorCheck", return_value=True)
-    @patch("bits_helpers.download.makedirs")
+    @patch("bits.download.check_file")
+    @patch("bits.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.download.makedirs")
     def test_no_checksum_passes_none(self, _mkd, _exec, mock_check):
-        with patch("bits_helpers.download.abspath", return_value=self.tmp), \
-             patch("bits_helpers.download.join", side_effect=os.path.join), \
-             patch("bits_helpers.download.exists", return_value=True), \
-             patch("bits_helpers.download.getUrlChecksum", return_value="XX" * 2), \
+        with patch("bits.download.abspath", return_value=self.tmp), \
+             patch("bits.download.join", side_effect=os.path.join), \
+             patch("bits.download.exists", return_value=True), \
+             patch("bits.download.getUrlChecksum", return_value="XX" * 2), \
              patch("shutil.copy"):                          # the file exists only as mocked
-            from bits_helpers.download import download
+            from bits.download import download
             download("https://example.com/foo.tar.gz", self.tmp, self.tmp)
 
         mock_check.assert_called_once()
@@ -381,19 +381,19 @@ class TestBuildEnvVarStripping(unittest.TestCase):
     """parse_checksum_entry must strip the checksum suffix from SOURCE/PATCH vars."""
 
     def test_parse_entry_strips_checksum_for_env_var(self):
-        from bits_helpers.checksum import parse_entry
+        from bits.checksum import parse_entry
         url, _ = parse_entry(
             "https://example.com/libfoo-1.2.tar.gz,sha256:abcdef1234")
         self.assertEqual(os.path.basename(url), "libfoo-1.2.tar.gz")
 
     def test_parse_entry_plain_url_unchanged(self):
-        from bits_helpers.checksum import parse_entry
+        from bits.checksum import parse_entry
         url, cksum = parse_entry("https://example.com/libfoo-1.2.tar.gz")
         self.assertEqual(os.path.basename(url), "libfoo-1.2.tar.gz")
         self.assertIsNone(cksum)
 
     def test_parse_entry_patch_filename_stripped(self):
-        from bits_helpers.checksum import parse_entry
+        from bits.checksum import parse_entry
         name, cksum = parse_entry("fix-endian.patch,sha256:cafe0099")
         self.assertEqual(name, "fix-endian.patch")
         self.assertEqual(cksum, "sha256:cafe0099")

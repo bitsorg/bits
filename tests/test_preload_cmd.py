@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers/preload_cmd — the pure steps of `bits preload`."""
+"""Tests for src/bits/preload_cmd — the pure steps of `bits preload`."""
 
 import os
 import sys
@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits_helpers import preload_cmd as C
+from bits import preload_cmd as C
 
 REPO = "/cvmfs/sft.cern.ch"
 PKGDIR = REPO + "/lcg/releases/x86_64-el9/xrootd/5.9.1"
@@ -262,7 +262,7 @@ class TraceNativeEnvTest(unittest.TestCase):
   def test_a_trace_on_the_host_gets_no_credentials(self):
     import os
     from unittest import mock
-    from bits_helpers import preload_cmd
+    from bits import preload_cmd
     with mock.patch.dict(os.environ, {"AWS_SECRET_ACCESS_KEY": "s"}), \
          mock.patch("subprocess.run") as run:
       preload_cmd._trace_native("/pkg", "exe", [], "/nonexistent")
@@ -271,7 +271,7 @@ class TraceNativeEnvTest(unittest.TestCase):
 
 class NotACvmfsPathTest(unittest.TestCase):
     def test_a_tree_outside_cvmfs_is_an_error_for_the_user(self):
-        from bits_helpers.errors import BitsError
+        from bits.errors import BitsError
         with self.assertRaises(BitsError) as raised:
             C.sweep("/tmp/not-cvmfs", {"packages": ["zlib"]}, lambda pkg: None, "/tmp/staging",
                     tracer=None)

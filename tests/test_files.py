@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""bits_helpers.files.write_atomic."""
+"""bits.files.write_atomic."""
 
 import os
 import shutil
@@ -11,7 +11,7 @@ import threading
 import unittest
 from unittest import mock
 
-from bits_helpers.files import safe_relpath, write_atomic
+from bits.files import safe_relpath, write_atomic
 
 
 class TestWriteAtomic(unittest.TestCase):

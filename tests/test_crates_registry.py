@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The site's crates registry (bits_helpers.crates_registry): cargo's configuration in
+"""The site's crates registry (bits.crates_registry): cargo's configuration in
 build containers, asked once per run, upstream when it does not answer."""
 
 import os
@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import crates_registry
+from bits import crates_registry
 
 URL = "https://store.example.org:8444/crates"
 
@@ -29,7 +29,7 @@ class CratesRegistryTest(unittest.TestCase):
         self.assertEqual(crates_registry.configured(), "")                   # set empty: none
 
   def test_cern_default(self):
-    from bits_helpers import site
+    from bits import site
     self.assertEqual(site.get("store.crates"), "https://bits.cern.ch:8444/crates")
 
   def test_the_container_reads_it_at_the_filesystem_root(self):

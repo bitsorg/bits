@@ -20,7 +20,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits_helpers.cvmfs_stage import (  # noqa: E402
+from bits.cvmfs_stage import (  # noqa: E402
     StageError, bucket_root_url, find_subtree_catalog, parse_manifest,
     parse_s3_upstream, probe_staged_object, read_catalog, repo_alias,
     repo_upstream, staging_prefix, staging_url,
@@ -243,7 +243,7 @@ class TestPrepareArgv(unittest.TestCase):
     """The argv is the safety surface: -P/-H are what contact the gateway."""
 
     def argv(self, **kw):
-        from bits_helpers.cvmfs_stage import prepare_argv
+        from bits.cvmfs_stage import prepare_argv
         args = dict(repo="test.cvmfs.io", lease_path="pkg/1.0",
                     tar_path="/tmp/p.tar", stage_prefix="staging/h/u/7",
                     s3_conf="/etc/cvmfs/s3/test.cvmfs.io.s3.conf",
@@ -634,8 +634,8 @@ class TestProbeStagedObject(unittest.TestCase):
 class TestPrepareLock(unittest.TestCase):
     def test_a_lock_that_cannot_be_opened_is_named(self):
         """Not reported as a missing cvmfs_swissknife (an OSError in main's try)."""
-        from bits_helpers import cvmfs_stage_cmd
-        from bits_helpers.cvmfs_stage import StageError
+        from bits import cvmfs_stage_cmd
+        from bits.cvmfs_stage import StageError
         spool = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spool, True)
         os.makedirs(os.path.join(spool, "tmp", ".bits-cvmfs-stage.lock"))   # not a file
@@ -644,8 +644,8 @@ class TestPrepareLock(unittest.TestCase):
                 pass
 
     def test_a_prepare_waiting_says_who_holds_the_lock(self):
-        from bits_helpers import cvmfs_stage_cmd
-        from bits_helpers.cvmfs_stage import StageError
+        from bits import cvmfs_stage_cmd
+        from bits.cvmfs_stage import StageError
         spool = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, spool, True)
         with cvmfs_stage_cmd.prepare_lock("r", spool=spool, holder="job 7 on host-a"):
@@ -661,8 +661,8 @@ class TestPrepareTimeout(unittest.TestCase):
         """It would hold the host's prepare lock until the CI job's own timeout."""
         import sys
         import time as t
-        from bits_helpers import cvmfs_stage_cmd
-        from bits_helpers.cvmfs_stage import StageError
+        from bits import cvmfs_stage_cmd
+        from bits.cvmfs_stage import StageError
         began = t.monotonic()
         with self.assertRaisesRegex(StageError, "ran out of its time and was stopped"):
             cvmfs_stage_cmd.run_prepare(
@@ -686,8 +686,8 @@ class TestMainWiring(unittest.TestCase):
     ROOT = "a" * 40
 
     def setUp(self):
-        import bits_helpers.cvmfs_stage_cmd as cmd
-        import bits_helpers.cvmfs_stage as mod
+        import bits.cvmfs_stage_cmd as cmd
+        import bits.cvmfs_stage as mod
         self.cmd, self.mod = cmd, mod
 
         fd, self.server_conf = tempfile.mkstemp(suffix=".conf")
@@ -1161,7 +1161,7 @@ class TestEveryFetchNamesItsObject(unittest.TestCase):
     passed another hash would verify the wrong thing."""
 
     def test_each_caller_expects_the_hash_it_addresses(self):
-        import bits_helpers.cvmfs_stage as mod
+        import bits.cvmfs_stage as mod
         seen = []
 
         def record(url, timeout=30, expected=None):
@@ -1179,7 +1179,7 @@ class TestEveryFetchNamesItsObject(unittest.TestCase):
         self.assertEqual(seen, [(h, h)] * 4)
 
     def test_a_failed_fallback_keeps_the_staging_answer(self):
-        import bits_helpers.cvmfs_stage as mod
+        import bits.cvmfs_stage as mod
 
         def answer(url, timeout=30, expected=None):
             raise IOError("is not object" if url.startswith("http://stage")
@@ -1198,7 +1198,7 @@ import shutil  # noqa: E402
 def _patched_fetch(fn):
     """Swap the module's fetcher. The probe is defined by which URL it asks
     for and what it does with a failure, so the transport is the right seam."""
-    import bits_helpers.cvmfs_stage as mod
+    import bits.cvmfs_stage as mod
     original = mod.fetch_and_decompress
     mod.fetch_and_decompress = fn
     try:

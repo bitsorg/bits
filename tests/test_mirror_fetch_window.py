@@ -19,7 +19,7 @@ from collections import OrderedDict
 from unittest import mock
 from unittest.mock import patch
 
-from bits_helpers import workarea
+from bits import workarea
 
 
 def _git(*args, cwd):
@@ -195,15 +195,15 @@ class MirrorFetchWindowTest(unittest.TestCase):
 
 
 
-@mock.patch("bits_helpers.arch.getoutput", new=lambda cmd: "x86_64")
-@mock.patch("bits_helpers.args._host_online_cpus", return_value="0-3")
-@mock.patch("bits_helpers.args._docker_memory_args", return_value=[])
-@mock.patch("bits_helpers.args._is_rootless_podman", return_value=False)
+@mock.patch("bits.arch.getoutput", new=lambda cmd: "x86_64")
+@mock.patch("bits.args._host_online_cpus", return_value="0-3")
+@mock.patch("bits.args._docker_memory_args", return_value=[])
+@mock.patch("bits.args._is_rootless_podman", return_value=False)
 class ForceFetchTest(unittest.TestCase):
   """--force-fetch is the escape hatch for a tag that moved upstream."""
 
   def _parse(self, *argv):
-    from bits_helpers.args import doParseArgs
+    from bits.args import doParseArgs
     with mock.patch.object(sys, "argv", ["bits", *argv, "--architecture", "slc7_x86-64"]):
       return doParseArgs()[0]
 
@@ -239,7 +239,7 @@ class WantedRefsTest(unittest.TestCase):
   """Which refs the skip decision must find, derived from the recipe."""
 
   def _refs(self, spec):
-    from bits_helpers.build import wanted_refs
+    from bits.build import wanted_refs
     return wanted_refs(spec)
 
   def test_a_templated_tag_is_substituted(self):
@@ -272,12 +272,12 @@ class ForceFetchSelectionTest(unittest.TestCase):
   """--force-fetch is all-or-nothing; scope comes from the package argument."""
 
   def test_off_by_default(self):
-    from bits_helpers.build import force_fetch
+    from bits.build import force_fetch
     self.assertFalse(force_fetch(type("A", (), {})(), "ROOT"))
     self.assertFalse(force_fetch(type("A", (), {"forceFetch": False})(), "ROOT"))
 
   def test_on_forces_every_mirror(self):
-    from bits_helpers.build import force_fetch
+    from bits.build import force_fetch
     args = type("A", (), {"forceFetch": True})()
     self.assertTrue(force_fetch(args, "ROOT"))
     self.assertTrue(force_fetch(args, "anything-at-all"))

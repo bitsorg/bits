@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the S3 BOM-manifest publish path (bits_helpers.publish).
+"""Tests for the S3 BOM-manifest publish path (bits.publish).
 
 Covers the P0 concurrency/identity guarantees:
   * the manifest is keyed MANIFESTS/<build_id>/<host>-<UTC>.json — a folder per
@@ -19,13 +19,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import bits_helpers.publish as publish
-import bits_helpers.certify_cmd as certify_cmd
-import bits_helpers.publish_cmd as publish_cmd
-import bits_helpers.sync as sync
-from bits_helpers.errors import BitsError, Refused
-from bits_helpers.provenance import build_id_from_manifest
-from bits_helpers.utilities import resolve_store_path
+import bits.publish as publish
+import bits.certify_cmd as certify_cmd
+import bits.publish_cmd as publish_cmd
+import bits.sync as sync
+from bits.errors import BitsError, Refused
+from bits.provenance import build_id_from_manifest
+from bits.utilities import resolve_store_path
 
 
 class _Parser:
@@ -141,7 +141,7 @@ class TestPublishFromManifest(unittest.TestCase):
 
     def test_no_store_gauges_pushed(self):
         # bits-store's own /metrics has them: a publish no longer lists the store for them
-        import bits_helpers.metrics as metrics
+        import bits.metrics as metrics
         pushed = []
         with patch.dict(os.environ, {"METRICS_URL": "http://vm:8428"}), \
                 patch.object(metrics, "push_prometheus", lambda *a, **k: pushed.append(a)):
@@ -316,7 +316,7 @@ class TestPublishFromManifest(unittest.TestCase):
     def _certify(self, args, published=None, marker=MARKER):
         with patch.object(certify_cmd, "_orchestrator_marker", return_value=marker), \
              patch.object(certify_cmd, "_publish_from_manifest", return_value=published) as up, \
-             patch("bits_helpers.sign_console.preapprove_via_console") as pre:
+             patch("bits.sign_console.preapprove_via_console") as pre:
             certify_cmd.doCertify(args, _Parser())
         return up, pre
 
@@ -325,7 +325,7 @@ class TestPublishFromManifest(unittest.TestCase):
         system = {"certify_group": "ship", "console_url": "https://c"}
         with patch.object(publish_cmd, "_publish_from_manifest",
                           return_value=("bid", [], system)) as up, \
-             patch("bits_helpers.sign_console.preapprove_via_console") as pre:
+             patch("bits.sign_console.preapprove_via_console") as pre:
             publish_cmd.doPublish(self._dopublish_args(), _Parser())
         up.assert_called_once()
         pre.assert_not_called()
@@ -354,7 +354,7 @@ class TestPublishFromManifest(unittest.TestCase):
             self._certify(self._certify_args())
 
     def test_certify_passkey_needs_console_and_group(self):
-        with patch("bits_helpers.site.get", return_value=None), \
+        with patch("bits.site.get", return_value=None), \
              patch.dict("os.environ", {"BITS_CONSOLE_URL": ""}):
             with self.assertRaisesRegex(_Parser._Err, "group"):
                 self._certify(self._certify_args(console="https://c"), ("bid", [], {}))
@@ -367,12 +367,12 @@ class TestPublishFromManifest(unittest.TestCase):
         pre.assert_not_called()
 
     def test_the_console_url_defaults_to_the_site_s(self):
-        from bits_helpers import orchestrated
+        from bits import orchestrated
         with patch.dict("os.environ", {"BITS_CONSOLE_URL": ""}):
             self.assertEqual(orchestrated.console_url(), "https://bits.cern.ch")   # 10-CERN.yaml
             self.assertEqual(orchestrated.console_url(system={"console_url": "https://c"}),
                              "https://c")
-            with patch("bits_helpers.site.get", return_value=None):
+            with patch("bits.site.get", return_value=None):
                 self.assertIsNone(orchestrated.console_url())
 
     def test_run_leaf_is_unique_per_call(self):
@@ -464,7 +464,7 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
 
     def _publish(self, writer, **kw):
         with patch.object(sync, "remote_from_url", return_value=writer), \
-             patch("bits_helpers.notice.upload_release_compliance"):
+             patch("bits.notice.upload_release_compliance"):
             return publish._publish_from_manifest(ARCH, self.work, "https://s3.example/mybucket",
                                                   _Parser(), manifest=self.man_path, **kw)
 
@@ -624,7 +624,7 @@ class TestStoreUploadRedistributable(unittest.TestCase):
              patch.dict(os.environ, {}, clear=False):
             publish._publish_s3(entry["package"], entry.get("version"), ARCH,
                                 "/wd", store, _Parser())
-            from bits_helpers.sync import bucket_endpoint     # the store's own
+            from bits.sync import bucket_endpoint     # the store's own
             self.endpoint = bucket_endpoint(rfu.call_args[0][0][5:]) if rfu.call_args else None
         self.store_used = rfu.call_args[0][0] if rfu.call_args else None
         return writer

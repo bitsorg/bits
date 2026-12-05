@@ -12,9 +12,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits_helpers import publish_cmd
-from bits_helpers.checksum import checksum_file
-from bits_helpers.errors import BitsError
+from bits import publish_cmd
+from bits.checksum import checksum_file
+from bits.errors import BitsError
 
 
 class Parser:
@@ -50,7 +50,7 @@ class PackageTmpTest(unittest.TestCase):
     tars = []
     self.failed = None
     with patch.object(publish_cmd, "_find_installroot", return_value=root), \
-         patch("bits_helpers.cvmfs_publish.signed_index", return_value={}), \
+         patch("bits.cvmfs_publish.signed_index", return_value={}), \
          patch.object(tempfile, "tempdir", systmp), \
          patch.object(publish_cmd, "_publish_tree",
                       lambda tree, *a, **kw: tars.append(kw.get("tmp_dir"))):

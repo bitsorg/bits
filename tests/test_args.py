@@ -5,8 +5,8 @@
 from unittest import mock
 from unittest.mock import patch
 
-import bits_helpers.args
-from bits_helpers.args import doParseArgs, matchValidArch, _host_online_cpus
+import bits.args
+from bits.args import doParseArgs, matchValidArch, _host_online_cpus
 import sys
 import os
 import os.path
@@ -111,31 +111,31 @@ GETSTATUSOUTPUT_MOCKS = {
 
 class ArgsTestCase(unittest.TestCase):
   @mock.patch.dict(os.environ, {"BITS_BRANDING": "aliBuild"})
-  @mock.patch("bits_helpers.args._defaults_docker", return_value=None)
-  @mock.patch("bits_helpers.arch.getoutput", new=lambda cmd: "x86_64")
-  @mock.patch("bits_helpers.args._host_online_cpus", return_value=_MOCK_CPUSET)
-  @mock.patch("bits_helpers.args._docker_memory_args", return_value=[])
-  @mock.patch("bits_helpers.args._is_rootless_podman", return_value=False)
+  @mock.patch("bits.args._defaults_docker", return_value=None)
+  @mock.patch("bits.arch.getoutput", new=lambda cmd: "x86_64")
+  @mock.patch("bits.args._host_online_cpus", return_value=_MOCK_CPUSET)
+  @mock.patch("bits.args._docker_memory_args", return_value=[])
+  @mock.patch("bits.args._is_rootless_podman", return_value=False)
   def test_alibuild_has_no_site_wide_read_store(self, *_):
     for arch, store in (("ubuntu1804_x86-64", ""), ("slc7_x86-64", "https://s3.cern.ch/swift/v1/alibuild-repo")):
       with patch.object(sys, "argv", ["alibuild", "build", "zlib", "--architecture", arch]):
         self.assertEqual(doParseArgs()[0].remoteStore, store)
 
   @mock.patch.dict(os.environ, {"BITS_DOCKER_REGISTRY": "", "BITS_LEGACY_REGISTRY": "", "BITS_DOCKER_TAG": ""})
-  @mock.patch("bits_helpers.args._defaults_docker", return_value=None)
-  @mock.patch("bits_helpers.arch.getoutput", new=lambda cmd: "x86_64")   # for uname -m
-  @mock.patch("bits_helpers.args._host_online_cpus", return_value=_MOCK_CPUSET)
+  @mock.patch("bits.args._defaults_docker", return_value=None)
+  @mock.patch("bits.arch.getoutput", new=lambda cmd: "x86_64")   # for uname -m
+  @mock.patch("bits.args._host_online_cpus", return_value=_MOCK_CPUSET)
   # Neutralise the host-dependent --memory/--memory-swap docker injection so
   # the exact docker_extra_args expectations below hold on any test host
   # (the cap depends on host RAM and is skipped on hosts below the reserve).
-  @mock.patch("bits_helpers.args._docker_memory_args", return_value=[])
-  @mock.patch("bits_helpers.args._is_rootless_podman", return_value=False)
-  @mock.patch('bits_helpers.args.commands')
+  @mock.patch("bits.args._docker_memory_args", return_value=[])
+  @mock.patch("bits.args._is_rootless_podman", return_value=False)
+  @mock.patch('bits.args.commands')
   def test_actionParsing(self, mock_commands, _mock_podman, _mock_mem, _mock_cpus, _mock_defreg):
     mock_commands.getstatusoutput.side_effect = lambda x : GETSTATUSOUTPUT_MOCKS[x]
     for (env, cmd, effects) in CORRECT_BEHAVIOR:
-      (bits_helpers.args.DEFAULT_WORK_DIR,
-       bits_helpers.args.DEFAULT_CHDIR) = env or ("sw", ".")
+      (bits.args.DEFAULT_WORK_DIR,
+       bits.args.DEFAULT_CHDIR) = env or ("sw", ".")
       with patch.object(sys, "argv", ["alibuild"] + shlex.split(cmd)):
         args, parser = doParseArgs()
         args = vars(args)
@@ -143,12 +143,12 @@ class ArgsTestCase(unittest.TestCase):
           self.assertEqual(args[k], v)
 
   @mock.patch.dict(os.environ, {"BITS_DOCKER_REGISTRY": "", "BITS_LEGACY_REGISTRY": "", "BITS_DOCKER_TAG": ""})
-  @mock.patch("bits_helpers.args._defaults_docker", return_value=None)
-  @mock.patch("bits_helpers.arch.getoutput", new=lambda cmd: "x86_64")   # for uname -m
-  @mock.patch("bits_helpers.args._host_online_cpus", return_value=_MOCK_CPUSET)
-  @mock.patch("bits_helpers.args._docker_memory_args", return_value=[])
-  @mock.patch("bits_helpers.args._is_rootless_podman", return_value=False)
-  @mock.patch('bits_helpers.args.commands')
+  @mock.patch("bits.args._defaults_docker", return_value=None)
+  @mock.patch("bits.arch.getoutput", new=lambda cmd: "x86_64")   # for uname -m
+  @mock.patch("bits.args._host_online_cpus", return_value=_MOCK_CPUSET)
+  @mock.patch("bits.args._docker_memory_args", return_value=[])
+  @mock.patch("bits.args._is_rootless_podman", return_value=False)
+  @mock.patch('bits.args.commands')
   def test_status_docker_as_build(self, mock_commands, *_):
     """bits status takes the container options as bits build does."""
     mock_commands.getstatusoutput.side_effect = lambda x : GETSTATUSOUTPUT_MOCKS[x]
@@ -162,8 +162,8 @@ class ArgsTestCase(unittest.TestCase):
       args, _ = doParseArgs()
     self.assertEqual(args.dockerImage, "gitlab-registry.cern.ch/bits/containers/x86_64-slc9:latest")
 
-  @mock.patch("bits_helpers.arch.getoutput", new=lambda cmd: "x86_64")   # for uname -m
-  @mock.patch('bits_helpers.args.argparse.ArgumentParser.error')
+  @mock.patch("bits.arch.getoutput", new=lambda cmd: "x86_64")   # for uname -m
+  @mock.patch('bits.args.argparse.ArgumentParser.error')
   def test_failingParsing(self, mock_print):
     mock_print.side_effect = FakeExit("raised")
     for (cmd, pattern) in PARSER_ERRORS.items():
@@ -190,11 +190,11 @@ class CpusetInjectionTestCase(unittest.TestCase):
 
   def _parse(self, cmd, cpuset_return="0-7"):
     """Helper: parse a build command with a mocked _host_online_cpus."""
-    with mock.patch("bits_helpers.arch.getoutput", return_value="x86_64"), \
-         mock.patch("bits_helpers.args._host_online_cpus", return_value=cpuset_return), \
-         mock.patch("bits_helpers.args._docker_memory_args", return_value=[]), \
-         mock.patch("bits_helpers.args._is_rootless_podman", return_value=False), \
-         mock.patch("bits_helpers.args.commands") as mock_cmd, \
+    with mock.patch("bits.arch.getoutput", return_value="x86_64"), \
+         mock.patch("bits.args._host_online_cpus", return_value=cpuset_return), \
+         mock.patch("bits.args._docker_memory_args", return_value=[]), \
+         mock.patch("bits.args._is_rootless_podman", return_value=False), \
+         mock.patch("bits.args.commands") as mock_cmd, \
          patch.object(sys, "argv", ["alibuild"] + shlex.split(cmd)):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
       args, _ = doParseArgs()
@@ -268,14 +268,14 @@ class RootlessPodmanLimitsTestCase(unittest.TestCase):
   """Limits whose cgroup controller rootless podman lacks are not injected."""
 
   def _parse(self, cmd, ctrls):
-    with mock.patch("bits_helpers.arch.getoutput", return_value="x86_64"), \
-         mock.patch("bits_helpers.args._host_online_cpus", return_value="0-7"), \
-         mock.patch("bits_helpers.args._docker_memory_args",
+    with mock.patch("bits.arch.getoutput", return_value="x86_64"), \
+         mock.patch("bits.args._host_online_cpus", return_value="0-7"), \
+         mock.patch("bits.args._docker_memory_args",
                     return_value=["--memory=1m", "--memory-swap=1m"]), \
-         mock.patch("bits_helpers.args._is_rootless_podman", return_value=ctrls is not None), \
-         mock.patch("bits_helpers.args._rootless_podman_controllers", return_value=ctrls), \
-         mock.patch("bits_helpers.args.commands") as mock_cmd, \
-         mock.patch("bits_helpers.log.warning") as warn, \
+         mock.patch("bits.args._is_rootless_podman", return_value=ctrls is not None), \
+         mock.patch("bits.args._rootless_podman_controllers", return_value=ctrls), \
+         mock.patch("bits.args.commands") as mock_cmd, \
+         mock.patch("bits.log.warning") as warn, \
          patch.object(sys, "argv", ["alibuild"] + shlex.split(cmd)):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
       args, _ = doParseArgs()
@@ -309,11 +309,11 @@ class RootlessPodmanLimitsTestCase(unittest.TestCase):
     warn.assert_not_called()
 
   def _probe(self, version_out, uid=1000):
-    from bits_helpers.args import _is_rootless_podman
+    from bits.args import _is_rootless_podman
     run = mock.Mock(return_value=mock.Mock(stdout=version_out))
-    with mock.patch("bits_helpers.args.platform.system", return_value="Linux"), \
-         mock.patch("bits_helpers.args.os.geteuid", return_value=uid), \
-         mock.patch("bits_helpers.args.commands.run", run):
+    with mock.patch("bits.args.platform.system", return_value="Linux"), \
+         mock.patch("bits.args.os.geteuid", return_value=uid), \
+         mock.patch("bits.args.commands.run", run):
       return _is_rootless_podman()
 
   def test_probe_podman(self):
@@ -326,19 +326,19 @@ class RootlessPodmanLimitsTestCase(unittest.TestCase):
     self.assertFalse(self._probe("podman version 5.4.0\n", uid=0))
 
   def test_controllers(self):
-    from bits_helpers.args import _rootless_podman_controllers
-    with mock.patch("bits_helpers.args.os.getuid", return_value=1000), \
+    from bits.args import _rootless_podman_controllers
+    with mock.patch("bits.args.os.getuid", return_value=1000), \
          mock.patch("builtins.open", mock.mock_open(read_data="cpu memory pids\n")) as op:
       self.assertEqual(_rootless_podman_controllers(), {"cpu", "memory", "pids"})
     self.assertIn("user-1000.slice/user@1000.service/cgroup.controllers", op.call_args[0][0])
 
   def test_controllers_without_user_manager(self):
-    from bits_helpers.args import _rootless_podman_controllers
+    from bits.args import _rootless_podman_controllers
     for v2, want in ((True, set()), (False, None)):
       with self.subTest(cgroup_v2=v2), \
-           mock.patch("bits_helpers.args.os.getuid", return_value=1000), \
+           mock.patch("bits.args.os.getuid", return_value=1000), \
            mock.patch("builtins.open", side_effect=OSError), \
-           mock.patch("bits_helpers.args.os.path.exists", return_value=v2):
+           mock.patch("bits.args.os.path.exists", return_value=v2):
         self.assertEqual(_rootless_podman_controllers(), want)
 
 
@@ -347,8 +347,8 @@ class DockerMemoryCapTestCase(unittest.TestCase):
 
   @staticmethod
   def _flags(meminfo="MemTotal:       67108864 kB\n", system="Linux", env=None):
-    from bits_helpers.args import _docker_memory_args
-    with mock.patch("bits_helpers.args.platform.system", return_value=system), \
+    from bits.args import _docker_memory_args
+    with mock.patch("bits.args.platform.system", return_value=system), \
          mock.patch("builtins.open", mock.mock_open(read_data=meminfo)), \
          mock.patch.dict(os.environ, env or {}, clear=False):
       if env is None and "BITS_DOCKER_MEMORY" in os.environ:
@@ -378,11 +378,11 @@ class DockerMemoryCapTestCase(unittest.TestCase):
 
   def test_user_memory_flag_suppresses_injection(self):
     # Parse-level: a user-supplied --memory* in --docker-extra-args wins.
-    with mock.patch("bits_helpers.arch.getoutput", return_value="x86_64"), \
-         mock.patch("bits_helpers.args._host_online_cpus", return_value="0-7"), \
-         mock.patch("bits_helpers.args._docker_memory_args",
+    with mock.patch("bits.arch.getoutput", return_value="x86_64"), \
+         mock.patch("bits.args._host_online_cpus", return_value="0-7"), \
+         mock.patch("bits.args._docker_memory_args",
                     return_value=["--memory=59g", "--memory-swap=59g"]), \
-         mock.patch("bits_helpers.args.commands") as mock_cmd, \
+         mock.patch("bits.args.commands") as mock_cmd, \
          patch.object(sys, "argv", ["alibuild"] + shlex.split(
            "build zlib -a slc7_x86-64 --docker --docker-extra-args=--memory=8g")):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
@@ -392,11 +392,11 @@ class DockerMemoryCapTestCase(unittest.TestCase):
 
   def test_injected_when_absent(self):
     # Parse-level: the helper's flags land in docker_extra_args by default.
-    with mock.patch("bits_helpers.arch.getoutput", return_value="x86_64"), \
-         mock.patch("bits_helpers.args._host_online_cpus", return_value="0-7"), \
-         mock.patch("bits_helpers.args._docker_memory_args",
+    with mock.patch("bits.arch.getoutput", return_value="x86_64"), \
+         mock.patch("bits.args._host_online_cpus", return_value="0-7"), \
+         mock.patch("bits.args._docker_memory_args",
                     return_value=["--memory=59g", "--memory-swap=59g"]), \
-         mock.patch("bits_helpers.args.commands") as mock_cmd, \
+         mock.patch("bits.args.commands") as mock_cmd, \
          patch.object(sys, "argv", ["alibuild"] + shlex.split(
            "build zlib -a slc7_x86-64 --docker")):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
@@ -409,12 +409,12 @@ class ReleaseBaseTestCase(unittest.TestCase):
   """`release` is the implicit base of every defaults chain."""
 
   def test_release_prepended_when_absent(self):
-    from bits_helpers.args import _with_release_base
+    from bits.args import _with_release_base
     self.assertEqual(_with_release_base(["dev4"]), ["release", "dev4"])
     self.assertEqual(_with_release_base(["o2"]), ["release", "o2"])
 
   def test_release_not_duplicated(self):
-    from bits_helpers.args import _with_release_base
+    from bits.args import _with_release_base
     self.assertEqual(_with_release_base(["release"]), ["release"])
     self.assertEqual(_with_release_base(["release", "dev4"]), ["release", "dev4"])
     # An explicitly-positioned release is respected as written.
@@ -425,9 +425,9 @@ class ReusePolicyArgsTestCase(unittest.TestCase):
   """Relaxed-reuse CLI flags parse and default safely."""
 
   def _parse(self, cmd):
-    with mock.patch("bits_helpers.arch.getoutput", return_value="x86_64"), \
-         mock.patch("bits_helpers.args._host_online_cpus", return_value="0-7"), \
-         mock.patch("bits_helpers.args.commands") as mock_cmd, \
+    with mock.patch("bits.arch.getoutput", return_value="x86_64"), \
+         mock.patch("bits.args._host_online_cpus", return_value="0-7"), \
+         mock.patch("bits.args.commands") as mock_cmd, \
          patch.object(sys, "argv", ["alibuild"] + shlex.split(cmd)):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
       args, _ = doParseArgs()
@@ -465,9 +465,9 @@ class ProviderPathFrontendTestCase(unittest.TestCase):
   native bits defaults to the provider path. Explicit BITS_PROVIDERS wins."""
 
   def _bits_providers(self, set_env):
-    with mock.patch("bits_helpers.arch.getoutput", return_value="x86_64"), \
-         mock.patch("bits_helpers.args._host_online_cpus", return_value="0-7"), \
-         mock.patch("bits_helpers.args.commands") as mock_cmd, \
+    with mock.patch("bits.arch.getoutput", return_value="x86_64"), \
+         mock.patch("bits.args._host_online_cpus", return_value="0-7"), \
+         mock.patch("bits.args.commands") as mock_cmd, \
          mock.patch.dict(os.environ, set_env, clear=False), \
          patch.object(sys, "argv", ["x", "build", "--force-unknown-architecture", "zlib"]):
       for k in ("BITS_BRANDING", "BITS_PROVIDERS"):
@@ -520,7 +520,7 @@ class DistStringTestCase(unittest.TestCase):
   """--dist [USER/REPO@]BRANCH: a bare value is the branch of the default repo."""
 
   def test_forms(self):
-    from bits_helpers.init import bits_string
+    from bits.init import bits_string
     self.assertEqual(bits_string("v1.2"), {"repo": "alisw/alidist", "ver": "v1.2"})
     self.assertEqual(bits_string("me/recipes@dev"), {"repo": "me/recipes", "ver": "dev"})
     self.assertEqual(bits_string(""), {"repo": "alisw/alidist", "ver": ""})
@@ -531,9 +531,9 @@ class DryRunOrderTestCase(unittest.TestCase):
   """-n before a command with its own --dry-run is that command's."""
 
   def _parse(self, cmd):
-    with mock.patch("bits_helpers.arch.getoutput", return_value="x86_64"), \
-         mock.patch("bits_helpers.args._host_online_cpus", return_value="0-7"), \
-         mock.patch("bits_helpers.args.commands") as mock_cmd, \
+    with mock.patch("bits.arch.getoutput", return_value="x86_64"), \
+         mock.patch("bits.args._host_online_cpus", return_value="0-7"), \
+         mock.patch("bits.args.commands") as mock_cmd, \
          patch.object(sys, "argv", ["bits"] + shlex.split(cmd)):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
       args, _ = doParseArgs()

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import unittest
 
-from bits_helpers.rev_index import marker_selected, stale_markers
+from bits.rev_index import marker_selected, stale_markers
 
 NOW = datetime.datetime(2026, 11, 26, tzinfo=datetime.timezone.utc)
 OLD, NEW = NOW - datetime.timedelta(days=30), NOW - datetime.timedelta(days=1)

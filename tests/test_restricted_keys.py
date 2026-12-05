@@ -5,7 +5,7 @@
 import os
 import unittest
 
-from bits_helpers import trust
+from bits import trust
 
 _KEYS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "keys")
 

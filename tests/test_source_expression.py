@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from bits_helpers.workarea import _resolve_source_entry
+from bits.workarea import _resolve_source_entry
 
 
 class SourceExpressionTest(unittest.TestCase):

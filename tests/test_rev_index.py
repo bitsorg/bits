@@ -5,7 +5,7 @@
 
 import unittest
 
-from bits_helpers import rev_index as ri
+from bits import rev_index as ri
 
 
 class TestRevIndex(unittest.TestCase):

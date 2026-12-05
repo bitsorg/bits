@@ -7,10 +7,10 @@ import hashlib
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import sync
+from bits import sync
 
 
-@patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class StampTest(unittest.TestCase):
   def test_other_metadata_is_kept(self):
     s = sync.Boto3RemoteSync("b3://r", "b3://w", "el9", "/tmp/x")

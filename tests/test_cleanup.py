@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers/cleanup.py.
+"""Tests for src/bits/cleanup.py.
 
 Covers:
   - sentinel file creation and mtime touching
@@ -23,7 +23,7 @@ import unittest
 from argparse import Namespace
 from unittest.mock import MagicMock, call, patch
 
-from bits_helpers.cleanup import (
+from bits.cleanup import (
     _leftovers,
     _list_all_sentinels,
     _list_sentinels,
@@ -35,8 +35,8 @@ from bits_helpers.cleanup import (
     touch_sentinel,
     _SentinelEntry,
 )
-from bits_helpers.errors import Refused
-from bits_helpers.prune_cmd import doCleanup
+from bits.errors import Refused
+from bits.prune_cmd import doCleanup
 
 
 ARCH = "x86_64-el9"
@@ -44,7 +44,7 @@ ARCH = "x86_64-el9"
 
 def _end_build():
     """What the end of a build process does: its in-use files are released."""
-    from bits_helpers import cleanup
+    from bits import cleanup
     for fh in cleanup._in_use_files.values():
         fh.close()
     cleanup._in_use_files.clear()
@@ -289,8 +289,8 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
     def test_retain_runs_the_sweep_and_nothing_else(self):
         args = self._args()
         args.retain = True
-        with patch("bits_helpers.prune_cmd.retention_sweep") as sweep, \
-             patch("bits_helpers.prune_cmd._in_use") as listed:
+        with patch("bits.prune_cmd.retention_sweep") as sweep, \
+             patch("bits.prune_cmd._in_use") as listed:
             self.assertIsNone(doCleanup(args, parser="p"))
         sweep.assert_called_once_with(args, "p")
         listed.assert_not_called()
@@ -384,7 +384,7 @@ class DoCleanupDiskPressureTest(unittest.TestCase):
             40 * 1024**3,   # check before evicting pkg_old
             60 * 1024**3,   # check after evicting pkg_old → above threshold, stop
         ]
-        with patch("bits_helpers.prune_cmd._free_bytes",
+        with patch("bits.prune_cmd._free_bytes",
                    side_effect=free_sequence):
             doCleanup(self._args(min_free_gb=50), parser=None)
 
@@ -405,7 +405,7 @@ class DoCleanupDiskPressureTest(unittest.TestCase):
     def test_no_eviction_when_above_threshold(self):
         self._make_pkg("big_pkg", "1.0-1", age_days=100)
         # 100 GiB free — well above the 50 GiB threshold.
-        with patch("bits_helpers.prune_cmd._free_bytes",
+        with patch("bits.prune_cmd._free_bytes",
                    return_value=100 * 1024**3):
             doCleanup(self._args(min_free_gb=50), parser=None)
         spath = sentinel_path(self.tmpdir, ARCH, "big_pkg", "1.0-1")
@@ -417,7 +417,7 @@ class DoCleanupDiskPressureTest(unittest.TestCase):
         self._make_pkg("ancient", "1.0-1", age_days=365)
         # Well above threshold → no disk-pressure eviction;
         # and disk_only=True → age-based eviction suppressed.
-        with patch("bits_helpers.prune_cmd._free_bytes",
+        with patch("bits.prune_cmd._free_bytes",
                    return_value=200 * 1024**3):
             doCleanup(self._args(min_free_gb=50, max_age=7.0, disk_only=True),
                       parser=None)
@@ -462,20 +462,20 @@ class AllArchitecturesTest(unittest.TestCase):
         self.assertEqual(got, ["x86_64-el9/big/1-1", "slc8_x86-64/small/1-1", "slc8_x86-64/mid/1-1"])
 
     def test_it_stops_at_the_target(self):
-        with patch("bits_helpers.prune_cmd._free_bytes", side_effect=[0, 0, 60 * 1024**3]):
+        with patch("bits.prune_cmd._free_bytes", side_effect=[0, 0, 60 * 1024**3]):
             doCleanup(self._args(), parser=None)
         self.assertEqual(self._left(), ["slc8_x86-64/mid/1-1", "slc8_x86-64/small/1-1",
                                         "x86_64-ubuntu2604-gcc15-dbg/Rec/1-1"])
 
     def test_recent_packages_stay_and_it_says_so(self):
-        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0), \
-             patch("bits_helpers.prune_cmd.warning") as warn:
+        with patch("bits.prune_cmd._free_bytes", return_value=0), \
+             patch("bits.prune_cmd.warning") as warn:
             doCleanup(self._args(), parser=None)
         self.assertEqual(self._left(), ["x86_64-ubuntu2604-gcc15-dbg/Rec/1-1"])
         self.assertIn("--keep-recent", warn.call_args[0][0])
 
     def test_keep_recent_zero(self):
-        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0):
+        with patch("bits.prune_cmd._free_bytes", return_value=0):
             doCleanup(self._args(keep_recent=0), parser=None)
         self.assertEqual(self._left(), [])
 
@@ -485,13 +485,13 @@ class AllArchitecturesTest(unittest.TestCase):
         self.addCleanup(_end_build)
         spath = sentinel_path(self.tmpdir, "x86_64-el9", "big", "1-1")
         os.utime(spath, (self.t30, self.t30))
-        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0):
+        with patch("bits.prune_cmd._free_bytes", return_value=0):
             doCleanup(self._args(keep_recent=0), parser=None)
         self.assertEqual(self._left(), ["x86_64-el9/big/1-1"])
 
     def test_dry_run(self):
-        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0), \
-             patch("bits_helpers.prune_cmd.warning") as warn:
+        with patch("bits.prune_cmd._free_bytes", return_value=0), \
+             patch("bits.prune_cmd.warning") as warn:
             doCleanup(self._args(dry_run=True), parser=None)
         self.assertEqual(len(self._left()), 4)
         warn.assert_not_called()
@@ -500,8 +500,8 @@ class AllArchitecturesTest(unittest.TestCase):
         # NEGATIVE CONTROL: do not count what the dry run would free and it names all three.
         args = self._args(dry_run=True)
         args.minFreeGb = 900 / 1024 ** 3            # big alone (900 bytes) is enough
-        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0), \
-             patch("bits_helpers.cleanup.info") as said, patch("bits_helpers.prune_cmd.info"):
+        with patch("bits.prune_cmd._free_bytes", return_value=0), \
+             patch("bits.cleanup.info") as said, patch("bits.prune_cmd.info"):
             doCleanup(args, parser=None)
         would = [c[0][1] for c in said.call_args_list if "would evict" in c[0][0]]
         self.assertEqual(would, ["x86_64-el9/big/1-1"])
@@ -579,7 +579,7 @@ class LeftoversTest(unittest.TestCase):
             got = real(wd, days, now, **kw)
             os.utime(os.path.join(self.wd, "INSTALLROOT", self.BARE), None)   # a build began
             return got
-        with patch("bits_helpers.cleanup._leftovers", side_effect=stale):
+        with patch("bits.cleanup._leftovers", side_effect=stale):
             self._run()
         self.assertIn("INSTALLROOT/%s" % self.BARE, self._there())             # given back
 
@@ -656,7 +656,7 @@ class TarballsTest(unittest.TestCase):
 
     def test_an_evicted_package_takes_its_tarball(self):
         self._dist("ROOT", "Gaudi", self.H2)                         # ROOT's dist names Gaudi
-        with patch("bits_helpers.prune_cmd._free_bytes", side_effect=[0, 0, 50 * 1024**3]):
+        with patch("bits.prune_cmd._free_bytes", side_effect=[0, 0, 50 * 1024**3]):
             doCleanup(self._args(minFreeGb=10), parser=None)          # Gaudi goes (first by name)
         self.assertEqual(len(_list_all_sentinels(self.wd)), 1)
         self.assertEqual(self._stored(), [self.H1, self.H3])
@@ -684,7 +684,7 @@ class TarballsTest(unittest.TestCase):
         self._package("Rec", "5" * 40)
         self._tarball("Rec", "5" * 40, stored=False)
         self._tarball("Allen", "6" * 40, stored=False)               # not installed either
-        with patch("bits_helpers.prune_cmd._free_bytes", return_value=0):
+        with patch("bits.prune_cmd._free_bytes", return_value=0):
             doCleanup(self._args(minFreeGb=10, keepRecentDays=0, leftovers=True), parser=None)
         self.assertEqual(_list_all_sentinels(self.wd), [])           # every package evicted
         self.assertEqual(self._stored(), ["5" * 40, "6" * 40])        # not their unstored tarballs
@@ -723,7 +723,7 @@ class MarkInStoreTest(unittest.TestCase):
     """doFinalSync marks a tarball the write store has, so prune may drop the local copy."""
 
     def _sync(self, write_store, private=None, taken=None):
-        from bits_helpers import build
+        from bits import build
         wd = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, wd, True)
         h = "ab" + "c" * 38
@@ -739,7 +739,7 @@ class MarkInStoreTest(unittest.TestCase):
         helper.stores_restricted.return_value = bool(private)
         helper.upload_symlinks_and_tarball.return_value = taken
         with patch.object(build, "createDistLinks"), patch.object(build, "package_info"), \
-             patch("bits_helpers.cleanup.touch_sentinel"):
+             patch("bits.cleanup.touch_sentinel"):
             build.doFinalSync(spec, {"A": spec}, args, helper)
         if private is False:
             helper.upload_symlinks_and_tarball.assert_not_called()
@@ -750,7 +750,7 @@ class MarkInStoreTest(unittest.TestCase):
     def test_the_sentinel_stands_beside_the_install_tree(self):
         # A shared family package's sentinel: share/externals/A/1-1, not <build arch>/A/1-1.
         # NEGATIVE CONTROL: pass args.architecture and no family and this fails.
-        from bits_helpers import build
+        from bits import build
         wd = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, wd, True)
         spec = {"package": "A", "version": "1", "revision": "1", "hash": "ab" + "c" * 38,
@@ -759,7 +759,7 @@ class MarkInStoreTest(unittest.TestCase):
         args = Namespace(workDir=wd, architecture=ARCH, manifest=None, aggressiveCleanup=False,
                          storeIntegrity=False)
         with patch.object(build, "createDistLinks"), patch.object(build, "package_info"), \
-             patch("bits_helpers.cleanup.touch_sentinel") as touch:
+             patch("bits.cleanup.touch_sentinel") as touch:
             build.doFinalSync(spec, {"A": spec}, args, MagicMock(writeStore=""))
         touch.assert_called_once_with(wd, "share", "A", "1-1", record_size=True,
                                       family="externals")
@@ -783,7 +783,7 @@ class PublishRecordRefreshTest(unittest.TestCase):
 
     def test_the_record_is_fetched_afresh(self):
         import json
-        from bits_helpers.cleanup import mark_published_from, published_marker_path
+        from bits.cleanup import mark_published_from, published_marker_path
         work = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, work, True)
         old = os.path.join(work, "MANIFESTS", "retention")
@@ -797,7 +797,7 @@ class PublishRecordRefreshTest(unittest.TestCase):
             with open(os.path.join(destDir, dest_filename), "w") as fh:
                 json.dump(rec, fh)
             return True
-        with patch("bits_helpers.download.downloadUrllib2", side_effect=fake):
+        with patch("bits.download.downloadUrllib2", side_effect=fake):
             mark_published_from(work, "https://cvmfs.example/cvmfs-status.json")
         self.assertTrue(os.path.exists(published_marker_path(work, "x86_64-el9", "zlib", "1.3-2")))
 
@@ -809,7 +809,7 @@ class PublishRecordArchitectureTest(unittest.TestCase):
     def test_markers_by_architecture(self):
         # NEGATIVE CONTROL: key by "platform" and the first marker is under x86_64-el9.
         import json
-        from bits_helpers.cleanup import mark_published_from, published_marker_path
+        from bits.cleanup import mark_published_from, published_marker_path
         work = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, work, True)
         arch = "x86_64-el9-gcc14-opt"
@@ -870,8 +870,8 @@ class FamilySentinelTest(unittest.TestCase):
         self.assertTrue(os.path.isdir(stored))                         # its tarball stays
         self.assertFalse(os.path.exists(entry.sentinel_path))
         _used(work, ARCH, "GCC", "15-1")                      # retention drops it
-        with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
-             patch("bits_helpers.trust.trusted_records",
+        with patch("bits.gc._localize_manifest", return_value="m.json"), \
+             patch("bits.trust.trusted_records",
                    return_value=("kid", [{"effective_architecture": ARCH}])):
             retention_sweep(Namespace(workDir=work, dryRun=False, trustManifests=["m"]), None)
         self.assertFalse(os.path.exists(entry.sentinel_path))
@@ -882,7 +882,7 @@ class RetentionEmptySetTest(unittest.TestCase):
     """A verified but empty signed manifest sweeps nothing: it may be a transient one."""
 
     def test_an_empty_certified_set_sweeps_nothing(self):
-        from bits_helpers import cleanup
+        from bits import cleanup
         work = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, work, True)
         tree = os.path.join(work, ARCH, "zlib", "1-1")
@@ -890,18 +890,18 @@ class RetentionEmptySetTest(unittest.TestCase):
         old = time.time() - 30 * 86400
         os.utime(tree, (old, old))
         args = Namespace(workDir=work, dryRun=False, retainStore="b3://s", graceDays=1.0)
-        with patch("bits_helpers.build_trust.derive_trust_manifest_srcs",
+        with patch("bits.build_trust.derive_trust_manifest_srcs",
                    return_value=["b3://s/MANIFESTS/common-manifest-%s.json" % ARCH]), \
-             patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
-             patch("bits_helpers.trust.trusted_records", return_value=("kid", [])):
+             patch("bits.gc._localize_manifest", return_value="m.json"), \
+             patch("bits.trust.trusted_records", return_value=("kid", [])):
             with self.assertRaisesRegex(Refused, "refusing to sweep"):   # nothing verified
                 cleanup.retention_sweep(args, None)
         self.assertTrue(os.path.isdir(tree))
         shared = "b3://s/MANIFESTS/common-manifest-shared.json"       # another arch's is not
-        with patch("bits_helpers.build_trust.derive_trust_manifest_srcs",
+        with patch("bits.build_trust.derive_trust_manifest_srcs",
                    return_value=["b3://s/MANIFESTS/common-manifest-%s.json" % ARCH, shared]), \
-             patch("bits_helpers.gc._localize_manifest", side_effect=lambda s, w: s), \
-             patch("bits_helpers.trust.trusted_records", side_effect=lambda p: (
+             patch("bits.gc._localize_manifest", side_effect=lambda s, w: s), \
+             patch("bits.trust.trusted_records", side_effect=lambda p: (
                  "kid", [{"effective_architecture": "shared"}] if p == shared else [])):
             self.assertIsNone(cleanup.retention_sweep(args, None))
         self.assertTrue(os.path.isdir(tree))
@@ -911,7 +911,7 @@ class RetentionDryRunTest(unittest.TestCase):
     """bits cleanup --retain --dry-run removes nothing, sentinels and links included."""
 
     def test_dry_run_unlinks_nothing(self):
-        from bits_helpers import cleanup
+        from bits import cleanup
         work = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, work, True)
         sentinel = os.path.join(work, ".packages", "el9", "gone", "1-1")
@@ -923,8 +923,8 @@ class RetentionDryRunTest(unittest.TestCase):
         os.makedirs(os.path.join(work, "el9"))
         for dry_run, kept in ((True, True), (False, False)):
             args = Namespace(workDir=work, dryRun=dry_run, trustManifests=["m.json"])
-            with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
-                 patch("bits_helpers.trust.trusted_records",
+            with patch("bits.gc._localize_manifest", return_value="m.json"), \
+                 patch("bits.trust.trusted_records",
                        return_value=("kid", [{"effective_architecture": "el9"}])):
                 self.assertIsNone(cleanup.retention_sweep(args, None))
             self.assertEqual((os.path.exists(sentinel), os.path.lexists(link)), (kept, kept))
@@ -932,7 +932,7 @@ class RetentionDryRunTest(unittest.TestCase):
     def test_a_dry_run_writes_no_publish_marker_but_uses_it(self):
         # NEGATIVE CONTROL: write the markers in a dry run too and .published appears.
         import json
-        from bits_helpers import cleanup
+        from bits import cleanup
         work = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, work, True)
         os.makedirs(os.path.join(work, "el9", "zlib", "1-1"))
@@ -944,9 +944,9 @@ class RetentionDryRunTest(unittest.TestCase):
                  "revision": "1", "hash": "ab" * 20}
         args = Namespace(workDir=work, dryRun=True, trustManifests=["m.json"],
                          markPublishedFrom=rec)
-        with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
-             patch("bits_helpers.trust.trusted_records", return_value=("kid", [entry])), \
-             patch("bits_helpers.cleanup.info") as said:
+        with patch("bits.gc._localize_manifest", return_value="m.json"), \
+             patch("bits.trust.trusted_records", return_value=("kid", [entry])), \
+             patch("bits.cleanup.info") as said:
             self.assertIsNone(cleanup.retention_sweep(args, None))
         self.assertFalse(os.path.exists(os.path.join(work, ".published")))
         self.assertIn(1, [c[0][4] for c in said.call_args_list
@@ -962,7 +962,7 @@ class InUseTest(unittest.TestCase):
         self.addCleanup(_end_build)
 
     def test_listed_while_held_stale_once_released(self):
-        from bits_helpers.cleanup import IN_USE, _in_use
+        from bits.cleanup import IN_USE, _in_use
         touch_sentinel(self.work, ARCH, "zlib", "1.3-1")
         touch_sentinel(self.work, "share", "data", "1-1", family="externals")
         self.assertEqual(_in_use(self.work, prune=True),
@@ -976,7 +976,7 @@ class InUseTest(unittest.TestCase):
     def test_builder_threads_share_one_held_file(self):
         # NEGATIVE CONTROL: without the lock, records land in files no one holds.
         import threading
-        from bits_helpers.cleanup import _in_use
+        from bits.cleanup import _in_use
         start = threading.Barrier(8)
 
         def touch(i):
@@ -992,7 +992,7 @@ class InUseTest(unittest.TestCase):
 
     def test_the_retention_sweep_keeps_what_a_running_build_uses(self):
         # NEGATIVE CONTROL: drop the in-use keep in retention_sweep and both go.
-        from bits_helpers.cleanup import retention_sweep
+        from bits.cleanup import retention_sweep
         h = "cd" * 20
         tree = os.path.join(self.work, ARCH, "zlib", "1-1")
         stored = os.path.join(self.work, "TARS", ARCH, "store", h[:2], h)
@@ -1007,8 +1007,8 @@ class InUseTest(unittest.TestCase):
             os.utime(d, (old, old))
         args = Namespace(workDir=self.work, dryRun=False, trustManifests=["m"])
         certified = ("kid", [{"effective_architecture": ARCH, "package": "other"}])
-        with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
-             patch("bits_helpers.trust.trusted_records", return_value=certified):
+        with patch("bits.gc._localize_manifest", return_value="m.json"), \
+             patch("bits.trust.trusted_records", return_value=certified):
             self.assertIsNone(retention_sweep(args, None))
             self.assertTrue(os.path.isdir(tree) and os.path.isdir(stored))
             _end_build()                                # once it has ended, they go
@@ -1021,7 +1021,7 @@ class RetentionHashTest(unittest.TestCase):
 
     def test_only_a_sha1_folder_goes(self):
         # NEGATIVE CONTROL: match 40 to 64 hex digits and the longer one goes too.
-        from bits_helpers import cleanup
+        from bits import cleanup
         work = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, work, True)
         old = time.time() - 30 * 86400
@@ -1033,8 +1033,8 @@ class RetentionHashTest(unittest.TestCase):
             os.utime(d, (old, old))
         os.makedirs(os.path.join(work, ARCH))
         args = Namespace(workDir=work, dryRun=False, trustManifests=["m"])
-        with patch("bits_helpers.gc._localize_manifest", return_value="m.json"), \
-             patch("bits_helpers.trust.trusted_records",
+        with patch("bits.gc._localize_manifest", return_value="m.json"), \
+             patch("bits.trust.trusted_records",
                    return_value=("kid", [{"effective_architecture": ARCH, "package": "x"}])):
             self.assertIsNone(cleanup.retention_sweep(args, None))
         self.assertEqual({n: os.path.isdir(d) for n, d in dirs.items()},

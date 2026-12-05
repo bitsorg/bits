@@ -8,8 +8,8 @@ import os
 import unittest
 import unittest.mock
 
-from bits_helpers.download import getUrlChecksum
-from bits_helpers.source_upload import SourceUploadError, add_source
+from bits.download import getUrlChecksum
+from bits.source_upload import SourceUploadError, add_source
 
 from test_bits_store_sync import StandIn, Store
 

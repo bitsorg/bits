@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the per-tree cvmfs-prepub publish primitive (bits_helpers/publish)."""
+"""Tests for the per-tree cvmfs-prepub publish primitive (src/bits/publish)."""
 
 import os
 import tarfile
@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers.publish_cmd import _PrepubConfig, _publish_tree, _resolve_repo_subpath
+from bits.publish_cmd import _PrepubConfig, _publish_tree, _resolve_repo_subpath
 
 
 class _Parser:
@@ -69,8 +69,8 @@ class TestPublishTree(unittest.TestCase):
             tree = os.path.join(d, "tree")
             os.makedirs(os.path.join(tree, "bin"))
             open(os.path.join(tree, "bin", "tool"), "w").close()
-            with patch("bits_helpers.prepub.submit_job", new=fake_submit), \
-                 patch("bits_helpers.prepub.poll_job", new=fake_poll):
+            with patch("bits.prepub.submit_job", new=fake_submit), \
+                 patch("bits.prepub.poll_job", new=fake_poll):
                 _publish_tree(tree, "myrepo", "modules/ROOT/v6", _cfg(), "modulefiles")
 
         self.assertIn("bin/tool", captured["names"])
@@ -87,8 +87,8 @@ class TestPublishTree(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "t"))
-            with patch("bits_helpers.prepub.submit_job", new=boom), \
-                 patch("bits_helpers.prepub.poll_job", new=lambda **k: None):
+            with patch("bits.prepub.submit_job", new=boom), \
+                 patch("bits.prepub.poll_job", new=lambda **k: None):
                 with self.assertRaises(RuntimeError):
                     _publish_tree(os.path.join(d, "t"), "r", "p", _cfg(), "x")
         self.assertFalse(os.path.exists(seen["tar"]))   # temp tar removed

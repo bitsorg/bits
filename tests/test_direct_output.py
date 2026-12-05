@@ -3,7 +3,7 @@
 
 """What bits writes straight to stdout or stderr is on a reviewed list.
 
-A message (a warning, an error, progress) goes through bits_helpers.log, so it
+A message (a warning, an error, progress) goes through bits.log, so it
 has a level and one format. A direct write is a command's result, its dialogue
 with the user, or a tool's output passed on: each one counted here was read."""
 
@@ -13,7 +13,7 @@ import os
 import tokenize
 import unittest
 
-import bits_helpers
+import bits
 
 # print() and sys.stdout.write() per file: results and dialogue.
 STDOUT = {
@@ -64,14 +64,14 @@ def direct_writes(path):
 class TestDirectOutput(unittest.TestCase):
   def test_every_direct_write_is_reviewed(self):
     out, err = {}, {}
-    for path in sorted(glob.glob(os.path.join(os.path.dirname(bits_helpers.__file__), "*.py"))):
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(bits.__file__), "*.py"))):
       o, e = direct_writes(path)
       if o:
         out[os.path.basename(path)] = o
       if e:
         err[os.path.basename(path)] = e
     why = ("the direct writes to %s are not the reviewed ones. A new message: use "
-           "bits_helpers.log (warning, error, info). A command's result, or one removed: "
+           "bits.log (warning, error, info). A command's result, or one removed: "
            "update %s in this file.")
     self.assertEqual(out, STDOUT, why % ("stdout", "STDOUT"))
     self.assertEqual(err, STDERR, why % ("stderr", "STDERR"))

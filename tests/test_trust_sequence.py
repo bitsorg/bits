@@ -12,7 +12,7 @@ from unittest import mock
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import trust
+from bits import trust
 
 
 class SequenceTest(unittest.TestCase):
@@ -58,7 +58,7 @@ class SequenceTest(unittest.TestCase):
             self.assertTrue(self.trusted(path))
         self.assertEqual(len(logs.output), 1)
         self.assertIn("forever never expires", logs.output[0])
-        with mock.patch("bits_helpers.log.warning") as warned:
+        with mock.patch("bits.log.warning") as warned:
             self.assertTrue(self.trusted(self.manifest("dated", 2, expires="2999-01-01T00:00:00Z")))
         self.assertFalse(warned.called)
 
