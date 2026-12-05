@@ -1875,7 +1875,8 @@ def stage_tar(repo, tar_path, path, job_id, stratum0_url,
         argv.append("--no-prepare-lock")
     if swissknife:
         argv += ["--swissknife", swissknife]
-    bits_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    from bits_helpers.paths import PACKAGE_DIR
+    bits_root = os.path.dirname(PACKAGE_DIR)      # the directory the package is in
     env = dict(os.environ)
     env["PYTHONPATH"] = bits_root + (os.pathsep + env["PYTHONPATH"]
                                      if env.get("PYTHONPATH") else "")

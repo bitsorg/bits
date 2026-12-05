@@ -44,6 +44,21 @@ class TestPackageEnvironment(unittest.TestCase):
           "raw", "", tarball, "")
     return dict(pairs), pairs, bits_dir, cli_names, as_dict
 
+  def test_in_a_container_the_helper_scripts_are_under_the_bits_mount(self):
+    from bits_helpers import paths
+    env, _, bits_dir, _, _ = self.env(args=some_args(docker=True))
+    self.assertEqual(env["BITS_SCRIPT_DIR"], "/bits")
+    self.assertEqual(env["BITS_HELPERS_DIR"],
+                     "/bits/" + os.path.relpath(paths.PACKAGE_DIR, bits_dir))
+
+  def test_bits_dir_is_above_src_in_a_checkout_and_beside_an_installed_copy(self):
+    from bits_helpers import paths
+    for package_dir, expected in (("/opt/bits/src/bits", "/opt/bits"),
+                                  ("/usr/lib/python3/site-packages/bits", "/usr/lib/python3/site-packages"),
+                                  ("/opt/bits/bits_helpers", "/opt/bits")):
+      with mock.patch.object(paths, "PACKAGE_DIR", package_dir):
+        self.assertEqual(paths.bits_dir(), expected)
+
   def test_the_package_and_its_dependencies(self):
     env, pairs, bits_dir, _, as_dict = self.env()
     self.assertEqual((env["PKGNAME"], env["PKGVERSION"], env["PKGREVISION"], env["PKGHASH"]),
@@ -53,6 +68,8 @@ class TestPackageEnvironment(unittest.TestCase):
                      ("defaults-release", "defaults-release", "release"))
     self.assertEqual((env["SOURCE_COUNT"], env["PATCH_COUNT"], env["CACHED_TARBALL"]), ("0", "0", ""))
     self.assertEqual(env["BITS_SCRIPT_DIR"], bits_dir)
+    # The helper scripts are found beside the package, wherever that is.
+    self.assertTrue(os.path.isfile(os.path.join(env["BITS_HELPERS_DIR"], "relocate-me.sh")))
     self.assertEqual(as_dict["PKGNAME"], "zlib")
     self.assertEqual(len(pairs), len(env))            # no name twice
 

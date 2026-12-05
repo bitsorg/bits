@@ -8,6 +8,7 @@ from bits_helpers import __version__
 from bits_helpers.log import debug, info, banner, warning
 from bits_helpers.log import dieOnError
 from bits_helpers.errors import BitsError
+from bits_helpers import paths
 from bits_helpers import pip_pins
 from bits_helpers.manifest import pip_recipe
 from bits_helpers.repo_provider import (fetch_repo_providers_iteratively, load_always_on_providers,
@@ -1595,7 +1596,7 @@ def announce_build(args, defaultsMeta):
   banner("Build host: %s", socket.gethostname())
   banner("Release: %s", _release if _release else "<not set>")
   try:
-    _bits_src = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    _bits_src = paths.bits_dir()
     _bits_branch = subprocess.check_output(
         ["git", "-C", _bits_src, "rev-parse", "--abbrev-ref", "HEAD"],
         stderr=subprocess.DEVNULL).decode().strip()

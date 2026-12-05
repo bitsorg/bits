@@ -9,10 +9,10 @@ import os
 import re
 import socket
 from os import makedirs
-from os.path import abspath, basename, dirname, join, realpath
+from os.path import abspath, basename, dirname, join, realpath, relpath
 from shlex import quote
 
-from bits_helpers import __version__, crates_registry, fetch_cache, pip_pins, pypi_index
+from bits_helpers import __version__, crates_registry, fetch_cache, paths, pip_pins, pypi_index
 from bits_helpers.arch import effective_arch
 from bits_helpers.build_checksums import _download_time_mode
 from bits_helpers.checksum import (
@@ -304,7 +304,7 @@ def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_arc
   without a value (taken from bits' own environment), and the string values as a dict."""
   # Define the environment so that it can be passed up to the
   # actual build script
-  bits_dir = dirname(dirname(realpath(__file__)))
+  bits_dir = paths.bits_dir()
   buildEnvironment = [
     ("BITS_REUSE_RELOCATIONS_FILE", _reuse_relocations_file),
     ("ARCHITECTURE", raw_architecture),
@@ -359,6 +359,9 @@ def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_arc
     ("FULL_REQUIRES", " ".join(spec["full_requires"])),
     ("BITS_PREFER_SYSTEM_KEY", spec.get("key", "")),
     ("BITS_SCRIPT_DIR", "/bits" if args.docker else bits_dir),
+    # The package's helper scripts; in a container bits is mounted at /bits.
+    ("BITS_HELPERS_DIR", join("/bits", relpath(paths.PACKAGE_DIR, bits_dir))
+                         if args.docker else paths.PACKAGE_DIR),
     # In legacy mode (aliBuild/alidist) recipes patch their source in place;
     # build_template.sh makes a private writable copy so the shared read-only
     # SOURCES tree is never mutated. Empty (off) for modern out-of-tree builds.
@@ -537,7 +540,7 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
   to reuse as the build sees it, the work directory inside the container, the checksum
   mode, the script directory and the relocation table's path."""
   # The actual build script.
-  with open(dirname(realpath(__file__)) + "/build_template.sh") as fp:
+  with open(join(paths.PACKAGE_DIR, "build_template.sh")) as fp:
     cmd_raw = fp.read()
 
   container_workDir = ""

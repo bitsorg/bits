@@ -19,8 +19,8 @@ def _missing_module(exc):
   """Exit with how to install bits' Python requirements: a module missing here
   stops every sub-command, doctor too, before it can say so itself."""
   mod = (exc.name or "").split(".")[0]
-  req = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
-                     "requirements.txt")
+  from bits_helpers.paths import bits_dir
+  req = os.path.join(bits_dir(), "requirements.txt")
   try:
     with open(req) as f:
       wanted = f.read().split()

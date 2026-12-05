@@ -59,7 +59,8 @@ COVERED = (
 # A reused tarball packed here or certified is not listed before it is unpacked: what is installed is unchanged.
 # relocate-me.sh refuses a .bits-relocate entry through a link out of the package: relocation is unchanged.
 # relocate-me.sh takes an entry's directory without forking dirname: relocation is unchanged.
-COVERED_SHA256 = "b72ae1e4f0218d585084936da45c627921fb004ae21cdd6c56ac74a2d03234d4"
+# The helper scripts are found through BITS_HELPERS_DIR, the same files: builds are unchanged.
+COVERED_SHA256 = "fae0ffaf13eaf5fd79ee2d870f618f565fc641054cd0197c95adfd6caed11537"
 
 
 def covered_sha256(root=None):

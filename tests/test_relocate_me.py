@@ -113,7 +113,7 @@ class RelocateMeTest(unittest.TestCase):
     with open(os.path.join(os.path.dirname(SCRIPT), "build_template.sh")) as f:
       t = f.read()
     cached = t[t.index('tar -xzf "$CACHED_TARBALL"'):]
-    install = cached.index('install "${BITS_SCRIPT_DIR}/bits_helpers/relocate-me.sh"')
+    install = cached.index('install "${BITS_HELPERS_DIR}/relocate-me.sh"')
     self.assertLess(install, cached.index('/bin/bash -ex "$INSTALLROOT/relocate-me.sh"'))
 
 

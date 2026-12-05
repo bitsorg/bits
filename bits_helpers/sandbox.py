@@ -613,7 +613,8 @@ def wrap_build_command(
     # paths resolve; bits (its real path, BITS_SCRIPT_DIR), the recipes, the git mirror
     # and /cvmfs read-only; a development package's source read-write, as docker has it.
     from bits_helpers.utilities import cli_environment   # -e NAME: podman takes it here
-    bits_dir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    from bits_helpers.paths import bits_dir as _bits_dir
+    bits_dir = _bits_dir()
     config_dir = getattr(opts, "configDir", None)
     mirror = os.path.dirname(spec["reference"]) if spec.get("reference") else None
     read_only = "".join("-v %s " % quote("%s:%s:ro" % (d, d))

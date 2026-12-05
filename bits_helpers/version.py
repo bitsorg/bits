@@ -12,7 +12,11 @@ import os
 import re
 import subprocess
 
-_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir))
+# The checkout: the package's parent, or its parent when that is src/. Worked
+# out here, not with paths.bits_dir(), so that this module imports nothing.
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if os.path.basename(_ROOT) == "src":
+  _ROOT = os.path.dirname(_ROOT)
 _DESCRIBE_RE = re.compile(r"^(?P<tag>.+)-(?P<n>[0-9]+)-g(?P<commit>[0-9a-f]+)$")
 
 

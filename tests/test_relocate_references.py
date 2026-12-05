@@ -157,6 +157,7 @@ class ReferenceRelocationTest(unittest.TestCase):
                 env = dict(os.environ, WORK_DIR=str(work), INSTALLROOT=str(install),
                            PKGHASH="hash", PKGPATH=pkgpath, PKGNAME="yoda",
                            BITS_SCRIPT_DIR=str(checkout),
+                           BITS_HELPERS_DIR=str(RELOCATE.parent),
                            BITS_REUSE_RELOCATIONS_FILE=str(mappings_file) if enabled else "")
                 subprocess.run(["bash", "-e", "-c", block], env=env, check=True,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)

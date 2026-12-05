@@ -100,6 +100,7 @@ export PATH=$WORK_DIR/wrapper-scripts:$PATH
 # - ARCHITECTURE
 # - EFFECTIVE_ARCHITECTURE
 # - BITS_SCRIPT_DIR
+# - BITS_HELPERS_DIR
 # - BUILD_REQUIRES
 # - CACHED_TARBALL
 # - CAN_DELETE
@@ -357,7 +358,7 @@ else
       # when the installed copy is relocated. (A tarball too old to have
       # .bits-pkginfo keeps its own script: this one needs that file.)
       if [ -f "$INSTALLROOT/etc/profile.d/.bits-pkginfo" ]; then
-        install "${BITS_SCRIPT_DIR}/bits_helpers/relocate-me.sh" "$INSTALLROOT/"
+        install "${BITS_HELPERS_DIR}/relocate-me.sh" "$INSTALLROOT/"
       fi
       WORK_DIR=$WORK_DIR /bin/bash -ex "$INSTALLROOT/relocate-me.sh"
   fi
@@ -415,7 +416,7 @@ PH=${PKGHASH}
 PKG_DIR="$WORK_DIR"
 EoF
 
-install "${BITS_SCRIPT_DIR}/bits_helpers/relocate-me.sh" "$INSTALLROOT/"
+install "${BITS_HELPERS_DIR}/relocate-me.sh" "$INSTALLROOT/"
 
 # Always relocate the modulefile (if present) so that it works also in devel mode.
 if [[ -f "$INSTALLROOT/etc/modulefiles/$PKGNAME" ]]; then
@@ -523,10 +524,10 @@ if [ -w "$INSTALLROOT" ]; then
   # collecting .bits-relocate, so subsequent relocation sees WORK_DIR paths.
   # The helper uses find/xargs/grep/perl and never follows symlink directories.
   if [ -n "${BITS_REUSE_RELOCATIONS_FILE:-}" ]; then
-    bash "${BITS_SCRIPT_DIR}/bits_helpers/relocate-references.sh" \
+    bash "${BITS_HELPERS_DIR}/relocate-references.sh" \
       "$INSTALLROOT" --file "$BITS_REUSE_RELOCATIONS_FILE"
   fi
-  bash "${BITS_SCRIPT_DIR}/bits_helpers/relativize-configs.sh" "$INSTALLROOT"
+  bash "${BITS_HELPERS_DIR}/relativize-configs.sh" "$INSTALLROOT"
   # Find which files need relocation — only now, after every tree mutation, so
   # configs made relative above drop out and files written by POST_INSTALL hooks
   # are included.
@@ -535,7 +536,7 @@ if [ -w "$INSTALLROOT" ]; then
       | sed -e 's|^\./||' > "$INSTALLROOT/etc/profile.d/.bits-relocate" )
   # The package's file list for release merged views (.bits-view.json).
   # Not fatal: without it a view lists the package from its tarball.
-  bash "${BITS_SCRIPT_DIR}/bits_helpers/view-list.sh" "$INSTALLROOT" \
+  bash "${BITS_HELPERS_DIR}/view-list.sh" "$INSTALLROOT" \
     || echo "bits: WARNING: could not write $PKGNAME's .bits-view.json" >&2
 fi
 

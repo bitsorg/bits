@@ -32,6 +32,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from bits_helpers.errors import InvalidValue, Refused, ToolFailed
 from bits_helpers.files import write_atomic
 from bits_helpers.log import debug
+from bits_helpers.paths import bits_dir
 
 _ALG = "ed25519"
 
@@ -85,7 +86,7 @@ def load_public_key(data) -> Ed25519PublicKey:
 
 def default_trust_dirs() -> list:
   """Directories searched for trusted public keys, most-specific last."""
-  dirs = [os.path.join(os.path.dirname(__file__), os.pardir, "keys")]
+  dirs = [os.path.join(bits_dir(), "keys")]
   env = os.environ.get("BITS_TRUST_KEYS", "")
   dirs += [d for d in env.split(os.pathsep) if d]
   dirs.append(os.path.expanduser("~/.config/bits/keys"))

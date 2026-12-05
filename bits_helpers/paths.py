@@ -12,6 +12,15 @@ from os.path import basename, dirname, exists, isdir, isfile, join
 from bits_helpers.log import dieOnError, error
 
 RECIPE_SUBDIR = "recipes"
+# Where this package is: its helper scripts (*.sh) and site.d are beside it.
+PACKAGE_DIR = dirname(os.path.realpath(__file__))
+
+
+def bits_dir():
+  """The directory bits runs from, where `bits`, keys/ and requirements.txt
+  are: the checkout (the parent of src/) or, installed, the package's parent."""
+  parent = dirname(PACKAGE_DIR)
+  return dirname(parent) if basename(parent) == "src" else parent
 
 
 def recipe_file_name(path):
