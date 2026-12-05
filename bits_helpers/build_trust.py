@@ -9,6 +9,7 @@ import os
 import urllib.parse
 
 from bits_helpers import site
+from bits_helpers.errors import Refused
 from bits_helpers.log import debug, dieOnError, warning
 from bits_helpers.sync import store_urls
 
@@ -66,6 +67,8 @@ def _load_trusted_index(src, work_dir, accept_groups, fetched=None):
     if fetched is not None:
       fetched.add(src)
     return trust.trusted_object_index(local, accept_groups=accept_groups)
+  except Refused:
+    raise      # a broken trust setup, not a manifest that is missing
   except Exception as exc:
     warning("--require-signed-reuse: could not fetch/verify %s (%s); those "
             "entries will not be reused.", src, exc)
@@ -218,6 +221,8 @@ def trusted_reuse_records(args, work_dir):
         _localize_manifest(src, work_dir), accept_groups=accept_groups)
       if kid:
         records.extend(entries)
+    except Refused:
+      raise
     except Exception as exc:
       debug("rev-index: could not load records from %s (%s)", src, exc)
   args._trustedReuseRecords = records

@@ -868,6 +868,8 @@ def retention_sweep(args, parser):
         try:
             path = _localize_manifest(s, work_dir)
             kid, entries = trust.trusted_records(path)
+        except Refused:
+            raise
         except Exception as exc:        # noqa: BLE001
             kid, entries = None, []
             debug("retention: %s: %s", s, exc)
