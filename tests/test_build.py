@@ -18,7 +18,7 @@ from io import StringIO
 from collections import OrderedDict
 
 from bits.utilities import resolve_tag, resolve_store_path
-from bits.recipe import parseRecipe
+from bits.recipes.reader import parseRecipe
 from bits.build.run import (doBuild, build_one_package, _BuildLoopCtx, enter_target,
                                 latest_alias_note)
 from bits import plan
@@ -321,9 +321,9 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits.build.options.dieOnError", new=MagicMock())
     @patch("bits.build.options.debug", new=MagicMock())
     @patch("bits.build.options.banner", new=MagicMock())
-    @patch("bits.packages.dieOnError", new=MagicMock())
-    @patch("bits.defaults.dieOnError", new=MagicMock())
-    @patch("bits.packages.warning")
+    @patch("bits.recipes.packages.dieOnError", new=MagicMock())
+    @patch("bits.recipes.defaults.dieOnError", new=MagicMock())
+    @patch("bits.recipes.packages.warning")
     @patch("bits.build.run.readDefaults",
            new=MagicMock(return_value=(OrderedDict({"package": "defaults-release", "disable": []}), "")))
     @patch("shutil.rmtree", new=MagicMock(return_value=None))
@@ -332,7 +332,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits.build.package.makedirs", new=MagicMock(return_value=None))
     @patch("bits.build.run.symlink", new=MagicMock(return_value=None))
     @patch("bits.build.workarea.symlink", new=MagicMock(return_value=None))
-    @patch("bits.recipe.open", new=lambda x: {
+    @patch("bits.recipes.reader.open", new=lambda x: {
         "/alidist/root.sh": StringIO(TEST_ROOT_RECIPE),
         "/alidist/zlib.sh": StringIO(TEST_ZLIB_RECIPE),
         "/alidist/defaults-release.sh": StringIO(TEST_DEFAULT_RELEASE)

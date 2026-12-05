@@ -59,10 +59,9 @@ bits  (Bash)
                  ├─ cli.py            runs the sub-command (called by bitsBuild)
                  ├─ args.py           argument parsing
                  ├─ build/run.py      main orchestration loop
-                 ├─ recipe.py         recipe parsing (front-matter, includes)
-                 ├─ packages.py       dependency resolution
+                 ├─ recipes/          recipe parsing, defaults, dependency resolution,
+                 │                    recipe-repository loading
                  ├─ hashing.py        content-addressable package hashes
-                 ├─ repo_provider.py  dynamic recipe-repository loading
                  ├─ build/scheduling/ parallel build scheduler
                  ├─ store/sync.py     remote binary store backends
                  ├─ build/workarea.py source checkout management

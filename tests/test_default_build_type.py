@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 from bits.arch import compute_combined_arch, compute_own_hash_arch
-from bits.defaults import readDefaults
+from bits.recipes.defaults import readDefaults
 
 PROFILES = {
     "release": "",

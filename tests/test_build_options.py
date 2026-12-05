@@ -455,15 +455,15 @@ class TestLocateRecipes(unittest.TestCase):
 
   def test_without_recipes_the_build_stops(self):
     args = Namespace(configDir=os.path.join(self.dir, "absent"))
-    with mock.patch("bits.repo_provider.bootstrap_default_config", return_value=None), \
-         mock.patch("bits.repo_provider.cwd_is_recipe_dir", return_value=False), \
+    with mock.patch("bits.recipes.repo_provider.bootstrap_default_config", return_value=None), \
+         mock.patch("bits.recipes.repo_provider.cwd_is_recipe_dir", return_value=False), \
          mock.patch("bits.log.error"), self.assertRaises(SystemExit):
       build.locate_recipes(args, "/w")
 
   def test_recipes_fetched_for_the_community_are_used(self):
     args = Namespace(configDir=os.path.join(self.dir, "absent"))
-    with mock.patch("bits.repo_provider.bootstrap_default_config", return_value=self.dir), \
-         mock.patch("bits.repo_provider.cwd_is_recipe_dir", return_value=False), \
+    with mock.patch("bits.recipes.repo_provider.bootstrap_default_config", return_value=self.dir), \
+         mock.patch("bits.recipes.repo_provider.cwd_is_recipe_dir", return_value=False), \
          mock.patch.object(build, "git", return_value=(0, "refs/heads/main")):
       build.locate_recipes(args, "/w")
     self.assertEqual(args.configDir, self.dir)

@@ -104,8 +104,8 @@ class DoctorTestCase(unittest.TestCase):
     @patch("bits.doctor_cmd.error")
     @patch("bits.doctor_cmd.exists")
     @patch("bits.paths.exists")
-    @patch("bits.defaults.exists")
-    @patch("bits.recipe.open")
+    @patch("bits.recipes.defaults.exists")
+    @patch("bits.recipes.reader.open")
     def test_doctor(self, mockOpen, mockUtilitiesExists, mockPathsExists, mockDoctorExists,
                     mockPrintError, mockPrintWarning, mockPrintBanner):
         recipes = lambda: {

@@ -443,7 +443,7 @@ class LayoutFileTest(unittest.TestCase):
 
     def _read(self, config_dir, chain, path=""):
         from unittest import mock
-        from bits.defaults import readDefaults
+        from bits.recipes.defaults import readDefaults
         with mock.patch.dict(os.environ, {"BITS_PATH": path}):
             return RT(readDefaults(config_dir, chain, lambda *_: None, "slc9_x86-64")[0])
 
@@ -541,7 +541,7 @@ class LayoutFileTest(unittest.TestCase):
             self.assertIn(msg, str(cm.exception))
 
     def test_read_defaults_takes_it(self):
-        from bits.defaults import readDefaults
+        from bits.recipes.defaults import readDefaults
         self._write("defaults-release.sh", "package: defaults-release\nversion: v1\n---\n")
         self._write("cvmfs.yaml", self.LAYOUT)
         from unittest import mock

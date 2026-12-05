@@ -19,7 +19,7 @@ from contextlib import redirect_stdout
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bits.cvmfs import path as CP
-from bits import repo_provider as RP
+from bits.recipes import repo_provider as RP
 
 
 _META = {"system": {

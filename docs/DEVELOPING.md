@@ -49,10 +49,10 @@ but are not enforced by CI.
 | `src/bits/args.py` | Argument parsing for all sub-commands |
 | `src/bits/build/run.py` | Core build orchestration (~4 000 lines); `doBuild` |
 | `src/bits/hashing.py` | Build-hash computation (`storeHashes`) and the hash-excluded recipe keys |
-| `src/bits/recipe.py`, `packages.py`, `defaults.py` | Recipe parsing (`parseRecipe`), dependency resolution (`getPackageList`), defaults loading and merging |
-| `src/bits/arch.py`, `matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`getConfigPaths`) |
+| `src/bits/recipes/` (`reader.py`, `packages.py`, `defaults.py`) | Recipe parsing (`parseRecipe`), dependency resolution (`getPackageList`), defaults loading and merging |
+| `src/bits/arch.py`, `recipes/matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`getConfigPaths`) |
 | `src/bits/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yamlLoad`/`yamlDump` for external generators |
-| `src/bits/repo_provider.py` | Iterative repository-provider discovery and caching |
+| `src/bits/recipes/repo_provider.py` | Iterative repository-provider discovery and caching |
 | `src/bits/deps.py` | DOT/PDF dependency graph generation via Graphviz |
 | `src/bits/init.py` | `bits init` — writable development checkouts |
 | `src/bits/doctor.py` | `bits doctor` — system-requirements checking |

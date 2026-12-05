@@ -744,9 +744,9 @@ class TestDoStatus(unittest.TestCase):
              patch("bits.status_cmd.topological_sort", return_value=["defaults-release"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.prunePaths"), \
-             patch("bits.repo_provider.resolve_config_dir"), \
-             patch("bits.repo_provider.load_always_on_providers", return_value={}), \
-             patch("bits.repo_provider.fetch_repo_providers_iteratively", return_value={}), \
+             patch("bits.recipes.repo_provider.resolve_config_dir"), \
+             patch("bits.recipes.repo_provider.load_always_on_providers", return_value={}), \
+             patch("bits.recipes.repo_provider.fetch_repo_providers_iteratively", return_value={}), \
              patch("bits.build.run.storeHook"), \
              patch("bits.build.run.prepare_hash_inputs",
                    side_effect=lambda *a, **k: calls.append(k)), \
@@ -807,9 +807,9 @@ class TestDoStatus(unittest.TestCase):
                    return_value=["defaults-release"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.prunePaths"), \
-             patch("bits.repo_provider.resolve_config_dir"), \
-             patch("bits.repo_provider.load_always_on_providers", return_value={}), \
-             patch("bits.repo_provider.fetch_repo_providers_iteratively",
+             patch("bits.recipes.repo_provider.resolve_config_dir"), \
+             patch("bits.recipes.repo_provider.load_always_on_providers", return_value={}), \
+             patch("bits.recipes.repo_provider.fetch_repo_providers_iteratively",
                    return_value={}), \
              patch("bits.build.run.storeHook"), \
              patch.dict(os.environ), \

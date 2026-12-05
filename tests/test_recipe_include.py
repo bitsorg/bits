@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from bits.utilities import resolve_spec_data
-from bits.recipe import resolveIncludes, parseRecipe
+from bits.recipes.reader import resolveIncludes, parseRecipe
 
 
 class BufferReader:

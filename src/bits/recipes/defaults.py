@@ -14,7 +14,7 @@ from collections import OrderedDict
 from os.path import exists
 
 from bits.log import banner, debug, dieOnError, info
-from bits.recipe import getRecipeReader, parseRecipe
+from bits.recipes.reader import getRecipeReader, parseRecipe
 from bits.paths import getConfigPaths, resolveDefaultsFilename
 from bits.utilities import asList
 

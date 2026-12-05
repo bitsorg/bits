@@ -6,8 +6,8 @@ import unittest
 # Assuming you are using the mock library to ... mock things
 from unittest.mock import patch
 
-from bits.matchers import filterByArchitectureDefaults, disabledByArchitectureDefaults
-from bits.matchers import resolve_variables
+from bits.recipes.matchers import filterByArchitectureDefaults, disabledByArchitectureDefaults
+from bits.recipes.matchers import resolve_variables
 from bits.arch import doDetectArch, predefined_arch_vars
 from bits.utilities import Hasher
 from bits.utilities import asList
@@ -15,9 +15,9 @@ from bits.utilities import prunePaths
 from bits.utilities import resolve_version, resolve_spec_data, resolve_tag
 from bits.utilities import apply_version_from
 from bits.utilities import topological_sort
-from bits.matchers import _parse_req_matcher, _collect_version_pins
-from bits.defaults import asDict, merge_dicts, parseDefaults
-from bits.matchers import _version_compare, _parse_patch_entry, filterPatches, _matcher_active
+from bits.recipes.matchers import _parse_req_matcher, _collect_version_pins
+from bits.recipes.defaults import asDict, merge_dicts, parseDefaults
+from bits.recipes.matchers import _version_compare, _parse_patch_entry, filterPatches, _matcher_active
 from collections import OrderedDict
 import bits
 import bits.log
@@ -403,7 +403,7 @@ class TestUtilities(unittest.TestCase):
 
   def test_variables_not_exported(self) -> None:
     """`export: false`: a --set of the variable sets it, but stays out of the env."""
-    from bits.matchers import exported_flavours
+    from bits.recipes.matchers import exported_flavours
     linux = "ubuntu2510_x86-64-gcc15"
     block = {"release": "main", "athena_release": {"value": "main", "export": False}}
     self.assertEqual("main", resolve_variables(block, {}, linux, ["atlas"])["athena_release"])
@@ -412,7 +412,7 @@ class TestUtilities(unittest.TestCase):
                      resolve_variables(block, cli, linux, ["atlas"])["athena_release"])
     self.assertEqual({"release": "LCG_110"}, dict(exported_flavours(block, cli)))
     self.assertEqual(cli, dict(exported_flavours({"release": "main"}, cli)))
-    with patch("bits.matchers.dieOnError", side_effect=SystemExit):
+    with patch("bits.recipes.matchers.dieOnError", side_effect=SystemExit):
       with self.assertRaises(SystemExit):
         exported_flavours({"x": {"value": 1, "export": "no"}}, {})
 
@@ -972,13 +972,13 @@ class TestResolveTag(unittest.TestCase):
 
 class YamlCompatReexportTest(unittest.TestCase):
     """External recipe generators (e.g. cms.bits) import yamlLoad/yamlDump from
-    bits.utilities. yamlLoad moved to bits.recipe and yamlDump was
+    bits.utilities. yamlLoad moved to bits.recipes.reader and yamlDump was
     restored there; both must stay importable at the OLD utilities location so a
     future move does not silently break out-of-repo callers."""
 
     def test_reexported_from_utilities(self):
         from bits.utilities import yamlLoad, yamlDump
-        from bits import recipe
+        from bits.recipes import reader as recipe
         self.assertIs(yamlLoad, recipe.yamlLoad)
         self.assertIs(yamlDump, recipe.yamlDump)
 

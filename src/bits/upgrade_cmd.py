@@ -646,7 +646,7 @@ def _cached_repo(path):
 
 def _patches_of(text):
     """The patch files a recipe header names (matchers and checksums taken off)."""
-    from bits.matchers import _parse_patch_entry
+    from bits.recipes.matchers import _parse_patch_entry
     return [_parse_patch_entry(p)[0].strip() for p in _header(text).get("patches") or []
             if isinstance(p, str)]
 
@@ -706,7 +706,7 @@ def _origin(path, provider_dirs):
 def doUpgrade(args, parser):
     split_plan(args, parser)
     want = wanted(args, parser)
-    from bits.matchers import _matcher_active
+    from bits.recipes.matchers import _matcher_active
     from bits.paths import resolveDefaultsFilename
     from bits.status import resolve_specs
     from bits.utilities import resolve_spec_data

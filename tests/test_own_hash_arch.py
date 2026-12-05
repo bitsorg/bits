@@ -11,7 +11,7 @@ import tempfile
 
 from bits.arch import (
     compute_combined_arch, compute_own_hash_arch, effective_arch, SHARED_ARCH)
-from bits.defaults import readDefaults
+from bits.recipes.defaults import readDefaults
 
 
 def test_own_hash_arch_drops_marked_qualifier():

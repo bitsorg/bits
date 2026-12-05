@@ -24,8 +24,8 @@ import re
 
 from bits.log import debug, dieOnError
 from bits.utilities import git
-from bits.defaults import parseDefaults, readDefaults
-from bits.matchers import resolve_variables
+from bits.recipes.defaults import parseDefaults, readDefaults
+from bits.recipes.matchers import resolve_variables
 from bits.arch import compute_combined_arch
 from bits.cvmfs.layout import (
     resolve_cvmfs_templates, resolve_release, path_release, bake_release,
@@ -49,7 +49,7 @@ def doCvmfsPath(args, parser):
     the group declares no CVMFS prefix or a non-admin path is requested without
     a login.
     """
-    from bits.repo_provider import resolve_config_dir
+    from bits.recipes.repo_provider import resolve_config_dir
     resolve_config_dir(args)
 
     # Load the defaults profile exactly like `bits status` — only the group's

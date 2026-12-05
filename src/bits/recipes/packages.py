@@ -5,7 +5,7 @@
 build list: read each recipe, evaluate architecture/variable gates, apply system
 (prefer/require) checks via caller callbacks, register version pins and patches,
 and fold in checksum-store data. The top of the dependency graph; imports from
-every lower layer (recipe, matchers, paths) plus the utilities primitives."""
+every lower layer (reader, matchers, paths) plus the utilities primitives."""
 
 import os
 import re
@@ -15,13 +15,13 @@ from shlex import quote
 from bits.store.checksum_store import load_for_spec, merge_into_spec
 from bits.log import banner, debug, dieOnError, warning
 from bits.manifest import sbom_tool
-from bits.matchers import (_collect_version_pins, _matcher_active,
+from bits.recipes.matchers import (_collect_version_pins, _matcher_active,
                                    disabledByArchitectureDefaults,
                                    filterByArchitectureDefaults, filterPatches)
-from bits.recipe import getRecipeReader, parseRecipe, getGeneratedPackages
+from bits.recipes.reader import getRecipeReader, parseRecipe, getGeneratedPackages
 from bits.paths import resolveFilename, getConfigPaths, checkForFilename
 from bits.utilities import recipeSourceLabel, resolve_version
-from bits.defaults import SOURCE_KEYS, resolve_pkg_family
+from bits.recipes.defaults import SOURCE_KEYS, resolve_pkg_family
 
 def shadowed_defaults_repo(pkg_filename, won_dir, search_dirs, defaults_dirs):
   """Return the first repo dir after *won_dir* in *search_dirs* that supplies an

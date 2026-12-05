@@ -687,7 +687,7 @@ def _system_from_manifest(manifest_doc):
     if not cfg or not os.path.isdir(cfg):
         return {}
     try:
-        from bits.defaults import readDefaults
+        from bits.recipes.defaults import readDefaults
         meta, _ = readDefaults(cfg, defs, lambda _m: None, None)
         sysd = meta.get("system")
         return sysd if isinstance(sysd, dict) else {}

@@ -77,7 +77,7 @@ def load_config(yaml_text):
     mappings; ``arch`` accepts a scalar or list (None ⇒ discover). An empty/{}
     ``packages`` means "all packages that carry a recipe preload:".
     """
-    from bits.recipe import yamlLoad
+    from bits.recipes.reader import yamlLoad
     data = yamlLoad(yaml_text) or {}
     arch = data.get("arch")
     if isinstance(arch, str):
@@ -405,7 +405,7 @@ def main(argv=None):
     def recipe_reader(pkg):
         from bits.paths import checkForFilename
         from bits.log import debug
-        from bits.recipe import parseRecipe, FileReader
+        from bits.recipes.reader import parseRecipe, FileReader
         path = checkForFilename({}, pkg, a.config_dir)
         if not os.path.isfile(path):
             return None

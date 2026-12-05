@@ -11,7 +11,7 @@ from bits.errors import BitsError
 from bits import paths
 from bits.build import pip_pins
 from bits.manifest import pip_recipe
-from bits.repo_provider import (fetch_repo_providers_iteratively, load_always_on_providers,
+from bits.recipes.repo_provider import (fetch_repo_providers_iteratively, load_always_on_providers,
                                         announce_providers, MAX_PROVIDER_ITERATIONS,
                                         no_recipes_hint)
 from bits.cmd import execute, DockerRunner, install_wrapper_script
@@ -21,11 +21,11 @@ from bits.utilities import resolve_store_path, ver_rev, tarball_name, is_virtual
 from bits.utilities import cli_environment
 from bits.utilities import _pkg_install_path, build_work_dir, _devel_suffix
 from bits.arch import effective_arch, SHARED_ARCH, compute_combined_arch, compute_own_hash_arch
-from bits.defaults import parseDefaults, readDefaults
-from bits.matchers import resolve_variables, exported_flavours
-from bits.packages import getPackageList
+from bits.recipes.defaults import parseDefaults, readDefaults
+from bits.recipes.matchers import resolve_variables, exported_flavours
+from bits.recipes.packages import getPackageList
 from bits.hashing import storeHashes
-from bits.defaults import validateDefaults, incompatibleFlavorDefaults
+from bits.recipes.defaults import validateDefaults, incompatibleFlavorDefaults
 from bits.utilities import Hasher
 from bits.utilities import resolve_tag, resolve_version, resolve_spec_data
 from bits.utilities import apply_version_from
@@ -1432,7 +1432,7 @@ def locate_recipes(args, workDir):
   holds recipes, else the community's repository fetched through bits-providers; stops
   when there is none. Returns its branch and the branch's stream ("" for neither)."""
   if not exists(args.configDir):
-    from bits.repo_provider import bootstrap_default_config, cwd_is_recipe_dir
+    from bits.recipes.repo_provider import bootstrap_default_config, cwd_is_recipe_dir
     _default_config_dir = os.environ.get("BITS_REPO_DIR", "alidist")
 
     # Step 1 — CWD detection: if the user is sitting inside a checked-out

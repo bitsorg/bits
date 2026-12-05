@@ -3,7 +3,7 @@
 
 import argparse
 from bits.utilities import normalise_multiple_options
-from bits.defaults import readDefaults
+from bits.recipes.defaults import readDefaults
 from bits.arch import (detectArch, arch_distro_token, arch_machine_token,
                                normalise_arch_key, detectArchComponents,
                                apply_arch_template, qualified_arch)

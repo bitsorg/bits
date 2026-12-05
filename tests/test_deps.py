@@ -111,9 +111,9 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
 
     @patch("bits.deps_cmd.open")
     @patch("bits.deps_cmd.execute", new=lambda cmd: True)
-    @patch("bits.recipe.open", new=lambda f: StringIO(RECIPES[f]))
+    @patch("bits.recipes.reader.open", new=lambda f: StringIO(RECIPES[f]))
     @patch("bits.paths.exists", new=lambda f: f in RECIPES)
-    @patch("bits.defaults.exists", new=lambda f: f in RECIPES)
+    @patch("bits.recipes.defaults.exists", new=lambda f: f in RECIPES)
     def test_deps(self, mockDepsOpen):
         """Check doDeps doesn't raise an exception."""
         dot = StringIO()
@@ -151,9 +151,9 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
           args.outdot = None
           doDeps(args, MagicMock())
 
-    @patch("bits.recipe.open", new=lambda f: StringIO(RECIPES[f]))
+    @patch("bits.recipes.reader.open", new=lambda f: StringIO(RECIPES[f]))
     @patch("bits.paths.exists", new=lambda f: f in RECIPES)
-    @patch("bits.defaults.exists", new=lambda f: f in RECIPES)
+    @patch("bits.recipes.defaults.exists", new=lambda f: f in RECIPES)
     def test_system_checks_get_no_credentials(self):
         """A recipe's prefer_system/system_requirement check is recipe code: no tokens."""
         args = Namespace(workDir="/work", configDir="/dist", debug=False, docker=False,
@@ -176,9 +176,9 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
         self.assertNotIn("AWS_SECRET_ACCESS_KEY", run.call_args[1]["env"])
 
     @patch("bits.deps_cmd.execute")
-    @patch("bits.recipe.open", new=lambda f: StringIO(RECIPES[f]))
+    @patch("bits.recipes.reader.open", new=lambda f: StringIO(RECIPES[f]))
     @patch("bits.paths.exists", new=lambda f: f in RECIPES)
-    @patch("bits.defaults.exists", new=lambda f: f in RECIPES)
+    @patch("bits.recipes.defaults.exists", new=lambda f: f in RECIPES)
     def test_deps_makefile(self, mockExecute):
         """--outmake writes dependency rules in build order and skips Graphviz."""
         def makefile(runtime_only, package="ROOT"):

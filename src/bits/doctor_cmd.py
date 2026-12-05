@@ -14,14 +14,14 @@ from typing import List
 from bits.args_common import (
     _WarnAliasAction, _add_container_engine, _add_s3_connection_opts)
 from bits.cmd import DockerRunner, getstatusoutput
-from bits.defaults import (
+from bits.recipes.defaults import (
     incompatibleFlavorDefaults, parseDefaults, readDefaults, validateDefaults)
 from bits.errors import BitsError
 from bits.doctor import (
     CheckResult, FAIL, PASS, SKIP, WARN, _COLOUR, _RESET, _run_check_store_checks,
     _run_runner_checks, checkPreferSystem, checkRequirements, prunePaths, systemInfo)
 from bits.log import banner, error, info, logger, warning
-from bits.packages import getPackageList
+from bits.recipes.packages import getPackageList
 from bits.paths import checkForFilename
 
 

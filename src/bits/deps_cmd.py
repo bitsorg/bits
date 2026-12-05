@@ -11,13 +11,13 @@ from tempfile import NamedTemporaryFile
 
 from bits.args_common import _WarnAliasAction, _add_container_engine
 from bits.cmd import credential_free_env, execute, getstatusoutput
-from bits.defaults import (
+from bits.recipes.defaults import (
     incompatibleFlavorDefaults, parseDefaults, readDefaults, validateDefaults)
 from bits.deps import deps_graph
 from bits.log import debug, dieOnError, error, info
-from bits.matchers import resolve_variables
-from bits.packages import getPackageList
-from bits.repo_provider import fetch_repo_providers_iteratively, load_always_on_providers
+from bits.recipes.matchers import resolve_variables
+from bits.recipes.packages import getPackageList
+from bits.recipes.repo_provider import fetch_repo_providers_iteratively, load_always_on_providers
 
 
 def add_deps_arguments(subparsers, ctx):

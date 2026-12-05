@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """
-Tests for src/bits/repo_provider.py and the related changes to
+Tests for src/bits/recipes/repo_provider.py and the related changes to
 src/bits/utilities.py (getConfigPaths, getPackageList provider_dirs).
 
 All git/network operations are mocked so the tests run offline without any
@@ -18,8 +18,8 @@ from textwrap import dedent
 from unittest import mock
 from unittest.mock import MagicMock, call, patch
 
-import bits.repo_provider as rp
-from bits.repo_provider import (
+import bits.recipes.repo_provider as rp
+from bits.recipes.repo_provider import (
     MAX_PROVIDER_ITERATIONS,
     REPOS_CACHE_SUBDIR,
     _add_to_bits_path,
@@ -30,7 +30,7 @@ from bits.repo_provider import (
     cwd_is_recipe_dir,
     fetch_repo_providers_iteratively,
 )
-from bits.packages import getPackageList
+from bits.recipes.packages import getPackageList
 from bits.paths import getConfigPaths
 
 
@@ -199,9 +199,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         scm.exec.return_value = (0, "")
         return scm
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_cache_miss_clones_and_writes_marker(
             self, MockGit, mock_logged_scm, mock_update_ref):
         commit = "abcdef1234567890"
@@ -231,9 +231,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         )
 
     # ── M2: optional commit-SHA integrity pin ────────────────────────────────
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_commit_pin_match_proceeds(self, MockGit, mock_logged_scm, mock_update_ref):
         commit = "abcdef1234567890"
         scm = self._mock_scm(commit)
@@ -245,9 +245,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
             spec, self.work_dir, self.ref_dir, fetch_repos=False)
         self.assertEqual(got_hash, commit)
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_commit_pin_mismatch_dies(self, MockGit, mock_logged_scm, mock_update_ref):
         # A pin that does not match the resolved commit must fail closed.
         commit = "abcdef1234567890"
@@ -259,9 +259,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         with self.assertRaises(SystemExit):
             clone_or_update_provider(spec, self.work_dir, self.ref_dir, fetch_repos=False)
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_commit_pin_blank_is_no_pin(self, MockGit, mock_logged_scm, mock_update_ref):
         # A present-but-blank `commit:` (YAML null) means "no pin", not a failure.
         commit = "abcdef1234567890"
@@ -278,9 +278,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
     def _cloned(self, scm):
         return any("clone" in (c[0][0] if c[0] else []) for c in scm.exec.call_args_list)
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_unknown_tag_dies_before_cloning(self, MockGit, mock_logged_scm, mock_update_ref):
         scm = self._mock_scm()
         scm.parseRefs.return_value = {"refs/heads/LCG_110": "41623d8010d5631143882c13"}
@@ -294,10 +294,10 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(
             _provider_cache_root(self.work_dir, spec["package"]), "LCG_110b")))
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec",
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec",
            side_effect=lambda _r, _p, spec, **_k: spec.__setitem__("reference", "/mirror"))
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_tag_newer_than_the_mirror_is_found_upstream(self, MockGit, mock_logged_scm, _ref):
         scm = self._mock_scm()
         scm.listRefsCmd.side_effect = lambda repo: ["ls-remote", repo]
@@ -311,9 +311,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         _, got = clone_or_update_provider(spec, self.work_dir, self.ref_dir, fetch_repos=False)
         self.assertEqual(got, "2222222222bb")
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm", side_effect=SystemExit(1))
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm", side_effect=SystemExit(1))
+    @patch("bits.recipes.repo_provider.Git")
     def test_unlisted_refs_and_a_name_dies(self, MockGit, mock_logged_scm, mock_update_ref):
         scm = self._mock_scm()
         MockGit.return_value = scm
@@ -323,9 +323,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
             clone_or_update_provider(spec, self.work_dir, self.ref_dir, fetch_repos=False)
         self.assertFalse(self._cloned(scm))
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_commit_as_tag_still_clones(self, MockGit, mock_logged_scm, mock_update_ref):
         scm = self._mock_scm()
         scm.parseRefs.return_value = {"refs/heads/main": "43badb4296a8cd324a90"}
@@ -338,9 +338,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         self.assertTrue(self._cloned(scm))
 
     # ── an unfinished checkout, and another bits fetching the provider ───────
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_unfinished_checkout_is_redone(self, MockGit, mock_logged_scm, mock_update_ref):
         commit = "abcdef1234567890"
         scm = self._mock_scm(commit)
@@ -355,9 +355,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(stale, ".git")))   # removed before the clone
         self.assertTrue(os.path.exists(os.path.join(stale, ".bits_provider_ok")))
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_waits_for_another_bits_fetching_it(self, MockGit, mock_logged_scm, mock_update_ref):
         import fcntl
         import threading
@@ -381,11 +381,11 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         self.assertFalse(t.is_alive())
         self.assertTrue(self._cloned(scm))
 
-    @patch("bits.repo_provider.warning")
-    @patch("bits.repo_provider.fcntl.flock", side_effect=OSError(37, "No locks available"))
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.warning")
+    @patch("bits.recipes.repo_provider.fcntl.flock", side_effect=OSError(37, "No locks available"))
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_no_lock_goes_on_without(self, MockGit, mock_logged_scm, _ref, _flock, warn):
         scm = self._mock_scm()
         MockGit.return_value = scm
@@ -393,9 +393,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         self.assertTrue(self._cloned(scm))
         self.assertIn("going on without it", warn.call_args[0][0])
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_cache_hit_skips_clone(
             self, MockGit, mock_logged_scm, mock_update_ref):
         commit = "abcdef1234567890"
@@ -424,9 +424,9 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
             self.assertNotIn("clone", args,
                              "Git clone was called despite cache hit")
 
-    @patch("bits.repo_provider.updateReferenceRepoSpec")
-    @patch("bits.repo_provider.logged_scm")
-    @patch("bits.repo_provider.Git")
+    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
     def test_cache_dir_layout(self, MockGit, mock_logged_scm, mock_update_ref):
         """Verify the REPOS/<package>/<short_hash>/ directory layout."""
         commit = "deadbeef12345678"
@@ -675,7 +675,7 @@ class TestFetchRepoProvidersIteratively(unittest.TestCase):
         # Patch `warning` directly to avoid interacting with the custom
         # LogFormatter (which modifies record.msg in-place and breaks the
         # unittest assertLogs handler's secondary formatting pass).
-        with patch("bits.repo_provider.warning") as mock_warn:
+        with patch("bits.recipes.repo_provider.warning") as mock_warn:
             result = self._call(["pkg_0"], read, clone)
 
         # A warning about reaching the maximum must have been emitted
@@ -758,7 +758,7 @@ class MockReaderPkgList:
         return self._contents
 
 
-@mock.patch("bits.packages.getRecipeReader", new=MockReaderPkgList)
+@mock.patch("bits.recipes.packages.getRecipeReader", new=MockReaderPkgList)
 @mock.patch("bits.paths.exists",
             new=lambda f: f in _PKGLIST_RECIPES)
 class TestGetPackageListProviderDirs(unittest.TestCase):
@@ -920,10 +920,10 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
             pass
         return checkout.name
 
-    @patch("bits.repo_provider.info")      # avoid LogFormatter double-format bug
-    @patch("bits.repo_provider.clone_or_update_provider")
-    @patch("bits.repo_provider.parseRecipe")
-    @patch("bits.repo_provider.getRecipeReader")
+    @patch("bits.recipes.repo_provider.info")      # avoid LogFormatter double-format bug
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider.parseRecipe")
+    @patch("bits.recipes.repo_provider.getRecipeReader")
     def test_returns_config_checkout_when_default_sh_found(
         self, mock_reader, mock_parse, mock_clone, _info,
     ):
@@ -952,9 +952,9 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
         self.assertEqual(result, config_checkout)
         self.assertEqual(mock_clone.call_count, 2)
 
-    @patch("bits.repo_provider.info")      # avoid LogFormatter double-format bug
-    @patch("bits.repo_provider.clone_or_update_provider")
-    @patch("bits.repo_provider.exists", return_value=False)
+    @patch("bits.recipes.repo_provider.info")      # avoid LogFormatter double-format bug
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider.exists", return_value=False)
     def test_returns_none_when_no_default_sh(self, mock_exists, mock_clone, _info):
         """When default.bits.sh is absent, returns None without cloning config."""
         providers_checkout = "/work/REPOS/bits-providers/abc1234567"
@@ -972,19 +972,19 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
         result = bootstrap_default_config(args, "/work")
         self.assertIsNone(result)
 
-    @patch("bits.repo_provider.warning")   # avoid LogFormatter double-format bug
-    @patch("bits.repo_provider.clone_or_update_provider",
+    @patch("bits.recipes.repo_provider.warning")   # avoid LogFormatter double-format bug
+    @patch("bits.recipes.repo_provider.clone_or_update_provider",
            side_effect=SystemExit(1))
     def test_returns_none_when_bits_providers_clone_fails(self, mock_clone, _warn):
         """A clone failure for bits-providers is caught and returns None."""
         result = bootstrap_default_config(self._make_args(), "/work")
         self.assertIsNone(result)
 
-    @patch("bits.repo_provider.warning")   # avoid LogFormatter double-format bug
-    @patch("bits.repo_provider.info")
-    @patch("bits.repo_provider.clone_or_update_provider")
-    @patch("bits.repo_provider.parseRecipe")
-    @patch("bits.repo_provider.getRecipeReader")
+    @patch("bits.recipes.repo_provider.warning")   # avoid LogFormatter double-format bug
+    @patch("bits.recipes.repo_provider.info")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider.parseRecipe")
+    @patch("bits.recipes.repo_provider.getRecipeReader")
     def test_returns_none_when_config_clone_fails(
         self, mock_reader, mock_parse, mock_clone, _info, _warn,
     ):
@@ -1012,10 +1012,10 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
 
     # ── Organisation-aware lookup ──────────────────────────────────────────
 
-    @patch("bits.repo_provider.info")
-    @patch("bits.repo_provider.clone_or_update_provider")
-    @patch("bits.repo_provider.parseRecipe")
-    @patch("bits.repo_provider.getRecipeReader")
+    @patch("bits.recipes.repo_provider.info")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider.parseRecipe")
+    @patch("bits.recipes.repo_provider.getRecipeReader")
     def test_organisation_recipe_preferred_over_default(
         self, mock_reader, mock_parse, mock_clone, _info,
     ):
@@ -1050,10 +1050,10 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
         self.assertIn("lhcb.bits.sh", reader_path)
         self.assertNotIn("default.bits.sh", reader_path)
 
-    @patch("bits.repo_provider.info")
-    @patch("bits.repo_provider.clone_or_update_provider")
-    @patch("bits.repo_provider.parseRecipe")
-    @patch("bits.repo_provider.getRecipeReader")
+    @patch("bits.recipes.repo_provider.info")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider.parseRecipe")
+    @patch("bits.recipes.repo_provider.getRecipeReader")
     def test_organisation_falls_back_to_default_sh_when_org_sh_absent(
         self, mock_reader, mock_parse, mock_clone, _info,
     ):
@@ -1086,9 +1086,9 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
         reader_path = mock_reader.call_args[0][0]
         self.assertIn("default.bits.sh", reader_path)
 
-    @patch("bits.repo_provider.info")
-    @patch("bits.repo_provider.clone_or_update_provider")
-    @patch("bits.repo_provider.exists", return_value=False)
+    @patch("bits.recipes.repo_provider.info")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider.exists", return_value=False)
     def test_organisation_returns_none_when_neither_sh_found(
         self, _exists, mock_clone, _info,
     ):
@@ -1229,7 +1229,7 @@ if __name__ == "__main__":
 class NoRecipesHintTest(unittest.TestCase):
   def test_points_at_a_community_repository(self):
     from unittest import mock
-    from bits.repo_provider import no_recipes_hint
+    from bits.recipes.repo_provider import no_recipes_hint
     with mock.patch.dict(os.environ, {"BITS_BRANDING": ""}):
       msg = no_recipes_hint("/tmp/x")
       self.assertIn("No recipe repository in /tmp/x", msg)

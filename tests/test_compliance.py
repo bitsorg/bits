@@ -365,8 +365,8 @@ class GroupChecksEnvTest(unittest.TestCase):
         def get_package_list(**kw):
             seen["check"] = kw["performPreferCheck"]
             raise SystemExit(0)
-        with patch("bits.packages.getPackageList", side_effect=get_package_list), \
-             patch("bits.repo_provider.load_always_on_providers", return_value={}), \
+        with patch("bits.recipes.packages.getPackageList", side_effect=get_package_list), \
+             patch("bits.recipes.repo_provider.load_always_on_providers", return_value={}), \
              patch("bits.cmd.getstatusoutput", return_value=(0, "")) as run:
             with self.assertRaises(SystemExit):
                 compliance.resolve_group_specs(args, SimpleNamespace(error=self.fail))

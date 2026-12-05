@@ -50,7 +50,7 @@ import os
 
 from bits.log import debug, error
 from bits.paths import recipe_files
-from bits.recipe import parseRecipe, FileReader
+from bits.recipes.reader import parseRecipe, FileReader
 
 
 def _as_list(value):

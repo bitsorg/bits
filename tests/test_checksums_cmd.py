@@ -447,7 +447,7 @@ class TestSmallerPoints(unittest.TestCase):
             build._prefetch_package(spec, None, self.tmp, "slc9_x86-64")   # no SystemExit
 
     def test_readdefaults_records_override_dirs(self):
-        from bits.defaults import readDefaults
+        from bits.recipes.defaults import readDefaults
         a, b = os.path.join(self.tmp, "a"), os.path.join(self.tmp, "b")
         _w(os.path.join(a, "defaults-release.sh"),
            "package: defaults-release\nversion: v1\noverrides:\n  ROOT:\n    tag: v1\n---\n")

@@ -34,10 +34,10 @@ from typing import Dict, Optional, Tuple
 
 from bits.scm.git import Git
 from bits.log import debug, info, warning, banner
-from bits.packages import getPackageList
+from bits.recipes.packages import getPackageList
 from bits.utilities import (
     prunePaths, resolve_links_path, resolve_store_path, ver_rev, is_virtual_package)
-from bits.defaults import parseDefaults, readDefaults, validateDefaults
+from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults
 from bits.arch import compute_combined_arch, compute_own_hash_arch, effective_arch
 from bits.cmd import DockerRunner
 from bits.store.rev_index import REVISION_TOKEN_PATTERN
@@ -296,7 +296,7 @@ def resolve_specs(args, parser):
     from bits.build.run import (
         add_initdotsh_hash_marker, apply_defaults_legacy_initdotsh,
         providers_and_defaults, resolve_defaults_variables, resolve_initdotsh_mode)
-    from bits.repo_provider import announce_providers
+    from bits.recipes.repo_provider import announce_providers
     from bits.log import dieOnError
     from bits.scm.git import git
 
@@ -305,7 +305,7 @@ def resolve_specs(args, parser):
     work_dir = abspath(args.workDir)
     prunePaths(work_dir)
 
-    from bits.repo_provider import resolve_config_dir
+    from bits.recipes.repo_provider import resolve_config_dir
     resolve_config_dir(args)
     _branch_err, _branch_value = git(
         ("symbolic-ref", "-q", "HEAD"), directory=args.configDir, check=False)

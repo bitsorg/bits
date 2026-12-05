@@ -42,12 +42,12 @@ from concurrent.futures import ThreadPoolExecutor
 from bits.checksum import checksum_file, parse_entry
 from bits.store.checksum_store import (find_checksum_file, parse_checksum_file,
                                          update_checksum_file, _same_checksum)
-from bits.defaults import asDict, merge_dicts
+from bits.recipes.defaults import asDict, merge_dicts
 from bits.errors import BitsError
 from bits.log import error, info, warning
-from bits.matchers import _parse_patch_entry, resolve_variables
+from bits.recipes.matchers import _parse_patch_entry, resolve_variables
 from bits.paths import recipe_file_name, recipe_files
-from bits.recipe import getRecipeReader, parseRecipe
+from bits.recipes.reader import getRecipeReader, parseRecipe
 from bits.utilities import apply_version_from, resolve_spec_data
 from bits.build.workarea import _resolve_source_entry, _split_arch_prefix
 

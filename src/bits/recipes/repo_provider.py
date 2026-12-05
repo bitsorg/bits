@@ -62,9 +62,9 @@ from bits.log import debug, info, warning, banner, dieOnError
 from bits.scm.git import Git
 from bits.build.workarea import updateReferenceRepoSpec, logged_scm
 from bits.utilities import resolve_spec_data, symlink
-from bits.recipe import getGeneratedPackages, getRecipeReader, parseRecipe
+from bits.recipes.reader import getGeneratedPackages, getRecipeReader, parseRecipe
 from bits.paths import checkForFilename, getConfigPaths, recipe_file_name, recipe_files
-from bits.matchers import _parse_req_matcher
+from bits.recipes.matchers import _parse_req_matcher
 
 # Maximum provider-discovery iterations (guards against run-away recursion)
 MAX_PROVIDER_ITERATIONS = 20

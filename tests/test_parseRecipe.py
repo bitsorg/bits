@@ -3,11 +3,11 @@
 
 import unittest
 import platform
-from bits.defaults import parseDefaults
-from bits.recipe import parseRecipe, getRecipeReader
-from bits.recipe import FileReader, GitReader
-from bits.defaults import validateDefaults, incompatibleFlavorDefaults
-from bits.recipe import SpecError
+from bits.recipes.defaults import parseDefaults
+from bits.recipes.reader import parseRecipe, getRecipeReader
+from bits.recipes.reader import FileReader, GitReader
+from bits.recipes.defaults import validateDefaults, incompatibleFlavorDefaults
+from bits.recipes.reader import SpecError
 from collections import OrderedDict
 
 TEST1="""package: foo

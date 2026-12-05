@@ -4,7 +4,7 @@
 import unittest
 import yaml
 import bits.utilities
-from bits.defaults import merge_dicts
+from bits.recipes.defaults import merge_dicts
 
 class DeepMergeTest(unittest.TestCase):
     # Test overwriting existing top-level keys from dict1 with top-level keys from dict2.
@@ -85,12 +85,12 @@ class ReadDefaultsExemptTest(unittest.TestCase):
 
     def _read(self, chain, metas):
         from unittest.mock import patch
-        from bits.defaults import readDefaults
-        with patch("bits.defaults.resolveDefaultsFilename",
+        from bits.recipes.defaults import readDefaults
+        with patch("bits.recipes.defaults.resolveDefaultsFilename",
                    side_effect=lambda name, cfg, failOnError=False: name), \
-             patch("bits.defaults.exists", return_value=True), \
-             patch("bits.defaults.getRecipeReader", side_effect=lambda p: p), \
-             patch("bits.defaults.parseRecipe",
+             patch("bits.recipes.defaults.exists", return_value=True), \
+             patch("bits.recipes.defaults.getRecipeReader", side_effect=lambda p: p), \
+             patch("bits.recipes.defaults.parseRecipe",
                    side_effect=lambda reader: (None, dict(metas[reader]), "")):
             return readDefaults("/cfg", chain, lambda m: None, "x86_64-el8")
 
@@ -118,7 +118,7 @@ class ReadDefaultsMissingTest(unittest.TestCase):
     def test_missing_and_dirs(self):
         import os
         import tempfile
-        from bits.defaults import readDefaults
+        from bits.recipes.defaults import readDefaults
         cfg = tempfile.mkdtemp()
         with open(os.path.join(cfg, "defaults-o2.sh"), "w") as fh:
             fh.write("package: defaults-o2\nversion: v1\n---\n")
@@ -134,7 +134,7 @@ class ShadowedDefaultsRepoTest(unittest.TestCase):
     def test_group_recipe_hidden_by_earlier_repo(self):
         import os
         import tempfile
-        from bits.packages import shadowed_defaults_repo
+        from bits.recipes.packages import shadowed_defaults_repo
         root = tempfile.mkdtemp()
         lcg, ship = os.path.join(root, "lcg.bits"), os.path.join(root, "ship.bits")
         for d in (lcg, ship):

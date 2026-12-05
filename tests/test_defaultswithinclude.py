@@ -7,8 +7,8 @@ import tempfile
 import unittest
 import yaml
 import bits.utilities
-from bits.defaults import merge_dicts
-from bits.recipe import yamlLoad
+from bits.recipes.defaults import merge_dicts
+from bits.recipes.reader import yamlLoad
 
 class TestYamlLoadIncludes(unittest.TestCase):
 

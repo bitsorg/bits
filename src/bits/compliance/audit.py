@@ -115,12 +115,12 @@ def resolve_group_specs(args, parser):
     the selected --defaults/--architecture.
     """
     from bits.cmd import credential_free_env, getstatusoutput
-    from bits.repo_provider import (
+    from bits.recipes.repo_provider import (
         fetch_repo_providers_iteratively, load_always_on_providers)
-    from bits.defaults import parseDefaults, readDefaults, validateDefaults
-    from bits.packages import getPackageList
+    from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults
+    from bits.recipes.packages import getPackageList
     from bits.paths import getConfigPaths
-    from bits.matchers import resolve_variables
+    from bits.recipes.matchers import resolve_variables
 
     config_dir = os.path.abspath(args.configDir)
 

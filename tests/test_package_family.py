@@ -20,9 +20,9 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bits.utilities import resolve_tag
-from bits.defaults import resolve_pkg_family
-from bits.packages import getPackageList
-from bits.recipe import parseRecipe
+from bits.recipes.defaults import resolve_pkg_family
+from bits.recipes.packages import getPackageList
+from bits.recipes.reader import parseRecipe
 from bits.build.run import _pkg_install_path
 from bits.hashing import storeHashes
 from bits.build.initdotsh import generate_initdotsh
@@ -231,15 +231,15 @@ class TestGetPackageListPkgFamily(unittest.TestCase):
             content = self.RECIPES.get(pkg, "package: {p}\nversion: v1\n---\n".format(p=pkg))
             return lambda: content
 
-        with patch("bits.packages.resolveFilename",
+        with patch("bits.recipes.packages.resolveFilename",
                    side_effect=fake_resolveFilename), \
-             patch("bits.packages.getRecipeReader",
+             patch("bits.recipes.packages.getRecipeReader",
                    side_effect=fake_getRecipeReader), \
-             patch("bits.packages.getGeneratedPackages",
+             patch("bits.recipes.packages.getGeneratedPackages",
                    return_value={"/pkgdir": {}}), \
-             patch("bits.packages.load_for_spec",
+             patch("bits.recipes.packages.load_for_spec",
                    return_value=None), \
-             patch("bits.packages.merge_into_spec",
+             patch("bits.recipes.packages.merge_into_spec",
                    return_value=None):
             getPackageList(
                 packages=["myapp"],

@@ -11,8 +11,8 @@ from unittest.mock import patch
 from bits.checksums_cmd import plan, recipes_in
 from bits.compliance.audit import scan_recipes
 from bits.paths import resolveDefaultsFilename, resolveFilename, resolveLocalPath
-from bits.recipe import GitReader, getGeneratedPackages, getRecipeReader, parseRecipe
-from bits.repo_provider import (
+from bits.recipes.reader import GitReader, getGeneratedPackages, getRecipeReader, parseRecipe
+from bits.recipes.repo_provider import (
     _local_provider_dir, load_always_on_providers, resolve_registry_repo,
 )
 from bits.upgrade_cmd import _bring_in, _cached_repo
@@ -92,7 +92,7 @@ class TestRecipeLayout(unittest.TestCase):
         self.assertEqual(load_always_on_providers(root, root, '', True), {str(provider): ('base.bits', 'local')})
         self.assertEqual(resolveFilename({}, 'foo', root, {}), (str(provider / 'recipes' / 'foo.sh'), str(provider)))
         args = type('Args', (), {'bits_providers': 'https://example.invalid/repo'})()
-        with patch('bits.repo_provider.clone_or_update_provider', return_value=(root, 'hash')):
+        with patch('bits.recipes.repo_provider.clone_or_update_provider', return_value=(root, 'hash')):
             self.assertEqual(resolve_registry_repo(args, 'base.bits', root)['source'], 'example')
 
     def test_git_reader_uses_layout_of_requested_reference(self):

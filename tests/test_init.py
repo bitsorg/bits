@@ -68,7 +68,7 @@ class InitTestCase(unittest.TestCase):
     @patch("bits.init.banner")
     @patch("bits.init.git")
     @patch("bits.init.path")
-    @patch("bits.repo_provider.resolve_registry_repo")
+    @patch("bits.recipes.repo_provider.resolve_registry_repo")
     def test_init_group_bits_checks_out_repo(self, mock_resolve, mock_path, mock_git, _banner) -> None:
         # `bits init alice.bits` resolves the group in the registry and clones it.
         mock_resolve.return_value = {"source": "bitsorg/alice.bits", "tag": "main"}
@@ -92,9 +92,9 @@ class InitTestCase(unittest.TestCase):
     @patch("bits.init.path")
     @patch("bits.init.getPackageList")
     @patch("bits.init.parseDefaults")
-    @patch("bits.repo_provider.fetch_repo_providers_iteratively")
-    @patch("bits.repo_provider.load_always_on_providers")
-    @patch("bits.repo_provider.resolve_registry_repo")
+    @patch("bits.recipes.repo_provider.fetch_repo_providers_iteratively")
+    @patch("bits.recipes.repo_provider.load_always_on_providers")
+    @patch("bits.recipes.repo_provider.resolve_registry_repo")
     def test_package_init_seeds_group_requires(self, mock_resolve, mock_always, mock_fetch,
                                                mock_parsedefaults, mock_getpkglist,
                                                mock_path, _mock_os, _mock_git) -> None:
@@ -152,7 +152,7 @@ class InitTestCase(unittest.TestCase):
     @patch("bits.init.os")
     @patch("bits.init.git")
     @patch("bits.init.updateReferenceRepoSpec")
-    @patch("bits.recipe.open")
+    @patch("bits.recipes.reader.open")
     @patch("bits.init.readDefaults")
     def test_doRealInit(self, mock_read_defaults, mock_open, mock_update_reference, mock_git, mock_os, mock_exists, mock_path,  mock_info, mock_banner) -> None:
       fake_dist = {"repo": "alisw/alidist", "ver": "master"}
@@ -221,7 +221,7 @@ class InitFailureTest(unittest.TestCase):
     def test_a_group_the_registry_does_not_have(self):
         from bits.errors import BitsError
         args = Namespace(pkgname="nosuch.bits", dryRun=False, develPrefix=".")
-        with patch("bits.repo_provider.resolve_registry_repo", return_value=None), \
+        with patch("bits.recipes.repo_provider.resolve_registry_repo", return_value=None), \
              self.assertRaisesRegex(BitsError, "cannot resolve nosuch.bits in the provider registry"):
             doInit(args)
 

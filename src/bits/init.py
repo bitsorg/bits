@@ -11,8 +11,8 @@ from bits.cmd import credential_free_env, getstatusoutput
 from bits.errors import BitsError
 from bits.scm.git import git, Git
 from bits.log import banner, debug, dieOnError, error, info, warning
-from bits.defaults import parseDefaults, readDefaults, validateDefaults, incompatibleFlavorDefaults
-from bits.packages import getPackageList
+from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults, incompatibleFlavorDefaults
+from bits.recipes.packages import getPackageList
 from bits.build.workarea import updateReferenceRepoSpec
 from bits.args_common import add_dry_run_help
 
@@ -202,7 +202,7 @@ def _checkout_group_repo(args, group):
   can then be developed beside it (`bits init -c <group> <PACKAGE>`)."""
   import copy
   import tempfile
-  from bits.repo_provider import resolve_registry_repo
+  from bits.recipes.repo_provider import resolve_registry_repo
   # The registry is read in a scratch work dir: the work dir belongs inside the
   # checkout (cd <group>; bits build), not in $CWD.
   with tempfile.TemporaryDirectory(prefix="bits-init-") as scratch:
@@ -303,7 +303,7 @@ def doInit(args):
   # dev checkout, and aliBuild's legacy path (no registry) is unaffected.
   if getattr(args, "bits_providers", None):
     try:
-      from bits.repo_provider import (
+      from bits.recipes.repo_provider import (
         load_always_on_providers, fetch_repo_providers_iteratively,
         resolve_registry_repo)
       _wd = getattr(args, "workDir", "sw")
