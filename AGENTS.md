@@ -3,9 +3,9 @@
 ## Repository map
 
 - `bits`, `bitsBuild`, and the compatibility wrappers expose the CLI. Some environment commands have shell fast paths in `bits`; check those as well as Python argument parsing when changing CLI behavior.
-- `bits_helpers/build.py` coordinates resolution, reuse, source checkout, scheduling, and final synchronization. The generated package build script comes from `bits_helpers/build_template.sh`.
-- `bits_helpers/workarea.py` handles source checkout, extraction, and patches; `bits_helpers/download.py` handles downloads and source caches; `bits_helpers/sync.py` implements store backends.
-- `bits_helpers/build_progress.py` owns package labels and human-readable stage reporting. `bits_helpers/progress.py` handles CI progress separately.
+- `src/bits/build.py` coordinates resolution, reuse, source checkout, scheduling, and final synchronization. The generated package build script comes from `src/bits/build_template.sh`.
+- `src/bits/workarea.py` handles source checkout, extraction, and patches; `src/bits/download.py` handles downloads and source caches; `src/bits/sync.py` implements store backends.
+- `src/bits/build_progress.py` owns package labels and human-readable stage reporting. `src/bits/progress.py` handles CI progress separately.
 - Package recipes normally live in separate `*.bits` repositories. Use `tests/testdist` for local recipe fixtures.
 - `console-backend/` is a separate Python project with its own README, dependencies, and tests. Root CLI tests do not validate backend changes.
 - User documentation lives in `docs/USERGUIDE.md`, `docs/COOKBOOK.md`, and `docs/REFERENCE.md`; keep examples consistent with actual CLI behavior.
@@ -50,9 +50,9 @@ Ruff is a check-only gate with a deliberately limited ruleset. Preserve surround
 
 ## Build correctness
 
-- Changes to build environments, generated initialization scripts, relocation, or installed layouts can affect every artifact. Review `bits_helpers/build_epoch.py`: bump `BUILD_EPOCH` when artifact contents or compatibility change. `tests/test_build_epoch.py` checks the fingerprint of covered files.
-- A reporting-only change to a covered file still needs a refreshed `COVERED_SHA256`, but does not require an epoch bump. Compute the fingerprint with `python -c 'from bits_helpers.build_epoch import covered_sha256; print(covered_sha256())'` and document the decision.
-- `bits_helpers/build_template.sh` is formatted with Python's `%` operator. Escape literal percent signs as `%%`, preserve the named placeholders, and validate a generated script when changing shell behavior.
+- Changes to build environments, generated initialization scripts, relocation, or installed layouts can affect every artifact. Review `src/bits/build_epoch.py`: bump `BUILD_EPOCH` when artifact contents or compatibility change. `tests/test_build_epoch.py` checks the fingerprint of covered files.
+- A reporting-only change to a covered file still needs a refreshed `COVERED_SHA256`, but does not require an epoch bump. Compute the fingerprint with `python -c 'from bits.build_epoch import covered_sha256; print(covered_sha256())'` and document the decision.
+- `src/bits/build_template.sh` is formatted with Python's `%` operator. Escape literal percent signs as `%%`, preserve the named placeholders, and validate a generated script when changing shell behavior.
 - Preserve real recipe exit codes across `tee` pipelines. Read `${PIPESTATUS[0]}` immediately after the pipeline, before another command overwrites it.
 - Exercise source builds, cached archive reuse, and incremental builds when changing shared build-script paths. A successful source build alone does not cover all branches.
 - Keep raw source architecture separate from effective installation architecture. Architecture-conditional source entries are resolved with the raw architecture; shared package paths may use an effective architecture.
@@ -65,7 +65,7 @@ Ruff is a check-only gate with a deliberately limited ruleset. Preserve surround
 
 ## Progress and source reporting
 
-- Report build progress through `bits_helpers/build_progress.py` and `bits_helpers.log`, so terminal, debug, parallel and redirected output stay consistent; its module docstring describes the stage markers and package numbering, and `tests/test_build_progress.py` covers them.
+- Report build progress through `src/bits/build_progress.py` and `bits.log`, so terminal, debug, parallel and redirected output stay consistent; its module docstring describes the stage markers and package numbering, and `tests/test_build_progress.py` covers them.
 - Keep the full command output under `--debug`, and report where sources come from at the point they are retrieved, without changing fallback order, checksum checks or redistribution rules.
 
 ## Making changes

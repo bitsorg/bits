@@ -74,8 +74,8 @@ list for a specific key denies it every group.
 Sign a manifest and verify it:
 
 ```bash
-python3 -c 'from bits_helpers import trust; trust.sign_manifest("bits-manifest-latest.json","signing-key.pem")'
-python3 -c 'from bits_helpers import trust; print(trust.verify_manifest("bits-manifest-latest.json"))'
+python3 -c 'from bits import trust; trust.sign_manifest("bits-manifest-latest.json","signing-key.pem")'
+python3 -c 'from bits import trust; print(trust.verify_manifest("bits-manifest-latest.json"))'
 ```
 
 ## Restricted builds' keys

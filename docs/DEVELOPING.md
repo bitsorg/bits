@@ -39,50 +39,50 @@ but are not enforced by CI.
 | Path | Purpose |
 |------|---------|
 | `bits` | Bash entry point; handles environment sub-commands, delegates build to `bitsBuild` |
-| `bitsBuild` | Python entry point; calls `main()` of `bits_helpers/cli.py`, which dispatches all build sub-commands |
+| `bitsBuild` | Python entry point; calls `main()` of `src/bits/cli.py`, which dispatches all build sub-commands |
 | `bitsDeps` | Thin wrapper calling `bitsBuild deps` |
 | `bitsDoctor` | Thin wrapper calling `bitsBuild doctor` |
 | `bitsStore` | `bits store` — S3 store inspection, verification, deletion, `gc`, `stats`, `upload` |
 | `bitsModules` | Module listing on CVMFS through the serving catalog (used by `bits` with `BITS_CATALOG_LISTING=1`) |
 | `aliBuild` | Backward-compatible wrapper: sets the ALICE defaults and execs `bits` |
 | `pb` | Thin wrapper calling `bitsBuild` |
-| `bits_helpers/args.py` | Argument parsing for all sub-commands |
-| `bits_helpers/build.py` | Core build orchestration (~4 000 lines); `doBuild` |
-| `bits_helpers/hashing.py` | Build-hash computation (`storeHashes`) and the hash-excluded recipe keys |
-| `bits_helpers/recipe.py`, `packages.py`, `defaults.py` | Recipe parsing (`parseRecipe`), dependency resolution (`getPackageList`), defaults loading and merging |
-| `bits_helpers/arch.py`, `matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`getConfigPaths`) |
-| `bits_helpers/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yamlLoad`/`yamlDump` for external generators |
-| `bits_helpers/repo_provider.py` | Iterative repository-provider discovery and caching |
-| `bits_helpers/deps.py` | DOT/PDF dependency graph generation via Graphviz |
-| `bits_helpers/init.py` | `bits init` — writable development checkouts |
-| `bits_helpers/doctor.py` | `bits doctor` — system-requirements checking |
-| `bits_helpers/clean.py` | `bits clean` — stale artifact removal from temporary build area |
-| `bits_helpers/cleanup.py` | `bits prune` — LRU + disk-pressure eviction from persistent workDir; sentinel management |
-| `bits_helpers/publish.py` | `bits publish` — copy, relocate and hand a package to cvmfs-prepub; bulk manifest upload to the S3 store; `bits certify` |
-| `bits_helpers/certify.py` | `bits sign` — merge BOMs, validate against the store, sign the common manifest |
-| `bits_helpers/trust.py` | Manifest signing and verification, trust-key directories, key policy (`trusted_index`) |
-| `bits_helpers/manifest.py` | Build manifest (`MANIFESTS/bits-manifest-*.json`) |
-| `bits_helpers/gc.py` | `bits store gc` — reachability garbage collection of the S3 store |
-| `bits_helpers/compliance.py`, `sbom.py`, `notice.py` | `bits compliance`, `bits sbom` (CycloneDX / SPDX), NOTICE and source-offer generation |
-| `bits_helpers/verify.py` | `bits verify` — check a deployment against a build manifest |
-| `bits_helpers/cvmfs_inspect.py` | `bits cvmfs` group — `platforms`/`show`/`summary`; dispatches `stage`/`publish` |
-| `bits_helpers/cvmfs_publish.py` | `bits cvmfs publish` — place a build's packages, release view and merged view on CVMFS |
-| `bits_helpers/modulefile_env.py` | What a release's bits modulefiles set, read without Tcl, for the merged view's `setup.sh` |
-| `bits_helpers/upgrade_cmd.py` | `bits upgrade`: new package versions set in the recipes |
-| `bits_helpers/plan.py` | The build plan (`bits build`, `--dry-run`): per-package reuse and what is not needed |
-| `bits_helpers/brew.py` | `bits brew` — macOS Brewfile from the recipes |
-| `bits_helpers/overlay/lcg.py` | `bits overlay lcg` — LCG release view over a built closure |
-| `bits_helpers/bits_use.py` | `bits use` — per-directory saved-argument profiles |
-| `bits_helpers/scheduler.py` | Multi-threaded parallel build scheduler |
-| `bits_helpers/sync.py` | Remote binary store backends (HTTP, S3, Boto3, rsync; `cvmfs://` is rejected) |
-| `bits_helpers/git.py` | Git SCM wrapper |
-| `bits_helpers/sl.py` | Sapling (`sl`) SCM wrapper |
-| `bits_helpers/workarea.py` | Source-checkout and reference-mirror management |
-| `bits_helpers/download.py` | Tarball download helpers |
-| `bits_helpers/log.py` | Logging and progress output |
-| `bits_helpers/cmd.py` | Subprocess execution helpers; `DockerRunner` |
-| `bits_helpers/resource_manager.py` | Resource-aware build scheduling |
-| `templates/` | Example Jinja2 templates for the templating plugin (`bits build … --plugin templating < template`); the generated build script itself comes from `bits_helpers/build_template.sh` |
+| `src/bits/args.py` | Argument parsing for all sub-commands |
+| `src/bits/build.py` | Core build orchestration (~4 000 lines); `doBuild` |
+| `src/bits/hashing.py` | Build-hash computation (`storeHashes`) and the hash-excluded recipe keys |
+| `src/bits/recipe.py`, `packages.py`, `defaults.py` | Recipe parsing (`parseRecipe`), dependency resolution (`getPackageList`), defaults loading and merging |
+| `src/bits/arch.py`, `matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`getConfigPaths`) |
+| `src/bits/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yamlLoad`/`yamlDump` for external generators |
+| `src/bits/repo_provider.py` | Iterative repository-provider discovery and caching |
+| `src/bits/deps.py` | DOT/PDF dependency graph generation via Graphviz |
+| `src/bits/init.py` | `bits init` — writable development checkouts |
+| `src/bits/doctor.py` | `bits doctor` — system-requirements checking |
+| `src/bits/clean.py` | `bits clean` — stale artifact removal from temporary build area |
+| `src/bits/cleanup.py` | `bits prune` — LRU + disk-pressure eviction from persistent workDir; sentinel management |
+| `src/bits/publish.py` | `bits publish` — copy, relocate and hand a package to cvmfs-prepub; bulk manifest upload to the S3 store; `bits certify` |
+| `src/bits/certify.py` | `bits sign` — merge BOMs, validate against the store, sign the common manifest |
+| `src/bits/trust.py` | Manifest signing and verification, trust-key directories, key policy (`trusted_index`) |
+| `src/bits/manifest.py` | Build manifest (`MANIFESTS/bits-manifest-*.json`) |
+| `src/bits/gc.py` | `bits store gc` — reachability garbage collection of the S3 store |
+| `src/bits/compliance.py`, `sbom.py`, `notice.py` | `bits compliance`, `bits sbom` (CycloneDX / SPDX), NOTICE and source-offer generation |
+| `src/bits/verify.py` | `bits verify` — check a deployment against a build manifest |
+| `src/bits/cvmfs_inspect.py` | `bits cvmfs` group — `platforms`/`show`/`summary`; dispatches `stage`/`publish` |
+| `src/bits/cvmfs_publish.py` | `bits cvmfs publish` — place a build's packages, release view and merged view on CVMFS |
+| `src/bits/modulefile_env.py` | What a release's bits modulefiles set, read without Tcl, for the merged view's `setup.sh` |
+| `src/bits/upgrade_cmd.py` | `bits upgrade`: new package versions set in the recipes |
+| `src/bits/plan.py` | The build plan (`bits build`, `--dry-run`): per-package reuse and what is not needed |
+| `src/bits/brew.py` | `bits brew` — macOS Brewfile from the recipes |
+| `src/bits/overlay/lcg.py` | `bits overlay lcg` — LCG release view over a built closure |
+| `src/bits/bits_use.py` | `bits use` — per-directory saved-argument profiles |
+| `src/bits/scheduler.py` | Multi-threaded parallel build scheduler |
+| `src/bits/sync.py` | Remote binary store backends (HTTP, S3, Boto3, rsync; `cvmfs://` is rejected) |
+| `src/bits/git.py` | Git SCM wrapper |
+| `src/bits/sl.py` | Sapling (`sl`) SCM wrapper |
+| `src/bits/workarea.py` | Source-checkout and reference-mirror management |
+| `src/bits/download.py` | Tarball download helpers |
+| `src/bits/log.py` | Logging and progress output |
+| `src/bits/cmd.py` | Subprocess execution helpers; `DockerRunner` |
+| `src/bits/resource_manager.py` | Resource-aware build scheduling |
+| `templates/` | Example Jinja2 templates for the templating plugin (`bits build … --plugin templating < template`); the generated build script itself comes from `src/bits/build_template.sh` |
 | `tests/` | Full test suite |
 | `docs/` | MkDocs documentation source |
 
@@ -120,7 +120,7 @@ A selection of the main test files (`tests/` holds over 100):
 |-----------|---------------|
 | `test_args.py` | CLI argument parsing (legacy tests) |
 | `test_new_args.py` | New CLI arguments: `bits prune`/`cleanup` subparser; store/publish group renames; backward-compatibility assertions |
-| `test_cleanup.py` | `bits_helpers/cleanup.py`: sentinel paths, LRU eviction, age-based eviction, disk-pressure mode, flock concurrency safety |
+| `test_cleanup.py` | `src/bits/cleanup.py`: sentinel paths, LRU eviction, age-based eviction, disk-pressure mode, flock concurrency safety |
 | `test_container_workdir.py` | `container_workDir` / `cachedTarball` path rewriting logic in `build.py`; all four flag combinations; `re.escape()` correctness for paths with regex metacharacters |
 | `test_always_on_providers.py` | `_parse_provider_url`, `_make_bits_providers_spec`, `load_always_on_providers` (BITS_PROVIDERS path, `always_load` scan, double-clone prevention, failure isolation) |
 | `test_defaults_requires_provider.py` | `parseDefaults` propagating top-level `requires`; defaults-provider seed construction; provider discovery seeded from defaults requires; backward compatibility |

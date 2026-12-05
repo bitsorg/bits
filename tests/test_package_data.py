@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Every file bits_helpers needs at run time is installed with it."""
+"""Every file the bits package needs at run time is installed with it."""
 
 import ast
 from fnmatch import fnmatch
@@ -15,9 +15,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 class PackageDataTest(unittest.TestCase):
     def test_non_python_files_are_package_data(self):
         with open(os.path.join(ROOT, "pyproject.toml")) as f:
-            m = re.search(r"^bits_helpers = (\[.*\])$", f.read(), re.M)
+            m = re.search(r"^bits = (\[.*\])$", f.read(), re.M)
         patterns = ast.literal_eval(m.group(1))
-        top = os.path.join(ROOT, "bits_helpers")
+        top = os.path.join(ROOT, "src", "bits")
         missing = []
         for directory, dirs, files in os.walk(top):
             dirs[:] = [d for d in dirs if d != "__pycache__"]

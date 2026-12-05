@@ -4,6 +4,7 @@
 build
 dist
 bits.egg-info
+src/*.egg-info
 _site
 .rubyversion
 *,cover
@@ -13,6 +14,6 @@ _site
 build.log
 .tox
 # For setuptools_scm
-bits_helpers/_version.py
+src/bits/_version.py
 # Design records (ADRs) are kept outside the repository
 docs/adr/

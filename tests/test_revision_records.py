@@ -109,14 +109,14 @@ class TestTrustUnavailable(unittest.TestCase):
     def _no_trust(self):
         """bits_helpers.trust cannot be imported, even where it already was."""
         import sys
-        import bits_helpers
-        loaded = bits_helpers.__dict__.pop("trust", None)
+        import bits
+        loaded = bits.__dict__.pop("trust", None)
         try:
-            with patch.dict(sys.modules, {"bits_helpers.trust": None}):
+            with patch.dict(sys.modules, {"bits.trust": None, "bits_helpers.trust": None}):
                 yield
         finally:
             if loaded is not None:
-                bits_helpers.trust = loaded
+                bits.trust = loaded
 
     def test_trusted_reuse_records_empty_and_cached(self):
         args = types.SimpleNamespace()

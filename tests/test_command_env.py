@@ -38,9 +38,9 @@ def commands_without_env(path):
   for node in ast.walk(tree):
     if isinstance(node, ast.Import):
       modules.update(a.asname or a.name for a in node.names if a.name == "subprocess")
-    elif isinstance(node, ast.ImportFrom) and node.module == "bits_helpers":
+    elif isinstance(node, ast.ImportFrom) and node.module == "bits":
       modules.update(a.asname or a.name for a in node.names if a.name == "cmd")
-    elif isinstance(node, ast.ImportFrom) and node.module in ("subprocess", "bits_helpers.cmd"):
+    elif isinstance(node, ast.ImportFrom) and node.module in ("subprocess", "bits.cmd"):
       names.update(a.asname or a.name for a in node.names if a.name in RUNNERS)
   count = 0
   for node in ast.walk(tree):
@@ -70,8 +70,8 @@ class TestCommandEnvironment(unittest.TestCase):
   def test_the_count_sees_each_way_of_running_a_command(self):
     import tempfile
     source = ("import os, subprocess\nimport subprocess as sp\n"
-              "from subprocess import Popen\nfrom bits_helpers.cmd import execute as ex\n"
-              "from bits_helpers import cmd\ncmd.getstatusoutput('a')\n"
+              "from subprocess import Popen\nfrom bits.cmd import execute as ex\n"
+              "from bits import cmd\ncmd.getstatusoutput('a')\n"
               "subprocess.run(['a'])\nsp.check_output(['a'])\nPopen(['a'])\nex('a')\n"
               "os.system('a')\nos.execvp('a', ['a'])\n"
               "subprocess.run(['a'], env={})\nex('a', env={})\nrun(['a'])\nos.path.join('a')\n")

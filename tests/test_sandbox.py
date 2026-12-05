@@ -317,12 +317,12 @@ class LocalReadOnlyTests(unittest.TestCase):
         link = os.path.join(ref, "bits-link")                   # bits reached by a link
         os.symlink(os.path.dirname(os.path.dirname(os.path.realpath(sandbox.__file__))), link)
         devel = dict(spec, is_devel_pkg=True, source=cfg)
-        with patch.object(sandbox, "__file__", os.path.join(link, "bits_helpers", "sandbox.py")), \
-             patch("os.path.isdir", lambda d: d != "/cvmfs" and os.path.exists(d)):
+        with patch("os.path.isdir", lambda d: d != "/cvmfs" and os.path.exists(d)):
             argv = shlex.split(wrap_build_command(LOCAL_CMD, spec, opts, workdir="/sw"))
             dargv = shlex.split(wrap_build_command(LOCAL_CMD, devel, opts, workdir="/sw"))
         vols = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
-        bits = os.path.dirname(os.path.dirname(os.path.realpath(sandbox.__file__)))
+        from bits_helpers import paths
+        bits = paths.bits_dir()                     # its real path, not the link's
         self.assertEqual(vols, ["/sw:/sw", "%s:%s:ro" % (bits, bits), "%s:%s:ro" % (cfg, cfg),
                                 "%s:%s:ro" % (ref, ref)])
         self.assertEqual(dargv[dargv.index("-v", dargv.index("%s:%s:ro" % (ref, ref))) + 1],

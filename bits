@@ -4,6 +4,9 @@
 
 
 BITSDIR="$(dirname "$0")"
+# Where the Python package is: under src/ in a checkout, beside bits when installed.
+BITS_PYDIR="$BITSDIR"
+[[ -d "$BITSDIR/src/bits" ]] && BITS_PYDIR="$BITSDIR/src"
 
 # An install that brings its own runtime (bits.bits: /cvmfs/bits.cern.ch/bits)
 # has it in runtime/ beside these scripts, and bits then runs its Python and its
@@ -119,7 +122,7 @@ function bitsUseProfile() {
 if bitsUseProfile; then
   _bits_prof=()
   while IFS= read -r -d '' _bits_t; do _bits_prof+=("$_bits_t"); done \
-    < <(BITS_SELF="${BITSDIR}" "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.bits_use import main; run(main)' --rewrite0 -- "$@")
+    < <(BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.bits_use import main; run(main)' --rewrite0 -- "$@")
   [[ ${#_bits_prof[@]} -gt 0 ]] && set -- "${_bits_prof[@]}"
   unset _bits_prof _bits_t
 fi
@@ -132,22 +135,22 @@ ARGV=("$@"); ARGC=$#   # ARGC must be a plain integer, not an array
 # deployed tests (strace, optionally --docker) and writes .cvmfsbundle-* into one
 # tar. Self-contained; needs no work dir. Uses the raw ARGV, unmangled.
 if [[ "${ARGV[0]:-}" == "preload" ]]; then
-  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.preload_cmd import main; run(main)' "${ARGV[@]:1}"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.preload_cmd import main; run(main)' "${ARGV[@]:1}"
 fi
 
 # `bits overlay <format> …` — emit a consumable overlay of the built closure in a
-# named format (bits_helpers/overlay/<format>.py, or dropped in via
+# named format (src/bits/overlay/<format>.py, or dropped in via
 # $BITS_OVERLAY_PLUGINS). Self-contained like preload; dispatched before the
 # build/defaults arg setup. Generic verb — nothing CERN-specific in the core CLI.
 if [[ "${ARGV[0]:-}" == "overlay" ]]; then
-  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.overlay import main; run(main)' "${ARGV[@]:1}"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.overlay import main; run(main)' "${ARGV[@]:1}"
 fi
 
 # `bits lcg-view …` — DEPRECATED alias for `bits overlay lcg` (same arguments).
 # Kept so any straggler still calling it works; new recipes use `bits overlay lcg`.
 if [[ "${ARGV[0]:-}" == "lcg-view" ]]; then
   echo "bits: 'lcg-view' is deprecated; use 'bits overlay lcg'." >&2
-  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.overlay.lcg import main; run(main)' "${ARGV[@]:1}"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.overlay.lcg import main; run(main)' "${ARGV[@]:1}"
 fi
 
 # Optional phase timing for diagnosing slow load/enter: set BITS_TIMING=1 to
@@ -737,25 +740,25 @@ fi
 # before work-dir/module setup: it only touches the profile.
 if [[ "${1:-}" == "use" ]]; then
   shift
-  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.bits_use import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.bits_use import main; run(main)' "$@"
 fi
 
 # `bits trace FILE`: its package, and from the console backend who built,
 # published and approved it. No work dir: it reads CVMFS and the backend.
 if [[ "${1:-}" == "trace" ]]; then
   shift
-  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.trace import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.trace import main; run(main)' "$@"
 fi
 
 # `bits login [--group G]`: a console session (~/.bits/console-session) and G's
 # bits-store token (~/.bits/token); `bits logout` ends the session. Backend only.
 if [[ "${1:-}" == "login" ]]; then
   shift
-  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.store_login import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store_login import main; run(main)' "$@"
 fi
 if [[ "${1:-}" == "logout" ]]; then
   shift
-  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.store_login import logout_main; run(logout_main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store_login import logout_main; run(logout_main)' "$@"
 fi
 
 # `bits cvmfs {platforms,show,summary,stage,publish} …` → the CVMFS group.
@@ -765,7 +768,7 @@ fi
 # S3, not the local install tree.
 if [[ "${1:-}" == "cvmfs" ]]; then
   shift
-  BITS_SELF="${BITSDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.cvmfs_inspect import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.cvmfs_inspect import main; run(main)' "$@"
 fi
 
 for arg in "$@"
@@ -1122,12 +1125,12 @@ IGNORE_ERR="Unable to locate a modulefile for 'Toolchain/"
 # prefix onto the view and de-duplicated; system entries are kept. The
 # modulefiles' setenvs (<PKG>_ROOT, ROOTSYS, recipe env: variables) are left
 # untouched. The view is cached per closure under $WORK_DIR/VIEWS/$ARCHITECTURE.
-# Run the view helper so it can import bits_helpers WITHOUT polluting PYTHONPATH:
+# Run the view helper so it can import bits WITHOUT polluting PYTHONPATH:
 # the source dir is added via sys.path (passed as BITS_SELF), not the PYTHONPATH
 # env var, so the collapse reads the *real* module PYTHONPATH and never echoes the
 # bits source directory back into the user's environment.
 _bitsView() {
-  BITS_SELF="${BITSDIR}" "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits_helpers.errors import quiet_interrupt, run; quiet_interrupt(); from bits_helpers.view_cmd import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.view_cmd import main; run(main)' "$@"
 }
 applyView() {
   [[ $VIEWOPT == 1 ]] || return 0

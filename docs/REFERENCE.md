@@ -42,7 +42,7 @@
 
 ## 9. Architecture Overview
 
-Bits is structured as a thin Bash entry point (`bits`) that delegates to a Python backend (`bitsBuild`) for all build-related work. The Python code lives in the `bits_helpers/` package.
+Bits is structured as a thin Bash entry point (`bits`) that delegates to a Python backend (`bitsBuild`) for all build-related work. The Python code lives in the `src/bits/` package.
 
 ```
 bits  (Bash)
@@ -51,11 +51,11 @@ bits  (Bash)
   │    └─ handled directly via modulecmd calls
   │
   ├─ stand-alone groups (store, cvmfs, use, overlay, preload)
-  │    └─ dispatched to bitsStore or a bits_helpers module, before any work-dir setup
+  │    └─ dispatched to bitsStore or a bits module, before any work-dir setup
   │
   └─ build sub-commands (build, clean, deps, doctor, init, publish, certify, sign, version …)
        └─ bitsBuild  (Python entry point)
-            └─ bits_helpers/
+            └─ src/bits/
                  ├─ cli.py            runs the sub-command (called by bitsBuild)
                  ├─ args.py           argument parsing
                  ├─ build.py          main orchestration loop
@@ -3646,7 +3646,7 @@ The content-addressed store path (`TARS/<arch>/store/<h2>/<hash>/`) is unaffecte
 
 To use bits outside CERN, with your own binary stores and bits-console instead of CERN's, change its site configuration. The defaults and assumptions an installation may change (stores, container images, the console, the providers repository, the SBOM namespace and a few paths) are in YAML files named `NN-<name>.yaml`; CERN's values are in its `10-CERN.yaml`. The files are read from these directories in order:
 
-1. `bits_helpers/site.d/` in bits: `00-bits.yaml` (site-neutral) and `10-CERN.yaml` (CERN);
+1. `src/bits/site.d/` in bits: `00-bits.yaml` (site-neutral) and `10-CERN.yaml` (CERN);
 2. `/etc/bits/site.d/` (a host, a runner);
 3. `~/.config/bits/site.d/` (`$XDG_CONFIG_HOME`);
 4. `$BITS_SITE_DIR`.
@@ -4112,7 +4112,7 @@ TARS/share/store/<hash[0:2]>/<hash>/<pkg>-<version>-<revision>.share.tar.gz
 
 The hash is a 40-character SHA-1 of the recipe text (comments stripped), package name, version and family, the source commit, `sources:` and patches, `env`/path settings, hooks, and the hashes of its dependencies (which cover theirs in turn); on macOS also the relocation paths. Changing anything in this set produces a different hash and therefore a different cache entry.
 
-The bits code that runs a build is not in the hash: a change to how bits builds (the build environment, the generated `init.sh`, what relocation bakes in) leaves every hash as it was, so packages built before and after it would be mixed. `BUILD_EPOCH` in `bits_helpers/build_epoch.py` covers that: bumping it changes every hash, and every package rebuilds once (and is published under a new revision). At 0 it is not hashed. Builds record it in `.meta.json` and the build manifest (`build_epoch`). `tests/test_build_epoch.py` holds a checksum of `build_template.sh`, `initdotsh.py`, `relativize-configs.sh`, `relocate-me.sh` and `view-list.sh`; changing one fails the test until the checksum is updated, in the commit that also decides whether to bump `BUILD_EPOCH` (a bump also updates the golden hashes in `tests/test_build.py`). `build.py`, which fills in the build script and its environment, changes too often for a checksum: a change there that alters builds bumps the epoch by review.
+The bits code that runs a build is not in the hash: a change to how bits builds (the build environment, the generated `init.sh`, what relocation bakes in) leaves every hash as it was, so packages built before and after it would be mixed. `BUILD_EPOCH` in `src/bits/build_epoch.py` covers that: bumping it changes every hash, and every package rebuilds once (and is published under a new revision). At 0 it is not hashed. Builds record it in `.meta.json` and the build manifest (`build_epoch`). `tests/test_build_epoch.py` holds a checksum of `build_template.sh`, `initdotsh.py`, `relativize-configs.sh`, `relocate-me.sh` and `view-list.sh`; changing one fails the test until the checksum is updated, in the commit that also decides whether to bump `BUILD_EPOCH` (a bump also updates the golden hashes in `tests/test_build.py`). `build.py`, which fills in the build script and its environment, changes too often for a checksum: a change there that alters builds bumps the epoch by review.
 
 ### Dependency-set symlink trees
 

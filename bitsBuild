@@ -2,8 +2,14 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Entry point of the bits sub-commands: see bits_helpers/cli.py."""
-from bits_helpers.cli import main
+"""Entry point of the bits sub-commands: see src/bits/cli.py."""
+import os
+import sys
+
+# In a checkout the package is under src/, beside this script.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "src"))
+
+from bits.cli import main
 
 if __name__ == "__main__":
   main()

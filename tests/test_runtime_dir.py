@@ -34,7 +34,7 @@ class RuntimeDirTest(unittest.TestCase):
     os.makedirs(self.inst)
     for f in ("bits", "bitsBuild", "bitsStore"):
       shutil.copy2(os.path.join(ROOT, f), self.inst)
-    shutil.copytree(os.path.join(ROOT, "bits_helpers"), os.path.join(self.inst, "bits_helpers"),
+    shutil.copytree(os.path.join(ROOT, "src"), os.path.join(self.inst, "src"),
                     ignore=shutil.ignore_patterns("__pycache__"))
     self.work = os.path.join(self.tmp, "work")
     os.makedirs(os.path.join(self.work, "sw", "MODULES", "slc7_x86-64"))

@@ -18,7 +18,7 @@ ARCH = "slc7_x86-64"
 HASH = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 SPEC = {"package": "zlib", "version": "v1.3.1", "revision": "1", "hash": HASH,
         "architecture": "", "is_devel_pkg": False, "requires": [], "build_family": "rel"}
-TEMPLATE = os.path.join(os.path.dirname(__file__), "..", "bits_helpers", "build_template.sh")
+TEMPLATE = os.path.join(os.path.dirname(__file__), "..", "src", "bits", "build_template.sh")
 
 
 class LatestLinksTest(unittest.TestCase):

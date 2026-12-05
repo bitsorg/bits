@@ -56,13 +56,13 @@ homepage = 'https://github.com/bitsorg/bits'
 script-files = ["bits", "bitsBuild", "bitsDoctor", "bitsDeps", "pb", "aliBuild"]
 
 [tool.setuptools_scm]
-write_to = "bits_helpers/_version.py"
+write_to = "src/bits/_version.py"
 
 [tool.setuptools.package-data]
-bits_helpers = ['build_template.sh', 'relocate-me.sh', 'relocate-references.sh', 'relativize-configs.sh', 'view-list.sh', 'site.d/*.yaml']
+bits = ['build_template.sh', 'relocate-me.sh', 'relocate-references.sh', 'relativize-configs.sh', 'view-list.sh', 'site.d/*.yaml']
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = ["src"]
 exclude = ["yaml"]
 
 [tool.setuptools.dynamic]

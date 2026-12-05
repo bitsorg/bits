@@ -172,7 +172,7 @@ def _mock_write_cm():
 def dummy_open(x, mode="r", encoding=None, errors=None):
     if x.endswith("/fetch-log.txt") and mode == "w":
         return _mock_write_cm()
-    if x.endswith("/bits_helpers/build_template.sh"):
+    if x.endswith("/bits/build_template.sh"):
         # Actually open the real build_template.sh. (Returning mock.DEFAULT
         # from a side_effect does NOT call the real function — it returns the
         # mock's return_value, so cmd_raw used to be a MagicMock that the old

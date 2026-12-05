@@ -1,0 +1,461 @@
+# SPDX-FileCopyrightText: 2015-2026 CERN
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Standard library
+import os
+from os.path import join
+import os.path as path
+
+# Internal
+from bits.cmd import credential_free_env, getstatusoutput
+from bits.errors import BitsError
+from bits.git import git, Git
+from bits.log import banner, debug, dieOnError, error, info, warning
+from bits.defaults import parseDefaults, readDefaults, validateDefaults, incompatibleFlavorDefaults
+from bits.packages import getPackageList
+from bits.workarea import updateReferenceRepoSpec
+from bits.args_common import add_dry_run_help
+
+
+def parsePackagesDefinition(pkgname):
+  return [ dict(zip(["name","ver"], y.split("@")[0:2]))
+           for y in [ x+"@" for x in list(filter(lambda y: y, pkgname.split(","))) ] ]
+
+
+def is_group_checkout(pkgname):
+  """`bits init <group>.bits`: a recipe repository to check out, not a package."""
+  pkgs = parsePackagesDefinition(pkgname or "")
+  return len(pkgs) == 1 and pkgs[0]["name"].endswith(".bits")
+
+
+# Mapping: (argparse attribute, bits.rc key, short-flag alias or None)
+# Used by doInitConfig to decide which settings to persist.
+_INIT_RC_MAP = [
+    # attr              rc_key               short_flag
+    ("providers",       "providers",          None),
+    ("initRemoteStore", "remote_store",       None),
+    ("initWriteStore",  "write_store",        None),
+    ("organisation",    "organisation",       None),
+    ("workDir",         "work_dir",           "w"),
+    ("architecture",    "architecture",       "a"),
+    ("defaults",        "defaults",           None),
+    ("configDir",       "config_dir",         "c"),
+    ("referenceSources","reference_sources",  None),
+]
+
+# Canonical flag names that map directly to an rc key (long-form, normalised).
+_LONG_FLAG_TO_RC = {entry[0].lower(): entry[1] for entry in _INIT_RC_MAP}
+_LONG_FLAG_TO_RC.update({
+    "community":          "organisation",
+    "remote_store":       "remote_store",
+    "write_store":        "write_store",
+    "work_dir":           "work_dir",
+    "config_dir":         "config_dir",
+    "reference_sources":  "reference_sources",
+})
+_SHORT_FLAG_TO_ATTR = {entry[2]: entry[0] for entry in _INIT_RC_MAP if entry[2]}
+
+
+def _explicit_rc_keys(explicit_flags):
+    """Return the set of bits.rc keys the user explicitly requested."""
+    keys = set()
+    for flag in explicit_flags:
+        if flag in _LONG_FLAG_TO_RC:
+            keys.add(_LONG_FLAG_TO_RC[flag])
+        elif flag in _SHORT_FLAG_TO_ATTR:
+            attr = _SHORT_FLAG_TO_ATTR[flag]
+            for a, rc_key, _ in _INIT_RC_MAP:
+                if a == attr:
+                    keys.add(rc_key)
+                    break
+    return keys
+
+
+# Where each persistable setting is recorded in the bits use profile.
+# (section, canonical flag, args attribute). --architecture (a platform) and
+# --defaults go to [common], so q/enter find the tree they build into; the rest
+# to [build]. community/providers have no build-time flag (see _INIT_ENV_ONLY).
+_INIT_PROFILE_MAP = {
+    "architecture":      ("common", "--architecture",      "architecture"),
+    "work_dir":          ("build",  "--work-dir",          "workDir"),
+    "config_dir":        ("build",  "--config-dir",        "configDir"),
+    "defaults":          ("common", "--defaults",          "defaults"),
+    "reference_sources": ("build",  "--reference-sources", "referenceSources"),
+    "remote_store":      ("build",  "--remote-store",      "initRemoteStore"),
+    "write_store":       ("build",  "--write-store",       "initWriteStore"),
+}
+_INIT_ENV_ONLY = {"organisation": ("BITS_COMMUNITY",    "organisation"),
+                  "providers":    ("BITS_PROVIDERS",    "providers")}
+
+
+def _saved(section):
+    """The active profile's *section* tokens ([] without one)."""
+    from bits import bits_use
+    path = bits_use._read_path()
+    return bits_use.read_all(path).get(section, []) if path else []
+
+
+def _merged(old, new):
+    """*old* tokens without the options *new* sets (flag VALUE pairs), then *new*."""
+    aliases = {"-a": "--architecture"}
+    flags = {aliases.get(t, t) for t in new[::2]}
+    kept, skip = [], False
+    for t in old:
+        if skip:
+            skip = False
+        elif aliases.get(t, t) in flags:
+            skip = True
+        elif t.split("=", 1)[0] not in flags:
+            kept.append(t)
+    return kept + new
+
+
+def doInitConfig(args):
+    """Record the options supplied on the CLI as a reusable ``bits use`` profile
+    (``./.bitsuse`` or a ~/.bits/use record), so they need not be repeated on
+    every build. Only settings the user explicitly named are saved:
+    ``--architecture`` and ``--defaults`` go to ``[common]``, the rest to ``[build]``.
+
+    ``organisation`` (the community) and ``providers`` have no build-time flag; for
+    those the user is pointed at ``$BITS_COMMUNITY`` / ``$BITS_PROVIDERS``. With --dry-run the
+    resulting profile is printed without writing.
+    """
+    from bits import bits_use
+
+    explicit = getattr(args, "_init_explicit", set())
+    rc_keys  = _explicit_rc_keys(explicit)
+
+    if not rc_keys:
+        info("No configuration options specified — nothing to save.\n"
+             "Run 'bits init --help' to see the settings you can persist.\n"
+             "To clone package sources for development, supply a PACKAGE name:\n"
+             "  bits init [--dist USER/REPO@BRANCH] PACKAGE")
+        return
+
+    tokens = {"common": [], "build": []}
+    for key in rc_keys:
+        if key in _INIT_ENV_ONLY:
+            env, attr = _INIT_ENV_ONLY[key]
+            val = getattr(args, attr, None)
+            warning("'%s' has no build-time flag and is not saved to the profile; "
+                    "set it globally with %s=%s", key, env,
+                    val if val is not None else "…")
+            continue
+        section, flag, attr = _INIT_PROFILE_MAP[key]
+        val = getattr(args, attr, None)
+        if val is None:
+            continue
+        if isinstance(val, list):          # defaults is a list after finaliseArgs
+            val = "::".join(val)
+        tokens[section] += [flag, str(val)]
+
+    if args.dryRun:
+        preview = "\n".join("[%s] %s" % (s, " ".join(t)) for s, t in tokens.items() if t)
+        info("Would save to the bits use profile:\n%s", preview or "(nothing)")
+        return
+
+    if tokens["common"]:                   # [common] keeps the other one of -a / --defaults
+        tokens["common"] = _merged(_saved("common"), tokens["common"])
+    saved_to = None
+    for section in ("common", "build"):
+        if tokens[section]:
+            saved_to = bits_use.write_section(section, tokens[section])
+    if saved_to:
+        banner("Saved to the bits use profile (%s).", bits_use._src_label(saved_to))
+    else:
+        info("Nothing saved (community/providers use environment variables).")
+
+
+def _checkout_recipes_only(args):
+  """Clone the recipe (alidist) repository into ``args.configDir`` and exit.
+
+  This is the classic ``aliBuild init`` behaviour when no PACKAGE is given:
+  check out the recipes for development. The repository and branch come from
+  ``--dist`` (default ``alisw/alidist``, its default branch); the destination is
+  ``--config-dir`` (default ``alidist``).
+  """
+  dist = args.dist if isinstance(args.dist, dict) else {}
+  repo = dist.get("repo") or "alisw/alidist"
+  ver  = dist.get("ver") or ""          # "" = the repository's default branch
+  url  = repo if ":" in repo else "https://github.com/" + repo
+
+  if path.exists(args.configDir):
+    warning("Recipes already checked out at %s — leaving them as is.", args.configDir)
+    return
+  if args.dryRun:
+    info("Would clone recipes from %s (branch %s) into %s.\n"
+         "--dry-run / -n specified. Doing nothing.", url, ver or "default", args.configDir)
+    return
+
+  cmd = ["clone", "--origin", "upstream", url]
+  if ver:
+    cmd.extend(["-b", ver])
+  cmd.append(args.configDir)
+  git(cmd)
+  banner("Recipes checked out at %s.\n"
+         "Edit them there, then build with: aliBuild build <PACKAGE>", args.configDir)
+
+
+def _checkout_group_repo(args, group):
+  """`bits init <group>.bits`: resolve *group* in the provider registry
+  (bits-providers) and clone the repository it points to into $CWD, so packages
+  can then be developed beside it (`bits init -c <group> <PACKAGE>`)."""
+  import copy
+  import tempfile
+  from bits.repo_provider import resolve_registry_repo
+  # The registry is read in a scratch work dir: the work dir belongs inside the
+  # checkout (cd <group>; bits build), not in $CWD.
+  with tempfile.TemporaryDirectory(prefix="bits-init-") as scratch:
+    lookup = copy.copy(args)
+    lookup.referenceSources = join(scratch, "MIRROR")
+    reg_spec = resolve_registry_repo(lookup, group, scratch)
+  if not reg_spec:
+    raise BitsError("init: cannot resolve %s in the provider registry" % group)
+  source = reg_spec["source"]
+  ver    = reg_spec.get("tag", reg_spec.get("version", ""))
+  url    = source if ":" in source else "https://github.com/" + source
+  dest = join(getattr(args, "develPrefix", ".") or ".", group)
+
+  if path.exists(dest):
+    warning("%s already exists — leaving it as is.", dest)
+    return
+  if args.dryRun:
+    info("Would clone recipe repository %s (branch %s) into %s.\n"
+         "--dry-run / -n specified. Doing nothing.", url, ver or "default", dest)
+    return
+
+  cmd = ["clone", "--origin", "upstream", url]
+  if ver:
+    cmd.extend(["-b", ver])
+  cmd.append(dest)
+  git(cmd)
+  banner("Recipe repository '%s' checked out at %s.\n"
+         "Build in it with:                  cd %s && bits build <PACKAGE>\n"
+         "or develop a package beside it:    bits init -c %s <PACKAGE>",
+         group, dest, dest, dest)
+
+
+def doInit(args):
+  if args.pkgname is None:
+    raise ValueError("doInit: args.pkgname must not be None")
+
+  pkgs = parsePackagesDefinition(args.pkgname) if args.pkgname else []
+
+  # ── `bits init <group>.bits` ────────────────────────────────────────────────
+  # An argument named like a recipe repository (the `.bits` convention) is a
+  # request to check out that repository from the provider registry, rather than
+  # to develop a package source.
+  if is_group_checkout(args.pkgname):
+    _checkout_group_repo(args, pkgs[0]["name"])
+    return
+
+  # ── No PACKAGE given ────────────────────────────────────────────────────────
+  if not pkgs:
+    # aliBuild compatibility: `aliBuild init` with no PACKAGE checks out the
+    # recipe (alidist) repository for development and exits, like classic
+    # aliBuild. Plain `bits init` instead records the supplied options as a
+    # `bits use` profile — backward-compatible: callers that supply a PACKAGE are
+    # unaffected either way.
+    if os.environ.get("BITS_BRANDING", "").strip().lower() == "alibuild":
+      _checkout_recipes_only(args)
+    else:
+      doInitConfig(args)
+    return
+
+  # ── Clone mode (existing behaviour) ────────────────────────────────────────
+  assert isinstance(args.dist, dict), "args.dist must be a dict"
+  assert sorted(args.dist.keys()) == ["repo", "ver"], "args.dist must have keys 'repo' and 'ver'"
+  assert isinstance(pkgs, list), "pkgs must be a list"
+
+  if args.dryRun:
+    info("This will initialise local checkouts for %s\n"
+         "--dry-run / -n specified. Doing nothing.", ",".join(x["name"] for x in pkgs))
+    return
+  try:
+    path.exists(args.develPrefix) or os.mkdir(args.develPrefix)
+    path.exists(args.referenceSources) or os.makedirs(args.referenceSources)
+  except OSError as e:
+    raise BitsError(str(e)) from e
+
+  # Fetch recipes first if necessary
+  if path.exists(args.configDir):
+    warning("using existing recipes from %s", args.configDir)
+  else:
+    cmd = ["clone", "--origin", "upstream",
+           args.dist["repo"] if ":" in args.dist["repo"] else "https://github.com/" + args.dist["repo"]]
+    if args.dist["ver"]:
+      cmd.extend(["-b", args.dist["ver"]])
+    cmd.append(args.configDir)
+    git(cmd)
+
+  # Use standard functions supporting overrides and taps. Ignore all disables
+  # and system packages as they are irrelevant in this context
+  specs = {}
+  defaultsReader = lambda: readDefaults(args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture)
+  (err, overrides, taps, _defaultsMeta) = parseDefaults([], defaultsReader, debug)
+
+  # Native (provider) mode: make recipes in repository-providers reachable so a
+  # package living in a *required* provider repo (e.g. ROOT in alidist.bits,
+  # required by alice.bits) can be found and developed side-by-side. The configDir
+  # is the checked-out group (e.g. alice.bits); we seed provider discovery with
+  # that group's own registry `requires`, since those repos aren't dependencies of
+  # the package being developed. Best-effort — a registry hiccup must not block a
+  # dev checkout, and aliBuild's legacy path (no registry) is unaffected.
+  if getattr(args, "bits_providers", None):
+    try:
+      from bits.repo_provider import (
+        load_always_on_providers, fetch_repo_providers_iteratively,
+        resolve_registry_repo)
+      _wd = getattr(args, "workDir", "sw")
+      load_always_on_providers(
+        config_dir=args.configDir, work_dir=_wd,
+        reference_sources=args.referenceSources,
+        fetch_repos=getattr(args, "fetchRepos", True),
+        bits_providers=args.bits_providers, taps=taps)
+      _group = os.path.basename(os.path.normpath(args.configDir))
+      _reg = (resolve_registry_repo(args, _group, _wd, quiet=True)
+              if _group.endswith(".bits") else None)
+      _seed = list((_reg or {}).get("requires", []))
+      fetch_repo_providers_iteratively(
+        packages=[p["name"] for p in pkgs] + _seed, config_dir=args.configDir,
+        work_dir=_wd, reference_sources=args.referenceSources,
+        fetch_repos=getattr(args, "fetchRepos", True), taps=taps)
+    except Exception as _e:  # pylint: disable=broad-except
+      debug("init: provider loading skipped (%r)", _e)
+
+  (_,_,_,validDefaults) = getPackageList(packages=[ p["name"] for p in pkgs ],
+                                         specs=specs,
+                                         configDir=args.configDir,
+                                         preferSystem=False,
+                                         noSystem="*",
+                                         architecture="",
+                                         disable=[],
+                                         defaults=args.defaults,
+                                         performPreferCheck=lambda pkg, cmd: getstatusoutput(
+                                             ["bash", "-c", cmd], env=credential_free_env()),
+                                         performRequirementCheck=lambda *x, **y: (0, ""),
+                                         performValidateDefaults=lambda spec : validateDefaults(spec, args.defaults),
+                                         overrides=overrides,
+                                         taps=taps,
+                                         log=debug)
+  _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, _defaultsMeta)
+  dieOnError(bool(_bad_defaults) or _missing_flavor,
+             "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
+             "Valid defaults:\n\n- " +
+             "\n- ".join(sorted(validDefaults)))
+
+  for p in pkgs:
+    spec = specs.get(p["name"])
+    spec["is_devel_pkg"] = False
+    spec["scm"] = Git()
+    dieOnError(spec is None, "cannot find recipe for package %s" % p["name"])
+    dest = join(args.develPrefix, spec["package"])
+    writeRepo = spec.get("write_repo", spec.get("source"))
+    dieOnError(not writeRepo, "package %s has no source field and cannot be developed" % spec["package"])
+    if path.exists(dest):
+      warning("not cloning %s since it already exists", spec["package"])
+      continue
+    p["ver"] = p["ver"] if p["ver"] else spec.get("tag", spec["version"])
+    debug("cloning %s%s for development", spec["package"], " version "+p["ver"] if p["ver"] else "")
+
+    updateReferenceRepoSpec(args.referenceSources, spec["package"], spec, True, False)
+
+    cmd = ["clone", "--origin", "upstream", spec["source"],
+           "--reference", join(args.referenceSources, spec["package"].lower())]
+    if p["ver"]:
+      cmd.extend(["-b", p["ver"]])
+    cmd.append(dest)
+    git(cmd)
+    git(("remote", "set-url", "--push", "upstream", writeRepo), directory=dest)
+
+    # Make it point relatively to the mirrors for relocation: as per Git specifics, the path has to
+    # be relative to the repository's `.git` directory. Don't do it if no common path is found
+    repoObjects = os.path.join(os.path.realpath(dest), ".git", "objects")
+    refObjects = os.path.join(os.path.realpath(args.referenceSources),
+                              spec["package"].lower(), "objects")
+    repoAltConf = os.path.join(repoObjects, "info", "alternates")
+    if len(os.path.commonprefix([repoObjects, refObjects])) > 1:
+      with open(repoAltConf, "w") as fil:
+        fil.write(os.path.relpath(refObjects, repoObjects) + "\n")
+
+  banner("Development directory %s created%s", args.develPrefix,
+         " for "+", ".join(x["name"].lower() for x in pkgs) if pkgs else "")
+
+
+# This is syntactic sugar for the --dist option (which should really be called
+# --dist-tag). It can be either:
+# - A tag name
+# - A repository spec in the for org/repo@tag
+def bits_string(s):
+  repo, have_repo_spec, ver = s.partition("@")
+  if not have_repo_spec:
+    repo, ver = "alisw/alidist", s   # bare BRANCH ("" = the repo's default branch)
+  return {"repo": repo, "ver": ver}
+
+
+def add_init_arguments(subparsers, ctx):
+  """`bits init` — initialise development packages."""
+  init_parser = subparsers.add_parser("init", help="initialise local packages",
+                                      description="Initialise development packages.")
+  # Options for the init subcommand
+  add_dry_run_help(init_parser, "Show what would be cloned or written, without doing it.")
+  init_parser.add_argument("pkgname", nargs="?", default="", metavar="PACKAGE",
+                           help="Package to clone locally. One of the packages in CONFIGDIR.")
+  ctx.architecture(init_parser,
+                   help=("Parse defaults using the specified architecture. Default is "
+                         "the current system architecture, which is '%(default)s'."))
+
+  ctx.defaults(init_parser,
+               help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
+  init_parser.add_argument("-z", "--devel-prefix", dest="develPrefix", default=".",
+                           help=("Directory under which to clone the repository of build recipes. "
+                                 "See also: -c/--config-dir. Default '%(default)s'."))
+
+  init_parser.add_argument("--dist", metavar="[USER/REPO@]BRANCH", dest="dist", default="",
+                           type=bits_string,
+                           help=("Download the given repository containing build recipes into "
+                                 "CONFIGDIR. Syntax: [user/repo@]branch or [url@]branch. The "
+                                 "default repo is 'alisw/alidist'; the default branch is the "
+                                 "repository's main branch."))
+
+  init_dirs = init_parser.add_argument_group(title="Customise bits directories")
+  ctx.chdir(init_dirs,
+            help=("Change to the specified directory before doing anything. "
+                  "Alternatively, set BITS_CHDIR. Default '%(default)s'."))
+  ctx.work_dir(init_dirs,
+               help=("The toplevel directory under which builds should be done and "
+                     "build results should be installed. Default '%(default)s'."))
+  ctx.config_dir(init_dirs, default="%(prefix)salidist",
+                 help=("The directory where build recipes will be placed. '%%(prefix)s' will "
+                       "be replaced with 'DEVELPREFIX/'. Default '%(default)s'."))
+  init_dirs.add_argument("--reference-sources", dest="referenceSources", metavar="MIRRORDIR",
+                         default="%(workDir)s/MIRROR",
+                         help=("The directory where reference git repositories will be cloned. "
+                               "'%%(workDir)s' will be substituted by WORKDIR. Default '%(default)s'."))
+
+  # Options recorded as a `bits use` profile (config mode: no PACKAGE given)
+  init_cfg = init_parser.add_argument_group(
+      title="Persistent configuration (bits use)",
+      description="With no PACKAGE, 'bits init' records the supplied options as a "
+                  "'bits use' profile (./.bitsuse or a ~/.bits/use record) so you do not "
+                  "repeat them on every build, then exits. --architecture and --defaults go to "
+                  "[common], the rest to [build]. community/providers are not saved — set "
+                  "$BITS_COMMUNITY (or 'bits --community') / $BITS_PROVIDERS for those.")
+  init_cfg.add_argument("--providers", dest="providers", default=None, metavar="URL",
+                        help="URL of the bits-providers repository. Has no build-time flag; "
+                             "set the BITS_PROVIDERS environment variable instead.")
+  init_cfg.add_argument("--remote-store", dest="initRemoteStore", default=None, metavar="URL",
+                        help="Binary store to fetch pre-built tarballs from (saved as "
+                             "'--remote-store' in the [build] profile).")
+  init_cfg.add_argument("--write-store", dest="initWriteStore", default=None, metavar="URL",
+                        help="Binary store to upload newly-built tarballs to (saved as "
+                             "'--write-store' in the [build] profile).")
+  init_cfg.add_argument("--community", "--organisation", dest="organisation", default=None,
+                        metavar="NAME",
+                        help="Community selecting the registry/provider 'home' repo. Not "
+                             "saved; set the BITS_COMMUNITY environment variable or give "
+                             "'bits --community NAME' before the sub-command (the aliBuild "
+                             "wrapper sets it).")
+
+  # version takes no options; the architecture is auto-detected for display.
+  return init_parser

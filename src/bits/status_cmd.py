@@ -1,0 +1,481 @@
+# SPDX-FileCopyrightText: 2015-2026 CERN
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""The `bits status` command: where each package of a build would come from,
+as a table or as JSON."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+from glob import glob
+from os.path import abspath, basename, join
+from pathlib import Path
+from typing import Dict, List
+
+from bits.arch import SHARED_ARCH
+from bits.args_common import _add_container_engine
+from bits.git import Git
+from bits.log import debug, warning
+from bits.sl import Sapling
+from bits.status import (
+    ALREADY_INSTALLED, BUILD_FROM_SOURCE, FROM_REMOTE_STORE, FROM_STORE, HASH_UNKNOWN,
+    LOCAL_CHECKOUT, LOCAL_CHECKOUT_UNCHANGED, SYMLINK_FROM_DEPLOYMENT, _ANSI, _RESET,
+    _STATE_LABEL, _classify, _fetch_refs_with_clone, _try_populate_refs, resolve_specs)
+from bits.utilities import topological_sort
+
+
+def add_status_arguments(subparsers, ctx):
+  """`bits status` — show what bits build would do for each package."""
+  status_parser = subparsers.add_parser(
+      "status",
+      help="show what bits build would do for each package (dry run)",
+      description=(
+          "Resolve the full dependency tree for the requested package(s) and "
+          "report what bits build would do for each package without actually "
+          "building anything.  Each package is classified as: already_installed, "
+          "from_store (local tarball), from_remote_store (remote tarball, requires "
+          "--check-store), local_checkout (development package, will rebuild), "
+          "local_checkout_unchanged (development package, nothing changed), "
+          "symlink_from_deployment (matching deployed package), "
+          "build_from_source (will compile), or hash_unknown (git refs not cached; "
+          "e.g. with --no-fetch-repos)."
+      ),
+  )
+  # Options for the status subcommand
+  status_parser.add_argument(
+      "pkgname", metavar="PACKAGE", nargs="+",
+      help="One or more packages to resolve (including all dependencies).",
+  )
+  ctx.defaults(status_parser,
+               help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
+  ctx.architecture(status_parser,
+                   help=("Target architecture. Default is the current system architecture, "
+                         "which is '%(default)s'."))
+  ctx.work_dir(status_parser,
+               help="The bits work directory to inspect. Default '%(default)s'.")
+  ctx.config_dir(status_parser,
+                 help="The directory containing build recipes. Default '%(default)s'.")
+  ctx.search_path(status_parser)
+  ctx.chdir(status_parser,
+            help=("Change to the specified directory before doing anything. "
+                  "Default '%(default)s'."))
+  status_parser.add_argument(
+      "--reference-sources", dest="referenceSources", metavar="MIRRORDIR",
+      default="%(workDir)s/MIRROR",
+      help=("Directory where reference git repos are cached. "
+            "'%%(workDir)s' will be substituted. Default '%(default)s'."),
+  )
+  status_parser.add_argument(
+      "--flavour", "--flavor", "--set", dest="flavours", action="append",
+      default=[], metavar="NAME[=VALUE]",
+      help="Same as `bits build --set`; pass the build's values (e.g. "
+           "release=LCG_110) for the same package hashes.")
+  status_parser.add_argument(
+      "--no-local", dest="noDevel", metavar="PACKAGE", default=[],
+      action="append",
+      help=("Do not treat the named package as a local checkout even if a "
+            "matching directory exists in the current directory. "
+            "May be repeated or comma-separated."),
+  )
+  status_parser.add_argument(
+      "--force-tracked", dest="forceTracked", default=False, action="store_true",
+      help="Ignore all local checkouts; treat every package as remote.",
+  )
+  status_parser.add_argument(
+      "--disable", dest="disable", metavar="PACKAGE", default=[],
+      action="append",
+      help="Disable the given package(s) from the build. May be repeated.",
+  )
+  status_parser.add_argument(
+      "--force-rebuild", dest="force_rebuild", metavar="PACKAGE", default=[],
+      action="append",
+      help="Force a rebuild status for the given package(s). May be repeated.",
+  )
+  status_parser.add_argument(
+      "-u", "--fetch-repos", dest="fetchRepos", action="store_true", default=True,
+      help=("Fetch / clone reference repositories, so a branch resolves to its "
+            "current commit, as bits build does (the default)."),
+  )
+  status_parser.add_argument(
+      "--no-fetch-repos", dest="fetchRepos", action="store_false",
+      help=("Use only already-cached refs (offline): a branch is its commit in "
+            "the local mirror, and packages whose refs are not cached are "
+            "reported as hash_unknown."),
+  )
+  status_parser.add_argument(
+      "--remote-store", dest="remoteStore", metavar="STORE", default="",
+      help="Remote binary store URL. Used only when --check-store is given.",
+  )
+  status_parser.add_argument(
+      "--write-store", dest="writeStore", metavar="STORE", default="",
+      help=("Writable binary store URL. Used to predict whether a hash-policy "
+            "package will use its remote or local hash."),
+  )
+  status_parser.add_argument(
+      "--no-remote-store", dest="no_remote_store", action="store_true", default=False,
+      help="Disable any remote store (even if a default is configured).",
+  )
+  status_parser.add_argument(
+      "--check-store", dest="checkStore", action="store_true", default=False,
+      help=("Probe the remote store to detect tarballs not yet mirrored "
+            "locally. Implies a network round-trip per package."),
+  )
+  status_parser.add_argument(
+      "--symlink-packages-from", dest="symlinkPackagesFrom", metavar="DEPLOYMENT-ROOT",
+      help="Report packages that bits build would link from this deployment.",
+  )
+  status_parser.add_argument(
+      "--symlink-policy", dest="symlinkPolicy", choices=["strict", "relaxed"],
+      default="strict", help="Match deployed packages by hash (strict) or path (relaxed).",
+  )
+  status_parser.add_argument(
+      "--build-local", dest="buildLocal", metavar="PKG[,PKG...]", default="",
+      help="Exclude these packages from deployment symlink selection.",
+  )
+  status_parser.add_argument(
+      "--json", dest="json_output", action="store_true", default=False,
+      help="Emit a machine-readable JSON report instead of the human-readable table.",
+  )
+  status_docker = status_parser.add_argument_group(
+      title="Use a Docker container",
+      description="As bits build --docker: the system packages and the container "
+                  "fingerprint (in the toolchain's hash) come from the container.")
+  _add_container_engine(status_docker)
+  status_docker.add_argument("--docker", dest="docker", action="store_true",
+                             help="Check for system packages inside a Docker container.")
+  status_docker.add_argument("--docker-image", dest="dockerImage", metavar="IMAGE", default=None,
+                             help=("The Docker image to use, as for the build. Implies --docker. "
+                                   "By default, an image is chosen from the architecture."))
+  status_docker.add_argument("--docker-extra-args", metavar="ARGLIST", default="",
+                             help="Command-line arguments to pass to 'docker run'. Implies --docker.")
+  return status_parser
+
+
+def _tty_colour() -> bool:
+  """Return True when stdout supports ANSI colour."""
+  return sys.stdout.isatty() and os.environ.get("NO_COLOR", "") == ""
+
+
+def _emit_table(rows: List[dict], architecture: str) -> None:
+  """Print a human-readable coloured table."""
+  if not rows:
+    print("No packages to report.")
+    return
+
+  use_colour = _tty_colour()
+  col_w = [max(len(r[k]) for r in rows) for k in ("package", "version", "state_label")]
+  col_w[0] = max(col_w[0], len("Package"))
+  col_w[1] = max(col_w[1], len("Version"))
+  col_w[2] = max(col_w[2], len("State"))
+
+  header = "  {:<{w0}}  {:<{w1}}  {:<{w2}}".format(
+      "Package", "Version", "State",
+      w0=col_w[0], w1=col_w[1], w2=col_w[2]
+  )
+  sep = "  " + "-" * (col_w[0] + 2 + col_w[1] + 2 + col_w[2])
+  print("\nBuild plan for architecture: {}\n".format(architecture))
+  print(header)
+  print(sep)
+  for r in rows:
+    state = r["state"]
+    label = r["state_label"]
+    if use_colour:
+      colour = _ANSI.get(state, "")
+      line = "  {:<{w0}}  {:<{w1}}  {colour}{:<{w2}}{reset}".format(
+          r["package"], r["version"], label,
+          colour=colour, reset=_RESET,
+          w0=col_w[0], w1=col_w[1], w2=col_w[2],
+      )
+    else:
+      line = "  {:<{w0}}  {:<{w1}}  {:<{w2}}".format(
+          r["package"], r["version"], label,
+          w0=col_w[0], w1=col_w[1], w2=col_w[2],
+      )
+    print(line)
+  print()
+
+  # Summary line
+  counts: Dict[str, int] = {}
+  for r in rows:
+    counts[r["state"]] = counts.get(r["state"], 0) + 1
+  parts = []
+  for state in (ALREADY_INSTALLED, SYMLINK_FROM_DEPLOYMENT, FROM_STORE, FROM_REMOTE_STORE,
+                LOCAL_CHECKOUT_UNCHANGED, LOCAL_CHECKOUT, BUILD_FROM_SOURCE,
+                HASH_UNKNOWN):
+    n = counts.get(state, 0)
+    if n:
+      parts.append("{} {}".format(n, _STATE_LABEL[state].split()[0].split("(")[0].strip()))
+  print("Summary: " + ", ".join(parts))
+
+
+def _emit_json(rows: List[dict], architecture: str) -> None:
+  """Print a machine-readable JSON report."""
+  report = {
+      "architecture": architecture,
+      "packages": [
+          {
+              "package": r["package"],
+              "version": r["version"],
+              "hash": r.get("hash", ""),
+              "state": r["state"],
+              **({"source": r["source"]} if r.get("source") else {}),
+          }
+          for r in rows
+      ],
+  }
+  print(json.dumps(report, indent=2))
+
+
+def doStatus(args, parser) -> None:
+  """Resolve the dependency tree and report the build state of each package."""
+  # Deferred heavy imports (build.py pulls in jinja2, analytics, etc.)
+  from bits.build import (
+      _apply_pip_build, _apply_source_mode, _pip_build, _source_mode,
+      hash_local_changes, prepare_hash_inputs, storeHook)
+  from bits.build_options import defaults_store_url
+  from bits.hashing import storeHashes
+  from bits.build_config import BuildConfig
+  from bits.log import dieOnError
+
+  source_root = getattr(args, "symlinkPackagesFrom", None)
+  if source_root:
+    args.symlinkPackagesFrom = abspath(os.path.expanduser(source_root))
+    if not os.path.isdir(args.symlinkPackagesFrom):
+      parser.error("--symlink-packages-from is not a directory: %s" %
+                   args.symlinkPackagesFrom)
+  symlink_cfg = BuildConfig.from_args(args)
+
+  r = resolve_specs(args, parser)
+  specs, packages, work_dir, failed = r["specs"], r["packages"], r["work_dir"], r["failed"]
+  branch_basename, branch_stream = r["branch_basename"], r["branch_stream"]
+  raw_architecture, defaults_meta = r["raw_architecture"], r["defaults_meta"]
+
+  if failed:
+    warning(
+        "The following packages are listed as system requirements "
+        "(status check continues without them): %s",
+        ", ".join(sorted(failed))
+    )
+
+  for x in specs.values():
+    x["requires"]         = [r for r in x["requires"]         if r not in args.disable]
+    x["build_requires"]   = [r for r in x["build_requires"]   if r not in args.disable]
+    x["runtime_requires"] = [r for r in x["runtime_requires"] if r not in args.disable]
+
+  buildOrder = list(topological_sort(specs))
+
+  # ── Devel package detection ────────────────────────────────────────────────
+  if args.forceTracked:
+    devel_pkgs: set = set()
+  else:
+    devel_candidates = (
+        {basename(d) for d in glob("*") if os.path.isdir(d)}
+        - frozenset(args.noDevel)
+    )
+    devel_pkgs = frozenset(buildOrder) & devel_candidates
+    # Warn on case mismatches (mirroring build.py's dieOnError check)
+    upper_candidates = {d.upper() for d in devel_candidates}
+    upper_pkgs = {p for p in buildOrder if p.upper() in upper_candidates}
+    mismatched = upper_pkgs - devel_pkgs
+    if mismatched:
+      warning(
+          "Development packages with wrong spelling (will not be "
+          "treated as local checkouts): %s", ", ".join(sorted(mismatched))
+      )
+
+  # As bits build: a recipe with both a git source and tarball sources keeps
+  # the form the defaults' source_mode picks (tar: no clone, version identity).
+  source_mode = _source_mode(defaults_meta)
+  pip_build = _pip_build(defaults_meta)
+  for pkg, spec in specs.items():
+    spec["is_devel_pkg"] = pkg in devel_pkgs
+    if spec["is_devel_pkg"]:
+      spec["source"] = str(Path.cwd() / pkg)
+    else:
+      _apply_source_mode(spec, source_mode)
+    _apply_pip_build(spec, pip_build)
+    # Initialise SCM (Sapling or Git)
+    use_sapling = False
+    if "source" in spec:
+      source_path = Path(spec["source"])
+      has_sl = ((source_path / ".sl").exists()
+                or (source_path / ".git" / "sl").exists())
+      if has_sl and shutil.which("sl"):
+        use_sapling = True
+    spec["scm"] = Sapling() if use_sapling else Git()
+    spec["commit_hash"] = "0"
+
+  # ── Reference sources ──────────────────────────────────────────────────────
+  reference_sources = getattr(args, "referenceSources",
+                              join(work_dir, "MIRROR"))
+
+  # ── Per-package hash computation ───────────────────────────────────────────
+  # Processed in topological order so dependency hashes are available.
+  rows: List[dict] = []
+
+  # Resolve the same read/write store inputs as `bits build`. Status does not
+  # write anything, but the presence of a write store changes the hash-policy
+  # label selected for packages that are not reusable from the read store.
+  write_store_url = (getattr(args, "writeStore", "")
+                     or os.environ.get("BITS_WRITE_STORE")
+                     or os.environ.get("WRITE_STORE") or "")
+  remote_store_url = (getattr(args, "remoteStore", "")
+                      or os.environ.get("BITS_REMOTE_STORE")
+                      or os.environ.get("REMOTE_STORE") or "")
+  # As in build: without a store from the command line or environment, the
+  # one the defaults name (system: remote_store, ::rw for a writable one).
+  if not remote_store_url and not getattr(args, "no_remote_store", False):
+    remote_store_url, defaults_rw = defaults_store_url(defaults_meta)
+    if defaults_rw and not write_store_url:
+      write_store_url = remote_store_url
+  if "::rw" in remote_store_url and "," in remote_store_url:
+    parser.error("::rw takes one store; give several write stores with --write-store")
+  if remote_store_url.endswith("::rw"):
+    if write_store_url:
+      parser.error("cannot specify ::rw and --write-store at the same time")
+    remote_store_url = remote_store_url[:-4]
+    write_store_url = remote_store_url
+  if getattr(args, "no_remote_store", False):
+    remote_store_url = ""
+  if not remote_store_url and write_store_url:
+    remote_store_url = write_store_url
+  if (symlink_cfg.symlink_packages_from and symlink_cfg.symlink_policy == "relaxed"
+          and write_store_url):
+    parser.error("--symlink-policy relaxed cannot be combined with --write-store")
+
+  # Optional remote store for --check-store probing
+  sync_helper = None
+  if getattr(args, "checkStore", False) and remote_store_url:
+    try:
+      from bits.sync import remote_from_url
+      sync_helper = remote_from_url(
+          remote_store_url, "", args.architecture, work_dir,
+          getattr(args, "insecure", False)
+      )
+    except Exception as exc:
+      warning("Cannot initialise remote store for --check-store: %s", exc)
+
+  hash_error_pkgs: List[str] = []
+
+  status_write_store = bool(write_store_url)
+
+  # Git refs: clone/fetch the mirrors, 8 at a time as bits build does, or
+  # (--no-fetch-repos) read what they have.
+  fetch_repos = getattr(args, "fetchRepos", True)
+  if fetch_repos:
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+      list(pool.map(lambda p: _fetch_refs_with_clone(specs[p], reference_sources, p),
+                    [p for p in buildOrder
+                     if "source" in specs[p] and not specs[p]["is_devel_pkg"]]))
+
+  for p in buildOrder:
+    spec = specs[p]
+
+    if "source" in spec and not spec["is_devel_pkg"]:
+      if not fetch_repos:
+        _try_populate_refs(spec, reference_sources, p)
+    elif spec["is_devel_pkg"]:
+        # Devel packages: read refs from the local checkout directly
+      try:
+        scm = spec["scm"]
+        out = scm.exec(
+            scm.listRefsCmd(spec["source"]),
+            directory=".",
+            check=False,
+            prompt=False,
+        )[1]
+        spec["scm_refs"] = scm.parseRefs(out)
+      except Exception as exc:
+        debug("%s: its refs could not be listed: %s", spec["package"], exc)
+        spec.setdefault("scm_refs", {})
+    else:
+      spec.setdefault("scm_refs", {})
+
+    # Devel package: compute devel_hash from local changes
+    def devel(spec):
+      try:
+        out = spec["scm"].checkedOutCommitName(directory=spec["source"])
+        spec["commit_hash"] = out.strip()
+        local_hash, _ = hash_local_changes(spec)
+        spec["devel_hash"] = spec["commit_hash"] + local_hash
+        out = spec["scm"].branchOrRef(directory=spec["source"])
+        spec["tag"] = out.replace("/", "-")
+        spec["commit_hash"] = "0"
+      except Exception as exc:
+        debug("Could not compute devel_hash for %s: %s", spec["package"], exc)
+        spec.setdefault("devel_hash", "")
+
+    # Resolve exactly the hash inputs that doBuild prepares before
+    # storeHashes (the same function): tags/versions, templated sources and
+    # patches, variables, and recipe text. Hashing the raw recipe fields
+    # makes status look under a different store key from the build.
+    prepare_hash_inputs(
+        spec, specs, args.defaults, defaults_meta.get("variables"),
+        args.configDir, branch_basename, branch_stream, devel=devel,
+        default_expand_recipe=bool(defaults_meta.get("expand_recipe", False)))
+
+    # Compute build hashes (same as doBuild main loop)
+    consider_relocation = (
+        raw_architecture.startswith("osx")
+        and spec.get("architecture") != SHARED_ARCH
+    )
+    try:
+      storeHook(p, specs, args.defaults[0])
+      storeHashes(p, specs, considerRelocation=consider_relocation)
+      debug("Status hashes for %s: remote %s; local %s", p,
+            spec.get("remote_revision_hash", "?"),
+            spec.get("local_revision_hash", "?"))
+    except Exception as exc:
+      debug("Hash computation failed for %s: %s", p, exc)
+      hash_error_pkgs.append(p)
+      rows.append({
+          "package":     spec.get("package", p),
+          "version":     spec.get("version", "?"),
+          "hash":        "",
+          "state":       HASH_UNKNOWN,
+          "state_label": _STATE_LABEL[HASH_UNKNOWN],
+      })
+      continue
+
+    # Assign the final hash (mirrors the logic in doBuild after symlink scan)
+    if "force_revision" in spec:
+      spec["hash"] = spec["remote_revision_hash"]
+    else:
+      # For status purposes, assume remote revision (no local suffix)
+      spec["hash"] = spec["remote_revision_hash"]
+      spec["revision"] = "1"
+
+    state = _classify(spec, work_dir, args.architecture, sync_helper,
+                      write_store=status_write_store, symlink_cfg=symlink_cfg)
+    if spec["is_devel_pkg"]:
+        # Build disables remote writes after reaching a development package.
+      status_write_store = False
+    version_str = spec.get("version", "?")
+    if spec["is_devel_pkg"]:
+      version_str = "{} (dev)".format(version_str)
+
+    rows.append({
+        "package":     spec.get("package", p),
+        "version":     version_str,
+        "hash":        spec.get("hash", ""),
+        "state":       state,
+        "state_label": _STATE_LABEL[state],
+        "source": spec.get("symlink_source") if state == SYMLINK_FROM_DEPLOYMENT else None,
+    })
+
+  if hash_error_pkgs:
+    warning(
+        "Hash computation failed for %d package(s): %s\n"
+        "These packages are listed as '%s'.\n"
+        "Re-run without --no-fetch-repos to populate the ref cache.",
+        len(hash_error_pkgs), ", ".join(hash_error_pkgs), HASH_UNKNOWN,
+    )
+
+  if getattr(args, "json_output", False):
+    _emit_json(rows, args.architecture)
+  else:
+    _emit_table(rows, args.architecture)

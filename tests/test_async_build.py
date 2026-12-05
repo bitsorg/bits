@@ -172,7 +172,7 @@ class Boto3RemoteSyncUploadCmdTest(unittest.TestCase):
         cmd = self._make_sync().upload_shell_command(GOOD_SPEC)
         self.assertIsNotNone(cmd)
         self.assertIn("python3", cmd)
-        self.assertIn("bits_helpers.upload_cmd", cmd)
+        self.assertIn("bits.upload_cmd", cmd)
 
     def test_original_b3_urls_preserved(self):
         """The command must include the original b3:// URLs, not stripped ones."""
