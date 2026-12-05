@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from bits.arch import effective_arch, SHARED_ARCH
-from bits.build import _pkg_install_path
+from bits.build.run import _pkg_install_path
 from bits.initdotsh import generate_initdotsh
 
 
@@ -211,7 +211,7 @@ class TestSharedDepWarning(unittest.TestCase):
     """The build function should warn when a shared package depends on arch-specific ones."""
 
     def _run_warning_check(self, shared_spec, dep_spec, expected_warning):
-        """Simulate the warning logic from build.py."""
+        """Simulate the warning logic from build/run.py."""
         specs = {
             shared_spec["package"]: shared_spec,
             dep_spec["package"]: dep_spec,

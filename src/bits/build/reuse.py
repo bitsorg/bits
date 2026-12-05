@@ -14,9 +14,9 @@ from os.path import dirname, join, realpath
 from bits import plan as _plan
 from bits.store import packed_ledger
 from bits.arch import effective_arch
-from bits.build_progress import package_info, package_label
-from bits.build_revision import _select_cached_tarball, create_version_link
-from bits.build_trust import trusted_reuse_index
+from bits.build.progress import package_info, package_label
+from bits.build.revision import _select_cached_tarball, create_version_link
+from bits.build.trusted_reuse import trusted_reuse_index
 from bits.checksum import checksum_file as compute_checksum_file
 from bits.log import debug, dieOnError, info, warning
 from bits.manifest import _record_package
@@ -144,7 +144,7 @@ def reuse_from_symlinks(p, spec, cfg, args, workDir):
   # Direct deployment selection needs neither a modulefile nor an overlay.
   # Resolve the effective architecture (including share) before looking up
   # the package, and retain the selected revision even when it is empty.
-  from bits.reuse_symlinks import (
+  from bits.build.reuse_symlinks import (
       select_symlink_package, matching_local_install, stage_reused_package, stage_hook_scripts)
   try:
     _linked = select_symlink_package(
@@ -269,7 +269,7 @@ def fetch_cached_tarball(spec, args, syncHelper, tar_hash_dir, _prefetch_executo
   # (Which tarballs the gate exempts no longer depends on it: packed_ledger.)
   _hold_sentinel = False
   if _prefetch_executor is not None:   # a prefetch pool actually started
-    from bits.download import (
+    from bits.build.download import (
         _acquire_download as _acq, _sentinel_is_stale as _stale,
         _sentinel_path as _spath, _wait_for_sentinel as _wfs)
     # The sentinel lives NEXT TO the hash dir; make sure its parent exists

@@ -17,13 +17,13 @@ import bits
 
 # print() and sys.stdout.write() per file: results and dialogue.
 STDOUT = {
-  "args.py": 1, "bits_use.py": 8, "brew_cmd.py": 1, "build_checksums.py": 4, "checksum.py": 1,
-  "checksums_cmd.py": 4, "cli.py": 5, "cvmfs/catalog.py": 1, "cvmfs/inspection.py": 18,
-  "cvmfs/path.py": 1, "cvmfs/publish.py": 4, "cvmfs/stage_cmd.py": 3, "doctor_cmd.py": 16,
-  "overlay/lcg.py": 1, "preload_cmd.py": 4, "sbom_cmd.py": 1, "scheduler.py": 1, "site.py": 1,
-  "stats.py": 4, "status_cmd.py": 8, "store/login.py": 7, "templating_plugin.py": 1,
-  "trace.py": 3, "trust/sign_console.py": 11, "upload_cmd.py": 2, "verify.py": 20,
-  "view_cmd.py": 1, "workarea.py": 1,
+  "args.py": 1, "bits_use.py": 8, "brew_cmd.py": 1, "build/checksums.py": 4,
+  "build/workarea.py": 1, "checksum.py": 1, "checksums_cmd.py": 4, "cli.py": 5,
+  "cvmfs/catalog.py": 1, "cvmfs/inspection.py": 18, "cvmfs/path.py": 1, "cvmfs/publish.py": 4,
+  "cvmfs/stage_cmd.py": 3, "doctor_cmd.py": 16, "overlay/lcg.py": 1, "preload_cmd.py": 4,
+  "sbom_cmd.py": 1, "scheduler.py": 1, "site.py": 1, "stats.py": 4, "status_cmd.py": 8,
+  "store/login.py": 7, "templating_plugin.py": 1, "trace.py": 3, "trust/sign_console.py": 11,
+  "upload_cmd.py": 2, "verify.py": 20, "view_cmd.py": 1,
 }
 # print(file=sys.stderr) and sys.stderr.write() per file: the logger itself, the
 # entry points whose stderr a parent process reads, and tool output passed on.

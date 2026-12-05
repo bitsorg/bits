@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the dual-source (git vs tarball) selector (src/bits/build.py)."""
+"""Tests for the dual-source (git vs tarball) selector (src/bits/build/run.py)."""
 
 import os
 import sys
@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits.build import _source_mode, _apply_source_mode
+from bits.build.run import _source_mode, _apply_source_mode
 
 
 class SourceModeResolveTest(unittest.TestCase):

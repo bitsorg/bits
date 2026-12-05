@@ -44,7 +44,7 @@ try:
   from bits.version import version_line
   from bits.args import doParseArgs
   from bits.brew_cmd import doBrew
-  from bits.build import doBuild
+  from bits.build.run import doBuild
   from bits.certify_cmd import doCertify
   from bits.checksums_cmd import doChecksums
   from bits.clean import doClean

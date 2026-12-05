@@ -10,7 +10,7 @@ import unittest
 from argparse import Namespace
 from unittest import mock
 
-from bits import build, build_checksums, build_options
+from bits.build import run as build, checksums as build_checksums, options as build_options
 from bits.errors import BitsError
 
 
@@ -193,10 +193,10 @@ class TestResolveRunOptions(unittest.TestCase):
     self.assertRegex(self.resolve().testRunId, r"^\d+-\d+$")
 
   def test_a_sandbox_that_cannot_run_stops_a_real_build(self):
-    with mock.patch("bits.sandbox.refusal_at_start", return_value="no"), \
+    with mock.patch("bits.build.sandbox.refusal_at_start", return_value="no"), \
          mock.patch("bits.log.error"), self.assertRaises(SystemExit):
       self.resolve(dryRun=False)
-    with mock.patch("bits.sandbox.refusal_at_start", return_value="no"):
+    with mock.patch("bits.build.sandbox.refusal_at_start", return_value="no"):
       self.resolve(dryRun=True)               # a dry run is not stopped
 
 
@@ -1060,9 +1060,9 @@ class TestRunScheduledBuilds(unittest.TestCase):
     self.watchdog = scheduler.renice_watchdog
     args = Namespace(resourceMonitoring=bool(monitored), builders=4, jobs=8, architecture="a")
     with mock.patch.object(build, "report_failure_summary") as summary, \
-         mock.patch("bits.build_stats.tuning_report", return_value=tuning) as report, \
-         mock.patch("bits.build_stats.aggregate_and_write") as written, \
-         mock.patch("bits.build_stats.default_stats_path", return_value="/w/stats.json"), \
+         mock.patch("bits.build.stats.tuning_report", return_value=tuning) as report, \
+         mock.patch("bits.build.stats.aggregate_and_write") as written, \
+         mock.patch("bits.build.stats.default_stats_path", return_value="/w/stats.json"), \
          mock.patch.object(build, "info") as info, mock.patch.object(build, "banner") as banner, \
          mock.patch("bits.log.error"):
       self.stopped = False

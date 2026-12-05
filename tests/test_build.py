@@ -19,7 +19,7 @@ from collections import OrderedDict
 
 from bits.utilities import resolve_tag, resolve_store_path
 from bits.recipe import parseRecipe
-from bits.build import (doBuild, build_one_package, _BuildLoopCtx, enter_target,
+from bits.build.run import (doBuild, build_one_package, _BuildLoopCtx, enter_target,
                                 latest_alias_note)
 from bits import plan
 from bits.hashing import storeHashes
@@ -261,7 +261,7 @@ def dummy_isfile(x):
     world (the symlinks in dummy_readlink whose targets "exist"), and falls
     back to the real os.path.isfile for everything else.  This is needed so
     that the dangling-symlink guard added to the revision-scan loop in
-    build.py does not treat mock symlinks as dangling."""
+    build/run.py does not treat mock symlinks as dangling."""
     if x in _MOCK_EXISTING_FILES:
         return True
     return _real_isfile(x)
@@ -299,7 +299,7 @@ def dummy_exists(x):
 # A few errors we should handle, together with the expected result
 @patch("bits.git.clone_speedup_options",
        new=MagicMock(return_value=["--filter=blob:none"]))
-@patch("bits.build_package.BASH", new="/bin/bash")
+@patch("bits.build.package.BASH", new="/bin/bash")
 class BuildTestCase(unittest.TestCase):
     def setUp(self):
         p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
@@ -308,68 +308,68 @@ class BuildTestCase(unittest.TestCase):
         super().setUp()
 
     @patch("requests.Session.get", new=MagicMock())
-    @patch("bits.build_package.pypi_index.build_environment", new=MagicMock(return_value=[]))  # no network
+    @patch("bits.build.package.pypi_index.build_environment", new=MagicMock(return_value=[]))  # no network
     @patch("bits.store.sync.execute", new=dummy_execute)
     @patch("bits.git.git")
-    @patch("bits.build.exists", new=MagicMock(side_effect=dummy_exists))
+    @patch("bits.build.run.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("bits.paths.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("os.path.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("os.path.isfile", new=MagicMock(side_effect=dummy_isfile))
-    @patch("bits.build.dieOnError", new=MagicMock())
-    @patch("bits.build_failure.dieOnError", new=MagicMock())
-    @patch("bits.build_trust.debug", new=MagicMock())
-    @patch("bits.build_options.dieOnError", new=MagicMock())
-    @patch("bits.build_options.debug", new=MagicMock())
-    @patch("bits.build_options.banner", new=MagicMock())
+    @patch("bits.build.run.dieOnError", new=MagicMock())
+    @patch("bits.build.failure.dieOnError", new=MagicMock())
+    @patch("bits.build.trusted_reuse.debug", new=MagicMock())
+    @patch("bits.build.options.dieOnError", new=MagicMock())
+    @patch("bits.build.options.debug", new=MagicMock())
+    @patch("bits.build.options.banner", new=MagicMock())
     @patch("bits.packages.dieOnError", new=MagicMock())
     @patch("bits.defaults.dieOnError", new=MagicMock())
     @patch("bits.packages.warning")
-    @patch("bits.build.readDefaults",
+    @patch("bits.build.run.readDefaults",
            new=MagicMock(return_value=(OrderedDict({"package": "defaults-release", "disable": []}), "")))
     @patch("shutil.rmtree", new=MagicMock(return_value=None))
     @patch("os.makedirs", new=MagicMock(return_value=None))
-    @patch("bits.build.makedirs", new=MagicMock(return_value=None))
-    @patch("bits.build_package.makedirs", new=MagicMock(return_value=None))
-    @patch("bits.build.symlink", new=MagicMock(return_value=None))
-    @patch("bits.workarea.symlink", new=MagicMock(return_value=None))
+    @patch("bits.build.run.makedirs", new=MagicMock(return_value=None))
+    @patch("bits.build.package.makedirs", new=MagicMock(return_value=None))
+    @patch("bits.build.run.symlink", new=MagicMock(return_value=None))
+    @patch("bits.build.workarea.symlink", new=MagicMock(return_value=None))
     @patch("bits.recipe.open", new=lambda x: {
         "/alidist/root.sh": StringIO(TEST_ROOT_RECIPE),
         "/alidist/zlib.sh": StringIO(TEST_ZLIB_RECIPE),
         "/alidist/defaults-release.sh": StringIO(TEST_DEFAULT_RELEASE)
     }[x])
     @patch("bits.store.sync.open", new=MagicMock(side_effect=dummy_open))
-    @patch("bits.build.open", new=MagicMock(side_effect=dummy_open))
-    @patch("bits.build_package.open", new=MagicMock(side_effect=dummy_open))
+    @patch("bits.build.run.open", new=MagicMock(side_effect=dummy_open))
+    @patch("bits.build.package.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits.utilities.open", new=MagicMock(side_effect=dummy_open), create=True)
     @patch("bits.utilities.dieOnError", new=MagicMock())
     @patch("codecs.open", new=MagicMock(side_effect=dummy_open))
-    @patch("bits.build.shutil", new=MagicMock())
+    @patch("bits.build.run.shutil", new=MagicMock())
     # On macOS doBuild records <workDir>/<arch>/Brewfile (/sw is not writable on
     # the runner) and stops when Homebrew formulae are not yet installed.
     @patch("bits.brew.collect_homebrew", new=MagicMock(return_value=([], [])))
     @patch("bits.brew.write_brewfile", new=MagicMock(return_value=""))
     @patch("os.listdir")
-    @patch("bits.build.glob", new=dummy_glob)
-    @patch("bits.build_reuse.glob", new=dummy_glob)
-    @patch("bits.build_reuse.shutil", new=MagicMock())
-    @patch("bits.build_reuse.symlink", new=MagicMock(return_value=None))
-    @patch("bits.build_reuse.debug", new=MagicMock())
-    @patch("bits.build_reuse.dieOnError", new=MagicMock())
-    @patch("bits.build_revision.readlink", new=dummy_readlink)
+    @patch("bits.build.run.glob", new=dummy_glob)
+    @patch("bits.build.reuse.glob", new=dummy_glob)
+    @patch("bits.build.reuse.shutil", new=MagicMock())
+    @patch("bits.build.reuse.symlink", new=MagicMock(return_value=None))
+    @patch("bits.build.reuse.debug", new=MagicMock())
+    @patch("bits.build.reuse.dieOnError", new=MagicMock())
+    @patch("bits.build.revision.readlink", new=dummy_readlink)
     @patch("bits.utilities.readlink", new=dummy_readlink)
-    @patch("bits.build_revision.symlink", new=MagicMock(return_value=None))
-    @patch("bits.build_revision.debug", new=MagicMock())
-    @patch("bits.build_revision.makedirs", new=MagicMock(return_value=None))
-    @patch("bits.build.banner", new=MagicMock(return_value=None))
-    @patch("bits.build.debug")
-    @patch("bits.workarea.is_writeable", new=MagicMock(return_value=True))
-    @patch("bits.build.basename", new=MagicMock(return_value="aliBuild"))
-    @patch("bits.build_package.basename", new=MagicMock(return_value="aliBuild"))
-    @patch("bits.build_package.dieOnError", new=MagicMock())
-    @patch("bits.build.install_wrapper_script", new=MagicMock())
+    @patch("bits.build.revision.symlink", new=MagicMock(return_value=None))
+    @patch("bits.build.revision.debug", new=MagicMock())
+    @patch("bits.build.revision.makedirs", new=MagicMock(return_value=None))
+    @patch("bits.build.run.banner", new=MagicMock(return_value=None))
+    @patch("bits.build.run.debug")
+    @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
+    @patch("bits.build.run.basename", new=MagicMock(return_value="aliBuild"))
+    @patch("bits.build.package.basename", new=MagicMock(return_value="aliBuild"))
+    @patch("bits.build.package.dieOnError", new=MagicMock())
+    @patch("bits.build.run.install_wrapper_script", new=MagicMock())
     # Mock out the build manifest so it does not try to write real files into
     # the mock work directory (/sw/).  The manifest's _save() calls builtins
-    # open() and os.replace() which are not intercepted by the bits.build
+    # open() and os.replace() which are not intercepted by the bits.build.run
     # open mock, so we replace the whole class with a MagicMock.
     @patch("bits.manifest.BuildManifest", new=MagicMock())
     # Absorb os.replace and os.symlink in the manifest module so that even if
@@ -886,7 +886,7 @@ class InitdotshDependencyOrderTest(unittest.TestCase):
 
 class AfterRecipeTest(unittest.TestCase):
     def test_the_error_after_a_successful_recipe_is_shown(self):
-        from bits.build_failure import _after_recipe
+        from bits.build.failure import _after_recipe
         with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
             log.write("+ make\nbuilt\n")
             log.flush()
@@ -902,7 +902,7 @@ class AfterRecipeTest(unittest.TestCase):
             self.assertEqual(_after_recipe(quiet, log.name), ["(in bits' package step)", "tar: x: Cannot stat"])
 
     def test_only_the_end_of_a_large_log_is_read(self):
-        from bits import build_failure
+        from bits.build import failure as build_failure
         with tempfile.NamedTemporaryFile("wb", suffix=".log") as log:
             log.write(b"x" * 5000 + b" cut\r\n" + b"filler\n" * 400
                       + b"error: the cause\r\nmake: *** [all] Error 2\n")
@@ -921,7 +921,7 @@ class AfterRecipeTest(unittest.TestCase):
             self.assertTrue(all(call.args[1] == "rb" for call in opened.call_args_list))
 
     def test_a_cut_at_a_line_start_keeps_that_line(self):
-        from bits.build_failure import _log_tail
+        from bits.build.failure import _log_tail
         with tempfile.NamedTemporaryFile("wb", suffix=".log") as log:
             log.write(b"first\nsecond\nthird\n")
             log.flush()
@@ -931,7 +931,7 @@ class AfterRecipeTest(unittest.TestCase):
             self.assertEqual(_log_tail(log.name, 19), ["first\n", "second\n", "third\n"])
 
     def test_a_failure_before_the_recipe_shows_its_own_lines(self):
-        from bits.build_failure import _script_failure
+        from bits.build.failure import _script_failure
         out = ["bits:stage:prepare",
                "/sw/GCC/etc/profile.d/init.sh: line 5: /sw/defaults-release/v1-1/etc/profile.d/init.sh: "
                "No such file or directory", "bits: done building"]
@@ -1024,11 +1024,11 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
             except OSError:
                 return "0"
 
-        with patch("bits.build.storeHook"), \
-             patch("bits.build.log_current_package"), \
-             patch("bits.build.readHashFile", side_effect=read_hash), \
-             patch("bits.build_reuse.readHashFile", side_effect=read_hash), \
-             patch("bits.build_package.open", side_effect=stop_at_script, create=True):
+        with patch("bits.build.run.storeHook"), \
+             patch("bits.build.run.log_current_package"), \
+             patch("bits.build.run.readHashFile", side_effect=read_hash), \
+             patch("bits.build.reuse.readHashFile", side_effect=read_hash), \
+             patch("bits.build.package.open", side_effect=stop_at_script, create=True):
             try:
                 result = build_one_package(spec["package"], ctx)
             except self.StopAtBuildScript as stopped:
@@ -1104,7 +1104,7 @@ class PlannedReuseBuiltAfterAllTest(unittest.TestCase):
             ctx.full_order = ["cmake", "hash-policy-test"]
             self.ctx = ctx
             return ctx
-        with patch("bits.build_reuse.trusted_reuse_index",
+        with patch("bits.build.reuse.trusted_reuse_index",
                    return_value={("other-arch", "0" * 40): "sha256:0"}):   # read, not it
             return self._run_package(work_dir, remote_tarball=True, prepare=prepare)
 
@@ -1144,7 +1144,7 @@ class InstallDirGuardTest(unittest.TestCase):
     local_hash = HashPolicyBuildFallbackTest.local_hash
 
     def test_an_architecture_or_path_out_of_place_is_refused(self):
-        from bits.build import check_architecture
+        from bits.build.run import check_architecture
         from bits.utilities import own_install_dir
         for arch in ("x86_64-el9/..", "..", "a..b", "", "x86_64 el9", "/abs"):
             with self.subTest(arch=arch), self.assertRaises(SystemExit):
@@ -1194,7 +1194,7 @@ class PackedHereTest(unittest.TestCase):
             ctx.syncHelper.fetch_tarball = keeps_a_file_on_disk
             return ctx
         self.fetches = 0
-        with patch("bits.build_reuse.trusted_reuse_index", return_value=self.index):
+        with patch("bits.build.reuse.trusted_reuse_index", return_value=self.index):
             return self._run_package(work_dir, prepare=prepare, remote_tarball=store)[1]
 
     def _tarball(self, work_dir, data=b"on disk"):
@@ -1278,7 +1278,7 @@ class PrivateReuseTest(unittest.TestCase):
             ctx.cfg.require_signed_reuse = True
             return ctx
         with tempfile.TemporaryDirectory() as work_dir, \
-             patch("bits.build_reuse.trusted_reuse_index", return_value={}):
+             patch("bits.build.reuse.trusted_reuse_index", return_value={}):
             return self._run_package(work_dir, remote_tarball=True, prepare=prepare)[1]
 
     def test_vouched_by_its_signature(self):

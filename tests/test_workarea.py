@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import call, patch, MagicMock  # In Python 3, mock is built-in
 from collections import OrderedDict
 
-from bits.workarea import updateReferenceRepoSpec, _apply_patches, _extract_source_archives
+from bits.build.workarea import updateReferenceRepoSpec, _apply_patches, _extract_source_archives
 from bits.git import Git
 
 
@@ -42,7 +42,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
             tf.addfile(info, io.BytesIO(b"hi"))
         _extract_source_archives(self.tmp)
         self.assertTrue(os.path.exists(os.path.join(self.tmp, "README")))
-        with patch("bits.workarea._archive_prefix_depth") as depth:
+        with patch("bits.build.workarea._archive_prefix_depth") as depth:
             _extract_source_archives(self.tmp)
         depth.assert_not_called()
         sentinel = os.path.join(self.tmp, ".bits_extracted")
@@ -51,11 +51,11 @@ class ExtractSourceArchivesTest(unittest.TestCase):
         with open(sentinel, "w") as f:                     # as an older bits wrote it
             json.dump(older, f)
         _extract_source_archives(self.tmp)                 # read once, recorded
-        with patch("bits.workarea._archive_prefix_depth") as depth:
+        with patch("bits.build.workarea._archive_prefix_depth") as depth:
             _extract_source_archives(self.tmp)
         depth.assert_not_called()
         os.utime(tgz, ns=(1, 1))                           # another file now
-        with patch("bits.workarea._archive_prefix_depth", return_value=1) as depth:
+        with patch("bits.build.workarea._archive_prefix_depth", return_value=1) as depth:
             _extract_source_archives(self.tmp)
         depth.assert_called_once()
 
@@ -68,7 +68,7 @@ MOCK_SPEC = OrderedDict((
 ))
 
 
-@patch("bits.workarea.debug", new=MagicMock())
+@patch("bits.build.workarea.debug", new=MagicMock())
 @patch("bits.git.clone_speedup_options",
        new=MagicMock(return_value=["--filter=blob:none"]))
 class WorkareaTestCase(unittest.TestCase):
@@ -76,7 +76,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.path.exists")
     @patch("os.makedirs")
     @patch("bits.git")
-    @patch("bits.workarea.is_writeable", new=MagicMock(return_value=False))
+    @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=False))
     def test_reference_sources_reused(self, mock_git, mock_makedirs, mock_exists):
         """Check mirrors are reused when pre-existing, but not writable.
 
@@ -95,7 +95,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.makedirs")
     @patch("codecs.open")
     @patch("bits.git.git")
-    @patch("bits.workarea.is_writeable", new=MagicMock(return_value=True))
+    @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_sources_updated(self, mock_git, mock_open, mock_makedirs, mock_exists):
         """Check mirrors are updated when possible and git output is logged."""
         mock_exists.return_value = True
@@ -118,7 +118,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.makedirs")
     @patch("codecs.open")
     @patch("bits.git.git")
-    @patch("bits.workarea.is_writeable", new=MagicMock(return_value=True))
+    @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_sources_fetch_fails(self, mock_git, mock_open, mock_makedirs, mock_exists):
         """An existing mirror that cannot be fetched (offline) is used as it is."""
         mock_exists.return_value = True
@@ -134,7 +134,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.makedirs")
     @patch("codecs.open")
     @patch("bits.git.git")
-    @patch("bits.workarea.is_writeable", new=MagicMock(return_value=True))
+    @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_sources_updated_custom_refspec(self, mock_git, mock_open, mock_makedirs, mock_exists):
         """Check mirrors are updated with custom refspec when provided."""
         mock_exists.return_value = True
@@ -156,7 +156,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.path.exists")
     @patch("os.makedirs")
     @patch("bits.git")
-    @patch("bits.workarea.is_writeable", new=MagicMock(return_value=False))
+    @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=False))
     def test_reference_sources_not_writable(self, mock_git, mock_makedirs, mock_exists):
         """Check nothing is fetched when mirror directory isn't writable."""
         mock_exists.side_effect = lambda path: not path.endswith("/aliroot")
@@ -172,7 +172,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.path.exists")
     @patch("os.makedirs")
     @patch("bits.git.git")
-    @patch("bits.workarea.is_writeable", new=MagicMock(return_value=True))
+    @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_sources_created(self, mock_git, mock_makedirs, mock_exists):
         """Check the mirror directory is created when possible."""
         mock_git.return_value = 0, ""
@@ -192,7 +192,7 @@ class WorkareaTestCase(unittest.TestCase):
     @patch("os.makedirs")
     @patch("shutil.rmtree")
     @patch("bits.git.git")
-    @patch("bits.workarea.is_writeable", new=MagicMock(return_value=True))
+    @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     def test_reference_repo_corrupt_reclone(self, mock_git, mock_rmtree,
                                             mock_makedirs, mock_exists):
         """A present-but-corrupt mirror (dir exists, no HEAD/objects — an
@@ -212,7 +212,7 @@ class WorkareaTestCase(unittest.TestCase):
         self.assertEqual(spec.get("reference"), "%s/sw/MIRROR/aliroot" % getcwd())
 
 
-@patch("bits.workarea.debug", new=MagicMock())
+@patch("bits.build.workarea.debug", new=MagicMock())
 class ApplyPatchesTest(unittest.TestCase):
     """Tests for _apply_patches() — automatic patch application in checkout_sources."""
 
@@ -255,16 +255,16 @@ class ApplyPatchesTest(unittest.TestCase):
         _apply_patches(self._spec(patches=[]), self.source_dir)
         mock_run.assert_not_called()
 
-    @patch("bits.workarea.shutil.which", return_value=None)
+    @patch("bits.build.workarea.shutil.which", return_value=None)
     @patch("subprocess.run", side_effect=FileNotFoundError(2, "No such file or directory: 'patch'"))
     def test_no_patch_program_says_so(self, mock_run, mock_which):
-        with patch("bits.workarea.dieOnError", side_effect=SystemExit(1)) as die:
+        with patch("bits.build.workarea.dieOnError", side_effect=SystemExit(1)) as die:
             with self.assertRaises(SystemExit):
                 _apply_patches(self._spec(patches=["fix-a.patch"]), self.source_dir)
         self.assertIn("patch(1) is not installed on this host", die.call_args[0][1])
         self.assertIn("fix-a.patch", die.call_args[0][1])
 
-    @patch("bits.workarea.shutil.which", return_value="/usr/bin/patch")
+    @patch("bits.build.workarea.shutil.which", return_value="/usr/bin/patch")
     @patch("subprocess.run", side_effect=FileNotFoundError(2, "No such file or directory: 'x'"))
     def test_another_missing_file_is_not_blamed_on_patch(self, mock_run, mock_which):
         with self.assertRaises(FileNotFoundError):
@@ -365,7 +365,7 @@ class ApplyPatchesTest(unittest.TestCase):
     def test_patchset_fingerprint_follows_the_strip_level(self):
         """A tree patched at another strip level is not reused: a declared level
         changes the fingerprint, the -p1 default (implicit or explicit) does not."""
-        from bits.workarea import _patchset_fingerprint
+        from bits.build.workarea import _patchset_fingerprint
         fp = lambda strip: _patchset_fingerprint(dict(self._spec(patches=["fix-a.patch"]),
                                                       patch_strip=strip), self.source_dir)
         self.assertEqual(fp({}), fp({"fix-a.patch": 1}))
@@ -382,7 +382,7 @@ class ApplyPatchesTest(unittest.TestCase):
     # Failure path: no sentinel on error
     # ------------------------------------------------------------------
 
-    @patch("bits.workarea.dieOnError")
+    @patch("bits.build.workarea.dieOnError")
     @patch("subprocess.run",
            side_effect=subprocess.CalledProcessError(1, "patch"))
     def test_patch_failure_calls_dieOnError(self, mock_run, mock_die):
@@ -393,7 +393,7 @@ class ApplyPatchesTest(unittest.TestCase):
         self.assertTrue(args[0], "dieOnError must be called with truthy error flag")
         self.assertIn("fix-a.patch", args[1], "error message must name the failing patch file")
 
-    @patch("bits.workarea.dieOnError")
+    @patch("bits.build.workarea.dieOnError")
     @patch("subprocess.run",
            side_effect=subprocess.CalledProcessError(1, "patch"))
     def test_no_sentinel_on_failure(self, mock_run, mock_die):
@@ -405,7 +405,7 @@ class ApplyPatchesTest(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("patch"), "needs git and patch")
-@patch("bits.workarea.debug", new=MagicMock())
+@patch("bits.build.workarea.debug", new=MagicMock())
 class GitSourcePatchTest(unittest.TestCase):
 
     def setUp(self):
@@ -431,7 +431,7 @@ class GitSourcePatchTest(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _checkout(self, patches=("hello.patch",)):
-        from bits.workarea import checkout_sources
+        from bits.build.workarea import checkout_sources
         from bits.utilities import short_commit_hash
         spec = OrderedDict((
             ("package", "mylib"),
@@ -514,7 +514,7 @@ class SourceCheckoutValidityTest(unittest.TestCase):
     """_is_valid_source_checkout: a git source dir with no .git is not usable."""
 
     def test_validity(self):
-        from bits.workarea import _is_valid_source_checkout
+        from bits.build.workarea import _is_valid_source_checkout
         d = tempfile.mkdtemp()
         try:
             # git scm, dir with no .git (recipe removed it / interrupted clone)

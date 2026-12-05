@@ -10,11 +10,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits import build
-from bits.build_progress import BuildProgress, package_info, package_label, set_package_progress
+from bits.build import run as build
+from bits.build.progress import BuildProgress, package_info, package_label, set_package_progress
 from bits.cmd import execute
-from bits.download import download
-from bits.workarea import checkout_sources
+from bits.build.download import download
+from bits.build.workarea import checkout_sources
 
 
 class BuildProgressTest(unittest.TestCase):
@@ -26,7 +26,7 @@ class BuildProgressTest(unittest.TestCase):
         self.assertNotIn("_build_progress", specs["defaults-release"])
         self.assertNotIn("_build_progress", specs["Main"])
 
-    @patch("bits.build_progress.sys.stdout.isatty", return_value=False)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=False)
     def test_redirected_command_reports_stages_without_compiler_noise(self, _tty):
         messages = []
         progress = BuildProgress("[3/16] Python@3.13.11", "Building", emit=messages.append)
@@ -48,7 +48,7 @@ class BuildProgressTest(unittest.TestCase):
         ])
 
     @patch("bits.log.logger.isEnabledFor", return_value=False)
-    @patch("bits.build_progress.sys.stdout.isatty", return_value=True)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=True)
     def test_terminal_stage_changes_reset_compiler_percentage(self, _tty, _debug):
         output = StringIO()
         with patch("bits.log.sys.stderr", output):
@@ -66,7 +66,7 @@ class BuildProgressTest(unittest.TestCase):
         # the line ends cleared: no spaces left where the spinner was
         self.assertIn(": \033[32mdone\033[m\033[K\n", output.getvalue())
 
-    @patch("bits.build_progress.sys.stdout.isatty", return_value=True)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=True)
     def test_parallel_output_is_labeled_and_does_not_use_spinners(self, _tty):
         messages = []
 
@@ -83,9 +83,9 @@ class BuildProgressTest(unittest.TestCase):
             self.assertEqual(len([m for m in messages if m.startswith("==> [{}/8]".format(i))]), 3)
         self.assertFalse(any("\033" in m for m in messages))
 
-    @patch("bits.build_progress.logger.isEnabledFor", return_value=True)
-    @patch("bits.build_progress.sys.stdout.isatty", return_value=True)
-    @patch("bits.build_progress.debug")
+    @patch("bits.build.progress.logger.isEnabledFor", return_value=True)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=True)
+    @patch("bits.build.progress.debug")
     def test_debug_retains_build_output_and_ignores_traced_markers(self, debug, _tty, _enabled):
         messages = []
         progress = BuildProgress("A@1", "Compiling", emit=messages.append)
@@ -97,7 +97,7 @@ class BuildProgressTest(unittest.TestCase):
         progress("%s", "bits:stage:package")
         self.assertEqual(messages[-1], "==> A@1: Installing")
 
-    @patch("bits.build_progress.sys.stdout.isatty", return_value=False)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=False)
     def test_failure_is_visible_even_without_subprocess_output(self, _tty):
         messages = []
         progress = BuildProgress("[2/3] A@1", "Compiling", emit=messages.append)
@@ -105,7 +105,7 @@ class BuildProgressTest(unittest.TestCase):
         progress.end(error=True)
         self.assertEqual(messages, ["==> [2/3] A@1: Compiling", "==> [2/3] A@1: failed"])
 
-    @patch("bits.build_progress.sys.stdout.isatty", return_value=False)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=False)
     def test_run_build_reports_cached_archive_and_store_sync(self, _tty):
         spec = {"package": "A", "version": "1", "revision": "1", "hash": "a" * 40,
                 "is_devel_pkg": False, "requires": [], "_build_progress": (2, 3)}
@@ -116,7 +116,7 @@ class BuildProgressTest(unittest.TestCase):
         with patch.object(build, "info", messages.append), \
              patch.object(build, "execute", side_effect=lambda cmd, printer, **kw: execute(cmd, printer=printer, **kw)), \
              patch.object(build, "doFinalSync") as sync, \
-             patch("bits.build_failure.detectArch", return_value="slc7_x86-64"), \
+             patch("bits.build.failure.detectArch", return_value="slc7_x86-64"), \
              patch.dict("os.environ", {"BITS_DIST_HASH": "0" * 40}), \
              patch("bits.monitor.note_build"), \
              patch("bits.progress.tick"):
@@ -190,7 +190,7 @@ class BuildProgressTest(unittest.TestCase):
 
 class PackageLineTest(unittest.TestCase):
     def test_package_lines_align_with_the_stage_lines(self):
-        with patch("bits.build_progress.info") as log:
+        with patch("bits.build.progress.info") as log:
             package_info("%s: Fetching sources from %s", "[3/16] demo@1", "a.tar.gz")
         log.assert_called_once_with("==> %s: Fetching sources from %s", "[3/16] demo@1", "a.tar.gz")
 
@@ -206,7 +206,7 @@ class SourceProgressTest(unittest.TestCase):
             Path(directory, "demo-1.tar.gz").write_bytes(b"source archive")
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.dict("bits.download.downloadHandlers", {"https": fetch}):
+             patch.dict("bits.build.download.downloadHandlers", {"https": fetch}):
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
             self.assertEqual(messages[:2], ["b3://cache (source: {})".format(url), url])
@@ -231,8 +231,8 @@ class SourceProgressTest(unittest.TestCase):
                 "scm": Git(), "tag": "v1", "commit_hash": "v1", "is_devel_pkg": False,
                 "_build_progress": (3, 16)}
         with tempfile.TemporaryDirectory() as tmp, \
-             patch("bits.workarea.logged_scm"), \
-             patch("bits.workarea.package_info") as log:
+             patch("bits.build.workarea.logged_scm"), \
+             patch("bits.build.workarea.package_info") as log:
             checkout_sources(spec, tmp, tmp, False)
         log.assert_called_once_with("%s: Fetching sources from %s", "[3/16] demo@1",
                                     "https://example.com/demo.git (ref: v1)")
@@ -247,8 +247,8 @@ class SourceProgressTest(unittest.TestCase):
             kwargs["progress"](url)
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch("bits.workarea.download", side_effect=fetch), \
-             patch("bits.workarea.package_info") as log:
+             patch("bits.build.workarea.download", side_effect=fetch), \
+             patch("bits.build.workarea.package_info") as log:
             checkout_sources(spec, tmp, tmp, False, architecture="slc7_x86-64")
         log.assert_called_once_with("%s: Fetching sources from %s", "[3/16] demo@1",
                                     "https://example.com/demo-1.tar.gz")

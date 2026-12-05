@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from bits.build import SENTINEL_MAX_AGE, remove_stale_sentinels
+from bits.build.run import SENTINEL_MAX_AGE, remove_stale_sentinels
 
 OTHER = str(os.getppid())   # a live process that is not this one: another bits run
 

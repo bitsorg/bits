@@ -18,8 +18,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
 from bits.log import dieOnError, debug, error, info, warning, ProgressPrint
-from bits.build_progress import package_info, package_label
-from bits.download import download
+from bits.build.progress import package_info, package_label
+from bits.build.download import download
 from bits.utilities import call_ignoring_oserrors, symlink, short_commit_hash, asList
 from bits.checksum import parse_entry, check_file as check_file_checksum, checksum_file
 
@@ -151,7 +151,7 @@ def _ref_in_mirror(scm, reference_repo, wanted_refs):
   """True if every ref this build wants is in the mirror and means what it will.
 
   A name is only taken as cached when it is a tag and NOT also a branch: the
-  build resolves refs/heads/<tag> first (build.py, commit_hash), so for a repo
+  build resolves refs/heads/<tag> first (build/run.py, commit_hash), so for a repo
   carrying both - a release branch and a release tag of one name - the commit is
   a branch tip that moves, and a skipped fetch would build a stale one. A plain
   branch is never cached for the same reason. git only: for any other SCM we
@@ -916,7 +916,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
   ``sync_helper`` is an optional sync-backend instance (from
   ``bits.store.sync``).  When provided it is forwarded to every
   ``download()`` call so that source archives are fetched from / archived
-  to the remote store as described in ``bits.download.download``.
+  to the remote store as described in ``bits.build.download.download``.
 
   ``parallel_sources`` controls how many URLs in the ``sources:`` list are
   downloaded concurrently.  The default (1) preserves the original sequential
@@ -980,7 +980,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
   if spec.get("sources"):
     _stage_patches()
     # Resolve arch-conditional / bash-evaluated source entries before
-    # downloading.  ``architecture`` is passed in by the caller (build.py
+    # downloading.  ``architecture`` is passed in by the caller (build/run.py
     # knows raw_architecture); fall back to the env var for backwards
     # compatibility with tests and external callers, then to "".
     active_sources = active_source_entries(spec, _arch)
@@ -998,7 +998,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
 
     # Ensure source_dir exists before any download attempt.  download() only
     # creates the destination directory on a successful download (mkdir -p is
-    # part of the cp command on line 452 of download.py); an empty
+    # part of the cp command on line 452 of build/download.py); an empty
     # active_sources list or a failed download would leave source_dir absent,
     # causing _extract_source_archives to ENOENT on os.listdir.
     os.makedirs(source_dir, exist_ok=True)

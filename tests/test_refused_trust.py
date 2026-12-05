@@ -11,7 +11,8 @@ import unittest
 from argparse import Namespace
 from unittest.mock import patch
 
-from bits import build_trust, cleanup
+from bits import cleanup
+from bits.build import trusted_reuse as build_trust
 from bits.errors import Refused
 
 REFUSED = Refused("key policy /x/key-policy.json cannot be read: bad")
@@ -21,7 +22,7 @@ class RefusedTrustTest(unittest.TestCase):
   def setUp(self):
     self.work = tempfile.mkdtemp()
     self.addCleanup(shutil.rmtree, self.work, True)
-    for target in ("bits.build_trust._localize_manifest",
+    for target in ("bits.build.trusted_reuse._localize_manifest",
                    "bits.gc._localize_manifest"):
       p = patch(target, return_value="m.json")
       p.start()

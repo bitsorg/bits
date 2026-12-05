@@ -28,7 +28,7 @@ try:
 except ImportError:
     _HAVE_BOTOCORE = False
 from bits.store.sync import _source_remote_path
-from bits.download import download, getUrlChecksum, fixUrl
+from bits.build.download import download, getUrlChecksum, fixUrl
 
 
 # ---------------------------------------------------------------------------
@@ -398,8 +398,8 @@ class DownloadSyncHelperTest(unittest.TestCase):
 
     # Tests
     # -----
-    @patch("bits.download.check_file", return_value=None)
-    @patch("bits.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
     def test_no_sync_helper_still_works(self, _exec, _check):
         """Without sync_helper, download() behaves exactly as before."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -408,8 +408,8 @@ class DownloadSyncHelperTest(unittest.TestCase):
             download(TEST_URL, os.path.join(tmp, "dest"), tmp, sync_helper=None)
             _check.assert_called_once()
 
-    @patch("bits.download.check_file", return_value=None)
-    @patch("bits.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
     def test_local_cache_hit_skips_store_interaction(self, _exec, _check):
         """When the local cache already has the file, the sync helper is untouched."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -421,8 +421,8 @@ class DownloadSyncHelperTest(unittest.TestCase):
             mock_helper.fetch_source_from.assert_not_called()
             mock_helper.upload_source.assert_not_called()
 
-    @patch("bits.download.check_file", return_value=None)
-    @patch("bits.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
     def test_remote_store_hit_skips_upstream_and_upload(self, _exec, _check):
         """On local cache miss + remote store hit, upstream is not contacted and
         upload_source is not called (file is already in the store)."""
@@ -448,8 +448,8 @@ class DownloadSyncHelperTest(unittest.TestCase):
             # Already in the store — must not re-upload.
             mock_helper.upload_source.assert_not_called()
 
-    @patch("bits.download.check_file", return_value=None)
-    @patch("bits.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
     def test_upstream_download_triggers_upload(self, _exec, _check):
         """After a successful upstream download, upload_source() archives it."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -460,7 +460,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
             mock_helper = MagicMock()
             mock_helper.fetch_source_from.return_value = False  # remote store miss
 
-            with patch.dict("bits.download.downloadHandlers",
+            with patch.dict("bits.build.download.downloadHandlers",
                             {"https": self._fake_download_handler(TEST_FILENAME)}):
                 download(TEST_URL, os.path.join(tmp, "dest"), tmp,
                          sync_helper=mock_helper)
@@ -472,8 +472,8 @@ class DownloadSyncHelperTest(unittest.TestCase):
                 expected_cached_file, TEST_URL_HASH, TEST_FILENAME,
             )
 
-    @patch("bits.download.check_file", return_value=None)
-    @patch("bits.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
     def test_fetch_order_remote_before_upstream(self, _exec, _check):
         """fetch_source must be tried BEFORE the upstream downloadHandler."""
         call_order = []
@@ -496,7 +496,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
             mock_helper = MagicMock()
             mock_helper.fetch_source_from.side_effect = tracking_fetch
 
-            with patch.dict("bits.download.downloadHandlers",
+            with patch.dict("bits.build.download.downloadHandlers",
                             {"https": tracking_upstream}):
                 download(TEST_URL, os.path.join(tmp, "dest"), tmp,
                          sync_helper=mock_helper)

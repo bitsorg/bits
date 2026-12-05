@@ -152,7 +152,7 @@ class PrintPlanTest(unittest.TestCase):
       plan.print_plan(rows, store_checked=False)
     self.assertIn("remote store not checked", b.call_args[0][0] % b.call_args[0][1:])
     with patch("bits.plan.banner") as b, \
-         patch("bits.build_trust._try_import_trust", return_value=None):
+         patch("bits.build.trusted_reuse._try_import_trust", return_value=None):
       plan.print_plan(rows, store_checked=None)
     text = b.call_args[0][0] % b.call_args[0][1:]
     self.assertIn("no remote store used", text)
@@ -203,7 +203,7 @@ class ListingsTest(unittest.TestCase):
     open(os.path.join(d, "zlib-1.3-1.%s.tar.gz" % ARCH), "w").close()
     specs = {"zlib": _spec(), "curl": _spec(package="curl", remote_hashes=["cc" + "0" * 38])}
     args = SimpleNamespace(defaults=["release"], architecture=ARCH)
-    with patch("bits.build.storeHook"), patch("bits.hashing.storeHashes"):
+    with patch("bits.build.run.storeHook"), patch("bits.hashing.storeHashes"):
       keys = plan._foreseen(["zlib", "curl"], specs, args, "slc9_x86-64", work, False)
     self.assertEqual(keys, [(ARCH, "cc" + "0" * 38)])
 
@@ -252,7 +252,7 @@ class PlanBuildTest(unittest.TestCase):
     args = types.SimpleNamespace(defaults=["release"], architecture=ARCH)
     cfg = types.SimpleNamespace(require_signed_reuse=False, reuse_overlay=None)
     store = types.SimpleNamespace(writeStore="b3://bucket")
-    with patch("bits.build.storeHook"), patch("bits.hashing.storeHashes"), \
+    with patch("bits.build.run.storeHook"), patch("bits.hashing.storeHashes"), \
          patch("bits.plan.banner"):
       rows = plan.plan_build(["a", "b"], specs, args, tempfile.mkdtemp(), store, "x86_64",
                              cfg, lambda: {})

@@ -48,7 +48,7 @@ fields as additive and key off ``schema_version``.
       "schema_version":    int,         # this implementation writes 4
       "bits_version":      str,         # bits package version (or "unknown")
       "bits_dist_hash":    str,         # BITS_DIST_HASH env var
-      "build_epoch":       int,         # src/bits/build_epoch.py at build time
+      "build_epoch":       int,         # src/bits/build/epoch.py at build time
       "created_at":        ISO-8601,
       "updated_at":        ISO-8601,
       "status":            "in_progress" | "complete" | "failed",
@@ -171,7 +171,7 @@ except ImportError:
     __version__ = None
 
 from bits.arch import effective_arch
-from bits.build_epoch import BUILD_EPOCH
+from bits.build.epoch import BUILD_EPOCH
 from bits.files import write_atomic
 from bits.log import debug, warning
 from bits.utilities import resolve_store_path, tarball_name
@@ -272,7 +272,7 @@ def _source_entries(spec: dict) -> list:
         return []
     try:
         from os.path import basename
-        from bits.download import getUrlChecksum
+        from bits.build.download import getUrlChecksum
         from bits.store.sync import _source_remote_path
     except Exception:  # noqa: BLE001
         # Without these helpers the entries are written with no store path.
@@ -556,7 +556,7 @@ class BuildManifest:
         Parameters
         ----------
         spec:
-            The spec dict for the package (as used throughout build.py).
+            The spec dict for the package (as used throughout build/run.py).
         outcome:
             One of ``"already_installed"``, ``"from_store"``,
             ``"built_from_source"``.

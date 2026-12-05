@@ -272,7 +272,7 @@ class DualDelegationTestCase(unittest.TestCase):
 
 class RemoteSyncBaseContractTestCase(unittest.TestCase):
     """The RemoteSync base gives every backend the store-metadata queries, so
-    build.py can call them on any sync helper without hasattr/getattr guards."""
+    build/run.py can call them on any sync helper without hasattr/getattr guards."""
 
     def test_backends_default_metadata_to_empty(self):
         for backend in (sync.NoRemoteSync(), _BareReader()):

@@ -10,7 +10,7 @@ from os import makedirs, readlink
 from os.path import dirname, join
 
 from bits.arch import effective_arch
-from bits.build_trust import trusted_reuse_records
+from bits.build.trusted_reuse import trusted_reuse_records
 from bits.log import debug, dieOnError, warning
 from bits.store.rev_index import REVISION_TOKEN_PATTERN
 from bits.utilities import (

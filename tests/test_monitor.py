@@ -157,7 +157,7 @@ class StartSiteTests(unittest.TestCase):
         # The monitor must start for sequential builds too: its start used to sit
         # inside `if args.builders > 1`, so plain builds never pushed anything.
         import ast, inspect
-        from bits import build
+        from bits.build import run as build
         # doBuild calls start_host_monitor, which calls start_monitor: neither under builders.
         for function, called in ((build.doBuild, "start_host_monitor"),
                                  (build.start_host_monitor, "start_monitor")):

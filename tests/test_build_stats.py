@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """
-Tests for src/bits/build_stats.py — the self-tuning resource-stats loop
+Tests for src/bits/build/stats.py — the self-tuning resource-stats loop
 that feeds the --builders scheduler's ResourceManager.
 """
 
@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits import build_stats as bs
+from bits.build import stats as bs
 from bits.resource_manager import ResourceManager
 
 
@@ -149,7 +149,7 @@ class TestTuningReport(unittest.TestCase):
         # = (cpu/100) * n, duration = n.
         return [{"rss": 10, "cpu": cpu, "time": t} for t in range(1, n + 1)]
 
-    @patch("bits.build_stats.multiprocessing.cpu_count", return_value=4)
+    @patch("bits.build.stats.multiprocessing.cpu_count", return_value=4)
     def test_high_util_no_headroom(self, _cc):
         sd = _write_trace(self.dir, "root", self._ramp(400, 10))   # 4 cores * 10s
         rep = bs.tuning_report({"root": sd}, wall_seconds=10, builders=2,
@@ -158,7 +158,7 @@ class TestTuningReport(unittest.TestCase):
         self.assertAlmostEqual(rep["cpu_utilisation"], 1.0, places=2)
         self.assertIn("good", rep["recommendation"].lower())
 
-    @patch("bits.build_stats.multiprocessing.cpu_count", return_value=4)
+    @patch("bits.build.stats.multiprocessing.cpu_count", return_value=4)
     def test_low_util_busy_slots_suggests_oversubscribe(self, _cc):
         # Two packages run almost the whole wall (slots full) but each uses ~1
         # core → cores idle → suggest higher --oversubscribe.
@@ -172,7 +172,7 @@ class TestTuningReport(unittest.TestCase):
         self.assertGreater(rep["suggested"]["oversubscribe"], 1.25)
         self.assertEqual(rep["suggested"]["builders"], 2)
 
-    @patch("bits.build_stats.multiprocessing.cpu_count", return_value=4)
+    @patch("bits.build.stats.multiprocessing.cpu_count", return_value=4)
     def test_low_util_empty_slots_suggests_more_builders(self, _cc):
         # One short package on a 4-builder run → slots mostly empty → DAG-bound
         # → suggest more --builders.
@@ -189,7 +189,7 @@ class TestTuningReport(unittest.TestCase):
         sd = _write_trace(self.dir, "x", self._ramp(100, 5))
         self.assertIsNone(bs.tuning_report({"x": sd}, 0, 4, 32, 1.0))
 
-    @patch("bits.build_stats.multiprocessing.cpu_count", return_value=4)
+    @patch("bits.build.stats.multiprocessing.cpu_count", return_value=4)
     def test_tuning_embedded_in_stats_file(self, _cc):
         sd = _write_trace(self.dir, "root", self._ramp(100, 50))
         rep = bs.tuning_report({"root": sd}, wall_seconds=100, builders=2,

@@ -231,13 +231,13 @@ def _emit_json(rows: List[dict], architecture: str) -> None:
 
 def doStatus(args, parser) -> None:
   """Resolve the dependency tree and report the build state of each package."""
-  # Deferred heavy imports (build.py pulls in jinja2, analytics, etc.)
-  from bits.build import (
+  # Deferred heavy imports (build/run.py pulls in jinja2, analytics, etc.)
+  from bits.build.run import (
       _apply_pip_build, _apply_source_mode, _pip_build, _source_mode,
       hash_local_changes, prepare_hash_inputs, storeHook)
-  from bits.build_options import defaults_store_url
+  from bits.build.options import defaults_store_url
   from bits.hashing import storeHashes
-  from bits.build_config import BuildConfig
+  from bits.build.config import BuildConfig
   from bits.log import dieOnError
 
   source_root = getattr(args, "symlinkPackagesFrom", None)
@@ -276,7 +276,7 @@ def doStatus(args, parser) -> None:
         - frozenset(args.noDevel)
     )
     devel_pkgs = frozenset(buildOrder) & devel_candidates
-    # Warn on case mismatches (mirroring build.py's dieOnError check)
+    # Warn on case mismatches (mirroring build/run.py's dieOnError check)
     upper_candidates = {d.upper() for d in devel_candidates}
     upper_pkgs = {p for p in buildOrder if p.upper() in upper_candidates}
     mismatched = upper_pkgs - devel_pkgs

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 """`view: true` — recipe flag that makes `bits enter/setenv <pkg>` auto-collapse
-onto the merged view. The flag is parsed into the spec (build.py exports it as
+onto the merged view. The flag is parsed into the spec (build/run.py exports it as
 BITS_MODULE_VIEW) and ModuleRecipe's GenerateModule emits `setenv BITS_VIEW 1`."""
 
 import os

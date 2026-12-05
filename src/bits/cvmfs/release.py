@@ -291,7 +291,7 @@ def main(argv=None):
              manifest["build_id"], arch, len(packages),
              ", ".join(manifest["requested_packages"]) or "?")
         if a.trust_manifest:
-            from bits.build_trust import load_trusted_reuse_index
+            from bits.build.trusted_reuse import load_trusted_reuse_index
             names = lambda v: [n.strip() for n in str(v or "").split(",") if n.strip()]
             check_signed(packages, load_trusted_reuse_index(
                 names(a.trust_manifest), work, names(a.trust_groups) if a.trust_groups else None)[0])

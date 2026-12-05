@@ -8,7 +8,7 @@ import os
 import time
 
 from bits import fetch_cache
-from bits.build_trust import stores_trust_manifest_srcs, trust_arches
+from bits.build.trusted_reuse import stores_trust_manifest_srcs, trust_arches
 from bits.log import banner, debug, dieOnError, warning
 import argparse
 import multiprocessing
@@ -225,13 +225,13 @@ def resolve_run_options(args, defaultsMeta):
   # The sandbox, when --sandbox is not given: $BITS_SANDBOX, else the defaults'
   # `sandbox:` (on/off), turns on sandbox-exec for a macOS build outside Docker.
   if getattr(args, "sandbox", None) is None:
-    from bits.sandbox import default_mode
+    from bits.build.sandbox import default_mode
     args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), system_option(defaultsMeta, "sandbox", None),
                                 bool(getattr(args, "docker", False)))
   # A sandbox that cannot run, or a path its profile cannot hold: said now, not at
   # the first package built.
   if not args.dryRun:
-    from bits.sandbox import refusal_at_start
+    from bits.build.sandbox import refusal_at_start
     _why = refusal_at_start(args)
     dieOnError(bool(_why), "sandbox: %s" % _why)
   # The cache of sources builds download themselves (issue #129), if any.

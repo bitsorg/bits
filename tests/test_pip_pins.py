@@ -95,7 +95,7 @@ class DoFinalSyncTest(unittest.TestCase):
   def test_pip_source_recorded(self):
     from types import SimpleNamespace
     from unittest import mock
-    from bits import build
+    from bits.build import run as build
     work = tempfile.mkdtemp()
     self.addCleanup(lambda: __import__("shutil").rmtree(work))
     spec = {"package": "six", "version": "1.17.0", "revision": "1", "hash": "h" * 40,

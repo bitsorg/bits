@@ -22,7 +22,7 @@ module provides that ``(version -> {revision -> hash})`` map from two sources:
    even though versions may contain ``-``.
 
 This module is pure (no S3, no filesystem). The S3 list/get/put and the revision
-counter wiring live in sync.py / build.py respectively.
+counter wiring live in sync.py / build/run.py respectively.
 """
 
 import re

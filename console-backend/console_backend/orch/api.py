@@ -505,7 +505,7 @@ def _with_phases(conn, rows):
 
 async def _with_progress(rows):
     """Each running build of *rows* with its progress, as its job pushes it
-    (build_progress.py); without, when that is off or does not answer."""
+    (build/progress.py); without, when that is off or does not answer."""
     url = _m().settings.metrics_url
     running = [r["pipeline"] for r in rows if r.get("outcome") in ("running", None)]
     if not (url and running):

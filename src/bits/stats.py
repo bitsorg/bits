@@ -6,7 +6,7 @@
 Reads the resource data produced when monitoring is active:
 
 * ``<work_dir>/LOGS/<arch>/bits_build_stats.json`` — per-package peaks (cpu, rss, time) plus
-  the machine's total schedulable resources (written by ``build_stats.py``).
+  the machine's total schedulable resources (written by ``build/stats.py``).
 * ``<work_dir>/SPECS/<arch>/<pkg>/<ver-rev>/<pkg>.json`` — the per-package
   time-series trace (one sample per second). Used, when present, to derive the
   *average* CPU (not just the peak) and the peak thread count.
@@ -20,7 +20,7 @@ import os
 from glob import glob
 from os.path import join, isfile
 
-from bits.build_stats import default_stats_path, STATS_FILENAME, parse_trace
+from bits.build.stats import default_stats_path, STATS_FILENAME, parse_trace
 from bits.errors import BitsError
 from bits.log import info
 from bits.utilities import human_bytes

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits.sandbox import CREDENTIAL_PATHS, make_sbpl_profile
+from bits.build.sandbox import CREDENTIAL_PATHS, make_sbpl_profile
 
 
 class CredentialReadTest(unittest.TestCase):

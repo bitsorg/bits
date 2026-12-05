@@ -397,7 +397,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
 
         A hash directory can legitimately hold more than one tarball: the upload
         HEAD-skip is keyed on hash AND file name, so a hash that was once uploaded
-        under two revision labels keeps both (see build.py). Returning glob()[0]
+        under two revision labels keeps both (see build/run.py). Returning glob()[0]
         therefore picked an arbitrary one, while sync.py uploads the object named
         from ver_rev(spec) — so the BOM could record the checksum of one file while
         the store received the other. That is a manifest/store sha256 mismatch

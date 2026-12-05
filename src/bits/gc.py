@@ -195,7 +195,7 @@ def _localize_manifest(src, work_dir):
     fetch raises, never falls back to an older copy (whose roots would miss
     what was certified since): the caller refuses to sweep.
     """
-    from bits.download import fetch_signed_manifest
+    from bits.build.download import fetch_signed_manifest
     return fetch_signed_manifest(src, os.path.join(work_dir, "MANIFESTS", "gc"), work_dir)
 
 

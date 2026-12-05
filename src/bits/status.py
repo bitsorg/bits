@@ -41,14 +41,14 @@ from bits.defaults import parseDefaults, readDefaults, validateDefaults
 from bits.arch import compute_combined_arch, compute_own_hash_arch, effective_arch
 from bits.cmd import DockerRunner
 from bits.store.rev_index import REVISION_TOKEN_PATTERN
-from bits.workarea import updateReferenceRepoSpec
+from bits.build.workarea import updateReferenceRepoSpec
 
-# NOTE: bits.build is imported lazily inside resolve_specs() to avoid pulling
+# NOTE: bits.build.run is imported lazily inside resolve_specs() to avoid pulling
 # in jinja2, analytics, and other heavy initialisation at import time (which
 # would slow down `bits status` startup and break test isolation).
 
 
-# ── Inlined helpers (copied from build.py to avoid the heavy import) ───────────
+# ── Inlined helpers (copied from the build to avoid the heavy import) ──────────────
 
 def _readHashFile(fn: str) -> str:
     """Read a .build-hash sentinel file; return "0" if absent."""
@@ -231,7 +231,7 @@ def _classify(spec: dict, work_dir: str, architecture: str,
         return LOCAL_CHECKOUT
 
     if symlink_cfg is not None:
-        from bits.reuse_symlinks import select_symlink_package, matching_local_install
+        from bits.build.reuse_symlinks import select_symlink_package, matching_local_install
         match = select_symlink_package(spec, symlink_cfg, architecture)
         if match:
             spec["hash"] = match["hash"]
@@ -292,8 +292,8 @@ def resolve_specs(args, parser):
     """The specs of *args.pkgname* resolved exactly as ``bits build`` resolves them
     (providers, defaults, overrides, pins; system checks only with --docker), and
     the context that came with them. Also used by ``bits upgrade``."""
-    # Deferred heavy imports (build.py pulls in jinja2, analytics, etc.)
-    from bits.build import (
+    # Deferred heavy imports (build/run.py pulls in jinja2, analytics, etc.)
+    from bits.build.run import (
         add_initdotsh_hash_marker, apply_defaults_legacy_initdotsh,
         providers_and_defaults, resolve_defaults_variables, resolve_initdotsh_mode)
     from bits.repo_provider import announce_providers

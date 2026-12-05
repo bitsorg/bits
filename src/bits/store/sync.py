@@ -546,7 +546,7 @@ class MultiRemoteSync(RemoteSync):
   Only freshly-built packages are uploaded. A package recalled from a read
   store carries a non-empty ``spec["cachedTarball"]``; uploading it would
   duplicate an artifact that already lives on a read store. This mirrors
-  build.py's own "built_from_source" vs "from_store" distinction.
+  build/run.py's own "built_from_source" vs "from_store" distinction.
   """
 
   def __init__(self, readers, writers) -> None:
@@ -559,7 +559,7 @@ class MultiRemoteSync(RemoteSync):
   def remoteStore(self):
     return ",".join(str(getattr(r, "remoteStore", "") or "") for r in self.readers)
 
-  # build.py both reads and writes syncHelper.writeStore (the development-package
+  # build/run.py both reads and writes syncHelper.writeStore (the development-package
   # path sets it to "" to disable uploads), so proxy it onto every writer.
   @property
   def writeStore(self):
@@ -1803,7 +1803,7 @@ class Boto3RemoteSync(RemoteSync):
     # Hash-only store: the store keeps ONLY the content-addressed
     # tarball. No version-link or dist-symlink objects are written any more — the
     # local version/dist layout is reconstructed on the node from the graph
-    # (build.py create_version_link / createDistLinks) and the revision history
+    # (the build's create_version_link / createDistLinks) and the revision history
     # comes from the signed common manifest + the rev-index marker written above.
     # This removes the whole class of pointer-consistency bugs (one-sided state,
     # dist "Conflicts detected", orphan links) outright: an object either exists

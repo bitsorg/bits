@@ -14,7 +14,7 @@ signs the manifests, and the certified set changes only through it:
 
 The marker is not signed. It makes bits do less (open no merge request, sign
 nothing), except that a build through bits-store of an architecture with no manifest
-yet goes on, reusing nothing (build.py). A console a token is sent to never comes from it.
+yet goes on, reusing nothing (build/run.py). A console a token is sent to never comes from it.
 """
 
 import json

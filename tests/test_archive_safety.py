@@ -9,7 +9,7 @@ import tarfile
 import tempfile
 import unittest
 
-from bits.workarea import _assert_safe_archive_members
+from bits.build.workarea import _assert_safe_archive_members
 
 
 def _make_tar(path, members):

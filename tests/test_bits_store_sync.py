@@ -317,7 +317,7 @@ class BitsStoreSyncTest(StandIn):
     self.assertEqual(helper.list_store_tarballs(ARCH, H2), [NAME])
 
   def test_signed_manifests_are_asked_of_the_service(self):
-    from bits.build_trust import _store_container_root
+    from bits.build.trusted_reuse import _store_container_root
     self.assertEqual(_store_container_root("bits-store+https://store.example.org/store"),
                      "https://store.example.org")
     self.assertIsNone(_store_container_root("bits-store+ftp://x/store"))

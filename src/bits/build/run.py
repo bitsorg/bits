@@ -34,27 +34,27 @@ from bits.git import Git, git
 from bits.sl import Sapling
 from bits.scm import SCMError
 from bits.store.sync import NoRemoteSync, remote_from_url
-from bits.build_config import BuildConfig
+from bits.build.config import BuildConfig
 from bits import plan as _plan
 from bits import fetch_cache
-from bits.build_checksums import _download_time_mode, run_checksum_phase
-from bits.build_failure import report_build_failure, report_failure_summary
-from bits.build_trust import trusted_reuse_index
-from bits.build_options import (
+from bits.build.checksums import _download_time_mode, run_checksum_phase
+from bits.build.failure import report_build_failure, report_failure_summary
+from bits.build.trusted_reuse import trusted_reuse_index
+from bits.build.options import (
     resolve_publish_templates, resolve_resource_options, resolve_reuse_policy, resolve_reuse_source,
     resolve_run_options, resolve_scheduling_options, resolve_store_options, resolve_trust_options,
     system_option, truthy)
-from bits.build_revision import create_version_link, pick_revision
-from bits.build_package import (
+from bits.build.revision import create_version_link, pick_revision
+from bits.build.package import (
     make_own_paths, package_build_command, package_environment, prepare_build_script)
 from bits.utilities import readHashFile, remove_build_dirs
 from bits.manifest import _record_package
-from bits.build_reuse import (
+from bits.build.reuse import (
     find_reusable_tarball, requeue_skipped_dependencies, reuse_from_overlay,
     reuse_from_symlinks, use_installed_or_clear)
-from bits.build_progress import BuildProgress, package_info, package_label, set_package_progress
+from bits.build.progress import BuildProgress, package_info, package_label, set_package_progress
 from dataclasses import dataclass, field
-from bits.workarea import (logged_scm, updateReferenceRepoSpec,
+from bits.build.workarea import (logged_scm, updateReferenceRepoSpec,
                                    checkout_sources, fetch_window)
 try:
   from bits.resource_monitor import run_monitor_on_command
@@ -255,7 +255,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
   """Background task: prefetch the prebuilt tarball + all source archives.
 
   Uses the sentinel-file mechanism (``<path>.downloading`` files; see
-  ``bits.download``) so that the main build loop can detect
+  ``bits.build.download``) so that the main build loop can detect
   in-progress downloads and wait for completion.
 
   Sentinel for the tarball: ``<tar_hash_dir>.downloading``.
@@ -274,7 +274,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
   KeyError: prefetch is a best-effort speedup, the main loop fetches the tarball
   synchronously anyway.
   """
-  from bits.download import _acquire_download, _wait_for_sentinel, download
+  from bits.build.download import _acquire_download, _wait_for_sentinel, download
   from bits.checksum import parse_entry as _pe
 
   if not spec.get("hash"):
@@ -311,7 +311,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
   # concurrent prefetch threads coordinate automatically. The entries are
   # resolved exactly as checkout_sources resolves them ((arch)url gates,
   # $(...) expressions), for the raw build architecture it uses.
-  from bits.workarea import active_source_entries
+  from bits.build.workarea import active_source_entries
   # Same source-upload gate as checkout_sources: prefetch may be the first
   # fetch of an upstream archive, and a redistribution-forbidden source must
   # not be archived to a (possibly world-readable) store from here either.
@@ -992,7 +992,7 @@ def remove_stale_sentinels(work_dir):
   container reuses it), or older than a waiter waits. Another bits run's, on this host
   and in this PID namespace, is kept. Sentinels sit at SOURCES/cache/<h2>/<sum>/<file>
   and TARS/<arch>/store/<h2>/<hash>."""
-  from bits.download import _sentinel_is_stale
+  from bits.build.download import _sentinel_is_stale
   for pattern in (os.path.join(work_dir, "SOURCES", "cache", "*", "*", "*.downloading"),
                   os.path.join(work_dir, "TARS", "*", "store", "*", "*.downloading")):
     for sentinel in glob(pattern):
@@ -1675,7 +1675,7 @@ def make_scheduler(args, cfg, buildOrder, workDir):
     # precedence and work regardless of the flag.
     if cfg.auto_resources:
       if not args.resources:
-        from bits.build_stats import autoload_stats_path
+        from bits.build.stats import autoload_stats_path
         _auto_stats = autoload_stats_path(workDir, args.architecture)
         if _auto_stats:
           args.resources = _auto_stats
@@ -2265,7 +2265,7 @@ def run_scheduled_builds(args, cfg, scheduler, monitoredDirs, workDir):
   _tuning = None
   if args.resourceMonitoring and monitoredDirs:
     try:
-      from bits.build_stats import aggregate_and_write, tuning_report, default_stats_path
+      from bits.build.stats import aggregate_and_write, tuning_report, default_stats_path
       _tuning = tuning_report(monitoredDirs, _run_wall, args.builders, args.jobs,
                               cfg.oversubscribe)
       aggregate_and_write(workDir, monitoredDirs, tuning=_tuning, arch=args.architecture)
@@ -2450,7 +2450,7 @@ def doBuild(args, parser):
 
   # Snapshot the resolved build knobs now that the resolution phase above has
   # settled them, so downstream reads use typed cfg.<knob> instead of repeating
-  # getattr(args, …, default). See build_config.py.
+  # getattr(args, …, default). See build/config.py.
   cfg = BuildConfig.from_args(args)
 
   syncHelper = open_stores(args)
@@ -2554,7 +2554,7 @@ def doBuild(args, parser):
       args, cfg, specs, buildOrder, _states, syncHelper, workDir, raw_architecture)
 
   # Default build_family for the final banner, matching the in-loop formula
-  # (build.py sets it per-package below). Needed so a reused/skipped MAIN package
+  # (build/run.py sets it per-package below). Needed so a reused/skipped MAIN package
   # does not leave mainBuildFamily unset; the in-loop assignment overrides it
   # whenever the main package is actually built.
   _mdp = getattr(args, "develPrefix", develPackageBranch)

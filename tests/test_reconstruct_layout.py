@@ -10,7 +10,7 @@ import tempfile
 import types
 import unittest
 
-from bits.build import (
+from bits.build.run import (
     reconstruct_local_layout, create_version_link, createDistLinks,
 )
 

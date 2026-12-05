@@ -11,7 +11,7 @@ import unittest
 from argparse import Namespace
 from unittest.mock import MagicMock, patch
 
-from bits.build import build_work_dir, remove_build_dirs, runBuildCommand
+from bits.build.run import build_work_dir, remove_build_dirs, runBuildCommand
 
 ARCH = "slc7_x86-64"
 HASH = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
@@ -117,10 +117,10 @@ class BuiltPackageCleanupTest(unittest.TestCase):
         sched = Namespace(buildFailures=[], errors={}, buildFailuresLock=threading.Lock(),
                           log=MagicMock())
         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
-             patch("bits.build.execute",
+             patch("bits.build.run.execute",
                    side_effect=lambda cmd, printer, **kw: printer("bits:stage:recipe") or rc), \
-             patch("bits.build_failure.detectArch", return_value=ARCH), \
-             patch("bits.build.doFinalSync") as sync, \
+             patch("bits.build.failure.detectArch", return_value=ARCH), \
+             patch("bits.build.run.doFinalSync") as sync, \
              patch("bits.monitor.note_build"):
             runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None,
                             self.dir, self.dir, None)

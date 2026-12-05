@@ -5,7 +5,7 @@
 
 Each test class corresponds to one reported finding:
 
-  F3 – sandbox.py: make_sbpl_profile rejects builddir containing '"'
+  F3 – build/sandbox.py: make_sbpl_profile rejects builddir containing '"'
   F4 – publish.py: _pkg_id replaces '/' in package (keeps it a single path segment)
   F6 – publish.py: _find_installroot rejects package names that escape work_dir
 """
@@ -28,21 +28,21 @@ class TestSbplProfileRejectsBadBuilddir(unittest.TestCase):
     """
 
     def test_double_quote_in_builddir_raises(self):
-        from bits.sandbox import make_sbpl_profile
+        from bits.build.sandbox import make_sbpl_profile
         with self.assertRaises(ValueError) as ctx:
             make_sbpl_profile(allow_network=False, builddir='/tmp/x"evil')
         self.assertIn('"', str(ctx.exception))
 
     def test_injection_attempt_raises(self):
         """A crafted path designed to widen the sandbox must be rejected."""
-        from bits.sandbox import make_sbpl_profile
+        from bits.build.sandbox import make_sbpl_profile
         crafted = '/tmp/x") (allow file-write* (subpath "/etc'
         with self.assertRaises(ValueError):
             make_sbpl_profile(allow_network=False, builddir=crafted)
 
     def test_clean_path_still_works(self):
         """Normal workDir paths must continue to produce a valid profile."""
-        from bits.sandbox import make_sbpl_profile
+        from bits.build.sandbox import make_sbpl_profile
         path = make_sbpl_profile(allow_network=False, builddir="/sw/slc8")
         try:
             with open(path) as fh:
@@ -54,7 +54,7 @@ class TestSbplProfileRejectsBadBuilddir(unittest.TestCase):
 
     def test_path_with_space_still_works(self):
         """Spaces in the workDir path are not dangerous for SBPL and must work."""
-        from bits.sandbox import make_sbpl_profile
+        from bits.build.sandbox import make_sbpl_profile
         path = make_sbpl_profile(allow_network=False, builddir="/home/user/my build")
         try:
             with open(path) as fh:

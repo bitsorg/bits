@@ -20,6 +20,8 @@ the golden hashes in tests/test_build.py, which that commit updates.
 import hashlib
 import os
 
+from bits import paths
+
 BUILD_EPOCH = 0
 
 # The bits files that shape what a build produces.
@@ -28,11 +30,11 @@ COVERED = (
   "initdotsh.py",
   "relativize-configs.sh",
   "relocate-references.sh",
-  "reuse_symlinks.py",
+  "build/reuse_symlinks.py",
   "relocate-me.sh",
   "view-list.sh",
 )
-# Not covered, because it changes too often for a checksum: build.py, which
+# Not covered, because it changes too often for a checksum: build/run.py, which
 # fills in the build script (the template parameters and buildEnvironment) and
 # the container settings. A change there that alters builds bumps BUILD_EPOCH
 # by review, not by this check.
@@ -61,12 +63,13 @@ COVERED = (
 # relocate-me.sh takes an entry's directory without forking dirname: relocation is unchanged.
 # The helper scripts are found through BITS_HELPERS_DIR, the same files: builds are unchanged.
 # The package is src/bits, imported as bits; the covered files are named without a directory: unchanged.
-COVERED_SHA256 = "8c3a9de62de8660e00d973b88da30e6b07de396ae13ca8a0c0bd1d54f39ef714"
+# reuse_symlinks.py is build/reuse_symlinks.py and finds its script through paths: unchanged.
+COVERED_SHA256 = "08d76c303f568e1fbad79709549ff59835c7dc068bd43286fc5223f77fd80562"
 
 
 def covered_sha256(root=None):
-  """sha256 over COVERED (each name and its content), beside this module."""
-  root = root or os.path.dirname(os.path.abspath(__file__))
+  """sha256 over COVERED (each name and its content), in the package directory."""
+  root = root or paths.PACKAGE_DIR
   h = hashlib.sha256()
   for rel in COVERED:
     with open(os.path.join(root, rel), "rb") as fh:

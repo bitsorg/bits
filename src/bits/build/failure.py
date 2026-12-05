@@ -308,7 +308,7 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
       buildErrMsg += f"\n{bold}After the recipe, bits' build script printed:{reset}\n"
       buildErrMsg += "".join("    %s\n" % ln for ln in after)
   if err:
-    from bits.sandbox import failure_hint
+    from bits.build.sandbox import failure_hint
     hint = failure_hint(build_command)
     if hint:
       buildErrMsg += f"\n{bold}Sandbox:{reset}\n  {hint}\n"

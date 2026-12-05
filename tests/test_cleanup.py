@@ -723,7 +723,7 @@ class MarkInStoreTest(unittest.TestCase):
     """doFinalSync marks a tarball the write store has, so prune may drop the local copy."""
 
     def _sync(self, write_store, private=None, taken=None):
-        from bits import build
+        from bits.build import run as build
         wd = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, wd, True)
         h = "ab" + "c" * 38
@@ -750,7 +750,7 @@ class MarkInStoreTest(unittest.TestCase):
     def test_the_sentinel_stands_beside_the_install_tree(self):
         # A shared family package's sentinel: share/externals/A/1-1, not <build arch>/A/1-1.
         # NEGATIVE CONTROL: pass args.architecture and no family and this fails.
-        from bits import build
+        from bits.build import run as build
         wd = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, wd, True)
         spec = {"package": "A", "version": "1", "revision": "1", "hash": "ab" + "c" * 38,
@@ -797,7 +797,7 @@ class PublishRecordRefreshTest(unittest.TestCase):
             with open(os.path.join(destDir, dest_filename), "w") as fh:
                 json.dump(rec, fh)
             return True
-        with patch("bits.download.downloadUrllib2", side_effect=fake):
+        with patch("bits.build.download.downloadUrllib2", side_effect=fake):
             mark_published_from(work, "https://cvmfs.example/cvmfs-status.json")
         self.assertTrue(os.path.exists(published_marker_path(work, "x86_64-el9", "zlib", "1.3-2")))
 
@@ -890,7 +890,7 @@ class RetentionEmptySetTest(unittest.TestCase):
         old = time.time() - 30 * 86400
         os.utime(tree, (old, old))
         args = Namespace(workDir=work, dryRun=False, retainStore="b3://s", graceDays=1.0)
-        with patch("bits.build_trust.derive_trust_manifest_srcs",
+        with patch("bits.build.trusted_reuse.derive_trust_manifest_srcs",
                    return_value=["b3://s/MANIFESTS/common-manifest-%s.json" % ARCH]), \
              patch("bits.gc._localize_manifest", return_value="m.json"), \
              patch("bits.trust.signatures.trusted_records", return_value=("kid", [])):
@@ -898,7 +898,7 @@ class RetentionEmptySetTest(unittest.TestCase):
                 cleanup.retention_sweep(args, None)
         self.assertTrue(os.path.isdir(tree))
         shared = "b3://s/MANIFESTS/common-manifest-shared.json"       # another arch's is not
-        with patch("bits.build_trust.derive_trust_manifest_srcs",
+        with patch("bits.build.trusted_reuse.derive_trust_manifest_srcs",
                    return_value=["b3://s/MANIFESTS/common-manifest-%s.json" % ARCH, shared]), \
              patch("bits.gc._localize_manifest", side_effect=lambda s, w: s), \
              patch("bits.trust.signatures.trusted_records", side_effect=lambda p: (

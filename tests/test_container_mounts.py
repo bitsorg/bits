@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from bits.build_package import container_mounts, host_dirs_read_only, make_own_paths, own_paths
+from bits.build.package import container_mounts, host_dirs_read_only, make_own_paths, own_paths
 
 ENV = {"PKGHASH": "ab12cd", "PKGNAME": "zlib", "PKGVERSION": "v1.3", "PKGREVISION": "2",
        "EFFECTIVE_ARCHITECTURE": "el9", "BITS_FETCH_CACHE": "FETCH_CACHE/el9/zlib/v1.3"}

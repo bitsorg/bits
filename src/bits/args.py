@@ -7,7 +7,7 @@ from bits.defaults import readDefaults
 from bits.arch import (detectArch, arch_distro_token, arch_machine_token,
                                normalise_arch_key, detectArchComponents,
                                apply_arch_template, qualified_arch)
-from bits.workarea import cleanup_git_log
+from bits.build.workarea import cleanup_git_log
 from bits import site
 from bits.args_common import BUILDERS_AUTO, _WarnAliasAction
 
@@ -265,7 +265,7 @@ def doParseArgs():
   # Each command's options are defined next to the command. Imported here, when
   # the parser is built: args.py itself does not depend on the command modules.
   from bits.brew_cmd import add_brew_arguments
-  from bits.build_options import add_build_arguments
+  from bits.build.options import add_build_arguments
   from bits.certify_cmd import add_certify_arguments
   from bits.checksums_cmd import add_checksums_arguments
   from bits.clean import add_clean_arguments
@@ -603,7 +603,7 @@ def _finalise_docker(args, parser):
   # --cpuset-cpus in --docker-extra-args.
   # Rootless podman can only apply limits whose cgroup controller is delegated
   # to the user; skip the others rather than fail to start the container.
-  # (build.py also runs such containers with --userns=keep-id, not --user.)
+  # (build/run.py also runs such containers with --userns=keep-id, not --user.)
   args.rootless_podman = bool(args.docker) and _is_rootless_podman()
   _ctrls = _rootless_podman_controllers() if args.rootless_podman else None
   # Podman labels containers for SELinux (docker-ce does not), which blocks
@@ -777,7 +777,7 @@ def finaliseArgs(args, parser):
 
   # ── provider_policy ──────────────────────────────────────────────────────
   # Effective provider-position policy from the --provider-policy flag, parsed
-  # into {name: "prepend"|"append"} for build.py to pass to the provider loader.
+  # into {name: "prepend"|"append"} for build/run.py to pass to the provider loader.
   args.provider_policy = _parse_provider_policy(getattr(args, "providerPolicy", None) or "")
 
   # ── from-manifest (build replay) ─────────────────────────────────────────
@@ -871,7 +871,7 @@ def finaliseArgs(args, parser):
       args.writeStore = os.environ.get("BITS_WRITE_STORE") or os.environ.get("WRITE_STORE") or ""
 
     # Explicit = came from CLI/env. If so it wins over a defaults
-    # `system: remote_store:` (applied later in build.py, where defaults load);
+    # `system: remote_store:` (applied later in build/run.py, where defaults load);
     # otherwise system.remote_store overrides the built-in arch default below.
     args.remoteStoreExplicit = bool(args.remoteStore)
 
@@ -898,7 +898,7 @@ def finaliseArgs(args, parser):
       args.writeStore = args.remoteStore
 
     # CERN S3 path-style store URLs cannot be listed; use the swift form.
-    # (Logging is not set up yet: build.py reports the rewrite.)
+    # (Logging is not set up yet: build/run.py reports the rewrite.)
     from bits.store.sync import normalise_store_url
     args.normalisedStores = []
     for _attr in ("remoteStore", "writeStore"):

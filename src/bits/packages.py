@@ -426,7 +426,7 @@ def getPackageList(packages, specs, configDir, preferSystem, noSystem,
             # influence the package's hash, so allow the user to override it.
             replacement.setdefault("version", requested_version)
             # Carry over structural keys set on the original spec earlier in
-            # getPackageList that build.py needs and that are NOT recomputed for
+            # getPackageList that build/run.py needs and that are NOT recomputed for
             # the replacement. pkgdir (the recipe directory, used for PKGDIR) is
             # mandatory — without it doBuild raises KeyError: 'pkgdir' when it
             # builds the replacement (e.g. a HomebrewRecipe shim).

@@ -23,7 +23,7 @@ from bits.utilities import resolve_tag
 from bits.defaults import resolve_pkg_family
 from bits.packages import getPackageList
 from bits.recipe import parseRecipe
-from bits.build import _pkg_install_path
+from bits.build.run import _pkg_install_path
 from bits.hashing import storeHashes
 from bits.initdotsh import generate_initdotsh
 

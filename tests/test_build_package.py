@@ -10,7 +10,8 @@ import unittest
 from argparse import Namespace
 from unittest import mock
 
-from bits import build, build_revision, build_package, build_reuse
+from bits.build import (
+    run as build, revision as build_revision, package as build_package, reuse as build_reuse)
 
 
 def a_spec(**more):
@@ -365,11 +366,11 @@ class TestReuseFromSymlinks(Settled):
 
   def reuse(self, linked, existing=None, stage=None):
     spec = self.spec()
-    with mock.patch("bits.reuse_symlinks.select_symlink_package", return_value=linked), \
-         mock.patch("bits.reuse_symlinks.matching_local_install", return_value=existing), \
-         mock.patch("bits.reuse_symlinks.stage_reused_package", side_effect=stage,
+    with mock.patch("bits.build.reuse_symlinks.select_symlink_package", return_value=linked), \
+         mock.patch("bits.build.reuse_symlinks.matching_local_install", return_value=existing), \
+         mock.patch("bits.build.reuse_symlinks.stage_reused_package", side_effect=stage,
                     return_value="/w/arch/zlib/1.3-7") as self.stage, \
-         mock.patch("bits.reuse_symlinks.stage_hook_scripts", return_value=[]), \
+         mock.patch("bits.build.reuse_symlinks.stage_hook_scripts", return_value=[]), \
          mock.patch.object(build_reuse, "dieOnError") as self.die:
       return build_reuse.reuse_from_symlinks("zlib", spec, a_cfg(symlink_policy="strict"), self.args, self.work), spec
 

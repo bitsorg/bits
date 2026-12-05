@@ -6,7 +6,7 @@ system: legacy_initdotsh: true — build.apply_defaults_legacy_initdotsh."""
 import unittest
 from types import SimpleNamespace
 
-from bits.build import apply_defaults_legacy_initdotsh as apply
+from bits.build.run import apply_defaults_legacy_initdotsh as apply
 
 
 class LegacyInitdotshFromDefaultsTestCase(unittest.TestCase):

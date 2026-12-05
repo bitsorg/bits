@@ -347,7 +347,7 @@ class BuildMonitor:
             return None
 
 
-# ── module-level convenience API (build.py uses these) ───────────────────────
+# ── module-level convenience API (build/run.py uses these) ───────────────────────
 def start_monitor(url, instance=None, interval=15.0, disk_interval=60.0,
                   sw_dir=None):
     """Create and start the process-wide monitor. No-op (returns None) without a

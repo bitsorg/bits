@@ -254,7 +254,7 @@ class MainTest(unittest.TestCase):
         reader = mock.Mock(s3=object(), remoteStore="bkt")
         with mock.patch("bits.store.sync.remote_from_url", return_value=reader), \
              mock.patch.object(rel, "find_boms", return_value=boms), \
-             mock.patch("bits.build_trust.load_trusted_reuse_index", return_value=({}, [], [])), \
+             mock.patch("bits.build.trusted_reuse.load_trusted_reuse_index", return_value=({}, [], [])), \
              mock.patch("bits.cvmfs.publish.main", side_effect=AssertionError), \
              mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(rel.main(["--pipeline", "1", "--repo", "r",

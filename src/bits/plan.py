@@ -71,7 +71,7 @@ def pick_revision(names, spec, arch, local=False, forced=None):
 
 
 def _installed(spec, work_dir, eff, rev, h):
-  from bits.build import _pkg_install_path
+  from bits.build.run import _pkg_install_path
   path = _pkg_install_path(work_dir, eff, dict(spec, revision=rev))
   if os.path.islink(path) and os.path.isdir(path):   # e.g. a CVMFS-linked install
     return True
@@ -88,7 +88,7 @@ def _installed_rev(spec, work_dir, eff, h, is_local, forced):
   no tarball only a real hash match proves reuse). Revision selection is
   pick_revision's, applied to the matching dirs as if they were tarball names, so
   the two paths agree on filtering and the lowest-revision tie-break."""
-  from bits.build import _pkg_install_path, readHashFile
+  from bits.build.run import _pkg_install_path, readHashFile
   pkg_dir = os.path.dirname(_pkg_install_path(work_dir, eff, dict(spec, revision="x")))
   try:
     entries = os.listdir(pkg_dir)
@@ -145,7 +145,7 @@ def classify(spec, arch, work_dir, sync_helper, can_list, write_store, trusted,
   if symlink is not None:
     match = symlink(spec)
     if match:
-      from bits.reuse_symlinks import matching_local_install
+      from bits.build.reuse_symlinks import matching_local_install
       if matching_local_install(spec, match, work_dir, arch):
         return INSTALLED, match["hash"], match["revision"]
       return SYMLINK, match["hash"], match["revision"]
@@ -274,7 +274,7 @@ def plan_rows(build_order, specs, states, need, unuploadable=(), source=None):
 
 
 def _unsigned_reason(n):
-  from bits.build_trust import _try_import_trust
+  from bits.build.trusted_reuse import _try_import_trust
   if _try_import_trust() is None:
     return "%s cannot be checked without the Python package cryptography" % (
         "its signature" if n == 1 else "their signatures")
@@ -417,7 +417,7 @@ def _foreseen(build_order, specs, args, raw_architecture, work_dir, write_store,
   as the plan will, from the *known* listings ({(arch, hash): names}) and, for
   hashes not listed yet, assuming the store has them, signed."""
   from bits.arch import SHARED_ARCH
-  from bits.build import storeHook
+  from bits.build.run import storeHook
   from bits.hashing import storeHashes
   store = _Assumed(known or {}, trusted)
   signed = store if trusted is not None else None
@@ -456,7 +456,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
   """({package: state}, packages not uploadable, whether the store was listed),
   as the build would decide. Sets each spec's hash and revision: a real build
   passes a copy of its specs, so that its own loop decides afresh."""
-  from bits.build import storeHook
+  from bits.build.run import storeHook
   from bits.hashing import storeHashes
   from bits.arch import SHARED_ARCH
   write_store = bool(getattr(sync_helper, "writeStore", ""))
@@ -465,7 +465,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
   can_list = None if isinstance(sync_helper, NoRemoteSync) else store_can_list(sync_helper)
   trusted = trusted_index_fn() if (cfg.require_signed_reuse and can_list) else None
   overlay = _overlay_predicate(cfg)
-  from bits.reuse_symlinks import select_symlink_package
+  from bits.build.reuse_symlinks import select_symlink_package
   sym_trusted = (trusted_index_fn()
                  if getattr(cfg, "symlink_packages_from", None) and cfg.require_signed_reuse
                  else None)
@@ -505,7 +505,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
           ", ".join(spec["remote_hashes"]))
     states[p] = state
     if state == DEVEL:
-      write_store = False   # the build disables uploads from here on (build.py)
+      write_store = False   # the build disables uploads from here on (build/run.py)
     if state in (BUILD, REMOTE_UNSIGNED) and write_store and not may_upload(sync_helper, spec):
       unuploadable.add(p)
   if kept is not None:

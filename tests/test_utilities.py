@@ -993,7 +993,7 @@ class YamlCompatReexportTest(unittest.TestCase):
 
 class TestApplyVersionFrom(unittest.TestCase):
     """version_from: <var> — take version (and, for source-less, tag+commit_hash)
-    from a named defaults variable. See apply_version_from / build.py."""
+    from a named defaults variable. See apply_version_from / build/run.py."""
 
     def test_sourceless_sets_version_tag_commit(self):
         spec = OrderedDict(package="lcg-view", version_from="release")

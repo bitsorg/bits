@@ -3,7 +3,7 @@
 
 """Content-addressable build hashing: turn a resolved spec (recipe body, deps,
 defaults, provider hashes) into the hash(es) that name its tarball and install
-dir. Split out of build.py; the alidist hash path is covered by the Phase 0
+dir. Split out of build/run.py; the alidist hash path is covered by the Phase 0
 regression harness."""
 
 import os
@@ -11,7 +11,7 @@ import re
 import time
 from collections import OrderedDict
 
-from bits.build_epoch import BUILD_EPOCH
+from bits.build.epoch import BUILD_EPOCH
 from bits.log import debug, dieOnError
 from bits.utilities import Hasher
 
@@ -179,7 +179,7 @@ def storeHashes(package, specs, considerRelocation):
   # compatibility with existing tarballs.
   h_all(spec.get("pkg_family", ""))
 
-  # What bits itself puts into a build (src/bits/build_epoch.py). Only when
+  # What bits itself puts into a build (src/bits/build/epoch.py). Only when
   # set, so the hashes from before it existed stay the same at 0.
   if BUILD_EPOCH:
     h_all("build_epoch:%d" % BUILD_EPOCH)

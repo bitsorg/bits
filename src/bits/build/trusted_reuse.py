@@ -22,7 +22,7 @@ def _localize_manifest(src, work_dir):
   trust-records loaders verify the same copy. A failed fetch raises: the
   callers then reuse nothing from that manifest (never an older cached copy).
   """
-  from bits.download import fetch_signed_manifest
+  from bits.build.download import fetch_signed_manifest
   return fetch_signed_manifest(src, os.path.join(work_dir, "MANIFESTS", "trust"), work_dir)
 
 
@@ -342,7 +342,7 @@ def _list_store_manifest_srcs(store, prefix, endpoint, work_dir):
     return []
   try:
     from urllib.parse import quote
-    from bits.download import downloadUrllib2
+    from bits.build.download import downloadUrllib2
     dest = os.path.join(work_dir, "MANIFESTS", "trust")
     os.makedirs(dest, exist_ok=True)
     # Fresh name each call: downloadUrllib2 keeps a pre-existing file, so a fixed

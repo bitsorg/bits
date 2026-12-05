@@ -91,7 +91,7 @@ def doCvmfsPath(args, parser):
     # matches the published path. It is derived from the same inputs: an explicit
     # non-trunk release: in the defaults, else the recipe dir's branch name, else
     # main (which collapses out of the path). We read the branch the same way
-    # build.py does (empty when detached / no branch, e.g. in CI) and hand the raw
+    # build/run.py does (empty when detached / no branch, e.g. in CI) and hand the raw
     # basename to resolve_release, which strips -patches and applies the trunk rule.
     # Non-zero exit (detached / not a git checkout) = no branch; git's error text
     # must never become the {release} segment.

@@ -77,7 +77,7 @@ class TestRecorded(unittest.TestCase):
         self.assertEqual(got, {"X": "not in the store", "Y": None})
 
     def test_reasons(self):
-        from bits import build
+        from bits.build import run as build
         from bits.store.sync import NoRemoteSync
         store = SimpleNamespace(writeStore="b3://bucket",     # e.g. a CVMFS read + S3 write sync
                                 stores_restricted=lambda: False)
@@ -99,7 +99,7 @@ class TestRecorded(unittest.TestCase):
             self.assertEqual(build._rebuild_reason(base, store), "never stored")
 
     def test_the_report_never_fails_a_build(self):
-        from bits import build
+        from bits.build import run as build
         args = SimpleNamespace(manifest=SimpleNamespace(packages=lambda: PACKAGES),
                                architecture="a")
         shown = []

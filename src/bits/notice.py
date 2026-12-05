@@ -26,8 +26,8 @@ NOTICE failure must never fail a publish.
 
 This is the per-RELEASE aggregation; it complements the per-PACKAGE ``NOTICE``
 that the build script already writes into each ``$INSTALLROOT`` from the same
-recipe metadata (``build_package.py`` ``_notice_block``), whose copyleft detection
-(:func:`bits.build_package._is_copyleft`) is reused here so the two can never
+recipe metadata (``build/package.py`` ``_notice_block``), whose copyleft detection
+(:func:`bits.build.package._is_copyleft`) is reused here so the two can never
 disagree about what needs a source offer.
 """
 
@@ -78,7 +78,7 @@ def _excluded(entries):
 def _is_copyleft(license_id):
     # Single source of truth, shared with the per-package NOTICE writer:
     # handles LGPL/AGPL/MPL and "… WITH <exception>" ids, not just "GPL".
-    from bits.build_package import _is_copyleft as _impl
+    from bits.build.package import _is_copyleft as _impl
     return _impl(license_id)
 
 

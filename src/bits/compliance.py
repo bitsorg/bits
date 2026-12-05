@@ -325,7 +325,7 @@ def _recipe_source_prefixes(recipes_dir, rec, restricted):
     resolve rather than guessing) to the store's checksum-addressed
     ``SOURCES/cache/<h2>/<url_md5>/`` prefix. Returns ``(prefixes, unresolved)``.
     """
-    from bits.download import getUrlChecksum
+    from bits.build.download import getUrlChecksum
     url_re = re.compile(r"^(source|version|tag|package):[ \t]*(.*?)[ \t]*$", re.M)
     prefixes, unresolved = [], []
     for pkg in sorted(restricted):
@@ -350,7 +350,7 @@ def _recipe_source_prefixes(recipes_dir, rec, restricted):
             urls.append(meta["source"])
         from bits.checksum import parse_entry
         # %(name)s in a source URL is the package name at build time
-        # (build.py uses spec["package"]); resolve it too so restricted packages
+        # (build/run.py uses spec["package"]); resolve it too so restricted packages
         # whose URLs template the name (qgraf, kkmcee, starlight, …) are cleaned.
         pkgname = meta.get("package") or (name[:-3] if name.endswith(".sh") else name)
         for url in urls:

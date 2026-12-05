@@ -138,7 +138,7 @@ class EnforceTestCase(unittest.TestCase):
         self.rec = compliance.scan_recipes(self.d)
 
         from bits.utilities import resolve_store_path
-        from bits.download import getUrlChecksum
+        from bits.build.download import getUrlChecksum
         sp = resolve_store_path("el9", "beef01")
         src_h = getUrlChecksum("https://example.org/secret-1.tar.gz")
         self.objects = {
@@ -381,7 +381,7 @@ class RecipeSourcePrefixNameTest(unittest.TestCase):
     kkmcee, starlight, …) have their SOURCES/cache/ archives purged too."""
 
     def test_name_substitution_resolves_prefix(self):
-        from bits.download import getUrlChecksum
+        from bits.build.download import getUrlChecksum
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         base = "https://example.cern.ch/src"

@@ -56,7 +56,7 @@ from bits.log import debug, info, warning
 
 
 # ---------------------------------------------------------------------------
-# Sentinel helpers — used by both cleanup.py and build.py
+# Sentinel helpers — used by both cleanup.py and build/run.py
 # ---------------------------------------------------------------------------
 
 def sentinel_path(work_dir: str, architecture: str, package: str, version: str,
@@ -764,7 +764,7 @@ def mark_published_from(work_dir, src, into=None):
     import json
     path = src
     if "://" in str(src):
-        from bits.download import fetch_fresh
+        from bits.build.download import fetch_fresh
         path = fetch_fresh(src, join(work_dir, "MANIFESTS", "retention"),
                            "cvmfs-status.json", work_dir)
     with open(path) as fh:
@@ -820,7 +820,7 @@ def retention_sweep(args, parser):
         be fetched/verified, or certifies nothing, is skipped entirely.
     """
     from bits.trust import signatures as trust
-    from bits.build_trust import derive_trust_manifest_srcs
+    from bits.build.trusted_reuse import derive_trust_manifest_srcs
     from bits.gc import _localize_manifest
 
     work_dir = abspath(args.workDir)

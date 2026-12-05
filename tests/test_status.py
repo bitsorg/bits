@@ -30,8 +30,8 @@ from bits.status import (
 )
 from bits.status_cmd import _emit_json, _emit_table
 from bits.hashing import storeHashes
-from bits.build import add_initdotsh_hash_marker, prepare_hash_inputs
-from bits.build_config import BuildConfig
+from bits.build.run import add_initdotsh_hash_marker, prepare_hash_inputs
+from bits.build.config import BuildConfig
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -747,8 +747,8 @@ class TestDoStatus(unittest.TestCase):
              patch("bits.repo_provider.resolve_config_dir"), \
              patch("bits.repo_provider.load_always_on_providers", return_value={}), \
              patch("bits.repo_provider.fetch_repo_providers_iteratively", return_value={}), \
-             patch("bits.build.storeHook"), \
-             patch("bits.build.prepare_hash_inputs",
+             patch("bits.build.run.storeHook"), \
+             patch("bits.build.run.prepare_hash_inputs",
                    side_effect=lambda *a, **k: calls.append(k)), \
              patch("bits.hashing.storeHashes"), \
              patch("sys.stdout", new_callable=StringIO):
@@ -811,7 +811,7 @@ class TestDoStatus(unittest.TestCase):
              patch("bits.repo_provider.load_always_on_providers", return_value={}), \
              patch("bits.repo_provider.fetch_repo_providers_iteratively",
                    return_value={}), \
-             patch("bits.build.storeHook"), \
+             patch("bits.build.run.storeHook"), \
              patch.dict(os.environ), \
              patch("sys.stdout", new_callable=StringIO) as out:
             os.environ.pop("BITS_LEGACY_INITDOTSH", None)
@@ -846,7 +846,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.parseDefaults")
     @patch("bits.status.readDefaults")
     @patch("bits.hashing.storeHashes")
-    @patch("bits.build.storeHook")
+    @patch("bits.build.run.storeHook")
     def test_build_from_source_reported(self, mock_hook, mock_store_hashes,
                                         mock_read_defaults, mock_parse_defaults,
                                         mock_get_package_list):
@@ -951,7 +951,7 @@ class TestDoStatus(unittest.TestCase):
                    return_value=(None, {}, {}, defaults_meta or {})), \
              patch("bits.status.readDefaults", return_value=None), \
              patch("bits.hashing.storeHashes", side_effect=fake_store_hashes), \
-             patch("bits.build.storeHook"), \
+             patch("bits.build.run.storeHook"), \
              patch("bits.status_cmd.topological_sort", return_value=["mylib"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.prunePaths"), \
@@ -968,7 +968,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.parseDefaults")
     @patch("bits.status.readDefaults")
     @patch("bits.hashing.storeHashes")
-    @patch("bits.build.storeHook")
+    @patch("bits.build.run.storeHook")
     def test_already_installed_reported(self, mock_hook, mock_store_hashes,
                                         mock_read_defaults, mock_parse_defaults,
                                         mock_get_package_list):
@@ -1015,7 +1015,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.parseDefaults")
     @patch("bits.status.readDefaults")
     @patch("bits.hashing.storeHashes")
-    @patch("bits.build.storeHook")
+    @patch("bits.build.run.storeHook")
     def test_docker_checks_and_fingerprint_as_in_build(self, mock_hook, mock_store_hashes,
                                                        mock_read_defaults, mock_parse_defaults,
                                                        mock_get_package_list):
@@ -1076,7 +1076,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.parseDefaults")
     @patch("bits.status.readDefaults")
     @patch("bits.hashing.storeHashes")
-    @patch("bits.build.storeHook")
+    @patch("bits.build.run.storeHook")
     def test_tarball_sources_win_over_git_as_in_build(self, mock_hook, mock_store_hashes,
                                                        mock_read_defaults, mock_parse_defaults,
                                                        mock_get_package_list):
@@ -1122,7 +1122,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.parseDefaults")
     @patch("bits.status.readDefaults")
     @patch("bits.hashing.storeHashes")
-    @patch("bits.build.storeHook")
+    @patch("bits.build.run.storeHook")
     def test_json_output_structure(self, mock_hook, mock_store_hashes,
                                    mock_read_defaults, mock_parse_defaults,
                                    mock_get_package_list):
@@ -1168,7 +1168,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.parseDefaults")
     @patch("bits.status.readDefaults")
     @patch("bits.hashing.storeHashes")
-    @patch("bits.build.storeHook")
+    @patch("bits.build.run.storeHook")
     def test_hash_unknown_on_storeHashes_failure(self, mock_hook, mock_store_hashes,
                                                   mock_read_defaults, mock_parse_defaults,
                                                   mock_get_package_list):
@@ -1204,7 +1204,7 @@ class TestDefaultsVariablesAsBuild(unittest.TestCase):
 
     def test_set_and_release(self):
         from types import SimpleNamespace
-        from bits.build import resolve_defaults_variables
+        from bits.build.run import resolve_defaults_variables
         args = SimpleNamespace(flavours={"release": "LCG_110", "foo": "1"},
                                architecture="slc9_x86-64", defaults=["release"])
         meta = {"variables": {"release": "main"}, "env": None}

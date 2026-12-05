@@ -614,7 +614,7 @@ class DualRemoteSyncTestCase(unittest.TestCase):
         dual.writer.upload_shell_command.assert_not_called()
 
     def test_writeStore_disable_propagates_to_writer(self):
-        # build.py sets syncHelper.writeStore = "" to disable uploads for devel pkgs.
+        # build/run.py sets syncHelper.writeStore = "" to disable uploads for devel pkgs.
         dual = sync.DualRemoteSync(reader=MagicMock(), writer=MagicMock(writeStore="bucket"))
         self.assertEqual(dual.writeStore, "bucket")
         dual.writeStore = ""

@@ -13,8 +13,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from bits import (
-    build_trust, manifest, monitor, nice_ladder, publish, sandbox, stale_boms, view, view_cmd,
-    view_publish_cmd, workarea)
+    manifest, monitor, nice_ladder, publish, stale_boms, view, view_cmd, view_publish_cmd)
+from bits.build import trusted_reuse as build_trust, sandbox, workarea
 from bits.cvmfs import importer as cvmfs_import, publish as cvmfs_publish
 from bits.trust import forge, orchestrated
 
@@ -66,7 +66,7 @@ class SwallowedErrorsTest(unittest.TestCase):
 
   def test_source_without_a_store_path(self):
     spec = {"sources": ["https://example.org/zlib-1.3.tar.gz"]}
-    with patch("bits.download.getUrlChecksum", side_effect=RuntimeError("bug")):
+    with patch("bits.build.download.getUrlChecksum", side_effect=RuntimeError("bug")):
       entries = self._logged(lambda: manifest._source_entries(spec),
                              "no store path for https://example.org/zlib-1.3.tar.gz")
     self.assertNotIn("store_path", entries[0])

@@ -1416,7 +1416,7 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
     for every one (the shared one, one given by name)}; certified_tarball refuses on them.
     Its .covered: the architectures a verified manifest is for (None: every one, given by
     name); .orchestrated: a store has the orchestrator's marker, so each should have one."""
-    from bits import build_trust
+    from bits.build import trusted_reuse as build_trust
     if sources is None:
         stores = ",".join(u.strip().split("::")[0] for u in (store or "").split(",") if u.strip())
         srcs, guessed = build_trust.stores_trust_manifest_srcs(

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""pip_build (src/bits/build.py): how PythonPipRecipe packages install, and
+"""pip_build (src/bits/build/run.py): how PythonPipRecipe packages install, and
 that only those built otherwise than from wheels change their hash."""
 
 import os
@@ -9,7 +9,8 @@ from collections import OrderedDict
 from types import SimpleNamespace
 from unittest import mock
 
-from bits import build, hashing
+from bits import hashing
+from bits.build import run as build
 
 PIP = "#!/bin/bash\n. $(bits-include PythonPipRecipe)\n"
 MAKE = "#!/bin/bash\nmake install\n"

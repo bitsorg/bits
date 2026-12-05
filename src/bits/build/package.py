@@ -14,7 +14,7 @@ from shlex import quote
 
 from bits import __version__, crates_registry, fetch_cache, paths, pip_pins, pypi_index
 from bits.arch import effective_arch
-from bits.build_checksums import _download_time_mode
+from bits.build.checksums import _download_time_mode
 from bits.checksum import (
     enforcement_mode as checksum_enforcement_mode, parse_entry as parse_checksum_entry)
 from bits.cmd import BASH
@@ -23,11 +23,11 @@ from bits.initdotsh import generate_initdotsh
 from bits.log import dieOnError
 from bits.manifest import pip_recipe
 from bits.memory import effective_jobs
-from bits.sandbox import container_without_network, without_network, wrap_build_command
+from bits.build.sandbox import container_without_network, without_network, wrap_build_command
 from bits.utilities import (
     _pkg_install_path, build_work_dir, call_ignoring_oserrors, cli_environment, hook_names,
     short_commit_hash, ver_rev)
-from bits.workarea import checkout_sources
+from bits.build.workarea import checkout_sources
 
 
 def writeAll(fn, txt) -> None:
@@ -169,7 +169,7 @@ def create_provenance_info(package, specs, args):
       and getattr(args, "symlinkPolicy", "strict") == "relaxed"):
     _provenance = "loose"
   from bits.deps import deps_graph
-  from bits.build_epoch import BUILD_EPOCH
+  from bits.build.epoch import BUILD_EPOCH
 
   record = {
     "comment": args.annotate.get(package),
@@ -241,7 +241,7 @@ def container_mounts(work_dir, container_work_dir, ro_sources, config_dir, scrip
 
 def own_paths(env, work_dir):
   """The package's own paths in the work dir (sandbox.package_own_paths)."""
-  from bits.sandbox import package_own_paths
+  from bits.build.sandbox import package_own_paths
   return package_own_paths(env, work_dir, work_dir)
 
 
@@ -598,7 +598,7 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
   _reuse_relocations = {}
   _reuse_relocations_text = ""
   if cfg.symlink_packages_from:
-    from bits.reuse_symlinks import serialize_relocation_table
+    from bits.build.reuse_symlinks import serialize_relocation_table
     for _reused_spec in specs.values():
       if _reused_spec.get("reuse_symlinked"):
         _reuse_relocations.update(_reused_spec.get("reuse_reference_paths", {}))

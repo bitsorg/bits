@@ -3,7 +3,7 @@
 
 """
 Tests for src/bits/checksum.py and the related changes to
-src/bits/download.py, src/bits/workarea.py, and src/bits/build.py.
+src/bits/build/download.py, src/bits/build/workarea.py, and src/bits/build/run.py.
 
 All filesystem and network operations are mocked so the suite runs offline.
 """
@@ -332,9 +332,9 @@ class TestDownloadChecksum(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    @patch("bits.download.check_file")
-    @patch("bits.download.executeWithErrorCheck", return_value=True)
-    @patch("bits.download.makedirs")
+    @patch("bits.build.download.check_file")
+    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.makedirs")
     def test_checksum_passed_to_check_file(self, _mkd, _exec, mock_check):
         # Simulate a cache hit so no real network call happens.
         fake_cache = os.path.join(self.tmp, "XX", "XXXX")
@@ -342,11 +342,11 @@ class TestDownloadChecksum(unittest.TestCase):
         fake_file = os.path.join(fake_cache, "foo.tar.gz")
         open(fake_file, "w").close()
 
-        with patch("bits.download.abspath", return_value=self.tmp), \
-             patch("bits.download.join", side_effect=os.path.join), \
-             patch("bits.download.exists", return_value=True), \
-             patch("bits.download.getUrlChecksum", return_value="XX" * 2):
-            from bits.download import download
+        with patch("bits.build.download.abspath", return_value=self.tmp), \
+             patch("bits.build.download.join", side_effect=os.path.join), \
+             patch("bits.build.download.exists", return_value=True), \
+             patch("bits.build.download.getUrlChecksum", return_value="XX" * 2):
+            from bits.build.download import download
             download("https://example.com/foo.tar.gz", self.tmp, self.tmp,
                      checksum="sha256:abc123", enforce_mode="warn")
 
@@ -355,16 +355,16 @@ class TestDownloadChecksum(unittest.TestCase):
         self.assertEqual(passed_checksum, "sha256:abc123")
         self.assertEqual(passed_mode, "warn")
 
-    @patch("bits.download.check_file")
-    @patch("bits.download.executeWithErrorCheck", return_value=True)
-    @patch("bits.download.makedirs")
+    @patch("bits.build.download.check_file")
+    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.makedirs")
     def test_no_checksum_passes_none(self, _mkd, _exec, mock_check):
-        with patch("bits.download.abspath", return_value=self.tmp), \
-             patch("bits.download.join", side_effect=os.path.join), \
-             patch("bits.download.exists", return_value=True), \
-             patch("bits.download.getUrlChecksum", return_value="XX" * 2), \
+        with patch("bits.build.download.abspath", return_value=self.tmp), \
+             patch("bits.build.download.join", side_effect=os.path.join), \
+             patch("bits.build.download.exists", return_value=True), \
+             patch("bits.build.download.getUrlChecksum", return_value="XX" * 2), \
              patch("shutil.copy"):                          # the file exists only as mocked
-            from bits.download import download
+            from bits.build.download import download
             download("https://example.com/foo.tar.gz", self.tmp, self.tmp)
 
         mock_check.assert_called_once()
@@ -374,7 +374,7 @@ class TestDownloadChecksum(unittest.TestCase):
 
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  7.  SOURCE*/PATCH* env var stripping in build.py                        ║
+# ║  7.  SOURCE*/PATCH* env var stripping in build/run.py                        ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
 class TestBuildEnvVarStripping(unittest.TestCase):

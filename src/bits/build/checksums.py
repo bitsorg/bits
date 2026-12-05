@@ -33,9 +33,9 @@ def _cached_sources(spec, work_dir, architecture):
   them), found in the download cache ``SOURCES/cache/`` or, failing that, the
   package's source directory."""
   from bits.checksum import parse_entry as _pe
-  from bits.download import fixUrl, getUrlChecksum
+  from bits.build.download import fixUrl, getUrlChecksum
   from bits.utilities import short_commit_hash
-  from bits.workarea import active_source_entries
+  from bits.build.workarea import active_source_entries
   src_dir = join(work_dir, "SOURCES", spec.get("package", ""), spec.get("version", ""),
                  short_commit_hash(spec))
   out = []

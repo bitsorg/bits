@@ -49,7 +49,7 @@ from bits.matchers import _parse_patch_entry, resolve_variables
 from bits.paths import recipe_file_name, recipe_files
 from bits.recipe import getRecipeReader, parseRecipe
 from bits.utilities import apply_version_from, resolve_spec_data
-from bits.workarea import _resolve_source_entry, _split_arch_prefix
+from bits.build.workarea import _resolve_source_entry, _split_arch_prefix
 
 _SHA = re.compile(r"^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$")
 _UNRESOLVED = re.compile(r"%\([a-zA-Z][a-zA-Z0-9_]*\)s")
@@ -238,7 +238,7 @@ def git_pin(source, tag):
 
 def hash_source(url, work_dir, sync_helper):
   """``algo:hex`` of *url*, fetched through the download cache (a file:// one, read in place)."""
-  from bits.download import download
+  from bits.build.download import download
   return checksum_file(download(url, None, work_dir, sync_helper=sync_helper))
 
 

@@ -15,6 +15,7 @@ import stat
 import subprocess
 import tempfile
 
+from bits import paths
 from bits.arch import effective_arch
 from bits.log import debug
 from bits.utilities import pkg_to_shell_id
@@ -169,7 +170,7 @@ def serialize_relocation_table(replacements):
 
 
 def _relocate_references(root, replacements):
-    script = Path(__file__).with_name("relocate-references.sh")
+    script = Path(paths.PACKAGE_DIR, "relocate-references.sh")
     _run_checked(["bash", str(script), str(root), serialize_relocation_table(replacements)])
 
 

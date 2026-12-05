@@ -11,7 +11,7 @@ so a future divergence in either place is caught.
 import unittest
 from argparse import Namespace
 
-from bits.build_config import BuildConfig
+from bits.build.config import BuildConfig
 
 
 class BuildConfigFromArgsTest(unittest.TestCase):

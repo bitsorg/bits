@@ -468,7 +468,7 @@ def allows_network(spec: dict, opts) -> bool:
     #   on  -> restriction on  -> network BLOCKED (allow_network False)
     #   off -> restriction off -> network ALLOWED (allow_network True)
     # Precedence: a recipe's own `sandbox_network:` field wins; otherwise fall
-    # back to the global default in opts.sandboxNetwork, which build.py resolves
+    # back to the global default in opts.sandboxNetwork, which build/run.py resolves
     # from --sandbox-network or the active defaults `sandbox_network:` (see
     # defaults-release.sh), defaulting to "on". This lets a stack with many
     # pip-installing recipes flip the default once instead of annotating every
@@ -538,7 +538,7 @@ def wrap_build_command(
         Absolute host path of the bits work directory.
     :param docker_active:
         True when ``bits build --docker`` is in effect: the build container is
-        the sandbox; build.py gives it ``--network=none`` (container_without_network).
+        the sandbox; build/package.py gives it ``--network=none`` (container_without_network).
     :param pkg_env:
         The package's build environment. With it, sandbox-exec lets the build
         write only the package's own files (:func:`package_write_paths`, in
@@ -568,7 +568,7 @@ def wrap_build_command(
     if mode == "off":
         return build_command
 
-    if mode == "container":   # its network: build.py, by container_without_network()
+    if mode == "container":   # its network: build/package.py, by container_without_network()
         return build_command
 
     if mode == "podman" and not image:

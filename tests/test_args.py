@@ -77,7 +77,7 @@ CORRECT_BEHAVIOR = [
   ((), "build --force-unknown-architecture zlib --no-remote-store --remote-store rsync://test.local/", [("noSystem", None), ("remoteStore", "")]),
   ((), "build zlib --architecture slc7_x86-64"                                         , [("noSystem", None), ("preferSystem", False), ("remoteStore", "https://s3.cern.ch/swift/v1/alibuild-repo")]),
   ((), "build zlib --architecture ubuntu1804_x86-64"                                   , [("noSystem", None), ("preferSystem", False), ("remoteStore", "https://s3.cern.ch/swift/v1/lcgapp-bits-testing")]),
-  # A write store alone is also the read store (build.py): no site store.read then,
+  # A write store alone is also the read store (build/run.py): no site store.read then,
   # but an architecture's own read store stays.
   ((), "build zlib --architecture ubuntu1804_x86-64 --write-store b3://mine"            , [("remoteStore", ""), ("writeStore", "b3://mine")]),
   ((), "build zlib --architecture slc7_x86-64 --write-store b3://mine"                  , [("remoteStore", "https://s3.cern.ch/swift/v1/alibuild-repo"), ("writeStore", "b3://mine")]),
@@ -434,7 +434,7 @@ class ReusePolicyArgsTestCase(unittest.TestCase):
       return vars(args)
 
   def test_defaults_are_inert(self):
-    # Simple aliBuild case: flags absent → None/[] at the arg layer (build.py
+    # Simple aliBuild case: flags absent → None/[] at the arg layer (build/run.py
     # resolves reusePolicy to "strict"); nothing changes.
     a = self._parse("build --force-unknown-architecture zlib")
     self.assertIsNone(a["reusePolicy"])
@@ -447,7 +447,7 @@ class ReusePolicyArgsTestCase(unittest.TestCase):
     self.assertEqual(a["buildLocal"], ["p1", "p2"])
 
   def test_initdotsh_flag_tristate(self):
-    # Unset at the arg layer (build.py resolves None -> from-modules, or legacy
+    # Unset at the arg layer (build/run.py resolves None -> from-modules, or legacy
     # when BITS_LEGACY_INITDOTSH=1); the two flags force the value explicitly.
     self.assertIsNone(
       self._parse("build --force-unknown-architecture zlib")["initdotshFromModules"])

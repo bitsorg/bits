@@ -44,7 +44,7 @@ Reproducibility
 The commit hash of every provider whose recipes are used is stored in
 ``spec["recipe_provider"]`` / ``spec["recipe_provider_hash"]`` for each
 package whose recipe came from that provider.  ``storeHashes`` in
-``build.py`` folds the provider hash into the package's content-addressable
+``hashing.py`` folds the provider hash into the package's content-addressable
 build hash so that upgrading a provider triggers a rebuild of all packages
 sourced from it.
 """
@@ -60,7 +60,7 @@ from typing import Optional
 
 from bits.log import debug, info, warning, banner, dieOnError
 from bits.git import Git
-from bits.workarea import updateReferenceRepoSpec, logged_scm
+from bits.build.workarea import updateReferenceRepoSpec, logged_scm
 from bits.utilities import resolve_spec_data, symlink
 from bits.recipe import getGeneratedPackages, getRecipeReader, parseRecipe
 from bits.paths import checkForFilename, getConfigPaths, recipe_file_name, recipe_files

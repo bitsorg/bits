@@ -13,7 +13,7 @@ import urllib.parse
 from bits.store import source_store
 from bits.store.bits_store_sync import SCHEME, BitsStoreSync
 from bits.checksum import parse_entry, verify_file
-from bits.download import fixUrl, getUrlChecksum
+from bits.build.download import fixUrl, getUrlChecksum
 from bits.errors import BitsError
 
 

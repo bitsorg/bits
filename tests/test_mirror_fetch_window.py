@@ -19,7 +19,7 @@ from collections import OrderedDict
 from unittest import mock
 from unittest.mock import patch
 
-from bits import workarea
+from bits.build import workarea
 
 
 def _git(*args, cwd):
@@ -239,7 +239,7 @@ class WantedRefsTest(unittest.TestCase):
   """Which refs the skip decision must find, derived from the recipe."""
 
   def _refs(self, spec):
-    from bits.build import wanted_refs
+    from bits.build.run import wanted_refs
     return wanted_refs(spec)
 
   def test_a_templated_tag_is_substituted(self):
@@ -272,12 +272,12 @@ class ForceFetchSelectionTest(unittest.TestCase):
   """--force-fetch is all-or-nothing; scope comes from the package argument."""
 
   def test_off_by_default(self):
-    from bits.build import force_fetch
+    from bits.build.run import force_fetch
     self.assertFalse(force_fetch(type("A", (), {})(), "ROOT"))
     self.assertFalse(force_fetch(type("A", (), {"forceFetch": False})(), "ROOT"))
 
   def test_on_forces_every_mirror(self):
-    from bits.build import force_fetch
+    from bits.build.run import force_fetch
     args = type("A", (), {"forceFetch": True})()
     self.assertTrue(force_fetch(args, "ROOT"))
     self.assertTrue(force_fetch(args, "anything-at-all"))

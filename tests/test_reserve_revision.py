@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from bits.store import rev_index, sync
-from bits.build_revision import reserve_revision
+from bits.build.revision import reserve_revision
 
 ARCH = "el9_x86-64"
 MINE, OTHER = "a" * 40, "b" * 40

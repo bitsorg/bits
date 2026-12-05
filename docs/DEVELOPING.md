@@ -47,7 +47,7 @@ but are not enforced by CI.
 | `aliBuild` | Backward-compatible wrapper: sets the ALICE defaults and execs `bits` |
 | `pb` | Thin wrapper calling `bitsBuild` |
 | `src/bits/args.py` | Argument parsing for all sub-commands |
-| `src/bits/build.py` | Core build orchestration (~4 000 lines); `doBuild` |
+| `src/bits/build/run.py` | Core build orchestration (~4 000 lines); `doBuild` |
 | `src/bits/hashing.py` | Build-hash computation (`storeHashes`) and the hash-excluded recipe keys |
 | `src/bits/recipe.py`, `packages.py`, `defaults.py` | Recipe parsing (`parseRecipe`), dependency resolution (`getPackageList`), defaults loading and merging |
 | `src/bits/arch.py`, `matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`getConfigPaths`) |
@@ -77,8 +77,8 @@ but are not enforced by CI.
 | `src/bits/store/sync.py` | Remote binary store backends (HTTP, S3, Boto3, rsync; `cvmfs://` is rejected) |
 | `src/bits/git.py` | Git SCM wrapper |
 | `src/bits/sl.py` | Sapling (`sl`) SCM wrapper |
-| `src/bits/workarea.py` | Source-checkout and reference-mirror management |
-| `src/bits/download.py` | Tarball download helpers |
+| `src/bits/build/workarea.py` | Source-checkout and reference-mirror management |
+| `src/bits/build/download.py` | Tarball download helpers |
 | `src/bits/log.py` | Logging and progress output |
 | `src/bits/cmd.py` | Subprocess execution helpers; `DockerRunner` |
 | `src/bits/resource_manager.py` | Resource-aware build scheduling |
@@ -123,7 +123,7 @@ A selection of the main test files (`tests/` holds over 100):
 | `test_args.py` | CLI argument parsing (legacy tests) |
 | `test_new_args.py` | New CLI arguments: `bits prune`/`cleanup` subparser; store/publish group renames; backward-compatibility assertions |
 | `test_cleanup.py` | `src/bits/cleanup.py`: sentinel paths, LRU eviction, age-based eviction, disk-pressure mode, flock concurrency safety |
-| `test_container_workdir.py` | `container_workDir` / `cachedTarball` path rewriting logic in `build.py`; all four flag combinations; `re.escape()` correctness for paths with regex metacharacters |
+| `test_container_workdir.py` | `container_workDir` / `cachedTarball` path rewriting logic in `build/run.py`; all four flag combinations; `re.escape()` correctness for paths with regex metacharacters |
 | `test_always_on_providers.py` | `_parse_provider_url`, `_make_bits_providers_spec`, `load_always_on_providers` (BITS_PROVIDERS path, `always_load` scan, double-clone prevention, failure isolation) |
 | `test_defaults_requires_provider.py` | `parseDefaults` propagating top-level `requires`; defaults-provider seed construction; provider discovery seeded from defaults requires; backward compatibility |
 | `test_build.py` | `doBuild` integration, hash computation, build script generation |

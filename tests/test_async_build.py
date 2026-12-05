@@ -290,43 +290,43 @@ class ParallelCheckoutSourcesTest(unittest.TestCase):
             "patch_checksums": {},
         }
 
-    @patch("bits.workarea._extract_source_archives", new=MagicMock())
-    @patch("bits.workarea.symlink", new=MagicMock())
-    @patch("bits.workarea.download")
-    @patch("bits.workarea.short_commit_hash", return_value="v1.0")
+    @patch("bits.build.workarea._extract_source_archives", new=MagicMock())
+    @patch("bits.build.workarea.symlink", new=MagicMock())
+    @patch("bits.build.workarea.download")
+    @patch("bits.build.workarea.short_commit_hash", return_value="v1.0")
     @patch("os.makedirs")
     def test_sequential_called_for_each_source(self, mock_makedirs,
                                                 mock_short_hash, mock_download):
         """With parallel_sources=1, download() is called once per source."""
-        from bits.workarea import checkout_sources
+        from bits.build.workarea import checkout_sources
         spec = self._make_spec(self.SOURCES)
         checkout_sources(spec, "/sw", "/sw/MIRROR", containerised_build=False,
                          parallel_sources=1)
         self.assertEqual(mock_download.call_count, len(self.SOURCES))
 
-    @patch("bits.workarea._extract_source_archives", new=MagicMock())
-    @patch("bits.workarea.symlink", new=MagicMock())
-    @patch("bits.workarea.download")
-    @patch("bits.workarea.short_commit_hash", return_value="v1.0")
+    @patch("bits.build.workarea._extract_source_archives", new=MagicMock())
+    @patch("bits.build.workarea.symlink", new=MagicMock())
+    @patch("bits.build.workarea.download")
+    @patch("bits.build.workarea.short_commit_hash", return_value="v1.0")
     @patch("os.makedirs")
     def test_parallel_called_for_each_source(self, mock_makedirs,
                                               mock_short_hash, mock_download):
         """With parallel_sources=N, download() is still called once per source."""
-        from bits.workarea import checkout_sources
+        from bits.build.workarea import checkout_sources
         spec = self._make_spec(self.SOURCES)
         checkout_sources(spec, "/sw", "/sw/MIRROR", containerised_build=False,
                          parallel_sources=4)
         self.assertEqual(mock_download.call_count, len(self.SOURCES))
 
-    @patch("bits.workarea._extract_source_archives", new=MagicMock())
-    @patch("bits.workarea.symlink", new=MagicMock())
-    @patch("bits.workarea.download")
-    @patch("bits.workarea.short_commit_hash", return_value="v1.0")
+    @patch("bits.build.workarea._extract_source_archives", new=MagicMock())
+    @patch("bits.build.workarea.symlink", new=MagicMock())
+    @patch("bits.build.workarea.download")
+    @patch("bits.build.workarea.short_commit_hash", return_value="v1.0")
     @patch("os.makedirs")
     def test_parallel_exception_propagates(self, mock_makedirs,
                                            mock_short_hash, mock_download):
         """An exception in any parallel download must propagate to the caller."""
-        from bits.workarea import checkout_sources
+        from bits.build.workarea import checkout_sources
 
         def failing_download(url, *args, **kwargs):
             if "bar" in url:
@@ -338,10 +338,10 @@ class ParallelCheckoutSourcesTest(unittest.TestCase):
             checkout_sources(spec, "/sw", "/sw/MIRROR", containerised_build=False,
                              parallel_sources=3)
 
-    @patch("bits.workarea._extract_source_archives", new=MagicMock())
-    @patch("bits.workarea.symlink", new=MagicMock())
-    @patch("bits.workarea.download")
-    @patch("bits.workarea.short_commit_hash", return_value="v1.0")
+    @patch("bits.build.workarea._extract_source_archives", new=MagicMock())
+    @patch("bits.build.workarea.symlink", new=MagicMock())
+    @patch("bits.build.workarea.download")
+    @patch("bits.build.workarea.short_commit_hash", return_value="v1.0")
     @patch("os.makedirs")
     def test_parallel_faster_than_sequential(self, mock_makedirs,
                                               mock_short_hash, mock_download):
@@ -356,7 +356,7 @@ class ParallelCheckoutSourcesTest(unittest.TestCase):
             time.sleep(0.15)
 
         mock_download.side_effect = slow_download
-        from bits.workarea import checkout_sources
+        from bits.build.workarea import checkout_sources
         spec = self._make_spec(self.SOURCES)
 
         start = time.monotonic()
@@ -367,15 +367,15 @@ class ParallelCheckoutSourcesTest(unittest.TestCase):
         self.assertLess(elapsed, 0.40,
                         "Parallel downloads should not take longer than serial")
 
-    @patch("bits.workarea._extract_source_archives", new=MagicMock())
-    @patch("bits.workarea.symlink", new=MagicMock())
-    @patch("bits.workarea.download")
-    @patch("bits.workarea.short_commit_hash", return_value="v1.0")
+    @patch("bits.build.workarea._extract_source_archives", new=MagicMock())
+    @patch("bits.build.workarea.symlink", new=MagicMock())
+    @patch("bits.build.workarea.download")
+    @patch("bits.build.workarea.short_commit_hash", return_value="v1.0")
     @patch("os.makedirs")
     def test_single_source_uses_sequential_path(self, mock_makedirs,
                                                   mock_short_hash, mock_download):
         """With a single source, the sequential path is used even if N > 1."""
-        from bits.workarea import checkout_sources
+        from bits.build.workarea import checkout_sources
         spec = self._make_spec(["https://example.com/only.tar.gz"])
         checkout_sources(spec, "/sw", "/sw/MIRROR", containerised_build=False,
                          parallel_sources=4)
@@ -410,7 +410,7 @@ class LocalArchiveCheckoutTest(unittest.TestCase):
                 tf.addfile(info, io.BytesIO(data))
 
     def _checkout(self, patches=()):
-        from bits.workarea import checkout_sources
+        from bits.build.workarea import checkout_sources
         spec = {"package": "mypkg", "version": "1.0", "commit_hash": "v1.0", "tag": "v1.0",
                 "is_devel_pkg": False, "sources": ["file:/" + self.archive],
                 "scm": MagicMock(), "source_checksums": {}, "patch_checksums": {},
@@ -474,11 +474,11 @@ class LocalArchiveCheckoutTest(unittest.TestCase):
         self.assertEqual(self._read("a.txt"), "first\n")
 
     def test_a_downloaded_archive_is_not_hashed(self):
-        from bits.workarea import _wipe_source_if_local_archive_changed
+        from bits.build.workarea import _wipe_source_if_local_archive_changed
         os.makedirs(self.source_dir)
         with open(os.path.join(self.source_dir, ".bits_extracted"), "w") as fh:
             fh.write("{}")
-        with patch("bits.workarea.checksum_file") as mock_sum:
+        with patch("bits.build.workarea.checksum_file") as mock_sum:
             _wipe_source_if_local_archive_changed(
                 self.source_dir, ["https://example.com/foo-1.0.tar.gz"])
             mock_sum.assert_not_called()
@@ -499,7 +499,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
     def test_sentinel_skips_extraction(self):
         """A valid .bits_extracted sentinel skips re-extraction (no subprocess)."""
         import json
-        from bits.workarea import (_extract_source_archives,
+        from bits.build.workarea import (_extract_source_archives,
                                            _archive_prefix_depth)
         # Place a fake tarball so we can verify it is not touched.
         fake = os.path.join(self.source_dir, "pkg-1.0.tar.gz")
@@ -511,7 +511,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
         sentinel = os.path.join(self.source_dir, ".bits_extracted")
         with open(sentinel, "w") as fh:
             json.dump({"strips": {"pkg-1.0.tar.gz": _archive_prefix_depth(fake)}}, fh)
-        with patch("bits.workarea.subprocess") as mock_sp:
+        with patch("bits.build.workarea.subprocess") as mock_sp:
             _extract_source_archives(self.source_dir)
             mock_sp.check_call.assert_not_called()
 
@@ -530,14 +530,14 @@ class ExtractSourceArchivesTest(unittest.TestCase):
 
     def test_tar_gz_extracted_with_strip(self):
         """A .tar.gz archive is extracted and hello.txt lands in source_dir."""
-        from bits.workarea import _extract_source_archives
+        from bits.build.workarea import _extract_source_archives
         self._make_tar("pkg-1.0.tar.gz")
         _extract_source_archives(self.source_dir)
         self.assertTrue(os.path.exists(os.path.join(self.source_dir, "hello.txt")))
 
     def test_tgz_extracted(self):
         """A .tgz archive (alias for .tar.gz) is also extracted."""
-        from bits.workarea import _extract_source_archives
+        from bits.build.workarea import _extract_source_archives
         self._make_tar("pkg-1.0.tgz")
         _extract_source_archives(self.source_dir)
         self.assertTrue(os.path.exists(os.path.join(self.source_dir, "hello.txt")))
@@ -550,7 +550,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
         the build when it is a corrupt/HTML download), while the current
         ``pkg-1.1.atlas1.tar.gz`` is unpacked normally.
         """
-        from bits.workarea import _extract_source_archives
+        from bits.build.workarea import _extract_source_archives
         self._make_tar("pkg-1.1.atlas1.tar.gz")          # current, valid
         stale = os.path.join(self.source_dir, "pkg-1.1.tar.gz")
         with open(stale, "w") as fh:                     # corrupt leftover
@@ -564,7 +564,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
     def test_tar_bz2_extracted(self):
         """A .tar.bz2 archive is extracted."""
         import tarfile, io
-        from bits.workarea import _extract_source_archives
+        from bits.build.workarea import _extract_source_archives
         archive_path = os.path.join(self.source_dir, "pkg-1.0.tar.bz2")
         with tarfile.open(archive_path, "w:bz2") as tf:
             content = b"hello\n"
@@ -576,7 +576,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
 
     def test_sentinel_written_after_extraction(self):
         """After extraction, .bits_extracted is created."""
-        from bits.workarea import _extract_source_archives
+        from bits.build.workarea import _extract_source_archives
         self._make_tar("pkg-1.0.tar.gz")
         _extract_source_archives(self.source_dir)
         self.assertTrue(
@@ -585,7 +585,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
 
     def test_no_archives_no_sentinel(self):
         """If there are no archives, no sentinel is written."""
-        from bits.workarea import _extract_source_archives
+        from bits.build.workarea import _extract_source_archives
         open(os.path.join(self.source_dir, "README"), "w").close()
         _extract_source_archives(self.source_dir)
         self.assertFalse(
@@ -594,7 +594,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
 
     def test_idempotent_second_call_skipped(self):
         """A second call is a no-op when the sentinel already exists."""
-        from bits.workarea import _extract_source_archives
+        from bits.build.workarea import _extract_source_archives
         self._make_tar("pkg-1.0.tar.gz")
         _extract_source_archives(self.source_dir)
         # Remove extracted file and call again — should not re-extract.
@@ -617,7 +617,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
 
     def test_zip_extracted_with_strip(self):
         """A .zip archive is extracted and hello.txt lands in source_dir."""
-        from bits.workarea import _extract_source_archives
+        from bits.build.workarea import _extract_source_archives
         self._make_zip("pkg-1.0.zip")
         _extract_source_archives(self.source_dir)
         self.assertTrue(os.path.exists(os.path.join(self.source_dir, "hello.txt")))
@@ -626,7 +626,7 @@ class ExtractSourceArchivesTest(unittest.TestCase):
 
     def test_checkout_sources_calls_extract(self):
         """checkout_sources() calls _extract_source_archives after downloading."""
-        from bits.workarea import checkout_sources
+        from bits.build.workarea import checkout_sources
         spec = {
             "package": "mypkg",
             "version": "1.0",
@@ -638,10 +638,10 @@ class ExtractSourceArchivesTest(unittest.TestCase):
             "source_checksums": {},
             "patch_checksums": {},
         }
-        with patch("bits.workarea.download"), \
-             patch("bits.workarea.short_commit_hash", return_value="v1.0"), \
+        with patch("bits.build.workarea.download"), \
+             patch("bits.build.workarea.short_commit_hash", return_value="v1.0"), \
              patch("os.makedirs"), \
-             patch("bits.workarea._extract_source_archives") as mock_extract:
+             patch("bits.build.workarea._extract_source_archives") as mock_extract:
             checkout_sources(spec, "/sw", "/sw/MIRROR", containerised_build=False)
             mock_extract.assert_called_once()
 
@@ -668,7 +668,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def test_summary_lists_direct_and_cascaded(self):
-        from bits.build_failure import write_failure_summary
+        from bits.build.failure import write_failure_summary
         sched = self._Sched(
             fails=[{"package": "motif@2.3.8", "log": "/sw/BUILD/motif-latest/log",
                     "excerpt": "  Matched error lines (last 1):\n    err: boom"}],
@@ -692,7 +692,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
         self.assertIn("build:motif", Path(full).read_text())
 
     def test_banner_lists_each_failed_package_log(self):
-        from bits.build_failure import report_failure_summary
+        from bits.build.failure import report_failure_summary
         sched = self._Sched(
             fails=[{"package": "zlib@1.3.1", "log": "/scratch/BUILD/zlib-latest/log"},
                    {"package": "motif@2.3.8", "log": "/sw/BUILD/motif-latest-dev/log"}],
@@ -708,20 +708,20 @@ class WriteFailureSummaryTest(unittest.TestCase):
         self.assertIn(os.path.join(self.dir, "LOGS", ARCH, "build-summary.log"), text)
 
     def test_success_has_no_failure_banner(self):
-        from bits.build_failure import report_failure_summary
-        with patch("bits.build_failure.info") as info:
+        from bits.build.failure import report_failure_summary
+        with patch("bits.build.failure.info") as info:
             report_failure_summary(self.dir, self._Sched([], {}), ARCH)
         info.assert_not_called()
 
     def test_no_failures_writes_nothing(self):
-        from bits.build_failure import write_failure_summary
+        from bits.build.failure import write_failure_summary
         self.assertEqual(write_failure_summary(self.dir, self._Sched([], {}), "el9_x86-64"),
                          (None, None))
         self.assertFalse(os.path.exists(
             os.path.join(self.dir, "LOGS", "el9_x86-64", "build-summary.log")))
 
     def test_failure_log_paths_are_absolute(self):
-        from bits.build import runBuildCommand
+        from bits.build.run import runBuildCommand
         for builders in (1, 2):
             for devel in (False, True):
                 for override in ("", os.path.relpath(os.path.join(self.dir, "scratch"))):
@@ -741,9 +741,9 @@ class WriteFailureSummaryTest(unittest.TestCase):
                         sched.log = MagicMock()
                         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": override or args.workDir,
                                                      "BITS_DIST_HASH": "0123456789"}), \
-                             patch("bits.build.execute",
+                             patch("bits.build.run.execute",
                                    side_effect=lambda cmd, printer, **kw: printer("bits:stage:recipe") or 7), \
-                             patch("bits.build_failure.detectArch", return_value=ARCH), \
+                             patch("bits.build.failure.detectArch", return_value=ARCH), \
                              patch("bits.monitor.note_build"):
                             if builders == 1:
                                 with self.assertLogs("bits", level="ERROR") as logs:
@@ -760,7 +760,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
                         self.assertIn("error: fixture build failed", message)
 
     def test_build_nice_gives_no_cpu_shares_without_the_cpu_controller(self):
-        from bits.build import runBuildCommand
+        from bits.build.run import runBuildCommand
         for ctrls, shares in ((set(), False), ({"cpu", "memory"}, True), (None, True)):
             args = Namespace(builders=2, workDir=self.dir, debug=False, resourceMonitoring=False,
                              architecture=ARCH, docker=True, rootless_podman=True)
@@ -772,8 +772,8 @@ class WriteFailureSummaryTest(unittest.TestCase):
             sched.renice_watchdog = None
             ran = []
             with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
-                 patch("bits.build.execute", side_effect=lambda cmd, printer, **kw: ran.append(cmd) or 7), \
-                 patch("bits.build_failure.detectArch", return_value=ARCH), \
+                 patch("bits.build.run.execute", side_effect=lambda cmd, printer, **kw: ran.append(cmd) or 7), \
+                 patch("bits.build.failure.detectArch", return_value=ARCH), \
                  patch("bits.args._rootless_podman_controllers", return_value=ctrls), \
                  patch("bits.monitor.note_build"):
                 runBuildCommand(sched, "zlib", {"zlib": spec}, args,
@@ -781,7 +781,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
             self.assertEqual("--cpu-shares" in ran[0], shares, (ctrls, ran[0]))
 
     def test_a_failure_before_the_recipe_shows_the_script_not_an_older_log(self):
-        from bits.build import runBuildCommand
+        from bits.build.run import runBuildCommand
         args = Namespace(builders=2, workDir=self.dir, debug=False, resourceMonitoring=False,
                          architecture=ARCH)
         spec = dict(GOOD_SPEC, is_devel_pkg=False, requires=[])
@@ -798,8 +798,8 @@ class WriteFailureSummaryTest(unittest.TestCase):
         sched.buildFailuresLock = threading.Lock()
         sched.log = MagicMock()
         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
-             patch("bits.build.execute", side_effect=execute), \
-             patch("bits.build_failure.detectArch", return_value=ARCH), \
+             patch("bits.build.run.execute", side_effect=execute), \
+             patch("bits.build.failure.detectArch", return_value=ARCH), \
              patch("bits.monitor.note_build"):
             message = runBuildCommand(sched, "zlib", {"zlib": spec}, args, "exit 1", None,
                                       self.dir, self.dir, None)

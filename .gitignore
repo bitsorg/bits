@@ -1,7 +1,8 @@
 .python-version
 *.pyc
 *.swp
-build
+/build
+/console-backend/build
 dist
 bits.egg-info
 src/*.egg-info

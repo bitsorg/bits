@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Regression tests for the container_workDir logic in build.py.
+"""Regression tests for the container_workDir logic in build/run.py.
 
 The logic that determines the in-container work-directory path and rewrites
 the cached tarball path. These tests verify that:
@@ -24,11 +24,11 @@ from argparse import Namespace
 
 # ---------------------------------------------------------------------------
 # Helper that replicates the container_workDir + cachedTarball logic
-# extracted from src/bits/build.py so we can test it in isolation.
+# extracted from src/bits/build/run.py so we can test it in isolation.
 # ---------------------------------------------------------------------------
 
 def _compute_container_paths(work_dir, cached_tarball, docker, container_use_workdir):
-    """Return (container_workDir, adjusted_cached_tarball) mirroring build.py logic."""
+    """Return (container_workDir, adjusted_cached_tarball) mirroring build/run.py logic."""
     container_workDir = ""
     if docker:
         if not container_use_workdir:

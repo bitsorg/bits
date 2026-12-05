@@ -481,7 +481,7 @@ def _run_check_store_checks(args, specs: dict, own: set,
 
     Returns ``[(name, status, detail), ...]``.
     """
-    # Lazy import — bits.build is heavy (jinja2, analytics, slow init).
+    # Lazy import — bits.build.run is heavy (jinja2, analytics, slow init).
     from bits.hashing import storeHashes as _storeHashes
 
     store_url = (getattr(args, "remoteStore", "") or "").rstrip("/")

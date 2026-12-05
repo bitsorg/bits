@@ -20,7 +20,7 @@ import unittest
 from types import SimpleNamespace
 
 from bits import provenance as pv
-from bits.build_package import create_provenance_info
+from bits.build.package import create_provenance_info
 
 
 def _spec(name, **kw):
@@ -258,7 +258,7 @@ class TestProvenanceRecord(unittest.TestCase):
         original = deepcopy(specs)
         expected = {"a": ["alpha", "beta", "plugin"], "alpha": ["base"],
                     "base": [], "beta": ["base"], "plugin": ["base"]}
-        with patch("bits.build_package.topological_sort", create=True,
+        with patch("bits.build.package.topological_sort", create=True,
                    side_effect=AssertionError("must not sort")), \
              patch("bits.deps_cmd._makefile_order", side_effect=AssertionError("must not sort")):
             graph = self._record_specs(specs)["dependency_graph"]
@@ -273,7 +273,7 @@ class TestProvenanceRecord(unittest.TestCase):
 import json
 from types import SimpleNamespace
 from tests.test_provenance import _spec
-from bits.build_package import create_provenance_info
+from bits.build.package import create_provenance_info
 edges = {"a": ["z", "b"], "z": ["base"], "b": ["base"], "base": []}
 specs = {p: _spec(p, runtime_requires=set(edges[p])) for p in set(edges)}
 specs["a"]["runtime_requires"] = ["z", "b"]
