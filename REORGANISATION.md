@@ -387,6 +387,7 @@ package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit
 | 8.4c | `src/bits/scm/` | `scm` (the base class) is the `__init__.py`; `git`, `sl`, `git_mirror`. **Done** |
 | 8.5 | `src/bits/compliance/` | `compliance` → `compliance/audit`, and `notice`, `sbom`, `spdx_ids`. **Done**. The commands (`sbom_cmd`) stay with the other commands |
 | 8.5a | `src/bits/store/` | also `gc`, `stale_boms`, `source_upload`, `upload_cmd`: they act on the store and nothing else. **Done** |
+| 8.5b | `src/bits/cvmfs/` | also `preload_cmd` → `cvmfs/preload`, `preload_bundle`, `modulefile_env`. **Done**. No `cvmfs/preload/` directory: two modules |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
 | 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
 | 8.8 | Indentation to 2 spaces (D-2): one file per patch, whitespace only, right after a merge of `optimisation` so no fix is in flight for that file. `bits_helpers` first, then `console-backend/console_backend`. Test files are not converted |

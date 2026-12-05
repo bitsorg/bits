@@ -135,7 +135,7 @@ ARGV=("$@"); ARGC=$#   # ARGC must be a plain integer, not an array
 # deployed tests (strace, optionally --docker) and writes .cvmfsbundle-* into one
 # tar. Self-contained; needs no work dir. Uses the raw ARGV, unmangled.
 if [[ "${ARGV[0]:-}" == "preload" ]]; then
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.preload_cmd import main; run(main)' "${ARGV[@]:1}"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.cvmfs.preload import main; run(main)' "${ARGV[@]:1}"
 fi
 
 # `bits overlay <format> …` — emit a consumable overlay of the built closure in a

@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits import preload_cmd as C
+from bits.cvmfs import preload as C
 
 REPO = "/cvmfs/sft.cern.ch"
 PKGDIR = REPO + "/lcg/releases/x86_64-el9/xrootd/5.9.1"
@@ -262,7 +262,7 @@ class TraceNativeEnvTest(unittest.TestCase):
   def test_a_trace_on_the_host_gets_no_credentials(self):
     import os
     from unittest import mock
-    from bits import preload_cmd
+    from bits.cvmfs import preload as preload_cmd
     with mock.patch.dict(os.environ, {"AWS_SECRET_ACCESS_KEY": "s"}), \
          mock.patch("subprocess.run") as run:
       preload_cmd._trace_native("/pkg", "exe", [], "/nonexistent")

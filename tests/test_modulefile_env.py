@@ -4,7 +4,7 @@
 
 import unittest
 
-from bits import modulefile_env as mfe
+from bits.cvmfs import modulefile_env as mfe
 
 # As bits-recipe-tools' ModuleRecipe writes it, plus a recipe's own lines.
 ROOT = """#%Module1.0

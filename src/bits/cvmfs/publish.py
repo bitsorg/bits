@@ -1227,11 +1227,11 @@ def merged_view(ctx, specs, staging, view_path):
 def view_environment(ctx, specs, view_path, top_level):
     """What loading the release's modules sets, for its view's setup.sh: the
     modulefiles of *top_level* (all *specs* without it) and of the modules they
-    load, read without Tcl (bits.modulefile_env). Returns (env, problems),
+    load, read without Tcl (bits.cvmfs.modulefile_env). Returns (env, problems),
     env {"paths": {var: [entries]}, "sets": {var: value}, "base": (relative to
     the view, absolute)} with modulefile_env.VIEW / BASE in the values, or None.
     A problem means setup.sh does not set everything the modules do."""
-    from bits import modulefile_env as mfe
+    from bits.cvmfs import modulefile_env as mfe
     pkgs_root = (fixed_dir(ctx, "packages")
                  if (ctx.get("templates") or {}).get("packages") else None)
     if not pkgs_root:
@@ -1298,7 +1298,7 @@ def write_view_setup(staging, published_at, env=None):
     packages directory found from the view."""
     import glob
     from bits.view import view_env
-    from bits.modulefile_env import BASE, INHERITED, VIEW
+    from bits.cvmfs.modulefile_env import BASE, INHERITED, VIEW
     def _ver(site):
         mm = os.path.basename(os.path.dirname(site))[len("python"):]
         return tuple(int(x) for x in mm.split(".") if x.isdigit()), mm

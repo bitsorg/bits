@@ -21,7 +21,7 @@ import re
 import shlex
 import tarfile
 
-from bits import preload_bundle as B
+from bits.cvmfs import preload_bundle as B
 from bits.errors import InvalidValue
 
 # open("/path", ...) = <ret> / openat(AT_FDCWD, "/path", ...) = <ret> — capture

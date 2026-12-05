@@ -176,7 +176,7 @@ class SameAsTheModulesTest(unittest.TestCase):
     import sys
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     from test_modulefile_env import ROOT as ROOT_MF, ZLIB as ZLIB_MF, MEMBERS
-    from bits import modulefile_env as mfe
+    from bits.cvmfs import modulefile_env as mfe
     tmp = os.path.realpath(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
     pkgs = os.path.join(tmp, ARCH, "Packages")
     mods = os.path.join(tmp, ARCH, "Modules", "modulefiles")
