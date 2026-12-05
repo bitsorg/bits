@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from bits_helpers import trust
 from bits_helpers.errors import Refused
 
@@ -99,6 +101,19 @@ class UnusableKeyTest(unittest.TestCase):
         self.assertEqual(list(keys), [_ADMIN_KID])
         self.assertEqual(len(logs.records), 1)
         self.assertIn("%s cannot be used as a public key" % bad, logs.records[0].getMessage())
+
+
+class MalformedEnvelopeTest(unittest.TestCase):
+    """A signature envelope is untrusted input: a key id of the wrong type
+    must not end the verification in a traceback."""
+
+    def test_a_key_id_that_is_not_a_string_is_ignored(self):
+        priv = Ed25519PrivateKey.generate()
+        kid = trust.key_id(priv.public_key())
+        trusted = {kid: priv.public_key()}
+        envelope = dict(trust.sign_bytes(b"data", priv), key_id=["x"])
+        self.assertEqual(trust.verify_bytes(b"data", envelope, trusted), kid)
+        self.assertIsNone(trust.verify_bytes(b"other", envelope, trusted))
 
 
 class KeyPolicyStrictTest(unittest.TestCase):

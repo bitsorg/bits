@@ -133,11 +133,12 @@ def verify_bytes(data: bytes, envelope: dict, trusted: dict):
   try:
     sig = base64.b64decode(envelope["sig"])
   except Exception:
-    # The envelope is untrusted input: whatever is wrong with it, not verified.
+    # The envelope is untrusted input: a signature that cannot be decoded is
+    # simply not verified.
     return None
   kid = envelope.get("key_id")
   candidates = []
-  if kid in trusted:
+  if isinstance(kid, str) and kid in trusted:
     candidates.append((kid, trusted[kid]))
   candidates += [(k, v) for k, v in trusted.items() if k != kid]
   for k, pub in candidates:
