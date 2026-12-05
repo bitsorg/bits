@@ -327,7 +327,8 @@ to certify from is a sign run too (`refused`, `missing`). It signs nothing.
 
 **Worker certification** (`orch/certifier.py`, M8a on; on with `BITS_ORCH_CERTIFY=1`):
 the worker certifies each new build that asked for it (`CERTIFY=true`) itself,
-as soon as the build is in the store (its pipeline running or succeeded), not
+as soon as the build is in the store (its pipeline running, succeeded, or failed after
+handing it over, within the day a build waits for its pre-approval), not
 after its CVMFS publish; a certification stands if that publish fails later,
 since the store content it vouches for is unchanged. With the build queue, only a build
 the queue started is certified (one started in GitLab by hand is refused: its variables

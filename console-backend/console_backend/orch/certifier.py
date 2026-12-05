@@ -12,7 +12,8 @@ compares it with the bits-manifests CI's certification of the same build.
 
   * Trigger (`trigger`, a step of the worker's loop): a build recorded after
     certification was turned on (its build index in the store: its tarballs and
-    BOMs are), of a pipeline running or succeeded with CERTIFY=true (one still
+    BOMs are), of a pipeline running, succeeded or failed after it (its publish
+    refused, say: within a day, or pre-approved) with CERTIFY=true (one still
     publishing to CVMFS need not wait for that), certified into bits-manifests (the community's
     certify_manifests_remote). Its console pre-approval in force now approves
     a `certify` action, which the worker requests already approved
@@ -196,10 +197,16 @@ def trigger(conn, settings, console):
             " FROM builds b JOIN pipelines p ON p.id = b.pipeline_id LEFT JOIN certify_runs c ON"
             " c.pipeline_id = b.pipeline_id AND c.build_id = b.build_id AND c.arch = '*'"
             " WHERE b.recorded_ms >= ? AND ")
-    # A new one while its pipeline runs (publishing to CVMFS) or succeeded; one
-    # waiting goes on waiting, and is refused in the end, whatever the pipeline did.
-    rows = conn.execute(base + "p.outcome IN ('running', 'success') AND c.state IS NULL"
-                        " ORDER BY b.recorded_ms LIMIT ?", (since, PER_PASS)).fetchall()
+    # A new one while its pipeline runs or succeeded, or failed after handing it over
+    # (its publish refused, say) within its wait or pre-approved; one waiting is refused
+    # in the end, whatever the pipeline did. Not one of a cancelled pipeline.
+    in_force = ("EXISTS (SELECT 1 FROM approvals a WHERE a.kind = 'preapproval' AND a.via = 'console'"
+                " AND a.subject = CAST(b.pipeline_id AS TEXT) AND a.created_ms <= ? AND a.expires_ms > ?"
+                " AND (a.revoked_ms IS NULL OR a.revoked_ms > ?))")
+    rows = conn.execute(base + "(p.outcome IN ('running', 'success') OR (p.outcome = 'failed' AND"
+                        " (b.recorded_ms >= ? OR " + in_force + "))) AND c.state IS NULL"
+                        " ORDER BY b.recorded_ms LIMIT ?",
+                        (since, now - WAIT_MS, now, now, now, PER_PASS)).fetchall()
     rows += conn.execute(
         base + "c.state = 'waiting' AND (b.recorded_ms < ? OR EXISTS (SELECT 1 FROM approvals a"
         " WHERE a.kind = 'preapproval' AND a.via = 'console' AND a.subject ="

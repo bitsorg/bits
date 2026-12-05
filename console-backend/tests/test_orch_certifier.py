@@ -149,10 +149,30 @@ class CertifierTest(CertifierBase):
         self.assertEqual(self.rows()["*"]["state"], "signed")
         self.conn.execute("DELETE FROM certify_runs")
         self.conn.execute("DELETE FROM actions")
-        for outcome in ("failed", "canceled"):                          # not taken up then
-            self.conn.execute("UPDATE pipelines SET outcome = ?", (outcome,))
-            certifier.trigger(self.conn, self.settings, self.console)
-            self.assertEqual(self.rows(), {})
+        self.conn.execute("UPDATE pipelines SET outcome = 'canceled'")   # not taken up then
+        certifier.trigger(self.conn, self.settings, self.console)
+        self.assertEqual(self.rows(), {})
+
+    def test_a_build_whose_pipeline_failed_after_handing_it_over_is_certified(self):
+        # The job hands the build over, then its publish is refused and the pipeline
+        # fails at once: taken up all the same, within the day a build waits.
+        self.conn.execute("UPDATE pipelines SET outcome = 'failed'")
+        certifier.trigger(self.conn, self.settings, self.console)
+        self.assertEqual(self.rows()["*"]["state"], "waiting")            # no pre-approval yet
+        self.approve()
+        self.assertEqual(self.certify(), 1)
+        self.assertEqual(self.rows()["*"]["state"], "signed")
+        # One recorded before that day: left alone (not refused at once), unless a
+        # pre-approval of its pipeline is in force (a Retry asked for one).
+        for t in ("certify_runs", "actions", "approvals"):
+            self.conn.execute("DELETE FROM %s" % t)
+        self.conn.execute("UPDATE builds SET recorded_ms = recorded_ms - 2 * 86400000")
+        self.conn.execute("UPDATE kv SET value = '0' WHERE key = 'certify.since'")
+        certifier.trigger(self.conn, self.settings, self.console)
+        self.assertEqual(self.rows(), {})
+        self.approve()
+        self.assertEqual(self.certify(), 1)
+        self.assertEqual(self.rows()["*"]["state"], "signed")
 
     def test_a_waiting_build_is_refused_in_the_end_whatever_its_pipeline_did(self):
         self.conn.execute("UPDATE pipelines SET outcome = 'running'")
