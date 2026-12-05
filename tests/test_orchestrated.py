@@ -11,7 +11,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from bits import certify_cmd, sign_cmd
+from bits.commands import certify as certify_cmd, sign as sign_cmd
 from bits.store import stale_boms
 from bits.compliance import audit as compliance
 from bits.trust import orchestrated

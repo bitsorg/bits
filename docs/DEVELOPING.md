@@ -54,9 +54,10 @@ but are not enforced by CI.
 | `src/bits/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yamlLoad`/`yamlDump` for external generators |
 | `src/bits/recipes/repo_provider.py` | Iterative repository-provider discovery and caching |
 | `src/bits/deps.py` | DOT/PDF dependency graph generation via Graphviz |
-| `src/bits/init.py` | `bits init` — writable development checkouts |
+| `src/bits/commands/` | One module per command: `bits NAME` is `commands/NAME.py`. The commands of `cvmfs/` and `compliance/` are in those packages |
+| `src/bits/commands/init.py` | `bits init` — writable development checkouts |
 | `src/bits/doctor.py` | `bits doctor` — system-requirements checking |
-| `src/bits/clean.py` | `bits clean` — stale artifact removal from temporary build area |
+| `src/bits/commands/clean.py` | `bits clean` — stale artifact removal from temporary build area |
 | `src/bits/cleanup.py` | `bits prune` — LRU + disk-pressure eviction from persistent workDir; sentinel management |
 | `src/bits/publish.py` | `bits publish` — copy, relocate and hand a package to cvmfs-prepub; bulk manifest upload to the S3 store; `bits certify` |
 | `src/bits/trust/certify.py` | `bits sign` — merge BOMs, validate against the store, sign the common manifest |
@@ -64,11 +65,11 @@ but are not enforced by CI.
 | `src/bits/manifest.py` | Build manifest (`MANIFESTS/bits-manifest-*.json`) |
 | `src/bits/store/gc.py` | `bits store gc` — reachability garbage collection of the S3 store |
 | `src/bits/compliance/` (`audit.py`, `sbom.py`, `notice.py`) | `bits compliance`, `bits sbom` (CycloneDX / SPDX), NOTICE and source-offer generation |
-| `src/bits/verify.py` | `bits verify` — check a deployment against a build manifest |
+| `src/bits/commands/verify.py` | `bits verify` — check a deployment against a build manifest |
 | `src/bits/cvmfs/inspection.py` | `bits cvmfs` group — `platforms`/`show`/`summary`; dispatches `stage`/`publish` |
 | `src/bits/cvmfs/publish.py` | `bits cvmfs publish` — place a build's packages, release view and merged view on CVMFS |
 | `src/bits/cvmfs/modulefile_env.py` | What a release's bits modulefiles set, read without Tcl, for the merged view's `setup.sh` |
-| `src/bits/upgrade_cmd.py` | `bits upgrade`: new package versions set in the recipes |
+| `src/bits/commands/upgrade.py` | `bits upgrade`: new package versions set in the recipes |
 | `src/bits/plan.py` | The build plan (`bits build`, `--dry-run`): per-package reuse and what is not needed |
 | `src/bits/brew.py` | `bits brew` — macOS Brewfile from the recipes |
 | `src/bits/overlay/lcg.py` | `bits overlay lcg` — LCG release view over a built closure |

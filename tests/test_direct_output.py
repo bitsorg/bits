@@ -17,22 +17,23 @@ import bits
 
 # print() and sys.stdout.write() per file: results and dialogue.
 STDOUT = {
-  "args.py": 1, "bits_use.py": 8, "brew_cmd.py": 1, "build/checksums.py": 4,
-  "build/scheduling/scheduler.py": 1, "build/workarea.py": 1, "checksum.py": 1,
-  "checksums_cmd.py": 4, "cli.py": 5, "cvmfs/catalog.py": 1, "cvmfs/inspection.py": 18,
-  "cvmfs/path.py": 1, "cvmfs/preload.py": 4, "cvmfs/publish.py": 4, "cvmfs/stage_cmd.py": 3,
-  "doctor_cmd.py": 16, "overlay/lcg.py": 1, "sbom_cmd.py": 1, "site.py": 1, "stats.py": 4,
-  "status_cmd.py": 8, "store/login.py": 7, "store/upload_cmd.py": 2, "templating_plugin.py": 1,
-  "trace.py": 3, "trust/sign_console.py": 11, "verify.py": 20, "view_cmd.py": 1,
+  "args.py": 1, "bits_use.py": 8, "build/checksums.py": 4, "build/scheduling/scheduler.py": 1,
+  "build/workarea.py": 1, "checksum.py": 1, "cli.py": 5, "commands/brew.py": 1,
+  "commands/checksums.py": 4, "commands/doctor.py": 16, "commands/sbom.py": 1,
+  "commands/stats.py": 4, "commands/status.py": 8, "commands/trace.py": 3,
+  "commands/verify.py": 20, "commands/view.py": 1, "cvmfs/catalog.py": 1,
+  "cvmfs/inspection.py": 18, "cvmfs/path.py": 1, "cvmfs/preload.py": 4, "cvmfs/publish.py": 4,
+  "cvmfs/stage_cmd.py": 3, "overlay/lcg.py": 1, "site.py": 1, "store/login.py": 7,
+  "store/upload_cmd.py": 2, "templating_plugin.py": 1, "trust/sign_console.py": 11,
 }
 # print(file=sys.stderr) and sys.stderr.write() per file: the logger itself, the
 # entry points whose stderr a parent process reads, and tool output passed on.
 # overlay/ was not counted before the package had sub-packages: its `lcg-view:`
 # lines are messages and should use the logger.
 STDERR = {
-  "bits_use.py": 1, "cvmfs/catalog.py": 3, "cvmfs/publish.py": 1, "cvmfs/stage_cmd.py": 18,
-  "errors.py": 1, "log.py": 6, "overlay/__init__.py": 1, "overlay/lcg.py": 10, "rpm.py": 2,
-  "store/upload_cmd.py": 3,
+  "bits_use.py": 1, "commands/rpm.py": 2, "cvmfs/catalog.py": 3, "cvmfs/publish.py": 1,
+  "cvmfs/stage_cmd.py": 18, "errors.py": 1, "log.py": 6, "overlay/__init__.py": 1,
+  "overlay/lcg.py": 10, "store/upload_cmd.py": 3,
 }
 
 

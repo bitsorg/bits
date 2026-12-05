@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from bits.deps import deps_graph
-from bits.deps_cmd import doDeps, deps_makefile
+from bits.commands.deps import doDeps, deps_makefile
 from argparse import Namespace
 import unittest
 
@@ -109,8 +109,8 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
         with self.assertRaises(SystemExit):
             deps_makefile(specs, "a")
 
-    @patch("bits.deps_cmd.open")
-    @patch("bits.deps_cmd.execute", new=lambda cmd: True)
+    @patch("bits.commands.deps.open")
+    @patch("bits.commands.deps.execute", new=lambda cmd: True)
     @patch("bits.recipes.reader.open", new=lambda f: StringIO(RECIPES[f]))
     @patch("bits.paths.exists", new=lambda f: f in RECIPES)
     @patch("bits.recipes.defaults.exists", new=lambda f: f in RECIPES)
@@ -167,15 +167,15 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
             seen["check"] = kw["performPreferCheck"]
             raise SystemExit(0)
         with patch.object(os.path, "exists", lambda n: n in RECIPES), \
-             patch("bits.deps_cmd.getPackageList", side_effect=get_package_list), \
+             patch("bits.commands.deps.getPackageList", side_effect=get_package_list), \
              self.assertRaises(SystemExit):
             doDeps(args, MagicMock())
         with patch.dict(os.environ, {"AWS_SECRET_ACCESS_KEY": "s"}), \
-             patch("bits.deps_cmd.getstatusoutput", return_value=(0, "")) as run:
+             patch("bits.commands.deps.getstatusoutput", return_value=(0, "")) as run:
             seen["check"]({"package": "p"}, "true")
         self.assertNotIn("AWS_SECRET_ACCESS_KEY", run.call_args[1]["env"])
 
-    @patch("bits.deps_cmd.execute")
+    @patch("bits.commands.deps.execute")
     @patch("bits.recipes.reader.open", new=lambda f: StringIO(RECIPES[f]))
     @patch("bits.paths.exists", new=lambda f: f in RECIPES)
     @patch("bits.recipes.defaults.exists", new=lambda f: f in RECIPES)
@@ -191,7 +191,7 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
                              outmake="/tmp/Makefile", runtimeOnly=runtime_only,
                              package=package, defaults=["release"], environment=[])
             with patch.object(os.path, "exists", lambda n: n in RECIPES), \
-                 patch("bits.deps_cmd.open", return_value=out) as mockOpen:
+                 patch("bits.commands.deps.open", return_value=out) as mockOpen:
               doDeps(args, MagicMock())
             mockOpen.assert_called_once_with("/tmp/Makefile", "w")
             return out.getvalue().splitlines()[1:]   # drop the header comment

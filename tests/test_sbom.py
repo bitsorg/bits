@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
-from bits import sbom_cmd
+from bits.commands import sbom as sbom_cmd
 from bits.compliance import sbom
 
 H = "a" * 40

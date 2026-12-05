@@ -260,7 +260,7 @@ class TestProvenanceRecord(unittest.TestCase):
                     "base": [], "beta": ["base"], "plugin": ["base"]}
         with patch("bits.build.package.topological_sort", create=True,
                    side_effect=AssertionError("must not sort")), \
-             patch("bits.deps_cmd._makefile_order", side_effect=AssertionError("must not sort")):
+             patch("bits.commands.deps._makefile_order", side_effect=AssertionError("must not sort")):
             graph = self._record_specs(specs)["dependency_graph"]
         self.assertEqual(json.dumps(graph), json.dumps(expected))
         self.assertEqual(specs, original)

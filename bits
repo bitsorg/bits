@@ -747,7 +747,7 @@ fi
 # published and approved it. No work dir: it reads CVMFS and the backend.
 if [[ "${1:-}" == "trace" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.trace import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.commands.trace import main; run(main)' "$@"
 fi
 
 # `bits login [--group G]`: a console session (~/.bits/console-session) and G's
@@ -1130,7 +1130,7 @@ IGNORE_ERR="Unable to locate a modulefile for 'Toolchain/"
 # env var, so the collapse reads the *real* module PYTHONPATH and never echoes the
 # bits source directory back into the user's environment.
 _bitsView() {
-  BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.view_cmd import main; run(main)' "$@"
+  BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.commands.view import main; run(main)' "$@"
 }
 applyView() {
   [[ $VIEWOPT == 1 ]] || return 0

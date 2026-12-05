@@ -392,6 +392,7 @@ package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit
 | 8.5d | `src/bits/build/` | also `fetch_cache`, `initdotsh`, `pip_pins`, `crates_registry`, `pypi_index`, `reuse_report`, `test_results`: only the build uses them. **Done** |
 | 8.5e | `src/bits/recipes/` | `recipe` → `recipes/reader`, and `defaults`, `packages`, `matchers`, `repo_provider`. **Done** |
 | 8.5f | `src/bits/monitoring/` | `monitor` → `monitoring/host`, `progress` → `monitoring/commit_status` (not `build/progress`), and `resource_monitor`, `metrics`, `beacon`. **Done** |
+| 8.5g | `src/bits/commands/` | `bits NAME` is `commands/NAME.py`: the thirteen `*_cmd` modules without the suffix, and `clean`, `init`, `rpm`, `stats`, `verify`, `trace`. **Done**. The commands of a package stay in it (`cvmfs/import_cmd`, `cvmfs/stage_cmd`, `cvmfs/preload`, `compliance/audit`); `view` and `doctor` are not packages, since their commands are here |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
 | 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
 | 8.8 | Indentation to 2 spaces (D-2): one file per patch, whitespace only, right after a merge of `optimisation` so no fix is in flight for that file. `bits_helpers` first, then `console-backend/console_backend`. Test files are not converted |

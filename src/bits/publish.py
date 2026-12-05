@@ -4,7 +4,7 @@
 """What `bits publish` and `bits certify` share: publishing a build from its manifest
 to the stores (tarballs, the BOM and the files of a release), finding a package's
 install tree, and the store URL they all take. The commands themselves are in
-publish_cmd.py and certify_cmd.py."""
+commands/publish.py and commands/certify.py."""
 
 import os
 import re

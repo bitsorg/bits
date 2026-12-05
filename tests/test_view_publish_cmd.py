@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
-from bits import view_publish_cmd as vp
+from bits.commands import view_publish as vp
 from bits.errors import BitsError
 
 

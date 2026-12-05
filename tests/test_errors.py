@@ -145,7 +145,7 @@ class TestKnownFailures(unittest.TestCase):
   def test_one_escaping_bitsBuild_is_a_line_not_a_traceback(self):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     script = ("import sys, runpy; sys.path.insert(0, %r)\n"
-              "import bits.deps_cmd as deps\n"
+              "import bits.commands.deps as deps\n"
               "from bits.scm import SCMError\n"
               "def fail(args, parser): raise SCMError('Error 128 from git ls-remote X: not found')\n"
               "deps.doDeps = fail\n"

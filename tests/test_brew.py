@@ -137,13 +137,13 @@ class TestBrewCommand(unittest.TestCase):
     return Namespace(**values)
 
   def test_write_then_check(self):
-    from bits.brew_cmd import doBrew
+    from bits.commands.brew import doBrew
     with tempfile.TemporaryDirectory() as d:
       self.assertIsNone(doBrew(self._args(d), None))
       self.assertIsNone(doBrew(self._args(d, check=True), None))
 
   def test_check_missing_or_out_of_date(self):
-    from bits.brew_cmd import doBrew
+    from bits.commands.brew import doBrew
     from bits.errors import BitsError
     with tempfile.TemporaryDirectory() as d:
       with self.assertRaisesRegex(BitsError, "is missing"):

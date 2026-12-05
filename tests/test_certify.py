@@ -14,7 +14,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits import sign_cmd
+from bits.commands import sign as sign_cmd
 from bits.build import trusted_reuse as build_trust
 from bits.trust import certify
 from bits.trust import signatures as trust

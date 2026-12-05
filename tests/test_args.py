@@ -520,7 +520,7 @@ class DistStringTestCase(unittest.TestCase):
   """--dist [USER/REPO@]BRANCH: a bare value is the branch of the default repo."""
 
   def test_forms(self):
-    from bits.init import bits_string
+    from bits.commands.init import bits_string
     self.assertEqual(bits_string("v1.2"), {"repo": "alisw/alidist", "ver": "v1.2"})
     self.assertEqual(bits_string("me/recipes@dev"), {"repo": "me/recipes", "ver": "dev"})
     self.assertEqual(bits_string(""), {"repo": "alisw/alidist", "ver": ""})

@@ -20,8 +20,8 @@ import unittest
 from unittest.mock import patch
 
 import bits.publish as publish
-import bits.certify_cmd as certify_cmd
-import bits.publish_cmd as publish_cmd
+import bits.commands.certify as certify_cmd
+import bits.commands.publish as publish_cmd
 import bits.store.sync as sync
 from bits.errors import BitsError, Refused
 from bits.provenance import build_id_from_manifest

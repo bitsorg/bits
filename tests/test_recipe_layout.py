@@ -8,14 +8,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from bits.checksums_cmd import plan, recipes_in
+from bits.commands.checksums import plan, recipes_in
 from bits.compliance.audit import scan_recipes
 from bits.paths import resolveDefaultsFilename, resolveFilename, resolveLocalPath
 from bits.recipes.reader import GitReader, getGeneratedPackages, getRecipeReader, parseRecipe
 from bits.recipes.repo_provider import (
     _local_provider_dir, load_always_on_providers, resolve_registry_repo,
 )
-from bits.upgrade_cmd import _bring_in, _cached_repo
+from bits.commands.upgrade import _bring_in, _cached_repo
 
 
 def recipe(name):

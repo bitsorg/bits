@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for src/bits/verify.py — bits verify command."""
+"""Tests for src/bits/commands/verify.py — bits verify command."""
 
 import hashlib
 import json
@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from bits.errors import BitsError
-from bits.verify import (
+from bits.commands.verify import (
     FAIL, MISS, PASS, SKIP,
     _find_tarball, _git_head, _store_rel,
     verify_package, verify_provider,
@@ -105,11 +105,11 @@ class TestGitHead(unittest.TestCase):
 
     def test_a_slow_git_gives_none(self):
         slow = subprocess.TimeoutExpired("git", 10)
-        with patch("bits.verify.subprocess.run", side_effect=slow):
+        with patch("bits.commands.verify.subprocess.run", side_effect=slow):
             self.assertIsNone(_git_head("."))
 
     def test_an_unexpected_error_is_not_hidden(self):
-        with patch("bits.verify.subprocess.run", side_effect=RuntimeError("bug")):
+        with patch("bits.commands.verify.subprocess.run", side_effect=RuntimeError("bug")):
             with self.assertRaises(RuntimeError):
                 _git_head(".")
 
@@ -323,7 +323,7 @@ class TestDoVerify(unittest.TestCase):
         return args
 
     def test_exits_3_for_missing_manifest(self):
-        from bits.verify import doVerify
+        from bits.commands.verify import doVerify
         args = self._args("/nonexistent/manifest.json")
         with _Ends() as ctx:
             doVerify(args, None)
@@ -331,7 +331,7 @@ class TestDoVerify(unittest.TestCase):
                          (3, "Manifest not found: /nonexistent/manifest.json"))
 
     def test_exits_3_for_malformed_manifest(self):
-        from bits.verify import doVerify
+        from bits.commands.verify import doVerify
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as fh:
             fh.write("not json {{")
             path = fh.name
@@ -345,7 +345,7 @@ class TestDoVerify(unittest.TestCase):
 
     def test_exits_0_when_all_skip(self):
         """A manifest with no tarballs (already_installed) should exit 0."""
-        from bits.verify import doVerify
+        from bits.commands.verify import doVerify
         manifest = self._make_manifest(packages=[{
             "package": "Foo", "version": "1.0", "revision": "1",
             "hash": "aabb", "tarball": None, "tarball_sha256": None,
@@ -361,7 +361,7 @@ class TestDoVerify(unittest.TestCase):
             self.assertEqual(ctx.code, 0)
 
     def test_exits_1_on_sha256_mismatch(self):
-        from bits.verify import doVerify
+        from bits.commands.verify import doVerify
         pkg_hash = "deadbeef01"
         tarball = "Foo-1.0-1.slc9_x86-64.tar.gz"
         content = b"real content"
@@ -385,7 +385,7 @@ class TestDoVerify(unittest.TestCase):
             self.assertEqual((ctx.code, ctx.message), (1, "verify: 1 FAIL, 0 MISS"))
 
     def _verify_exit(self, tmp, manifest):
-        from bits.verify import doVerify
+        from bits.commands.verify import doVerify
         path = os.path.join(tmp, "manifest.json")
         with open(path, "w") as fh:
             json.dump(manifest, fh)
@@ -413,7 +413,7 @@ class TestDoVerify(unittest.TestCase):
             self.assertEqual(self._verify_exit(tmp, self._make_manifest(arch="ubuntu2404_x86-64")), 1)
 
     def test_exits_0_on_correct_sha256(self):
-        from bits.verify import doVerify
+        from bits.commands.verify import doVerify
         pkg_hash = "cafebabe01"
         tarball = "Foo-1.0-1.slc9_x86-64.tar.gz"
         content = b"correct content"
@@ -436,7 +436,7 @@ class TestDoVerify(unittest.TestCase):
             self.assertEqual(ctx.code, 0)
 
     def test_exits_2_on_missing_tarball(self):
-        from bits.verify import doVerify
+        from bits.commands.verify import doVerify
         manifest = self._make_manifest(packages=[{
             "package": "Ghost", "version": "0.1", "revision": "1",
             "hash": "000111222", "tarball": "Ghost-0.1-1.slc9_x86-64.tar.gz",
@@ -454,7 +454,7 @@ class TestDoVerify(unittest.TestCase):
 
     def test_json_output_structure(self):
         """--json flag emits parseable JSON with expected keys."""
-        from bits.verify import doVerify
+        from bits.commands.verify import doVerify
         import io
         content = b"data"
         pkg_hash = "aabbccdd11"

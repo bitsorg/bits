@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import bits
-from bits import rpm
+from bits.commands import rpm
 from bits.errors import BitsError
 
 ARCH = "x86_64-el9"

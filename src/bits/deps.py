@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The dependency graph of a package (the `bits deps` command is in deps_cmd.py)."""
+"""The dependency graph of a package (the `bits deps` command is in commands/deps.py)."""
 
 
 def deps_graph(specs, package, runtime_only=False):

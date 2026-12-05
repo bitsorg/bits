@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits import sign_cmd
+from bits.commands import sign as sign_cmd
 from bits.trust import certify
 from bits.trust import signatures as trust
 from bits.errors import InvalidValue, ToolFailed

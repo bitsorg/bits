@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for `bits checksums` (bits.checksums_cmd)."""
+"""Tests for `bits checksums` (bits.commands.checksums)."""
 
 import os
 import subprocess
@@ -13,7 +13,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from bits import checksums_cmd as cc
+from bits.commands import checksums as cc
 from bits.store.checksum_store import parse_checksum_file
 from bits.errors import BitsError
 
@@ -165,7 +165,7 @@ class TestGitPin(unittest.TestCase):
 
     def _run(self, stdout, rc=0):
         res = subprocess.CompletedProcess([], rc, stdout=stdout, stderr="fatal: nope\n")
-        return patch("bits.checksums_cmd.subprocess.run", return_value=res)
+        return patch("bits.commands.checksums.subprocess.run", return_value=res)
 
     def test_annotated_tag_peeled(self):
         out = "%s\trefs/tags/v1\n%s\trefs/tags/v1^{}\n" % ("1" * 40, "2" * 40)

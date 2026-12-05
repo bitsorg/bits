@@ -219,12 +219,12 @@ def doPublish(args, parser):
 
   View mode (``--release-view NAME``):
       Publishes the merged release view rather than a package; delegated to
-      :func:`bits.view_publish_cmd.doPublishView`.
+      :func:`bits.commands.view_publish.doPublishView`.
 
   Returns nothing; raises BitsError when the package or view was not published.
   """
   if getattr(args, "publishView", None):
-    from bits.view_publish_cmd import doPublishView
+    from bits.commands.view_publish import doPublishView
     doPublishView(args, parser)
     return
 

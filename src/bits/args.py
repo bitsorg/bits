@@ -264,26 +264,26 @@ def doParseArgs():
   detectedArch = detectArch()
   # Each command's options are defined next to the command. Imported here, when
   # the parser is built: args.py itself does not depend on the command modules.
-  from bits.brew_cmd import add_brew_arguments
+  from bits.commands.brew import add_brew_arguments
   from bits.build.options import add_build_arguments
-  from bits.certify_cmd import add_certify_arguments
-  from bits.checksums_cmd import add_checksums_arguments
-  from bits.clean import add_clean_arguments
+  from bits.commands.certify import add_certify_arguments
+  from bits.commands.checksums import add_checksums_arguments
+  from bits.commands.clean import add_clean_arguments
   from bits.compliance.audit import add_compliance_arguments
   from bits.cvmfs.import_cmd import add_import_arguments
   from bits.cvmfs.path import add_cvmfs_path_arguments
-  from bits.deps_cmd import add_deps_arguments
-  from bits.doctor_cmd import add_doctor_arguments
-  from bits.init import add_init_arguments
-  from bits.prune_cmd import add_prune_arguments
-  from bits.publish_cmd import add_publish_arguments
-  from bits.rpm import add_rpm_arguments
-  from bits.sbom_cmd import add_sbom_arguments
-  from bits.sign_cmd import add_sign_arguments
-  from bits.stats import add_stats_arguments
-  from bits.status_cmd import add_status_arguments
-  from bits.upgrade_cmd import add_upgrade_arguments
-  from bits.verify import add_verify_arguments
+  from bits.commands.deps import add_deps_arguments
+  from bits.commands.doctor import add_doctor_arguments
+  from bits.commands.init import add_init_arguments
+  from bits.commands.prune import add_prune_arguments
+  from bits.commands.publish import add_publish_arguments
+  from bits.commands.rpm import add_rpm_arguments
+  from bits.commands.sbom import add_sbom_arguments
+  from bits.commands.sign import add_sign_arguments
+  from bits.commands.stats import add_stats_arguments
+  from bits.commands.status import add_status_arguments
+  from bits.commands.upgrade import add_upgrade_arguments
+  from bits.commands.verify import add_verify_arguments
 
   # Per-command argument registration lives in the add_*_arguments() functions;
   # `ctx` carries the shared cross-cutting adders (architecture, work_dir, …).

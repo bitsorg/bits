@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits import certify_cmd, paths, publish_cmd
+from bits import paths
+from bits.commands import certify as certify_cmd, publish as publish_cmd
 from bits.store import sync
 from bits.errors import BitsError
 

@@ -43,26 +43,26 @@ try:
   from bits import __version__, _VERSION_INFO
   from bits.version import version_line
   from bits.args import doParseArgs
-  from bits.brew_cmd import doBrew
+  from bits.commands.brew import doBrew
   from bits.build.run import doBuild
-  from bits.certify_cmd import doCertify
-  from bits.checksums_cmd import doChecksums
-  from bits.clean import doClean
+  from bits.commands.certify import doCertify
+  from bits.commands.checksums import doChecksums
+  from bits.commands.clean import doClean
   from bits.compliance.audit import doCompliance
   from bits.cvmfs.import_cmd import doImport
   from bits.cvmfs.path import doCvmfsPath
-  from bits.deps_cmd import doDeps
-  from bits.doctor_cmd import doDoctor
-  from bits.init import doInit, is_group_checkout
-  from bits.prune_cmd import doCleanup
-  from bits.publish_cmd import doPublish
-  from bits.rpm import doRpm
-  from bits.sbom_cmd import doSbom
-  from bits.sign_cmd import doSign
-  from bits.stats import doStats
-  from bits.status_cmd import doStatus
-  from bits.upgrade_cmd import doUpgrade
-  from bits.verify import doVerify
+  from bits.commands.deps import doDeps
+  from bits.commands.doctor import doDoctor
+  from bits.commands.init import doInit, is_group_checkout
+  from bits.commands.prune import doCleanup
+  from bits.commands.publish import doPublish
+  from bits.commands.rpm import doRpm
+  from bits.commands.sbom import doSbom
+  from bits.commands.sign import doSign
+  from bits.commands.stats import doStats
+  from bits.commands.status import doStatus
+  from bits.commands.upgrade import doUpgrade
+  from bits.commands.verify import doVerify
   from bits.log import debug, error, info, logger, warning
   from bits.arch import detectArch
 except ModuleNotFoundError as _exc:

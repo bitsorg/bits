@@ -11,7 +11,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from bits import trace
+from bits.commands import trace
 from bits.errors import BitsError, Refused
 
 META = {"package": {"name": "ROOT", "version": "v6.40.02", "revision": "2", "hash": "8687"},

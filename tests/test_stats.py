@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the `bits stats` resource report (src/bits/stats.py)."""
+"""Tests for the `bits stats` resource report (src/bits/commands/stats.py)."""
 
 from pathlib import Path
 import json
@@ -13,7 +13,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits import stats
+from bits.commands import stats
 
 GB = 1024 ** 3
 

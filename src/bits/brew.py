@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The Homebrew Brewfile of a set of recipes (the `bits brew` command is in brew_cmd.py).
+"""The Homebrew Brewfile of a set of recipes (the `bits brew` command is in commands/brew.py).
 
 macOS is a developer platform for bits (it does not build/distribute CVMFS
 packages there), so stable, low-level system libraries are sourced from Homebrew

@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits import publish_cmd
+from bits.commands import publish as publish_cmd
 from bits.checksum import checksum_file
 from bits.errors import BitsError
 

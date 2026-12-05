@@ -28,7 +28,7 @@ from bits.status import (
     _scan_local_tars,
     _try_populate_refs,
 )
-from bits.status_cmd import _emit_json, _emit_table
+from bits.commands.status import _emit_json, _emit_table
 from bits.hashing import storeHashes
 from bits.build.run import add_initdotsh_hash_marker, prepare_hash_inputs
 from bits.build.config import BuildConfig
@@ -724,7 +724,7 @@ class TestDoStatus(unittest.TestCase):
     def test_defaults_expand_recipe_passed_as_build_does(self):
         # Status hashes with the defaults' expand_recipe, as build does.
         import argparse
-        import bits.status_cmd as status_mod
+        import bits.commands.status as status_mod
         spec = _make_spec(pkg="defaults-release", version="1", tag="1")
         del spec["source"]
         spec.update({"recipe": "", "pkg_family": "", "commit_hash": "0", "scm_refs": {},
@@ -741,7 +741,7 @@ class TestDoStatus(unittest.TestCase):
              patch("bits.status.parseDefaults",
                    return_value=(None, {"defaults-release": {}}, {}, meta)), \
              patch("bits.status.getPackageList", side_effect=get_packages), \
-             patch("bits.status_cmd.topological_sort", return_value=["defaults-release"]), \
+             patch("bits.commands.status.topological_sort", return_value=["defaults-release"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.prunePaths"), \
              patch("bits.recipes.repo_provider.resolve_config_dir"), \
@@ -764,7 +764,7 @@ class TestDoStatus(unittest.TestCase):
     def _check_defaults_release_hash(self, legacy):
         from copy import deepcopy
         import argparse
-        import bits.status_cmd as status_mod
+        import bits.commands.status as status_mod
 
         base_env = OrderedDict([
             ("CXXSTD", "20"),
@@ -803,7 +803,7 @@ class TestDoStatus(unittest.TestCase):
                    return_value=(deepcopy(defaults_meta), "")), \
              patch("bits.status.parseDefaults", side_effect=parse_defaults), \
              patch("bits.status.getPackageList", side_effect=get_packages), \
-             patch("bits.status_cmd.topological_sort",
+             patch("bits.commands.status.topological_sort",
                    return_value=["defaults-release"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.prunePaths"), \
@@ -859,7 +859,7 @@ class TestDoStatus(unittest.TestCase):
                           remote_revision_hash=rh, remote_hashes=[rh])
         mock_get_package_list.return_value = ([], ["mylib"], set(), None)
 
-        import bits.status_cmd as status_mod
+        import bits.commands.status as status_mod
         # Inject spec into the specs dict passed to getPackageList
         def fake_get_pkg_list(*args, **kwargs):
             kwargs["specs"]["mylib"] = spec
@@ -877,7 +877,7 @@ class TestDoStatus(unittest.TestCase):
 
         args = self._make_args(["mylib"], json_output=True)
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
-            with patch("bits.status_cmd.topological_sort", return_value=["mylib"]):
+            with patch("bits.commands.status.topological_sort", return_value=["mylib"]):
                 with patch("bits.status.compute_combined_arch", return_value=self.arch):
                     with patch("bits.status.prunePaths"):
                         import argparse
@@ -943,7 +943,7 @@ class TestDoStatus(unittest.TestCase):
         args.remoteStore = remote_store
         args.no_remote_store = no_remote_store
         import argparse
-        import bits.status_cmd as status_mod
+        import bits.commands.status as status_mod
         parser = argparse.ArgumentParser()
         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
         with patch("bits.status.getPackageList", side_effect=fake_get_pkg_list), \
@@ -952,7 +952,7 @@ class TestDoStatus(unittest.TestCase):
              patch("bits.status.readDefaults", return_value=None), \
              patch("bits.hashing.storeHashes", side_effect=fake_store_hashes), \
              patch("bits.build.run.storeHook"), \
-             patch("bits.status_cmd.topological_sort", return_value=["mylib"]), \
+             patch("bits.commands.status.topological_sort", return_value=["mylib"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.prunePaths"), \
              patch.dict(os.environ), \
@@ -999,9 +999,9 @@ class TestDoStatus(unittest.TestCase):
         _write_build_hash(self.work_dir, self.arch, "zlib", "1.2.13", "1", rh)
 
         args = self._make_args(["zlib"], json_output=True)
-        import bits.status_cmd as status_mod
+        import bits.commands.status as status_mod
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
-            with patch("bits.status_cmd.topological_sort", return_value=["zlib"]):
+            with patch("bits.commands.status.topological_sort", return_value=["zlib"]):
                 with patch("bits.status.compute_combined_arch", return_value=self.arch):
                     with patch("bits.status.prunePaths"):
                         import argparse
@@ -1053,12 +1053,12 @@ class TestDoStatus(unittest.TestCase):
                             remote_hashes=[rh], local_hashes=["l" + rh], deps_hash="")
         mock_store_hashes.side_effect = fake_store_hashes
 
-        import bits.status_cmd as status_mod
+        import bits.commands.status as status_mod
         args = self._make_args(["GCC-Toolchain"], json_output=True)
         args.docker, args.dockerImage, args.docker_extra_args = True, "img:1", []
         with patch("sys.stdout", new_callable=StringIO), \
              patch("bits.status.DockerRunner", FakeRunner), \
-             patch("bits.status_cmd.topological_sort", return_value=["GCC-Toolchain"]), \
+             patch("bits.commands.status.topological_sort", return_value=["GCC-Toolchain"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.compute_own_hash_arch", return_value="neutral-arch"), \
              patch("bits.status.prunePaths"):
@@ -1101,14 +1101,14 @@ class TestDoStatus(unittest.TestCase):
                             remote_hashes=[rh], local_hashes=["l" + rh], deps_hash="")
         mock_store_hashes.side_effect = fake_store_hashes
 
-        import bits.status_cmd as status_mod
+        import bits.commands.status as status_mod
         args = self._make_args(["syscalc"], json_output=True)
         with patch("sys.stdout", new_callable=StringIO), \
-             patch("bits.status_cmd.topological_sort", return_value=["syscalc"]), \
+             patch("bits.commands.status.topological_sort", return_value=["syscalc"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.prunePaths"), \
-             patch("bits.status_cmd._fetch_refs_with_clone") as clone, \
-             patch("bits.status_cmd._try_populate_refs") as refs:
+             patch("bits.commands.status._fetch_refs_with_clone") as clone, \
+             patch("bits.commands.status._try_populate_refs") as refs:
             import argparse
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
@@ -1147,10 +1147,10 @@ class TestDoStatus(unittest.TestCase):
 
         mock_store_hashes.side_effect = fake_store_hashes
 
-        import bits.status_cmd as status_mod
+        import bits.commands.status as status_mod
         args = self._make_args(["cmake"], json_output=True)
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
-            with patch("bits.status_cmd.topological_sort", return_value=["cmake"]):
+            with patch("bits.commands.status.topological_sort", return_value=["cmake"]):
                 with patch("bits.status.compute_combined_arch", return_value=self.arch):
                     with patch("bits.status.prunePaths"):
                         import argparse
@@ -1183,13 +1183,13 @@ class TestDoStatus(unittest.TestCase):
         mock_get_package_list.side_effect = fake_get_pkg_list
         mock_store_hashes.side_effect = RuntimeError("cannot compute hash")
 
-        import bits.status_cmd as status_mod
+        import bits.commands.status as status_mod
         args = self._make_args(["brokenlib"], json_output=True)
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
-            with patch("bits.status_cmd.topological_sort", return_value=["brokenlib"]):
+            with patch("bits.commands.status.topological_sort", return_value=["brokenlib"]):
                 with patch("bits.status.compute_combined_arch", return_value=self.arch):
                     with patch("bits.status.prunePaths"):
-                        with patch("bits.status_cmd.warning"):
+                        with patch("bits.commands.status.warning"):
                             import argparse
                             parser = argparse.ArgumentParser()
                             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
