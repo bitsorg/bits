@@ -22,6 +22,7 @@ import shlex
 import tarfile
 
 from bits_helpers import preload_bundle as B
+from bits_helpers.errors import InvalidValue
 
 # open("/path", ...) = <ret> / openat(AT_FDCWD, "/path", ...) = <ret> — capture
 # the path AND the syscall return so failed probes (= -1 ENOENT) are dropped.
@@ -322,7 +323,7 @@ def sweep(cvmfs_root, config, recipe_reader, staging_dir,
     log = log or (lambda *a: None)
     repo_root = repo_root or B.repo_root_of(cvmfs_root)
     if not repo_root:
-        raise ValueError("not a /cvmfs/<repo>/… path: %s" % cvmfs_root)
+        raise InvalidValue("not a /cvmfs/<repo>/… path: %s" % cvmfs_root)
     archs = config.get("arch") or discover_archs(cvmfs_root)
     staged = []
     for arch in archs:

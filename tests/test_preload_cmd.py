@@ -269,5 +269,15 @@ class TraceNativeEnvTest(unittest.TestCase):
     self.assertNotIn("AWS_SECRET_ACCESS_KEY", run.call_args[1]["env"])
 
 
+class NotACvmfsPathTest(unittest.TestCase):
+    def test_a_tree_outside_cvmfs_is_an_error_for_the_user(self):
+        from bits_helpers.errors import BitsError
+        with self.assertRaises(BitsError) as raised:
+            C.sweep("/tmp/not-cvmfs", {"packages": ["zlib"]}, lambda pkg: None, "/tmp/staging",
+                    tracer=None)
+        self.assertIsInstance(raised.exception, ValueError)
+        self.assertIn("/tmp/not-cvmfs", raised.exception.message)
+
+
 if __name__ == "__main__":
     unittest.main()
