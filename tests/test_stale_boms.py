@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for src/bits/stale_boms.py (`bits store --stale-boms`)."""
+"""Tests for src/bits/store/stale_boms.py (`bits store --stale-boms`)."""
 
 import io
 import json
@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from botocore.exceptions import ClientError
 
-from bits import stale_boms as sb
+from bits.store import stale_boms as sb
 from bits.utilities import resolve_store_path
 
 ARCH = "x86_64-el9-gcc15-opt"

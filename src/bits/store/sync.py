@@ -301,7 +301,7 @@ def resolve_and_export_s3_config(endpoint=None, access_key=None, secret_key=None
     4. the built-in default.
   The resolved values are written back into os.environ under their canonical
   names so that the boto3 client (Boto3RemoteSync) and the
-  `bits.upload_cmd` subprocess all see the same
+  `bits.store.upload_cmd` subprocess all see the same
   connection without threading secrets through the command line.
 
   Backward compatible: with no --s3-* flags and no env vars, the endpoint
@@ -1886,14 +1886,14 @@ class Boto3RemoteSync(RemoteSync):
     """Return a shell command that uploads this package's artifacts via upload_cmd.py.
 
     Returns None if there is no writable store configured.
-    The actual upload logic lives in src/bits/upload_cmd.py, which reads
+    The actual upload logic lives in src/bits/store/upload_cmd.py, which reads
     PKGNAME/PKGVERSION/PKGREVISION/PKGHASH from the environment and accepts
     the store URLs as CLI arguments.
     """
     if not self.writeStore:
       return None
     return (
-      "python3 -m bits.upload_cmd"
+      "python3 -m bits.store.upload_cmd"
       " --remote-store {remote}"
       " --write-store {write}"
       " --work-dir {workdir}"

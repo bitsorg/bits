@@ -362,6 +362,9 @@ launchers stay in the repository root; console-backend stays where it is, as a
 separate distribution. The earlier phases above say `bits_helpers`, the name the
 code had when they were done.
 
+A directory is made when three or more modules share a subject, at any level
+(`build/scheduling`), and never for two.
+
 One package per patch: `git mv` to the final path under `src/bits`, then the import
 lines. No stub per module: the temporary `bits_helpers` alias in the root covers every
 old path. Where a package would have the name of a module, the module gets a name inside the
@@ -383,6 +386,7 @@ package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit
 | 8.4b | `src/bits/build/scripts/` | the shell scripts (`build_template.sh`, `relocate-*.sh`, `relativize-configs.sh`, `view-list.sh`) **Done**. `paths.SCRIPTS_DIR` is where they are and what `BITS_HELPERS_DIR` is set to; `pyproject.toml` packages `build/scripts/*.sh` |
 | 8.4c | `src/bits/scm/` | `scm` (the base class) is the `__init__.py`; `git`, `sl`, `git_mirror`. **Done** |
 | 8.5 | `src/bits/compliance/` | `compliance` → `compliance/audit`, and `notice`, `sbom`, `spdx_ids`. **Done**. The commands (`sbom_cmd`) stay with the other commands |
+| 8.5a | `src/bits/store/` | also `gc`, `stale_boms`, `source_upload`, `upload_cmd`: they act on the store and nothing else. **Done** |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
 | 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
 | 8.8 | Indentation to 2 spaces (D-2): one file per patch, whitespace only, right after a merge of `optimisation` so no fix is in flight for that file. `bits_helpers` first, then `console-backend/console_backend`. Test files are not converted |

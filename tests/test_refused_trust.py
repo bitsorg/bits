@@ -23,7 +23,7 @@ class RefusedTrustTest(unittest.TestCase):
     self.work = tempfile.mkdtemp()
     self.addCleanup(shutil.rmtree, self.work, True)
     for target in ("bits.build.trusted_reuse._localize_manifest",
-                   "bits.gc._localize_manifest"):
+                   "bits.store.gc._localize_manifest"):
       p = patch(target, return_value="m.json")
       p.start()
       self.addCleanup(p.stop)

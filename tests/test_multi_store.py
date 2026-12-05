@@ -232,7 +232,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
     self.assertIn("h1@" + ARCH, warn.call_args.args[3])            # b holds another tarball
 
   def test_gc_sweeps_every_store(self):
-    from bits import gc
+    from bits.store import gc
     writers = {"b3://a": MagicMock(remoteStore="a"), "b3://b": MagicMock(remoteStore="b")}
     with patch("bits.store.sync.remote_from_url", side_effect=lambda r, w, a, d: writers[r]), \
          patch.object(gc, "_localize_manifest", return_value="/m.json"), \

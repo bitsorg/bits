@@ -24,7 +24,7 @@ import bits
 EXITS = {
   "cli.py": 8, "container_engine.py": 1, "defaults.py": 2, "errors.py": 2, "log.py": 1,
   "overlay/__init__.py": 1, "overlay/lcg.py": 1, "publish.py": 3, "site.py": 2,
-  "store/sync.py": 2, "upload_cmd.py": 3,
+  "store/sync.py": 2, "store/upload_cmd.py": 3,
 }
 # Handlers that catch Exception, BaseException or everything, per file. Each
 # logs, keeps, converts or re-raises the error, or says why it is broad.
@@ -36,15 +36,15 @@ BROAD = {
   "cli.py": 2, "compliance/audit.py": 7, "compliance/notice.py": 3, "cvmfs/catalog.py": 2,
   "cvmfs/import_cmd.py": 1, "cvmfs/inspection.py": 1, "cvmfs/publish.py": 9,
   "cvmfs/release.py": 3, "cvmfs/stage.py": 5, "cvmfs/stage_cmd.py": 4, "deps_cmd.py": 1,
-  "doctor.py": 5, "doctor_setup.py": 1, "fetch_cache.py": 3, "files.py": 1, "gc.py": 1,
-  "init.py": 1, "manifest.py": 5, "memory.py": 5, "monitor.py": 10, "nice_ladder.py": 3,
+  "doctor.py": 5, "doctor_setup.py": 1, "fetch_cache.py": 3, "files.py": 1, "init.py": 1,
+  "manifest.py": 5, "memory.py": 5, "monitor.py": 10, "nice_ladder.py": 3,
   "overlay/__init__.py": 1, "packages.py": 1, "pip_pins.py": 2, "plan.py": 3, "preload_cmd.py": 3,
   "progress.py": 2, "publish.py": 10, "recipe.py": 2, "repo_provider.py": 5, "scheduler.py": 3,
-  "sign_cmd.py": 1, "stale_boms.py": 2, "status.py": 2, "status_cmd.py": 4,
-  "store/bits_store_sync.py": 3, "store/checksum_store.py": 1, "store/login.py": 1,
-  "store/stats.py": 4, "store/sync.py": 13, "test_results.py": 1, "trust/certify.py": 4,
-  "trust/forge.py": 3, "trust/orchestrated.py": 4, "trust/sign_console.py": 3,
-  "trust/signatures.py": 5, "upgrade_cmd.py": 2, "upload_cmd.py": 1, "utilities.py": 1,
+  "sign_cmd.py": 1, "status.py": 2, "status_cmd.py": 4, "store/bits_store_sync.py": 3,
+  "store/checksum_store.py": 1, "store/gc.py": 1, "store/login.py": 1, "store/stale_boms.py": 2,
+  "store/stats.py": 4, "store/sync.py": 13, "store/upload_cmd.py": 1, "test_results.py": 1,
+  "trust/certify.py": 4, "trust/forge.py": 3, "trust/orchestrated.py": 4,
+  "trust/sign_console.py": 3, "trust/signatures.py": 5, "upgrade_cmd.py": 2, "utilities.py": 1,
   "verify.py": 1, "version.py": 1, "view_publish_cmd.py": 1,
 }
 

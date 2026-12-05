@@ -12,8 +12,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits import (
-    manifest, monitor, nice_ladder, publish, stale_boms, view, view_cmd, view_publish_cmd)
+from bits import manifest, monitor, nice_ladder, publish, view, view_cmd, view_publish_cmd
+from bits.store import stale_boms
 from bits.build import trusted_reuse as build_trust, sandbox, workarea
 from bits.cvmfs import importer as cvmfs_import, publish as cvmfs_publish
 from bits.trust import forge, orchestrated

@@ -125,7 +125,8 @@ class TestKnownFailures(unittest.TestCase):
   """The library's own failure classes are BitsErrors, built as before."""
 
   def _classes(self):
-    from bits import recipe, scm, source_upload
+    from bits import recipe, scm
+    from bits.store import source_upload
     from bits.cvmfs import release as cvmfs_release
     from bits.trust import certify, orchestrated
     from bits.store import bits_store_sync

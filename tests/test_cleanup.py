@@ -870,7 +870,7 @@ class FamilySentinelTest(unittest.TestCase):
         self.assertTrue(os.path.isdir(stored))                         # its tarball stays
         self.assertFalse(os.path.exists(entry.sentinel_path))
         _used(work, ARCH, "GCC", "15-1")                      # retention drops it
-        with patch("bits.gc._localize_manifest", return_value="m.json"), \
+        with patch("bits.store.gc._localize_manifest", return_value="m.json"), \
              patch("bits.trust.signatures.trusted_records",
                    return_value=("kid", [{"effective_architecture": ARCH}])):
             retention_sweep(Namespace(workDir=work, dryRun=False, trustManifests=["m"]), None)
@@ -892,7 +892,7 @@ class RetentionEmptySetTest(unittest.TestCase):
         args = Namespace(workDir=work, dryRun=False, retainStore="b3://s", graceDays=1.0)
         with patch("bits.build.trusted_reuse.derive_trust_manifest_srcs",
                    return_value=["b3://s/MANIFESTS/common-manifest-%s.json" % ARCH]), \
-             patch("bits.gc._localize_manifest", return_value="m.json"), \
+             patch("bits.store.gc._localize_manifest", return_value="m.json"), \
              patch("bits.trust.signatures.trusted_records", return_value=("kid", [])):
             with self.assertRaisesRegex(Refused, "refusing to sweep"):   # nothing verified
                 cleanup.retention_sweep(args, None)
@@ -900,7 +900,7 @@ class RetentionEmptySetTest(unittest.TestCase):
         shared = "b3://s/MANIFESTS/common-manifest-shared.json"       # another arch's is not
         with patch("bits.build.trusted_reuse.derive_trust_manifest_srcs",
                    return_value=["b3://s/MANIFESTS/common-manifest-%s.json" % ARCH, shared]), \
-             patch("bits.gc._localize_manifest", side_effect=lambda s, w: s), \
+             patch("bits.store.gc._localize_manifest", side_effect=lambda s, w: s), \
              patch("bits.trust.signatures.trusted_records", side_effect=lambda p: (
                  "kid", [{"effective_architecture": "shared"}] if p == shared else [])):
             self.assertIsNone(cleanup.retention_sweep(args, None))
@@ -923,7 +923,7 @@ class RetentionDryRunTest(unittest.TestCase):
         os.makedirs(os.path.join(work, "el9"))
         for dry_run, kept in ((True, True), (False, False)):
             args = Namespace(workDir=work, dryRun=dry_run, trustManifests=["m.json"])
-            with patch("bits.gc._localize_manifest", return_value="m.json"), \
+            with patch("bits.store.gc._localize_manifest", return_value="m.json"), \
                  patch("bits.trust.signatures.trusted_records",
                        return_value=("kid", [{"effective_architecture": "el9"}])):
                 self.assertIsNone(cleanup.retention_sweep(args, None))
@@ -944,7 +944,7 @@ class RetentionDryRunTest(unittest.TestCase):
                  "revision": "1", "hash": "ab" * 20}
         args = Namespace(workDir=work, dryRun=True, trustManifests=["m.json"],
                          markPublishedFrom=rec)
-        with patch("bits.gc._localize_manifest", return_value="m.json"), \
+        with patch("bits.store.gc._localize_manifest", return_value="m.json"), \
              patch("bits.trust.signatures.trusted_records", return_value=("kid", [entry])), \
              patch("bits.cleanup.info") as said:
             self.assertIsNone(cleanup.retention_sweep(args, None))
@@ -1007,7 +1007,7 @@ class InUseTest(unittest.TestCase):
             os.utime(d, (old, old))
         args = Namespace(workDir=self.work, dryRun=False, trustManifests=["m"])
         certified = ("kid", [{"effective_architecture": ARCH, "package": "other"}])
-        with patch("bits.gc._localize_manifest", return_value="m.json"), \
+        with patch("bits.store.gc._localize_manifest", return_value="m.json"), \
              patch("bits.trust.signatures.trusted_records", return_value=certified):
             self.assertIsNone(retention_sweep(args, None))
             self.assertTrue(os.path.isdir(tree) and os.path.isdir(stored))
@@ -1033,7 +1033,7 @@ class RetentionHashTest(unittest.TestCase):
             os.utime(d, (old, old))
         os.makedirs(os.path.join(work, ARCH))
         args = Namespace(workDir=work, dryRun=False, trustManifests=["m"])
-        with patch("bits.gc._localize_manifest", return_value="m.json"), \
+        with patch("bits.store.gc._localize_manifest", return_value="m.json"), \
              patch("bits.trust.signatures.trusted_records",
                    return_value=("kid", [{"effective_architecture": ARCH, "package": "x"}])):
             self.assertIsNone(cleanup.retention_sweep(args, None))

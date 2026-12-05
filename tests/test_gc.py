@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for reachability GC of the shared store (src/bits/gc.py)."""
+"""Tests for reachability GC of the shared store (src/bits/store/gc.py)."""
 
 from pathlib import Path
 import os
@@ -11,7 +11,7 @@ import unittest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits import gc
+from bits.store import gc
 from bits.build import trusted_reuse as build_trust
 from bits.trust import certify
 

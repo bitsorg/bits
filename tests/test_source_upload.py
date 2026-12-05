@@ -9,7 +9,7 @@ import unittest
 import unittest.mock
 
 from bits.build.download import getUrlChecksum
-from bits.source_upload import SourceUploadError, add_source
+from bits.store.source_upload import SourceUploadError, add_source
 
 from test_bits_store_sync import StandIn, Store
 

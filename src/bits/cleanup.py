@@ -821,7 +821,7 @@ def retention_sweep(args, parser):
     """
     from bits.trust import signatures as trust
     from bits.build.trusted_reuse import derive_trust_manifest_srcs
-    from bits.gc import _localize_manifest
+    from bits.store.gc import _localize_manifest
 
     work_dir = abspath(args.workDir)
     dry_run  = getattr(args, "dryRun", False)

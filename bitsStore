@@ -86,7 +86,7 @@ from bits.publish import _normalize_s3_store
 from bits.store.sync import remote_from_url, resolve_and_export_s3_config
 resolve_and_export_s3_config()      # the keys file and environment, as bits build reads them
 from bits.utilities import resolve_store_path, resolve_links_path
-from bits import stale_boms
+from bits.store import stale_boms
 from bits.trust import orchestrated
 try:
     from bits.trust import signatures as trust
@@ -1062,7 +1062,7 @@ def main():
 
     if args.verb == "add-source":           # through bits-store, with the bits login token
         from bits.store.bits_store_sync import StoreWriteError
-        from bits.source_upload import SourceUploadError, add_source
+        from bits.store.source_upload import SourceUploadError, add_source
         try:
             where, stored = add_source(args.entry, args.file, store=args.sourceStore, restricted=args.restricted)
         except (SourceUploadError, StoreWriteError) as exc:
@@ -1089,7 +1089,7 @@ def main():
             from bits.arch import detectArch
             args.architecture = detectArch()
         if args.verb == "gc":
-            from bits.gc import doGc
+            from bits.store.gc import doGc
             doGc(args, ap)
             return 0
         if args.verb == "stats":

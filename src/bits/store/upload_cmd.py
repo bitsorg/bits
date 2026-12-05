@@ -30,7 +30,7 @@ Exit code: 0 on success, 1 on failure.
 Usage (from a shell block):
   PKGNAME=foo PKGVERSION=1.0 PKGREVISION=1 PKGHASH=abc123 \\
   EFFECTIVE_ARCHITECTURE=slc7_x86-64 BUILD_ARCH=slc7_x86-64 \\
-    python3 -m bits.upload_cmd \\
+    python3 -m bits.store.upload_cmd \\
       --remote-store b3://mybucket \\
       --write-store  b3://mybucket \\
       --work-dir     sw/ \\
