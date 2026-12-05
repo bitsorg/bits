@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""pip pins (src/bits/pip_pins.py): read from a bits-store, written once from
+"""pip pins (src/bits/build/pip_pins.py): read from a bits-store, written once from
 what PythonPipRecipe recorded, by a build writing through one."""
 
 import json
@@ -8,7 +8,7 @@ import os
 import tempfile
 import unittest
 
-from bits import pip_pins
+from bits.build import pip_pins
 
 SHA, OTHER = "ab" * 32, "cd" * 32
 

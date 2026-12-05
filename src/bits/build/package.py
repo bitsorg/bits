@@ -12,14 +12,15 @@ from os import makedirs
 from os.path import abspath, basename, dirname, join, realpath, relpath
 from shlex import quote
 
-from bits import __version__, crates_registry, fetch_cache, paths, pip_pins, pypi_index
+from bits import __version__, paths
+from bits.build import crates_registry, fetch_cache, pip_pins, pypi_index
 from bits.arch import effective_arch
 from bits.build.checksums import _download_time_mode
 from bits.checksum import (
     enforcement_mode as checksum_enforcement_mode, parse_entry as parse_checksum_entry)
 from bits.cmd import BASH
 from bits.container_engine import engine as container_engine
-from bits.initdotsh import generate_initdotsh
+from bits.build.initdotsh import generate_initdotsh
 from bits.log import dieOnError
 from bits.manifest import pip_recipe
 from bits.build.scheduling.memory import effective_jobs

@@ -7,7 +7,7 @@ profile: trust, scheduling, reuse, publishing, resources and stores."""
 import os
 import time
 
-from bits import fetch_cache
+from bits.build import fetch_cache
 from bits.build.trusted_reuse import stores_trust_manifest_srcs, trust_arches
 from bits.log import banner, debug, dieOnError, warning
 import argparse

@@ -211,7 +211,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
 
     def test_untracked_dependency_is_named_by_its_build_time_revision(self):   # #140
         import subprocess
-        from bits.initdotsh import generate_initdotsh
+        from bits.build.initdotsh import generate_initdotsh
         specs = {"libfoo": {"package": "libfoo", "version": "2.3", "revision": "1"},
                  "app": {"package": "app", "version": "1", "revision": "1",
                          "requires": ["libfoo"], "untracked_requires": ["libfoo"]}}

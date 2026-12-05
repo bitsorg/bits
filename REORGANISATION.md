@@ -366,8 +366,8 @@ A directory is made when three or more modules share a subject, at any level
 (`build/scheduling`), and never for two.
 
 One package per patch: `git mv` to the final path under `src/bits`, then the import
-lines. No stub per module: the temporary `bits_helpers` alias in the root covers every
-old path. Where a package would have the name of a module, the module gets a name inside the
+lines. No stub per module: the temporary `bits_helpers` alias in the root is `bits` under
+another name (`bits_helpers.store.sync`); a module's old flat path is gone when it moves. Where a package would have the name of a module, the module gets a name inside the
 package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit`,
 `build/run`). The one exception is a package's base class: it is the `__init__.py`
 (`bits.scm` is `SCM`, `bits.scm.git` is `Git`) when it imports nothing heavy
@@ -389,6 +389,7 @@ package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit
 | 8.5a | `src/bits/store/` | also `gc`, `stale_boms`, `source_upload`, `upload_cmd`: they act on the store and nothing else. **Done** |
 | 8.5b | `src/bits/cvmfs/` | also `preload_cmd` → `cvmfs/preload`, `preload_bundle`, `modulefile_env`. **Done**. No `cvmfs/preload/` directory: two modules |
 | 8.5c | `src/bits/build/scheduling/` | `scheduler`, `resource_manager`, `nice_ladder`, `memory`: the layer between `build/run` and the builders. **Done** |
+| 8.5d | `src/bits/build/` | also `fetch_cache`, `initdotsh`, `pip_pins`, `crates_registry`, `pypi_index`, `reuse_report`, `test_results`: only the build uses them. **Done** |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
 | 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
 | 8.8 | Indentation to 2 spaces (D-2): one file per patch, whitespace only, right after a merge of `optimisation` so no fix is in flight for that file. `bits_helpers` first, then `console-backend/console_backend`. Test files are not converted |

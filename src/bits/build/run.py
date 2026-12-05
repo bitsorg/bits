@@ -9,7 +9,7 @@ from bits.log import debug, info, banner, warning
 from bits.log import dieOnError
 from bits.errors import BitsError
 from bits import paths
-from bits import pip_pins
+from bits.build import pip_pins
 from bits.manifest import pip_recipe
 from bits.repo_provider import (fetch_repo_providers_iteratively, load_always_on_providers,
                                         announce_providers, MAX_PROVIDER_ITERATIONS,
@@ -36,7 +36,7 @@ from bits.scm import SCMError
 from bits.store.sync import NoRemoteSync, remote_from_url
 from bits.build.config import BuildConfig
 from bits import plan as _plan
-from bits import fetch_cache
+from bits.build import fetch_cache
 from bits.build.checksums import _download_time_mode, run_checksum_phase
 from bits.build.failure import report_build_failure, report_failure_summary
 from bits.build.trusted_reuse import trusted_reuse_index
@@ -828,7 +828,7 @@ def _report_reuse(args, main_package, metrics_url, instance):
   """The end-of-build summary of what was reused and built (and why), and the
   same counts as metrics. Best-effort: never fails a finished build."""
   try:
-    from bits import reuse_report
+    from bits.build import reuse_report
     packages = args.manifest.packages()
     text = reuse_report.format_summary(packages)
     if text:
@@ -2596,7 +2596,7 @@ def doBuild(args, parser):
                     untrackedFilesDirectories)
 
   if getattr(args, "runTests", False):
-    from bits.test_results import report_tests
+    from bits.build.test_results import report_tests
     report_tests(args.workDir, specs[mainPackage], args.testRunId)
 
   finish_manifest(args, cfg, defaultsMeta, specs, mainPackage, _mon_url, _mon_on)

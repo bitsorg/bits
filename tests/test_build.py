@@ -23,7 +23,7 @@ from bits.build.run import (doBuild, build_one_package, _BuildLoopCtx, enter_tar
                                 latest_alias_note)
 from bits import plan
 from bits.hashing import storeHashes
-from bits.initdotsh import generate_initdotsh
+from bits.build.initdotsh import generate_initdotsh
 
 # Determine architecture based on platform
 def get_test_architecture():

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits import reuse_report
+from bits.build import reuse_report
 from bits.manifest import BuildManifest
 
 

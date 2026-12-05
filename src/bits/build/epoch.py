@@ -27,7 +27,7 @@ BUILD_EPOCH = 0
 # The bits files that shape what a build produces.
 COVERED = (
   "build/scripts/build_template.sh",
-  "initdotsh.py",
+  "build/initdotsh.py",
   "build/scripts/relativize-configs.sh",
   "build/scripts/relocate-references.sh",
   "build/reuse_symlinks.py",
@@ -65,7 +65,8 @@ COVERED = (
 # The package is src/bits, imported as bits; unchanged.
 # reuse_symlinks.py is build/reuse_symlinks.py and finds its script through paths: unchanged.
 # The covered files are named from the package (build/scripts/…); two template comments: unchanged.
-COVERED_SHA256 = "5e89ab2576d479615d551bdeee2d81e67f8ed7dea36a5d5e93ba7cc94d725b62"
+# initdotsh.py is named build/initdotsh.py and the name is hashed: BUILD_EPOCH unchanged.
+COVERED_SHA256 = "06ca842f577c35a950810fb8fe691fcf15f0820606de96385c647a9c0f3fa819"
 
 
 def covered_sha256(root=None):

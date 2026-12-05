@@ -6,7 +6,7 @@ TestRecipe wrote in this run (matched by run id)."""
 import json
 import os
 
-from bits.test_results import summarize, report_tests
+from bits.build.test_results import summarize, report_tests
 
 SPEC = {"package": "ROOT", "version": "master", "revision": "3", "hash": "abc"}
 

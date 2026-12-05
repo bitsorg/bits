@@ -12,7 +12,7 @@ Covers:
 
 import unittest
 from bits.utilities import pkg_to_shell_id
-from bits.initdotsh import generate_initdotsh
+from bits.build.initdotsh import generate_initdotsh
 
 
 # ---------------------------------------------------------------------------

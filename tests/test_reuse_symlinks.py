@@ -18,7 +18,7 @@ from unittest.mock import patch
 from bits.build.run import _BuildLoopCtx
 from bits.build.run import build_one_package
 from bits.build.config import BuildConfig
-from bits.initdotsh import generate_initdotsh
+from bits.build.initdotsh import generate_initdotsh
 from bits.build.reuse_symlinks import stage_reused_package, find_symlink_package
 from bits.build.reuse_symlinks import stage_hook_scripts
 
