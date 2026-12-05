@@ -7,7 +7,7 @@ Self-tuning build-resource statistics for the ``--builders`` scheduler.
 When several packages build in parallel, the scheduler can avoid making the
 node unresponsive if it knows roughly how much CPU and memory each package
 needs, and only admits a new build when the machine still has budget for it.
-That admission control already exists in :class:`bits.resource_manager.
+That admission control already exists in :class:`bits.build.scheduling.resource_manager.
 ResourceManager`, but it requires a statistics file (``--resources``) that, in
 practice, nobody produces by hand.
 

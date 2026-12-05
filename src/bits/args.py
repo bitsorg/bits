@@ -92,7 +92,7 @@ def _docker_memory_args():
   max(4 GiB, 10%). ``--memory-swap`` is set to the same value so a capped
   build cannot thrash host swap instead. Inside the container,
   available_memory_mib() reads the cgroup limit, so $JOBS self-throttles to
-  fit rather than hitting the cap (see memory.py).
+  fit rather than hitting the cap (see build/scheduling/memory.py).
 
   Returns [] (no cap) when: not Linux (docker on macOS runs in a VM that
   already bounds memory), BITS_DOCKER_MEMORY=off/0/false/no, the host total

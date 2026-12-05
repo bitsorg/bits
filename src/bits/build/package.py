@@ -22,7 +22,7 @@ from bits.container_engine import engine as container_engine
 from bits.initdotsh import generate_initdotsh
 from bits.log import dieOnError
 from bits.manifest import pip_recipe
-from bits.memory import effective_jobs
+from bits.build.scheduling.memory import effective_jobs
 from bits.build.sandbox import container_without_network, without_network, wrap_build_command
 from bits.utilities import (
     _pkg_install_path, build_work_dir, call_ignoring_oserrors, cli_environment, hook_names,

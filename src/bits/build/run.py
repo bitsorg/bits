@@ -715,7 +715,7 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
       if _ctrls is not None and "cpu" not in _ctrls:
         debug("build-nice: the cpu controller is not delegated to this user: no --cpu-shares")
       elif getattr(args, "docker", False):
-        from bits.nice_ladder import cpu_shares_for_nice
+        from bits.build.scheduling.nice_ladder import cpu_shares_for_nice
         shares = cpu_shares_for_nice(nice_level)
         # Name the build container (unique per build) so the straggler watchdog
         # can later restore its cpu-shares via `docker update <name>`.
@@ -1658,7 +1658,7 @@ def make_scheduler(args, cfg, buildOrder, workDir):
   resource monitoring on; with --build-nice it gets a nice ladder and its watchdog."""
   scheduler = None
   if (args.builders > 1) and buildOrder:
-    from bits.scheduler import Scheduler
+    from bits.build.scheduling.scheduler import Scheduler
     from bits.log import logger
 
     # --- Self-tuning resource stats (P3) --------------------------------------
@@ -1706,7 +1706,7 @@ def make_scheduler(args, cfg, buildOrder, workDir):
     scheduler.nice_ladder = None
     scheduler.renice_watchdog = None
     if getattr(args, "buildNice", False):
-      from bits.nice_ladder import NiceLadder, ReniceWatchdog
+      from bits.build.scheduling.nice_ladder import NiceLadder, ReniceWatchdog
       scheduler.nice_ladder = NiceLadder(args.builders, step=getattr(args, "buildNiceStep", 5))
       info("Build nice-ladder enabled (--build-nice): %d slots, step %d (lead build at nice 0).",
            args.builders, getattr(args, "buildNiceStep", 5))

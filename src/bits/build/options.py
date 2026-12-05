@@ -267,7 +267,7 @@ def resolve_resource_options(args, defaultsMeta):
   # explicit mem_per_job are unaffected. Combined with the cgroup-aware
   # available_memory_mib(), this also makes builds self-throttle instead of
   # being OOM-killed inside a --memory-limited container.
-  from bits.memory import parse_memory as _parse_mem
+  from bits.build.scheduling.memory import parse_memory as _parse_mem
   _mpjd = system_option(defaultsMeta, "mem_per_job_default", "2 GiB")
   if str(_mpjd).strip().lower() in ("0", "off", "false", "no", "none", ""):
     args.memPerJobDefault = 0

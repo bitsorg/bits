@@ -4,7 +4,7 @@
 import json
 from os.path import dirname, abspath, join
 from time import sleep
-from bits.scheduler import Scheduler
+from bits.build.scheduling.scheduler import Scheduler
 
 def dummyTask():
   sleep(0.1)
@@ -267,7 +267,7 @@ if __name__ == "__main__":
 
 
 def test_transition_moves_an_item_and_says_nothing_on_stdout(capsys):
-    from bits.scheduler import transition
+    from bits.build.scheduling.scheduler import transition
     a, b = ["x"], []
     transition("x", a, b)
     assert (a, b) == ([], ["x"])

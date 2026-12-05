@@ -632,9 +632,9 @@ class TestMakeScheduler(unittest.TestCase):
     args = Namespace(**dict(dict(builders=2, resources=None, resourceMonitoring=False,
                                  architecture="a"), **given))
     cfg = mock.Mock(auto_resources=False, parallel_downloads=0, critical_path_schedule=True)
-    with mock.patch("bits.scheduler.Scheduler") as made, \
-         mock.patch("bits.nice_ladder.NiceLadder") as ladder, \
-         mock.patch("bits.nice_ladder.ReniceWatchdog") as watchdog, \
+    with mock.patch("bits.build.scheduling.scheduler.Scheduler") as made, \
+         mock.patch("bits.build.scheduling.nice_ladder.NiceLadder") as ladder, \
+         mock.patch("bits.build.scheduling.nice_ladder.ReniceWatchdog") as watchdog, \
          mock.patch.object(build, "info"):
       return build.make_scheduler(args, cfg, list(order), "/w"), made, ladder, watchdog
 

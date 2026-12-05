@@ -12,7 +12,7 @@ from time import sleep
 
 # Internal
 from bits.log import warning
-from bits.resource_manager import ResourceManager
+from bits.build.scheduling.resource_manager import ResourceManager
 
 # Helper class to avoid conflict between result
 # codes and quit state transition.

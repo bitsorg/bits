@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """
-Tests for src/bits/memory.py.
+Tests for src/bits/build/scheduling/memory.py.
 
 All OS-level calls (open /proc/meminfo, subprocess) are mocked so the
 suite runs identically on Linux, macOS, and inside restricted sandboxes.
@@ -13,7 +13,7 @@ import unittest
 from textwrap import dedent
 from unittest.mock import MagicMock, mock_open, patch
 
-from bits.memory import (
+from bits.build.scheduling.memory import (
     available_memory_mib,
     effective_jobs,
     parse_memory,
@@ -245,7 +245,7 @@ class TestAvailableMemoryPsutil(unittest.TestCase):
 
 def _avail(mib):
     """Patch available_memory_mib to return a fixed value."""
-    return patch("bits.memory.available_memory_mib", return_value=mib)
+    return patch("bits.build.scheduling.memory.available_memory_mib", return_value=mib)
 
 
 class TestEffectiveJobs(unittest.TestCase):

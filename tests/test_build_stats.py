@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from bits.build import stats as bs
-from bits.resource_manager import ResourceManager
+from bits.build.scheduling.resource_manager import ResourceManager
 
 
 class _FakeScheduler:
@@ -114,7 +114,7 @@ class TestBuildStats(unittest.TestCase):
 
     def test_scheduler_build_times_match_case_insensitively(self):
         # Critical-path weights come from the same stats; the caller's keys survive.
-        from bits.scheduler import Scheduler
+        from bits.build.scheduling.scheduler import Scheduler
         path = os.path.join(self.dir, "stats.json")
         with open(path, "w") as fh:
             json.dump({"resources": {"cpu": 1000, "rss": 10**10},

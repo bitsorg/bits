@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for src/bits/nice_ladder.py (optional --build-nice scheduling)."""
+"""Tests for src/bits/build/scheduling/nice_ladder.py (optional --build-nice scheduling)."""
 
 import os
 import re
@@ -10,7 +10,7 @@ import subprocess
 import time
 import unittest
 
-from bits.nice_ladder import NiceLadder, cpu_shares_for_nice, ReniceWatchdog
+from bits.build.scheduling.nice_ladder import NiceLadder, cpu_shares_for_nice, ReniceWatchdog
 
 try:
     import psutil

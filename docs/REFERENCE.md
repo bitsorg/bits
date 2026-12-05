@@ -63,7 +63,7 @@ bits  (Bash)
                  ├─ packages.py       dependency resolution
                  ├─ hashing.py        content-addressable package hashes
                  ├─ repo_provider.py  dynamic recipe-repository loading
-                 ├─ scheduler.py      parallel build scheduler
+                 ├─ build/scheduling/ parallel build scheduler
                  ├─ store/sync.py     remote binary store backends
                  ├─ build/workarea.py source checkout management
                  ├─ scm/              SCM wrappers (git, sl)

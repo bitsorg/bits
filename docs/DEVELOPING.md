@@ -73,7 +73,7 @@ but are not enforced by CI.
 | `src/bits/brew.py` | `bits brew` — macOS Brewfile from the recipes |
 | `src/bits/overlay/lcg.py` | `bits overlay lcg` — LCG release view over a built closure |
 | `src/bits/bits_use.py` | `bits use` — per-directory saved-argument profiles |
-| `src/bits/scheduler.py` | Multi-threaded parallel build scheduler |
+| `src/bits/build/scheduling/scheduler.py` | Multi-threaded parallel build scheduler |
 | `src/bits/store/sync.py` | Remote binary store backends (HTTP, S3, Boto3, rsync; `cvmfs://` is rejected) |
 | `src/bits/scm/git.py` | Git SCM wrapper |
 | `src/bits/scm/sl.py` | Sapling (`sl`) SCM wrapper |
@@ -81,7 +81,7 @@ but are not enforced by CI.
 | `src/bits/build/download.py` | Tarball download helpers |
 | `src/bits/log.py` | Logging and progress output |
 | `src/bits/cmd.py` | Subprocess execution helpers; `DockerRunner` |
-| `src/bits/resource_manager.py` | Resource-aware build scheduling |
+| `src/bits/build/scheduling/resource_manager.py` | Resource-aware build scheduling |
 | `templates/` | Example Jinja2 templates for the templating plugin (`bits build … --plugin templating < template`); the generated build script itself comes from `src/bits/build/scripts/build_template.sh` |
 | `tests/` | Full test suite |
 | `docs/` | MkDocs documentation source |
