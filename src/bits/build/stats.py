@@ -16,7 +16,7 @@ This module closes the loop automatically:
 * :func:`aggregate_and_write` is called at the *end* of a ``--builders`` run.
   It reads the per-package resource-monitor JSON traces that
   ``--resource-monitoring`` already writes (one array of samples per package,
-  see :mod:`bits.resource_monitor`) and distils them into the compact
+  see :mod:`bits.monitoring.resource_monitor`) and distils them into the compact
   schema the ``ResourceManager`` consumes, written to a well-known path inside
   the work area.
 

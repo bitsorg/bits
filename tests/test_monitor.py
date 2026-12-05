@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Unit tests for the opt-in build-host monitor (bits.monitor)."""
+"""Unit tests for the opt-in build-host monitor (bits.monitoring.host)."""
 import os
 import unittest
 from unittest.mock import patch
 
-from bits import monitor
-from bits.monitor import BuildMonitor, default_instance, _q
+from bits.monitoring import host as monitor
+from bits.monitoring.host import BuildMonitor, default_instance, _q
 
 
 class InstanceTests(unittest.TestCase):
@@ -66,7 +66,7 @@ class ActiveLinesTests(unittest.TestCase):
 
 class ProgressLinesTests(unittest.TestCase):
     def setUp(self):
-        from bits import progress
+        from bits.monitoring import commit_status as progress
         self.progress = progress
         progress._state["ready"] = False          # no commit status: only the counters
         self.addCleanup(progress._state.update, {"ready": None})
@@ -127,7 +127,7 @@ class PushTests(unittest.TestCase):
 
     def test_the_first_push_that_works_is_said_once(self):
         m = BuildMonitor("http://vm:8428", instance="h")
-        with patch("bits.metrics.push_prometheus", return_value=204), \
+        with patch("bits.monitoring.metrics.push_prometheus", return_value=204), \
              self.assertLogs("bits", "INFO") as said:
             m._push(["x 1"])
             m._push(["x 1"])
@@ -142,7 +142,7 @@ class PushTests(unittest.TestCase):
     def test_repeated_failures_are_logged_rate_limited(self):
         m = BuildMonitor("http://vm:8428", instance="h")
         with patch("urllib.request.urlopen", side_effect=OSError("down")), \
-             patch("bits.monitor._now", side_effect=[0.0, 1.0, 700.0, 700.0]), \
+             patch("bits.monitoring.host._now", side_effect=[0.0, 1.0, 700.0, 700.0]), \
              self.assertLogs("bits", "WARNING") as warned:
             m._push(["x 1"])   # first failure: logged
             m._push(["x 1"])   # 1 s later: suppressed

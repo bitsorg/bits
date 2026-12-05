@@ -29,7 +29,7 @@ class FailureReportTest(unittest.TestCase):
          patch("bits.build.run.execute", return_value=rc), \
          patch("bits.build.failure.detectArch", return_value="osx_arm64") as arch, \
          patch("bits.build.failure.getstatusoutput", return_value=(0, "Xcode 16\nBuild 1")) as xcode, \
-         patch("bits.build.run.doFinalSync"), patch("bits.monitor.note_build"):
+         patch("bits.build.run.doFinalSync"), patch("bits.monitoring.host.note_build"):
       message = runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None, work, work, None)
     return message, arch.call_count, xcode.call_count, sched.buildFailures
 

@@ -104,7 +104,7 @@ class TestRecorded(unittest.TestCase):
                                architecture="a")
         shown = []
         with patch.object(build, "banner", lambda fmt, *a: shown.append(fmt % a)), \
-             patch("bits.metrics.push_prometheus", side_effect=OSError("down")):
+             patch("bits.monitoring.metrics.push_prometheus", side_effect=OSError("down")):
             build._report_reuse(args, "key4hep", "http://metrics:8428", lambda: "h-1")
         self.assertTrue(shown and shown[0].startswith("Reuse: 254 package(s)"))
 

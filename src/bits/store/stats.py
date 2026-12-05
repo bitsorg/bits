@@ -214,7 +214,7 @@ def doStoreStats(args, parser):
 
     murl = (getattr(args, "monitorUrl", None) or os.environ.get("METRICS_URL") or "").strip().rstrip("/")
     if murl:
-        from bits.metrics import push_prometheus
+        from bits.monitoring.metrics import push_prometheus
         try:
             push_prometheus(murl, to_prometheus(stats), timeout=15)
             banner("store-stats: pushed gauges to %s", murl)

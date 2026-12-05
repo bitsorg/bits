@@ -121,7 +121,7 @@ class BuiltPackageCleanupTest(unittest.TestCase):
                    side_effect=lambda cmd, printer, **kw: printer("bits:stage:recipe") or rc), \
              patch("bits.build.failure.detectArch", return_value=ARCH), \
              patch("bits.build.run.doFinalSync") as sync, \
-             patch("bits.monitor.note_build"):
+             patch("bits.monitoring.host.note_build"):
             runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None,
                             self.dir, self.dir, None)
         return sync

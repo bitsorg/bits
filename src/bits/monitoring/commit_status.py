@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""progress.py — best-effort build-progress reporting via a GitLab commit status.
+"""commit_status.py — best-effort build-progress reporting via a GitLab commit status.
 
 bits knows the build plan (total package count) and sees each package start, so it
 *reports* progress rather than anyone having to parse the job log. As each package

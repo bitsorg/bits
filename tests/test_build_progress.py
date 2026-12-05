@@ -118,8 +118,8 @@ class BuildProgressTest(unittest.TestCase):
              patch.object(build, "doFinalSync") as sync, \
              patch("bits.build.failure.detectArch", return_value="slc7_x86-64"), \
              patch.dict("os.environ", {"BITS_DIST_HASH": "0" * 40}), \
-             patch("bits.monitor.note_build"), \
-             patch("bits.progress.tick"):
+             patch("bits.monitoring.host.note_build"), \
+             patch("bits.monitoring.commit_status.tick"):
             build.runBuildCommand(None, "A", {"A": spec}, args,
                                   ["/bin/bash", "-c", "echo bits:stage:unpack"],
                                   "/cache/A.tar.gz", "/specs/A", "/sw", helper)

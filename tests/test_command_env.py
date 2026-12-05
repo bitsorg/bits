@@ -25,9 +25,9 @@ REVIEWED = {
   "build/sandbox.py": 2, "build/scheduling/memory.py": 2, "build/scheduling/nice_ladder.py": 1,
   "build/workarea.py": 2, "cvmfs/catalog.py": 1, "cvmfs/preload.py": 1, "cvmfs/publish.py": 9,
   "cvmfs/stage_cmd.py": 1, "deps_cmd.py": 3, "doctor.py": 15, "doctor_cmd.py": 2,
-  "doctor_setup.py": 1, "manifest.py": 1, "monitor.py": 2, "recipes/reader.py": 1, "rpm.py": 3,
-  "scm/git.py": 2, "scm/sl.py": 2, "store/sync.py": 11, "upgrade_cmd.py": 1, "verify.py": 1,
-  "version.py": 1,
+  "doctor_setup.py": 1, "manifest.py": 1, "monitoring/host.py": 2, "recipes/reader.py": 1,
+  "rpm.py": 3, "scm/git.py": 2, "scm/sl.py": 2, "store/sync.py": 11, "upgrade_cmd.py": 1,
+  "verify.py": 1, "version.py": 1,
 }
 
 

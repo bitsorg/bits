@@ -57,7 +57,7 @@ from dataclasses import dataclass, field
 from bits.build.workarea import (logged_scm, updateReferenceRepoSpec,
                                    checkout_sources, fetch_window)
 try:
-  from bits.resource_monitor import run_monitor_on_command
+  from bits.monitoring.resource_monitor import run_monitor_on_command
 except Exception:
   # It needs psutil, and a broken psutil must not stop every bits command.
   # The parser switches resource monitoring off when psutil is unusable.
@@ -687,7 +687,7 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
   # now starting. defaults-release is excluded to match the planned total.
   if spec["package"] != "defaults-release":
     try:
-      from bits import progress as _progress
+      from bits.monitoring import commit_status as _progress
       _progress.tick(spec["package"])
     except Exception:
       # The monitor shows this progress; reporting it must never fail a build.
@@ -739,7 +739,7 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
   _arch = effective_arch(spec, args.architecture)
   if _cache:
     _cache_state = fetch_cache.restore(spec, syncHelper, workDir, _cache, _arch)
-  from bits import monitor as _bits_monitor
+  from bits.monitoring import host as _bits_monitor
   from collections import deque
   _output = deque(maxlen=400)        # the end of the build script's output
   _recipe_ran = []                   # BUILD/<pkg>-latest/log is this run's once the recipe ran
@@ -834,8 +834,8 @@ def _report_reuse(args, main_package, metrics_url, instance):
     if text:
       banner("%s", text)
     if metrics_url:
-      from bits.metrics import push_prometheus
-      from bits.monitor import default_instance
+      from bits.monitoring.metrics import push_prometheus
+      from bits.monitoring.host import default_instance
       push_prometheus(metrics_url, "\n".join(reuse_report.metric_lines(
           packages, instance() or default_instance(), args.architecture, main_package)) + "\n",
           timeout=5)
@@ -1422,7 +1422,7 @@ def finish_manifest(args, cfg, defaultsMeta, specs, mainPackage, _mon_url, _mon_
   _beaconUrl = cfg.reuse_beacon or os.environ.get("BITS_REUSE_BEACON")
   _reused = getattr(args, "_reusedHashes", None)
   if _beaconUrl and _reused:
-    from bits.beacon import send_reuse_beacon
+    from bits.monitoring.beacon import send_reuse_beacon
     from bits.provenance import compute_build_id
     send_reuse_beacon(_beaconUrl, compute_build_id(specs, args), sorted(_reused))
 
@@ -1632,7 +1632,7 @@ def start_host_monitor(args, cfg, defaultsMeta):
     _mon_on = truthy(_sys_mon) if _sys_mon is not None else bool(_mon_url)
   if _mon_on and _mon_url:
     try:
-      from bits import monitor as _bits_monitor
+      from bits.monitoring import host as _bits_monitor
       _bits_monitor.start_monitor(
           url=_mon_url,
           instance=cfg.monitor_instance or system_option(defaultsMeta, "monitor_instance", None),
@@ -1848,7 +1848,7 @@ def plan_what_to_build(args, cfg, specs, buildOrder, syncHelper, workDir, raw_ar
   # a percentage to the GitLab commit status as each one starts (no-op unless
   # running under gitlab-runner). defaults-release is excluded, as in the plan.
   try:
-    from bits import progress as _progress
+    from bits.monitoring import commit_status as _progress
     _progress.set_total(len([x for x in buildOrder if x != "defaults-release"])
                         - (1 if args.onlyDeps and len(buildOrder) > 1 else 0))
   except Exception:
@@ -2582,9 +2582,9 @@ def doBuild(args, parser):
     for _f in _prefetch_futures:
       _f.cancel()
 
-  # Every package built or reused: the build's progress says it is done (monitor.py).
+  # Every package built or reused: the build's progress says it is done (monitoring/commit_status.py).
   try:
-    from bits import progress as _progress
+    from bits.monitoring import commit_status as _progress
     _progress.finish()
   except Exception:
     # The monitor shows this progress; reporting it must never fail a build.

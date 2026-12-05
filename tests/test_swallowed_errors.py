@@ -12,7 +12,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits import manifest, monitor, publish, view, view_cmd, view_publish_cmd
+from bits import manifest, publish, view, view_cmd, view_publish_cmd
+from bits.monitoring import host as monitor
 from bits.build.scheduling import nice_ladder
 from bits.store import stale_boms
 from bits.build import trusted_reuse as build_trust, sandbox, workarea

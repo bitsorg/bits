@@ -225,11 +225,11 @@ class BuildMonitor:
         return out
 
     def _progress_lines(self):
-        """The CI build's progress (progress.py) by pipeline and CI job, for the console
+        """The CI build's progress (commit_status.py) by pipeline and CI job, for the console
         backend: packages planned and started, the last started (its value: its number),
         and once the build is done, bits_build_packages_ended."""
         pipeline = os.environ.get("CI_PIPELINE_ID", "").strip()
-        from bits import progress
+        from bits.monitoring import commit_status as progress
         started, total, package, ended = progress.current()
         if not pipeline or not total:
             return []
@@ -278,7 +278,7 @@ class BuildMonitor:
     def _push(self, lines):
         if not lines or not self.url:
             return
-        from bits.metrics import push_prometheus
+        from bits.monitoring.metrics import push_prometheus
         try:
             code = push_prometheus(self.url, "\n".join(lines) + "\n", timeout=3)
             if not self._diag_logged:      # confirm the push path once, loudly

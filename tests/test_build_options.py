@@ -408,7 +408,7 @@ class TestFinishManifest(unittest.TestCase):
     with mock.patch.object(build, "_report_reuse") as reported, \
          mock.patch.object(build, "banner"), \
          mock.patch("bits.trust.signatures.sign_manifest", return_value="/w/m.sig") as signed, \
-         mock.patch("bits.beacon.send_reuse_beacon") as beacon, \
+         mock.patch("bits.monitoring.beacon.send_reuse_beacon") as beacon, \
          mock.patch("bits.provenance.compute_build_id", return_value="bid"), \
          mock.patch.dict("os.environ", {"BITS_REUSE_BEACON": given.get("_beacon", "")}):
       build.finish_manifest(args, cfg, {}, {}, "ROOT", "https://metrics", mon_on)
@@ -590,7 +590,7 @@ class TestStartHostMonitor(unittest.TestCase):
   def start(self, system=None, env_url="", fails=False, **cfg):
     cfg = mock.Mock(**dict(dict(monitor=None, monitor_url=None, monitor_instance=None,
                                 monitor_interval=None, monitor_disk_interval=None), **cfg))
-    with mock.patch("bits.monitor.start_monitor",
+    with mock.patch("bits.monitoring.host.start_monitor",
                     side_effect=RuntimeError("no") if fails else None) as started, \
          mock.patch("atexit.register"), mock.patch.object(build, "info"), \
          mock.patch.object(build, "warning") as warned, \
@@ -746,7 +746,7 @@ class TestPlanWhatToBuild(unittest.TestCase):
                            else None, return_value=decided) as decide, \
          mock.patch.object(build._plan, "adopt") as adopt, \
          mock.patch("bits.cleanup.touch_sentinel") as touched, \
-         mock.patch("bits.progress.set_total") as total, \
+         mock.patch("bits.monitoring.commit_status.set_total") as total, \
          mock.patch.object(build, "warning") as warned:
       got = build.plan_what_to_build(args, mock.Mock(), specs, ["a", "b"], object(), "/w", "raw",
                                      {"targets": ["b"]})

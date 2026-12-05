@@ -744,7 +744,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
                              patch("bits.build.run.execute",
                                    side_effect=lambda cmd, printer, **kw: printer("bits:stage:recipe") or 7), \
                              patch("bits.build.failure.detectArch", return_value=ARCH), \
-                             patch("bits.monitor.note_build"):
+                             patch("bits.monitoring.host.note_build"):
                             if builders == 1:
                                 with self.assertLogs("bits", level="ERROR") as logs:
                                     with self.assertRaises(SystemExit) as exc:
@@ -775,7 +775,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
                  patch("bits.build.run.execute", side_effect=lambda cmd, printer, **kw: ran.append(cmd) or 7), \
                  patch("bits.build.failure.detectArch", return_value=ARCH), \
                  patch("bits.args._rootless_podman_controllers", return_value=ctrls), \
-                 patch("bits.monitor.note_build"):
+                 patch("bits.monitoring.host.note_build"):
                 runBuildCommand(sched, "zlib", {"zlib": spec}, args,
                                 "podman run --rm img bash -ex /build.sh", None, self.dir, self.dir, None)
             self.assertEqual("--cpu-shares" in ran[0], shares, (ctrls, ran[0]))
@@ -800,7 +800,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
              patch("bits.build.run.execute", side_effect=execute), \
              patch("bits.build.failure.detectArch", return_value=ARCH), \
-             patch("bits.monitor.note_build"):
+             patch("bits.monitoring.host.note_build"):
             message = runBuildCommand(sched, "zlib", {"zlib": spec}, args, "exit 1", None,
                                       self.dir, self.dir, None)
         self.assertNotIn("an older build's log", message)

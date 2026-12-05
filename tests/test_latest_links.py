@@ -44,7 +44,7 @@ class LatestLinksTest(unittest.TestCase):
              patch("bits.build.failure.detectArch", return_value=ARCH), \
              patch("bits.build.run.doFinalSync"), \
              patch("bits.build.run.make_own_paths") as made, \
-             patch("bits.monitor.note_build"):
+             patch("bits.monitoring.host.note_build"):
             spec = dict(SPEC, is_devel_pkg=devel, _own_paths=["own"] if confined else None)
             runBuildCommand(sched, "zlib", {"zlib": spec}, args, "true", None, self.dir, self.dir, None)
         self.assertEqual(made.call_count, int(confined))

@@ -141,7 +141,7 @@ class TestPublishFromManifest(unittest.TestCase):
 
     def test_no_store_gauges_pushed(self):
         # bits-store's own /metrics has them: a publish no longer lists the store for them
-        import bits.metrics as metrics
+        import bits.monitoring.metrics as metrics
         pushed = []
         with patch.dict(os.environ, {"METRICS_URL": "http://vm:8428"}), \
                 patch.object(metrics, "push_prometheus", lambda *a, **k: pushed.append(a)):

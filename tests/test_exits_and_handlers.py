@@ -29,7 +29,7 @@ EXITS = {
 # Handlers that catch Exception, BaseException or everything, per file. Each
 # logs, keeps, converts or re-raises the error, or says why it is broad.
 BROAD = {
-  "arch.py": 2, "args.py": 5, "beacon.py": 2, "build/checksums.py": 1, "build/download.py": 3,
+  "arch.py": 2, "args.py": 5, "build/checksums.py": 1, "build/download.py": 3,
   "build/failure.py": 3, "build/fetch_cache.py": 3, "build/pip_pins.py": 2, "build/reuse.py": 4,
   "build/reuse_symlinks.py": 3, "build/revision.py": 2, "build/run.py": 18, "build/sandbox.py": 1,
   "build/scheduling/memory.py": 5, "build/scheduling/nice_ladder.py": 3,
@@ -39,15 +39,15 @@ BROAD = {
   "cvmfs/import_cmd.py": 1, "cvmfs/inspection.py": 1, "cvmfs/preload.py": 3,
   "cvmfs/publish.py": 9, "cvmfs/release.py": 3, "cvmfs/stage.py": 5, "cvmfs/stage_cmd.py": 4,
   "deps_cmd.py": 1, "doctor.py": 5, "doctor_setup.py": 1, "files.py": 1, "init.py": 1,
-  "manifest.py": 5, "monitor.py": 10, "overlay/__init__.py": 1, "plan.py": 3, "progress.py": 2,
-  "publish.py": 10, "recipes/packages.py": 1, "recipes/reader.py": 2,
-  "recipes/repo_provider.py": 5, "sign_cmd.py": 1, "status.py": 2, "status_cmd.py": 4,
-  "store/bits_store_sync.py": 3, "store/checksum_store.py": 1, "store/gc.py": 1,
-  "store/login.py": 1, "store/stale_boms.py": 2, "store/stats.py": 4, "store/sync.py": 13,
-  "store/upload_cmd.py": 1, "trust/certify.py": 4, "trust/forge.py": 3,
-  "trust/orchestrated.py": 4, "trust/sign_console.py": 3, "trust/signatures.py": 5,
-  "upgrade_cmd.py": 2, "utilities.py": 1, "verify.py": 1, "version.py": 1,
-  "view_publish_cmd.py": 1,
+  "manifest.py": 5, "monitoring/beacon.py": 2, "monitoring/commit_status.py": 2,
+  "monitoring/host.py": 10, "overlay/__init__.py": 1, "plan.py": 3, "publish.py": 10,
+  "recipes/packages.py": 1, "recipes/reader.py": 2, "recipes/repo_provider.py": 5,
+  "sign_cmd.py": 1, "status.py": 2, "status_cmd.py": 4, "store/bits_store_sync.py": 3,
+  "store/checksum_store.py": 1, "store/gc.py": 1, "store/login.py": 1, "store/stale_boms.py": 2,
+  "store/stats.py": 4, "store/sync.py": 13, "store/upload_cmd.py": 1, "trust/certify.py": 4,
+  "trust/forge.py": 3, "trust/orchestrated.py": 4, "trust/sign_console.py": 3,
+  "trust/signatures.py": 5, "upgrade_cmd.py": 2, "utilities.py": 1, "verify.py": 1,
+  "version.py": 1, "view_publish_cmd.py": 1,
 }
 
 
