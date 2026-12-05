@@ -29,6 +29,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey)
 
+from bits_helpers.errors import Refused
 from bits_helpers.files import write_atomic
 
 _ALG = "ed25519"
@@ -262,26 +263,31 @@ def load_key_policy(dirs=None):
   key). The file maps ``key_id -> [groups]``; the group ``"*"`` grants a key
   authority over every group (the overall bits-admin key). When *no* policy file
   exists anywhere, returns None and callers impose no per-key restriction
-  (backward compatible). Example::
+  (backward compatible). A file that exists but cannot be read raises Refused.
+  Example::
 
       {"265bf1902ea0d4d9": ["*"], "ab12…": ["lcg", "common"]}
   """
   policy = None
   for d in (dirs if dirs is not None else default_trust_dirs()):
     path = os.path.join(d, "key-policy.json")
-    if not os.path.isfile(path):
-      continue
+    # A policy that is there but cannot be understood is refused: skipping it
+    # would lift the restrictions it holds, without a word.
     try:
       with open(path) as fh:
         data = json.load(fh)
-    except Exception:
+    except (FileNotFoundError, NotADirectoryError):
       continue
+    except (OSError, ValueError, RecursionError) as exc:
+      raise Refused("key policy %s cannot be read: %s"
+                    % (path, getattr(exc, "strerror", None) or exc))
     if not isinstance(data, dict):
-      continue
+      raise Refused("key policy %s is not a JSON object" % path)
     policy = policy or {}
     for kid, groups in data.items():
-      if isinstance(groups, (list, tuple)):
-        policy[str(kid)] = {str(g) for g in groups}
+      if not isinstance(groups, (list, tuple)):
+        raise Refused("key policy %s: the groups of %s are not a list" % (path, kid))
+      policy[str(kid)] = {str(g) for g in groups}
   return policy
 
 

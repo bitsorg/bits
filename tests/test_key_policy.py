@@ -7,15 +7,80 @@ entry), while the enrolled bits-admin key ("*") stays authorised."""
 
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from unittest import mock
 
 from bits_helpers import trust
+from bits_helpers.errors import Refused
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _KEYS_DIR = os.path.join(_ROOT, "keys")
 _ADMIN_KID = "265bf1902ea0d4d9"
+
+
+class UnreadablePolicyTest(unittest.TestCase):
+    """A policy file that is there but cannot be read is refused: taking it for
+    "no policy" would let every trusted key certify every group."""
+
+    def _dir(self, text):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "key-policy.json"), "w") as fh:
+            fh.write(text)
+        return d
+
+    def test_truncated_file_is_refused(self):
+        d = self._dir('{"abc": ["lcg"]')
+        with self.assertRaises(Refused) as raised:
+            trust.load_key_policy(dirs=[d])
+        self.assertIn(os.path.join(d, "key-policy.json"), raised.exception.message)
+
+    def test_file_that_is_not_an_object_is_refused(self):
+        with self.assertRaises(Refused):
+            trust.load_key_policy(dirs=[self._dir('["abc"]')])
+
+    def test_file_that_cannot_be_opened_is_refused(self):
+        d = self._dir('{"abc": ["lcg"]}')
+        with mock.patch("builtins.open", side_effect=PermissionError(13, "Permission denied")):
+            with self.assertRaises(Refused):
+                trust.load_key_policy(dirs=[d])
+
+    def test_groups_that_are_not_a_list_are_refused(self):
+        with self.assertRaises(Refused):
+            trust.load_key_policy(dirs=[self._dir('{"abc": "lcg", "default": []}')])
+
+    def test_dangling_link_is_refused(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.symlink(os.path.join(d, "key-policy.json"), os.path.join(d, "loop"))
+        os.symlink("loop/x", os.path.join(d, "key-policy.json"))
+        with self.assertRaises(Refused):
+            trust.load_key_policy(dirs=[d])
+
+    def test_refusal_reaches_the_caller_of_a_verified_manifest(self):
+        # The real path: a manifest that verifies, then the policy is read.
+        d = self._dir("{")
+        path = os.path.join(d, "common.json")
+        with open(path, "w") as fh:
+            json.dump({"expires": "2999-01-01T00:00:00Z", "packages": []}, fh)
+        with open(path + ".sig", "w") as fh:
+            json.dump({}, fh)
+        with mock.patch.object(trust, "verify_bytes", return_value="kid"), \
+             mock.patch.object(trust, "check_sequence", return_value=None):
+            with self.assertRaises(Refused):
+                trust.trusted_records(path, dirs=[d])
+
+    def test_damaged_file_is_refused_beside_a_good_one(self):
+        good = self._dir('{"abc": ["lcg"], "default": []}')
+        with self.assertRaises(Refused):
+            trust.load_key_policy(dirs=[good, self._dir("{")])
+
+    def test_no_file_is_still_no_policy(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        self.assertIsNone(trust.load_key_policy(dirs=[d]))
 
 
 class KeyPolicyStrictTest(unittest.TestCase):
