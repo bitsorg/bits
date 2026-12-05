@@ -24,6 +24,8 @@ import hashlib
 import json
 import os
 
+from bits_helpers.log import debug
+
 OK, STALE, MISSING, UNKNOWN = "ok", "stale", "missing", "unknown"
 
 
@@ -77,7 +79,8 @@ def _absent(s3, bucket, prefix):
     the listing fails."""
     try:
         listing = s3.list_objects_v2(Bucket=bucket, Prefix=prefix).get("Contents") or []
-    except Exception:                      # pylint: disable=broad-except
+    except Exception as exc:               # pylint: disable=broad-except
+        debug("stale BOMs: listing %s failed: %s", prefix, exc)
         return None
     return STALE if any(o.get("Key", "").endswith(".tar.gz") for o in listing) else MISSING
 

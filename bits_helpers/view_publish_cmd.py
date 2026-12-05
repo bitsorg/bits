@@ -38,7 +38,8 @@ def _build_id_of_package(work_dir, architecture, package):
         try:
             with open(os.path.join(dirpath, ".meta.json")) as fh:
                 meta = json.load(fh)
-        except Exception:
+        except (OSError, ValueError) as exc:
+            debug("view: %s/.meta.json cannot be read: %s", dirpath, exc)
             continue
         pkg = meta.get("package")
         pkg_name = pkg.get("name") if isinstance(pkg, dict) else pkg
@@ -58,7 +59,8 @@ def _build_ids_in_area(work_dir, architecture):
         try:
             with open(os.path.join(dirpath, ".meta.json")) as fh:
                 bid = json.load(fh).get("build_id")
-        except Exception:
+        except (OSError, ValueError, AttributeError) as exc:
+            debug("view: %s/.meta.json cannot be read: %s", dirpath, exc)
             continue
         if bid:
             ids.add(bid)

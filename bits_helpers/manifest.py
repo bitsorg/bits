@@ -285,8 +285,9 @@ def _source_entries(spec: dict) -> list:
         if url and not url.startswith("file:/") and getUrlChecksum and _source_remote_path:
             try:
                 entry["store_path"] = _source_remote_path(getUrlChecksum(url), basename(url))
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                # The manifest is still valid without it: the entry has no store path.
+                debug("manifest: no store path for %s: %s", url, exc)
         result.append(entry)
     return result
 

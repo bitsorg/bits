@@ -16,7 +16,7 @@ actually approved before anything is signed.
 import os
 import re
 
-from bits_helpers.log import warning
+from bits_helpers.log import debug, warning
 from bits_helpers import site
 
 
@@ -239,7 +239,9 @@ def gitlab_identify(api_url, token, timeout=15):
                             headers={"PRIVATE-TOKEN": token}, timeout=timeout)
         _gl_ok(resp)
         return (resp.json() or {}).get("username")
-    except Exception:
+    except Exception as exc:
+        # Any failure means "not identified"; the caller refuses on that.
+        debug("GitLab: GET /user failed: %s", exc)
         return None
 
 
@@ -396,7 +398,8 @@ def make_group_resolver(api_url, token):
     def _resolver(ref):
         try:
             return gitlab_group_members(api_url, token, ref)
-        except Exception:
+        except Exception as exc:
+            debug("GitLab: members of group %s could not be listed: %s", ref, exc)
             return None
     return _resolver
 

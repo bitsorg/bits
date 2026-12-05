@@ -555,7 +555,9 @@ def load_always_on_providers(
   for sh_path in recipe_files(abspath(config_dir), include_defaults=True):
     try:
       err, spec, _ = parseRecipe(getRecipeReader(sh_path, repo_dir=config_dir))
-    except Exception:
+    except Exception as exc:
+      # Every recipe is scanned here; a broken one is reported when it is used.
+      debug("%s: skipped while looking for always_load providers: %s", sh_path, exc)
       continue
     if err or spec is None:
       continue

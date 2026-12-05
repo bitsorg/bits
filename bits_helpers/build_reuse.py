@@ -130,8 +130,9 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
       from bits_helpers.cleanup import touch_sentinel as _touch_sentinel
       _touch_sentinel(workDir, effective_arch(spec, args.architecture), spec["package"],
                       ver_rev(spec), family=spec.get("pkg_family", ""))
-    except Exception:
-      pass
+    except Exception as exc:
+      # Bookkeeping for `bits prune` only: it must never fail a build.
+      debug("%s: could not be marked as used: %s", spec["package"], exc)
     return True
   return False
 

@@ -79,7 +79,8 @@ def _load_manifest_spec(work_dir, package, version):
         try:
             with open(f) as _fh:
                 data = _json.load(_fh)
-        except Exception:
+        except (OSError, ValueError) as exc:
+            debug("publish: build manifest %s cannot be read: %s", f, exc)
             continue
         for e in data.get("packages", []):
             if e.get("package") != package:
