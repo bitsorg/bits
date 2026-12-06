@@ -43,7 +43,6 @@ but are not enforced by CI.
 | `bitsStore` | `bits store` — S3 store inspection, verification, deletion, `gc`, `stats`, `upload` |
 | `bitsModules` | Module listing on CVMFS through the serving catalog (used by `bits` with `BITS_CATALOG_LISTING=1`) |
 | `aliBuild` | Backward-compatible wrapper: sets the ALICE defaults and execs `bits` |
-| `pb` | Thin wrapper calling `bitsBuild` |
 | `src/bits/args.py` | Argument parsing for all sub-commands |
 | `src/bits/build/run.py` | Core build orchestration (~4 000 lines); `doBuild` |
 | `src/bits/hashing.py` | Build-hash computation (`storeHashes`) and the hash-excluded recipe keys |

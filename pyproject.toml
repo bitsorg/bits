@@ -53,7 +53,7 @@ homepage = 'https://github.com/bitsorg/bits'
 [tool.setuptools]
 # aliBuild is the legacy-compatibility wrapper; it must be installed next to
 # bits, since it execs "$(dirname "$0")/bits".
-script-files = ["bits", "bitsBuild", "pb", "aliBuild"]
+script-files = ["bits", "bitsBuild", "aliBuild"]
 
 [tool.setuptools_scm]
 write_to = "src/bits/_version.py"

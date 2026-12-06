@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** The script `pb` is removed: it only ran `bitsBuild` with the same arguments; `bits` is the command to use.
 - **[Change]** The script `bitsDoctor` is removed: it only ran `bits doctor`, which is the command to use.
 - **[Change]** The script `bitsDeps` is removed: it only ran `bits deps`, which is the command to use.
 - **[Fix]** Orchestrator: a build whose pipeline failed right after handing it over (its publish refused, say) is certified once pre-approved, as one whose pipeline runs or succeeded, if it was recorded within the day a build waits for its pre-approval, or later while a pre-approval of its pipeline is in force (the console's Retry asks for one). It was never taken up, so its pipeline's packages stayed unsigned and every re-run's publish was refused again. A cancelled pipeline's build is still not.
