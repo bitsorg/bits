@@ -2,8 +2,6 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
-- **[Change]** The script `bitsStore` is removed: `bits store` is the command (`bitsStore ls …` is `bits store ls …`), and it now runs the Python module `bits.store.command` as the other `bits` commands run theirs. The 1,190 lines of Python the script carried in a shell heredoc are that module, unchanged in what they do. `$BITS_PYTHON`, which only `bitsStore` read, is no longer read.
-- **[Change]** bits-console backend: `GET /healthz` says whether the backend found bits under the key `bits` (was `bits_helpers`, the package's old name).
 
 # 0.8.0 — 2026-12-02
 ## Code reorganisation
@@ -26,6 +24,11 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 - **[Feature]** `bits overlay lcg --entries FILE` writes the per-package record a publish hook reads, and `--add NAME=DIR` adds a package from another directory (LHCb's toolchain): the `lcg-view` recipes of atlas.bits and lhcb.bits imported bits' Python for both.
 - **[Fix]** `bits compliance` honours a bucket's region, and it and `bits doctor` use the store client's checksum options: one function now makes the S3 client for all three.
 - **[Change]** For developers: `bits build` is no longer one function (`doBuild`) but named steps in `src/bits/build/`; each command and its options are in `src/bits/commands/` (or its package, for `cvmfs` and `compliance`); the Python code is indented by 2 spaces throughout (`.git-blame-ignore-revs` lists those commits). `REORGANISATION.md` records each step and why.
+- **[Change]** For developers: Python names are snake_case: functions, parameters, local variables, class and module names, import aliases, and module constants in UPPER_SNAKE. A function or keyword argument called by its old name (`dieOnError`, `workDir=`, `considerRelocation=`) is called by the new one. The command-line options are the same; the `args` attributes of `--remote-store` and `--write-store` are `remote_store` and `write_store`. `bits_helpers/` keeps `yamlLoad` and `yamlDump` for `cms.bits`.
+- **[Improvement]** For developers: 88 unused imports and 35 unused variables are removed, and CI runs `ruff check` for them and for the naming rules, besides the real-bug rules it ran before (`pyproject.toml` says which rules are left off and why). Comments have an empty line above them; `AGENTS.md` has the rule.
+- **[Improvement]** The script `bits` starts its Python entry points (`store`, `use`, `trace`, `login`, `cvmfs`, `overlay`, `preload` and the listing of a CVMFS tree) through one function, `bitsPython`, instead of twelve copies of the same command. What they print and their exit codes are the same.
+- **[Change]** The script `bitsStore` is removed: `bits store` is the command (`bitsStore ls …` is `bits store ls …`), and it now runs the Python module `bits.store.command` as the other `bits` commands run theirs. The 1,190 lines of Python the script carried in a shell heredoc are that module, unchanged in what they do. `$BITS_PYTHON`, which only `bitsStore` read, is no longer read.
+- **[Change]** bits-console backend: `GET /healthz` says whether the backend found bits under the key `bits` (was `bits_helpers`, the package's old name).
 
 ## Other changes
 
