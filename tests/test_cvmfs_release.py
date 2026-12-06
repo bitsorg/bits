@@ -190,7 +190,7 @@ class FetchTest(unittest.TestCase):
                 fetched.append(Key)
                 with open(Filename, "wb") as fh:
                     fh.write(content[name])
-        return mock.Mock(s3=S3(), remoteStore="bkt", fetched=fetched)
+        return mock.Mock(s3=S3(), remote_store="bkt", fetched=fetched)
 
     def test_fetches_only_what_is_missing_and_checks_sha256(self):
         root, gcc = _pkg("ROOT", "r1"), _pkg("GCC", "g1", arch=TOOL)
@@ -218,7 +218,7 @@ class FetchTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     def test_publishes_the_merged_manifest_with_the_release(self):
         boms = [_bom(ARCH, [_pkg("LCG", "l1", requires=["ROOT"]), _pkg("ROOT", "r1")])]
-        reader = mock.Mock(s3=object(), remoteStore="bkt")
+        reader = mock.Mock(s3=object(), remote_store="bkt")
         got = {}
 
         def publish(argv, token=None):
@@ -251,7 +251,7 @@ class MainTest(unittest.TestCase):
              mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(rel.main(["--pipeline", "1", "--repo", "r"]), 1)
         boms = [_bom(ARCH, [_pkg("ROOT", "r1")])]
-        reader = mock.Mock(s3=object(), remoteStore="bkt")
+        reader = mock.Mock(s3=object(), remote_store="bkt")
         with mock.patch("bits.store.sync.remote_from_url", return_value=reader), \
              mock.patch.object(rel, "find_boms", return_value=boms), \
              mock.patch("bits.build.trusted_reuse.load_trusted_reuse_index", return_value=({}, [], [])), \

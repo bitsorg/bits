@@ -65,7 +65,7 @@ def after_build(spec, sync, k, install_dir, built=True):
   if isinstance(url, str):   # without credentials (an index URL may carry them)
     got = dict(got, url=re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@", r"\1", url))
   spec["pip_source"] = got
-  if not built or spec.get("pip_pin") or not (getattr(sync, "writeStore", "") and hasattr(sync, "put_key")):
+  if not built or spec.get("pip_pin") or not (getattr(sync, "write_store", "") and hasattr(sync, "put_key")):
     return
   pin = {"file": got["file"], "sha256": got["sha256"]}
   data = json.dumps(pin, sort_keys=True).encode()

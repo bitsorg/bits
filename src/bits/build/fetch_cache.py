@@ -183,7 +183,7 @@ def save(spec, sync_helper, work_dir, name, arch, state, listing):
   list, if none is stored yet, and the files it names that the store may lack.
   Never raises."""
   sync = source_sync_for(spec, sync_helper)
-  if not getattr(sync, "writeStore", "") or not os.path.isfile(listing):
+  if not getattr(sync, "write_store", "") or not os.path.isfile(listing):
     return
   if not sources_redistributable(spec):
     debug("Fetch cache of %s not saved: redistributable forbids its sources", spec["package"])

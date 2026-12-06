@@ -735,7 +735,7 @@ class MarkInStoreTest(unittest.TestCase):
             spec["redistributable"] = "none"
         args = Namespace(workDir=wd, architecture=ARCH, manifest=None, aggressiveCleanup=False,
                          storeIntegrity=False)
-        helper = MagicMock(writeStore=write_store)
+        helper = MagicMock(write_store=write_store)
         helper.stores_restricted.return_value = bool(private)
         helper.upload_symlinks_and_tarball.return_value = taken
         with patch.object(build, "create_dist_links"), patch.object(build, "package_info"), \
@@ -760,7 +760,7 @@ class MarkInStoreTest(unittest.TestCase):
                          storeIntegrity=False)
         with patch.object(build, "create_dist_links"), patch.object(build, "package_info"), \
              patch("bits.cleanup.touch_sentinel") as touch:
-            build.final_sync(spec, {"A": spec}, args, MagicMock(writeStore=""))
+            build.final_sync(spec, {"A": spec}, args, MagicMock(write_store=""))
         touch.assert_called_once_with(wd, "share", "A", "1-1", record_size=True,
                                       family="externals")
 

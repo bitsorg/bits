@@ -111,7 +111,7 @@ class BuildProgressTest(unittest.TestCase):
                 "is_devel_pkg": False, "requires": [], "_build_progress": (2, 3)}
         args = Namespace(builders=1, debug=False, resourceMonitoring=False,
                          workDir="/sw", architecture="slc7_x86-64")
-        helper = Namespace(remoteStore="b3://cache", writeStore="b3://cache")
+        helper = Namespace(remote_store="b3://cache", write_store="b3://cache")
         messages = []
         with patch.object(build, "info", messages.append), \
              patch.object(build, "execute", side_effect=lambda cmd, printer, **kw: execute(cmd, printer=printer, **kw)), \
@@ -199,7 +199,7 @@ class SourceProgressTest(unittest.TestCase):
     def test_archive_origin_reports_upstream_store_fallback_and_local_cache(self):
         url = "https://example.com/demo-1.tar.gz"
         messages = []
-        helper = Namespace(remoteStore="b3://cache", fetch_source_from=lambda *args: False,
+        helper = Namespace(remote_store="b3://cache", fetch_source_from=lambda *args: False,
                            upload_source=lambda *args: None)
 
         def fetch(source, directory, work_dir):
@@ -220,7 +220,7 @@ class SourceProgressTest(unittest.TestCase):
         def fetch(url_hash, filename, directory, source):
             Path(directory, filename).write_bytes(b"cached source archive")
 
-        helper = Namespace(remoteStore="https://cache.example.com", fetch_source_from=fetch)
+        helper = Namespace(remote_store="https://cache.example.com", fetch_source_from=fetch)
         with tempfile.TemporaryDirectory() as tmp:
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
         self.assertEqual(messages, ["https://cache.example.com (source: {})".format(url)])

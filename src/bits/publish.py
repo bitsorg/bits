@@ -261,7 +261,7 @@ def _bom_documents(published, manifest_doc, architecture, build_id):
 def _object_writer(w):
   """Whether writer *w* can write the store's MANIFESTS/ and BUILDS/ objects: S3
   with its keys, or bits-store (create-only)."""
-  return w is not None and bool(getattr(w, "writeStore", None)) and (
+  return w is not None and bool(getattr(w, "write_store", None)) and (
       getattr(w, "create_only", False) or getattr(w, "s3", None) is not None)
 
 
@@ -269,14 +269,14 @@ def _get_object(w, key):
   """The object *key* of *w*'s store as bytes (None or an error when absent)."""
   if getattr(w, "create_only", False):
     return w.get_key(key)
-  return w.s3.get_object(Bucket=w.writeStore, Key=key)["Body"].read()
+  return w.s3.get_object(Bucket=w.write_store, Key=key)["Body"].read()
 
 
 def _put_object(w, key, data):
   """*data* as *key* in *w*'s store: True; False when bits-store holds the name."""
   if getattr(w, "create_only", False):
     return w.put_key(key, data)
-  w.s3.put_object(Bucket=w.writeStore, Key=key, Body=data)
+  w.s3.put_object(Bucket=w.write_store, Key=key, Body=data)
   return True
 
 
@@ -288,7 +288,7 @@ def _archived(w):
 
   def has(key):
     try:
-      w.s3.head_object(Bucket=w.writeStore, Key=key)
+      w.s3.head_object(Bucket=w.write_store, Key=key)
       return True
     except Exception as exc:          # pylint: disable=broad-except
       code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
@@ -605,13 +605,13 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
           key = "MANIFESTS/%s/%s" % (build_id, arch_leaf)
           try:
             if not _create_only:
-              w.s3.upload_file(tmp, w.writeStore, key)
+              w.s3.upload_file(tmp, w.write_store, key)
             else:
               with open(tmp, "rb") as _fh:
                 if not w.put_key(key, _fh.read()):
                   raise RuntimeError("%s is there already" % key)
             info("Manifest (minimal BOM, %d pkgs, %s, build_id=%s) -> %s/%s",
-                 len(doc["packages"]), _arch, build_id, w.writeStore, key)
+                 len(doc["packages"]), _arch, build_id, w.write_store, key)
             bom.append((_arch, doc))
           except Exception as exc:
             error("manifest upload failed for %s: %s", _arch, exc)
@@ -643,7 +643,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
               x.get("hash") in _stored
               or "binaries" not in _forms(x.get("redistributable", "all")))])
       from bits.compliance.notice import upload_release_compliance
-      _compliance = upload_release_compliance(getattr(w, "s3", None), w.writeStore,
+      _compliance = upload_release_compliance(getattr(w, "s3", None), w.write_store,
                                               build_id, entries,
                                               store_url=store_url, manifest=_sbom_manifest,
                                               put=(lambda k, b: _put_object(w, k, b)),

@@ -481,7 +481,7 @@ def _run_check_store_checks(args, specs: dict, own: set,
   # Lazy import — bits.build.run is heavy (jinja2, analytics, slow init).
   from bits.hashing import store_hashes as _storeHashes
 
-  store_url = (getattr(args, "remoteStore", "") or "").rstrip("/")
+  store_url = (getattr(args, "remote_store", "") or "").rstrip("/")
   arch      = getattr(args, "architecture", "")
   insecure  = getattr(args, "insecure", False)
 
@@ -636,8 +636,8 @@ def _run_runner_checks(args) -> List[CheckResult]:
   # ── Remote store ─────────────────────────────────────────────────────────
   from bits.store.sync import store_urls
   insecure   = getattr(args, "insecure", False)
-  reads = store_urls(getattr(args, "remoteStore", ""))
-  writes = [w for w in store_urls(getattr(args, "writeStore", "")) if w not in reads]
+  reads = store_urls(getattr(args, "remote_store", ""))
+  writes = [w for w in store_urls(getattr(args, "write_store", "")) if w not in reads]
   for url, label in [(u, "remote store") for u in reads or [""]] + \
                     [(u, "write store") for u in writes]:
     store_status, store_detail = (check_read_store(url.rstrip("/"), args) if label == "remote store"

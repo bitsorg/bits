@@ -105,7 +105,7 @@ class Deps:
 
         # Read only: no write store ("", not None, which the S3 backend cannot take).
         r = remote_from_url(url, "", "", tempfile.gettempdir())
-        Deps._stores[key] = (r.s3, r.remoteStore)
+        Deps._stores[key] = (r.s3, r.remote_store)
       return Deps._stores[key]
 
 

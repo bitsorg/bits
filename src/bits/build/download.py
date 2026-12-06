@@ -693,8 +693,8 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       # resilient to upstream URL disappearance.
       if sync_helper is not None:
         debug("Trying remote store for source file: %s", filename)
-        if progress and getattr(sync_helper, "remoteStore", ""):
-          progress("{} (source: {})".format(sync_helper.remoteStore, source))
+        if progress and getattr(sync_helper, "remote_store", ""):
+          progress("{} (source: {})".format(sync_helper.remote_store, source))
         sync_helper.fetch_source_from(url_checksum, filename, downloadDir, keyed_url)
 
       if not exists(realFile):

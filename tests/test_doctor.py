@@ -415,7 +415,7 @@ class TestRunRunnerChecks(unittest.TestCase):
             docker=False,
             runner=True,
             workDir=tempfile.gettempdir(),
-            remoteStore="",
+            remote_store="",
             insecure=False,
             cvmfsRepos=[],
             minDisk=0.001,   # virtually always passes
@@ -484,7 +484,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
             docker=False,
             runner=True,
             workDir=tempfile.gettempdir(),
-            remoteStore="",
+            remote_store="",
             insecure=False,
             cvmfsRepos=[],
             minDisk=0.001,
@@ -682,7 +682,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
     def _args(self, store="https://s3.cern.ch/swift/v1/bits-repo", **kw):
         base = dict(
             architecture="slc9_x86-64",
-            remoteStore=store,
+            remote_store=store,
             insecure=False,
         )
         base.update(kw)
@@ -786,7 +786,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             debug=False, preferSystem=[], noSystem="*",
             disable=[], defaults=["release"], environment=[],
             runner=False, checkStore=True,
-            remoteStore="https://s3.cern.ch/swift/v1/bits-repo",
+            remote_store="https://s3.cern.ch/swift/v1/bits-repo",
             insecure=False, json_output=False,
             workDir=tempfile.gettempdir(),
             configDir="/nonexistent_for_check_store_test",
@@ -825,7 +825,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             debug=False, preferSystem=[], noSystem="*",
             disable=[], defaults=["release"], environment=[],
             runner=False, checkStore=True,
-            remoteStore="https://s3.cern.ch/swift/v1/bits-repo",
+            remote_store="https://s3.cern.ch/swift/v1/bits-repo",
             insecure=False, json_output=True,
             workDir=tempfile.gettempdir(),
             configDir="/tmp",
@@ -870,7 +870,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             packages=["ROOT"], architecture="slc9_x86-64", docker=False, dockerImage=None,
             docker_extra_args=[], debug=False, preferSystem=[], noSystem="*", disable=[],
             defaults=["release"], environment=[], runner=False, checkStore=False,
-            remoteStore="", insecure=False, json_output=False,
+            remote_store="", insecure=False, json_output=False,
             workDir=tempfile.gettempdir(), configDir="/tmp")
         with patch("bits.commands.doctor.command.exists", return_value=True), \
              patch("bits.commands.doctor.command.get_package_list", side_effect=fake_gpl), \

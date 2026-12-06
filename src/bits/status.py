@@ -274,7 +274,7 @@ def _classify(spec: dict, work_dir: str, architecture: str,
       except Exception as exc:
         # A store that cannot be asked counts as one without the tarball.
         debug("%s: could not be fetched from the store: %s", spec["package"], exc)
-  has_write_store = (bool(getattr(sync_helper, "writeStore", ""))
+  has_write_store = (bool(getattr(sync_helper, "write_store", ""))
                      if write_store is None else bool(write_store))
   if (spec.get("_revision_policy_hash_injected") and not has_write_store
           and not is_virtual_package(spec)):

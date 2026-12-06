@@ -208,7 +208,7 @@ def fetch_missing(reader, packages, tars_root, published):
     got = os.path.join(store, key)
     os.makedirs(os.path.dirname(got), exist_ok=True)
     try:
-      reader.s3.download_file(Bucket=reader.remoteStore, Key=key, Filename=got)
+      reader.s3.download_file(Bucket=reader.remote_store, Key=key, Filename=got)
     except Exception as exc:
       raise ReleaseError("%s@%s: cannot fetch %s from the store: %s"
                          % (p["package"], p["hash"], key, exc))
@@ -284,7 +284,7 @@ def main(argv=None):
     if not hasattr(reader, "s3"):
       raise ReleaseError("--remote-store must be an S3 store (b3://): %r"
                          % a.remote_store)
-    boms = find_boms(reader.s3, reader.remoteStore, pipeline=a.pipeline,
+    boms = find_boms(reader.s3, reader.remote_store, pipeline=a.pipeline,
                      build_id=a.bom_build_id)
     manifest, arch = merge_boms(boms, a.arch or None)
     packages = manifest["packages"]

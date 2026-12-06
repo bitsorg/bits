@@ -32,7 +32,7 @@ def store_id(helper):
   readers = getattr(helper, "readers", None)
   if readers is not None:
     return "|".join(filter(None, (store_id(r) for r in readers)))
-  return str(getattr(helper, "remoteStore", "") or "")
+  return str(getattr(helper, "remote_store", "") or "")
 
 
 def _today():

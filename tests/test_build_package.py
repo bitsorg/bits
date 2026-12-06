@@ -41,7 +41,7 @@ class TestPackageEnvironment(unittest.TestCase):
     spec = spec or a_spec()
     with mock.patch.object(build_package.pypi_index, "build_environment", return_value=[]):
       pairs, bits_dir, cli_names, as_dict = build_package.package_environment(
-          spec, {"zlib": spec}, args or some_args(), a_cfg(**cfg), mock.Mock(writeStore=""), main,
+          spec, {"zlib": spec}, args or some_args(), a_cfg(**cfg), mock.Mock(write_store=""), main,
           "raw", "", tarball, "")
     return dict(pairs), pairs, bits_dir, cli_names, as_dict
 
@@ -248,7 +248,7 @@ class TestPickRevision(unittest.TestCase):
                 remote_hashes=[self.REMOTE], local_hashes=[self.LOCAL],
                 remote_revision_hash=self.REMOTE, local_revision_hash=self.LOCAL)
     spec.update(more)
-    self.store = mock.Mock(writeStore=write_store)
+    self.store = mock.Mock(write_store=write_store)
     with mock.patch.object(build_revision, "_revision_index_records", return_value=[]), \
          mock.patch.object(build_revision, "reserve_revision",
                            side_effect=lambda s, *a: s["revision"]) as self.reserve, \
@@ -347,7 +347,7 @@ class Settled(unittest.TestCase):
     self.work = os.path.realpath(tempfile.mkdtemp())
     self.addCleanup(shutil.rmtree, self.work, True)
     self.args = some_args(workDir=self.work, autoCleanup=False)
-    self.store = mock.Mock(writeStore="")
+    self.store = mock.Mock(write_store="")
 
   def spec(self, **more):
     return a_spec(**dict(dict(hash=self.HASH, is_devel_pkg=False), **more))

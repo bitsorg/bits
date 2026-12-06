@@ -72,7 +72,7 @@ class Boto3ClaimTest(unittest.TestCase):
       objects[Key] = Body
 
     s = sync.Boto3RemoteSync("b3://r", "b3://w", ARCH, "/tmp/x")
-    s.writeStore = "w"
+    s.write_store = "w"
     s.s3 = MagicMock(head_object=head, put_object=put,
                      get_object=lambda Bucket, Key: {"Body": MagicMock(read=lambda: objects[Key]),
                                                      "ETag": '"e"'})

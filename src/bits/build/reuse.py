@@ -89,7 +89,7 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
     # so this is a cheap no-op in the common case. Guards mirror final_sync
     # (skip local revisions, repository packages, non-redistributable binaries).
     from bits.store.sync import may_upload
-    if getattr(syncHelper, "writeStore", "") \
+    if getattr(syncHelper, "write_store", "") \
        and not spec["revision"].startswith("local") \
        and not spec.get("provides_repository") \
        and may_upload(syncHelper, spec):
@@ -415,7 +415,7 @@ def fall_back_to_local_hash(spec, args, workDir, buildWorkDir, syncHelper):
       tarball_name(spec, remote_eff))
   remote_hash = spec["hash"]
   if apply_local_hash_fallback(
-      spec, getattr(syncHelper, "writeStore", ""), spec["cachedTarball"]):
+      spec, getattr(syncHelper, "write_store", ""), spec["cachedTarball"]):
     if spec["hash"] != remote_hash:
       call_ignoring_oserrors(unlink, remote_link)
     create_version_link(spec, args.architecture, workDir)

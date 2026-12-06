@@ -108,11 +108,11 @@ def add_status_arguments(subparsers, ctx):
             "reported as hash_unknown."),
   )
   status_parser.add_argument(
-      "--remote-store", dest="remoteStore", metavar="STORE", default="",
+      "--remote-store", dest="remote_store", metavar="STORE", default="",
       help="Remote binary store URL. Used only when --check-store is given.",
   )
   status_parser.add_argument(
-      "--write-store", dest="writeStore", metavar="STORE", default="",
+      "--write-store", dest="write_store", metavar="STORE", default="",
       help=("Writable binary store URL. Used to predict whether a hash-policy "
             "package will use its remote or local hash."),
   )
@@ -323,10 +323,10 @@ def bits_status(args, parser) -> None:
   # Resolve the same read/write store inputs as `bits build`. Status does not
   # write anything, but the presence of a write store changes the hash-policy
   # label selected for packages that are not reusable from the read store.
-  write_store_url = (getattr(args, "writeStore", "")
+  write_store_url = (getattr(args, "write_store", "")
                      or os.environ.get("BITS_WRITE_STORE")
                      or os.environ.get("WRITE_STORE") or "")
-  remote_store_url = (getattr(args, "remoteStore", "")
+  remote_store_url = (getattr(args, "remote_store", "")
                       or os.environ.get("BITS_REMOTE_STORE")
                       or os.environ.get("REMOTE_STORE") or "")
 

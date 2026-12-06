@@ -72,16 +72,16 @@ CORRECT_BEHAVIOR = [
   ((), "init zlib --dist ktf/alidist@dev"                                              , [("dist", {"repo": "ktf/alidist", "ver": "dev"})]),
   # A remote/write store no longer forces --no-system: reuse is opportunistic and
   # eligible packages are still taken from the system (noSystem stays None).
-  ((), "build --force-unknown-architecture zlib --remote-store rsync://test.local/"    , [("noSystem", None), ("remoteStore", "rsync://test.local/")]),
-  ((), "build --force-unknown-architecture zlib --remote-store rsync://test.local/::rw", [("noSystem", None), ("remoteStore", "rsync://test.local/"), ("writeStore", "rsync://test.local/")]),
-  ((), "build --force-unknown-architecture zlib --no-remote-store --remote-store rsync://test.local/", [("noSystem", None), ("remoteStore", "")]),
-  ((), "build zlib --architecture slc7_x86-64"                                         , [("noSystem", None), ("preferSystem", False), ("remoteStore", "https://s3.cern.ch/swift/v1/alibuild-repo")]),
-  ((), "build zlib --architecture ubuntu1804_x86-64"                                   , [("noSystem", None), ("preferSystem", False), ("remoteStore", "https://s3.cern.ch/swift/v1/lcgapp-bits-testing")]),
+  ((), "build --force-unknown-architecture zlib --remote-store rsync://test.local/"    , [("noSystem", None), ("remote_store", "rsync://test.local/")]),
+  ((), "build --force-unknown-architecture zlib --remote-store rsync://test.local/::rw", [("noSystem", None), ("remote_store", "rsync://test.local/"), ("write_store", "rsync://test.local/")]),
+  ((), "build --force-unknown-architecture zlib --no-remote-store --remote-store rsync://test.local/", [("noSystem", None), ("remote_store", "")]),
+  ((), "build zlib --architecture slc7_x86-64"                                         , [("noSystem", None), ("preferSystem", False), ("remote_store", "https://s3.cern.ch/swift/v1/alibuild-repo")]),
+  ((), "build zlib --architecture ubuntu1804_x86-64"                                   , [("noSystem", None), ("preferSystem", False), ("remote_store", "https://s3.cern.ch/swift/v1/lcgapp-bits-testing")]),
   # A write store alone is also the read store (build/run.py): no site store.read then,
   # but an architecture's own read store stays.
-  ((), "build zlib --architecture ubuntu1804_x86-64 --write-store b3://mine"            , [("remoteStore", ""), ("writeStore", "b3://mine")]),
-  ((), "build zlib --architecture slc7_x86-64 --write-store b3://mine"                  , [("remoteStore", "https://s3.cern.ch/swift/v1/alibuild-repo"), ("writeStore", "b3://mine")]),
-  ((), "status zlib --write-store b3://bits-write"                                      , [("action", "status"), ("writeStore", "b3://bits-write")]),
+  ((), "build zlib --architecture ubuntu1804_x86-64 --write-store b3://mine"            , [("remote_store", ""), ("write_store", "b3://mine")]),
+  ((), "build zlib --architecture slc7_x86-64 --write-store b3://mine"                  , [("remote_store", "https://s3.cern.ch/swift/v1/alibuild-repo"), ("write_store", "b3://mine")]),
+  ((), "status zlib --write-store b3://bits-write"                                      , [("action", "status"), ("write_store", "b3://bits-write")]),
   ((), "build zlib -a slc7_x86-64"                                                     , [("docker", False), ("dockerImage", None), ("docker_extra_args", ["--network=host", _MOCK_CPUSET_ARG])]),
   ((), "build zlib -a slc7_x86-64 --docker-image registry.cern.ch/alisw/some-builder"  , [("docker", True), ("dockerImage", "registry.cern.ch/alisw/some-builder")]),
   ((), "build zlib -a slc7_x86-64 --docker"                                            , [("docker", True), ("dockerImage", "gitlab-registry.cern.ch/bits/containers/x86_64-slc7:latest")]),
@@ -119,7 +119,7 @@ class ArgsTestCase(unittest.TestCase):
   def test_alibuild_has_no_site_wide_read_store(self, *_):
     for arch, store in (("ubuntu1804_x86-64", ""), ("slc7_x86-64", "https://s3.cern.ch/swift/v1/alibuild-repo")):
       with patch.object(sys, "argv", ["alibuild", "build", "zlib", "--architecture", arch]):
-        self.assertEqual(parse_args()[0].remoteStore, store)
+        self.assertEqual(parse_args()[0].remote_store, store)
 
   @mock.patch.dict(os.environ, {"BITS_DOCKER_REGISTRY": "", "BITS_LEGACY_REGISTRY": "", "BITS_DOCKER_TAG": ""})
   @mock.patch("bits.args._defaults_docker", return_value=None)

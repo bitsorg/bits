@@ -673,8 +673,8 @@ class TestDoStatus(unittest.TestCase):
             disable        = disable or [],
             force_rebuild  = force_rebuild or [],
             fetchRepos     = fetch_repos,
-            remoteStore    = "",
-            writeStore     = write_store,
+            remote_store    = "",
+            write_store     = write_store,
             no_remote_store = False,
             checkStore     = check_store,
             json_output    = json_output,
@@ -939,7 +939,7 @@ class TestDoStatus(unittest.TestCase):
             package["deps_hash"] = ""
 
         args = self._make_args(["mylib"], json_output=True, write_store=write_store)
-        args.remoteStore = remote_store
+        args.remote_store = remote_store
         args.no_remote_store = no_remote_store
         import argparse
         import bits.commands.status as status_mod

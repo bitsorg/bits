@@ -66,7 +66,7 @@ class StoreCacheTest(unittest.TestCase):
     self.assertIsNone(store_cache.StoreCache(self.tmp.name, "s").get(ARCH, "h1"))
 
   def test_store_id(self):
-    multi = SimpleNamespace(readers=[SimpleNamespace(remoteStore="a"), SimpleNamespace(remoteStore="b")])
+    multi = SimpleNamespace(readers=[SimpleNamespace(remote_store="a"), SimpleNamespace(remote_store="b")])
     self.assertEqual(store_cache.store_id(multi), "a|b")
     self.assertEqual(store_cache.store_id(SimpleNamespace()), "")
 
@@ -143,7 +143,7 @@ class RoundsTest(unittest.TestCase):
         return ["curl-1-1.%s.tar.gz" % arch] if h.startswith("in-curl-") else []
     from bits.store.sync import RemoteSync
     store = type("S", (Store, RemoteSync), {})()
-    store.remoteStore = "b3://store"
+    store.remote_store = "b3://store"
     args = SimpleNamespace(defaults=["release"], architecture=ARCH)
     cfg = SimpleNamespace(require_signed_reuse=False, fetch_build_requires=False)
     with patch("bits.build.run.store_hook"), \

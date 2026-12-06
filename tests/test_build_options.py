@@ -15,7 +15,7 @@ from bits.errors import BitsError
 
 
 def options(**given):
-  base = dict(trustManifest=None, requireSignedReuse=None, trustGroups=None, remoteStore="",
+  base = dict(trustManifest=None, requireSignedReuse=None, trustGroups=None, remote_store="",
               s3Endpoint=None, workDir="/w", architecture="a", architecture_own_hash="a")
   return Namespace(**dict(base, **given))
 
@@ -65,13 +65,13 @@ class TestResolveTrustOptions(unittest.TestCase):
     asked.assert_not_called()                      # a manifest is named: the store is not asked
 
   def test_switching_it_off_with_a_read_store_is_said(self):
-    _, warned = self.resolve(options(requireSignedReuse=False, remoteStore="https://s/x"))
+    _, warned = self.resolve(options(requireSignedReuse=False, remote_store="https://s/x"))
     self.assertIn("SIGNED REUSE IS DISABLED", warned.call_args[0][0])
     _, warned = self.resolve(options(requireSignedReuse=False))
     warned.assert_not_called()
 
   def test_with_no_manifest_named_the_read_stores_are_used(self):
-    args = options(remoteStore="https://s/x")
+    args = options(remote_store="https://s/x")
     asked, _ = self.resolve(args, {"trust_manifest_prefix": "P/m"},
                             srcs=(["https://s/x/P/m-a.json", "https://s/x/P/m-shared.json"],
                                   ["https://s/x/P/m-shared.json"]))
@@ -79,7 +79,7 @@ class TestResolveTrustOptions(unittest.TestCase):
     self.assertEqual(args.trustManifest, "https://s/x/P/m-a.json,https://s/x/P/m-shared.json")
     self.assertEqual(args._guessedTrustManifests, {"https://s/x/P/m-shared.json"})
     self.assertIs(args._trustFromStore, True)
-    args = options(requireSignedReuse=False, remoteStore="https://s/x")
+    args = options(requireSignedReuse=False, remote_store="https://s/x")
     asked, _ = self.resolve(args)                  # off: nothing is looked for
     asked.assert_not_called()
     self.assertIsNone(args.trustManifest)
@@ -103,7 +103,7 @@ class TestResolveSchedulingOptions(unittest.TestCase):
 
 class TestResolveReusePolicy(unittest.TestCase):
   def policy(self, system=None, suffix=None, **given):
-    args = Namespace(**dict(dict(reusePolicy=None, writeStore="", symlinkPackagesFrom=None,
+    args = Namespace(**dict(dict(reusePolicy=None, write_store="", symlinkPackagesFrom=None,
                                  symlinkPolicy="strict"), **given))
     build_options.resolve_reuse_policy(args, {"system": system or {}}, suffix)
     return args.reusePolicy
@@ -122,10 +122,10 @@ class TestResolveReusePolicy(unittest.TestCase):
 
   def test_a_relaxed_policy_is_never_published(self):
     with mock.patch("bits.log.error"), self.assertRaises(SystemExit):
-      self.policy(reusePolicy="relaxed", writeStore="b3://w")
+      self.policy(reusePolicy="relaxed", write_store="b3://w")
     with mock.patch("bits.log.error"), self.assertRaises(SystemExit):
-      self.policy(writeStore="b3://w", symlinkPackagesFrom="/x", symlinkPolicy="relaxed")
-    self.assertEqual(self.policy(writeStore="b3://w", symlinkPolicy="relaxed"), "strict")
+      self.policy(write_store="b3://w", symlinkPackagesFrom="/x", symlinkPolicy="relaxed")
+    self.assertEqual(self.policy(write_store="b3://w", symlinkPolicy="relaxed"), "strict")
 
 
 class TestResolveResourceOptions(unittest.TestCase):
@@ -153,24 +153,24 @@ class TestResolveResourceOptions(unittest.TestCase):
 
 class TestResolveStoreOptions(unittest.TestCase):
   def stores(self, system=None, **given):
-    args = Namespace(**dict(dict(remoteStore="", writeStore="", remoteStoreExplicit=False,
+    args = Namespace(**dict(dict(remote_store="", write_store="", remoteStoreExplicit=False,
                                  no_remote_store=False, normalisedStores=None), **given))
     build_options.resolve_store_options(args, {"system": system or {}})
-    return args.remoteStore, args.writeStore
+    return args.remote_store, args.write_store
 
   def test_the_defaults_name_the_store_when_the_command_line_did_not(self):
     self.assertEqual(self.stores({"remote_store": "https://s/x"}), ("https://s/x", ""))
     self.assertEqual(self.stores({"remote_store": "b3://b::rw"}), ("b3://b", "b3://b"))
-    self.assertEqual(self.stores({"remote_store": "b3://b::rw"}, writeStore="b3://mine"),
+    self.assertEqual(self.stores({"remote_store": "b3://b::rw"}, write_store="b3://mine"),
                      ("b3://b", "b3://mine"))
 
   def test_a_store_given_or_refused_on_the_command_line_stands(self):
-    self.assertEqual(self.stores({"remote_store": "https://s/x"}, remoteStore="https://cli/y",
+    self.assertEqual(self.stores({"remote_store": "https://s/x"}, remote_store="https://cli/y",
                                  remoteStoreExplicit=True), ("https://cli/y", ""))
     self.assertEqual(self.stores({"remote_store": "https://s/x"}, no_remote_store=True), ("", ""))
 
   def test_a_write_store_alone_is_read_too(self):
-    self.assertEqual(self.stores(writeStore="b3://w"), ("b3://w", "b3://w"))
+    self.assertEqual(self.stores(write_store="b3://w"), ("b3://w", "b3://w"))
 
 
 class TestResolveRunOptions(unittest.TestCase):
@@ -311,7 +311,7 @@ class TestImportReuseOverlay(unittest.TestCase):
 class TestOpenStores(unittest.TestCase):
   def open(self, down, left, **given):
     from bits.store.sync import NoRemoteSync
-    args = Namespace(**dict(dict(remoteStore="https://s/x", writeStore="", architecture="a",
+    args = Namespace(**dict(dict(remote_store="https://s/x", write_store="", architecture="a",
                                  workDir="/w", trustManifest="https://s/x/m.json"), **given))
     helper = object()
     kept = NoRemoteSync() if left is None else helper
@@ -326,20 +326,20 @@ class TestOpenStores(unittest.TestCase):
     args, same, warned = self.open([], "all")
     self.assertTrue(same)
     warned.assert_not_called()
-    self.assertEqual(args.remoteStore, "https://s/x")
+    self.assertEqual(args.remote_store, "https://s/x")
 
   def test_one_store_down_is_said_and_the_rest_used(self):
     args, _, warned = self.open([("https://s/y", "timed out")], "some")
     warned.assert_called_once()
-    self.assertEqual((args.remoteStore, args.trustManifest), ("https://s/x", "https://s/x/m.json"))
+    self.assertEqual((args.remote_store, args.trustManifest), ("https://s/x", "https://s/x/m.json"))
 
   def test_with_every_store_down_the_build_goes_on_without(self):
     args, same, _ = self.open([("https://s/x", "timed out")], None, _trustFromStore=True)
     self.assertFalse(same)
-    self.assertEqual((args.remoteStore, args.trustManifest), ("", None))
+    self.assertEqual((args.remote_store, args.trustManifest), ("", None))
     # a trust manifest the user named is not from that store: it stays
     args, _, _ = self.open([("https://s/x", "timed out")], None)
-    self.assertEqual((args.remoteStore, args.trustManifest), ("", "https://s/x/m.json"))
+    self.assertEqual((args.remote_store, args.trustManifest), ("", "https://s/x/m.json"))
 
 
 class TestRunChecksumPhase(unittest.TestCase):

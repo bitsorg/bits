@@ -381,7 +381,7 @@ def bits_checksums(args, parser):  # noqa: N802
     os.makedirs(args.workDir, exist_ok=True)
     fresh = tempfile.TemporaryDirectory(prefix="bits-checksums-", dir=args.workDir)
     work_dir = fresh.name
-  store = "" if args.fresh else re.sub(r"::rw$", "", args.remoteStore or "")
+  store = "" if args.fresh else re.sub(r"::rw$", "", args.remote_store or "")
   sync = remote_from_url(store, "", args.architecture, work_dir)
   try:
     _check(args, repo, todo, work_dir, sync)
@@ -531,7 +531,7 @@ def add_checksums_arguments(subparsers, ctx):
   ctx.work_dir(cp, help="Work directory holding the download cache (SOURCES/cache). Default: %(default)s.")
   ctx.architecture(cp, help=("Architecture for $(...) source expressions; every (arch)url "
                              "variant is checked regardless. Default: %(default)s."))
-  cp.add_argument("--remote-store", dest="remoteStore", metavar="URL", default="",
+  cp.add_argument("--remote-store", dest="remote_store", metavar="URL", default="",
                   help=("Store whose source mirror is tried before upstream (read only). "
                         "Default: upstream only."))
   cp.add_argument("--fresh", dest="fresh", action="store_true", default=False,

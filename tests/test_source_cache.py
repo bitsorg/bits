@@ -121,7 +121,7 @@ class HttpRemoteSyncSourceTest(unittest.TestCase):
 
     def _make_syncer(self):
         s = sync.HttpRemoteSync(
-            remoteStore=self._REMOTE,
+            remote_store=self._REMOTE,
             architecture="slc9_x86-64",
             workdir="/sw",
             insecure=False,
@@ -183,8 +183,8 @@ class RsyncRemoteSyncSourceTest(unittest.TestCase):
 
     def _make_syncer(self, write_store="rsync://host/store"):
         return sync.RsyncRemoteSync(
-            remoteStore="rsync://host/store",
-            writeStore=write_store,
+            remote_store="rsync://host/store",
+            write_store=write_store,
             architecture="slc9_x86-64",
             workdir="/sw",
         )
@@ -239,8 +239,8 @@ class S3RemoteSyncSourceTest(unittest.TestCase):
 
     def _make_syncer(self, write_store="s3://bucket"):
         return sync.S3RemoteSync(
-            remoteStore="s3://bucket",
-            writeStore=write_store,
+            remote_store="s3://bucket",
+            write_store=write_store,
             architecture="slc9_x86-64",
             workdir="/sw",
         )
@@ -297,8 +297,8 @@ class Boto3RemoteSyncSourceTest(unittest.TestCase):
 
     def _make_syncer(self, write_store="bucket"):
         s = sync.Boto3RemoteSync(
-            remoteStore="b3://bucket",
-            writeStore="b3://{}".format(write_store) if write_store else "",
+            remote_store="b3://bucket",
+            write_store="b3://{}".format(write_store) if write_store else "",
             architecture="slc9_x86-64",
             workdir="/sw",
         )

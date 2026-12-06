@@ -94,7 +94,7 @@ def s3_of(store_url, work_dir="sw", arch="x86_64"):
   s3 = getattr(writer, "s3", None)
   if s3 is None:
     return None
-  return s3, getattr(writer, "remoteStore", None) or getattr(writer, "writeStore", None)
+  return s3, getattr(writer, "remote_store", None) or getattr(writer, "write_store", None)
 
 
 def for_store(store_url, work_dir="sw", arch="x86_64"):

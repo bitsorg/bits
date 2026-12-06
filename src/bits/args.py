@@ -880,43 +880,43 @@ def finalise_args(args, parser):
     # Store URL from the environment when not set on the CLI. Precedence:
     # CLI > BITS_REMOTE_STORE (runner env) > REMOTE_STORE (CI common) >
     # built-in default. --no-remote-store below still clears it.
-    if not args.remoteStore:
-      args.remoteStore = os.environ.get("BITS_REMOTE_STORE") or os.environ.get("REMOTE_STORE") or ""
-    if not args.writeStore:
-      args.writeStore = os.environ.get("BITS_WRITE_STORE") or os.environ.get("WRITE_STORE") or ""
+    if not args.remote_store:
+      args.remote_store = os.environ.get("BITS_REMOTE_STORE") or os.environ.get("REMOTE_STORE") or ""
+    if not args.write_store:
+      args.write_store = os.environ.get("BITS_WRITE_STORE") or os.environ.get("WRITE_STORE") or ""
 
     # Explicit = came from CLI/env. If so it wins over a defaults
     # `system: remote_store:` (applied later in build/run.py, where defaults load);
     # otherwise system.remote_store overrides the built-in arch default below.
-    args.remoteStoreExplicit = bool(args.remoteStore)
+    args.remoteStoreExplicit = bool(args.remote_store)
 
     # Without one given, the site's read store for the architecture. Unlike
     # aliBuild, activating a store does NOT force --no-system (reuse is
     # content-hash addressed); use --no-system for a self-contained build.
     if args.no_remote_store:
-      args.remoteStore = ""
-    elif not args.remoteStore and not args.preferSystem:
+      args.remote_store = ""
+    elif not args.remote_store and not args.preferSystem:
       # store.read is the default only when no write store is given (a write
       # store alone is also the read store) and not for aliBuild.
-      args.remoteStore = site.read_store(args.architecture, fallback=not (
-          args.writeStore or _alibuild_mode))
+      args.remote_store = site.read_store(args.architecture, fallback=not (
+          args.write_store or _alibuild_mode))
 
-    if args.remoteStore.endswith("::rw") and args.writeStore:
+    if args.remote_store.endswith("::rw") and args.write_store:
       parser.error("cannot specify ::rw and --write-store at the same time")
-    if "::rw" in args.writeStore:
+    if "::rw" in args.write_store:
       parser.error("::rw belongs to --remote-store, not --write-store")
-    if "::rw" in args.remoteStore and "," in args.remoteStore:
+    if "::rw" in args.remote_store and "," in args.remote_store:
       parser.error("::rw takes one store; give several write stores with --write-store")
 
-    if args.remoteStore.endswith("::rw"):
-      args.remoteStore = args.remoteStore[0:-4]
-      args.writeStore = args.remoteStore
+    if args.remote_store.endswith("::rw"):
+      args.remote_store = args.remote_store[0:-4]
+      args.write_store = args.remote_store
 
     # CERN S3 path-style store URLs cannot be listed; use the swift form.
     # (Logging is not set up yet: build/run.py reports the rewrite.)
     from bits.store.sync import normalise_store_url
     args.normalisedStores = []
-    for _attr in ("remoteStore", "writeStore"):
+    for _attr in ("remote_store", "write_store"):
       _urls = [u.strip() for u in getattr(args, _attr).split(",") if u.strip()]
       args.normalisedStores += [(u, normalise_store_url(u)) for u in _urls
                                 if normalise_store_url(u) != u]

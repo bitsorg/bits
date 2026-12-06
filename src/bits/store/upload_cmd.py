@@ -102,8 +102,8 @@ def main():
     sys.exit(1)
 
   sync = Boto3RemoteSync(
-      remoteStore=args.remote_store,
-      writeStore=args.write_store,
+      remote_store=args.remote_store,
+      write_store=args.write_store,
       architecture=args.architecture,
       workdir=args.work_dir,
   )

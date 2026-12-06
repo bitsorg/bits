@@ -389,8 +389,8 @@ class BuildTestCase(unittest.TestCase):
 
         mock_parser = MagicMock()
         args = Namespace(
-            remoteStore="",
-            writeStore="",
+            remote_store="",
+            write_store="",
             referenceSources="/sw/MIRROR",
             docker=False,
             dockerImage=None,
@@ -966,7 +966,7 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
         private_sha = getattr(self, "private_sha", None)
 
         class ReadOnlyStore:
-            writeStore = ""
+            write_store = ""
 
             def fetch_symlinks(self, _spec):
                 pass

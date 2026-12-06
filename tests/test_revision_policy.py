@@ -171,7 +171,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
                 "hash": self.HASH, "requires": []}
 
         class ReadOnlyStore:
-            writeStore = ""
+            write_store = ""
 
             @staticmethod
             def list_store_tarballs(arch, pkg_hash):

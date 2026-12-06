@@ -84,13 +84,13 @@ def add_doctor_arguments(subparsers, ctx):
   """)
   doctor_remote.add_argument("--no-remote-store", action="store_true",
                             help="Disable the use of the remote store, even if it is enabled by default.")
-  doctor_remote.add_argument("--remote-store", dest="remoteStore", metavar="STORE", default="", help="""\
+  doctor_remote.add_argument("--remote-store", dest="remote_store", metavar="STORE", default="", help="""\
   Where to find prebuilt tarballs to reuse. See above for available remote stores.
   End with ::rw if you want to upload (in that case, ::rw is stripped and --write-store
   is set to the same value). May be set to a default store on some
   architectures; use --no-remote-store to disable it in that case.
   """)
-  doctor_remote.add_argument("--write-store", dest="writeStore", metavar="STORE", default="",
+  doctor_remote.add_argument("--write-store", dest="write_store", metavar="STORE", default="",
                             help=("Where to upload newly built packages. Same syntax as --remote-store, "
                                   "except ::rw is not recognised."))
   doctor_remote.add_argument("--insecure", dest="insecure", action="store_true",
@@ -385,7 +385,7 @@ def bits_doctor(args, parser):
 
   # ── --check-store mode: probe remote store for each package bits would build ─
   if getattr(args, "checkStore", False):
-    store_url = (getattr(args, "remoteStore", "") or "").rstrip("/")
+    store_url = (getattr(args, "remote_store", "") or "").rstrip("/")
     store_checks = _run_check_store_checks(args, specs, own, alwaysBuilt)
     if getattr(args, "json_output", False):
       _emit_check_store_json(store_checks, args.architecture, store_url)

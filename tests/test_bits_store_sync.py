@@ -338,17 +338,17 @@ class BitsStoreSyncTest(StandIn):
     self.assertIsInstance(dual.readers[0], BitsStoreSync)
     rw = sync.remote_from_url(self.url, self.url, ARCH, self.work)
     self.assertIsInstance(rw, BitsStoreSync)
-    self.assertEqual(rw.writeStore, self.url)
+    self.assertEqual(rw.write_store, self.url)
     for read in ("rsync://example.org/store", "s3://bucket", self.url.replace("/store", "/other")):
       with tempfile.TemporaryDirectory() as w:
         dual = sync.remote_from_url(read, self.url, ARCH, w)
       self.assertIsInstance(dual, sync.DualRemoteSync, read)
       self.assertIsInstance(dual.writer, BitsStoreSync)
-      self.assertEqual(dual.writer.writeStore, self.url)
+      self.assertEqual(dual.writer.write_store, self.url)
 
   def test_writes_need_a_token(self):
     os.unlink(self.token)
-    self.assertEqual(sync.remote_from_url(self.url, "", ARCH, self.work).writeStore, "")
+    self.assertEqual(sync.remote_from_url(self.url, "", ARCH, self.work).write_store, "")
     with self.assertRaises(SystemExit):
       sync.remote_from_url(self.url, self.url, ARCH, self.work)
 
@@ -726,7 +726,7 @@ class RestrictedTest(StandIn):
     self.assertTrue(sync.may_upload(b3, public))
     self.assertFalse(sync.may_upload(None, private))
     m = sync.MultiRemoteSync([w], [w])
-    m.writeStore = ""                                                 # a development package
+    m.write_store = ""                                                 # a development package
     self.assertFalse(sync.may_upload(m, private))
 
   def test_the_plan_takes_it_for_vouched(self):

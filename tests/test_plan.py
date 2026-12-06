@@ -251,7 +251,7 @@ class PlanBuildTest(unittest.TestCase):
     specs = {"a": _spec(package="a", is_devel_pkg=True), "b": _spec(package="b", requires=["a"])}
     args = types.SimpleNamespace(defaults=["release"], architecture=ARCH)
     cfg = types.SimpleNamespace(require_signed_reuse=False, reuse_overlay=None)
-    store = types.SimpleNamespace(writeStore="b3://bucket")
+    store = types.SimpleNamespace(write_store="b3://bucket")
     with patch("bits.build.run.store_hook"), patch("bits.hashing.store_hashes"), \
          patch("bits.plan.banner"):
       rows = plan.plan_build(["a", "b"], specs, args, tempfile.mkdtemp(), store, "x86_64",

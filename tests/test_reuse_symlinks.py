@@ -314,7 +314,7 @@ class DeploymentSelectionTest(unittest.TestCase):
         listed = []
 
         class Store(RemoteSync):
-            remoteStore = "b3://store"
+            remote_store = "b3://store"
 
             def list_store_tarballs(self, arch, pkg_hash):
                 listed.append(pkg_hash)

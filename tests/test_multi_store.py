@@ -23,20 +23,20 @@ class RemoteFromUrlTest(unittest.TestCase):
     h = sync.remote_from_url("b3://prod, https://s3.cern.ch/pr", "b3://pr,b3://backup", ARCH, "/sw")
     self.assertIsInstance(h, sync.MultiRemoteSync)
     self.assertEqual([type(r).__name__ for r in h.readers], ["Boto3RemoteSync", "HttpRemoteSync"])
-    self.assertEqual(h.readers[1].remoteStore, "https://s3.cern.ch/swift/v1/pr")
-    self.assertEqual([r.writeStore for r in h.readers], ["", ""])          # readers never upload
-    self.assertEqual([w.writeStore for w in h.writers], ["pr", "backup"])
-    self.assertEqual(h.writeStore, "pr,backup")
+    self.assertEqual(h.readers[1].remote_store, "https://s3.cern.ch/swift/v1/pr")
+    self.assertEqual([r.write_store for r in h.readers], ["", ""])          # readers never upload
+    self.assertEqual([w.write_store for w in h.writers], ["pr", "backup"])
+    self.assertEqual(h.write_store, "pr,backup")
 
   def test_write_stores_alone_are_read_too(self):
     h = sync.remote_from_url("", "b3://pr,b3://backup", ARCH, "/sw")
-    self.assertEqual([r.remoteStore for r in h.readers], ["pr", "backup"])
+    self.assertEqual([r.remote_store for r in h.readers], ["pr", "backup"])
 
   def test_two_buckets_get_two_clients(self):
     h = sync.remote_from_url("b3://prod", "b3://pr", ARCH, "/sw")
     self.assertIsInstance(h, sync.DualRemoteSync)
-    self.assertEqual((h.reader.remoteStore, h.reader.writeStore), ("prod", ""))
-    self.assertEqual((h.writer.remoteStore, h.writer.writeStore), ("pr", "pr"))
+    self.assertEqual((h.reader.remote_store, h.reader.write_store), ("prod", ""))
+    self.assertEqual((h.writer.remote_store, h.writer.write_store), ("pr", "pr"))
     self.assertIsInstance(sync.remote_from_url("b3://pr", "b3://pr", ARCH, "/sw"),
                           sync.Boto3RemoteSync)                         # one store: as before
 
@@ -45,8 +45,8 @@ class MultiRemoteSyncTest(unittest.TestCase):
   def setUp(self):
     self.work = tempfile.mkdtemp()
     self.addCleanup(__import__("shutil").rmtree, self.work, True)
-    self.readers = [MagicMock(remoteStore="prod"), MagicMock(remoteStore="pr")]
-    self.writers = [MagicMock(writeStore="pr"), MagicMock(writeStore="backup")]
+    self.readers = [MagicMock(remote_store="prod"), MagicMock(remote_store="pr")]
+    self.writers = [MagicMock(write_store="pr"), MagicMock(write_store="backup")]
     self.multi = sync.MultiRemoteSync(self.readers, self.writers)
     self.multi.workdir, self.multi.architecture = self.work, ARCH
 
@@ -93,8 +93,8 @@ class MultiRemoteSyncTest(unittest.TestCase):
     self.writers[0].writestore_has_tarball.return_value = True
     self.writers[1].writestore_has_tarball.return_value = False
     self.assertFalse(self.multi.writestore_has_tarball(SPEC))
-    self.multi.writeStore = ""                  # a development package: no uploads at all
-    self.assertEqual([w.writeStore for w in self.writers], ["", ""])
+    self.multi.write_store = ""                  # a development package: no uploads at all
+    self.assertEqual([w.write_store for w in self.writers], ["", ""])
 
   def test_unreachable_read_stores_are_dropped_one_by_one(self):
     multi = sync.MultiRemoteSync(self.readers, [])
@@ -234,7 +234,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
 
   def test_gc_sweeps_every_store(self):
     from bits.store import gc
-    writers = {"b3://a": MagicMock(remoteStore="a"), "b3://b": MagicMock(remoteStore="b")}
+    writers = {"b3://a": MagicMock(remote_store="a"), "b3://b": MagicMock(remote_store="b")}
     with patch("bits.store.sync.remote_from_url", side_effect=lambda r, w, a, d: writers[r]), \
          patch.object(gc, "_localize_manifest", return_value="/m.json"), \
          patch.object(gc, "gather_s3_store_objects", return_value=[]) as gather, \

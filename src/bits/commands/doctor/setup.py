@@ -213,8 +213,8 @@ def check_s3_store(url, args, label):
 
 def run_setup_checks(args):
   from bits.store.sync import store_urls
-  reads = [u.rstrip("/") for u in store_urls(getattr(args, "remoteStore", ""))]
-  writes = [u.rstrip("/") for u in store_urls(getattr(args, "writeStore", ""))]
+  reads = [u.rstrip("/") for u in store_urls(getattr(args, "remote_store", ""))]
+  writes = [u.rstrip("/") for u in store_urls(getattr(args, "write_store", ""))]
   b3 = any(u.startswith("b3://") for u in reads + writes)
   checks = [
     ("python", *check_python()),

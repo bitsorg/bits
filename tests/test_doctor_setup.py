@@ -117,8 +117,8 @@ class S3cmdStoreTest(unittest.TestCase):
 class RunSetupTest(unittest.TestCase):
   def test_boto_missing_is_fail_only_with_s3_store(self):
     class A:
-      remoteStore = ""
-      writeStore = ""
+      remote_store = ""
+      write_store = ""
       workDir = "sw"
     no_boto = lambda m: None if m in ("boto3", "botocore") else object()
     with patch("bits.commands.doctor.setup.importlib.util.find_spec", side_effect=no_boto), \
@@ -127,11 +127,11 @@ class RunSetupTest(unittest.TestCase):
       got = {n: s for n, s, _ in ds.run_setup_checks(A())}
       self.assertEqual(got["python modules (b3:// store)"], WARN)
       self.assertEqual(got["python modules (login QR code)"], PASS)
-      A.writeStore = "s3://bucket"      # s3cmd store: boto3 not needed
+      A.write_store = "s3://bucket"      # s3cmd store: boto3 not needed
       with patch("bits.commands.doctor.setup.check_s3cmd_store", return_value=(PASS, "x")):
         got = {n: s for n, s, _ in ds.run_setup_checks(A())}
       self.assertEqual(got["python modules (b3:// store)"], WARN)
-      A.writeStore = "b3://bucket"
+      A.write_store = "b3://bucket"
       got = {n: s for n, s, _ in ds.run_setup_checks(A())}
       self.assertEqual(got["python modules (b3:// store)"], FAIL)
       self.assertEqual(got["write store"], FAIL)

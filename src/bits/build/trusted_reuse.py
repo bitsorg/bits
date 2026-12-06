@@ -91,7 +91,7 @@ def trusted_reuse_index(args, work_dir):
                    if raw_groups else None)
   args._trustedReuseIndex = load_trusted_reuse_index(
       sources, work_dir, accept_groups, getattr(args, "_guessedTrustManifests", None),
-      getattr(args, "writeStore", ""))[0]
+      getattr(args, "write_store", ""))[0]
   return args._trustedReuseIndex
 
 

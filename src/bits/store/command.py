@@ -53,7 +53,7 @@ def make_s3():
   if s3 is None:
     sys.exit(f"{PROG}: {STORE!r} is not an S3 endpoint. Set $BITS_S3_STORE to an "
              "https://s3.../<bucket> or b3://<bucket> URL.")
-  return s3, (getattr(w, "remoteStore", None) or getattr(w, "writeStore", None))
+  return s3, (getattr(w, "remote_store", None) or getattr(w, "write_store", None))
 
 
 def list_objs(s3, bucket, prefix=""):

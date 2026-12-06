@@ -31,7 +31,7 @@ class Store:
   keeps the local file's name, so it must be the one asked for."""
 
   def __init__(self, write=True):
-    self.objects, self.writeStore = {}, "bucket" if write else ""
+    self.objects, self.write_store = {}, "bucket" if write else ""
 
   def fetch_source(self, url_checksum, filename, dest_dir):
     if (url_checksum, filename) not in self.objects:
@@ -42,7 +42,7 @@ class Store:
 
   def upload_source(self, local_path, url_checksum, filename):
     assert os.path.basename(local_path) == filename, (local_path, filename)
-    if self.writeStore:
+    if self.write_store:
       with open(local_path, "rb") as f:
         self.objects.setdefault((url_checksum, filename), f.read())   # never overwritten
 

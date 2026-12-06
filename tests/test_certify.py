@@ -711,7 +711,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
                  mock.patch("bits.build.trusted_reuse._url_not_found", return_value=absent), \
                  mock.patch("bits.build.trusted_reuse._orchestrator_marker", return_value=None), \
                  mock.patch("bits.build.trusted_reuse.warning"):
-                args = SimpleNamespace(trustManifest=url, trustGroups=None, writeStore=write,
+                args = SimpleNamespace(trustManifest=url, trustGroups=None, write_store=write,
                                        _guessedTrustManifests={url})
                 if stops:
                     with self.assertRaises(SystemExit):
@@ -724,7 +724,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
              mock.patch("bits.build.trusted_reuse.warning"):
             shared = url.replace("x86_64-el9", "shared")          # one found: no stop
             args = SimpleNamespace(trustManifest=url + "," + shared, trustGroups=None,
-                                   writeStore="bits-store+https://bits.example.org:8444/store",
+                                   write_store="bits-store+https://bits.example.org:8444/store",
                                    _guessedTrustManifests={url, shared})
             self.assertEqual(build.trusted_reuse_index(args, self.tmp), {("a", "h"): "sha"})
 
@@ -742,7 +742,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
                  mock.patch("bits.build.trusted_reuse._url_not_found", return_value=absent), \
                  mock.patch("bits.build.trusted_reuse._orchestrator_marker", return_value=marker), \
                  mock.patch("bits.build.trusted_reuse.warning") as warned:
-                args = SimpleNamespace(trustManifest=url, trustGroups=None, writeStore=bs,
+                args = SimpleNamespace(trustManifest=url, trustGroups=None, write_store=bs,
                                        _guessedTrustManifests={url})
                 if stops:
                     with self.assertRaises(SystemExit):
@@ -758,7 +758,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
              mock.patch("bits.build.trusted_reuse._orchestrator_marker", return_value=marked), \
              mock.patch("bits.build.trusted_reuse.warning"):
             args = SimpleNamespace(trustManifest=url + "," + shared, trustGroups=None,
-                                   writeStore=bs, _guessedTrustManifests={url, shared})
+                                   write_store=bs, _guessedTrustManifests={url, shared})
             with self.assertRaises(SystemExit):
                 build.trusted_reuse_index(args, self.tmp)
 

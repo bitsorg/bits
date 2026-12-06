@@ -16,7 +16,7 @@ SHA, OTHER = "ab" * 32, "cd" * 32
 class Store:
   """A bits-store's MANIFESTS: create-only."""
   def __init__(self, writable=True):
-    self.objects, self.writeStore = {}, "bits-store+https://store/store" if writable else ""
+    self.objects, self.write_store = {}, "bits-store+https://store/store" if writable else ""
     self.puts = 0
 
   def get_key(self, k):
@@ -107,7 +107,7 @@ class DoFinalSyncTest(unittest.TestCase):
     args = SimpleNamespace(workDir=work, architecture="x86_64-el9", aggressiveCleanup=False,
                            manifest=None, storeIntegrity=False)
     with mock.patch.object(build, "create_dist_links"), mock.patch("bits.store.sync.may_upload", return_value=False):
-      build.final_sync(spec, {"six": spec}, args, SimpleNamespace(writeStore=""))
+      build.final_sync(spec, {"six": spec}, args, SimpleNamespace(write_store=""))
     self.assertEqual(spec["pip_source"]["sha256"], SHA)
 
 

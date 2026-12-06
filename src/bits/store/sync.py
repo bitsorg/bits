@@ -146,7 +146,7 @@ class SourceStoreSync:
 
   def __init__(self, inner, store):
     self._inner, self._store = inner, store
-    self.remoteStore = store.base       # the store asked first, for progress lines
+    self.remote_store = store.base       # the store asked first, for progress lines
 
   def __getattr__(self, name):
     return getattr(self._inner, name)
@@ -593,19 +593,19 @@ class MultiRemoteSync(RemoteSync):
     self.workdir = getattr(first, "workdir", None)
 
   @property
-  def remoteStore(self):
-    return ",".join(str(getattr(r, "remoteStore", "") or "") for r in self.readers)
+  def remote_store(self):
+    return ",".join(str(getattr(r, "remote_store", "") or "") for r in self.readers)
 
-  # build/run.py both reads and writes syncHelper.writeStore (the development-package
+  # build/run.py both reads and writes syncHelper.write_store (the development-package
   # path sets it to "" to disable uploads), so proxy it onto every writer.
   @property
-  def writeStore(self):
-    return ",".join(str(w.writeStore) for w in self.writers if getattr(w, "writeStore", ""))
+  def write_store(self):
+    return ",".join(str(w.write_store) for w in self.writers if getattr(w, "write_store", ""))
 
-  @writeStore.setter
-  def writeStore(self, value):
+  @write_store.setter
+  def write_store(self, value):
     for w in self.writers:
-      w.writeStore = value
+      w.write_store = value
 
   @staticmethod
   def _was_recalled(spec) -> bool:
@@ -628,7 +628,7 @@ class MultiRemoteSync(RemoteSync):
         r.fetch_tarball(spec)
       except Exception as exc:   # pylint: disable=broad-except
         warning("Store %s: could not fetch %s (%s); trying the next store",
-                getattr(r, "remoteStore", r), spec.get("package"), exc)
+                getattr(r, "remote_store", r), spec.get("package"), exc)
 
   def fetch_symlinks(self, spec):
     # The first store last: some backends replace the local links, so its win.
@@ -636,7 +636,7 @@ class MultiRemoteSync(RemoteSync):
       try:
         r.fetch_symlinks(spec)
       except Exception as exc:   # pylint: disable=broad-except
-        debug("Store %s: links of %s not fetched (%s)", getattr(r, "remoteStore", r),
+        debug("Store %s: links of %s not fetched (%s)", getattr(r, "remote_store", r),
               spec.get("package"), exc)
 
   def fetch_source(self, *args, **kwargs):
@@ -645,7 +645,7 @@ class MultiRemoteSync(RemoteSync):
         if r.fetch_source(*args, **kwargs):
           return True
       except Exception as exc:   # pylint: disable=broad-except
-        debug("Store %s: source not fetched (%s)", getattr(r, "remoteStore", r), exc)
+        debug("Store %s: source not fetched (%s)", getattr(r, "remote_store", r), exc)
     return False
 
   def read_rev_markers(self, *args, **kwargs):
@@ -657,7 +657,7 @@ class MultiRemoteSync(RemoteSync):
         for rev, h in (helper.read_rev_markers(*args, **kwargs) or {}).items():
           merged.setdefault(rev, h)
       except Exception as exc:   # best-effort supplement; try the other stores
-        debug("rev-metadata query failed on %s (%s)", getattr(helper, "remoteStore", helper), exc)
+        debug("rev-metadata query failed on %s (%s)", getattr(helper, "remote_store", helper), exc)
     return merged
 
   def list_store_tarballs(self, *args, **kwargs):
@@ -666,7 +666,7 @@ class MultiRemoteSync(RemoteSync):
       try:
         found = helper.list_store_tarballs(*args, **kwargs)
       except Exception as exc:   # best-effort; try the other stores
-        debug("store listing failed on %s (%s)", getattr(helper, "remoteStore", helper), exc)
+        debug("store listing failed on %s (%s)", getattr(helper, "remote_store", helper), exc)
         found = None
       if found:
         return found
@@ -747,11 +747,11 @@ class DualRemoteSync(MultiRemoteSync):
 def drop_unreachable(sync_helper, insecure=False):
   """(*sync_helper* without the read stores that cannot be reached, [(url, why)]).
   Only for read-only helpers: with a write store nothing is dropped."""
-  if getattr(sync_helper, "writeStore", ""):
+  if getattr(sync_helper, "write_store", ""):
     return sync_helper, []
   readers = sync_helper.readers if isinstance(sync_helper, MultiRemoteSync) else [sync_helper]
   down = [(r, store_unreachable(r, insecure)) for r in readers]
-  dropped = [(getattr(r, "remoteStore", ""), why) for r, why in down if why]
+  dropped = [(getattr(r, "remote_store", ""), why) for r, why in down if why]
   if not dropped:
     return sync_helper, []
   kept = [r for r, why in down if not why]
@@ -799,9 +799,9 @@ class PartialDownloadError(Exception):
 
 
 class HttpRemoteSync(RemoteSync):
-  def __init__(self, remoteStore, architecture, workdir, insecure) -> None:
-    self.remoteStore = remoteStore
-    self.writeStore = ""
+  def __init__(self, remote_store, architecture, workdir, insecure) -> None:
+    self.remote_store = remote_store
+    self.write_store = ""
     self.architecture = architecture
     self.workdir = workdir
     self.insecure = insecure
@@ -810,16 +810,16 @@ class HttpRemoteSync(RemoteSync):
     self.httpBackoff = 0.4
 
   def probe_url(self):
-    return self.remoteStore
+    return self.remote_store
 
   def _not_answered(self, what):
     """Say once per run that this store did not answer (for *what* first)."""
     if getattr(self, "_said_not_answered", False):
-      debug("%s did not answer for %s", self.remoteStore, what)
+      debug("%s did not answer for %s", self.remote_store, what)
       return
     self._said_not_answered = True
     warning("%s did not answer (first for %s): what it holds is built or fetched from "
-            "upstream instead while it does not", self.remoteStore, what)
+            "upstream instead while it does not", self.remote_store, what)
 
   def get_retry(self, url, dest=None, returnResult=False, log=True, session=None, progress=debug,
                failed=None):
@@ -931,7 +931,7 @@ class HttpRemoteSync(RemoteSync):
     """
     try:
       listing = self.get_retry("{}/{}/".format(
-          self.remoteStore, resolve_store_path(arch, pkg_hash)), log=False)
+          self.remote_store, resolve_store_path(arch, pkg_hash)), log=False)
     except Exception as exc:
       debug("store listing failed for %s/%s (%s)", arch, pkg_hash, exc)
       return []
@@ -977,7 +977,7 @@ class HttpRemoteSync(RemoteSync):
       # Find the first tarball that matches any possible hash and fetch it.
       for pkg_hash in spec["remote_hashes"]:
         store_path = resolve_store_path(arch, pkg_hash)
-        tarballs = self.get_retry("{}/{}/".format(self.remoteStore, store_path),
+        tarballs = self.get_retry("{}/{}/".format(self.remote_store, store_path),
                                  session=session, failed=unanswered)
         if tarballs:
           # The listing is UNTRUSTED remote JSON and this name becomes a local
@@ -1011,7 +1011,7 @@ class HttpRemoteSync(RemoteSync):
                                  (spec["package"], spec["version"]), min_interval=5.0)
         progress("[0%%] Starting download of %s", use_tarball)  # initialise progress bar
         failed = []
-        self.get_retry("/".join((self.remoteStore, store_path, use_tarball)),
+        self.get_retry("/".join((self.remote_store, store_path, use_tarball)),
                       destPath, session=session, progress=progress, failed=failed)
         progress.end("done")
         if failed:
@@ -1036,7 +1036,7 @@ class HttpRemoteSync(RemoteSync):
       # The .manifest index is an optional optimisation that bits' upload paths
       # don't generate, so a missing one (get_retry -> None) is normal: fall back
       # to the per-symlink listing below.
-      manifest = self.get_retry("{}/{}.manifest".format(self.remoteStore, links_path),
+      manifest = self.get_retry("{}/{}.manifest".format(self.remote_store, links_path),
                                returnResult=True, session=session) or b""
       symlinks = {
         linkname.decode("utf-8"): target.decode("utf-8")
@@ -1049,7 +1049,7 @@ class HttpRemoteSync(RemoteSync):
       # should always be relatively few of these, as the separate network
       # requests are a bit expensive.
       # A failed listing (None) means nothing to add, as an empty one.
-      for link in self.get_retry("{}/{}/".format(self.remoteStore, links_path),
+      for link in self.get_retry("{}/{}/".format(self.remote_store, links_path),
                                 session=session) or []:
         linkname = link.get("name") if isinstance(link, dict) else None
         if not isinstance(linkname, str):
@@ -1065,7 +1065,7 @@ class HttpRemoteSync(RemoteSync):
 
         # This symlink isn't in the manifest yet, and we don't have it locally,
         # so download it individually.
-        target = self.get_retry("/".join((self.remoteStore, links_path, linkname)),
+        target = self.get_retry("/".join((self.remote_store, links_path, linkname)),
                                returnResult=True, log=False, session=session)
         if target:
           symlinks[linkname] = target.decode("utf-8").rstrip("\r\n")
@@ -1095,7 +1095,7 @@ class HttpRemoteSync(RemoteSync):
     dest = os.path.join(dest_dir, filename)
     os.makedirs(dest_dir, exist_ok=True)
     unanswered = []
-    result = self.get_retry("{}/{}".format(self.remoteStore, remote_path),
+    result = self.get_retry("{}/{}".format(self.remote_store, remote_path),
                            dest=dest, log=False, failed=unanswered)
     if unanswered:
       self._not_answered(filename)
@@ -1114,9 +1114,9 @@ class HttpRemoteSync(RemoteSync):
 class RsyncRemoteSync(RemoteSync):
   """Helper class to sync package build directory using RSync."""
 
-  def __init__(self, remoteStore, writeStore, architecture, workdir) -> None:
-    self.remoteStore = re.sub("^ssh://", "", remoteStore)
-    self.writeStore = re.sub("^ssh://", "", writeStore)
+  def __init__(self, remote_store, write_store, architecture, workdir) -> None:
+    self.remote_store = re.sub("^ssh://", "", remote_store)
+    self.write_store = re.sub("^ssh://", "", write_store)
     self.architecture = architecture
     self.workdir = workdir
 
@@ -1129,7 +1129,7 @@ class RsyncRemoteSync(RemoteSync):
     for storePath in {storePaths}; do
       # Only get the first matching tarball. If there are multiple with the
       # same hash, we only need one and they should be interchangeable.
-      if tars=$(rsync -s --list-only "{remoteStore}/$storePath/{pkg}-{ver}-*.{arch}.tar.gz" 2>/dev/null) &&
+      if tars=$(rsync -s --list-only "{remote_store}/$storePath/{pkg}-{ver}-*.{arch}.tar.gz" 2>/dev/null) &&
          # Strip away the metadata in rsync's file listing, leaving only the first filename.
          tar=$(echo "$tars" | sed -rn '1s#[- a-z0-9,/]* [0-9]{{2}}:[0-9]{{2}}:[0-9]{{2}} ##p') &&
          mkdir -p "{workDir}/$storePath" &&
@@ -1137,13 +1137,13 @@ class RsyncRemoteSync(RemoteSync):
          # with the remote. In reality, we'll have unpacked, relocated and
          # repacked the tarball from the remote, so the file differs, but
          # there's no point in downloading the one from the remote again.
-         rsync -vW --ignore-existing "{remoteStore}/$storePath/$tar" "{workDir}/$storePath/"
+         rsync -vW --ignore-existing "{remote_store}/$storePath/$tar" "{workDir}/$storePath/"
       then
         break
       fi
     done
     """.format(pkg=spec["package"], ver=spec["version"], arch=arch,
-               remoteStore=self.remoteStore,
+               remote_store=self.remote_store,
                workDir=self.workdir,
                storePaths=" ".join(resolve_store_path(arch, pkg_hash)
                                    for pkg_hash in spec["remote_hashes"])))
@@ -1153,7 +1153,7 @@ class RsyncRemoteSync(RemoteSync):
     links_path = resolve_links_path(effective_arch(spec, self.architecture), spec["package"])
     os.makedirs(os.path.join(self.workdir, links_path), exist_ok=True)
     err = execute("rsync -rlvW --delete {remote_store}/{links_path}/ {workdir}/{links_path}/".format(
-      remote_store=self.remoteStore,
+      remote_store=self.remote_store,
       links_path=links_path,
       workdir=self.workdir,
     ))
@@ -1173,7 +1173,7 @@ done
 rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
 """.format(
       workdir=self.workdir,
-      remote=self.remoteStore,
+      remote=self.remote_store,
       store_path=resolve_store_path(arch, spec["hash"]),
       links_path=resolve_links_path(arch, spec["package"]),
       eff_arch=arch,
@@ -1183,7 +1183,7 @@ rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
     )
 
   def upload_symlinks_and_tarball(self, spec) -> None:
-    if not self.writeStore:
+    if not self.write_store:
       return
 
     # ver_rev(spec) is used here instead of "{version}-{revision}" because the
@@ -1200,7 +1200,7 @@ rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
 
     Returns None when no write store is configured.
     """
-    if not self.writeStore:
+    if not self.write_store:
       return None
 
     # Emit the script as a single shell -c '...' invocation.
@@ -1215,7 +1215,7 @@ rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
     remote_path = _source_remote_path(url_checksum, filename)
     os.makedirs(dest_dir, exist_ok=True)
     err = execute('rsync -vW "{remote}/{path}" "{dest}/" 2>/dev/null'.format(
-      remote=self.remoteStore,
+      remote=self.remote_store,
       path=remote_path,
       dest=dest_dir,
     ))
@@ -1223,12 +1223,12 @@ rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
 
   def upload_source(self, local_path, url_checksum, filename) -> None:
     """Upload a source archive to the rsync write store."""
-    if not self.writeStore:
+    if not self.write_store:
       return
     remote_dir = "SOURCES/cache/{}/{}".format(url_checksum[:2], url_checksum)
     err = execute('rsync -avW --ignore-existing "{src}" "{remote}/{path}/"'.format(
       src=local_path,
-      remote=self.writeStore,
+      remote=self.write_store,
       path=remote_dir,
     ))
     die_on_error(err, "Unable to upload source archive to store.")
@@ -1240,9 +1240,9 @@ class S3RemoteSync(RemoteSync):
   s3cmd must be installed separately in order for this to work.
   """
 
-  def __init__(self, remoteStore, writeStore, architecture, workdir) -> None:
-    self.remoteStore = re.sub("^s3://", "", remoteStore)
-    self.writeStore = re.sub("^s3://", "", writeStore)
+  def __init__(self, remote_store, write_store, architecture, workdir) -> None:
+    self.remote_store = re.sub("^s3://", "", remote_store)
+    self.write_store = re.sub("^s3://", "", write_store)
     self.architecture = architecture
     self.workdir = workdir
 
@@ -1264,7 +1264,7 @@ class S3RemoteSync(RemoteSync):
     done
     """.format(
       workDir=self.workdir,
-      b=self.remoteStore,
+      b=self.remote_store,
       storePaths=" ".join(resolve_store_path(arch, pkg_hash)
                           for pkg_hash in spec["remote_hashes"]),
     ))
@@ -1273,10 +1273,10 @@ class S3RemoteSync(RemoteSync):
   def list_store_tarballs(self, arch, pkg_hash):
     """Basenames of the content objects stored under *pkg_hash* (s3cmd ls), so
     bits build --dry-run and bits status see the store. Best-effort: [] on any error."""
-    url = "s3://%s/%s/" % (self.remoteStore.rstrip("/"), resolve_store_path(arch, pkg_hash))
+    url = "s3://%s/%s/" % (self.remote_store.rstrip("/"), resolve_store_path(arch, pkg_hash))
     try:
       out = subprocess.run(["s3cmd", "ls", "-s", "--host", "s3.cern.ch", "--host-bucket",
-                            "%s.s3.cern.ch" % self.remoteStore, url],
+                            "%s.s3.cern.ch" % self.remote_store, url],
                            capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
       debug("store listing failed for %s (%s)", url, exc)
@@ -1314,7 +1314,7 @@ class S3RemoteSync(RemoteSync):
       ln -sf "$t" "{workDir}/{linksPath}/$(basename "$x")" || true
     done
     """.format(
-      b=self.remoteStore,
+      b=self.remote_store,
       linksPath=resolve_links_path(effective_arch(spec, self.architecture), spec["package"]),
       workDir=self.workdir,
     ))
@@ -1370,7 +1370,7 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     fi
     """.format(
       workdir=self.workdir,
-      bucket=self.remoteStore,
+      bucket=self.remote_store,
       store_path=resolve_store_path(arch, spec["hash"]),
       links_path=resolve_links_path(arch, spec["package"]),
       eff_arch=arch,
@@ -1380,7 +1380,7 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     )
 
   def upload_symlinks_and_tarball(self, spec) -> None:
-    if not self.writeStore:
+    if not self.write_store:
       return
 
     # ver_rev(spec) is used here (not "{version}-{revision}") for the same
@@ -1394,7 +1394,7 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
 
     Returns None if there is no writable store configured.
     """
-    if not self.writeStore:
+    if not self.write_store:
       return None
     script = self._upload_script(spec)
     escaped = script.replace("'", "'\\''")
@@ -1411,18 +1411,18 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     err = execute("""\
     s3cmd get -s --no-check-md5 --host s3.cern.ch --host-bucket {b}.s3.cern.ch \
           "s3://{b}/{path}" "{dest}" 2>/dev/null
-    """.format(b=self.remoteStore, path=remote_path, dest=dest))
+    """.format(b=self.remote_store, path=remote_path, dest=dest))
     return not err and os.path.exists(dest)
 
   def upload_source(self, local_path, url_checksum, filename) -> None:
     """Upload a source archive to the S3 (s3cmd) write store."""
-    if not self.writeStore:
+    if not self.write_store:
       return
     remote_path = _source_remote_path(url_checksum, filename)
     err = execute("""\
     s3cmd put -s -v --host s3.cern.ch --host-bucket {b}.s3.cern.ch \
           --skip-existing "{src}" "s3://{b}/{path}" 2>&1
-    """.format(b=self.writeStore, src=local_path, path=remote_path))
+    """.format(b=self.write_store, src=local_path, path=remote_path))
     die_on_error(err, "Unable to upload source archive to store.")
 
 
@@ -1438,18 +1438,18 @@ class Boto3RemoteSync(RemoteSync):
   time.
   """
 
-  def __init__(self, remoteStore, writeStore, architecture, workdir) -> None:
-    self._remote_url = remoteStore   # original URL (with b3:// prefix) for upload_shell_command
-    self._write_url = writeStore     # original URL (with b3:// prefix) for upload_shell_command
-    self.remoteStore = re.sub("^b3://", "", remoteStore)
-    self.writeStore = re.sub("^b3://", "", writeStore)
+  def __init__(self, remote_store, write_store, architecture, workdir) -> None:
+    self._remote_url = remote_store   # original URL (with b3:// prefix) for upload_shell_command
+    self._write_url = write_store     # original URL (with b3:// prefix) for upload_shell_command
+    self.remote_store = re.sub("^b3://", "", remote_store)
+    self.write_store = re.sub("^b3://", "", write_store)
     self.architecture = architecture
     self.workdir = workdir
     self._writers = {}               # key -> who uploaded it (bits-store's bits-by)
     self._s3_init()
 
   def probe_url(self):
-    return s3_settings(self.remoteStore or self.writeStore)["endpoint"] or None
+    return s3_settings(self.remote_store or self.write_store)["endpoint"] or None
 
   def _s3_init(self) -> None:
     # This is a separate method so that we can patch it out for unit tests.
@@ -1463,7 +1463,7 @@ class Boto3RemoteSync(RemoteSync):
 
     # This bucket's connection (s3_settings: its own, else the run's that
     # resolve_and_export_s3_config set).
-    bucket = self.remoteStore or self.writeStore
+    bucket = self.remote_store or self.write_store
     settings = s3_settings(bucket)
     try:
       # A pool for bits publish's concurrent package checks (BITS_PUBLISH_JOBS, 8)
@@ -1481,7 +1481,7 @@ class Boto3RemoteSync(RemoteSync):
   def _s3_listdir(self, dirname):
     """List keys of items under dirname in the read bucket."""
     pages = self.s3.get_paginator("list_objects_v2") \
-                   .paginate(Bucket=self.remoteStore, Delimiter="/",
+                   .paginate(Bucket=self.remote_store, Delimiter="/",
                              Prefix=dirname.rstrip("/") + "/")
     return (item["Key"] for pg in pages for item in pg.get("Contents", ()))
 
@@ -1489,7 +1489,7 @@ class Boto3RemoteSync(RemoteSync):
     """Return whether the given key exists in the write bucket already."""
     from botocore.exceptions import ClientError
     try:
-      self.s3.head_object(Bucket=self.writeStore, Key=key)
+      self.s3.head_object(Bucket=self.write_store, Key=key)
     except ClientError as err:
       if err.response["Error"]["Code"] == "404":
         return False
@@ -1498,7 +1498,7 @@ class Boto3RemoteSync(RemoteSync):
 
   def writestore_has_tarball(self, spec, architecture=None):
     """HEAD the content object in the WRITE bucket (not the manifest/read store)."""
-    if not self.writeStore:
+    if not self.write_store:
       return False
     arch = effective_arch(spec, architecture or self.architecture)
     tarball = tarball_name(spec, arch)
@@ -1522,7 +1522,7 @@ class Boto3RemoteSync(RemoteSync):
     """
     from botocore.exceptions import ClientError
     try:
-      head = self.s3.head_object(Bucket=self.writeStore, Key=key)
+      head = self.s3.head_object(Bucket=self.write_store, Key=key)
     except ClientError as err:
       if err.response["Error"]["Code"] == "404":
         return None
@@ -1534,7 +1534,7 @@ class Boto3RemoteSync(RemoteSync):
       return sha
     digest = hashlib.sha256()
     try:
-      body = self.s3.get_object(Bucket=self.writeStore, Key=key)["Body"]
+      body = self.s3.get_object(Bucket=self.write_store, Key=key)["Body"]
     except ClientError as err:
       if err.response["Error"]["Code"] in ("404", "NoSuchKey"):
         warning("%s: the store lists it but cannot return its data; replacing it "
@@ -1555,7 +1555,7 @@ class Boto3RemoteSync(RemoteSync):
       extra = {"Metadata": dict(meta, **{_SHA256_META: sha}), "MetadataDirective": "REPLACE"}
       if head.get("ContentType"):
         extra["ContentType"] = head["ContentType"]
-      self.s3.copy({"Bucket": self.writeStore, "Key": key}, self.writeStore, key, ExtraArgs=extra)
+      self.s3.copy({"Bucket": self.write_store, "Key": key}, self.write_store, key, ExtraArgs=extra)
     except Exception as exc:  # pylint: disable=broad-except
       debug("could not stamp sha256 metadata on %s: %s", key, exc)
     return sha
@@ -1568,7 +1568,7 @@ class Boto3RemoteSync(RemoteSync):
     """
     from botocore.exceptions import ClientError
     try:
-      self.s3.get_object(Bucket=self.writeStore, Key=key, Range="bytes=-1")["Body"].close()
+      self.s3.get_object(Bucket=self.write_store, Key=key, Range="bytes=-1")["Body"].close()
     except ClientError as err:
       if err.response["Error"]["Code"] in ("404", "NoSuchKey"):
         return False
@@ -1584,7 +1584,7 @@ class Boto3RemoteSync(RemoteSync):
     a write store, or for a missing/empty or ``local`` revision (local revisions
     are never shared with the remote store).
     """
-    if not self.writeStore:
+    if not self.write_store:
       return
     rev = str(spec.get("revision", "") or "")
     if not rev or rev.startswith("local"):
@@ -1594,10 +1594,10 @@ class Boto3RemoteSync(RemoteSync):
     recorded = None
     try:
       if self._s3_key_exists(key):
-        recorded = self.s3.get_object(Bucket=self.writeStore, Key=key)["Body"] \
+        recorded = self.s3.get_object(Bucket=self.write_store, Key=key)["Body"] \
                        .read().decode("utf-8", "replace").strip()
       else:
-        self.s3.put_object(Bucket=self.writeStore, Key=key,
+        self.s3.put_object(Bucket=self.write_store, Key=key,
                            Body=spec["hash"].encode("utf-8"))
     except Exception as exc:
       debug("rev-index: could not write marker %s (%s)", key, exc)
@@ -1609,13 +1609,13 @@ class Boto3RemoteSync(RemoteSync):
                                            recorded, spec["hash"]))
 
   def claim_rev_marker(self, package, version, revision, arch, pkg_hash):
-    if not self.writeStore:
+    if not self.write_store:
       return None
     key = rev_index.marker_key(arch, package, version, revision)
     existed = self._s3_key_exists(key)
     if not existed:
       from botocore.exceptions import ClientError, ParamValidationError
-      put = dict(Bucket=self.writeStore, Key=key, Body=pkg_hash.encode("utf-8"))
+      put = dict(Bucket=self.write_store, Key=key, Body=pkg_hash.encode("utf-8"))
       try:                     # write-once (If-None-Match) where the store has it
         self.s3.put_object(IfNoneMatch="*", **put)
       except ClientError as exc:
@@ -1626,7 +1626,7 @@ class Boto3RemoteSync(RemoteSync):
         self.s3.put_object(**put)
 
     # Read back: without write-once, of two builds writing at once the last one wins.
-    got = self.s3.get_object(Bucket=self.writeStore, Key=key)
+    got = self.s3.get_object(Bucket=self.write_store, Key=key)
     holder = got["Body"].read().decode("utf-8", "replace").strip()
     if existed and holder == pkg_hash:   # ours, from a build that failed: fresh again for
       self._refresh_claim(key, pkg_hash, got.get("ETag"))   # --stale-rev-markers (its age)
@@ -1636,7 +1636,7 @@ class Boto3RemoteSync(RemoteSync):
     """Write *key* again, only if it is still the object read (If-Match), where the
     store has conditional writes."""
     from botocore.exceptions import ClientError, ParamValidationError
-    put = dict(Bucket=self.writeStore, Key=key, Body=pkg_hash.encode("utf-8"))
+    put = dict(Bucket=self.write_store, Key=key, Body=pkg_hash.encode("utf-8"))
     try:
       try:
         self.s3.put_object(IfMatch=etag, **put) if etag else self.s3.put_object(**put)
@@ -1663,14 +1663,14 @@ class Boto3RemoteSync(RemoteSync):
     out = {}
     try:
       pages = self.s3.get_paginator("list_objects_v2") \
-                     .paginate(Bucket=self.remoteStore, Prefix=prefix)
+                     .paginate(Bucket=self.remote_store, Prefix=prefix)
       keys = [item["Key"] for pg in pages for item in pg.get("Contents", ())]
     except Exception as exc:
       debug("rev-index: list failed for %s (%s)", prefix, exc)
       return out
     def body(key):
       try:
-        return self.s3.get_object(Bucket=self.remoteStore, Key=key)["Body"] \
+        return self.s3.get_object(Bucket=self.remote_store, Key=key)["Body"] \
                    .read().decode("utf-8", "replace").strip()
       except Exception as exc:  # pylint: disable=broad-except
         debug("rev-index: get failed for %s (%s)", key, exc)
@@ -1729,10 +1729,10 @@ class Boto3RemoteSync(RemoteSync):
 
         # Create containing directory locally. (exist_ok= is python3-specific.)
         os.makedirs(os.path.join(self.workdir, store_path), exist_ok=True)
-        meta = self.s3.head_object(Bucket=self.remoteStore, Key=tarball)
+        meta = self.s3.head_object(Bucket=self.remote_store, Key=tarball)
         total_size = int(meta.get("ContentLength", 0))
         self.s3.download_file(
-          Bucket=self.remoteStore, Key=tarball,
+          Bucket=self.remote_store, Key=tarball,
           Filename=os.path.join(self.workdir, store_path, os.path.basename(tarball)),
           Callback=lambda num_bytes: progress("[%d/%d] bytes transferred", num_bytes, total_size),
         )
@@ -1753,7 +1753,7 @@ class Boto3RemoteSync(RemoteSync):
     debug("Fetching symlink manifest")
     n_symlinks = 0
     try:
-      manifest = self.s3.get_object(Bucket=self.remoteStore, Key=links_path + ".manifest")
+      manifest = self.s3.get_object(Bucket=self.remote_store, Key=links_path + ".manifest")
     except ClientError as exc:
       debug("Could not fetch manifest: %s", exc)
     else:
@@ -1795,7 +1795,7 @@ class Boto3RemoteSync(RemoteSync):
       if os.path.islink(link_path):
         continue
       debug("Fetching leftover symlink %s", link_key)
-      resp = self.s3.get_object(Bucket=self.remoteStore, Key=link_key)
+      resp = self.s3.get_object(Bucket=self.remote_store, Key=link_key)
       target = os.fsdecode(resp["Body"].read()).rstrip("\n")
       safe = safe_link_pair(os.path.basename(link_path), target)
       if safe is None:
@@ -1805,7 +1805,7 @@ class Boto3RemoteSync(RemoteSync):
       symlink(safe, link_path)
 
   def upload_symlinks_and_tarball(self, spec) -> None:
-    if not self.writeStore:
+    if not self.write_store:
       return
 
     # Record this build's revision in the rev-index. Done first and
@@ -1851,7 +1851,7 @@ class Boto3RemoteSync(RemoteSync):
           spec["package"], spec["version"], spec["revision"], spec["hash"])
     from bits.checksum import tarball_checksum
     sha = tarball_checksum(local_file)
-    self.s3.upload_file(Bucket=self.writeStore, Key=tar_path,
+    self.s3.upload_file(Bucket=self.write_store, Key=tar_path,
                         Filename=local_file,
                         ExtraArgs={"Metadata": {_SHA256_META: sha}})
 
@@ -1878,7 +1878,7 @@ class Boto3RemoteSync(RemoteSync):
     dest = os.path.join(dest_dir, filename)
     os.makedirs(dest_dir, exist_ok=True)
     try:
-      self.s3.download_file(Bucket=self.remoteStore, Key=remote_key, Filename=dest)
+      self.s3.download_file(Bucket=self.remote_store, Key=remote_key, Filename=dest)
     except ClientError as exc:
       code = exc.response["Error"]["Code"]
       if code in ("404", "NoSuchKey"):
@@ -1889,14 +1889,14 @@ class Boto3RemoteSync(RemoteSync):
 
   def upload_source(self, local_path, url_checksum, filename) -> None:
     """Upload a source archive to the boto3/S3 write store."""
-    if not self.writeStore:
+    if not self.write_store:
       return
     remote_key = _source_remote_path(url_checksum, filename)
     if self._s3_key_exists(remote_key):
       debug("Source archive %s already in remote store, skipping upload", filename)
       return
     debug("Uploading source archive %s to S3 (%s)", filename, remote_key)
-    self.s3.upload_file(Bucket=self.writeStore, Key=remote_key,
+    self.s3.upload_file(Bucket=self.write_store, Key=remote_key,
                         Filename=local_path)
 
   def upload_shell_command(self, spec) -> "str | None":
@@ -1907,7 +1907,7 @@ class Boto3RemoteSync(RemoteSync):
     PKGNAME/PKGVERSION/PKGREVISION/PKGHASH from the environment and accepts
     the store URLs as CLI arguments.
     """
-    if not self.writeStore:
+    if not self.write_store:
       return None
     return (
       "python3 -m bits.store.upload_cmd"

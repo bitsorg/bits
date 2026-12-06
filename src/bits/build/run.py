@@ -686,7 +686,7 @@ def run_build_command(scheduler, p, specs, args, build_command, cachedTarball, s
   # Reuse marker (shown even without --debug): "[from store]" when a remote store
   # is configured (tarball from the shared cache), "[cached]" for a local-only
   # tarball. Blank when the package is compiled.
-  _reuse_tag = ((" [from store]" if getattr(syncHelper, "remoteStore", "")
+  _reuse_tag = ((" [from store]" if getattr(syncHelper, "remote_store", "")
                  else " [cached]") if cachedTarball else "")
   stage = "Unpacking" + _reuse_tag if cachedTarball else "Building"
   if not cachedTarball and not args.debug:
@@ -801,7 +801,7 @@ def run_build_command(scheduler, p, specs, args, build_command, cachedTarball, s
 
   if confined:
     mark_latest(spec, args, workDir)
-  progress.update("Syncing package to store" if getattr(syncHelper, "writeStore", "")
+  progress.update("Syncing package to store" if getattr(syncHelper, "write_store", "")
                   else "Finalizing package", interactive=False)
   try:
     final_sync(spec, specs, args, syncHelper)
@@ -897,19 +897,19 @@ def final_sync(spec, specs, args, syncHelper):
     # redistributable: sources|none (QGRAF, the CPC family, vendor EULAs …): never
     # to a store that may be world-readable, only to one keeping it private
     # (bits-store's /restricted); else it never leaves this host.
-    if getattr(syncHelper, "writeStore", ""):
+    if getattr(syncHelper, "write_store", ""):
       package_info("%s: not uploaded (redistributable: %s)", package_label(spec),
                    spec.get("redistributable"))
   elif not spec["revision"].startswith("local") and not is_virtual_package(spec):
     stored = syncHelper.upload_symlinks_and_tarball(spec) is not False   # False: kept here
-    if stored and getattr(syncHelper, "writeStore", ""):  # the store has it: prune may drop the local copy
+    if stored and getattr(syncHelper, "write_store", ""):  # the store has it: prune may drop the local copy
       from bits.cleanup import mark_in_store
       mark_in_store(args.workDir, effective_arch(spec, args.architecture), spec["hash"])
 
     # Log (info level) that a freshly built tarball was pushed to the write store.
     # Reused packages (cachedTarball) are already there and were marked
     # "[from store]" at build time, so they are skipped here.
-    if stored and getattr(syncHelper, "writeStore", "") and not spec.get("cachedTarball"):
+    if stored and getattr(syncHelper, "write_store", "") and not spec.get("cachedTarball"):
       package_info("%s: uploaded", package_label(spec))
 
     # Record the tarball's SHA-256 in the local integrity ledger so that
@@ -931,7 +931,7 @@ def final_sync(spec, specs, args, syncHelper):
   # would otherwise have skipped it) only so it could be uploaded above. Now that
   # the upload is done, reclaim the space — mirroring the in-build CAN_DELETE
   # behaviour for the no-write-store case. Safe if it was never created.
-  if getattr(args, "aggressiveCleanup", False) and getattr(syncHelper, "writeStore", ""):
+  if getattr(args, "aggressiveCleanup", False) and getattr(syncHelper, "write_store", ""):
     _arch = effective_arch(spec, args.architecture)
     _tar = os.path.join(args.workDir, resolve_store_path(_arch, spec["hash"]),
                         tarball_name(spec, _arch))
@@ -955,7 +955,7 @@ def final_sync(spec, specs, args, syncHelper):
   #                            locally and (for non-local revisions) uploaded.
   # Accumulate reused-from-store hashes for the best-effort reuse beacon, fired
   # once at the end of the build (never per package, never blocking).
-  if spec.get("cachedTarball") and getattr(syncHelper, "remoteStore", ""):
+  if spec.get("cachedTarball") and getattr(syncHelper, "remote_store", ""):
     # args._reusedHashes is pre-created single-threaded in bits_build; set.add is
     # safe under the GIL for concurrent builder threads.
     _rh = getattr(args, "_reusedHashes", None)
@@ -1182,9 +1182,9 @@ def build_one_package(p, ctx):
 
   warn_shared_with_arch_deps(spec, specs)
 
-  if spec["is_devel_pkg"] and getattr(syncHelper, "writeStore", None):
+  if spec["is_devel_pkg"] and getattr(syncHelper, "write_store", None):
     warning("Disabling remote write store from now since %s is a development package.", spec["package"])
-    syncHelper.writeStore = ""
+    syncHelper.write_store = ""
 
   # Since we can execute this multiple times for a given package, in order to
   # ensure consistency, we need to reset things and make them pristine.
@@ -1337,11 +1337,11 @@ def import_reuse_overlay(args, _cvmfs, workDir):
 
 def open_stores(args):
   """The sync helper for the stores of *args*, without the read-only ones that cannot be
-  reached. When none is left, args.remoteStore is emptied, and with it a trust manifest
+  reached. When none is left, args.remote_store is emptied, and with it a trust manifest
   that had been taken from that store."""
   # syncHelper is constructed after defaults loading so that it receives the
   # (potentially combined) architecture string.
-  syncHelper = remote_from_url(args.remoteStore, args.writeStore, args.architecture,
+  syncHelper = remote_from_url(args.remote_store, args.write_store, args.architecture,
                                args.workDir, getattr(args, "insecure", False),
                                s3_endpoint=getattr(args, "s3Endpoint", None),
                                s3_access_key=getattr(args, "s3AccessKey", None),
@@ -1357,7 +1357,7 @@ def open_stores(args):
     warning("The store %s cannot be reached (%s): building without it "
             "(--no-remote-store does so without trying).", _url, _why)
   if _down and isinstance(syncHelper, NoRemoteSync):
-    args.remoteStore = ""
+    args.remote_store = ""
     if getattr(args, "_trustFromStore", False):
       args.trustManifest = None            # derived from that store: nothing to verify
   return syncHelper

@@ -219,7 +219,7 @@ def bits_store_gc(args, parser):
       parser.error("could not fetch trust manifest %s: %s" % (root, exc))
     store = _normalize_s3_store(url)
     writer = remote_from_url(store, store, args.architecture, args.workDir)
-    bucket = getattr(writer, "remoteStore", None) or getattr(writer, "writeStore", None)
+    bucket = getattr(writer, "remote_store", None) or getattr(writer, "write_store", None)
     s3 = writer.s3
     objects = gather_s3_store_objects(s3, bucket, args.architecture)
     plan = collect_garbage(

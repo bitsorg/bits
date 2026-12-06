@@ -14,7 +14,7 @@ from bits.store import sync
 class StampTest(unittest.TestCase):
   def test_other_metadata_is_kept(self):
     s = sync.Boto3RemoteSync("b3://r", "b3://w", "el9", "/tmp/x")
-    s.writeStore = "w"
+    s.write_store = "w"
     data = [b"stored", b""]
     s.s3 = MagicMock(head_object=lambda Bucket, Key: {"Metadata": {"bits-by": "alice", "Sha256": ""},
                                                        "ContentType": "application/gzip"},

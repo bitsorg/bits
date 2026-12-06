@@ -463,7 +463,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
   from bits.build.run import store_hook
   from bits.hashing import store_hashes
   from bits.arch import SHARED_ARCH
-  write_store = bool(getattr(sync_helper, "writeStore", ""))
+  write_store = bool(getattr(sync_helper, "write_store", ""))
   from bits.store.sync import NoRemoteSync
 
   # None: there is no store, so nothing to check.

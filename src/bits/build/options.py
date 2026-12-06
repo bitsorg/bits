@@ -68,13 +68,13 @@ def resolve_trust_options(args, defaultsMeta):
   # tarballs are unpacked AND their relocate-me.sh executed with NO
   # verification at all — anyone who can write (or MITM, with --insecure) the
   # store can run code on this host. Allowed, but never silently.
-  if not args.requireSignedReuse and getattr(args, "remoteStore", ""):
+  if not args.requireSignedReuse and getattr(args, "remote_store", ""):
     warning("SIGNED REUSE IS DISABLED: tarballs recalled from %s will be "
             "unpacked and their relocation scripts executed WITHOUT any "
             "signature or checksum verification. Anyone with write access "
             "to that store can execute code on this host. Re-enable with "
             "--require-signed-reuse or system: require_signed_reuse: true.",
-            args.remoteStore)
+            args.remote_store)
   if not getattr(args, "trustGroups", None):
     _tg = system_option(defaultsMeta, "trust_groups", None)
     if _tg:
@@ -88,7 +88,7 @@ def resolve_trust_options(args, defaultsMeta):
   # alone is enough.
   if getattr(args, "requireSignedReuse", False) and not getattr(args, "trustManifest", None):
     _srcs, _guessed = stores_trust_manifest_srcs(
-      getattr(args, "remoteStore", ""),
+      getattr(args, "remote_store", ""),
       system_option(defaultsMeta, "trust_manifest_prefix", "MANIFESTS/common-manifest"),
       getattr(args, "s3Endpoint", None), getattr(args, "workDir", None), trust_arches(args))
     if _guessed:
@@ -148,13 +148,13 @@ def resolve_reuse_policy(args, defaultsMeta, _reuse_from_policy):
   # Publish guard: relaxed builds are loose-provenance (their closure includes
   # unverified deployed binaries) and must never reach a write store / publish
   # pipeline. Refuse early and clearly.
-  if args.reusePolicy == "relaxed" and getattr(args, "writeStore", ""):
+  if args.reusePolicy == "relaxed" and getattr(args, "write_store", ""):
     die_on_error(True,
                "--reuse-policy relaxed produces loose-provenance artifacts that cannot be "
                "published. Drop --write-store, or rebuild with --reuse-policy strict.")
   if (getattr(args, "symlinkPackagesFrom", None)
       and getattr(args, "symlinkPolicy", "strict") == "relaxed"
-      and getattr(args, "writeStore", "")):
+      and getattr(args, "write_store", "")):
     die_on_error(True,
                "--symlink-policy relaxed produces loose-provenance artifacts that cannot be "
                "published. Drop --write-store, or use --symlink-policy strict.")
@@ -301,17 +301,17 @@ def resolve_store_options(args, defaultsMeta):
       and not getattr(args, "no_remote_store", False)):
     _rs, _rw = defaults_store_url(defaultsMeta)
     if _rs:
-      if _rw and not getattr(args, "writeStore", ""):
-        args.writeStore = _rs
-      args.remoteStore = _rs
+      if _rw and not getattr(args, "write_store", ""):
+        args.write_store = _rs
+      args.remote_store = _rs
 
   for _old, _new in dict(getattr(args, "normalisedStores", None) or []).items():
     debug("Store %s -> %s (bits lists CERN S3 stores via swift)", _old, _new)
 
   # A write store alone is also the read store (as with ::rw). Set it here, not
   # only in remote_from_url, so the signed-reuse checks below see that store.
-  if not getattr(args, "remoteStore", "") and getattr(args, "writeStore", ""):
-    args.remoteStore = args.writeStore
+  if not getattr(args, "remote_store", "") and getattr(args, "write_store", ""):
+    args.remote_store = args.write_store
 
 
 def resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_basename):
@@ -670,7 +670,7 @@ def add_build_arguments(subparsers, ctx):
   build_remote.add_argument("--no-remote-store", action="store_true",
                             help=("Disable the use of the remote store, even if it is enabled by default. "
                                   "A --write-store is still read from."))
-  build_remote.add_argument("--remote-store", dest="remoteStore", metavar="STORE", default="",
+  build_remote.add_argument("--remote-store", dest="remote_store", metavar="STORE", default="",
                             help="""\
                             Where to find prebuilt tarballs to reuse. See above for available remote stores.
                             End with ::rw if you want to upload (in that case, ::rw is stripped and --write-store
@@ -767,7 +767,7 @@ def add_build_arguments(subparsers, ctx):
                                   "pre-modules default, so bits can still reuse alidist tarballs. Also "
                                   "selectable with BITS_LEGACY_INITDOTSH=1 in the environment — the "
                                   "aliBuild compatibility wrapper sets it."))
-  build_remote.add_argument("--write-store", dest="writeStore", metavar="STORE", default="",
+  build_remote.add_argument("--write-store", dest="write_store", metavar="STORE", default="",
                             help=("Where to upload newly built packages. Same syntax as --remote-store, "
                                   "except ::rw is not recognised."))
   build_remote.add_argument("--insecure", dest="insecure", action="store_true",

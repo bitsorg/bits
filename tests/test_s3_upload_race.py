@@ -39,7 +39,7 @@ class UploadRaceTest(unittest.TestCase):
       objects[Key] = other or ExtraArgs["Metadata"]["sha256"]   # *other* overwrote ours
 
     s = sync.Boto3RemoteSync("b3://w", "b3://w", ARCH, work)
-    s.writeStore = "w"
+    s.write_store = "w"
     s.s3 = MagicMock(head_object=head, upload_file=upload_file)
     spec = dict(SPEC)
     with patch.object(s, "write_rev_marker"):

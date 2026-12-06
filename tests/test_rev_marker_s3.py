@@ -58,13 +58,13 @@ class FakeS3:
 @patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class RevMarkerS3TestCase(unittest.TestCase):
 
-    def _syncer(self, s3, writeStore="wbucket", remoteStore="rbucket"):
-        s = sync.Boto3RemoteSync(remoteStore="b3://" + remoteStore,
-                                 writeStore="b3://" + writeStore,
+    def _syncer(self, s3, write_store="wbucket", remote_store="rbucket"):
+        s = sync.Boto3RemoteSync(remote_store="b3://" + remote_store,
+                                 write_store="b3://" + write_store,
                                  architecture=ARCH, workdir="/tmp/x")
         s.s3 = s3
-        s.remoteStore = remoteStore
-        s.writeStore = writeStore
+        s.remote_store = remote_store
+        s.write_store = write_store
         return s
 
     # ---- write ---------------------------------------------------------
@@ -103,7 +103,7 @@ class RevMarkerS3TestCase(unittest.TestCase):
 
     def test_write_marker_noop_without_write_store(self):
         s3 = FakeS3()
-        self._syncer(s3, writeStore="").write_rev_marker(_spec())
+        self._syncer(s3, write_store="").write_rev_marker(_spec())
         self.assertEqual(s3.puts, {})
 
     def test_write_marker_noop_for_local_or_empty_revision(self):
@@ -169,7 +169,7 @@ class HttpListStoreTarballsTestCase(unittest.TestCase):
 
     def _syncer(self, listing):
         s = sync.HttpRemoteSync.__new__(sync.HttpRemoteSync)
-        s.remoteStore = "https://s3.cern.ch/swift/v1/bucket"
+        s.remote_store = "https://s3.cern.ch/swift/v1/bucket"
         s.get_retry = MagicMock(return_value=listing)
         return s
 

@@ -58,7 +58,7 @@ class _FakeWriter:
 
     def __init__(self):
         self.s3 = _FakeS3()
-        self.writeStore = "mybucket"
+        self.write_store = "mybucket"
         self.tarballs = []
 
     def upload_symlinks_and_tarball(self, spec):
@@ -405,7 +405,7 @@ class _StoreS3:
 class _StoreWriter:
     def __init__(self, s3, delay=None):
         import threading
-        self.s3, self.writeStore, self.tarballs = s3, "mybucket", []
+        self.s3, self.write_store, self.tarballs = s3, "mybucket", []
         self.delay, self.lock = delay or {}, threading.Lock()
         self.active = self.peak = 0
 

@@ -313,7 +313,7 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
     # fall back to the local hash after the remote reuse attempt below.
     spec["hash"] = spec["remote_revision_hash"]
     check_fixed_label(spec, effective_arch(spec, args.architecture), syncHelper,
-                      getattr(syncHelper, "writeStore", None))
+                      getattr(syncHelper, "write_store", None))
   else:
     # Normal revision-counter logic: scan existing symlinks and find the
     # next free (or already-matching) revision number.
@@ -367,8 +367,8 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
     busyRevisions = set()
 
     # We can tell that the remote store is read-only if it has an empty or
-    # no writeStore property. See below for explanation of why we need this.
-    revisionPrefix = "" if getattr(syncHelper, "writeStore", "") else "local"
+    # no write_store property. See below for explanation of why we need this.
+    revisionPrefix = "" if getattr(syncHelper, "write_store", "") else "local"
     for symlink_path in packages:
       # Skip dangling symlinks: a missing target means the tarball was deleted
       # from the store (e.g. by a partial cleanup) and cannot be reused.
@@ -403,7 +403,7 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
 
       # Don't re-use local revisions when we have a read-write store, so that
       # packages we'll upload later don't depend on local revisions.
-      if getattr(syncHelper, "writeStore", False) and "local" in revision:
+      if getattr(syncHelper, "write_store", False) and "local" in revision:
         debug("Skipping revision %s because we want to upload later", revision)
         continue
 

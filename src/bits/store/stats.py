@@ -170,7 +170,7 @@ def bits_store_stats(args, parser):
   S3 client/manifest helpers as ``bits sign`` so the view is consistent.
   """
   from bits.log import banner, warning
-  store = getattr(args, "storeStatsStore", None) or getattr(args, "remoteStore", "")
+  store = getattr(args, "storeStatsStore", None) or getattr(args, "remote_store", "")
   if not store:
     parser.error("store-stats needs --store (or --remote-store)")
 
@@ -179,7 +179,7 @@ def bits_store_stats(args, parser):
   store = _normalize_s3_store(store)
   writer = remote_from_url(store, store, str(getattr(args, "architecture", "") or ""),
                            args.workDir)
-  bucket = getattr(writer, "remoteStore", None) or getattr(writer, "writeStore", None)
+  bucket = getattr(writer, "remote_store", None) or getattr(writer, "write_store", None)
   s3 = writer.s3
 
   # Build (manifest) attribution + signed set — best-effort: a missing/unsigned

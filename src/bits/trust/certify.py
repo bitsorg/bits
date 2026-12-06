@@ -738,7 +738,7 @@ def make_s3_probe(store_url, work_dir, default_arch, cache=None):
 
   store = _normalize_s3_store(store_url)
   writer = remote_from_url(store, store, default_arch, work_dir)
-  bucket = getattr(writer, "remoteStore", None) or getattr(writer, "writeStore", None)
+  bucket = getattr(writer, "remote_store", None) or getattr(writer, "write_store", None)
   probe = s3_probe(writer.s3, bucket, default_arch, cache=cache)
   probe.jobs = PROBE_JOBS   # a boto3 client and DigestFile may be shared by threads
   return probe

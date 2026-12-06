@@ -99,7 +99,7 @@ class SyncTestCase(unittest.TestCase):
     def test_http_remote(self, mock_get, mock_error, mock_debug):
         """Test HTTPS remote store."""
         mock_get.side_effect = self.mock_get
-        syncer = sync.HttpRemoteSync(remoteStore="https://localhost/test",
+        syncer = sync.HttpRemoteSync(remote_store="https://localhost/test",
                                      architecture=ARCHITECTURE,
                                      workdir="/sw", insecure=False)
         syncer.httpBackoff = 0  # speed up tests
@@ -151,12 +151,12 @@ class SyncTestCase(unittest.TestCase):
 
         syncers = [
             sync.NoRemoteSync(),
-            sync.RsyncRemoteSync(remoteStore="ssh://localhost/test",
-                                 writeStore="ssh://localhost/test",
+            sync.RsyncRemoteSync(remote_store="ssh://localhost/test",
+                                 write_store="ssh://localhost/test",
                                  architecture=ARCHITECTURE,
                                  workdir="/sw"),
-            sync.S3RemoteSync(remoteStore="s3://localhost",
-                              writeStore="s3://localhost",
+            sync.S3RemoteSync(remote_store="s3://localhost",
+                              write_store="s3://localhost",
                               architecture=ARCHITECTURE,
                               workdir="/sw"),
         ]
@@ -337,7 +337,7 @@ class Boto3TestCase(unittest.TestCase):
     def test_tarball_download(self) -> None:
         """Test boto3 behaviour when downloading tarballs from the remote."""
         b3sync = sync.Boto3RemoteSync(
-            remoteStore="b3://localhost", writeStore="b3://localhost",
+            remote_store="b3://localhost", write_store="b3://localhost",
             architecture=ARCHITECTURE, workdir="/sw")
         b3sync.s3 = self.mock_s3()
 
@@ -379,7 +379,7 @@ class Boto3TestCase(unittest.TestCase):
         import hashlib
         shas = self.shas
         b3sync = sync.Boto3RemoteSync(
-            remoteStore="b3://localhost", writeStore="b3://localhost",
+            remote_store="b3://localhost", write_store="b3://localhost",
             architecture=ARCHITECTURE, workdir=self.workdir)
         b3sync.s3 = self.mock_s3()
 
@@ -483,7 +483,7 @@ class Boto3TestCase(unittest.TestCase):
     def test_upload_writes_rev_marker(self, mock_marker) -> None:
         """Every upload records the build's rev-index marker."""
         b3sync = sync.Boto3RemoteSync(
-            remoteStore="b3://localhost", writeStore="b3://localhost",
+            remote_store="b3://localhost", write_store="b3://localhost",
             architecture=ARCHITECTURE, workdir=self.workdir)
         b3sync.s3 = self.mock_s3()
         b3sync.upload_symlinks_and_tarball(MISSING_SPEC)
@@ -505,7 +505,7 @@ class Boto3TestCase(unittest.TestCase):
         the store key and the symlink target.
         """
         b3sync = sync.Boto3RemoteSync(
-            remoteStore="b3://localhost", writeStore="b3://localhost",
+            remote_store="b3://localhost", write_store="b3://localhost",
             architecture=ARCHITECTURE, workdir=self.workdir)
         b3sync.s3 = self.mock_s3()
         # MISSING_SPEC routing (fresh upload) + an explicit architecture key.
@@ -540,8 +540,8 @@ class DualRemoteSyncTestCase(unittest.TestCase):
         self.assertIsInstance(helper.reader, sync.HttpRemoteSync)
         self.assertIsInstance(helper.writer, sync.Boto3RemoteSync)
         # Writer targets the write store for both its read-back and its uploads.
-        self.assertEqual(helper.writer.writeStore, "bucketofpieces")
-        self.assertEqual(helper.writer.remoteStore, "bucketofpieces")
+        self.assertEqual(helper.writer.write_store, "bucketofpieces")
+        self.assertEqual(helper.writer.remote_store, "bucketofpieces")
 
     def test_same_backend_is_unchanged(self):
         helper = sync.remote_from_url("b3://bucket", "b3://bucket", ARCHITECTURE, "/work")
@@ -558,14 +558,14 @@ class DualRemoteSyncTestCase(unittest.TestCase):
             self.assertEqual(sync.normalise_store_url(other), other)
         helper = sync.remote_from_url("https://s3.cern.ch/bkt", "", ARCHITECTURE, "/work")
         self.assertIsInstance(helper, sync.HttpRemoteSync)
-        self.assertEqual(helper.remoteStore, "https://s3.cern.ch/swift/v1/bkt")
+        self.assertEqual(helper.remote_store, "https://s3.cern.ch/swift/v1/bkt")
 
     def test_write_store_alone_is_also_read(self):
         # Without a read store the write store used to be dropped (NoRemoteSync).
         helper = sync.remote_from_url("", "b3://bucket", ARCHITECTURE, "/work")
         self.assertIsInstance(helper, sync.Boto3RemoteSync)
-        self.assertEqual(helper.writeStore, "bucket")
-        self.assertEqual(helper.remoteStore, "bucket")
+        self.assertEqual(helper.write_store, "bucket")
+        self.assertEqual(helper.remote_store, "bucket")
         self.assertIsInstance(sync.remote_from_url("", "", ARCHITECTURE, "/work"),
                               sync.NoRemoteSync)
 
@@ -614,11 +614,11 @@ class DualRemoteSyncTestCase(unittest.TestCase):
         dual.writer.upload_shell_command.assert_not_called()
 
     def test_writeStore_disable_propagates_to_writer(self):
-        # build/run.py sets syncHelper.writeStore = "" to disable uploads for devel pkgs.
-        dual = sync.DualRemoteSync(reader=MagicMock(), writer=MagicMock(writeStore="bucket"))
-        self.assertEqual(dual.writeStore, "bucket")
-        dual.writeStore = ""
-        self.assertEqual(dual.writer.writeStore, "")
+        # build/run.py sets syncHelper.write_store = "" to disable uploads for devel pkgs.
+        dual = sync.DualRemoteSync(reader=MagicMock(), writer=MagicMock(write_store="bucket"))
+        self.assertEqual(dual.write_store, "bucket")
+        dual.write_store = ""
+        self.assertEqual(dual.writer.write_store, "")
 
 
 class UnreachableStoreTestCase(unittest.TestCase):

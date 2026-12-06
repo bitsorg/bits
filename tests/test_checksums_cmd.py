@@ -192,7 +192,7 @@ class _Command(_Repos):
     def _args(self, **kw):
         base = dict(configDir=self.stack, recipeDirs=[self.lcg], defaultsProfiles="all",
                     pkgname=[], write=False, workDir=os.path.join(self.tmp, "sw"),
-                    architecture="ARCH", remoteStore="", fresh=False, jobs=2)
+                    architecture="ARCH", remote_store="", fresh=False, jobs=2)
         base.update(kw)
         return types.SimpleNamespace(**base)
 
@@ -353,7 +353,7 @@ class TestDoChecksumsFollowUps(_Command):
         buf = StringIO()
         with patch.object(cc, "hash_source", side_effect=lambda u, w, s: seen.append((w, s)) or "sha256:" + "a" * 64), \
              redirect_stdout(buf):
-            cc.bits_checksums(self._args(fresh=True, remoteStore="https://mirror", pkgname=["tarpkg"]), None)
+            cc.bits_checksums(self._args(fresh=True, remote_store="https://mirror", pkgname=["tarpkg"]), None)
         work = os.path.join(self.tmp, "sw")
         self.assertTrue(seen and all(w.startswith(work + os.sep) and w != work for w, _ in seen))
         self.assertFalse(any(type(s).__name__ == "HttpRemoteSync" for _, s in seen))

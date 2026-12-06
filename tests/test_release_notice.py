@@ -88,7 +88,7 @@ class ReleaseNoticeTestCase(unittest.TestCase):
         def store(code):
             s3 = MagicMock()
             s3.head_object.side_effect = _Err(code) if code else None
-            return SimpleNamespace(s3=s3, writeStore="bkt")
+            return SimpleNamespace(s3=s3, write_store="bkt")
         self.assertTrue(_archived(store(None))("k"))
         self.assertIs(_archived(store("404"))("k"), False)
         self.assertIsNone(_archived(store("403"))("k"))              # cannot tell

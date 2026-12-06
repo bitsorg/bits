@@ -66,14 +66,14 @@ def restricted_statement(arch, pkg_hash, group, name, sha256_hex):
 
 
 class BitsStoreSync(RemoteSync):
-  def __init__(self, remoteStore, architecture, workdir, insecure=False, timeout=(10, 60),
+  def __init__(self, remote_store, architecture, workdir, insecure=False, timeout=(10, 60),
                writable=False) -> None:
-    self.remoteStore = remoteStore
-    self.base = remoteStore[len(SCHEME):].rstrip("/")
+    self.remote_store = remote_store
+    self.base = remote_store[len(SCHEME):].rstrip("/")
     u = requests.utils.urlparse(self.base)
     self.root = "%s://%s" % (u.scheme, u.netloc)     # the service's, for its /MANIFESTS
     self.restricted = "%s/%s" % (self.root, RESTRICTED)
-    self.writeStore = remoteStore if writable else ""
+    self.write_store = remote_store if writable else ""
     self.architecture = architecture
     self.workdir = workdir
     self.verify = not insecure
@@ -139,7 +139,7 @@ class BitsStoreSync(RemoteSync):
 
   def stores_restricted(self):
     """Uploads keep a build that may not be redistributed private (/restricted)."""
-    return bool(self.writeStore) and bool(self._keys())
+    return bool(self.write_store) and bool(self._keys())
 
   def stored_privately(self, arch, pkg_hash):
     """The build of *pkg_hash* was found in /restricted (its signature checked on download)."""
@@ -339,7 +339,7 @@ class BitsStoreSync(RemoteSync):
     return self.base if binary_redistributable(spec) else self.restricted
 
   def writestore_has_tarball(self, spec, architecture=None):
-    if not self.writeStore:
+    if not self.write_store:
       return False
     arch = effective_arch(spec, architecture or self.architecture)
     return bool(self._find_in(self._area(spec), "HEAD", arch, spec["hash"], write=True)[0])
@@ -348,7 +348,7 @@ class BitsStoreSync(RemoteSync):
     """The revision marker, then the build; a build already stored is kept, and
     the sha256 of what the store holds recorded in store_tarball_sha256. False:
     a restricted build bits-store did not store (kept on this host, as before)."""
-    if not self.writeStore:
+    if not self.write_store:
       return None
     arch = effective_arch(spec, self.architecture)
     name = tarball_name(spec, arch)
@@ -375,7 +375,7 @@ class BitsStoreSync(RemoteSync):
     return None
 
   def claim_rev_marker(self, package, version, revision, arch, pkg_hash):
-    if not self.writeStore:
+    if not self.write_store:
       return None
     key = rev_index.marker_key(arch, package, version, revision)
     if self._upload("%s/%s" % (self.root, key), data=pkg_hash.encode()):

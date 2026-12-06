@@ -321,7 +321,7 @@ def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_arc
     # --aggressive-cleanup the build script otherwise skips creating the tarball
     # (to save space), but final_sync still needs it to upload — so keep it when
     # a write store is configured. The space is reclaimed after upload below.
-    ("BITS_HAS_WRITE_STORE", "1" if getattr(syncHelper, "writeStore", "") else ""),
+    ("BITS_HAS_WRITE_STORE", "1" if getattr(syncHelper, "write_store", "") else ""),
     ("COMMIT_HASH", short_commit_hash(spec)),
     # The machine the build runs on (a container's hostname is not it): on top of the log.
     ("BITS_BUILD_HOST", socket.gethostname()),

@@ -21,7 +21,7 @@ class TestRemoteReuse(unittest.TestCase):
         ctx.args.develPrefix = ctx.develPackageBranch = ""
         ctx.cfg.reuse_overlay = None
         ctx.cfg.symlink_packages_from = None
-        ctx.syncHelper.writeStore = ""
+        ctx.syncHelper.write_store = ""
         ctx.mainPackage = "fftw"
         link = "fftw-3.3.10-local1.%s.tar.gz" % arch
         target = "../../%s/store/cc/cc/%s" % (arch, link)

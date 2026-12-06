@@ -22,7 +22,7 @@ class _Helper:
   """Counts listings, and reports none: the hash dir is empty remotely."""
 
   def __init__(self):
-    self.writeStore = ""
+    self.write_store = ""
     self.calls = []
 
   def list_store_tarballs(self, arch, pkg_hash):

@@ -50,7 +50,7 @@ class HttpRemoteSyncUploadCmdTest(unittest.TestCase):
         from bits.store.sync import HttpRemoteSync
         with patch("requests.Session"):
             sync = HttpRemoteSync(
-                remoteStore="https://example.com/store/",
+                remote_store="https://example.com/store/",
                 architecture=ARCH,
                 workdir=WORKDIR,
                 insecure=False,
@@ -64,8 +64,8 @@ class RsyncRemoteSyncUploadCmdTest(unittest.TestCase):
     def _make_sync(self, write="rsync://server/repo"):
         from bits.store.sync import RsyncRemoteSync
         return RsyncRemoteSync(
-            remoteStore="rsync://server/repo",
-            writeStore=write,
+            remote_store="rsync://server/repo",
+            write_store=write,
             architecture=ARCH,
             workdir=WORKDIR,
         )
@@ -126,8 +126,8 @@ class S3RemoteSyncUploadCmdTest(unittest.TestCase):
     def _make_sync(self, write="s3-bucket"):
         from bits.store.sync import S3RemoteSync
         return S3RemoteSync(
-            remoteStore="s3-bucket",
-            writeStore=write,
+            remote_store="s3-bucket",
+            write_store=write,
             architecture=ARCH,
             workdir=WORKDIR,
         )
@@ -156,8 +156,8 @@ class Boto3RemoteSyncUploadCmdTest(unittest.TestCase):
         from bits.store.sync import Boto3RemoteSync
         with patch.object(Boto3RemoteSync, "_s3_init"):
             s = Boto3RemoteSync(
-                remoteStore="b3://read-bucket",
-                writeStore=write,
+                remote_store="b3://read-bucket",
+                write_store=write,
                 architecture=ARCH,
                 workdir=WORKDIR,
             )
