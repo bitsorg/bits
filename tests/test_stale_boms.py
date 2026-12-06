@@ -5,6 +5,7 @@
 import io
 import json
 import os
+import runpy
 import shutil
 import tempfile
 import unittest
@@ -179,15 +180,9 @@ class TestLoadLocalBoms(unittest.TestCase):
 
 
 def _load_bitsstore():
-    """Exec bitsStore's embedded Python (its heredoc) as a module namespace."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(root, "bitsStore")) as fh:
-        text = fh.read()
-    code = text.split("<<'PY'\n", 1)[1].rsplit("\nPY\n", 1)[0]
-    ns = {"__name__": "bitsstore_under_test"}
+    """The module of `bits store`, run afresh as a namespace."""
     with patch.dict(os.environ, {"BITSSTORE_STORE": "https://s3.invalid/bucket"}):
-        exec(compile(code, "bitsStore", "exec"), ns)   # pylint: disable=exec-used
-    return ns
+        return runpy.run_module("bits.store.command", run_name="bitsstore_under_test")
 
 
 class TestBitsStoreStaleBoms(unittest.TestCase):

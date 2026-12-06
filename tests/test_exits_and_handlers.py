@@ -24,7 +24,7 @@ import bits
 EXITS = {
   "cli.py": 8, "container_engine.py": 1, "errors.py": 2, "log.py": 1, "overlay/__init__.py": 1,
   "overlay/lcg.py": 1, "publish.py": 3, "recipes/defaults.py": 2, "site.py": 3,
-  "store/sync.py": 2, "store/upload_cmd.py": 3,
+  "store/command.py": 16, "store/sync.py": 2, "store/upload_cmd.py": 3,
 }
 # Handlers that catch Exception, BaseException or everything, per file. Each
 # logs, keeps, converts or re-raises the error, or says why it is broad.
@@ -45,10 +45,10 @@ BROAD = {
   "monitoring/commit_status.py": 2, "monitoring/host.py": 10, "overlay/__init__.py": 1,
   "plan.py": 3, "publish.py": 10, "recipes/packages.py": 1, "recipes/reader.py": 3,
   "recipes/repo_provider.py": 5, "status.py": 2, "store/bits_store_sync.py": 3,
-  "store/checksum_store.py": 1, "store/gc.py": 1, "store/login.py": 1, "store/stale_boms.py": 2,
-  "store/stats.py": 4, "store/sync.py": 13, "store/upload_cmd.py": 1, "trust/certify.py": 4,
-  "trust/forge.py": 3, "trust/orchestrated.py": 4, "trust/sign_console.py": 3,
-  "trust/signatures.py": 5, "utilities.py": 1, "version.py": 1,
+  "store/checksum_store.py": 1, "store/command.py": 13, "store/gc.py": 1, "store/login.py": 1,
+  "store/stale_boms.py": 2, "store/stats.py": 4, "store/sync.py": 13, "store/upload_cmd.py": 1,
+  "trust/certify.py": 4, "trust/forge.py": 3, "trust/orchestrated.py": 4,
+  "trust/sign_console.py": 3, "trust/signatures.py": 5, "utilities.py": 1, "version.py": 1,
 }
 
 

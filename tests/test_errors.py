@@ -105,7 +105,7 @@ class TestQuietInterrupt(unittest.TestCase):
 
   def test_every_entry_point_installs_it(self):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for name in ("src/bits/cli.py", "bitsStore"):
+    for name in ("src/bits/cli.py", "src/bits/store/command.py"):
       with open(os.path.join(root, name)) as f:
         self.assertIn("quiet_interrupt()", f.read(), name)
     with open(os.path.join(root, "bitsBuild")) as f:
@@ -116,7 +116,7 @@ class TestQuietInterrupt(unittest.TestCase):
     for line in one_liners:
       self.assertIn("quiet_interrupt(); from bits.", line)
       self.assertRegex(line, r"import (\w+); run\(\1\)'")      # a BitsError is reported
-    with open(os.path.join(root, "bitsStore")) as f:
+    with open(os.path.join(root, "src/bits/store/command.py")) as f:
       self.assertIn("run(main)", f.read())
 
 

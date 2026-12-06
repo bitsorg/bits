@@ -23,14 +23,16 @@ STDOUT = {
   "commands/stats.py": 4, "commands/status.py": 8, "commands/trace.py": 3, "commands/use.py": 8,
   "commands/verify.py": 20, "commands/view.py": 1, "cvmfs/catalog.py": 1,
   "cvmfs/inspection.py": 18, "cvmfs/path.py": 1, "cvmfs/preload.py": 4, "cvmfs/publish.py": 4,
-  "cvmfs/stage_cmd.py": 3, "overlay/lcg.py": 1, "site.py": 1, "store/login.py": 7,
-  "store/upload_cmd.py": 2, "templating_plugin.py": 1, "trust/sign_console.py": 11,
+  "cvmfs/stage_cmd.py": 3, "overlay/lcg.py": 1, "site.py": 1, "store/command.py": 45,
+  "store/login.py": 7, "store/upload_cmd.py": 2, "templating_plugin.py": 1,
+  "trust/sign_console.py": 11,
 }
 # print(file=sys.stderr) and sys.stderr.write() per file: the logger itself, the
 # entry points whose stderr a parent process reads, and tool output passed on.
 STDERR = {
   "commands/rpm.py": 2, "commands/use.py": 1, "cvmfs/catalog.py": 3, "cvmfs/publish.py": 1,
-  "cvmfs/stage_cmd.py": 18, "errors.py": 1, "log.py": 6, "store/upload_cmd.py": 3,
+  "cvmfs/stage_cmd.py": 18, "errors.py": 1, "log.py": 6, "store/command.py": 24,
+  "store/upload_cmd.py": 3,
 }
 
 

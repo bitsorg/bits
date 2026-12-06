@@ -71,7 +71,7 @@ class RuntimeDirTest(unittest.TestCase):
     log = self._log(self.path_log)
     self.assertIn("fakebin/python3 -c", log)
     self.assertIn("fakebin/modulecmd --version", log)
-    self.assertIn("fakebin/python3 - --help", log)
+    self.assertRegex(log, r"fakebin/python3 -c import os, sys, runpy.* --help")
 
   def test_with_runtime_bits_uses_it_and_not_path(self):
     self._add_runtime()
@@ -84,7 +84,7 @@ class RuntimeDirTest(unittest.TestCase):
     self.assertIn("runtime/bin/python3 -E -s -c", log)
     self.assertIn("runtime/bin/python3 -E -s %s/bitsBuild version" % self.inst, log)
     self.assertIn("runtime/bin/modulecmd --version", log)
-    self.assertIn("runtime/bin/python3 -E -s - --help", log)
+    self.assertRegex(log, r"runtime/bin/python3 -E -s -c import os, sys, runpy.* --help")
     self.assertEqual(self._log(self.path_log), "")
 
   def test_python_beside_the_scripts_is_used_and_not_path(self):
@@ -96,14 +96,14 @@ class RuntimeDirTest(unittest.TestCase):
     self.assertEqual(self._bits("store", "--help").returncode, 0)
     log = self._log(beside_log)
     self.assertIn("inst/python3 -c", log)
-    self.assertIn("inst/python3 - --help", log)
+    self.assertRegex(log, r"inst/python3 -c import os, sys, runpy.* --help")
     self.assertEqual(self._log(self.path_log), "")
 
   def test_a_directory_named_python3_is_not_taken_for_one(self):
     os.makedirs(os.path.join(self.inst, "python3"))
     self.assertEqual(self._bits("use").returncode, 0)
     self.assertEqual(self._bits("store", "--help").returncode, 0)
-    self.assertIn("fakebin/python3 - --help", self._log(self.path_log))
+    self.assertRegex(self._log(self.path_log), r"fakebin/python3 -c import os, sys, runpy.* --help")
 
   def test_bits_names_python3_from_path_in_one_place(self):
     with open(os.path.join(ROOT, "bits")) as f:
@@ -117,7 +117,7 @@ class RuntimeDirTest(unittest.TestCase):
     self._add_runtime()
     self.assertEqual(self._bits("use").returncode, 0)
     self.assertEqual(self._bits("store", "--help").returncode, 0)
-    self.assertIn("runtime/bin/python3 -E -s - --help", self._log(self.runtime_log))
+    self.assertRegex(self._log(self.runtime_log), r"runtime/bin/python3 -E -s -c import os, sys, runpy.* --help")
     self.assertEqual(self._log(beside_log), "")
 
   def test_with_runtime_the_users_pythonpath_is_ignored(self):
