@@ -24,59 +24,59 @@ from bits.log import error, logger
 
 
 def _builtin_formats():
-    return {name for _, name, _ in pkgutil.iter_modules(__path__)
-            if not name.startswith("_")}
+  return {name for _, name, _ in pkgutil.iter_modules(__path__)
+          if not name.startswith("_")}
 
 
 def _external_paths():
-    return [p for p in os.environ.get("BITS_OVERLAY_PLUGINS", "").split(os.pathsep) if p]
+  return [p for p in os.environ.get("BITS_OVERLAY_PLUGINS", "").split(os.pathsep) if p]
 
 
 def _load_format(fmt):
-    if fmt in _builtin_formats():
-        return importlib.import_module("%s.%s" % (__name__, fmt))
-    for base in _external_paths():
-        cand = (base if base.endswith(".py") and os.path.basename(base)[:-3] == fmt
-                else os.path.join(base, "%s.py" % fmt))
-        if os.path.isfile(cand):
-            spec = importlib.util.spec_from_file_location("bits_overlay_%s" % fmt, cand)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            return mod
-    return None
+  if fmt in _builtin_formats():
+    return importlib.import_module("%s.%s" % (__name__, fmt))
+  for base in _external_paths():
+    cand = (base if base.endswith(".py") and os.path.basename(base)[:-3] == fmt
+            else os.path.join(base, "%s.py" % fmt))
+    if os.path.isfile(cand):
+      spec = importlib.util.spec_from_file_location("bits_overlay_%s" % fmt, cand)
+      mod = importlib.util.module_from_spec(spec)
+      spec.loader.exec_module(mod)
+      return mod
+  return None
 
 
 def _usage(out=sys.stderr):
-    out.write("usage: bits overlay <format> <args>\n")
-    for fmt in sorted(_builtin_formats()):
-        try:
-            desc = getattr(_load_format(fmt), "DESCRIPTION", "")
-        except Exception:
-            desc = ""
-        out.write("  %-10s %s\n" % (fmt, desc))
-    if _external_paths():
-        out.write("  (plus formats on $BITS_OVERLAY_PLUGINS)\n")
+  out.write("usage: bits overlay <format> <args>\n")
+  for fmt in sorted(_builtin_formats()):
+    try:
+      desc = getattr(_load_format(fmt), "DESCRIPTION", "")
+    except Exception:
+      desc = ""
+    out.write("  %-10s %s\n" % (fmt, desc))
+  if _external_paths():
+    out.write("  (plus formats on $BITS_OVERLAY_PLUGINS)\n")
 
 
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] in ("-h", "--help"):
-        _usage(sys.stdout if argv else sys.stderr)   # asked for: stdout
-        return 0 if argv else 2
-    fmt, rest = argv[0], argv[1:]
-    mod = _load_format(fmt)
-    if mod is None or not hasattr(mod, "main"):
-        error("bits overlay: unknown format %r", fmt)
-        _usage()
-        return 2
-    # A format's progress lines (info) are shown while it runs, whatever the level was.
-    level = logger.level
-    logger.setLevel(min(level or logging.INFO, logging.INFO))
-    try:
-        return mod.main(rest)
-    finally:
-        logger.setLevel(level)
+  argv = list(sys.argv[1:] if argv is None else argv)
+  if not argv or argv[0] in ("-h", "--help"):
+    _usage(sys.stdout if argv else sys.stderr)   # asked for: stdout
+    return 0 if argv else 2
+  fmt, rest = argv[0], argv[1:]
+  mod = _load_format(fmt)
+  if mod is None or not hasattr(mod, "main"):
+    error("bits overlay: unknown format %r", fmt)
+    _usage()
+    return 2
+  # A format's progress lines (info) are shown while it runs, whatever the level was.
+  level = logger.level
+  logger.setLevel(min(level or logging.INFO, logging.INFO))
+  try:
+    return mod.main(rest)
+  finally:
+    logger.setLevel(level)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+  sys.exit(main())
