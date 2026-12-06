@@ -357,9 +357,9 @@ def get_generated_packages(config_dir, default_vars=None):
         if with_defaults is None:
           pkg.getPackages(dir_pkgs, pkgdir)
         else:
-          with_defaults(dir_pkgs, pkgdir, default_vars or {})
+          with_defaults(dir_pkgs, pkgdir, dict(default_vars or {}))
       except Exception as e:
-        die_on_error(True, "Error running getPackages() in %r: %s" % (packages_py, e))
+        die_on_error(True, "Error running getPackages() or getPackagesWithDefaults() in %r: %s" % (packages_py, e))
       sys.modules.pop("packages")
       sys.path.pop(0)
     return dir_pkgs

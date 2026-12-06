@@ -562,6 +562,14 @@ changes a package's hash and causes one rebuild if its returned text differs
 from the command's output after recipe hash normalization (which ignores blank
 lines and full-line comments). This affects only packages from that generator.
 
+A `packages.py` may define `getPackagesWithDefaults(registry, config_dir, variables)`
+in place of `getPackages(registry, config_dir)`. `variables` is the `variables:` of the
+active `--defaults` chain (`a::b::c`, merged; `bits build` adds the flavours of `--set`),
+so a generator can offer different packages for different defaults. If a `packages.py`
+defines both functions, only `getPackagesWithDefaults` is called; if it defines
+neither, bits reports it. `bits build`, `deps`, `doctor`, `init` and the discovery of
+repository providers all pass the variables.
+
 ### Minimal recipe
 
 ```yaml

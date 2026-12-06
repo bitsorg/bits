@@ -225,6 +225,14 @@ class ReplacementTestCase(unittest.TestCase):
         self.assertNotIn("disable", ownPkgs)
         self.assertNotIn("disable", specs)
 
+    def test_generators_get_the_defaults_variables(self):
+        """The variables of the defaults reach the generated-package discovery."""
+        with mock.patch("bits.recipes.packages.get_generated_packages", return_value={"CONFIG_DIR": {}}) as gen:
+            getPackageListWithDefaults(["disable"], defaults_meta={"variables": {"flavour": "x"}})
+            self.assertEqual(gen.call_args[0], ("CONFIG_DIR", {"flavour": "x"}))
+            getPackageListWithDefaults(["disable"])
+            self.assertEqual(gen.call_args[0], ("CONFIG_DIR", None))
+
     def test_unfiltered_requires_keep_system_edges(self):
         """Every dependant keeps its edge to a system package for the SBOM,
         however late it is read (the filtered requires lose it)."""

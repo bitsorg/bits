@@ -499,6 +499,19 @@ class TestFetchRepoProvidersIteratively(unittest.TestCase):
 
     # ── tests ──────────────────────────────────────────────────────────────
 
+    def test_the_defaults_variables_reach_the_generators(self):
+        """Provider discovery reads each recipe with the defaults' variables."""
+        with patch.object(rp, "_try_read_spec", return_value=None) as read:
+            fetch_repo_providers_iteratively(
+                packages=["p"], config_dir="/cfg", work_dir=self.tmp,
+                reference_sources=os.path.join(self.tmp, "mirror"), fetch_repos=False,
+                taps={}, default_vars={"flavour": "x"})
+        self.assertEqual(read.call_args[0], ("p", "/cfg", {}, {"flavour": "x"}))
+        with patch.object(rp, "get_generated_packages", return_value={}) as gen, \
+             patch.object(rp, "get_config_paths", return_value=[]):
+            self.assertIsNone(rp._try_read_spec("p", "/cfg", {}, {"flavour": "x"}))
+        self.assertEqual(gen.call_args[0], ("/cfg", {"flavour": "x"}))
+
     def test_no_providers(self):
         """When no package has provides_repository, result is empty."""
         specs = {

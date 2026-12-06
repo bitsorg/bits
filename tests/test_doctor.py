@@ -808,7 +808,10 @@ class TestRunCheckStoreChecks(unittest.TestCase):
                      "tag": "v6-32-00", "recipe": "pkg: ROOT\n", "requires": []},
         }
 
+        listed_with = []
+
         def fake_gpl(**kw):
+            listed_with.append(kw["defaults_meta"])   # generators get the variables from it
             for pkg, spec in fake_specs.items():
                 kw["specs"][pkg] = spec
             return (set(), {"ROOT"}, set(), None)
@@ -852,6 +855,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
         report = json.loads(captured.getvalue())
         self.assertEqual(report["mode"], "check-store")
         self.assertIn("packages", report)
+        self.assertEqual(listed_with, [{}])    # the defaults' metadata, as parse_defaults gave it
 
 
     def test_the_packages_are_listed_in_the_same_order_every_time(self):

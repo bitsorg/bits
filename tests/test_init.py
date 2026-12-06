@@ -182,7 +182,11 @@ class InitTestCase(unittest.TestCase):
         architecture = "slc7_x86-64",
         environment = {},
       )
-      bits_init(args)
+      from bits.recipes.packages import get_package_list
+      with patch("bits.commands.init.get_package_list", wraps=get_package_list) as listing:
+        bits_init(args)
+      # The recipes are listed with the defaults' metadata, so generators get its variables.
+      self.assertEqual(listing.call_args.kwargs["defaults_meta"]["package"], "defaults-release")
       self.assertEqual(mock_git.mock_calls, CLONE_EVERYTHING)
       mock_path.exists.assert_has_calls([call('.'), call('/sw/MIRROR'), call('/alidist'), call('./AliRoot')])
 

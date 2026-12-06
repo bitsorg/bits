@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import unittest
+from unittest import mock
+
+from bits.recipes import defaults
 from bits.recipes.defaults import merge_dicts
 
 class DeepMergeTest(unittest.TestCase):
@@ -146,3 +149,22 @@ class ShadowedDefaultsRepoTest(unittest.TestCase):
         self.assertIsNone(shadowed_defaults_repo("genie", ship, search, dirs))    # ship won
         # ship first: nothing later hides anything
         self.assertIsNone(shadowed_defaults_repo("genie", ship, [search[0], ship, lcg], dirs))
+
+
+class ReadDefaultsWithVariablesTest(unittest.TestCase):
+  def _read(self, meta, flavours=None):
+    with mock.patch.object(defaults, "read_defaults", return_value=(meta, "body")):
+      return defaults.read_defaults_with_variables("/c", ["release"], print, "el9_x86-64", flavours)
+
+  def test_variables_are_resolved_with_the_architecture_variables(self):
+    meta, body = self._read({"variables": {"a": "1"}})
+    self.assertEqual((dict(meta["variables"]), body),
+                     ({"linux": "true", "x86_64": "true", "a": "1"}, "body"))
+
+  def test_flavours_are_added_and_win(self):
+    meta, _ = self._read({"variables": {"a": "1"}}, {"a": "2", "new": "3"})
+    self.assertEqual((meta["variables"]["a"], meta["variables"]["new"]), ("2", "3"))
+
+  def test_defaults_without_variables_still_get_the_architecture_ones(self):
+    meta, _ = self._read({})
+    self.assertEqual(dict(meta["variables"]), {"linux": "true", "x86_64": "true"})

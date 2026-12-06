@@ -210,7 +210,6 @@ def read_defaults(config_dir, defaults, error, architecture):
   return meta, body
 
 
-
 def read_defaults_with_variables(config_dir, defaults, error, architecture, flavours=None):
   """read_defaults, with the `variables:` resolved (gated entries, the predefined
   architecture variables, *flavours*): what a command that does not build needs

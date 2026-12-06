@@ -297,6 +297,13 @@ class TestPrepareHashInputs(unittest.TestCase):
             prepare_hash_inputs(spec, {"mylib": spec}, ["release"], {"known": "k"},
                                 "/recipes", default_expand_recipe=True)
 
+    def test_a_recipe_variable_can_name_a_defaults_variable(self):
+        # The defaults' variables are known where the recipe's own are expanded.
+        spec = _make_spec()
+        spec["variables"] = {"flavour_dir": "x-%(known)s"}
+        self._prepare(spec, default_vars={"known": "k"})
+        self.assertEqual(spec["variables"]["flavour_dir"], "x-k")
+
     def test_devel_package_tag_before_version(self):
         """The devel callback runs before the version is resolved."""
         spec = _make_spec(version="%(tag)s", tag="v1.0", is_devel=True)

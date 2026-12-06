@@ -150,6 +150,27 @@ class TestRecipeLayout(unittest.TestCase):
         self.assertEqual(get_generated_packages(root, {"enabled": True, "version": "2"})[root],
                          {"legacy": {"version": "1"}, "contextual": {"version": "2"}})
 
+    def test_generate_with_defaults_wins_over_get_packages(self):
+        both = self.directory / 'both'
+        both.mkdir()
+        (both / 'packages.py').write_text(
+            'def getPackages(registry, config_dir):\n'
+            '    registry["plain"] = {"version": "1"}\n'
+            'def getPackagesWithDefaults(registry, config_dir, variables):\n'
+            '    registry["with-defaults"] = {"version": "2"}\n')
+        root = str(self.directory)
+        self.assertEqual(get_generated_packages(root)[root], {"with-defaults": {"version": "2"}})
+
+    def test_a_generator_cannot_change_the_variables_of_the_defaults(self):
+        mutating = self.directory / 'mutating'
+        mutating.mkdir()
+        (mutating / 'packages.py').write_text(
+            'def getPackagesWithDefaults(registry, config_dir, variables):\n'
+            '    variables["changed"] = True\n')
+        variables = {"enabled": True}
+        get_generated_packages(str(self.directory), variables)
+        self.assertEqual(variables, {"enabled": True})
+
     def test_generated_packages_and_includes_use_repo_root(self):
         primary = self.directory / 'primary'
         primary.mkdir()
