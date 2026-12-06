@@ -99,8 +99,11 @@ class SourceStoreTest(unittest.TestCase):
   @patch("bits.store.source_store.time.sleep")
   def test_a_token_asks_for_the_fetch_and_waits(self, sleep):
     Store.waits = 2
-    self.assertTrue(self.store("good").fetch(H, FILE, self.dest, SRC))
+    with patch("bits.store.source_store.info") as info:
+      self.assertTrue(self.store("good").fetch(H, FILE, self.dest, SRC))
     self.assertEqual(sleep.call_count, 2)
+    self.assertEqual([c.args[0] for c in info.call_args_list],   # the wait said once
+                     ["Source store %s is fetching %s (waiting up to %d s)"])
     self.assertEqual(self.fetched(), DATA)
     self.assertEqual(Store.asked, [("Bearer good", [SRC])] * 3)   # '+' kept, not a space
 

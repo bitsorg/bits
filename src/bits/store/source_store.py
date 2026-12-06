@@ -96,6 +96,7 @@ class SourceStore:
     headers = {"Authorization": "Bearer " + token} if token else {}
     params = {"url": source} if token and _fetchable(source) else None
     deadline = time.monotonic() + self.wait
+    waiting = False
     try:
       while True:
         r = requests.get(url, params=params, headers=headers, allow_redirects=False, timeout=self.timeout)
@@ -107,7 +108,9 @@ class SourceStore:
           if time.monotonic() >= deadline:
             info("Source store %s is still fetching %s: downloading it from its URL", self.base, source)
             return False
-          debug("Source store %s is fetching %s", self.base, source)
+          if not waiting:     # said once: the wait can take minutes
+            info("Source store %s is fetching %s (waiting up to %d s)", self.base, source, self.wait)
+            waiting = True
           time.sleep(min(max(_int(r.headers.get("Retry-After"), 5), 1), 60))
           continue
         if r.status_code in _REDIRECTS and r.headers.get("Location"):
