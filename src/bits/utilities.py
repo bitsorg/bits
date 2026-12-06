@@ -17,9 +17,8 @@ from os.path import basename, isdir, islink, join
 from bits.scm.git import git
 from bits.log import debug, die_on_error, warning
 
-# Backward-compatibility re-exports: yaml_load moved to bits.recipes.reader and
-# yaml_dump was restored there. External recipe generators (e.g. cms.bits) import
-# both from bits.utilities, so keep them importable at the old location.
+# Re-exported here, where bits_helpers.utilities takes them from for the recipe
+# generators of cms.bits, which import them as yamlLoad and yamlDump.
 from bits.recipes.reader import yaml_load, yaml_dump  # noqa: F401
 
 

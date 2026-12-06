@@ -120,8 +120,8 @@ class GitReader:
     return d
 
 def yaml_dump(s):
-  # Ordered-map YAML dumper. Kept for external recipe generators (e.g. cms.bits)
-  # that import yaml_load/yaml_dump from bits to re-emit a recipe header.
+  # Ordered-map YAML dumper. Recipe generators (cms.bits) use it to re-emit a recipe
+  # header, as yamlDump from bits_helpers.utilities.
   class YamlOrderedDumper(yaml.SafeDumper):
     pass
   def represent_ordereddict(dumper, data):
