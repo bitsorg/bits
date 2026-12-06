@@ -675,7 +675,9 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
   # tarball. Blank when the package is compiled.
   _reuse_tag = ((" [from store]" if getattr(syncHelper, "remoteStore", "")
                  else " [cached]") if cachedTarball else "")
-  stage = "Unpacking" + _reuse_tag if cachedTarball else "Building"
+  # Until the build script's first stage marker: the script, or its container, starting.
+  starting = "Starting build container" if getattr(args, "docker", False) else "Starting build"
+  stage = "Unpacking" + _reuse_tag if cachedTarball else starting
   if not cachedTarball and not args.debug:
     stage += " (use --debug for full output)"
   version = (args.develPrefix if "develPrefix" in args and spec["is_devel_pkg"]
