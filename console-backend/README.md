@@ -132,7 +132,9 @@ else signed in its overview, the hosts unnamed and without their history. A buil
 send a hint (`POST /ops/ci/published|failed {pipeline}`) with a CI ID token for
 the audience `BITS_ORCH_CI_AUDIENCE` (default `bits-orchestrator`), from the
 build project on a protected ref; the worker then looks at that pipeline on
-its next pass. With the same token it sends its host's journal (`POST /ops/ci/logs`,
+its next pass. With that token the publish step reads its pipeline's signing state
+(`GET /ops/ci/certify?pipeline=`: each build's certification state per architecture,
+and whether a pre-approval is in force; no reasons, which only overall admins read). With the same token it sends its host's journal (`POST /ops/ci/logs`,
 `journalctl -o json --all` lines, at most 8 MiB and 20000 lines a request, 64 MiB a job),
 which the backend writes to VictoriaLogs (`BITS_LOGS_URL`, off when empty) in the ops
 tenant (overall admins): each message redacted (audit records, which hold command lines,

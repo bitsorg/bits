@@ -1126,6 +1126,34 @@ class ApiTest(_DB):
                                  headers={"Authorization": "Bearer jwt"})
         self.assertEqual(r.status_code, 401)
 
+    def test_a_build_job_reads_its_pipelines_signing_state_without_reasons(self):
+        good = {"project_id": "42", "ref_protected": "true", "pipeline_id": "1"}
+
+        def ask(claims, query="?pipeline=1"):
+            with patch.object(ci_auth, "verify_ci_token", lambda *a, **k: claims):
+                return self.client.get("/ops/ci/certify" + query, headers={"Authorization": "Bearer jwt"})
+        self.assertEqual(ask(good).json(), {"pipeline": 1, "preapproved": False, "builds": []})
+        self.conn.execute("INSERT INTO builds (pipeline_id, build_id, recorded_ms) VALUES (1, 'b1', 1)")
+        self.assertEqual(ask(good).json()["builds"], [{"build_id": "b1", "state": "", "archs": {}}])
+        for arch in ("*", "el9"):
+            self.conn.execute("INSERT INTO certify_runs (pipeline_id, build_id, arch, state, reason,"
+                              " approver, created_ms, updated_ms) VALUES (1, 'b1', ?, 'refused',"
+                              " 'the secret why', 'buncic', 1, 1)", (arch,))
+        now = db.now_ms()
+        self.conn.execute("INSERT INTO approvals (kind, subject, groups, approver, via, created_ms,"
+                          " expires_ms) VALUES ('preapproval', '1', '[]', 'buncic', 'console', ?, ?)",
+                          (now - 1000, now + 60000))
+        r = ask(good)
+        self.assertEqual(r.json(), {"pipeline": 1, "preapproved": True, "builds": [
+            {"build_id": "b1", "state": "refused", "archs": {"el9": "refused"}}]})
+        self.assertNotIn("secret", r.text)                    # the job log is every community's admins'
+        self.assertNotIn("buncic", r.text)
+        self.assertEqual(ask(good, "?pipeline=2").status_code, 403)
+        self.assertEqual(ask(good, "").status_code, 400)
+        self.assertEqual(ask(dict(good, ref_protected="false")).status_code, 403)
+        self.assertEqual(ask(dict(good, project_id="7")).status_code, 403)
+        self.assertEqual(self.client.get("/ops/ci/certify?pipeline=1").status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -40,6 +40,8 @@
     GET  /ops/trace?repo=&path=&build_id=   who built and approved a CVMFS path (bits trace)
     POST /ops/ci/published, /ops/ci/failed   {pipeline}: a CI job's hint to look
                                        at its pipeline now (GitLab CI ID token)
+    GET  /ops/ci/certify?pipeline=     its builds' certification states and whether a
+                                       pre-approval is in force, no reasons (its CI ID token)
     GET  /ops/cvmfs-status             what is on CVMFS (the worker's cvmfs-status.json): signed in
     GET  /ops/monitoring?community=    the Monitoring tab's snapshot (push-agent's): whole for
                                        the community's admins and developers, else its overview
@@ -1008,16 +1010,23 @@ async def _ci_claims(request, settings):
   return claims
 
 
-async def _hint(request, kind):
-  settings = _m().settings
-  claims = await _ci_claims(request, settings)
-  payload = await _body(request)
+async def _ci_pipeline(request, pipeline=None):
+  """*pipeline* (None: the body's) as a number, when the caller's CI ID token is
+  from it; else HTTPException."""
+  claims = await _ci_claims(request, _m().settings)
+  if pipeline is None:
+    pipeline = (await _body(request)).get("pipeline", "")
   try:
-    pid = int(str(payload.get("pipeline", "")))
+    pid = int(str(pipeline))
   except ValueError:
     raise HTTPException(400, "expected {pipeline}")
   if str(claims.get("pipeline_id", "")) != str(pid):
     raise HTTPException(403, "the token is not from pipeline %d" % pid)
+  return pid
+
+
+async def _hint(request, kind):
+  pid = await _ci_pipeline(request)
 
   def write():
     with _open() as conn:
@@ -1036,6 +1045,28 @@ async def ci_published(request: Request):
 @router.post("/ops/ci/failed")
 async def ci_failed(request: Request):
   return await _hint(request, "failed")
+
+
+@router.get("/ops/ci/certify")
+async def ci_certify(request: Request, pipeline: str = ""):
+  """For the publish step of *pipeline*, which waits for its signature: each build's
+  certification state and whether a pre-approval is in force. No reasons: the job
+  log is read by the admins of every community."""
+  pid = await _ci_pipeline(request, pipeline)
+
+  def read():
+    with _open() as conn:
+      bids = [r[0] for r in conn.execute("SELECT build_id FROM builds WHERE pipeline_id = ?"
+                                         " ORDER BY build_id", (pid,))]
+      cert = certifier.for_builds(conn, {(pid, b) for b in bids})
+      pre = replay.preapproval_at(conn, pid, db.now_ms()) is not None
+    builds = []
+    for b in bids:
+      c = cert.get((pid, b)) or {"state": "", "archs": []}
+      builds.append({"build_id": b, "state": c["state"],
+                     "archs": {a["arch"]: a["state"] for a in c["archs"]}})
+    return {"pipeline": pid, "preapproved": pre, "builds": builds}
+  return JSONResponse(await run_in_threadpool(read), headers={"Cache-Control": "no-store"})
 
 
 _logs_sent = {}   # job id → bytes taken (one backend process), for ci_logs.JOB_BYTES
