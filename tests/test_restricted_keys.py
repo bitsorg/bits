@@ -7,7 +7,7 @@ import unittest
 
 from bits.trust import signatures as trust
 
-_KEYS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "keys")
+_KEYS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "bits", "etc", "keys")
 
 
 class ShippedRestrictedKeyTest(unittest.TestCase):

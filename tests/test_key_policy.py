@@ -18,7 +18,7 @@ from bits.trust import signatures as trust
 from bits.errors import Refused
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_KEYS_DIR = os.path.join(_ROOT, "keys")
+_KEYS_DIR = os.path.join(_ROOT, "src", "bits", "etc", "keys")
 _ADMIN_KID = "265bf1902ea0d4d9"
 
 
@@ -179,6 +179,17 @@ class KeyPolicyDropDiagnosticTest(unittest.TestCase):
         self.assertEqual(len(entries), 1)
         self.assertFalse(w.called)
 
+
+class ShippedKeysTest(unittest.TestCase):
+    def test_the_shipped_keys_are_the_package_s_not_a_neighbour_s(self):
+        # Installed, bits_dir() is site-packages: a keys/ there may be anyone's.
+        from bits.paths import PACKAGE_DIR, bits_dir
+        dirs = trust.default_trust_dirs()
+        self.assertEqual(dirs[0], os.path.join(os.path.realpath(PACKAGE_DIR), "etc", "keys"))
+        self.assertNotIn(os.path.abspath(os.path.join(bits_dir(), "keys")), dirs)
+        self.assertIn("265bf1902ea0d4d9", trust.load_trusted_keys(dirs[:1]))
+        self.assertIsNotNone(trust.load_key_policy(dirs[:1]))
+        self.assertIn("512d56da4163ae97", trust.load_restricted_keys(dirs[:1]))
 
 if __name__ == "__main__":
     unittest.main()

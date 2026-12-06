@@ -11,8 +11,8 @@ Scheme (shared with the cvmfs-bits publish side): Ed25519, keys in PEM. The
 signature is a small JSON envelope carrying the algorithm and a key id so several
 public keys can be trusted at once (rotation) without changing the client.
 
-Trust anchor: Ed25519 *public* keys shipped with bits (the ``keys/`` directory
-next to the package) plus any dirs in $BITS_TRUST_KEYS. The private signing key
+Trust anchor: Ed25519 *public* keys shipped with bits (the package's ``etc/keys/``)
+plus any dirs in $BITS_TRUST_KEYS. The private signing key
 never ships; it stays with the release/CI or a bits-console-authorised user.
 """
 
@@ -32,7 +32,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from bits.errors import InvalidValue, Refused, ToolFailed
 from bits.files import write_atomic
 from bits.log import debug
-from bits.paths import bits_dir
+from bits.paths import ETC_DIR
 import datetime
 
 _ALG = "ed25519"
@@ -87,7 +87,7 @@ def load_public_key(data) -> Ed25519PublicKey:
 
 def default_trust_dirs() -> list:
   """Directories searched for trusted public keys, most-specific last."""
-  dirs = [os.path.join(bits_dir(), "keys")]
+  dirs = [os.path.join(ETC_DIR, "keys")]
   env = os.environ.get("BITS_TRUST_KEYS", "")
   dirs += [d for d in env.split(os.pathsep) if d]
   dirs.append(os.path.expanduser("~/.config/bits/keys"))
@@ -553,7 +553,7 @@ def _verified_entries(manifest_path, sig_path, dirs, accept_groups, now):
     from bits.log import warning
     warning("trust: signing key %s verified but is not authorised by "
             "key-policy.json for group(s) %s — %d entr(y/ies) dropped. If this is "
-            "unexpected, enrol the key in keys/key-policy.json.",
+            "unexpected, enrol the key in a trust dir's key-policy.json (bits' own: etc/keys/ in its package).",
             kid[:16], ", ".join(sorted(denied)), sum(denied.values()))
   return kid, entries
 

@@ -680,7 +680,7 @@ def add_build_arguments(subparsers, ctx):
   build_remote.add_argument("--sign-manifest", dest="signManifest", default=None, metavar="KEY.pem",
                             help=("After the build, sign the build manifest with this Ed25519 private key "
                                   "(PEM) so consumers can verify it for trusted reuse. Public verification "
-                                  "keys ship in bits/keys/."))
+                                  "keys ship in the package's etc/keys/."))
   build_remote.add_argument("--trust-manifest", dest="trustManifest", default=None, metavar="URL|PATH",
                             help=("Signed release manifest to trust as the authority for remote reuse. Its "
                                   "signature is verified against the shipped trust keys; a remote tarball is "

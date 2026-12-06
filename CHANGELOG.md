@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** The trusted public keys bits ships (and `key-policy.json`) are in the package, `src/bits/etc/keys/` (were `keys/` beside the `bits` script), so a pip-installed bits has them. An installed bits no longer trusts a `keys/` directory beside its package, in `site-packages`, which another package could have put there. `$BITS_TRUST_KEYS` and `~/.config/bits/keys` are read as before; a key added by hand to a checkout's old `keys/` is no longer read.
 
 # 0.8.0 — 2026-12-02
 ## Code reorganisation

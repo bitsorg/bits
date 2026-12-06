@@ -19,10 +19,14 @@ PACKAGE_DIR = dirname(os.path.realpath(__file__))
 # The shell scripts of a build: the template and what it runs or installs.
 SCRIPTS_DIR = join(PACKAGE_DIR, "build", "scripts")
 
+# What bits ships to read: the trusted keys. In the package, so a pip install has them
+# and nothing beside it is taken for bits' own.
+ETC_DIR = join(PACKAGE_DIR, "etc")
+
 
 def bits_dir():
-  """The directory bits runs from, where `bits`, keys/ and requirements.txt
-  are: the checkout (the parent of src/) or, installed, the package's parent."""
+  """The directory bits runs from, where `bits` and requirements.txt are: the
+  checkout (the parent of src/) or, installed, the package's parent."""
   parent = dirname(PACKAGE_DIR)
   return dirname(parent) if basename(parent) == "src" else parent
 

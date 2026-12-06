@@ -18,9 +18,9 @@ Generate a keypair (CI keeps the private PEM secret; commit only the public one)
 
 ```bash
 openssl genpkey -algorithm ed25519 -out bits-sign.pem            # private -> BITS_SIGN_KEY
-openssl pkey -in bits-sign.pem -pubout -out keys/public-key-26.0.pem   # public -> commit
+openssl pkey -in bits-sign.pem -pubout -out src/bits/etc/keys/public-key-26.0.pem   # public -> commit
 # sanity: the committed public key must match the CI private key
-openssl pkey -in bits-sign.pem -pubout | diff - keys/public-key-26.0.pem && echo "pair matches"
+openssl pkey -in bits-sign.pem -pubout | diff - src/bits/etc/keys/public-key-26.0.pem && echo "pair matches"
 ```
 
 ## Key rotation
@@ -58,7 +58,7 @@ group (the overall bits-admin key):
 
 The shipped `key-policy.json` includes `"default": []`, so the policy is
 **strict**: enrol every trusted signing key here (with its groups), or its signed
-entries are dropped by consumers. When you add a key to `keys/`, add it here too.
+entries are dropped by consumers. When you add a key to this directory, add it here too.
 
 When present, this is enforced both when signing (`bits sign` refuses to sign
 a group the key isn't authorised for) and by every consumer (`trusted_index`

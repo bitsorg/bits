@@ -239,7 +239,7 @@ Reuse from the remote archive (tier 3) is controlled by these `bits build` optio
   host that produced the archive; the private key never ships.
 - `--trust-manifest URL|PATH` — the signed release manifest a consumer trusts as
   the authority for archive reuse. Its signature is verified against the public
-  keys shipped in `bits/keys/` (plus `$BITS_TRUST_KEYS` and
+  keys shipped in `src/bits/etc/keys/` (plus `$BITS_TRUST_KEYS` and
   `~/.config/bits/keys`).
 - `--require-signed-reuse` (the default) — fail closed: a tarball fetched from
   the remote store is reused only when a trusted signed manifest lists its hash
@@ -377,7 +377,7 @@ Offline freshness: `--valid-days N` stamps an `expires` timestamp and
 `--source-commit SHA` (default `$CI_COMMIT_SHA`) records the certified commit. A
 consumer rejects a signed manifest whose `expires`
 has passed — fail-closed, so a stale manifest cannot be replayed offline. A
-manifest without `expires` never expires (backward compatible). See `keys/README.md`
+manifest without `expires` never expires (backward compatible). See `src/bits/etc/keys/README.md`
 for key rotation using the multi-key trust anchor.
 
 Certifier identity and authority:
@@ -408,10 +408,10 @@ Certifier identity and authority:
   Without a certifier token, the gate
   falls back to reading who approved the merge request (read-only bot token).
   Either way the certifier identity travels with the signature.
-- Per-key group binding: a `keys/key-policy.json` mapping `key_id -> [groups]`
+- Per-key group binding: a `key-policy.json` (shipped: `src/bits/etc/keys/`) mapping `key_id -> [groups]`
   restricts which groups each signing key may certify (`"*"` = overall key).
   Enforced both when signing and when a consumer verifies a manifest; with no
-  policy file there is no restriction. See `keys/README.md`.
+  policy file there is no restriction. See `src/bits/etc/keys/README.md`.
 
 Per-platform certification: the store is content-addressed **per
 architecture** — object identity is `(effective_architecture, hash)` — so
@@ -4089,7 +4089,7 @@ inbound-reachable service. In a store without bits-orchestrator, the manifests p
 `bits sign` with `--key`: the
 Ed25519 **private** key in a Protected + Masked CI/CD variable and the job limited
 to **protected** refs, so fork/MR pipelines never see it. Consumers verify with
-the **public** keys in `bits/keys/`; `keys/key-policy.json` says which key may sign
+the **public** keys in `src/bits/etc/keys/`; its `key-policy.json` says which key may sign
 for which group. See [Signing — `bits sign`](#signing--bits-sign).
 
 #### rsync / local filesystem
@@ -4249,7 +4249,7 @@ Without a write store (an `http(s)://` store alone is read-only), bits still fet
 
 `--remote-store bits-store+https://store.example.org/store` reads pre-built packages through bits-store's `tarballs` binding: bits asks for a build by its hash (`<arch>/<hash>`) and bits-store redirects to it, naming its file; bits never lists the store. The store token (`bits login`, `~/.bits/token`; over https, or plain http to this host only; never to the redirect) goes with every request; a token the store does not take is said once and dropped, and bits reads as anyone. A request that fails or gets a 5xx is tried 3 times; a download that fails is said, and the package built. The files are laid out as in any other store, so bits-store can serve an existing bucket as it is.
 
-As a `--write-store` (or `--remote-store …::rw`) it takes uploads with the store token only; bits stops at the start without one. A CI job keeps its token (from the console's `POST /ops/ci/store-token`, with the job's ID token) in a file of its own, named by `$BITS_STORE_TOKEN_FILE`, outside the build container. For each package bits writes the revision marker first (`/MANIFESTS/rev-index/<arch>/<pkg>/<version>-<revision>` at the service's root, write-once; a marker that cannot be written fails the package, so the token needs `PUT` there too), then the build: one PUT up to 5 GiB, parts of 1 GiB above, staged and promoted by bits-store. A hash that already holds a build keeps it, whatever its file name (bits-store keeps one build per hash), and the build manifest records the stored build's sha256, as its writer declared it. Revision markers are read with `?revisions`, never by listing. A build that may not be redistributed (`redistributable: sources|none`) goes to `/restricted/<arch>/<hash>` at the service's root instead, which bits-store keeps in a private bucket, apart for each community (the token's), and signs (arch, hash, community, file name, sha256); its revision marker is written as any other. Such an upload needs every write store to be a bits-store; one bits-store does not store (a token without the right, no such binding, its signer without its key) is kept on the host, with a warning. With a store token, reads look there after the store (first, for a build that may not be redistributed), and keep a build only when bits-store's signature verifies over the bytes downloaded and the community it names (`Bits-Object-Group`) with a key under a trust dir's `restricted/` (`keys/restricted/`, `$BITS_TRUST_KEYS/restricted/`; these keys sign nothing else); signed reuse then takes it without a signed manifest. Without such a key `/restricted` is neither read nor written. A token that may not read `/restricted` is not asked again in the run. The signature says only that a build of that community uploaded these bytes through bits-store: no certification, `--trust-groups` or withdrawal applies, and a bad build stays reusable until its object is deleted. The binding is at `/restricted` of the service's root. `bits publish`, `certify`, `sign`, `gc`, `store-stats` and `compliance` work on the bucket with its own keys (`b3://`) and refuse a `bits-store+` store.
+As a `--write-store` (or `--remote-store …::rw`) it takes uploads with the store token only; bits stops at the start without one. A CI job keeps its token (from the console's `POST /ops/ci/store-token`, with the job's ID token) in a file of its own, named by `$BITS_STORE_TOKEN_FILE`, outside the build container. For each package bits writes the revision marker first (`/MANIFESTS/rev-index/<arch>/<pkg>/<version>-<revision>` at the service's root, write-once; a marker that cannot be written fails the package, so the token needs `PUT` there too), then the build: one PUT up to 5 GiB, parts of 1 GiB above, staged and promoted by bits-store. A hash that already holds a build keeps it, whatever its file name (bits-store keeps one build per hash), and the build manifest records the stored build's sha256, as its writer declared it. Revision markers are read with `?revisions`, never by listing. A build that may not be redistributed (`redistributable: sources|none`) goes to `/restricted/<arch>/<hash>` at the service's root instead, which bits-store keeps in a private bucket, apart for each community (the token's), and signs (arch, hash, community, file name, sha256); its revision marker is written as any other. Such an upload needs every write store to be a bits-store; one bits-store does not store (a token without the right, no such binding, its signer without its key) is kept on the host, with a warning. With a store token, reads look there after the store (first, for a build that may not be redistributed), and keep a build only when bits-store's signature verifies over the bytes downloaded and the community it names (`Bits-Object-Group`) with a key under a trust dir's `restricted/` (bits' own `src/bits/etc/keys/restricted/`, `$BITS_TRUST_KEYS/restricted/`; these keys sign nothing else); signed reuse then takes it without a signed manifest. Without such a key `/restricted` is neither read nor written. A token that may not read `/restricted` is not asked again in the run. The signature says only that a build of that community uploaded these bytes through bits-store: no certification, `--trust-groups` or withdrawal applies, and a bad build stays reusable until its object is deleted. The binding is at `/restricted` of the service's root. `bits publish`, `certify`, `sign`, `gc`, `store-stats` and `compliance` work on the bucket with its own keys (`b3://`) and refuse a `bits-store+` store.
 
 Signed reuse reads the signed common manifests from the service's root: `https://store.example.org/MANIFESTS/common-manifest-<arch>.json`, which bits-store serves from a binding `/MANIFESTS` (key prefix `MANIFESTS`, the same bucket). Without one, or with bits-store under a path of a proxy (`https://host/bits/store`), give `--trust-manifest`.
 
