@@ -40,7 +40,6 @@ but are not enforced by CI.
 |------|---------|
 | `bits` | Bash entry point; handles environment sub-commands, delegates build to `bitsBuild` |
 | `bitsBuild` | Python entry point; calls `main()` of `src/bits/cli.py`, which dispatches all build sub-commands |
-| `bitsDoctor` | Thin wrapper calling `bitsBuild doctor` |
 | `bitsStore` | `bits store` — S3 store inspection, verification, deletion, `gc`, `stats`, `upload` |
 | `bitsModules` | Module listing on CVMFS through the serving catalog (used by `bits` with `BITS_CATALOG_LISTING=1`) |
 | `aliBuild` | Backward-compatible wrapper: sets the ALICE defaults and execs `bits` |

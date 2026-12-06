@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** The script `bitsDoctor` is removed: it only ran `bits doctor`, which is the command to use.
 - **[Change]** The script `bitsDeps` is removed: it only ran `bits deps`, which is the command to use.
 - **[Fix]** Orchestrator: a build whose pipeline failed right after handing it over (its publish refused, say) is certified once pre-approved, as one whose pipeline runs or succeeded, if it was recorded within the day a build waits for its pre-approval, or later while a pre-approval of its pipeline is in force (the console's Retry asks for one). It was never taken up, so its pipeline's packages stayed unsigned and every re-run's publish was refused again. A cancelled pipeline's build is still not.
 - **[Feature]** bits-console backend: a community's admins read bits-store's Store page views of their own builds (`GET /store-admin/{summary,objects,object,withdrawn}`): a gated binding's folder of their communities only (objects under it, an object in it, its withdrawals, its counts by architecture), each with a minute's admin token allowed that view alone; the rest, and every action, stays an overall admin's. `GET /me` lists the views a user may read (`store_views`), so the console shows the page to them.
