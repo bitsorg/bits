@@ -183,7 +183,7 @@ class SystemCheckEnvTest(unittest.TestCase):
 
 class DoctorTest(unittest.TestCase):
   def test_a_package_is_looked_up_in_every_store(self):
-    from bits import doctor
+    from bits.commands.doctor import checks as doctor
     answers = {"https://a": (doctor.WARN, "not found"), "https://b": (doctor.PASS, "available")}
     with patch.object(doctor, "_probe_tarball_in_store", side_effect=lambda s, a, u, i: answers[u]):
       self.assertEqual(doctor._probe_in_stores({}, ARCH, "https://a,https://b"),

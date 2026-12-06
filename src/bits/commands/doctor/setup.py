@@ -16,8 +16,9 @@ import shutil
 import subprocess
 import sys
 
-from bits.doctor import (PASS, FAIL, WARN, SKIP, _check_compiler, check_read_store,
-                                 _check_disk_space, _check_host_tool, _check_store)
+from bits.commands.doctor.checks import (
+  PASS, FAIL, WARN, SKIP, _check_compiler, check_read_store,
+  _check_disk_space, _check_host_tool, _check_store)
 
 # (import name, pip name). yaml/requests/jinja2 are imported at startup, so bits
 # cannot even reach doctor without them; listed for completeness.

@@ -23,11 +23,11 @@ REVIEWED = {
   "arch.py": 1, "args.py": 2, "build/download.py": 3, "build/failure.py": 1,
   "build/pypi_index.py": 1, "build/reuse_symlinks.py": 1, "build/run.py": 3,
   "build/sandbox.py": 2, "build/scheduling/memory.py": 2, "build/scheduling/nice_ladder.py": 1,
-  "build/workarea.py": 2, "commands/deps.py": 3, "commands/doctor.py": 2, "commands/rpm.py": 3,
+  "build/workarea.py": 2, "commands/deps.py": 3, "commands/doctor/checks.py": 15,
+  "commands/doctor/command.py": 2, "commands/doctor/setup.py": 1, "commands/rpm.py": 3,
   "commands/upgrade.py": 1, "commands/verify.py": 1, "cvmfs/catalog.py": 1, "cvmfs/preload.py": 1,
-  "cvmfs/publish.py": 9, "cvmfs/stage_cmd.py": 1, "doctor.py": 15, "doctor_setup.py": 1,
-  "manifest.py": 1, "monitoring/host.py": 2, "recipes/reader.py": 1, "scm/git.py": 2,
-  "scm/sl.py": 2, "store/sync.py": 11, "version.py": 1,
+  "cvmfs/publish.py": 9, "cvmfs/stage_cmd.py": 1, "manifest.py": 1, "monitoring/host.py": 2,
+  "recipes/reader.py": 1, "scm/git.py": 2, "scm/sl.py": 2, "store/sync.py": 11, "version.py": 1,
 }
 
 

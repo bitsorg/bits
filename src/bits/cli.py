@@ -52,7 +52,7 @@ try:
   from bits.cvmfs.import_cmd import doImport
   from bits.cvmfs.path import doCvmfsPath
   from bits.commands.deps import doDeps
-  from bits.commands.doctor import doDoctor
+  from bits.commands.doctor.command import doDoctor
   from bits.commands.init import doInit, is_group_checkout
   from bits.commands.prune import doCleanup
   from bits.commands.publish import doPublish

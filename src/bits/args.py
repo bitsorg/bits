@@ -273,7 +273,7 @@ def doParseArgs():
   from bits.cvmfs.import_cmd import add_import_arguments
   from bits.cvmfs.path import add_cvmfs_path_arguments
   from bits.commands.deps import add_deps_arguments
-  from bits.commands.doctor import add_doctor_arguments
+  from bits.commands.doctor.command import add_doctor_arguments
   from bits.commands.init import add_init_arguments
   from bits.commands.prune import add_prune_arguments
   from bits.commands.publish import add_publish_arguments

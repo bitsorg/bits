@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The `bits doctor` command: run the checks of doctor.py on this machine, on a
+"""The `bits doctor` command: run the checks of checks.py and setup.py on this machine, on a
 store or on a package, and print what they found."""
 
 import json
@@ -17,7 +17,7 @@ from bits.cmd import DockerRunner, getstatusoutput
 from bits.recipes.defaults import (
     incompatibleFlavorDefaults, parseDefaults, readDefaults, validateDefaults)
 from bits.errors import BitsError
-from bits.doctor import (
+from bits.commands.doctor.checks import (
     CheckResult, FAIL, PASS, SKIP, WARN, _COLOUR, _RESET, _run_check_store_checks,
     _run_runner_checks, checkPreferSystem, checkRequirements, prunePaths, systemInfo)
 from bits.log import banner, error, info, logger, warning
@@ -280,7 +280,7 @@ def doDoctor(args, parser):
 
   # ── No packages: check that this machine is set up to run bits ───────────
   if not args.packages and not getattr(args, "checkStore", False):
-    from bits.doctor_setup import run_setup_checks
+    from bits.commands.doctor.setup import run_setup_checks
     arch = getattr(args, "architecture", "")
     checks = run_setup_checks(args)
     n_fail = sum(1 for _, s, _ in checks if s == FAIL)

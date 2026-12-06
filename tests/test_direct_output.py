@@ -19,7 +19,7 @@ import bits
 STDOUT = {
   "args.py": 1, "build/checksums.py": 4, "build/scheduling/scheduler.py": 1,
   "build/workarea.py": 1, "checksum.py": 1, "cli.py": 5, "commands/brew.py": 1,
-  "commands/checksums.py": 4, "commands/doctor.py": 16, "commands/sbom.py": 1,
+  "commands/checksums.py": 4, "commands/doctor/command.py": 16, "commands/sbom.py": 1,
   "commands/stats.py": 4, "commands/status.py": 8, "commands/trace.py": 3, "commands/use.py": 8,
   "commands/verify.py": 20, "commands/view.py": 1, "cvmfs/catalog.py": 1,
   "cvmfs/inspection.py": 18, "cvmfs/path.py": 1, "cvmfs/preload.py": 4, "cvmfs/publish.py": 4,

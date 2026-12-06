@@ -56,7 +56,7 @@ but are not enforced by CI.
 | `src/bits/deps.py` | DOT/PDF dependency graph generation via Graphviz |
 | `src/bits/commands/` | One module per command: `bits NAME` is `commands/NAME.py`; `shared_options.py` holds the options several commands share. The commands of `cvmfs/` and `compliance/` are in those packages |
 | `src/bits/commands/init.py` | `bits init` — writable development checkouts |
-| `src/bits/doctor.py` | `bits doctor` — system-requirements checking |
+| `src/bits/commands/doctor/` (`command.py`, `checks.py`, `setup.py`) | `bits doctor` — system-requirements checking |
 | `src/bits/commands/clean.py` | `bits clean` — stale artifact removal from temporary build area |
 | `src/bits/cleanup.py` | `bits prune` — LRU + disk-pressure eviction from persistent workDir; sentinel management |
 | `src/bits/publish.py` | `bits publish` — copy, relocate and hand a package to cvmfs-prepub; bulk manifest upload to the S3 store; `bits certify` |
