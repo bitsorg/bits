@@ -29,94 +29,94 @@ _MODULERC_NAMES = ("modulerc", ".modulerc", ".version")
 
 
 def _list_modules(modulepath):
-    """Enumerate ``<name>/<version>`` module ids under a modulepath directory.
+  """Enumerate ``<name>/<version>`` module ids under a modulepath directory.
 
-    Hidden files and modulerc/version control files are skipped; the directory
-    tree below *modulepath* maps to the module name, the leaf file to the version.
-    """
-    ids = []
-    for root, _dirs, files in os.walk(modulepath):
-        rel = os.path.relpath(root, modulepath)
-        name = "" if rel == "." else rel
-        for fname in files:
-            if fname.startswith(".") or fname in _MODULERC_NAMES:
-                continue
-            ids.append("%s/%s" % (name, fname) if name else fname)
-    return sorted(ids)
+  Hidden files and modulerc/version control files are skipped; the directory
+  tree below *modulepath* maps to the module name, the leaf file to the version.
+  """
+  ids = []
+  for root, _dirs, files in os.walk(modulepath):
+    rel = os.path.relpath(root, modulepath)
+    name = "" if rel == "." else rel
+    for fname in files:
+      if fname.startswith(".") or fname in _MODULERC_NAMES:
+        continue
+      ids.append("%s/%s" % (name, fname) if name else fname)
+  return sorted(ids)
 
 
 def doImport(args, parser):
-    """Drive `bits import`. Raises BitsError on refusal or error."""
-    out_root = getattr(args, "importOut", None) or os.path.join(
-        args.workDir, "MODULES")
-    arch = args.architecture or "unknown"
-    label = getattr(args, "importLabel", None) or "import"
-    alias_path = getattr(args, "importAliases", None)
-    alias = AliasMap.load(alias_path) if alias_path else AliasMap()
-    force = bool(getattr(args, "importForce", False))
+  """Drive `bits import`. Raises BitsError on refusal or error."""
+  out_root = getattr(args, "importOut", None) or os.path.join(
+      args.workDir, "MODULES")
+  arch = args.architecture or "unknown"
+  label = getattr(args, "importLabel", None) or "import"
+  alias_path = getattr(args, "importAliases", None)
+  alias = AliasMap.load(alias_path) if alias_path else AliasMap()
+  force = bool(getattr(args, "importForce", False))
 
-    manifest = getattr(args, "importManifest", None)
-    modulepath = getattr(args, "importModulepath", None)
+  manifest = getattr(args, "importManifest", None)
+  modulepath = getattr(args, "importModulepath", None)
 
-    # Trusted mode: harvest a bits-built deployment directly (no modulecmd) and
-    # re-anchor its own modulefiles to the absolute Packages root.
-    if getattr(args, "importTrusted", False):
-        from bits.cvmfs.importer import import_trusted_release
-        install_base = getattr(args, "importInstallBase", None)
-        if not (modulepath and install_base):
-            raise BitsError("import --trusted needs --modulepath <modules-tree> and "
-                            "--install-base <Packages-root>")
-        result = import_trusted_release(modulepath, install_base, arch, out_root,
-                                        label=label, force=force)
-        if result["build_id"] is None:
-            raise BitsError("import: release is not closed; missing deps: %s"
-                            % ", ".join(result["dangling"]))
-        info("import: build_id %s", result["build_id"])
-        info("import: wrote %d module(s) under %s", len(result["written"]),
-             os.path.join(out_root, result["build_id"], arch))
-        return
-
-    if manifest:
-        try:
-            with open(manifest) as fh:
-                corpus = corpus_from_manifest(json.load(fh))
-        except Exception as exc:
-            raise BitsError("import: cannot read manifest %s: %s" % (manifest, exc)) from exc
-        if not corpus:
-            raise BitsError("import: manifest %s contained no packages" % manifest)
-    elif modulepath:
-        if not os.path.isdir(modulepath):
-            raise BitsError("import: modulepath %s does not exist" % modulepath)
-        corpus = {}
-        for mid in _list_modules(modulepath):
-            entry = harvest_display(mid, modulepath)
-            if entry is not None:
-                corpus[mid] = entry
-        if not corpus:
-            raise BitsError("import: no modules harvested from %s "
-                            "(is environment-modules installed?)" % modulepath)
-    else:
-        raise BitsError("import: provide --manifest <file> or --modulepath <dir>")
-
-    result = import_release(corpus, label, arch, out_root, alias=alias,
-                            abi_tag=(args.architecture or ""), force=force)
-
-    if result["dangling"] and not force:
-        raise BitsError("import: release is not closed; these dependencies are "
-                        "missing from the set: %s" % ", ".join(result["dangling"]),
-                        hint="Import the missing packages too, add aliases, or re-run with "
-                             "--force to stamp an open set anyway.")
-
+  # Trusted mode: harvest a bits-built deployment directly (no modulecmd) and
+  # re-anchor its own modulefiles to the absolute Packages root.
+  if getattr(args, "importTrusted", False):
+    from bits.cvmfs.importer import import_trusted_release
+    install_base = getattr(args, "importInstallBase", None)
+    if not (modulepath and install_base):
+      raise BitsError("import --trusted needs --modulepath <modules-tree> and "
+                      "--install-base <Packages-root>")
+    result = import_trusted_release(modulepath, install_base, arch, out_root,
+                                    label=label, force=force)
+    if result["build_id"] is None:
+      raise BitsError("import: release is not closed; missing deps: %s"
+                      % ", ".join(result["dangling"]))
     info("import: build_id %s", result["build_id"])
-    info("import: wrote %d module(s) under %s",
-         len(result["written"]),
+    info("import: wrote %d module(s) under %s", len(result["written"]),
          os.path.join(out_root, result["build_id"], arch))
+    return
 
-    if alias_path:
-        gaps = alias.unmapped([mid.split("/", 1)[0] for mid in corpus])
-        if gaps:
-            warning("import: %d name(s) had no bits alias and were passed "
-                    "through unchanged: %s", len(gaps), ", ".join(gaps))
+  if manifest:
+    try:
+      with open(manifest) as fh:
+        corpus = corpus_from_manifest(json.load(fh))
+    except Exception as exc:
+      raise BitsError("import: cannot read manifest %s: %s" % (manifest, exc)) from exc
+    if not corpus:
+      raise BitsError("import: manifest %s contained no packages" % manifest)
+  elif modulepath:
+    if not os.path.isdir(modulepath):
+      raise BitsError("import: modulepath %s does not exist" % modulepath)
+    corpus = {}
+    for mid in _list_modules(modulepath):
+      entry = harvest_display(mid, modulepath)
+      if entry is not None:
+        corpus[mid] = entry
+    if not corpus:
+      raise BitsError("import: no modules harvested from %s "
+                      "(is environment-modules installed?)" % modulepath)
+  else:
+    raise BitsError("import: provide --manifest <file> or --modulepath <dir>")
+
+  result = import_release(corpus, label, arch, out_root, alias=alias,
+                          abi_tag=(args.architecture or ""), force=force)
+
+  if result["dangling"] and not force:
+    raise BitsError("import: release is not closed; these dependencies are "
+                    "missing from the set: %s" % ", ".join(result["dangling"]),
+                    hint="Import the missing packages too, add aliases, or re-run with "
+                         "--force to stamp an open set anyway.")
+
+  info("import: build_id %s", result["build_id"])
+  info("import: wrote %d module(s) under %s",
+       len(result["written"]),
+       os.path.join(out_root, result["build_id"], arch))
+
+  if alias_path:
+    gaps = alias.unmapped([mid.split("/", 1)[0] for mid in corpus])
+    if gaps:
+      warning("import: %d name(s) had no bits alias and were passed "
+              "through unchanged: %s", len(gaps), ", ".join(gaps))
 
 
 def add_import_arguments(subparsers, ctx):

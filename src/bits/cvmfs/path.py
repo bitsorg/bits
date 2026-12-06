@@ -37,104 +37,104 @@ from bits.cvmfs.layout import (
 # empty — it is a best-effort, version-level pre-check (the reserve itself is
 # documented as such). {tag} and {version} both map to the version segment.
 def _expand(tmpl, subst):
-    for key, val in subst.items():
-        tmpl = tmpl.replace("{%s}" % key, val)
-    return tmpl
+  for key, val in subst.items():
+    tmpl = tmpl.replace("{%s}" % key, val)
+  return tmpl
 
 
 def doCvmfsPath(args, parser):
-    """Resolve and print the CVMFS publish path for one package.
+  """Resolve and print the CVMFS publish path for one package.
 
-    The path is printed to stdout. Aborts via dieOnError when
-    the group declares no CVMFS prefix or a non-admin path is requested without
-    a login.
-    """
-    from bits.recipes.repo_provider import resolve_config_dir
-    resolve_config_dir(args)
+  The path is printed to stdout. Aborts via dieOnError when
+  the group declares no CVMFS prefix or a non-admin path is requested without
+  a login.
+  """
+  from bits.recipes.repo_provider import resolve_config_dir
+  resolve_config_dir(args)
 
-    # Load the defaults profile exactly like `bits status` — only the group's
-    # system: block (templates) is consulted; no recipe/version resolution.
-    defaults_reader = lambda: readDefaults(
-        args.configDir, args.defaults, parser.error, args.architecture)
-    err, _overrides, _taps, defaults_meta = parseDefaults(
-        args.disable, defaults_reader, debug, args.architecture, args.configDir)
-    dieOnError(err, err)
-    # Fold --set values into the variables exactly as the build does, so an
-    # explicit --set release=LCG_110 reaches the {release} segment.
-    defaults_meta = dict(defaults_meta or {})
-    defaults_meta["variables"] = resolve_variables(
-        defaults_meta.get("variables"), getattr(args, "flavours", None) or {},
-        args.architecture, args.defaults)
+  # Load the defaults profile exactly like `bits status` — only the group's
+  # system: block (templates) is consulted; no recipe/version resolution.
+  defaults_reader = lambda: readDefaults(
+      args.configDir, args.defaults, parser.error, args.architecture)
+  err, _overrides, _taps, defaults_meta = parseDefaults(
+      args.disable, defaults_reader, debug, args.architecture, args.configDir)
+  dieOnError(err, err)
+  # Fold --set values into the variables exactly as the build does, so an
+  # explicit --set release=LCG_110 reaches the {release} segment.
+  defaults_meta = dict(defaults_meta or {})
+  defaults_meta["variables"] = resolve_variables(
+      defaults_meta.get("variables"), getattr(args, "flavours", None) or {},
+      args.architecture, args.defaults)
 
-    tmpls = resolve_cvmfs_templates(
-        defaults_meta, getattr(args, "prefix", None) or None)
-    dieOnError(tmpls is None,
-               "no CVMFS root: the loaded defaults declare no system.prefix and "
-               "no --prefix fallback was given; cannot resolve a publish path")
+  tmpls = resolve_cvmfs_templates(
+      defaults_meta, getattr(args, "prefix", None) or None)
+  dieOnError(tmpls is None,
+             "no CVMFS root: the loaded defaults declare no system.prefix and "
+             "no --prefix fallback was given; cannot resolve a publish path")
 
-    # Effective root: admins publish under the group prefix; users publish under
-    # <user_prefix>/<login>. This mirrors the publish loop (IS_ADMIN + user_prefix).
-    if args.admin:
-        root = tmpls["prefix"].rstrip("/")
-    else:
-        dieOnError(not args.login,
-                   "--login is required to resolve a non-admin (user) path")
-        root = tmpls["user_prefix"].rstrip("/") + "/" + args.login
+  # Effective root: admins publish under the group prefix; users publish under
+  # <user_prefix>/<login>. This mirrors the publish loop (IS_ADMIN + user_prefix).
+  if args.admin:
+    root = tmpls["prefix"].rstrip("/")
+  else:
+    dieOnError(not args.login,
+               "--login is required to resolve a non-admin (user) path")
+    root = tmpls["user_prefix"].rstrip("/") + "/" + args.login
 
-    kind = args.kind or ("packages" if tmpls.get("packages") else "releases")
-    tmpl = {"releases": tmpls["path"],
-            "packages": tmpls.get("packages") or tmpls["path"],
-            "modules":  tmpls["modules"],
-            "shared":   tmpls["shared"]}[kind]
+  kind = args.kind or ("packages" if tmpls.get("packages") else "releases")
+  tmpl = {"releases": tmpls["path"],
+          "packages": tmpls.get("packages") or tmpls["path"],
+          "modules":  tmpls["modules"],
+          "shared":   tmpls["shared"]}[kind]
 
-    # {release} is resolved exactly as the build does, so the reserved namespace
-    # matches the published path. It is derived from the same inputs: an explicit
-    # non-trunk release: in the defaults, else the recipe dir's branch name, else
-    # main (which collapses out of the path). We read the branch the same way
-    # build/run.py does (empty when detached / no branch, e.g. in CI) and hand the raw
-    # basename to resolve_release, which strips -patches and applies the trunk rule.
-    # Non-zero exit (detached / not a git checkout) = no branch; git's error text
-    # must never become the {release} segment.
-    _err, _value = git(("symbolic-ref", "-q", "HEAD"),
-                       directory=args.configDir, check=False)
-    _branch_basename = re.sub("refs/heads/", "", _value) if _err == 0 else ""
-    tmpl = bake_release(
-        tmpl, path_release(resolve_release(defaults_meta, _branch_basename)))
-    # {day} baked identically to the build so the reserved path matches the
-    # published one (see layout.resolve_day for the auto-weekday / --day rule).
-    tmpl = bake_day(tmpl, resolve_day(defaults_meta, getattr(args, "day", None)))
-    try:
-        tmpl = bake_variables(tmpl, defaults_meta.get("variables"))   # as the build
-    except ValueError as exc:
-        dieOnError(True, str(exc))
+  # {release} is resolved exactly as the build does, so the reserved namespace
+  # matches the published path. It is derived from the same inputs: an explicit
+  # non-trunk release: in the defaults, else the recipe dir's branch name, else
+  # main (which collapses out of the path). We read the branch the same way
+  # build/run.py does (empty when detached / no branch, e.g. in CI) and hand the raw
+  # basename to resolve_release, which strips -patches and applies the trunk rule.
+  # Non-zero exit (detached / not a git checkout) = no branch; git's error text
+  # must never become the {release} segment.
+  _err, _value = git(("symbolic-ref", "-q", "HEAD"),
+                     directory=args.configDir, check=False)
+  _branch_basename = re.sub("refs/heads/", "", _value) if _err == 0 else ""
+  tmpl = bake_release(
+      tmpl, path_release(resolve_release(defaults_meta, _branch_basename)))
+  # {day} baked identically to the build so the reserved path matches the
+  # published one (see layout.resolve_day for the auto-weekday / --day rule).
+  tmpl = bake_day(tmpl, resolve_day(defaults_meta, getattr(args, "day", None)))
+  try:
+    tmpl = bake_variables(tmpl, defaults_meta.get("variables"))   # as the build
+  except ValueError as exc:
+    dieOnError(True, str(exc))
 
-    # {family} is per-package and unknown before the build, so it collapses to
-    # empty — the templates use the trailing-slash form {family}{pkg}.
-    _fam = getattr(args, "family", None)
-    subst = {
-        "prefix":      root,
-        "pkg":         args.package or "",
-        "tag":         args.version or "",
-        "version":     args.version or "",
-        "revision":    "",
-        "platform":    args.platform or "",
-        # The build-qualified arch the build would use (e.g. x86_64-el9-gcc14-opt).
-        "arch":        compute_combined_arch(defaults_meta, args.defaults,
-                                             args.architecture),
-        "install_dir": args.installDir or "",
-        "commit":      "",
-        "user":        args.login or "",
-        "family":      (_fam + "/") if _fam else "",
-    }
-    # Expand the remaining tokens literally — do NOT normalise/collapse slashes:
-    # the publish pipeline expands the same .meta.json template literally, so the
-    # reserve path this produces must match it byte-for-byte. ({release} is already
-    # baked/collapsed above by the shared bake_release, exactly as the build does.)
-    path = _expand(tmpl, subst)
-    left = re.search(r"\{\w+\}", path)
-    dieOnError(bool(left), "unresolved %s in CVMFS path %s"
-               % (left.group(0) if left else "", path))
-    print(path)
+  # {family} is per-package and unknown before the build, so it collapses to
+  # empty — the templates use the trailing-slash form {family}{pkg}.
+  _fam = getattr(args, "family", None)
+  subst = {
+      "prefix":      root,
+      "pkg":         args.package or "",
+      "tag":         args.version or "",
+      "version":     args.version or "",
+      "revision":    "",
+      "platform":    args.platform or "",
+      # The build-qualified arch the build would use (e.g. x86_64-el9-gcc14-opt).
+      "arch":        compute_combined_arch(defaults_meta, args.defaults,
+                                           args.architecture),
+      "install_dir": args.installDir or "",
+      "commit":      "",
+      "user":        args.login or "",
+      "family":      (_fam + "/") if _fam else "",
+  }
+  # Expand the remaining tokens literally — do NOT normalise/collapse slashes:
+  # the publish pipeline expands the same .meta.json template literally, so the
+  # reserve path this produces must match it byte-for-byte. ({release} is already
+  # baked/collapsed above by the shared bake_release, exactly as the build does.)
+  path = _expand(tmpl, subst)
+  left = re.search(r"\{\w+\}", path)
+  dieOnError(bool(left), "unresolved %s in CVMFS path %s"
+             % (left.group(0) if left else "", path))
+  print(path)
 
 
 def add_cvmfs_path_arguments(subparsers, ctx):
