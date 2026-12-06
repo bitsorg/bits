@@ -78,7 +78,7 @@ import time
 import subprocess
 
 from bits.monitoring import host as _bits_monitor
-from collections import OrderedDict as _OD, deque
+from collections import deque
 import atexit
 import threading as _threading
 
@@ -2444,7 +2444,7 @@ def resolve_defaults_variables(meta, args, branch_basename):
   if exported:
     # An empty `env:` block parses to None, so setdefault would keep it None.
     if not isinstance(meta.get("env"), dict):
-      meta["env"] = _OD()
+      meta["env"] = OrderedDict()
     for _k, _v in exported.items():
       meta["env"][_k] = _v
 

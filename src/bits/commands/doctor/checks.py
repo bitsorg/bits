@@ -479,7 +479,7 @@ def _run_check_store_checks(args, specs: dict, own: set,
   Returns ``[(name, status, detail), ...]``.
   """
   # Lazy import — bits.build.run is heavy (jinja2, analytics, slow init).
-  from bits.hashing import store_hashes as _storeHashes
+  from bits.hashing import store_hashes
 
   store_url = (getattr(args, "remote_store", "") or "").rstrip("/")
   arch      = getattr(args, "architecture", "")
@@ -506,7 +506,7 @@ def _run_check_store_checks(args, specs: dict, own: set,
   # dependencies before dependents, as returned by get_package_list).
   for pkg in list(specs.keys()):
     try:
-      _storeHashes(pkg, specs, considerRelocation=False)
+      store_hashes(pkg, specs, considerRelocation=False)
     except Exception:
       pass  # leave spec without remote_hashes; probe will WARN
 

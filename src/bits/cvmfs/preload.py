@@ -21,9 +21,9 @@ import re
 import shlex
 import tarfile
 
-from bits.cvmfs import preload_bundle as B
+from bits.cvmfs import preload_bundle
 from bits.errors import InvalidValue
-from bits.cvmfs import inspection as I
+from bits.cvmfs import inspection
 import fnmatch
 import subprocess
 import tempfile
@@ -125,12 +125,12 @@ def resolve_tests(cfg_pkg, recipe_spec):
 
 def bundle_exists(pkg_dir, exe):
   """True if ``<pkg_dir>/<dir(exe)>/.cvmfsbundle-<base(exe)>`` already exists."""
-  return os.path.exists(os.path.join(pkg_dir, B.bundle_path_for(exe)))
+  return os.path.exists(os.path.join(pkg_dir, preload_bundle.bundle_path_for(exe)))
 
 
 def discover_archs(cvmfs_root):
   """Deployed platforms under *cvmfs_root* (reuses cvmfs.inspection)."""
-  return I.list_platforms(cvmfs_root)
+  return inspection.list_platforms(cvmfs_root)
 
 
 def package_dir(cvmfs_root, arch, pkg, verrev):
@@ -144,7 +144,7 @@ def package_versions(cvmfs_root, arch, pkg, want=None):
   *want* is an optional list of version globs (from config ``versions:``); a
   bare version matches its ``<version>-<rev>`` dir too (``5.9.1`` ⇒ ``5.9.1-1``).
   """
-  vers = I.list_packages(cvmfs_root, arch).get(pkg, [])
+  vers = inspection.list_packages(cvmfs_root, arch).get(pkg, [])
   if want:
     vers = [v for v in vers
             if any(fnmatch.fnmatch(v, w) or fnmatch.fnmatch(v, w + "-*")
@@ -203,10 +203,10 @@ def assemble_bundles(traces, repo_root, staging_dir):
   """
   staged = []
   for trigger_abs, opened_abs in traces:
-    tar_rel, spec = B.build_bundle(trigger_abs, opened_abs, repo_root)
+    tar_rel, spec = preload_bundle.build_bundle(trigger_abs, opened_abs, repo_root)
     if not tar_rel:
       continue
-    B.stage_bundle(staging_dir, tar_rel, spec)
+    preload_bundle.stage_bundle(staging_dir, tar_rel, spec)
     staged.append(tar_rel)
   return sorted(staged)
 
@@ -319,7 +319,7 @@ def sweep(cvmfs_root, config, recipe_reader, staging_dir,
   only in tests). Returns the sorted list of staged bundle tar-paths.
   """
   log = log or (lambda *a: None)
-  repo_root = repo_root or B.repo_root_of(cvmfs_root)
+  repo_root = repo_root or preload_bundle.repo_root_of(cvmfs_root)
   if not repo_root:
     raise InvalidValue("not a /cvmfs/<repo>/… path: %s" % cvmfs_root)
   archs = config.get("arch") or discover_archs(cvmfs_root)
@@ -337,12 +337,12 @@ def sweep(cvmfs_root, config, recipe_reader, staging_dir,
             log("skip %s/%s %s (bundle exists)", arch, verrev, exe)
             continue
           exe_abs = os.path.join(pdir, exe)
-          tar_rel, spec = B.build_bundle(exe_abs, tracer(pdir, exe, args),
+          tar_rel, spec = preload_bundle.build_bundle(exe_abs, tracer(pdir, exe, args),
                                          repo_root)
           if not tar_rel:
             log("empty %s/%s %s (no in-repo opens)", arch, verrev, exe)
             continue
-          B.stage_bundle(staging_dir, tar_rel, spec)
+          preload_bundle.stage_bundle(staging_dir, tar_rel, spec)
           staged.append(tar_rel)
           log("staged %s", tar_rel)
   return sorted(staged)
@@ -356,7 +356,7 @@ def _sweep_packages(cvmfs_root, arch, config, recipe_reader):
     for name, cfg_pkg in pkgs.items():
       yield name, cfg_pkg
     return
-  for name in sorted(I.list_packages(cvmfs_root, arch)):
+  for name in sorted(inspection.list_packages(cvmfs_root, arch)):
     if recipe_tests(recipe_reader(name)):
       yield name, None
 

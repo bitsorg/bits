@@ -640,8 +640,8 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
     raise MalformedUrl(source)
   protocol = match.group(1)
   if protocol not in downloadHandlers:
-    from bits.log import die_on_error as _dieOnError
-    _dieOnError(True,
+    from bits.log import die_on_error
+    die_on_error(True,
       "Unsupported protocol %r in source URL.\n"
       "  Supported protocols: %s\n"
       "  URL: %s" % (protocol, ", ".join(sorted(downloadHandlers)), source))

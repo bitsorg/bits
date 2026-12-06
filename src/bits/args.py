@@ -700,9 +700,9 @@ def _finalise_docker(args, parser):
     if getattr(args, "dockerPlatform", None) == "native":
       args.dockerPlatform = None
     elif not getattr(args, "dockerPlatform", None):
-      from bits.arch import docker_platform_for_arch, detect_host_arch as _detectArch
+      from bits.arch import docker_platform_for_arch, detect_host_arch
       target_plat = docker_platform_for_arch(args.architecture)
-      host_plat   = docker_platform_for_arch(_detectArch())
+      host_plat   = docker_platform_for_arch(detect_host_arch())
       if target_plat and target_plat != host_plat:
         args.dockerPlatform = target_plat
       else:
