@@ -23,6 +23,11 @@ import tarfile
 
 from bits.cvmfs import preload_bundle as B
 from bits.errors import InvalidValue
+from bits.cvmfs import inspection as I
+import fnmatch
+import subprocess
+import tempfile
+import argparse
 
 # open("/path", ...) = <ret> / openat(AT_FDCWD, "/path", ...) = <ret> — capture
 # the path AND the syscall return so failed probes (= -1 ENOENT) are dropped.
@@ -125,7 +130,6 @@ def bundle_exists(pkg_dir, exe):
 
 def discover_archs(cvmfs_root):
   """Deployed platforms under *cvmfs_root* (reuses cvmfs.inspection)."""
-  from bits.cvmfs import inspection as I
   return I.list_platforms(cvmfs_root)
 
 
@@ -140,8 +144,6 @@ def package_versions(cvmfs_root, arch, pkg, want=None):
   *want* is an optional list of version globs (from config ``versions:``); a
   bare version matches its ``<version>-<rev>`` dir too (``5.9.1`` ⇒ ``5.9.1-1``).
   """
-  import fnmatch
-  from bits.cvmfs import inspection as I
   vers = I.list_packages(cvmfs_root, arch).get(pkg, [])
   if want:
     vers = [v for v in vers
@@ -223,7 +225,6 @@ def build_trace_script(pkg_dir, exe, args, log_path):
   ``strace -f -e trace=open,openat``. No ``set -u``: init.sh references unset
   vars by design. Returns the script text.
   """
-  import shlex
   exe_abs = os.path.join(pkg_dir, exe)
   quoted = " ".join(shlex.quote(a) for a in (args or []))
   return "\n".join([
@@ -262,7 +263,6 @@ _TRACE_TIMEOUT = 300
 
 def _trace_native(pkg_dir, exe, args, log_dir):
   """Run the trace script on the host; return the strace log text ("" on error)."""
-  import subprocess
   from bits.cmd import credential_free_env
   log = os.path.join(log_dir, "strace.log")
   script = build_trace_script(pkg_dir, exe, args, log)
@@ -277,7 +277,6 @@ def _trace_native(pkg_dir, exe, args, log_dir):
 
 def _trace_docker(pkg_dir, exe, args, log_dir, image, cvmfs_mount="/cvmfs"):
   """Run the trace script inside *image* with /cvmfs bind-mounted + SYS_PTRACE."""
-  import subprocess
   script = build_trace_script(pkg_dir, exe, args, "/out/strace.log")
   from bits.container_engine import engine
   cmd = [engine(), "run", "--rm", "-i",
@@ -295,7 +294,6 @@ def _trace_docker(pkg_dir, exe, args, log_dir, image, cvmfs_mount="/cvmfs"):
 
 def _default_tracer(docker=False, image=None):
   """Return a tracer(pkg_dir, exe, args) -> [opened_abs] for the sweep."""
-  import tempfile
 
   def tracer(pkg_dir, exe, args):
     d = tempfile.mkdtemp(prefix="preload-")
@@ -358,14 +356,12 @@ def _sweep_packages(cvmfs_root, arch, config, recipe_reader):
     for name, cfg_pkg in pkgs.items():
       yield name, cfg_pkg
     return
-  from bits.cvmfs import inspection as I
   for name in sorted(I.list_packages(cvmfs_root, arch)):
     if recipe_tests(recipe_reader(name)):
       yield name, None
 
 
 def main(argv=None):
-  import argparse
   ap = argparse.ArgumentParser(prog="bits preload",
                                description="Generate CVMFS filebundle prefetch "
                                            "files for deployed packages.")
@@ -416,7 +412,6 @@ def main(argv=None):
       debug("preload: recipe %s does not parse: %s", path, exc)
       return None
 
-  import tempfile
   staging = tempfile.mkdtemp(prefix="preload-stage-")
   try:
     staged = sweep(cvmfs, config, recipe_reader, staging,

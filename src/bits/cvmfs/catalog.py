@@ -43,6 +43,7 @@ import sys
 import tempfile
 import urllib.request
 import zlib
+import subprocess
 
 # Catalog entry flags (cvmfs/cvmfs/catalog_sql.h).
 kFlagDir = 1
@@ -65,7 +66,6 @@ def read_xattr(path, name):
   except (OSError, AttributeError):
     pass
   short = name[len("user."):] if name.startswith("user.") else name
-  import subprocess
   for cmd in (["attr", "-q", "-g", short, path],
               ["getfattr", "--only-values", "-n", name, path]):
     try:

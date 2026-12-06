@@ -30,6 +30,7 @@ scoped: noarch packages live in one place regardless of build architecture.
 import os
 import re
 from datetime import datetime, timezone
+import yaml
 
 _VAR_RE = re.compile(r"%\((\w+)\)s")
 
@@ -367,7 +368,6 @@ def read_layout_file(directory):
   path = os.path.join(directory or ".", LAYOUT_FILE)
   if not os.path.isfile(path):
     return {}
-  import yaml
   with open(path) as fh:
     try:
       data = yaml.safe_load(fh)

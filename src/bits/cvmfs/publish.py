@@ -30,6 +30,15 @@ from bits.checksum import file_hexdigest
 from bits.errors import BitsError, Refused
 from bits.log import debug, warning
 from bits.files import safe_relpath, write_atomic
+import stat as _stat
+import hashlib
+from bits.cvmfs import modulefile_env as mfe, prepub as _pp
+import requests
+import tarfile
+import fnmatch
+import calendar
+from bits.build import trusted_reuse as build_trust
+import argparse
 
 # ── pure helpers (unit-testable, no I/O) ─────────────────────────────────────
 
@@ -124,7 +133,6 @@ def sanitize(pkgroot):
         st = os.lstat(fp)
       except OSError:
         continue
-      import stat as _stat
       if _stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
         hard += 1
       if (_stat.S_ISBLK(st.st_mode) or _stat.S_ISCHR(st.st_mode)
@@ -144,8 +152,6 @@ def tree_fingerprint(root):
   target. Deliberately EXCLUDES mtime/uid/gid — a CVMFS catalog hash includes
   mtime, which relocate-me.sh stamps at relocation time, so it is not stable
   run-to-run; content is what "reproduces the CI" must mean."""
-  import hashlib
-  import stat as _stat
   lines = []
   for dp, dns, fns in os.walk(root):
     for name in dns + fns:
@@ -219,7 +225,6 @@ def _submit(post, attempts, retried):
   """resp of post(), repeated on a 5xx or an exception in *retried* up to *attempts*
   times (a fresh signature each time): only with an identity_path, which prepub
   re-checks, so a job whose reply was lost is not published twice."""
-  from bits.cvmfs import prepub as _pp
   for attempt in range(1, attempts + 1):
     try:
       resp = post()
@@ -239,7 +244,6 @@ def submit_staged(prepub_url, token, repo, path, staging_prefix, catalog_hash,
   session/auth helpers; mirrors the CI staged submit — including build_id in
   BOTH the body and the signed field set (omitting it breaks the signature),
   and signing by default (bearer puts the token on every request)."""
-  from bits.cvmfs import prepub as _pp
   url = "%s/api/v1/jobs" % prepub_url.rstrip("/")
   session = _pp._make_session(no_verify_tls, signed=not bearer_auth)
   fields = {
@@ -263,7 +267,7 @@ def submit_staged(prepub_url, token, repo, path, staging_prefix, catalog_hash,
                                 fields=signed_fields, bearer_auth=bearer_auth,
                                 no_verify_tls=no_verify_tls)
     return session.post(url, files=fields, headers=headers, timeout=300)
-  import requests      # no tar is sent: any network error may be repeated
+  # no tar is sent: any network error may be repeated
   resp = _submit(post, _pp._SUBMIT_ATTEMPTS if identity_path and not bearer_auth else 1,
                  requests.RequestException)
   if resp.status_code not in (200, 201, 202):
@@ -305,7 +309,6 @@ def _prepub_max_tar(session, prepub_url):
 def prepub_replace_allowed(ctx):
   """Whether prepub replaces what another build published (its health says
   replace_allowed). False for an older prepub, or one that cannot be asked."""
-  from bits.cvmfs import prepub as _pp
   session = _pp._make_session(ctx.get("no_verify_tls", False),
                               signed=not ctx.get("bearer_auth", False))
   return bool(_prepub_health(session, ctx["prepub_url"]).get("replace_allowed"))
@@ -314,7 +317,6 @@ def prepub_replace_allowed(ctx):
 def prepub_takes_gzip(ctx):
   """Whether prepub takes gzip-compressed tars (its health lists "gzip" in
   tar_encodings). False for an older prepub, or one that cannot be asked."""
-  from bits.cvmfs import prepub as _pp
   session = _pp._make_session(ctx.get("no_verify_tls", False),
                               signed=not ctx.get("bearer_auth", False))
   return "gzip" in (_prepub_health(session, ctx["prepub_url"]).get("tar_encodings") or ())
@@ -324,7 +326,6 @@ def compressor(ctx, publish_path, sink=sys.stderr):
   """pigz's path when the package tars are to be sent gzip-compressed (--compress):
   on an ingest path, with pigz installed and prepub taking gzip; else None, and
   why is said. Single-threaded gzip is slower than the link it would relieve."""
-  import shutil
   why = ("--publish-path %s takes no compressed tar" % publish_path
          if publish_path not in INGEST_PATHS else
          "pigz is not installed" if not shutil.which("pigz") else
@@ -370,8 +371,6 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
   tar_encoding="gzip": tar_file is gzip-compressed (prepub decompresses it into
   the ingest). Signed by default; bearer puts the token on the request
   instead. Returns the job id."""
-  import requests
-  from bits.cvmfs import prepub as _pp
   url = "%s/api/v1/jobs" % prepub_url.rstrip("/")
   session = _pp._make_session(no_verify_tls, signed=not bearer_auth)
   # Refuse here what prepub would refuse: it cuts an oversized upload off
@@ -705,7 +704,6 @@ def publish_overlay_tars(ctx, tars):
   (``_publish_tar`` removes what it publishes). Each tar gets a distinct
   ``job_id_base`` so their leases do not collide.
   """
-  import shutil
   base = ctx.get("job_id_base", "local")
   jids = []
   for i, tar in enumerate(tars):
@@ -745,8 +743,6 @@ def package_path(spec, ctx):
 def _prepub_post(ctx, endpoint, payload):
   """POST *payload* (JSON) to prepub's *endpoint*, signed like a submission.
   The response, or None when prepub cannot be reached."""
-  import hashlib
-  from bits.cvmfs import prepub as _pp
   url = "%s%s" % (ctx["prepub_url"].rstrip("/"), endpoint)
   body = json.dumps(payload).encode()
   headers = _pp._auth_headers(ctx["token"], "POST", _pp._signed_uri(url),
@@ -912,7 +908,6 @@ def publish_links(ctx, root, links, label):
   root is shared (other platforms / earlier publishes), so the links must merge
   into it; a prepub without ingest gets the configured path, which only works
   while *root* is new."""
-  import shutil
   tar = build_view_tar(links, root, ctx["tmp_dir"])
   tries = ["ingest"] + ([ctx["publish_path"]] if ctx.get("publish_path") not in INGEST_PATHS else [])
   errs = []
@@ -1002,7 +997,6 @@ def _package_file(spec, ctx, rel):
   when it has none: from the local install tree when that holds this very
   build, else from the tarball (<arch>/[<family>/]<pkg>/<ver-rev>/...), its
   revision placeholder filled as the install fills it."""
-  import tarfile
   local = _local_root(spec, ctx)
   if local:
     try:
@@ -1026,7 +1020,6 @@ def _tar_tree(tar):
   """{package-relative path: (kind, linkname)} of a package tarball, kind in
   "dir" / "file" / "link", as published (without .unrelocated backups). Uses
   the tarball's .bits-view.json when it has one (sorted early in the tar)."""
-  import tarfile
   members, lists, meta_depth, meta_dir = {}, {}, None, None
   with tarfile.open(tar, "r:*") as tf:
     for m in tf:
@@ -1129,7 +1122,6 @@ def _view_entries(tree, subdirs):
 
 def _excluded(path, patterns):
   """True if *path* or one of its parent directories matches a pattern."""
-  import fnmatch
   parts = path.split("/")
   return any(fnmatch.fnmatchcase("/".join(parts[:i]), pat)
              for pat in patterns for i in range(1, len(parts) + 1))
@@ -1160,7 +1152,6 @@ def merged_view(ctx, specs, staging, view_path):
   does); elsewhere files are linked one by one. *specs* are in dependency
   order; the dependent (later) package wins a collision.
   Returns {"linked": [...], "conflicts": [(path, winner, loser)]}."""
-  import fnmatch
   exclude = set(ctx["templates"].get("view_exclude") or [])
   plans, users = [], {}   # users: view path -> packages with an entry at/below it
   for spec in reversed(specs):
@@ -1231,7 +1222,6 @@ def view_environment(ctx, specs, view_path, top_level):
   env {"paths": {var: [entries]}, "sets": {var: value}, "base": (relative to
   the view, absolute)} with modulefile_env.VIEW / BASE in the values, or None.
   A problem means setup.sh does not set everything the modules do."""
-  from bits.cvmfs import modulefile_env as mfe
   pkgs_root = (fixed_dir(ctx, "packages")
                if (ctx.get("templates") or {}).get("packages") else None)
   if not pkgs_root:
@@ -1296,7 +1286,6 @@ def write_view_setup(staging, published_at, env=None):
   also what the release's modules set: their path entries beside the view's,
   and their other variables (each package's <PKG>_ROOT, ...), below the
   packages directory found from the view."""
-  import glob
   from bits.view import view_env
   from bits.cvmfs.modulefile_env import BASE, INHERITED, VIEW
   def _ver(site):
@@ -1364,10 +1353,8 @@ def write_view_setup(staging, published_at, env=None):
 def build_view_tar(links, root, tmp_dir=None):
   """Tar of relative symlinks, one per (view path, package path), rooted at
   *root* (all repo-relative). Returns the tar path."""
-  import tarfile
   fd, tar = tempfile.mkstemp(suffix=".tar", dir=tmp_dir)
   os.close(fd)
-  import time
   now = int(time.time())
   dirs = set()
   with tarfile.open(tar, "w") as tf:
@@ -1395,8 +1382,6 @@ def _publish_mtime(spec, ctx):
   when the build recorded the package (manifest completed_at), else when the
   build's manifest was created, else now. The store tarball's own file times
   are zero (reproducible archives), which CVMFS would show as 1970."""
-  import calendar
-  import time
   for value in (spec.get("completed_at"), ctx.get("build_time")):
     if value:
       try:
@@ -1416,7 +1401,6 @@ def signed_index(store, work_dir, arches, sources=None, prefix=None):
   for every one (the shared one, one given by name)}; certified_tarball refuses on them.
   Its .covered: the architectures a verified manifest is for (None: every one, given by
   name); .orchestrated: a store has the orchestrator's marker, so each should have one."""
-  from bits.build import trusted_reuse as build_trust
   if sources is None:
     stores = ",".join(u.strip().split("::")[0] for u in (store or "").split(",") if u.strip())
     srcs, guessed = build_trust.stores_trust_manifest_srcs(
@@ -1816,7 +1800,6 @@ def publish_one(spec, ctx):
         # <modules_path>/<vdir>, e.g. Modules/modulefiles/ROOT/v6-36-10-alice2-2
         # — NOT .../ROOT/ROOT. The package ships it as etc/modulefiles/<pkg>,
         # so stage a copy named <vdir> and add that as the tar entry.
-        import shutil
         _mstage = tempfile.mkdtemp(prefix="mod-", dir=ctx.get("tmp_dir") or None)
         try:
           shutil.copy2(modfile, os.path.join(_mstage, vdir))
@@ -1837,7 +1820,6 @@ def publish_one(spec, ctx):
 
 
 def _hash8(s):
-  import hashlib
   return hashlib.sha1(s.encode()).hexdigest()[:8]
 
 
@@ -1849,7 +1831,6 @@ def _safe_rm(p):
 
 
 def _safe_rmtree(p):
-  import shutil
   shutil.rmtree(p, ignore_errors=True)
 
 
@@ -1922,7 +1903,6 @@ def stage_tar(repo, tar_path, path, job_id, stratum0_url,
 
 
 def main(argv=None, token=None):
-  import argparse
   ap = argparse.ArgumentParser(prog="bits cvmfs publish")
   ap.add_argument("--fingerprint", default="",
                   help="print the content fingerprint of a directory tree and "
@@ -2232,7 +2212,6 @@ def main(argv=None, token=None):
     if state and state.get("exists"):
       _emit(["SKIPPED BASE: already published at %s/BASE" % mods])
     else:
-      import shutil
       stage = tempfile.mkdtemp(prefix="base-", dir=ctx["tmp_dir"])
       try:
         with open(os.path.join(stage, "1.0"), "w") as fh:
@@ -2344,8 +2323,6 @@ def _publish_merged_view(ctx, specs, emit, top_level=None, force=False):
   the later package wins a collision). A published view that differs is
   replaced: making the view is the request. One recorded for other top-level
   packages is replaced only with *force*. Returns the rc contribution."""
-  import hashlib
-  import shutil
   view_path = fixed_dir(ctx, "views")
   if not view_path:
     emit(["FAILED merged view: cvmfs_views_template %r is not a fixed directory"

@@ -61,6 +61,7 @@ import sqlite3
 import tempfile
 import time
 import zlib
+import urllib.request
 
 try:  # reuse the existing primitives when running inside bits
   from bits.cvmfs.catalog import (
@@ -463,7 +464,6 @@ def fetch_published_root(repo_url, timeout=30):
   This is the base the prepare computes against, and later the old_root_hash
   of the graft.
   """
-  import urllib.request
   req = urllib.request.Request(repo_url.rstrip("/") + "/.cvmfspublished",
                                headers={"User-Agent": "bits-cvmfs-stage"})
   with urllib.request.urlopen(req, timeout=timeout) as resp:

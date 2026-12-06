@@ -24,6 +24,11 @@ names can be remapped through the lcg.bits alias table at generation time, and
 so they form the release graph used for the closure/`build_id` check.
 """
 
+import json
+import os
+import hashlib
+import subprocess
+
 # Module subcommands that declare a runtime dependency (the cascade that
 # produces the "Loading requirement:" output).
 _DEP_DIRECTIVES = ("prereq", "prereq-all", "depends-on")
@@ -247,7 +252,6 @@ def rewrite_module_anchor(text, install_base):
 
 def _read_meta(path):
   """Load a JSON ``.meta.json`` defensively; None on any read/parse error."""
-  import json
   try:
     with open(path) as fh:
       return json.load(fh)
@@ -324,8 +328,6 @@ def harvest_trusted(module_root, install_base):
   hash / build_id. Returns ``(corpus, package_hashes, build_id)``; build_id is
   the deployment's recorded one (all packages share it), or "" if none carried it.
   """
-  import json
-  import os
   corpus, hashes, build_id = {}, {}, ""
   if not (module_root and os.path.isdir(module_root)):
     return corpus, hashes, build_id
@@ -362,7 +364,6 @@ def import_trusted_release(module_root, install_base, arch, out_root, label="reu
   one. Returns ``{"build_id", "written", "dangling"}`` (same shape as
   ``import_release``).
   """
-  import os
   corpus, hashes, dep_build_id = harvest_trusted(module_root, install_base)
   dangling = closure_check(corpus)
   if dangling and not force:
@@ -388,7 +389,6 @@ def overlay_reuse_module(overlay_path, package, want_hash=None, want_version=Non
   version-guarded — a hash match already implies the version. Defensive: a
   missing overlay/package yields None.
   """
-  import os
   pkg_dir = os.path.join(overlay_path or "", package)
   if not (overlay_path and os.path.isdir(pkg_dir)):
     return None
@@ -460,8 +460,6 @@ def compute_corpus_build_id(corpus, label):
   corpus, so an independent or repeated import of the same release yields the
   same id (matching the ``provenance.compute_build_id`` format used natively).
   """
-  import hashlib
-  import json
   members = sorted(
       [mid,
        entry.get("base_prefix", ""),
@@ -505,7 +503,6 @@ class AliasMap(object):
   def load(cls, path):
     """Load a map from JSON. Accepts ``{foreign: bits}``, ``{"aliases": {..}}``
     or ``[[foreign, bits], ...]``. Returns an empty (identity) map on error."""
-    import json
     try:
       with open(path) as fh:
         data = json.load(fh)
@@ -540,7 +537,6 @@ def _infer_base_prefix(ops, module_id=""):
   else the common path of all absolute op values. Used when the harvest source
   does not state the prefix explicitly.
   """
-  import os
   for _d, var, val in ops:
     if var == "PATH" and val.endswith("/bin"):
       return val[:-len("/bin")]
@@ -565,8 +561,6 @@ def harvest_display(module_id, modulepath, modulecmd="modulecmd", base_prefix=No
   corpus entry, or None if the command could not be run. The shell-out is the
   only non-pure part of the importer; everything downstream is testable.
   """
-  import os
-  import subprocess
   env = dict(os.environ)
   env["MODULEPATH"] = modulepath
   try:
@@ -622,8 +616,6 @@ def write_overlay(corpus, build_id, arch, out_root, alias=None,
   consumed. Foreign names (module ids and dep edges) are remapped to bits names
   through *alias*. Returns the sorted list of written bits module ids.
   """
-  import json
-  import os
   from bits.files import safe_relpath
   alias = alias or AliasMap()
   package_hashes = package_hashes or {}
