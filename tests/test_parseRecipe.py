@@ -9,6 +9,7 @@ from bits.recipes.reader import parseRecipe, getRecipeReader
 from bits.recipes.reader import FileReader, GitReader, GeneratedPackage
 from bits.recipes.defaults import validateDefaults, incompatibleFlavorDefaults
 from bits.recipes.reader import SpecError
+from bits.errors import BitsError
 from collections import OrderedDict
 
 TEST1="""package: foo
@@ -96,8 +97,31 @@ class TestGeneratedPackage(unittest.TestCase):
     def broken():
       raise ValueError("bad generator")
     reader = GeneratedPackage({"url": "generate:foo@1", "generate": broken})
-    with self.assertRaisesRegex(ValueError, "bad generator"):
+    with self.assertRaisesRegex(BitsError, "generate:foo@1.*ValueError: bad generator"):
       reader()
+
+  def test_callable_failure_without_command_is_a_message_naming_the_package(self):
+    reader = GeneratedPackage({"url": "generate:foo@1", "generate": lambda: 1 / 0})
+    with self.assertRaisesRegex(BitsError, "generate:foo@1.*ZeroDivisionError"):
+      reader()
+
+  def test_callable_non_string_falls_back_when_there_is_a_command(self):
+    reader = GeneratedPackage({"url": "generate:foo@1", "generate": lambda: None, "command": "legacy"})
+    with patch("bits.recipes.reader.getoutput", return_value="legacy recipe") as command, \
+         patch("bits.recipes.reader.warning") as warning:
+      self.assertEqual(reader(), "legacy recipe")
+    command.assert_called_once_with("legacy")
+    self.assertEqual(warning.call_count, 1)
+
+  def test_parseRecipe_reports_a_failed_callable_by_its_own_message(self):
+    reader = GeneratedPackage({"url": "generate:foo@1", "generate": lambda: 1 / 0})
+    err, _, _ = parseRecipe(reader)
+    self.assertEqual(err, "generated recipe generate:foo@1: callable failed: "
+                          "ZeroDivisionError: division by zero")
+
+  def test_generate_must_be_callable(self):
+    with self.assertRaisesRegex(BitsError, "generate:foo@1.*not callable"):
+      GeneratedPackage({"url": "generate:foo@1", "generate": "echo recipe", "command": "legacy"})
 
   def test_command_only(self):
     reader = GeneratedPackage({"url": "generate:foo@1", "command": "legacy"})
@@ -106,12 +130,13 @@ class TestGeneratedPackage(unittest.TestCase):
     command.assert_called_once_with("legacy")
 
   def test_missing_generator_names_package(self):
-    with self.assertRaisesRegex(ValueError, "generate:foo@1"):
+    with self.assertRaisesRegex(ValueError, "generate:foo@1") as raised:
       GeneratedPackage({"url": "generate:foo@1"})
+    self.assertIsInstance(raised.exception, BitsError)      # a line, not a traceback
 
   def test_callable_non_string_names_package(self):
     reader = GeneratedPackage({"url": "generate:foo@1", "generate": lambda: None})
-    with self.assertRaisesRegex(TypeError, "generate:foo@1.*string.*NoneType"):
+    with self.assertRaisesRegex(BitsError, "generate:foo@1.*string.*NoneType"):
       reader()
 
 class TestRecipes(unittest.TestCase):

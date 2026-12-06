@@ -551,7 +551,10 @@ Generated packages declared by a repository's `packages.py` may provide a
 the bits process, avoiding a subprocess for each generated recipe. Existing
 `command` generators keep working. If both are present, bits tries `generate`
 first and warns before falling back to `command` if it raises or returns a
-non-string value. A callable should avoid side effects: if it fails after
+non-string value. A callable runs after bits has finished
+reading `packages.py` and no longer has its directory on the import path: it
+must import what it needs when `packages.py` is loaded, not when it is called.
+A callable should avoid side effects: if it fails after
 changing state, the fallback command runs with those changes still in place.
 
 The generated recipe text is an input to the package hash. Adopting `generate`

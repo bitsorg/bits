@@ -20,7 +20,7 @@ from typing import Any, IO
 import yaml
 
 from bits.cmd import getoutput
-from bits.errors import BitsError
+from bits.errors import BitsError, InvalidValue, ToolFailed
 from bits.scm.git import git
 from bits.log import dieOnError, warning
 from bits.paths import RECIPE_SUBDIR, checkForFilename, getConfigPaths, resolveFilename
@@ -64,18 +64,25 @@ class GeneratedPackage:
     self.generate = obj.get("generate")
     self.command = obj.get("command")
     if self.generate is None and self.command is None:
-      raise ValueError("Generated package %s needs 'generate' or 'command'" % self.url)
+      raise InvalidValue("Generated package %s needs 'generate' or 'command'" % self.url)
+    if self.generate is not None and not callable(self.generate):
+      raise InvalidValue("Generated package %s: 'generate' is not callable" % self.url)
   def __call__(self):
     if self.generate is not None:
       try:
         recipe = self.generate()
         if not isinstance(recipe, str):
-          raise TypeError("generated recipe %s: callable must return a string, got %s" %
-                          (self.url, type(recipe).__name__))
+          raise ToolFailed("generated recipe %s: callable must return a string, got %s" %
+                           (self.url, type(recipe).__name__))
         return recipe.strip()
-      except Exception as exc:   # whatever a generator raises: its command is tried
+      # Whatever a generator raises: its command is tried, or the failure is said
+      # (ToolFailed is a RuntimeError, whose text parseRecipe reports as it is).
+      except Exception as exc:
         if self.command is None:
-          raise
+          if isinstance(exc, ToolFailed):
+            raise
+          raise ToolFailed("generated recipe %s: callable failed: %s: %s"
+                           % (self.url, type(exc).__name__, exc)) from exc
         warning("generated recipe %s: callable failed (%s); falling back to command",
                 self.url, exc)
     return getoutput(self.command).strip()
