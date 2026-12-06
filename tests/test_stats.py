@@ -154,7 +154,7 @@ class CommandTest(unittest.TestCase):
             args = Namespace(workDir=work, architecture="x86_64-el9", json_output=False,
                              package=None)
             with self.assertRaisesRegex(BitsError, "^No resource stats found under") as failed:
-                stats.doStats(args, None)
+                stats.bits_stats(args, None)
             self.assertIn(work + "/LOGS/", failed.exception.message)
 
 

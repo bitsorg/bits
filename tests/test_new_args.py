@@ -15,7 +15,7 @@ import types
 import unittest
 from unittest.mock import patch
 
-from bits.args import doParseArgs, _parse_flavours
+from bits.args import parse_args, _parse_flavours
 from bits.recipes.matchers import filterByArchitectureDefaults
 
 # Shared architecture that passes validation checks.
@@ -25,7 +25,7 @@ _ARCH = "slc7_x86-64"
 def _parse(argv):
     """Parse *argv* (list of strings, without the program name) and return args."""
     sys.argv = ["bits"] + argv
-    args, _ = doParseArgs()
+    args, _ = parse_args()
     return args
 
 
@@ -36,7 +36,7 @@ def _parse_with_docker(argv):
     # is found.  We mock it so tests pass even on machines without docker.
     with patch("bits.args.commands.getstatusoutput", return_value=(0, "/usr/bin/docker")), \
          patch("bits.args._is_rootless_podman", return_value=False):
-        args, _ = doParseArgs()
+        args, _ = parse_args()
     return args
 
 

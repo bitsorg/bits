@@ -35,7 +35,7 @@ def add_sbom_arguments(subparsers, ctx):
   return sbom_parser
 
 
-def doSbom(args, parser):  # noqa: N802
+def bits_sbom(args, parser):  # noqa: N802
   """`bits sbom MANIFEST [--format …] [-o DIR]`: write the SBOM file(s)."""
   from bits.log import info, warning
   from bits.provenance import build_id_from_manifest

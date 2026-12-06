@@ -42,7 +42,7 @@ def _expand(tmpl, subst):
   return tmpl
 
 
-def doCvmfsPath(args, parser):
+def bits_cvmfs_path(args, parser):
   """Resolve and print the CVMFS publish path for one package.
 
   The path is printed to stdout. Aborts via dieOnError when

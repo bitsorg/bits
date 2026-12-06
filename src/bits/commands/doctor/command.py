@@ -261,7 +261,7 @@ def _emit_runner_json(checks: List[CheckResult], arch: str, exit_code: int,
   print(json.dumps(report, indent=2))
 
 
-def doDoctor(args, parser):
+def bits_doctor(args, parser):
   """`bits doctor`. Raises BitsError when a check failed; for recipes its exit
   code is 1 (system packages), 2 (defaults do not fit) or 3 (no valid defaults)."""
     # ── --runner mode: full environment checklist ────────────────────────────

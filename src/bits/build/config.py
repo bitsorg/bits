@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Typed view of the resolved build configuration read across doBuild.
+"""Typed view of the resolved build configuration read across bits_build.
 
-Each build knob here was read at one or more points in doBuild via
+Each build knob here was read at one or more points in bits_build via
 ``getattr(args, NAME, HARD_DEFAULT)``. Their values are settled by the end of
-doBuild's resolution phase, so BuildConfig snapshots them once (built right after
+bits_build's resolution phase, so BuildConfig snapshots them once (built right after
 that phase) and the downstream reads become typed ``cfg.<knob>`` access instead
 of repeating the getattr idiom and its post-read ``or DEFAULT`` guards.
 

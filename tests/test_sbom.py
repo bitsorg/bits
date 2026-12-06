@@ -342,7 +342,7 @@ class TestCLI(unittest.TestCase):
                        "packages": _manifest()["packages"]}, fh)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
-            sbom_cmd.doSbom(SimpleNamespace(manifest=bom, format="cyclonedx", outDir="-", buildId=None), None)
+            sbom_cmd.bits_sbom(SimpleNamespace(manifest=bom, format="cyclonedx", outDir="-", buildId=None), None)
         doc = json.loads(buf.getvalue())
         self.assertEqual(doc["metadata"]["component"]["name"], "release-e126")
         self.assertEqual(doc["metadata"]["timestamp"], "2026-09-30T07:21:49Z")
@@ -354,7 +354,7 @@ class TestCLI(unittest.TestCase):
             with open(bom, "w") as fh:
                 json.dump(body, fh)
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                sbom_cmd.doSbom(SimpleNamespace(manifest=bom, format="spdx", outDir="-", buildId=None),
+                sbom_cmd.bits_sbom(SimpleNamespace(manifest=bom, format="spdx", outDir="-", buildId=None),
                                 Parser())
 
     def test_writes_both_files(self):
@@ -365,12 +365,12 @@ class TestCLI(unittest.TestCase):
         out = os.path.join(d, "out")
         args = SimpleNamespace(manifest=path, format="both", outDir=out, buildId="rel-1")
         with self.assertLogs(level="WARNING") as logs:
-            self.assertIsNone(sbom_cmd.doSbom(args, None))
+            self.assertIsNone(sbom_cmd.bits_sbom(args, None))
         self.assertIn("no dependency edges", "\n".join(logs.output))
         self.assertEqual(sorted(os.listdir(out)), ["sbom.cdx.json", "sbom.spdx.json"])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            sbom_cmd.doSbom(SimpleNamespace(manifest=path, format="spdx", outDir="-", buildId="rel-1"), None)
+            sbom_cmd.bits_sbom(SimpleNamespace(manifest=path, format="spdx", outDir="-", buildId="rel-1"), None)
         self.assertEqual(json.loads(buf.getvalue())["name"], "rel-1")
 
 

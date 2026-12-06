@@ -114,7 +114,7 @@ def add_prune_arguments(subparsers, ctx):
   return cleanup_parser
 
 
-def doCleanup(args, parser):
+def bits_prune(args, parser):
   """Dispatch target for ``bits cleanup``."""
   work_dir    = abspath(args.workDir)
   arch        = args.architecture

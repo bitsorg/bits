@@ -55,7 +55,7 @@ class PackageTmpTest(unittest.TestCase):
          patch.object(publish_cmd, "_publish_tree",
                       lambda tree, *a, **kw: tars.append(kw.get("tmp_dir"))):
       try:
-        self.assertIsNone(publish_cmd.doPublish(args, Parser()))
+        self.assertIsNone(publish_cmd.bits_publish(args, Parser()))
       except BitsError as exc:
         self.failed = exc
     return work, systmp, tars

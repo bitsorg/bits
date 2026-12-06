@@ -6,7 +6,7 @@ from unittest import mock
 from unittest.mock import patch
 
 import bits.args
-from bits.args import doParseArgs, matchValidArch, _host_online_cpus
+from bits.args import parse_args, matchValidArch, _host_online_cpus
 import sys
 import os
 import os.path
@@ -119,7 +119,7 @@ class ArgsTestCase(unittest.TestCase):
   def test_alibuild_has_no_site_wide_read_store(self, *_):
     for arch, store in (("ubuntu1804_x86-64", ""), ("slc7_x86-64", "https://s3.cern.ch/swift/v1/alibuild-repo")):
       with patch.object(sys, "argv", ["alibuild", "build", "zlib", "--architecture", arch]):
-        self.assertEqual(doParseArgs()[0].remoteStore, store)
+        self.assertEqual(parse_args()[0].remoteStore, store)
 
   @mock.patch.dict(os.environ, {"BITS_DOCKER_REGISTRY": "", "BITS_LEGACY_REGISTRY": "", "BITS_DOCKER_TAG": ""})
   @mock.patch("bits.args._defaults_docker", return_value=None)
@@ -137,7 +137,7 @@ class ArgsTestCase(unittest.TestCase):
       (bits.args.DEFAULT_WORK_DIR,
        bits.args.DEFAULT_CHDIR) = env or ("sw", ".")
       with patch.object(sys, "argv", ["alibuild"] + shlex.split(cmd)):
-        args, parser = doParseArgs()
+        args, parser = parse_args()
         args = vars(args)
         for k, v in effects:
           self.assertEqual(args[k], v)
@@ -154,12 +154,12 @@ class ArgsTestCase(unittest.TestCase):
     mock_commands.getstatusoutput.side_effect = lambda x : GETSTATUSOUTPUT_MOCKS[x]
     with patch.object(sys, "argv", ["bits", "status", "--docker-image", "img:1", "-a", "slc9_x86-64",
                                     "zlib"]):
-      args, _ = doParseArgs()
+      args, _ = parse_args()
     self.assertTrue(args.docker)
     self.assertEqual(args.dockerImage, "img:1")
     self.assertIn("--network=host", args.docker_extra_args)
     with patch.object(sys, "argv", ["bits", "status", "--docker", "-a", "slc9_x86-64", "zlib"]):
-      args, _ = doParseArgs()
+      args, _ = parse_args()
     self.assertEqual(args.dockerImage, "gitlab-registry.cern.ch/bits/containers/x86_64-slc9:latest")
 
   @mock.patch("bits.arch.getoutput", new=lambda cmd: "x86_64")   # for uname -m
@@ -169,7 +169,7 @@ class ArgsTestCase(unittest.TestCase):
     for (cmd, pattern) in PARSER_ERRORS.items():
       mock_print.mock_calls = []
       with patch.object(sys, "argv", ["alibuild"] + shlex.split(cmd)):
-        self.assertRaises(FakeExit, doParseArgs)
+        self.assertRaises(FakeExit, parse_args)
         for mock_call in mock_print.mock_calls:
           args = mock_call[1]
           print(args)
@@ -197,7 +197,7 @@ class CpusetInjectionTestCase(unittest.TestCase):
          mock.patch("bits.args.commands") as mock_cmd, \
          patch.object(sys, "argv", ["alibuild"] + shlex.split(cmd)):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
-      args, _ = doParseArgs()
+      args, _ = parse_args()
       return vars(args)
 
   def test_cpuset_injected_by_default(self):
@@ -278,7 +278,7 @@ class RootlessPodmanLimitsTestCase(unittest.TestCase):
          mock.patch("bits.log.warning") as warn, \
          patch.object(sys, "argv", ["alibuild"] + shlex.split(cmd)):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
-      args, _ = doParseArgs()
+      args, _ = parse_args()
       self.assertEqual(args.rootless_podman, ctrls is not None)
       return args.docker_extra_args, warn
 
@@ -386,7 +386,7 @@ class DockerMemoryCapTestCase(unittest.TestCase):
          patch.object(sys, "argv", ["alibuild"] + shlex.split(
            "build zlib -a slc7_x86-64 --docker --docker-extra-args=--memory=8g")):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
-      args, _ = doParseArgs()
+      args, _ = parse_args()
     mem_args = [a for a in vars(args)["docker_extra_args"] if a.startswith("--memory")]
     self.assertEqual(mem_args, ["--memory=8g"])
 
@@ -400,7 +400,7 @@ class DockerMemoryCapTestCase(unittest.TestCase):
          patch.object(sys, "argv", ["alibuild"] + shlex.split(
            "build zlib -a slc7_x86-64 --docker")):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
-      args, _ = doParseArgs()
+      args, _ = parse_args()
     self.assertIn("--memory=59g", vars(args)["docker_extra_args"])
     self.assertIn("--memory-swap=59g", vars(args)["docker_extra_args"])
 
@@ -430,7 +430,7 @@ class ReusePolicyArgsTestCase(unittest.TestCase):
          mock.patch("bits.args.commands") as mock_cmd, \
          patch.object(sys, "argv", ["alibuild"] + shlex.split(cmd)):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
-      args, _ = doParseArgs()
+      args, _ = parse_args()
       return vars(args)
 
   def test_defaults_are_inert(self):
@@ -474,7 +474,7 @@ class ProviderPathFrontendTestCase(unittest.TestCase):
         if k not in set_env:
           os.environ.pop(k, None)
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
-      args, _ = doParseArgs()
+      args, _ = parse_args()
       return vars(args)["bits_providers"]
 
   def test_alibuild_frontend_defaults_to_no_providers(self):
@@ -496,13 +496,13 @@ class CvmfsPathSetTest(unittest.TestCase):
     # cvmfs-path takes the build's --set values; finalise turns them into a dict.
     with patch.object(sys, "argv", ["bits"] + shlex.split(
         "cvmfs-path --package ROOT -a slc7_x86-64 --set release=LCG_110,foo")):
-      args, _ = doParseArgs()
+      args, _ = parse_args()
     self.assertEqual(args.flavours, {"release": "LCG_110", "foo": "true"})
 
   def test_status_takes_set_too(self):
     with patch.object(sys, "argv", ["bits"] + shlex.split(
         "status ROOT -a slc7_x86-64 --set release=LCG_110")):
-      args, _ = doParseArgs()
+      args, _ = parse_args()
     self.assertEqual(args.flavours, {"release": "LCG_110"})
 
 class SubcommandDryRunTestCase(unittest.TestCase):
@@ -512,7 +512,7 @@ class SubcommandDryRunTestCase(unittest.TestCase):
     for argv in (["clean"], ["init"], ["publish", "ROOT"]):
       for flag, expected in (([], False), (["-n"], True), (["--dry-run"], True)):
         with patch.object(sys, "argv", ["bits"] + argv + flag):
-          args, _ = doParseArgs()
+          args, _ = parse_args()
         self.assertIs(args.dryRun, expected, argv + flag)
 
 
@@ -536,7 +536,7 @@ class DryRunOrderTestCase(unittest.TestCase):
          mock.patch("bits.args.commands") as mock_cmd, \
          patch.object(sys, "argv", ["bits"] + shlex.split(cmd)):
       mock_cmd.getstatusoutput.side_effect = lambda x: GETSTATUSOUTPUT_MOCKS[x]
-      args, _ = doParseArgs()
+      args, _ = parse_args()
       return vars(args)
 
   def test_prune(self):

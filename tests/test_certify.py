@@ -465,7 +465,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
                 raise RuntimeError(m)
 
         with patch.object(forge, "gitlab_identify", return_value="alice"):
-            sign_cmd.doSign(args, _P())
+            sign_cmd.bits_sign(args, _P())
         per_arch = certify._arch_stem(out, "slc7_x86-64")
         self.assertEqual(json.loads(Path(per_arch).read_text())["certified_by"], ["alice"])
 
@@ -483,7 +483,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
 
         with patch.object(forge, "gitlab_identify", return_value="alice"):
             with self.assertRaises(_P):
-                sign_cmd.doSign(args, _Parser())
+                sign_cmd.bits_sign(args, _Parser())
         self.assertFalse(os.path.exists(out))
 
     def test_certifier_username_recorded_without_api(self):
@@ -504,7 +504,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
             def error(self, m):
                 raise RuntimeError(m)
 
-        sign_cmd.doSign(args, _P())
+        sign_cmd.bits_sign(args, _P())
         per_arch = certify._arch_stem(out, "slc7_x86-64")
         self.assertEqual(json.loads(Path(per_arch).read_text())["certified_by"], ["alice"])
 
@@ -534,7 +534,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
              patch.dict(os.environ, {"BITS_CERTIFIER_TOKEN": ""}), \
              patch.object(forge, "forge_from_env", return_value=None):
             with self.assertRaisesRegex(_Err, "no forge"):
-                sign_cmd.doSign(args, _P())
+                sign_cmd.bits_sign(args, _P())
         self.assertFalse(os.path.exists(out))
 
     def test_certifier_username_rejected_when_not_admin(self):
@@ -557,7 +557,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
                 raise _Err(m)
 
         with self.assertRaises(_Err):
-            sign_cmd.doSign(args, _P())
+            sign_cmd.bits_sign(args, _P())
         self.assertFalse(os.path.exists(out))
 
     def test_approval_check_failure_aborts_before_signing(self):
@@ -977,7 +977,7 @@ class TestCertifyEndToEnd(unittest.TestCase):
                                workDir=os.path.join(self.tmp, "sw"),
                                architecture="slc7_x86-64")
         with self.assertRaisesRegex(SystemExit, "needs the BOMs"):
-            sign_cmd.doSign(args, _Parser())
+            sign_cmd.bits_sign(args, _Parser())
         self.assertFalse(os.path.exists(os.path.dirname(out)))
 
 
@@ -1005,7 +1005,7 @@ class TestIsExpired(unittest.TestCase):
 
 
 class TestCertifyApprovalGate(unittest.TestCase):
-    """doSign --require-approval refuses to sign without group-admin approval."""
+    """bits_sign --require-approval refuses to sign without group-admin approval."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -1036,14 +1036,14 @@ class TestCertifyApprovalGate(unittest.TestCase):
         with patch.object(forge, "forge_from_env",
                           return_value=forge.StaticForge(["eve"], "proj MR !1")):
             with self.assertRaises(self._Parser._Err):
-                sign_cmd.doSign(self._args(), self._Parser())
+                sign_cmd.bits_sign(self._args(), self._Parser())
         self.assertFalse(os.path.exists(self.out))   # never signed
 
     def test_refuses_when_no_forge_context(self):
         from bits.trust import forge
         with patch.object(forge, "forge_from_env", return_value=None):
             with self.assertRaises(self._Parser._Err):
-                sign_cmd.doSign(self._args(), self._Parser())
+                sign_cmd.bits_sign(self._args(), self._Parser())
 
     def test_proceeds_past_gate_when_admin_approved(self):
         # Approval passes; certify then fails on the (bogus) key — proving the
@@ -1052,7 +1052,7 @@ class TestCertifyApprovalGate(unittest.TestCase):
         with patch.object(forge, "forge_from_env",
                           return_value=forge.StaticForge(["alice"], "proj MR !1")):
             with self.assertRaises(Exception) as ctx:
-                sign_cmd.doSign(self._args(), self._Parser())
+                sign_cmd.bits_sign(self._args(), self._Parser())
         self.assertNotIsInstance(ctx.exception, self._Parser._Err)  # not the gate
 
     def test_negative_valid_days_rejected_before_signing(self):
@@ -1062,7 +1062,7 @@ class TestCertifyApprovalGate(unittest.TestCase):
             workDir=self.tmp, architecture="slc7_x86-64", group=None,
             requireApproval=False, admins=None, validDays=-1, sourceCommit=None)
         with self.assertRaises(self._Parser._Err):
-            sign_cmd.doSign(args, self._Parser())
+            sign_cmd.bits_sign(args, self._Parser())
         self.assertFalse(os.path.exists(self.out))
 
 
@@ -1140,7 +1140,7 @@ class TestGroupFromPath(unittest.TestCase):
         args = SimpleNamespace(requireApproval=True, manifests=[flat], changedGroups="lhcb", group=None)
         with patch.object(sign_cmd, "_make_approval_check", return_value=lambda c: []), \
              self.assertRaisesRegex(SystemExit, "needs each manifest under manifests/<group>/.*b-flat"):
-            sign_cmd.doSign(args, Parser())
+            sign_cmd.bits_sign(args, Parser())
 
     def test_a_file_does_not_name_its_own_directory(self):
         self._write("lcg", "b.json", dict(_manifest("b", [_pkg("X", "hx", "sha256:x")]),
@@ -1193,7 +1193,7 @@ class TestDigestFile(unittest.TestCase):
              patch.object(sign_cmd, "make_s3_probe", side_effect=lambda *a, cache=None:
                           seen.setdefault("cache", cache)), \
              patch.object(sign_cmd, "certify_by_arch", return_value=[]):
-            sign_cmd.doSign(args, None)
+            sign_cmd.bits_sign(args, None)
         self.assertIsNone(seen["cache"])
 
     def test_asked_it_is_used_and_saved_when_the_run_fails(self):
@@ -1215,7 +1215,7 @@ class TestDigestFile(unittest.TestCase):
                           side_effect=lambda *a, cache=None: SimpleNamespace(cache=cache)), \
              patch.object(sign_cmd, "certify_by_arch", side_effect=fail), \
              self.assertRaises(SystemExit):
-            sign_cmd.doSign(args, Parser())
+            sign_cmd.bits_sign(args, Parser())
         self.assertEqual(certify.DigestFile(path).get("key", '"e"', 1), "sha256:aa")
 
 

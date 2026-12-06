@@ -32,7 +32,7 @@ def is_group_checkout(pkgname):
 
 
 # Mapping: (argparse attribute, bits.rc key, short-flag alias or None)
-# Used by doInitConfig to decide which settings to persist.
+# Used by init_config to decide which settings to persist.
 _INIT_RC_MAP = [
     # attr              rc_key               short_flag
     ("providers",       "providers",          None),
@@ -112,7 +112,7 @@ def _merged(old, new):
   return kept + new
 
 
-def doInitConfig(args):
+def init_config(args):
   """Record the options supplied on the CLI as a reusable ``bits use`` profile
   (``./.bitsuse`` or a ~/.bits/use record), so they need not be repeated on
   every build. Only settings the user explicitly named are saved:
@@ -234,9 +234,9 @@ def _checkout_group_repo(args, group):
          group, dest, dest, dest)
 
 
-def doInit(args):
+def bits_init(args):
   if args.pkgname is None:
-    raise ValueError("doInit: args.pkgname must not be None")
+    raise ValueError("bits_init: args.pkgname must not be None")
 
   pkgs = parsePackagesDefinition(args.pkgname) if args.pkgname else []
 
@@ -258,7 +258,7 @@ def doInit(args):
     if os.environ.get("BITS_BRANDING", "").strip().lower() == "alibuild":
       _checkout_recipes_only(args)
     else:
-      doInitConfig(args)
+      init_config(args)
     return
 
   # ── Clone mode (existing behaviour) ────────────────────────────────────────

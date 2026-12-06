@@ -7,7 +7,7 @@ lacks of the build and asks for its passkey approval."""
 import argparse
 from os.path import abspath
 
-from bits.arch import detectArch
+from bits.arch import detect_host_arch
 from bits.commands.shared_options import _RetiredAction
 from bits.log import banner, info, warning
 from bits.publish import _NO_STORE, _publish_from_manifest
@@ -91,7 +91,7 @@ def _orchestrator_marker(store_url, work_dir, architecture):
     return None
 
 
-def doCertify(args, parser):
+def bits_certify(args, parser):
   """`bits certify`: make a build trusted — upload what is missing and get a passkey
   approval via bits-console (unless --approval none); bits-orchestrator, which owns
   the store's certified set, then certifies it. (The merge-request path is retired.)"""
@@ -99,7 +99,7 @@ def doCertify(args, parser):
   from bits.args import DEFAULT_S3_STORE
   dry = getattr(args, "dryRun", False)
   passkey = getattr(args, "approval", "passkey") == "passkey"
-  architecture = getattr(args, "architecture", None) or detectArch()
+  architecture = getattr(args, "architecture", None) or detect_host_arch()
   from bits.store.sync import store_urls
   stores = store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)
   if not stores:

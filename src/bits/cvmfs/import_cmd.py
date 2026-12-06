@@ -45,7 +45,7 @@ def _list_modules(modulepath):
   return sorted(ids)
 
 
-def doImport(args, parser):
+def bits_import(args, parser):
   """Drive `bits import`. Raises BitsError on refusal or error."""
   out_root = getattr(args, "importOut", None) or os.path.join(
       args.workDir, "MODULES")

@@ -1024,15 +1024,15 @@ def main():
                  "(or set $BITS_AWS_KEYS_FILE / AWS_ACCESS_KEY_ID, or "
                  "BITS_S3_<BUCKET>_ACCESS_KEY_ID for that bucket).")
     if not getattr(args, "architecture", None):
-      from bits.arch import detectArch
-      args.architecture = detectArch()
+      from bits.arch import detect_host_arch
+      args.architecture = detect_host_arch()
     if args.verb == "gc":
-      from bits.store.gc import doGc
-      doGc(args, ap)
+      from bits.store.gc import bits_store_gc
+      bits_store_gc(args, ap)
       return 0
     if args.verb == "stats":
-      from bits.store.stats import doStoreStats
-      return doStoreStats(args, ap) or 0
+      from bits.store.stats import bits_store_stats
+      return bits_store_stats(args, ap) or 0
     from bits.publish import _publish_s3       # upload, to every store given
     for url in stores:
       _publish_s3(args.package, args.version, args.architecture, args.workDir,

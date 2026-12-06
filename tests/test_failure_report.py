@@ -27,9 +27,9 @@ class FailureReportTest(unittest.TestCase):
     sched = Namespace(buildFailures=[], errors={}, buildFailuresLock=threading.Lock(), log=MagicMock())
     with patch.dict(os.environ, {"BITS_DIST_HASH": "0123456789"}), \
          patch("bits.build.run.execute", return_value=rc), \
-         patch("bits.build.failure.detectArch", return_value="osx_arm64") as arch, \
+         patch("bits.build.failure.detect_host_arch", return_value="osx_arm64") as arch, \
          patch("bits.build.failure.getstatusoutput", return_value=(0, "Xcode 16\nBuild 1")) as xcode, \
-         patch("bits.build.run.doFinalSync"), patch("bits.monitoring.host.note_build"):
+         patch("bits.build.run.final_sync"), patch("bits.monitoring.host.note_build"):
       message = runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None, work, work, None)
     return message, arch.call_count, xcode.call_count, sched.buildFailures
 

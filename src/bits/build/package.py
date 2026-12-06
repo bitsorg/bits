@@ -316,7 +316,7 @@ def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_arc
     ("CAN_DELETE", args.aggressiveCleanup and "1" or ""),
     # Whether a write store will need this package's tarball for upload. Under
     # --aggressive-cleanup the build script otherwise skips creating the tarball
-    # (to save space), but doFinalSync still needs it to upload — so keep it when
+    # (to save space), but final_sync still needs it to upload — so keep it when
     # a write store is configured. The space is reclaimed after upload below.
     ("BITS_HAS_WRITE_STORE", "1" if getattr(syncHelper, "writeStore", "") else ""),
     ("COMMIT_HASH", short_commit_hash(spec)),

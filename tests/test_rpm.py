@@ -134,7 +134,7 @@ class RpmTest(unittest.TestCase):
     with mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"), \
          mock.patch.object(rpm, "build", return_value="data.rpm") as build, \
          contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-      rpm.doRpm(self.args(package="data"), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(package="data"), argparse.ArgumentParser())
     self.assertEqual(build.call_args[0][0], os.path.join(self.work_dir, "share", "data", "1.0-1"))
 
   def test_unsafe_names(self):
@@ -144,18 +144,18 @@ class RpmTest(unittest.TestCase):
         json.dump(self.meta, f)
       with self.assertRaisesRegex(BitsError, "hello has an unsafe version"), contextlib.redirect_stderr(io.StringIO()), \
            mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"):
-        rpm.doRpm(self.args(), argparse.ArgumentParser())
+        rpm.bits_rpm(self.args(), argparse.ArgumentParser())
 
   def test_unsafe_view(self):
     with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-      rpm.doRpm(self.args(rpmView=".."), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(rpmView=".."), argparse.ArgumentParser())
 
   def test_a_signing_key_not_in_the_keyring(self):
     err = io.StringIO()
     with self.assertRaises(SystemExit), contextlib.redirect_stderr(err), \
          mock.patch("shutil.which", return_value="/usr/bin/tool"), \
          mock.patch.object(rpm, "fingerprints", return_value=set()):
-      rpm.doRpm(self.args(rpmSignKey="nobody"), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(rpmSignKey="nobody"), argparse.ArgumentParser())
     self.assertIn("no secret key nobody", err.getvalue())
 
   def test_a_failing_tool_is_an_error(self):
@@ -172,7 +172,7 @@ class RpmTest(unittest.TestCase):
       self.assertIsNone(rpm.read_meta(self.root))
       with self.assertRaisesRegex(BitsError, "has no usable .meta.json"), contextlib.redirect_stderr(io.StringIO()), \
            mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"):
-        rpm.doRpm(self.args(), argparse.ArgumentParser())
+        rpm.bits_rpm(self.args(), argparse.ArgumentParser())
 
   def test_two_builds_of_one_version_in_a_view(self):
     other = dict(self.hello, revision="2", hash="x" * 40)
@@ -184,12 +184,12 @@ class RpmTest(unittest.TestCase):
     shutil.rmtree(os.path.join(self.work_dir, ARCH, "zlib"))
     with self.assertRaisesRegex(BitsError, "zlib .* is not installed in .*: build it here first"), contextlib.redirect_stderr(io.StringIO()), \
          mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"):
-      rpm.doRpm(self.args(), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(), argparse.ArgumentParser())
 
   @unittest.skipUnless(shutil.which("rpmbuild"), "needs rpmbuild")
   def test_rpmbuild(self):
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-      rpm.doRpm(self.args(), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(), argparse.ArgumentParser())
     out = os.path.join(self.work_dir, "out")
     made = sorted(os.listdir(out))
     self.assertEqual([m.split("-")[0] for m in made], ["hello", "zlib"])
@@ -200,7 +200,7 @@ class RpmTest(unittest.TestCase):
   @unittest.skipUnless(shutil.which("rpmbuild"), "needs rpmbuild")
   def test_view_rpm(self):
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-      rpm.doRpm(self.args(rpmView="dev3"), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(rpmView="dev3"), argparse.ArgumentParser())
     out = os.path.join(self.work_dir, "out")
     view, = [m for m in os.listdir(out) if m.startswith("bits-view-dev3_")]
     requires = subprocess.run(["rpm", "-qp", "--requires", os.path.join(out, view)],
@@ -215,7 +215,7 @@ class RpmTest(unittest.TestCase):
     for bad in ('/opt"; rm -rf /', '/opt/$(touch pwned)', '/opt bits', '/opt|x'):
       err = io.StringIO()
       with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
-        rpm.doRpm(self.args(rpmPrefix=bad), argparse.ArgumentParser())
+        rpm.bits_rpm(self.args(rpmPrefix=bad), argparse.ArgumentParser())
       self.assertIn("letters, digits", err.getvalue())
 
   def test_repo_file(self):
@@ -227,7 +227,7 @@ class RpmTest(unittest.TestCase):
 
   def test_repo_url_needs_repo(self):
     with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-      rpm.doRpm(self.args(rpmRepoUrl="https://x/rpms"), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(rpmRepoUrl="https://x/rpms"), argparse.ArgumentParser())
 
   def test_a_signed_repository_needs_its_key(self):
     repo = os.path.join(self.work_dir, "repo")
@@ -235,7 +235,7 @@ class RpmTest(unittest.TestCase):
     open(os.path.join(repo, "RPM-GPG-KEY-bits"), "w").close()
     with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()), \
          mock.patch("shutil.which", return_value="/usr/bin/tool"):
-      rpm.doRpm(self.args(rpmRepo=repo), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(rpmRepo=repo), argparse.ArgumentParser())
 
   def test_an_unsigned_repository_stays_unsigned(self):
     repo = os.path.join(self.work_dir, "repo")
@@ -251,7 +251,7 @@ class RpmTest(unittest.TestCase):
     published = []
     for url in ("http://example.org/repo", None):
       with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        rpm.doRpm(self.args(rpmRepo=repo, rpmRepoUrl=url), argparse.ArgumentParser())
+        rpm.bits_rpm(self.args(rpmRepo=repo, rpmRepoUrl=url), argparse.ArgumentParser())
       rpms = sorted(glob.glob(os.path.join(repo, "*.rpm")))
       published.append([(r, os.stat(r).st_mtime_ns) for r in rpms])
     self.assertTrue(os.path.exists(os.path.join(repo, "repodata", "repomd.xml")))
@@ -265,14 +265,14 @@ class RpmTest(unittest.TestCase):
   def test_a_repository_keeps_its_prefix(self):
     repo = os.path.join(self.work_dir, "repo")
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-      rpm.doRpm(self.args(rpmRepo=repo), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(rpmRepo=repo), argparse.ArgumentParser())
       with self.assertRaisesRegex(BitsError, "is already in .*, with the prefix /opt/bits"):
-        rpm.doRpm(self.args(rpmRepo=repo, rpmPrefix="/opt/other"), argparse.ArgumentParser())
+        rpm.bits_rpm(self.args(rpmRepo=repo, rpmPrefix="/opt/other"), argparse.ArgumentParser())
 
   @unittest.skipUnless(shutil.which("rpmbuild"), "needs rpmbuild")
   def test_default_output_dir(self):
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-      rpm.doRpm(self.args(rpmOutputDir=None), argparse.ArgumentParser())
+      rpm.bits_rpm(self.args(rpmOutputDir=None), argparse.ArgumentParser())
     out = os.path.join(self.work_dir, "RPMS", "hello-hhhhhhhhhhhh_1.0_x86_64_el9")
     self.assertEqual(len(os.listdir(out)), 2)
 

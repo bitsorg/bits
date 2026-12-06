@@ -158,8 +158,8 @@ class StartSiteTests(unittest.TestCase):
         # inside `if args.builders > 1`, so plain builds never pushed anything.
         import ast, inspect
         from bits.build import run as build
-        # doBuild calls start_host_monitor, which calls start_monitor: neither under builders.
-        for function, called in ((build.doBuild, "start_host_monitor"),
+        # bits_build calls start_host_monitor, which calls start_monitor: neither under builders.
+        for function, called in ((build.bits_build, "start_host_monitor"),
                                  (build.start_host_monitor, "start_monitor")):
             tree = ast.parse(inspect.getsource(function))
             def calls_start(node):

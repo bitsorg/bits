@@ -25,7 +25,7 @@ import tarfile
 import tempfile
 from os.path import abspath, basename, exists, join
 
-from bits.arch import detectArch
+from bits.arch import detect_host_arch
 from bits.commands.shared_options import _WarnAliasAction, add_dry_run_help
 from bits.errors import BitsError
 from bits.log import banner, debug, info
@@ -210,7 +210,7 @@ def _package_tarball(args, work_dir, installroot, package, version_dir, fetch_di
                     "--aggressive-cleanup." % exc) from None
 
 
-def doPublish(args, parser):
+def bits_publish(args, parser):
   """Orchestrate the build-host publishing pipeline.
 
   cvmfs-prepub path (``--prepub-url``, required for CVMFS publish):
@@ -219,13 +219,13 @@ def doPublish(args, parser):
 
   View mode (``--release-view NAME``):
       Publishes the merged release view rather than a package; delegated to
-      :func:`bits.commands.view_publish.doPublishView`.
+      :func:`bits.commands.view_publish.publish_view`.
 
   Returns nothing; raises BitsError when the package or view was not published.
   """
   if getattr(args, "publishView", None):
-    from bits.commands.view_publish import doPublishView
-    doPublishView(args, parser)
+    from bits.commands.view_publish import publish_view
+    publish_view(args, parser)
     return
 
   # Bulk S3 upload of a whole build manifest. This is the DEFAULT when no
@@ -235,7 +235,7 @@ def doPublish(args, parser):
   if _fm is None and not getattr(args, "package", None):
     _fm = "latest"
   if _fm is not None:
-    architecture = getattr(args, "architecture", None) or detectArch()
+    architecture = getattr(args, "architecture", None) or detect_host_arch()
     from bits.args import DEFAULT_S3_STORE
     from bits.store.sync import store_urls
     stores = store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)
@@ -249,7 +249,7 @@ def doPublish(args, parser):
   if not getattr(args, "package", None):
     parser.error("publish: PACKAGE is required (or use --release-view NAME to publish a release view).")
 
-  architecture = getattr(args, "architecture", None) or detectArch()
+  architecture = getattr(args, "architecture", None) or detect_host_arch()
   work_dir     = abspath(args.workDir)
   package      = args.package
   version      = getattr(args, "version", None)

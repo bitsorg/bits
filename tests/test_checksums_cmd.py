@@ -187,7 +187,7 @@ class TestGitPin(unittest.TestCase):
 
 
 class _Command(_Repos):
-    """Runs doChecksums with the network mocked."""
+    """Runs bits_checksums with the network mocked."""
 
     def _args(self, **kw):
         base = dict(configDir=self.stack, recipeDirs=[self.lcg], defaultsProfiles="all",
@@ -204,7 +204,7 @@ class _Command(_Repos):
              patch.object(cc, "git_pin", side_effect=lambda s, t: pins[t]), \
              redirect_stdout(buf):
             try:
-                rc = cc.doChecksums(self._args(**kw), parser=None)
+                rc = cc.bits_checksums(self._args(**kw), parser=None)
             except BitsError as exc:      # a mismatch or a failure
                 self.assertRegex(exc.message, r"^checksums: \d+ mismatch\(es\), \d+ failed$")
                 rc = exc.exit_code
@@ -256,7 +256,7 @@ class TestDoChecksums(_Command):
         with patch.object(cc, "hash_source", side_effect=OSError("404")), \
              patch.object(cc, "git_pin", return_value=("pinned", SHA)), redirect_stdout(buf):
             with self.assertRaisesRegex(BitsError, r"checksums: 0 mismatch\(es\), 2 failed"):
-                cc.doChecksums(self._args(pkgname=["tarpkg"]), parser=None)
+                cc.bits_checksums(self._args(pkgname=["tarpkg"]), parser=None)
         self.assertIn("failed   tarpkg", buf.getvalue())
 
 
@@ -353,7 +353,7 @@ class TestDoChecksumsFollowUps(_Command):
         buf = StringIO()
         with patch.object(cc, "hash_source", side_effect=lambda u, w, s: seen.append((w, s)) or "sha256:" + "a" * 64), \
              redirect_stdout(buf):
-            cc.doChecksums(self._args(fresh=True, remoteStore="https://mirror", pkgname=["tarpkg"]), None)
+            cc.bits_checksums(self._args(fresh=True, remoteStore="https://mirror", pkgname=["tarpkg"]), None)
         work = os.path.join(self.tmp, "sw")
         self.assertTrue(seen and all(w.startswith(work + os.sep) and w != work for w, _ in seen))
         self.assertFalse(any(type(s).__name__ == "HttpRemoteSync" for _, s in seen))

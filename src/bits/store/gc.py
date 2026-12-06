@@ -199,7 +199,7 @@ def _localize_manifest(src, work_dir):
   return fetch_signed_manifest(src, os.path.join(work_dir, "MANIFESTS", "gc"), work_dir)
 
 
-def doGc(args, parser):
+def bits_store_gc(args, parser):
   """CLI entrypoint for ``bits gc``: each store of the (comma-separated) list is
   swept against its own signed manifest (--trust-manifest, one per store)."""
   from bits.publish import _normalize_s3_store

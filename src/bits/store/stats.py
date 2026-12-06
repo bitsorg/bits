@@ -7,7 +7,7 @@ summarise the store directly: per-architecture totals *and* a per-build
 (manifest) breakdown with a signed flag, as `bits store stats` reports them.
 
 The aggregation is pure (no S3, no network) so it is unit-testable; the CLI
-(`bits store-stats`, see :func:`doStoreStats`) wires it to the real S3 client
+(`bits store-stats`, see :func:`bits_store_stats`) wires it to the real S3 client
 and manifests.
 
 Store layout the keys follow (hash-only store):
@@ -162,7 +162,7 @@ def build_document(stats, bucket=None, endpoint=None):
   return doc
 
 
-def doStoreStats(args, parser):
+def bits_store_stats(args, parser):
   """CLI entrypoint for ``bits store-stats``.
 
   Lists the S3 store, loads the build + signed common manifests, and writes the

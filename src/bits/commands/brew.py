@@ -61,7 +61,7 @@ def _standalone_scan_dirs(configDir, work_dir):
   return dirs
 
 
-def doBrew(args, parser):
+def bits_brew(args, parser):
   """Entry point for `bits brew`. Raises BitsError when --check finds the
   Brewfile missing or out of date."""
   if not str(args.architecture).startswith("osx"):

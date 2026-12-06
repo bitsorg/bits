@@ -107,7 +107,7 @@ class DoFinalSyncTest(unittest.TestCase):
     args = SimpleNamespace(workDir=work, architecture="x86_64-el9", aggressiveCleanup=False,
                            manifest=None, storeIntegrity=False)
     with mock.patch.object(build, "createDistLinks"), mock.patch("bits.store.sync.may_upload", return_value=False):
-      build.doFinalSync(spec, {"six": spec}, args, SimpleNamespace(writeStore=""))
+      build.final_sync(spec, {"six": spec}, args, SimpleNamespace(writeStore=""))
     self.assertEqual(spec["pip_source"]["sha256"], SHA)
 
 

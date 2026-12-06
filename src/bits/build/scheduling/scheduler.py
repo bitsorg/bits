@@ -83,7 +83,7 @@ class Scheduler:
     # Add a final job, which will depend on any spawned task so that we do not
     # terminate until we are completely done.
     self.finalJobDeps = []
-    self.finalJobSpec = [self.doSerial, "final-job", self.finalJobDeps] + [self.__doLog, "Nothing else to be done, exiting."]
+    self.finalJobSpec = [self.run_serial, "final-job", self.finalJobDeps] + [self.__doLog, "Nothing else to be done, exiting."]
     self.resultsQueue.put((threading.current_thread(), self.finalJobSpec))
     self.jobs["final-job"] = {"scheduler": "serial", "deps": self.finalJobSpec, "spec": self.finalJobSpec}
     self.pendingJobs.append("final-job")
@@ -371,19 +371,19 @@ class Scheduler:
 
   def serial(self, taskId, deps, *commandSpec):
     if taskId in self.jobs: return
-    spec = [self.doSerial, taskId, deps] + list(commandSpec)
+    spec = [self.run_serial, taskId, deps] + list(commandSpec)
     self.resultsQueue.put((threading.current_thread(), spec))
     self.jobs[taskId] = {"scheduler": "serial", "deps": deps, "spec": spec}
     self.pendingJobs.append(taskId)
     self.finalJobDeps.append(taskId)
 
-  def doSerial(self, taskId, deps, *commandSpec):
+  def run_serial(self, taskId, deps, *commandSpec):
     pendingDeps = [dep for dep in deps if not dep in self.doneJobs]
     brokenDeps = [dep for dep in deps if dep in self.brokenJobs]
     if brokenDeps:
       #put back if there are other pending tasks
       if [dep for dep in pendingDeps if not dep in brokenDeps]:
-        self.resultsQueue.put((threading.current_thread(), [self.doSerial, taskId, deps] + list(commandSpec)))
+        self.resultsQueue.put((threading.current_thread(), [self.run_serial, taskId, deps] + list(commandSpec)))
         return
       transition(taskId, self.pendingJobs, self.brokenJobs)
       self.errors[taskId] = "The following dependencies could not complete:\n%s" % "\n".join(brokenDeps)
@@ -393,7 +393,7 @@ class Scheduler:
 
     # Put back the task on the queue, since it has pending dependencies.
     if pendingDeps:
-      self.resultsQueue.put((threading.current_thread(), [self.doSerial, taskId, deps] + list(commandSpec)))
+      self.resultsQueue.put((threading.current_thread(), [self.run_serial, taskId, deps] + list(commandSpec)))
       return
     # No broken dependencies and no pending ones. Run the job.
     if not (taskId in self.doneJobs):

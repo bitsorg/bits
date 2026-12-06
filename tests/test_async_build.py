@@ -205,13 +205,13 @@ class NewCLIFlagsTest(unittest.TestCase):
         mock_commands.getstatusoutput.return_value = (0, "/usr/local/bin/docker")
 
         import bits.args
-        from bits.args import doParseArgs
+        from bits.args import parse_args
         bits.args.DEFAULT_WORK_DIR = "sw"
         bits.args.DEFAULT_CHDIR = "."
 
         with _patch.object(sys, "argv",
                            ["bits", "build", "--force-unknown-architecture", "zlib"]):
-            args, _ = doParseArgs()
+            args, _ = parse_args()
 
         self.assertEqual(args.prefetchWorkers, -1,
                          "--prefetch-workers must default to -1 (auto)")
@@ -228,14 +228,14 @@ class NewCLIFlagsTest(unittest.TestCase):
         mock_commands.getstatusoutput.return_value = (0, "/usr/local/bin/docker")
 
         import bits.args
-        from bits.args import doParseArgs
+        from bits.args import parse_args
         bits.args.DEFAULT_WORK_DIR = "sw"
         bits.args.DEFAULT_CHDIR = "."
 
         with _patch.object(sys, "argv",
                            ["bits", "build", "--force-unknown-architecture",
                             "--prefetch-workers", "4", "zlib"]):
-            args, _ = doParseArgs()
+            args, _ = parse_args()
 
         self.assertEqual(args.prefetchWorkers, 4)
 
@@ -247,14 +247,14 @@ class NewCLIFlagsTest(unittest.TestCase):
         mock_commands.getstatusoutput.return_value = (0, "/usr/local/bin/docker")
 
         import bits.args
-        from bits.args import doParseArgs
+        from bits.args import parse_args
         bits.args.DEFAULT_WORK_DIR = "sw"
         bits.args.DEFAULT_CHDIR = "."
 
         with _patch.object(sys, "argv",
                            ["bits", "build", "--force-unknown-architecture",
                             "--parallel-sources", "8", "zlib"]):
-            args, _ = doParseArgs()
+            args, _ = parse_args()
 
         self.assertEqual(args.parallelSources, 8)
 
@@ -743,7 +743,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
                                                      "BITS_DIST_HASH": "0123456789"}), \
                              patch("bits.build.run.execute",
                                    side_effect=lambda cmd, printer, **kw: printer("bits:stage:recipe") or 7), \
-                             patch("bits.build.failure.detectArch", return_value=ARCH), \
+                             patch("bits.build.failure.detect_host_arch", return_value=ARCH), \
                              patch("bits.monitoring.host.note_build"):
                             if builders == 1:
                                 with self.assertLogs("bits", level="ERROR") as logs:
@@ -773,7 +773,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
             ran = []
             with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
                  patch("bits.build.run.execute", side_effect=lambda cmd, printer, **kw: ran.append(cmd) or 7), \
-                 patch("bits.build.failure.detectArch", return_value=ARCH), \
+                 patch("bits.build.failure.detect_host_arch", return_value=ARCH), \
                  patch("bits.args._rootless_podman_controllers", return_value=ctrls), \
                  patch("bits.monitoring.host.note_build"):
                 runBuildCommand(sched, "zlib", {"zlib": spec}, args,
@@ -799,7 +799,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
         sched.log = MagicMock()
         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
              patch("bits.build.run.execute", side_effect=execute), \
-             patch("bits.build.failure.detectArch", return_value=ARCH), \
+             patch("bits.build.failure.detect_host_arch", return_value=ARCH), \
              patch("bits.monitoring.host.note_build"):
             message = runBuildCommand(sched, "zlib", {"zlib": spec}, args, "exit 1", None,
                                       self.dir, self.dir, None)

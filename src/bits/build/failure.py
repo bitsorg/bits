@@ -12,7 +12,7 @@ from os.path import abspath, join
 from shlex import quote
 
 from bits import __version__
-from bits.arch import detectArch, effective_arch
+from bits.arch import detect_host_arch, effective_arch
 from bits.cmd import getstatusoutput
 from bits.log import dieOnError, info, warning
 from bits.utilities import _devel_suffix, _pkg_install_path, build_work_dir
@@ -319,7 +319,7 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
 
   # Gather build info for the error message
   try:
-    detected_arch = detectArch()
+    detected_arch = detect_host_arch()
 
     # Only show safe arguments (no tokens/secrets) in CLI-usable format
     safe_args = {

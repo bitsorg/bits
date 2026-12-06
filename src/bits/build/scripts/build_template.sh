@@ -560,7 +560,7 @@ if [ "$CAN_DELETE" = 1 ] && [ -z "$BITS_HAS_WRITE_STORE" ]; then
   # We're deleting the tarball anyway, so no point in creating a new one.
   # There might be an old existing tarball, and we should delete it.
   # (When a write store is configured the tarball is still needed for upload, so
-  # we fall through and create it; doFinalSync removes it again after upload.)
+  # we fall through and create it; final_sync removes it again after upload.)
   rm -f "$WORK_DIR/TARS/$HASH_PATH/$PACKAGE_WITH_REV" \
         "$WORK_DIR/TARS/$HASH_PATH/$PACKAGE_WITH_REV.sha256"
 elif [ -z "$CACHED_TARBALL" ]; then

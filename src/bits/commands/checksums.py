@@ -362,7 +362,7 @@ def _chain_sets(chain, pkg):
   return [s for s in out if s]
 
 
-def doChecksums(args, parser):  # noqa: N802
+def bits_checksums(args, parser):  # noqa: N802
   """`bits checksums [PACKAGE ...]`: report, and with --write record, checksums."""
   from bits.store.sync import remote_from_url
   repo = os.path.abspath(args.configDir)

@@ -42,44 +42,44 @@ try:
   quiet_interrupt()   # early: covers the imports and the parsing below
   from bits import __version__, _VERSION_INFO
   from bits.version import version_line
-  from bits.args import doParseArgs
-  from bits.commands.brew import doBrew
-  from bits.build.run import doBuild
-  from bits.commands.certify import doCertify
-  from bits.commands.checksums import doChecksums
-  from bits.commands.clean import doClean
-  from bits.compliance.audit import doCompliance
-  from bits.cvmfs.import_cmd import doImport
-  from bits.cvmfs.path import doCvmfsPath
-  from bits.commands.deps import doDeps
-  from bits.commands.doctor.command import doDoctor
-  from bits.commands.init import doInit, is_group_checkout
-  from bits.commands.prune import doCleanup
-  from bits.commands.publish import doPublish
-  from bits.commands.rpm import doRpm
-  from bits.commands.sbom import doSbom
-  from bits.commands.sign import doSign
-  from bits.commands.stats import doStats
-  from bits.commands.status import doStatus
-  from bits.commands.upgrade import doUpgrade
-  from bits.commands.verify import doVerify
+  from bits.args import parse_args
+  from bits.commands.brew import bits_brew
+  from bits.build.run import bits_build
+  from bits.commands.certify import bits_certify
+  from bits.commands.checksums import bits_checksums
+  from bits.commands.clean import bits_clean
+  from bits.compliance.audit import bits_compliance
+  from bits.cvmfs.import_cmd import bits_import
+  from bits.cvmfs.path import bits_cvmfs_path
+  from bits.commands.deps import bits_deps
+  from bits.commands.doctor.command import bits_doctor
+  from bits.commands.init import bits_init, is_group_checkout
+  from bits.commands.prune import bits_prune
+  from bits.commands.publish import bits_publish
+  from bits.commands.rpm import bits_rpm
+  from bits.commands.sbom import bits_sbom
+  from bits.commands.sign import bits_sign
+  from bits.commands.stats import bits_stats
+  from bits.commands.status import bits_status
+  from bits.commands.upgrade import bits_upgrade
+  from bits.commands.verify import bits_verify
   from bits.log import debug, error, info, logger, warning
-  from bits.arch import detectArch
+  from bits.arch import detect_host_arch
 except ModuleNotFoundError as _exc:
   _missing_module(_exc)
 
 
 # What each sub-command runs, called as f(args, parser): it returns when it is
-# done and raises BitsError when it failed. build, clean and init are in doMain.
+# done and raises BitsError when it failed. build, clean and init are in build_main.
 COMMANDS = {
-  "brew": doBrew, "certify": doCertify, "checksums": doChecksums, "compliance": doCompliance,
-  "cvmfs-path": doCvmfsPath, "deps": doDeps, "doctor": doDoctor, "import": doImport,
-  "prune": doCleanup, "publish": doPublish, "rpm": doRpm, "sbom": doSbom, "sign": doSign,
-  "stats": doStats, "status": doStatus, "upgrade": doUpgrade, "verify": doVerify,
+  "brew": bits_brew, "certify": bits_certify, "checksums": bits_checksums, "compliance": bits_compliance,
+  "cvmfs-path": bits_cvmfs_path, "deps": bits_deps, "doctor": bits_doctor, "import": bits_import,
+  "prune": bits_prune, "publish": bits_publish, "rpm": bits_rpm, "sbom": bits_sbom, "sign": bits_sign,
+  "stats": bits_stats, "status": bits_status, "upgrade": bits_upgrade, "verify": bits_verify,
 }
 
 
-def doMain(args, parser):
+def build_main(args, parser):
   """Dispatch the requested sub-command after applying environment overrides.
 
   Called once argument parsing is complete.  Sets locale/environment variables
@@ -87,7 +87,7 @@ def doMain(args, parser):
   exits 0 when it returns; a failed command raises BitsError.
   """
   if not hasattr(args, "architecture"):
-    args.architecture = detectArch()
+    args.architecture = detect_host_arch()
 
   # Force a predictable locale and clear variables that can interfere with
   # shell command output parsing (e.g. localised error messages, BASH_ENV
@@ -131,13 +131,13 @@ def doMain(args, parser):
       warning("Cannot create directory %s: %s", args.workDir, e)
 
   if args.action == "clean":
-    doClean(workDir=args.workDir, architecture=args.architecture,
+    bits_clean(workDir=args.workDir, architecture=args.architecture,
             aggressiveCleanup=args.aggressiveCleanup, dryRun=args.dryRun)
   elif args.action == "init":
-    doInit(args)
+    bits_init(args)
   elif args.action == "build":
     try:
-      doBuild(args, parser)
+      bits_build(args, parser)
     except BaseException as exc:
       if getattr(args, "manifest", None) is not None:
         args.manifest.stopped(exc)   # an error or Ctrl-C does not leave it "in_progress"
@@ -152,7 +152,7 @@ def doMain(args, parser):
 def main():
   """Run bits with the arguments of the command line, and exit."""
   try:
-    args, parser = doParseArgs()
+    args, parser = parse_args()
   except BitsError as e:      # reported like a command's; all else as before the try below
     sys.exit(report_error(e))
 
@@ -162,7 +162,7 @@ def main():
 
 
   if args.action == "architecture":
-    arch = detectArch()
+    arch = detect_host_arch()
     print(arch if arch else "<unknown>")
     sys.exit(0)
 
@@ -191,7 +191,7 @@ def main():
         print(s.getvalue())
       atexit.register(profiler)
 
-    doMain(args, parser)
+    build_main(args, parser)
 
   except BitsError as e:
     sys.exit(report_error(e))

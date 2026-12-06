@@ -214,7 +214,7 @@ def _refuse_orchestrated(store_url, work_dir, arch, parser):
                  % (marker["issuer"], store_url, marker["since"]))
 
 
-def doSign(args, parser):
+def bits_sign(args, parser):
   """CLI entrypoint for ``bits sign`` (forge-agnostic; the manifests CI wraps this)."""
   approval_check = None
   if getattr(args, "requireApproval", False):

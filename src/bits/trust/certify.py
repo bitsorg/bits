@@ -483,7 +483,7 @@ def _drop_local_revisions(manifests) -> list:
   not modified.
 
   bits assigns a ``localN`` revision exactly when there is no write store, and
-  ``doFinalSync`` never uploads such a tarball. A local-revision package is
+  ``final_sync`` never uploads such a tarball. A local-revision package is
   therefore, by construction, NOT in the shared store and can never be
   certified — it is not drift, it is a category error. Filtering here (before
   the store probe) keeps laptop/no-write-store BOMs from turning every

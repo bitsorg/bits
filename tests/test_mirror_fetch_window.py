@@ -203,9 +203,9 @@ class ForceFetchTest(unittest.TestCase):
   """--force-fetch is the escape hatch for a tag that moved upstream."""
 
   def _parse(self, *argv):
-    from bits.args import doParseArgs
+    from bits.args import parse_args
     with mock.patch.object(sys, "argv", ["bits", *argv, "--architecture", "slc7_x86-64"]):
-      return doParseArgs()[0]
+      return parse_args()[0]
 
   def test_sets_the_flag(self, *_):
     self.assertTrue(self._parse("build", "zlib", "--force-fetch").forceFetch)

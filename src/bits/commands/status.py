@@ -230,7 +230,7 @@ def _emit_json(rows: List[dict], architecture: str) -> None:
   print(json.dumps(report, indent=2))
 
 
-def doStatus(args, parser) -> None:
+def bits_status(args, parser) -> None:
   """Resolve the dependency tree and report the build state of each package."""
   # Deferred heavy imports (build/run.py pulls in jinja2, analytics, etc.)
   from bits.build.run import (
@@ -409,7 +409,7 @@ def doStatus(args, parser) -> None:
         debug("Could not compute devel_hash for %s: %s", spec["package"], exc)
         spec.setdefault("devel_hash", "")
 
-    # Resolve exactly the hash inputs that doBuild prepares before
+    # Resolve exactly the hash inputs that bits_build prepares before
     # storeHashes (the same function): tags/versions, templated sources and
     # patches, variables, and recipe text. Hashing the raw recipe fields
     # makes status look under a different store key from the build.
@@ -418,7 +418,7 @@ def doStatus(args, parser) -> None:
         args.configDir, branch_basename, branch_stream, devel=devel,
         default_expand_recipe=bool(defaults_meta.get("expand_recipe", False)))
 
-    # Compute build hashes (same as doBuild main loop)
+    # Compute build hashes (same as bits_build main loop)
     consider_relocation = (
         raw_architecture.startswith("osx")
         and spec.get("architecture") != SHARED_ARCH
@@ -441,7 +441,7 @@ def doStatus(args, parser) -> None:
       })
       continue
 
-    # Assign the final hash (mirrors the logic in doBuild after symlink scan)
+    # Assign the final hash (mirrors the logic in bits_build after symlink scan)
     if "force_revision" in spec:
       spec["hash"] = spec["remote_revision_hash"]
     else:

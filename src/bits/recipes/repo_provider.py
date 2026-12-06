@@ -797,7 +797,7 @@ def bootstrap_default_config(args, work_dir: str) -> Optional[str]:
   # The org-pointer recipe (e.g. alice.bits.sh) is itself a provider recipe, and
   # its own ``requires`` names sibling provider repositories the recipe repo
   # depends on (e.g. alidist.bits, which supplies the base recipes). Stash them so
-  # doBuild can seed provider discovery with them — otherwise a base provider that
+  # bits_build can seed provider discovery with them — otherwise a base provider that
   # supplies needed recipes but is not itself a build-graph dependency would never
   # be loaded (the dependency walk starts from the build target, not the repo).
   try:

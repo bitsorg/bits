@@ -183,10 +183,10 @@ def _print_prov_row(status: str, name: str, detail: str) -> None:
 
 # ── Main entry point ──────────────────────────────────────────────────────────
 
-def doVerify(args, parser) -> None:  # noqa: N802
+def bits_verify(args, parser) -> None:  # noqa: N802
   """Verify a live deployment against a build manifest. Raises BitsError with
   exit code 1 for a FAIL, 2 for a MISS only, 3 for a manifest it cannot read."""
-  from bits.arch import detectArch
+  from bits.arch import detect_host_arch
 
   manifest_path = args.fromManifest
   if not os.path.isfile(manifest_path):
@@ -217,7 +217,7 @@ def doVerify(args, parser) -> None:  # noqa: N802
   counts = {PASS: 0, FAIL: 0, MISS: 0, SKIP: 0}
 
   # ── Architecture check ────────────────────────────────────────────────────
-  host_arch = detectArch()
+  host_arch = detect_host_arch()
   # append_arch qualifiers extend the platform arch (x86_64-el9-gcc13, …dbg)
   arch_match = bool(host_arch) and arch.startswith(host_arch)
   arch_status = PASS if arch_match else FAIL

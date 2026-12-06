@@ -618,7 +618,7 @@ def wanted(args, parser):
 
 def _status_args(args):
   """A ``bits status`` argument namespace for the build *args* describe."""
-  from bits.args import doParseArgs
+  from bits.args import parse_args
   argv = ["bits", "status", *args.pkgname, "--defaults", args.defaults,
           "--architecture", args.architecture, "-c", args.configDir, "-w", args.workDir]
   for v in args.variables or []:
@@ -628,7 +628,7 @@ def _status_args(args):
   saved = sys.argv
   try:
     sys.argv = argv
-    return doParseArgs()
+    return parse_args()
   finally:
     sys.argv = saved
 
@@ -703,7 +703,7 @@ def _origin(path, provider_dirs):
   return os.path.basename(r.stdout.strip()) if r.returncode == 0 else d
 
 
-def doUpgrade(args, parser):
+def bits_upgrade(args, parser):
   split_plan(args, parser)
   want = wanted(args, parser)
   from bits.recipes.matchers import _matcher_active

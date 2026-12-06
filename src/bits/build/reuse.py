@@ -82,7 +82,7 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
     # locally yet absent from S3. Don't assume "installed => published" — when a
     # write store is configured and the local content tarball is present, push
     # it. upload_symlinks_and_tarball HEAD-skips when the object already exists,
-    # so this is a cheap no-op in the common case. Guards mirror doFinalSync
+    # so this is a cheap no-op in the common case. Guards mirror final_sync
     # (skip local revisions, repository packages, non-redistributable binaries).
     from bits.store.sync import may_upload
     if getattr(syncHelper, "writeStore", "") \
@@ -114,7 +114,7 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
       elif os.path.isfile(_local_tar):
         # Absent from the store but present locally: publish it. Best-effort — a
         # store hiccup (expired creds / transient network) must NOT fail an
-        # otherwise-complete package, unlike a freshly built one in doFinalSync.
+        # otherwise-complete package, unlike a freshly built one in final_sync.
         try:
           syncHelper.upload_symlinks_and_tarball(spec)
           package_info("%s: uploaded from local cache", package_label(spec))

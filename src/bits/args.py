@@ -4,7 +4,7 @@
 import argparse
 from bits.utilities import normalise_multiple_options
 from bits.recipes.defaults import readDefaults
-from bits.arch import (detectArch, arch_distro_token, arch_machine_token,
+from bits.arch import (detect_host_arch, arch_distro_token, arch_machine_token,
                                normalise_arch_key, detectArchComponents,
                                apply_arch_template, qualified_arch)
 from bits.build.workarea import cleanup_git_log
@@ -262,8 +262,8 @@ def add_version_arguments(subparsers, ctx):
                                            "date) and the architecture. Same as --version.")
 
 
-def doParseArgs():
-  detectedArch = detectArch()
+def parse_args():
+  detectedArch = detect_host_arch()
   # Each command's options are defined next to the command. Imported here, when
   # the parser is built: args.py itself does not depend on the command modules.
   from bits.commands.brew import add_brew_arguments
@@ -407,7 +407,7 @@ def doParseArgs():
     sys.argv[k:] = [tail[i] for i in first] + [t for i, t in enumerate(tail) if i not in first]
 
   # For "bits init" config mode: record which flags were explicit on the CLI so
-  # that doInitConfig() can write only the settings the user actually specified.
+  # that init_config() can write only the settings the user actually specified.
   # We scan argv AFTER the sort so the subcommand is reliably at index 1.
   _init_explicit_flags: set = set()
   _argv_tail = sys.argv[2:]   # everything after the subcommand name
@@ -505,7 +505,7 @@ def _defaults_architecture_template(args):
     val = meta.get("architecture")
     return val if isinstance(val, str) and val.strip() else None
   except (Exception, SystemExit):
-    # readDefaults exits on a malformed defaults set or cvmfs.yaml; doBuild
+    # readDefaults exits on a malformed defaults set or cvmfs.yaml; bits_build
     # re-reads them and reports it.
     return None
 
@@ -536,7 +536,7 @@ def _defaults_docker(args, key):
     return val.strip() if isinstance(val, str) and val.strip() else None
   except (Exception, SystemExit):
     # readDefaults calls sys.exit(1) on a malformed defaults file; don't let this
-    # peek abort arg parsing — doBuild re-reads defaults and reports it properly.
+    # peek abort arg parsing — bits_build re-reads defaults and reports it properly.
     return None
 
 
@@ -690,7 +690,7 @@ def _finalise_docker(args, parser):
     if getattr(args, "dockerPlatform", None) == "native":
       args.dockerPlatform = None
     elif not getattr(args, "dockerPlatform", None):
-      from bits.arch import docker_platform_for_arch, detectArch as _detectArch
+      from bits.arch import docker_platform_for_arch, detect_host_arch as _detectArch
       target_plat = docker_platform_for_arch(args.architecture)
       host_plat   = docker_platform_for_arch(_detectArch())
       if target_plat and target_plat != host_plat:

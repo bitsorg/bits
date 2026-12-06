@@ -214,7 +214,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
 
   def test_publish_goes_to_every_store(self):
     with patch.object(publish_cmd, "_publish_from_manifest") as pub:
-      publish_cmd.doPublish(self._args(publishStore="b3://a, b3://b"), MagicMock())
+      publish_cmd.bits_publish(self._args(publishStore="b3://a, b3://b"), MagicMock())
     self.assertEqual([c.args[2] for c in pub.call_args_list], ["b3://a", "b3://b"])
 
   def test_certify_publishes_everywhere_and_certifies_the_first(self):
@@ -226,7 +226,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
          patch.object(certify_cmd, "_preapprove_build") as approve, \
          patch.object(certify_cmd, "warning") as warn, \
          patch("bits.trust.orchestrated.describe", return_value="the orchestrator"):
-      certify_cmd.doCertify(args, MagicMock())
+      certify_cmd.bits_certify(args, MagicMock())
     self.assertEqual(mark.call_args.args[0], "b3://a")
     self.assertEqual([c.args[2] for c in pub.call_args_list], ["b3://a", "b3://b"])
     self.assertEqual(approve.call_args.args[3], bom("x"))           # the first store's
@@ -240,11 +240,11 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
          patch.object(gc, "gather_s3_store_objects", return_value=[]) as gather, \
          patch.object(gc, "collect_garbage",
                       return_value=dict(verified=True, delete=[], kept=0, young=0, unsafe=0)):
-      gc.doGc(self._args(gcStore="b3://a,b3://b", trustManifest="ma,mb", graceDays=7,
+      gc.bits_store_gc(self._args(gcStore="b3://a,b3://b", trustManifest="ma,mb", graceDays=7,
                          allowEmpty=False), MagicMock())
       parser = MagicMock(error=MagicMock(side_effect=SystemExit))
       with self.assertRaises(SystemExit):                  # one manifest for two stores
-        gc.doGc(self._args(gcStore="b3://a,b3://b", trustManifest="m", graceDays=7,
+        gc.bits_store_gc(self._args(gcStore="b3://a,b3://b", trustManifest="m", graceDays=7,
                            allowEmpty=False), parser)
     self.assertEqual([c.args[1] for c in gather.call_args_list], ["a", "b"])
     self.assertIn("one --trust-manifest per store", parser.error.call_args.args[0])
@@ -259,7 +259,7 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
       with patch.object(compliance, "enforce_store", side_effect=[0, 2]) as enforce, \
            patch.object(compliance, "_console", return_value=None):
         with self.assertRaises(BitsError) as failed:
-          compliance.doCompliance(args, MagicMock())
+          compliance.bits_compliance(args, MagicMock())
         self.assertEqual(failed.exception.exit_code, 2)      # what both stores have left
         self.assertIn("2 issue(s) left", failed.exception.message)
     self.assertEqual([c.args[0] for c in enforce.call_args_list], ["b3://a", "b3://b"])
@@ -274,10 +274,10 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
       with patch.object(compliance, "enforce_store", return_value=0), \
            patch.object(compliance, "_console", return_value=None):
         with self.assertRaisesRegex(BitsError, "missing a license: field: zlib"):
-          compliance.doCompliance(args, MagicMock())
+          compliance.bits_compliance(args, MagicMock())
         with open(os.path.join(recipes, "zlib.sh"), "w") as f:
           f.write("package: zlib\nversion: '1'\nlicense: Zlib\n---\n")
-        self.assertIsNone(compliance.doCompliance(args, MagicMock()))
+        self.assertIsNone(compliance.bits_compliance(args, MagicMock()))
 
 
 if __name__ == "__main__":

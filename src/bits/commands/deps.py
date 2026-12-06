@@ -124,7 +124,7 @@ def deps_makefile(specs, package, runtime_only=False, header=True):
   return "\n".join(lines) + "\n"
 
 
-def doDeps(args, parser):
+def bits_deps(args, parser):
 
   # Check if we have an output file
   outmake = getattr(args, "outmake", None)
@@ -143,7 +143,7 @@ def doDeps(args, parser):
     return meta, body
   (err, overrides, taps, defaultsMeta) = parseDefaults(args.disable, defaultsReader, debug)
 
-  # Repository-provider discovery — mirror the build path (doBuild). Without it,
+  # Repository-provider discovery — mirror the build path (bits_build). Without it,
   # packages provided by repository providers are not on BITS_PATH and resolution
   # fails with "not found". In particular the walk is seeded with the active
   # defaults' own requires, so a provider pulled in that way — e.g.

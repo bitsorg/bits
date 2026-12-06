@@ -3,7 +3,7 @@
 
 """Reconciliation guard for BuildConfig.from_args.
 
-Locks the per-knob effective value against the expression each doBuild read site
+Locks the per-knob effective value against the expression each bits_build read site
 uses, with independently-written expected values (not the from_args expression),
 so a future divergence in either place is caught.
 """

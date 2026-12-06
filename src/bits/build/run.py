@@ -792,7 +792,7 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
   progress.update("Syncing package to store" if getattr(syncHelper, "writeStore", "")
                   else "Finalizing package", interactive=False)
   try:
-    doFinalSync(spec, specs, args, syncHelper)
+    final_sync(spec, specs, args, syncHelper)
   except BaseException:
     progress.end(error=True)
     raise
@@ -802,7 +802,7 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
   progress.end()
 
 
-def _doCheckout(spec, workDir, referenceSources, docker, enforce_mode,
+def _checkout_sources(spec, workDir, referenceSources, docker, enforce_mode,
                 syncHelper, parallel_sources, architecture):
   """Scheduler "download" task: fetch a package's sources.
 
@@ -862,7 +862,7 @@ def _rebuild_reason(spec, sync_helper):
   return "not found in the store"
 
 
-def doFinalSync(spec, specs, args, syncHelper):
+def final_sync(spec, specs, args, syncHelper):
   # We need to create 2 sets of links, once with the full requires,
   # once with only direct dependencies, since that's required to
   # register packages.
@@ -939,7 +939,7 @@ def doFinalSync(spec, specs, args, syncHelper):
   # Accumulate reused-from-store hashes for the best-effort reuse beacon, fired
   # once at the end of the build (never per package, never blocking).
   if spec.get("cachedTarball") and getattr(syncHelper, "remoteStore", ""):
-    # args._reusedHashes is pre-created single-threaded in doBuild; set.add is
+    # args._reusedHashes is pre-created single-threaded in bits_build; set.add is
     # safe under the GIL for concurrent builder threads.
     _rh = getattr(args, "_reusedHashes", None)
     if _rh is not None:
@@ -1061,7 +1061,7 @@ def schedule_package_build(p, spec, specs, args, cfg, scheduler, syncHelper, wor
     # source download, so they get no fetch task.
     if not cachedTarball:
       fetch_id = "fetch:%s" % p
-      scheduler.parallel(fetch_id, [], "download", _doCheckout, spec, workDir,
+      scheduler.parallel(fetch_id, [], "download", _checkout_sources, spec, workDir,
                          args.referenceSources, args.docker,
                          _download_time_mode(effective_checksum_mode), syncHelper,
                          cfg.parallel_sources, raw_architecture)
@@ -2388,7 +2388,7 @@ def resolve_defaults_variables(meta, args, branch_basename):
       meta["env"][_k] = _v
 
 
-def doBuild(args, parser):
+def bits_build(args, parser):
   packages = args.pkgname
   specs = {}
   buildOrder = []

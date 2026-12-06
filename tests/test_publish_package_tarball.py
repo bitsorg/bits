@@ -100,7 +100,7 @@ class TarballTest(unittest.TestCase):
          patch("bits.cvmfs.publish.signed_index", return_value=signed or {}) as idx, \
          patch("bits.cvmfs.publish.fetch_store_tarball", fetch), \
          patch.object(publish_cmd, "_publish_tree", publish_tree):
-      publish_cmd.doPublish(args, Parser())
+      publish_cmd.bits_publish(args, Parser())
     if not dry_run:
       self.assertEqual(idx.call_args[0][2], ["el9"])
     return published

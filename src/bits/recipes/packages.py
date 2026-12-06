@@ -428,7 +428,7 @@ def getPackageList(packages, specs, configDir, preferSystem, noSystem,
             # Carry over structural keys set on the original spec earlier in
             # getPackageList that build/run.py needs and that are NOT recomputed for
             # the replacement. pkgdir (the recipe directory, used for PKGDIR) is
-            # mandatory — without it doBuild raises KeyError: 'pkgdir' when it
+            # mandatory — without it bits_build raises KeyError: 'pkgdir' when it
             # builds the replacement (e.g. a HomebrewRecipe shim).
             for _carry in ("pkgdir", "recipe_provider", "recipe_provider_hash",
                            "recipe_source", "force_revision", "revision_policy"):

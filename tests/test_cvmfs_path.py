@@ -68,7 +68,7 @@ class CvmfsPathHandlerTest(unittest.TestCase):
     def _run(self, **kw):
         buf = io.StringIO()
         with redirect_stdout(buf):
-            CP.doCvmfsPath(_Args(**kw), _Parser())
+            CP.bits_cvmfs_path(_Args(**kw), _Parser())
         return buf.getvalue().strip()
 
     def test_admin_releases(self):

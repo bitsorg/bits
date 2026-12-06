@@ -15,7 +15,7 @@ class SecretOptionsTest(unittest.TestCase):
          mock.patch.object(log, "warning") as warning, \
          mock.patch.object(args, "finaliseArgs", side_effect=SystemExit(0)), \
          self.assertRaises(SystemExit):
-      args.doParseArgs()
+      args.parse_args()
     return [c[0][1] for c in warning.call_args_list if "command line" in c[0][0]]
 
   def test_given_spelled_out_joined_or_abbreviated(self):

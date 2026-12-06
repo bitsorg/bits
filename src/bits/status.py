@@ -137,7 +137,7 @@ def _fetch_refs_with_clone(spec: dict, reference_sources: str,
                            package: str) -> None:
   """Populate spec["scm_refs"] by cloning / fetching the reference repo.
 
-  The default (unless --no-fetch-repos); equivalent to what doBuild does.
+  The default (unless --no-fetch-repos); equivalent to what bits_build does.
   """
   try:
     updateReferenceRepoSpec(reference_sources, package, spec,

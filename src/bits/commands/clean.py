@@ -83,7 +83,7 @@ def decideClean(workDir, architecture, aggressiveCleanup):
   return toDelete
 
 
-def doClean(workDir, architecture, aggressiveCleanup, dryRun):
+def bits_clean(workDir, architecture, aggressiveCleanup, dryRun):
   """Delete what `bits clean` finds; BitsError if a directory could not be."""
   toDelete = decideClean(workDir, architecture, aggressiveCleanup)
   if not toDelete:

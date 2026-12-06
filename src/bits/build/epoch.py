@@ -67,7 +67,8 @@ COVERED = (
 # The covered files are named from the package (build/scripts/…); two template comments: unchanged.
 # initdotsh.py is named build/initdotsh.py and the name is hashed: BUILD_EPOCH unchanged.
 # reuse_symlinks.py is indented by 2 spaces, nothing else: builds are unchanged.
-COVERED_SHA256 = "8adfee4db93a5aa2069df441c987f9940604271309fa9fd029210c4c1006f6d9"
+# A comment in build_template.sh names the renamed function: builds are unchanged.
+COVERED_SHA256 = "6fcd632fba982d1e5d10c01e71ee557daba5fe48a22c9064e040d36834cac0d0"
 
 
 def covered_sha256(root=None):

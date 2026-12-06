@@ -3,7 +3,7 @@
 
 """Architecture domain: platform detection, arch templates/tokens, and the
 architecture-derived variables. Split out of utilities.py; pure logic plus the
-distro/platform probes used by detectArch. No other bits module imports
+distro/platform probes used by detect_host_arch. No other bits module imports
 from here except utilities (one-way), so this stays a leaf."""
 
 import os
@@ -225,7 +225,7 @@ def arch_components(hasOsRelease, osReleaseLines, platformTuple, platformSystem,
     machine   -- bits-canonical dashed CPU form, e.g. "x86-64" (or "arm64")
     _machine  -- uname/underscore CPU form, e.g. "x86_64"
 
-  doDetectArch() assembles the default layout via DEFAULT_ARCH_TEMPLATE; a
+  detect_arch() assembles the default layout via DEFAULT_ARCH_TEMPLATE; a
   defaults file may instead supply its own `architecture:` template referencing
   these keys (e.g. "%(os)s_%(_machine)s" for ubuntu2510_x86_64, or
   "%(_machine)s-%(os)s" for x86_64-ubuntu2510).
@@ -286,7 +286,7 @@ def apply_arch_template(template, components):
     raise ValueError("invalid architecture template %r: %s" % (template, exc))
 
 
-def doDetectArch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor,
+def detect_arch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor,
                  legacy=None):
   legacy = legacy_arch() if legacy is None else legacy
   c = arch_components(hasOsRelease, osReleaseLines, platformTuple, platformSystem,
@@ -338,7 +338,7 @@ def _platform_tuple():
 #
 # FIXME: we should have a fallback for lsb_release, since platform.dist
 # is going away.
-def detectArch():
+def detect_host_arch():
   try:
     with open("/etc/os-release") as osr:
       osReleaseLines = osr.readlines()
@@ -357,14 +357,14 @@ def detectArch():
     platformProcessor = platform.processor()
     if not platformProcessor or " " in platformProcessor:
       platformProcessor = platform.machine()
-    return doDetectArch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor)
+    return detect_arch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor)
   except Exception:
     # An unknown platform must still give an architecture string.
-    return doDetectArch(hasOsRelease, osReleaseLines, ["unknown", "", ""], "", "")
+    return detect_arch(hasOsRelease, osReleaseLines, ["unknown", "", ""], "", "")
 
 
 def detectArchComponents():
-  """Like detectArch(), but returns the {os, machine, _machine} substitution
+  """Like detect_host_arch(), but returns the {os, machine, _machine} substitution
   dict (see arch_components) so a defaults `architecture:` template can be
   rendered against the locally detected platform."""
   try:

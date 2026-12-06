@@ -15,25 +15,25 @@ from bits.errors import BitsError, UsageError
 class DispatchTest(unittest.TestCase):
   def run_main(self, **values):
     args = Namespace(architecture="x86_64-el9", **values)
-    with mock.patch.dict(os.environ):                  # doMain sets the locale variables
-      return cli.doMain(args, parser="the parser")
+    with mock.patch.dict(os.environ):                  # build_main sets the locale variables
+      return cli.build_main(args, parser="the parser")
 
   def test_every_command_of_the_parser_has_a_function(self):
     with mock.patch.object(sys, "argv", ["bits", "version"]):
-      _, parser = cli.doParseArgs()
+      _, parser = cli.parse_args()
     choices = set(next(a for a in parser._actions
                        if isinstance(a, argparse._SubParsersAction)).choices)
-    here = {"architecture", "version", "build", "clean", "init"}     # main() and doMain()
+    here = {"architecture", "version", "build", "clean", "init"}     # main() and build_main()
     self.assertEqual(choices, set(cli.COMMANDS) | here)
     self.assertFalse(set(cli.COMMANDS) & here)
 
   def test_which_function_each_command_runs(self):
     self.assertEqual({action: f.__name__ for action, f in cli.COMMANDS.items()}, {
-      "brew": "doBrew", "certify": "doCertify", "checksums": "doChecksums",
-      "compliance": "doCompliance", "cvmfs-path": "doCvmfsPath", "deps": "doDeps",
-      "doctor": "doDoctor", "import": "doImport", "prune": "doCleanup", "publish": "doPublish",
-      "rpm": "doRpm", "sbom": "doSbom", "sign": "doSign", "stats": "doStats",
-      "status": "doStatus", "upgrade": "doUpgrade", "verify": "doVerify"})
+      "brew": "bits_brew", "certify": "bits_certify", "checksums": "bits_checksums",
+      "compliance": "bits_compliance", "cvmfs-path": "bits_cvmfs_path", "deps": "bits_deps",
+      "doctor": "bits_doctor", "import": "bits_import", "prune": "bits_prune", "publish": "bits_publish",
+      "rpm": "bits_rpm", "sbom": "bits_sbom", "sign": "bits_sign", "stats": "bits_stats",
+      "status": "bits_status", "upgrade": "bits_upgrade", "verify": "bits_verify"})
 
   def test_a_command_that_returns_ends_with_0(self):
     ran = mock.Mock(return_value=None)
@@ -62,7 +62,7 @@ class DispatchTest(unittest.TestCase):
 
 class MainTest(unittest.TestCase):
   def test_an_error_raised_while_parsing_is_reported_not_a_traceback(self):
-    with mock.patch.object(cli, "doParseArgs", side_effect=UsageError("no such defaults: x")), \
+    with mock.patch.object(cli, "parse_args", side_effect=UsageError("no such defaults: x")), \
          self.assertLogs(level="ERROR") as logs, self.assertRaises(SystemExit) as end:
       cli.main()
     self.assertEqual(end.exception.code, 2)

@@ -284,20 +284,20 @@ class _Ends:
         return False
 
 
-# ── doVerify (integration-level) ──────────────────────────────────────────────
+# ── bits_verify (integration-level) ──────────────────────────────────────────────
 
 class TestDoVerify(unittest.TestCase):
-    """Light integration tests exercising doVerify() end-to-end."""
+    """Light integration tests exercising bits_verify() end-to-end."""
 
     # Use the host architecture so the arch-check PASS/FAIL doesn't interfere
-    # with exit-code assertions.  detectArch() is also patched to return this
+    # with exit-code assertions.  detect_host_arch() is also patched to return this
     # same string so the two always agree.
     ARCH = "slc9_x86-64"
 
     def setUp(self):
-        # Patch detectArch so the architecture check always matches ARCH.
-        # doVerify imports from bits.utilities so patch it there.
-        patcher = patch("bits.arch.detectArch", return_value=self.ARCH)
+        # Patch detect_host_arch so the architecture check always matches ARCH.
+        # bits_verify imports from bits.utilities so patch it there.
+        patcher = patch("bits.arch.detect_host_arch", return_value=self.ARCH)
         self.mock_detectArch = patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -323,29 +323,29 @@ class TestDoVerify(unittest.TestCase):
         return args
 
     def test_exits_3_for_missing_manifest(self):
-        from bits.commands.verify import doVerify
+        from bits.commands.verify import bits_verify
         args = self._args("/nonexistent/manifest.json")
         with _Ends() as ctx:
-            doVerify(args, None)
+            bits_verify(args, None)
         self.assertEqual((ctx.code, ctx.message),
                          (3, "Manifest not found: /nonexistent/manifest.json"))
 
     def test_exits_3_for_malformed_manifest(self):
-        from bits.commands.verify import doVerify
+        from bits.commands.verify import bits_verify
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as fh:
             fh.write("not json {{")
             path = fh.name
         try:
             args = self._args(path)
             with _Ends() as ctx:
-                doVerify(args, None)
+                bits_verify(args, None)
             self.assertEqual(ctx.code, 3)
         finally:
             os.unlink(path)
 
     def test_exits_0_when_all_skip(self):
         """A manifest with no tarballs (already_installed) should exit 0."""
-        from bits.commands.verify import doVerify
+        from bits.commands.verify import bits_verify
         manifest = self._make_manifest(packages=[{
             "package": "Foo", "version": "1.0", "revision": "1",
             "hash": "aabb", "tarball": None, "tarball_sha256": None,
@@ -357,11 +357,11 @@ class TestDoVerify(unittest.TestCase):
                 json.dump(manifest, fh)
             args = self._args(manifest_path, work_dir=tmp, no_providers=True)
             with _Ends() as ctx:
-                doVerify(args, None)
+                bits_verify(args, None)
             self.assertEqual(ctx.code, 0)
 
     def test_exits_1_on_sha256_mismatch(self):
-        from bits.commands.verify import doVerify
+        from bits.commands.verify import bits_verify
         pkg_hash = "deadbeef01"
         tarball = "Foo-1.0-1.slc9_x86-64.tar.gz"
         content = b"real content"
@@ -381,16 +381,16 @@ class TestDoVerify(unittest.TestCase):
                 json.dump(manifest, fh)
             args = self._args(manifest_path, work_dir=tmp, no_providers=True)
             with _Ends() as ctx:
-                doVerify(args, None)
+                bits_verify(args, None)
             self.assertEqual((ctx.code, ctx.message), (1, "verify: 1 FAIL, 0 MISS"))
 
     def _verify_exit(self, tmp, manifest):
-        from bits.commands.verify import doVerify
+        from bits.commands.verify import bits_verify
         path = os.path.join(tmp, "manifest.json")
         with open(path, "w") as fh:
             json.dump(manifest, fh)
         with _Ends() as ctx:
-            doVerify(self._args(path, work_dir=tmp, no_providers=True), None)
+            bits_verify(self._args(path, work_dir=tmp, no_providers=True), None)
         return ctx.code
 
     def test_share_package_found_under_its_effective_architecture(self):
@@ -413,7 +413,7 @@ class TestDoVerify(unittest.TestCase):
             self.assertEqual(self._verify_exit(tmp, self._make_manifest(arch="ubuntu2404_x86-64")), 1)
 
     def test_exits_0_on_correct_sha256(self):
-        from bits.commands.verify import doVerify
+        from bits.commands.verify import bits_verify
         pkg_hash = "cafebabe01"
         tarball = "Foo-1.0-1.slc9_x86-64.tar.gz"
         content = b"correct content"
@@ -432,11 +432,11 @@ class TestDoVerify(unittest.TestCase):
                 json.dump(manifest, fh)
             args = self._args(manifest_path, work_dir=tmp, no_providers=True)
             with _Ends() as ctx:
-                doVerify(args, None)
+                bits_verify(args, None)
             self.assertEqual(ctx.code, 0)
 
     def test_exits_2_on_missing_tarball(self):
-        from bits.commands.verify import doVerify
+        from bits.commands.verify import bits_verify
         manifest = self._make_manifest(packages=[{
             "package": "Ghost", "version": "0.1", "revision": "1",
             "hash": "000111222", "tarball": "Ghost-0.1-1.slc9_x86-64.tar.gz",
@@ -449,12 +449,12 @@ class TestDoVerify(unittest.TestCase):
                 json.dump(manifest, fh)
             args = self._args(manifest_path, work_dir=tmp, no_providers=True)
             with _Ends() as ctx:
-                doVerify(args, None)
+                bits_verify(args, None)
             self.assertEqual((ctx.code, ctx.message), (2, "verify: 0 FAIL, 1 MISS"))
 
     def test_json_output_structure(self):
         """--json flag emits parseable JSON with expected keys."""
-        from bits.commands.verify import doVerify
+        from bits.commands.verify import bits_verify
         import io
         content = b"data"
         pkg_hash = "aabbccdd11"
@@ -479,7 +479,7 @@ class TestDoVerify(unittest.TestCase):
             sys.stdout = captured
             try:
                 with _Ends():
-                    doVerify(args, None)
+                    bits_verify(args, None)
             finally:
                 sys.stdout = old_stdout
             report = json.loads(captured.getvalue())

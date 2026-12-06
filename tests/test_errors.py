@@ -147,7 +147,7 @@ class TestKnownFailures(unittest.TestCase):
               "import bits.commands.deps as deps\n"
               "from bits.scm import SCMError\n"
               "def fail(args, parser): raise SCMError('Error 128 from git ls-remote X: not found')\n"
-              "deps.doDeps = fail\n"
+              "deps.bits_deps = fail\n"
               "sys.argv = [%r, 'deps', 'zlib']\n"
               "runpy.run_path(sys.argv[0], run_name='__main__')\n"
               % (root, os.path.join(root, "bitsBuild")))

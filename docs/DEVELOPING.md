@@ -42,7 +42,7 @@ but are not enforced by CI.
 | `bitsBuild` | Python entry point; calls `main()` of `src/bits/cli.py`, which dispatches all build sub-commands |
 | `aliBuild` | Backward-compatible wrapper: sets the ALICE defaults and execs `bits` |
 | `src/bits/args.py` | Argument parsing for all sub-commands |
-| `src/bits/build/run.py` | Core build orchestration (~4 000 lines); `doBuild` |
+| `src/bits/build/run.py` | Core build orchestration (~4 000 lines); `bits_build` |
 | `src/bits/hashing.py` | Build-hash computation (`storeHashes`) and the hash-excluded recipe keys |
 | `src/bits/recipes/` (`reader.py`, `packages.py`, `defaults.py`) | Recipe parsing (`parseRecipe`), dependency resolution (`getPackageList`), defaults loading and merging |
 | `src/bits/arch.py`, `recipes/matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`getConfigPaths`) |
@@ -123,7 +123,7 @@ A selection of the main test files (`tests/` holds over 100):
 | `test_container_workdir.py` | `container_workDir` / `cachedTarball` path rewriting logic in `build/run.py`; all four flag combinations; `re.escape()` correctness for paths with regex metacharacters |
 | `test_always_on_providers.py` | `_parse_provider_url`, `_make_bits_providers_spec`, `load_always_on_providers` (BITS_PROVIDERS path, `always_load` scan, double-clone prevention, failure isolation) |
 | `test_defaults_requires_provider.py` | `parseDefaults` propagating top-level `requires`; defaults-provider seed construction; provider discovery seeded from defaults requires; backward compatibility |
-| `test_build.py` | `doBuild` integration, hash computation, build script generation |
+| `test_build.py` | `bits_build` integration, hash computation, build script generation |
 | `test_clean.py` | Stale-artifact detection and removal |
 | `test_cmd.py` | `DockerRunner` and subprocess helpers |
 | `test_deps.py` | Dependency graph generation |

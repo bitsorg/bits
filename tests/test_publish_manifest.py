@@ -272,7 +272,7 @@ class TestPublishFromManifest(unittest.TestCase):
         with patch.object(publish_cmd, "_find_installroot",
                           side_effect=AssertionError("must gate BEFORE locating "
                                                      "the install tree")):
-            publish_cmd.doPublish(args, _Parser())   # returns without publishing
+            publish_cmd.bits_publish(args, _Parser())   # returns without publishing
 
     def test_partial_publish_writes_no_bom(self):
         # If any package fails to upload, no BOM manifest is emitted (a partial
@@ -317,7 +317,7 @@ class TestPublishFromManifest(unittest.TestCase):
         with patch.object(certify_cmd, "_orchestrator_marker", return_value=marker), \
              patch.object(certify_cmd, "_publish_from_manifest", return_value=published) as up, \
              patch("bits.trust.sign_console.preapprove_via_console") as pre:
-            certify_cmd.doCertify(args, _Parser())
+            certify_cmd.bits_certify(args, _Parser())
         return up, pre
 
     def test_publish_only_uploads_even_with_certify_defaults(self):
@@ -326,7 +326,7 @@ class TestPublishFromManifest(unittest.TestCase):
         with patch.object(publish_cmd, "_publish_from_manifest",
                           return_value=("bid", [], system)) as up, \
              patch("bits.trust.sign_console.preapprove_via_console") as pre:
-            publish_cmd.doPublish(self._dopublish_args(), _Parser())
+            publish_cmd.bits_publish(self._dopublish_args(), _Parser())
         up.assert_called_once()
         pre.assert_not_called()
 

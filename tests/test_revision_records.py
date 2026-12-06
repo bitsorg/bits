@@ -334,7 +334,7 @@ class TestPrefetchPackage(unittest.TestCase):
     """build._prefetch_package runs in a pool whose results are never collected,
     so it must not raise on state the main loop has not produced yet, and it must
     record what it pulled from the REMOTE store so --require-signed-reuse still
-    gates it (a prefetched tarball predates doBuild's own fetch_tarball call and
+    gates it (a prefetched tarball predates bits_build's own fetch_tarball call and
     would otherwise be mistaken for a trusted local artifact)."""
 
     ARCH = "x86_64-el10"

@@ -19,7 +19,7 @@ from collections import OrderedDict
 
 from bits.utilities import resolve_tag, resolve_store_path
 from bits.recipes.reader import parseRecipe
-from bits.build.run import (doBuild, build_one_package, _BuildLoopCtx, enter_target,
+from bits.build.run import (bits_build, build_one_package, _BuildLoopCtx, enter_target,
                                 latest_alias_note)
 from bits import plan
 from bits.hashing import storeHashes
@@ -344,7 +344,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits.utilities.dieOnError", new=MagicMock())
     @patch("codecs.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits.build.run.shutil", new=MagicMock())
-    # On macOS doBuild records <workDir>/<arch>/Brewfile (/sw is not writable on
+    # On macOS bits_build records <workDir>/<arch>/Brewfile (/sw is not writable on
     # the runner) and stops when Homebrew formulae are not yet installed.
     @patch("bits.brew.collect_homebrew", new=MagicMock(return_value=([], [])))
     @patch("bits.brew.write_brewfile", new=MagicMock(return_value=""))
@@ -445,7 +445,7 @@ class BuildTestCase(unittest.TestCase):
         mock_git_git.reset_mock()
         mock_debug.reset_mock()
         mock_warning.reset_mock()
-        doBuild(args, mock_parser)
+        bits_build(args, mock_parser)
         mock_warning.assert_called_with("%s.sh contains a recipe, which will be ignored", "defaults-release")
         mock_debug.assert_called_with("Everything done")
         # After this run, .build-hash files will be simulated to exist
@@ -465,7 +465,7 @@ class BuildTestCase(unittest.TestCase):
         mock_debug.reset_mock()
         mock_warning.reset_mock()
         args.fetchRepos = True
-        doBuild(args, mock_parser)
+        bits_build(args, mock_parser)
         mock_warning.assert_called_with("%s.sh contains a recipe, which will be ignored", "defaults-release")
         mock_debug.assert_called_with("Everything done")
         # assert_any_call, not assert_called_with: the revision counter's gap-fill
@@ -597,7 +597,7 @@ class BuildTestCase(unittest.TestCase):
     def test_initdotsh(self) -> None:
         """Sanity-check the generated init.sh for a few variables."""
         specs = {
-            # Add some attributes that are normally set by doBuild(), but
+            # Add some attributes that are normally set by bits_build(), but
             # required by generate_initdotsh().
             spec["package"]: dict(spec, revision="1", commit_hash="424242", hash="010101")
             for spec in map(self.setup_spec, (

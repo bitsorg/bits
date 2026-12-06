@@ -89,7 +89,7 @@ def _resolve_build_id(args, work_dir, architecture):
   return ids.pop()
 
 
-def doPublishView(args, parser):
+def publish_view(args, parser):
   """Build and place the named release view; BitsError when it cannot be."""
   name = args.publishView
   architecture = args.architecture

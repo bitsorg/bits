@@ -272,7 +272,7 @@ def update(rpms, repo, url, key):
     f.write(text)
 
 
-def doRpm(args, parser):
+def bits_rpm(args, parser):
   from bits.publish import _find_installroot
 
   prefix = args.rpmPrefix.rstrip("/")

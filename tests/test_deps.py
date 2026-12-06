@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from bits.deps import deps_graph
-from bits.commands.deps import doDeps, deps_makefile
+from bits.commands.deps import bits_deps, deps_makefile
 from argparse import Namespace
 import unittest
 
@@ -115,7 +115,7 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
     @patch("bits.paths.exists", new=lambda f: f in RECIPES)
     @patch("bits.recipes.defaults.exists", new=lambda f: f in RECIPES)
     def test_deps(self, mockDepsOpen):
-        """Check doDeps doesn't raise an exception."""
+        """Check bits_deps doesn't raise an exception."""
         dot = StringIO()
         dot.name = ""
 
@@ -145,11 +145,11 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
             return True if n in RECIPES else False
 
         with patch.object(os.path, "exists", fake_exists):
-          doDeps(args, MagicMock())
+          bits_deps(args, MagicMock())
 
           # Same check without explicit intermediate dotfile
           args.outdot = None
-          doDeps(args, MagicMock())
+          bits_deps(args, MagicMock())
 
     @patch("bits.recipes.reader.open", new=lambda f: StringIO(RECIPES[f]))
     @patch("bits.paths.exists", new=lambda f: f in RECIPES)
@@ -169,7 +169,7 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
         with patch.object(os.path, "exists", lambda n: n in RECIPES), \
              patch("bits.commands.deps.getPackageList", side_effect=get_package_list), \
              self.assertRaises(SystemExit):
-            doDeps(args, MagicMock())
+            bits_deps(args, MagicMock())
         with patch.dict(os.environ, {"AWS_SECRET_ACCESS_KEY": "s"}), \
              patch("bits.commands.deps.getstatusoutput", return_value=(0, "")) as run:
             seen["check"]({"package": "p"}, "true")
@@ -192,7 +192,7 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
                              package=package, defaults=["release"], environment=[])
             with patch.object(os.path, "exists", lambda n: n in RECIPES), \
                  patch("bits.commands.deps.open", return_value=out) as mockOpen:
-              doDeps(args, MagicMock())
+              bits_deps(args, MagicMock())
             mockOpen.assert_called_once_with("/tmp/Makefile", "w")
             return out.getvalue().splitlines()[1:]   # drop the header comment
 

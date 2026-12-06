@@ -636,10 +636,10 @@ class TestEmitTable(unittest.TestCase):
         self.assertIn("slc9_x86-64", output)
 
 
-# ── doStatus integration ───────────────────────────────────────────────────────
+# ── bits_status integration ───────────────────────────────────────────────────────
 
 class TestDoStatus(unittest.TestCase):
-    """Integration-level tests for doStatus using a minimal fake recipe repo."""
+    """Integration-level tests for bits_status using a minimal fake recipe repo."""
 
     def setUp(self):
         p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
@@ -649,7 +649,7 @@ class TestDoStatus(unittest.TestCase):
         self.arch = "slc9_x86-64"
         self.work_dir = os.path.join(self.tmp, "sw")
         os.makedirs(self.work_dir)
-        # Create the recipes dir so doStatus's configDir existence guard passes
+        # Create the recipes dir so bits_status's configDir existence guard passes
         # in tests that mock getPackageList rather than populating real recipes.
         os.makedirs(os.path.join(self.tmp, "recipes"), exist_ok=True)
 
@@ -755,7 +755,7 @@ class TestDoStatus(unittest.TestCase):
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
             try:
-                status_mod.doStatus(args, parser)
+                status_mod.bits_status(args, parser)
             except Exception:
                 pass            # only the hash inputs matter here
         self.assertTrue(calls)
@@ -817,7 +817,7 @@ class TestDoStatus(unittest.TestCase):
             os.environ.pop("BITS_LEGACY_INITDOTSH", None)
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-            status_mod.doStatus(args, parser)
+            status_mod.bits_status(args, parser)
             status_hash = json.loads(out.getvalue())["packages"][0]["hash"]
 
         # Build uses this helper in its defaults reader before creating the
@@ -883,7 +883,7 @@ class TestDoStatus(unittest.TestCase):
                         import argparse
                         parser = argparse.ArgumentParser()
                         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-                        status_mod.doStatus(args, parser)
+                        status_mod.bits_status(args, parser)
             data = json.loads(mock_out.getvalue())
         self.assertEqual(data["packages"][0]["state"], BUILD_FROM_SOURCE)
 
@@ -959,7 +959,7 @@ class TestDoStatus(unittest.TestCase):
              patch("sys.stdout", new_callable=StringIO) as mock_out:
             for v in ("BITS_REMOTE_STORE", "REMOTE_STORE", "BITS_WRITE_STORE", "WRITE_STORE"):
                 os.environ.pop(v, None)
-            status_mod.doStatus(args, parser)
+            status_mod.bits_status(args, parser)
             package = json.loads(mock_out.getvalue())["packages"][0]
         self.assertEqual(package["state"], BUILD_FROM_SOURCE)
         return package["hash"]
@@ -1007,7 +1007,7 @@ class TestDoStatus(unittest.TestCase):
                         import argparse
                         parser = argparse.ArgumentParser()
                         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-                        status_mod.doStatus(args, parser)
+                        status_mod.bits_status(args, parser)
             data = json.loads(mock_out.getvalue())
         self.assertEqual(data["packages"][0]["state"], ALREADY_INSTALLED)
 
@@ -1065,7 +1065,7 @@ class TestDoStatus(unittest.TestCase):
             import argparse
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-            status_mod.doStatus(args, parser)
+            status_mod.bits_status(args, parser)
         self.assertEqual(seen["image"], "img:1")
         self.assertIsNone(seen["noSystem"])
         self.assertEqual(seen["check"], (1, ""))
@@ -1112,7 +1112,7 @@ class TestDoStatus(unittest.TestCase):
             import argparse
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-            status_mod.doStatus(args, parser)
+            status_mod.bits_status(args, parser)
         self.assertEqual(seen["source"], False)
         self.assertNotEqual(seen["tag"], "v1.1.7")
         clone.assert_not_called()
@@ -1156,7 +1156,7 @@ class TestDoStatus(unittest.TestCase):
                         import argparse
                         parser = argparse.ArgumentParser()
                         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-                        status_mod.doStatus(args, parser)
+                        status_mod.bits_status(args, parser)
             data = json.loads(mock_out.getvalue())
         self.assertIn("architecture", data)
         self.assertIn("packages", data)
@@ -1193,7 +1193,7 @@ class TestDoStatus(unittest.TestCase):
                             import argparse
                             parser = argparse.ArgumentParser()
                             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-                            status_mod.doStatus(args, parser)
+                            status_mod.bits_status(args, parser)
             data = json.loads(mock_out.getvalue())
         self.assertEqual(data["packages"][0]["state"], HASH_UNKNOWN)
 

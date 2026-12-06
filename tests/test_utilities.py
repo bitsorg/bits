@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from bits.recipes.matchers import filterByArchitectureDefaults, disabledByArchitectureDefaults
 from bits.recipes.matchers import resolve_variables
-from bits.arch import doDetectArch, predefined_arch_vars
+from bits.arch import detect_arch, predefined_arch_vars
 from bits.utilities import Hasher
 from bits.utilities import asList
 from bits.utilities import prunePaths
@@ -239,7 +239,7 @@ class TestUtilities(unittest.TestCase):
   def test_osx(self) -> None:
     for payload in architecturePayloads:
       result, hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor = payload
-      self.assertEqual(result, doDetectArch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor, legacy=True))
+      self.assertEqual(result, detect_arch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor, legacy=True))
   def test_platform_names(self) -> None:
     # Without the aliBuild wrapper's BITS_LEGACY_ARCH: the CI's platform names
     # (macOS keeps osx_<cpu>); payloads by the legacy name they replace.
@@ -249,7 +249,7 @@ class TestUtilities(unittest.TestCase):
                 "osx_arm64": "osx_arm64", "osx_x86-64": "osx_x86-64"}
     for result, hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor in architecturePayloads:
       if result in expected:
-        self.assertEqual(expected[result], doDetectArch(hasOsRelease, osReleaseLines, platformTuple,
+        self.assertEqual(expected[result], detect_arch(hasOsRelease, osReleaseLines, platformTuple,
                                                         platformSystem, platformProcessor, legacy=False))
   def test_legacy_from_environment(self) -> None:
     alma9 = (True, ALMA_9_OS_RELEASE.split("\n"), ('AlmaLinux', '9.6', 'Sage Margay'), 'Linux', 'x86_64')
@@ -258,14 +258,14 @@ class TestUtilities(unittest.TestCase):
       if value is not None:
         env["BITS_LEGACY_ARCH"] = value
       with patch.dict(os.environ, env, clear=True):
-        self.assertEqual(want, doDetectArch(*alma9))
+        self.assertEqual(want, detect_arch(*alma9))
   # Test by mocking platform.processor
   def test_osx_mock(self) -> None:
     for payload in macOSArchitecturePayloads:
       result, hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor = payload
       with patch('platform.machine', return_value=platformProcessor):
         platformProcessor = None
-        self.assertEqual(result, doDetectArch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, None, legacy=False))
+        self.assertEqual(result, detect_arch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, None, legacy=False))
   def test_Hasher(self) -> None:
     h = Hasher()
     h("foo")
@@ -775,9 +775,9 @@ class ArchTemplateTest(unittest.TestCase):
 
     def test_default_layouts(self):
         # Platform names by default; aliBuild's (legacy) byte-for-byte as before.
-        from bits.arch import doDetectArch, LEGACY_ARCH_TEMPLATE, apply_arch_template
-        self.assertEqual(doDetectArch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=False), "x86_64-ubuntu2510")
-        self.assertEqual(doDetectArch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=True), "ubuntu2510_x86-64")
+        from bits.arch import detect_arch, LEGACY_ARCH_TEMPLATE, apply_arch_template
+        self.assertEqual(detect_arch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=False), "x86_64-ubuntu2510")
+        self.assertEqual(detect_arch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=True), "ubuntu2510_x86-64")
         self.assertEqual(apply_arch_template(LEGACY_ARCH_TEMPLATE, self._comp()), "ubuntu2510_x86-64")
 
     def test_three_layouts(self):

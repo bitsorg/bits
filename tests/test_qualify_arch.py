@@ -437,7 +437,7 @@ class QualifiedArchTest(unittest.TestCase):
                 os.makedirs(os.path.join(wd, t))
             argv = ["bits", "clean", "-w", wd, "-a", "x86_64-el9", "--defaults", "gcc15::opt"]
             with mock.patch.object(sys, "argv", argv):
-                parsed = bits_args.doParseArgs()
+                parsed = bits_args.parse_args()
         parsed = parsed[0] if isinstance(parsed, tuple) else parsed
         self.assertEqual(parsed.architecture, "x86_64-el9-gcc15-opt")
 

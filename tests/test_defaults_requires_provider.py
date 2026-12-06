@@ -150,10 +150,10 @@ class TestParseDefaultsPropagatesRequires(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestDefaultsProviderSeed(unittest.TestCase):
-    """Unit-level test of the seed-list logic (without invoking doBuild)."""
+    """Unit-level test of the seed-list logic (without invoking bits_build)."""
 
     def _seed(self, meta: dict) -> list:
-        """Replicate the seed-extraction logic from doBuild."""
+        """Replicate the seed-extraction logic from bits_build."""
         return (
             list(meta.get("requires", []))
             + list(meta.get("build_requires", []))
@@ -200,7 +200,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
     """Integration test: a provider listed in defaults requires is cloned.
 
     We test ``fetch_repo_providers_iteratively`` directly with a seed that
-    includes the provider name (simulating what doBuild now passes after
+    includes the provider name (simulating what bits_build now passes after
     reading defaults_provider_seed from defaultsMeta).
     """
 
@@ -221,7 +221,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
     @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_provider_in_defaults_requires_is_cloned_when_seeded(
             self, mock_clone, mock_add):
-        """When doBuild seeds the scan with defaults_provider_seed,
+        """When bits_build seeds the scan with defaults_provider_seed,
         a provider declared in defaults requires is cloned."""
         checkout = os.path.join(self.work_dir, "myorg-recipes")
         os.makedirs(checkout)
@@ -239,7 +239,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
         from bits.recipes.repo_provider import fetch_repo_providers_iteratively
 
         # The user only builds "zlib"; defaults requires ["myorg-recipes"]
-        # doBuild adds "myorg-recipes" to the seed → packages + seed below
+        # bits_build adds "myorg-recipes" to the seed → packages + seed below
         user_packages = ["zlib"]
         defaults_seed = ["myorg-recipes"]
 
@@ -341,7 +341,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
 
 class TestDefaultsRequiresEndToEnd(unittest.TestCase):
     """Combine parseDefaults and fetch_repo_providers_iteratively to verify
-    the full pipeline that doBuild now exercises."""
+    the full pipeline that bits_build now exercises."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -381,7 +381,7 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
             provides_repository: true
         """))
 
-        # Simulate doBuild's sequence
+        # Simulate bits_build's sequence
         def getter():
             err, meta, body = parseRecipe(getRecipeReader(defaults_path))
             return (meta or {}, body or "")
@@ -627,7 +627,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
 
 class TestBootstrapStashesProviderRequires(unittest.TestCase):
     """The bootstrap org-pointer recipe's own ``requires`` (e.g. alice.bits.sh
-    ``requires: [alidist.bits]``) are stashed on args so doBuild can seed
+    ``requires: [alidist.bits]``) are stashed on args so bits_build can seed
     provider discovery with them. Without this, a base provider repo that
     supplies needed recipes but is not a build-graph dependency of the target
     (alidist.bits → gsl, needed by ROOT in alice.bits) is never loaded."""

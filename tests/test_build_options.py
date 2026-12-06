@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The steps of a build that doBuild calls: settling the options, and the end."""
+"""The steps of a build that bits_build calls: settling the options, and the end."""
 
 import os
 import shutil

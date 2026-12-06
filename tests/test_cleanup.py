@@ -36,7 +36,7 @@ from bits.cleanup import (
     _SentinelEntry,
 )
 from bits.errors import Refused
-from bits.commands.prune import doCleanup
+from bits.commands.prune import bits_prune
 
 
 ARCH = "x86_64-el9"
@@ -231,7 +231,7 @@ class TryEvictTest(unittest.TestCase):
 
 
 class DoCleanupAgeBasedTest(unittest.TestCase):
-    """doCleanup() age-based eviction."""
+    """bits_prune() age-based eviction."""
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
@@ -261,7 +261,7 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
         self._make_pkg("stale_pkg",  "1.0-1", age_days=10)  # older than 7d
         self._make_pkg("fresh_pkg",  "2.0-1", age_days=3)   # younger than 7d
 
-        doCleanup(self._args(max_age=7.0), parser=None)
+        bits_prune(self._args(max_age=7.0), parser=None)
 
         stale_sentinel = sentinel_path(self.tmpdir, ARCH, "stale_pkg", "1.0-1")
         fresh_sentinel = sentinel_path(self.tmpdir, ARCH, "fresh_pkg", "2.0-1")
@@ -270,34 +270,34 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
 
     def test_dry_run_evicts_nothing(self):
         self._make_pkg("old_pkg", "1.0-1", age_days=30)
-        doCleanup(self._args(max_age=7.0, dry_run=True), parser=None)
+        bits_prune(self._args(max_age=7.0, dry_run=True), parser=None)
         spath = sentinel_path(self.tmpdir, ARCH, "old_pkg", "1.0-1")
         self.assertTrue(os.path.exists(spath), "dry-run must not delete anything")
 
     def test_zero_max_age_skips_age_eviction(self):
         self._make_pkg("very_old", "1.0-1", age_days=365)
         # max_age=0 → no age-based eviction; disk-pressure also disabled.
-        doCleanup(self._args(max_age=0.0, min_free_gb=None), parser=None)
+        bits_prune(self._args(max_age=0.0, min_free_gb=None), parser=None)
         spath = sentinel_path(self.tmpdir, ARCH, "very_old", "1.0-1")
         self.assertTrue(os.path.exists(spath), "max_age=0 should disable age-based eviction")
 
     def test_missing_workdir_exits_cleanly(self):
         args = self._args()
         args.workDir = "/nonexistent/path/xyzzy"
-        self.assertIsNone(doCleanup(args, parser=None))
+        self.assertIsNone(bits_prune(args, parser=None))
 
     def test_retain_runs_the_sweep_and_nothing_else(self):
         args = self._args()
         args.retain = True
         with patch("bits.commands.prune.retention_sweep") as sweep, \
              patch("bits.commands.prune._in_use") as listed:
-            self.assertIsNone(doCleanup(args, parser="p"))
+            self.assertIsNone(bits_prune(args, parser="p"))
         sweep.assert_called_once_with(args, "p")
         listed.assert_not_called()
 
     def test_empty_sentinel_tree_exits_cleanly(self):
         # workDir exists but has no .packages directory.
-        self.assertIsNone(doCleanup(self._args(), parser=None))
+        self.assertIsNone(bits_prune(self._args(), parser=None))
 
     def test_a_tree_without_a_sentinel_gets_one_and_is_evicted_later(self):
         tree = os.path.join(self.tmpdir, "share", "fam", "pkg", "1.0-1")   # family, other arch
@@ -305,7 +305,7 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
         open(os.path.join(tree, ".build-hash"), "w").close()
         args = dict(vars(self._args(max_age=7.0)), allArchitectures=True)
         spath = sentinel_path(self.tmpdir, "share", "pkg", "1.0-1", family="fam")
-        doCleanup(Namespace(**args), parser=None)                          # no sentinel at all
+        bits_prune(Namespace(**args), parser=None)                          # no sentinel at all
         self.assertFalse(os.path.exists(spath))                            # a build may be on it
         t = time.time() - 2 * 86400
         os.utime(os.path.join(tree, ".build-hash"), (t, t))
@@ -313,15 +313,15 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
         old = sentinel_path(self.tmpdir, ARCH, "pkg", "1.0-1")               # where 0388 put it
         os.makedirs(os.path.dirname(old))
         open(old, "w").close()
-        doCleanup(Namespace(**dict(args, dryRun=True)), parser=None)
+        bits_prune(Namespace(**dict(args, dryRun=True)), parser=None)
         self.assertFalse(os.path.exists(spath))                            # a dry run writes none
-        doCleanup(Namespace(**args), parser=None)
+        bits_prune(Namespace(**args), parser=None)
         self.assertTrue(os.path.exists(spath))                             # used now: kept
         self.assertTrue(os.path.isdir(tree))
         self.assertFalse(os.path.exists(sentinel_path(self.tmpdir, ARCH, "pkg", "2.0-1")))
         t = time.time() - 10 * 86400
         os.utime(spath, (t, t))
-        doCleanup(Namespace(**args), parser=None)
+        bits_prune(Namespace(**args), parser=None)
         self.assertFalse(os.path.exists(tree))                             # and evicted when old
 
     def test_locked_package_not_evicted(self):
@@ -336,7 +336,7 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
             return original_flock(fd, op)
 
         with patch("fcntl.flock", side_effect=flock_that_blocks_exclusive):
-            doCleanup(self._args(max_age=7.0), parser=None)
+            bits_prune(self._args(max_age=7.0), parser=None)
 
         spath = sentinel_path(self.tmpdir, ARCH, "locked_pkg", "1.0-1")
         self.assertTrue(os.path.exists(spath),
@@ -344,7 +344,7 @@ class DoCleanupAgeBasedTest(unittest.TestCase):
 
 
 class DoCleanupDiskPressureTest(unittest.TestCase):
-    """doCleanup() disk-pressure eviction."""
+    """bits_prune() disk-pressure eviction."""
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
@@ -386,7 +386,7 @@ class DoCleanupDiskPressureTest(unittest.TestCase):
         ]
         with patch("bits.commands.prune._free_bytes",
                    side_effect=free_sequence):
-            doCleanup(self._args(min_free_gb=50), parser=None)
+            bits_prune(self._args(min_free_gb=50), parser=None)
 
         # Only the oldest package should be gone.
         self.assertFalse(
@@ -407,7 +407,7 @@ class DoCleanupDiskPressureTest(unittest.TestCase):
         # 100 GiB free — well above the 50 GiB threshold.
         with patch("bits.commands.prune._free_bytes",
                    return_value=100 * 1024**3):
-            doCleanup(self._args(min_free_gb=50), parser=None)
+            bits_prune(self._args(min_free_gb=50), parser=None)
         spath = sentinel_path(self.tmpdir, ARCH, "big_pkg", "1.0-1")
         self.assertTrue(os.path.exists(spath),
                         "nothing should be evicted when free space is sufficient")
@@ -419,7 +419,7 @@ class DoCleanupDiskPressureTest(unittest.TestCase):
         # and disk_only=True → age-based eviction suppressed.
         with patch("bits.commands.prune._free_bytes",
                    return_value=200 * 1024**3):
-            doCleanup(self._args(min_free_gb=50, max_age=7.0, disk_only=True),
+            bits_prune(self._args(min_free_gb=50, max_age=7.0, disk_only=True),
                       parser=None)
         spath = sentinel_path(self.tmpdir, ARCH, "ancient", "1.0-1")
         self.assertTrue(os.path.exists(spath),
@@ -463,20 +463,20 @@ class AllArchitecturesTest(unittest.TestCase):
 
     def test_it_stops_at_the_target(self):
         with patch("bits.commands.prune._free_bytes", side_effect=[0, 0, 60 * 1024**3]):
-            doCleanup(self._args(), parser=None)
+            bits_prune(self._args(), parser=None)
         self.assertEqual(self._left(), ["slc8_x86-64/mid/1-1", "slc8_x86-64/small/1-1",
                                         "x86_64-ubuntu2604-gcc15-dbg/Rec/1-1"])
 
     def test_recent_packages_stay_and_it_says_so(self):
         with patch("bits.commands.prune._free_bytes", return_value=0), \
              patch("bits.commands.prune.warning") as warn:
-            doCleanup(self._args(), parser=None)
+            bits_prune(self._args(), parser=None)
         self.assertEqual(self._left(), ["x86_64-ubuntu2604-gcc15-dbg/Rec/1-1"])
         self.assertIn("--keep-recent", warn.call_args[0][0])
 
     def test_keep_recent_zero(self):
         with patch("bits.commands.prune._free_bytes", return_value=0):
-            doCleanup(self._args(keep_recent=0), parser=None)
+            bits_prune(self._args(keep_recent=0), parser=None)
         self.assertEqual(self._left(), [])
 
     def test_a_package_a_running_build_uses_stays(self):
@@ -486,13 +486,13 @@ class AllArchitecturesTest(unittest.TestCase):
         spath = sentinel_path(self.tmpdir, "x86_64-el9", "big", "1-1")
         os.utime(spath, (self.t30, self.t30))
         with patch("bits.commands.prune._free_bytes", return_value=0):
-            doCleanup(self._args(keep_recent=0), parser=None)
+            bits_prune(self._args(keep_recent=0), parser=None)
         self.assertEqual(self._left(), ["x86_64-el9/big/1-1"])
 
     def test_dry_run(self):
         with patch("bits.commands.prune._free_bytes", return_value=0), \
              patch("bits.commands.prune.warning") as warn:
-            doCleanup(self._args(dry_run=True), parser=None)
+            bits_prune(self._args(dry_run=True), parser=None)
         self.assertEqual(len(self._left()), 4)
         warn.assert_not_called()
 
@@ -502,7 +502,7 @@ class AllArchitecturesTest(unittest.TestCase):
         args.minFreeGb = 900 / 1024 ** 3            # big alone (900 bytes) is enough
         with patch("bits.commands.prune._free_bytes", return_value=0), \
              patch("bits.cleanup.info") as said, patch("bits.commands.prune.info"):
-            doCleanup(args, parser=None)
+            bits_prune(args, parser=None)
         would = [c[0][1] for c in said.call_args_list if "would evict" in c[0][0]]
         self.assertEqual(would, ["x86_64-el9/big/1-1"])
 
@@ -544,7 +544,7 @@ class LeftoversTest(unittest.TestCase):
         args = Namespace(workDir=self.wd, architecture="x86_64-el9", maxAgeDays=None, minFreeGb=None,
                          dryRun=dry_run, diskPressureOnly=True, allArchitectures=True,
                          keepRecentDays=keep_recent, leftovers=True)
-        doCleanup(args, parser=None)                 # no package sentinels: it ends there
+        bits_prune(args, parser=None)                 # no package sentinels: it ends there
 
     def _there(self):
         return sorted("%s/%s" % (d, n)
@@ -657,7 +657,7 @@ class TarballsTest(unittest.TestCase):
     def test_an_evicted_package_takes_its_tarball(self):
         self._dist("ROOT", "Gaudi", self.H2)                         # ROOT's dist names Gaudi
         with patch("bits.commands.prune._free_bytes", side_effect=[0, 0, 50 * 1024**3]):
-            doCleanup(self._args(minFreeGb=10), parser=None)          # Gaudi goes (first by name)
+            bits_prune(self._args(minFreeGb=10), parser=None)          # Gaudi goes (first by name)
         self.assertEqual(len(_list_all_sentinels(self.wd)), 1)
         self.assertEqual(self._stored(), [self.H1, self.H3])
         self.assertEqual(self._links(), ["x86_64-el9/Moore/Moore-1-1.x86_64-el9.tar.gz",
@@ -669,12 +669,12 @@ class TarballsTest(unittest.TestCase):
     def test_an_empty_directory_a_build_just_made_stays(self):
         fresh = os.path.join(self.wd, "TARS", self.ARCH, "dist", "Allen", "Allen-1-1")
         os.makedirs(fresh)
-        doCleanup(self._args(leftovers=True), parser=None)
+        bits_prune(self._args(leftovers=True), parser=None)
         self.assertTrue(os.path.isdir(fresh))
 
     def test_a_tarball_of_no_installed_package_is_a_leftover(self):
         self._tarball("Rec", "4" * 40, mtime=time.time())             # recent: stays
-        doCleanup(self._args(leftovers=True), parser=None)
+        bits_prune(self._args(leftovers=True), parser=None)
         self.assertEqual(self._stored(), [self.H1, self.H2, "4" * 40])
         self.assertNotIn("x86_64-el9/Moore/Moore-1-1.x86_64-el9.tar.gz", self._links())
         self.assertFalse(os.path.exists(os.path.join(self.wd, "TARS", self.ARCH, "dist", "Moore")))
@@ -685,13 +685,13 @@ class TarballsTest(unittest.TestCase):
         self._tarball("Rec", "5" * 40, stored=False)
         self._tarball("Allen", "6" * 40, stored=False)               # not installed either
         with patch("bits.commands.prune._free_bytes", return_value=0):
-            doCleanup(self._args(minFreeGb=10, keepRecentDays=0, leftovers=True), parser=None)
+            bits_prune(self._args(minFreeGb=10, keepRecentDays=0, leftovers=True), parser=None)
         self.assertEqual(_list_all_sentinels(self.wd), [])           # every package evicted
         self.assertEqual(self._stored(), ["5" * 40, "6" * 40])        # not their unstored tarballs
 
     def test_assume_stored(self):
         self._tarball("Allen", "6" * 40, stored=False)
-        doCleanup(self._args(leftovers=True, assumeStored=True), parser=None)
+        bits_prune(self._args(leftovers=True, assumeStored=True), parser=None)
         self.assertNotIn("6" * 40, self._stored())
 
     def test_stored_tarballs_also_of_installed_packages(self):
@@ -700,7 +700,7 @@ class TarballsTest(unittest.TestCase):
         build = os.path.join(self.wd, "BUILD", "7" * 40)
         os.makedirs(build)
         os.utime(build, (self.old, self.old))                          # not asked for: stays
-        doCleanup(self._args(storedTarballs=-1.0), parser=None)
+        bits_prune(self._args(storedTarballs=-1.0), parser=None)
         self.assertEqual(self._stored(), ["5" * 40, "6" * 40])
         self.assertEqual(len(_list_all_sentinels(self.wd)), 2)        # the packages stay
         self.assertTrue(os.path.isdir(build))
@@ -709,7 +709,7 @@ class TarballsTest(unittest.TestCase):
 
     def test_stored_tarballs_by_their_own_age(self):
         self._tarball("Rec", "5" * 40, mtime=time.time() - 5 * 86400)   # 5 days
-        doCleanup(self._args(storedTarballs=7.0, keepRecentDays=14.0), parser=None)
+        bits_prune(self._args(storedTarballs=7.0, keepRecentDays=14.0), parser=None)
         self.assertEqual(self._stored(), ["5" * 40])                    # only the 10-day ones went
         self.assertEqual(len(_list_all_sentinels(self.wd)), 2)
 
@@ -720,7 +720,7 @@ class TarballsTest(unittest.TestCase):
 
 
 class MarkInStoreTest(unittest.TestCase):
-    """doFinalSync marks a tarball the write store has, so prune may drop the local copy."""
+    """final_sync marks a tarball the write store has, so prune may drop the local copy."""
 
     def _sync(self, write_store, private=None, taken=None):
         from bits.build import run as build
@@ -740,7 +740,7 @@ class MarkInStoreTest(unittest.TestCase):
         helper.upload_symlinks_and_tarball.return_value = taken
         with patch.object(build, "createDistLinks"), patch.object(build, "package_info"), \
              patch("bits.cleanup.touch_sentinel"):
-            build.doFinalSync(spec, {"A": spec}, args, helper)
+            build.final_sync(spec, {"A": spec}, args, helper)
         if private is False:
             helper.upload_symlinks_and_tarball.assert_not_called()
             return None
@@ -760,7 +760,7 @@ class MarkInStoreTest(unittest.TestCase):
                          storeIntegrity=False)
         with patch.object(build, "createDistLinks"), patch.object(build, "package_info"), \
              patch("bits.cleanup.touch_sentinel") as touch:
-            build.doFinalSync(spec, {"A": spec}, args, MagicMock(writeStore=""))
+            build.final_sync(spec, {"A": spec}, args, MagicMock(writeStore=""))
         touch.assert_called_once_with(wd, "share", "A", "1-1", record_size=True,
                                       family="externals")
 

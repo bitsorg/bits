@@ -699,7 +699,7 @@ def _console(args):
                               insecure=getattr(args, "consoleInsecure", False))
 
 
-def doCompliance(args, parser):
+def bits_compliance(args, parser):
   """CLI entrypoint for ``bits compliance``. Raises BitsError when issues are
   found or left; with --enforce its exit code is how many are left (at most 255)."""
   roots = list(getattr(args, "packages", []) or [])

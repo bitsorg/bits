@@ -193,7 +193,7 @@ class CertifyTest(unittest.TestCase):
         with patch.object(certify_cmd, "_orchestrator_marker", return_value=marker), \
              patch.object(certify_cmd, "_publish_from_manifest", up), \
              patch("bits.trust.sign_console.preapprove_via_console") as pre:
-            certify_cmd.doCertify(self.args(**over), _Parser())
+            certify_cmd.bits_certify(self.args(**over), _Parser())
         return pre, up
 
     def test_the_preapproval_is_the_end(self):
@@ -221,22 +221,22 @@ class CertifyTest(unittest.TestCase):
         self.assertIn("cannot read", str(warn.call_args[0][1]))
 
     def test_the_retired_options_still_parse(self):
-        from bits.args import doParseArgs
+        from bits.args import parse_args
         with patch("bits.log.warning") as warn, \
              patch("sys.argv", ["bits", "certify", "--gitlab-token", "t", "--certifier", "me",
                                 "--manifests-remote", "git@h:p", "--ref", "main"]):
-            args, _parser = doParseArgs()
+            args, _parser = parse_args()
         self.assertEqual(warn.call_count, 4)
         self.assertFalse(hasattr(args, "gitlabToken"))
         with patch("bits.log.warning") as warn, \
              patch("sys.argv", ["bits", "compliance", "--gitlab-token", "t"]):
-            args, _parser = doParseArgs()
+            args, _parser = parse_args()
         self.assertIn("bits login", warn.call_args[0][2])
         self.assertFalse(hasattr(args, "gitlabToken"))
         with patch("bits.log.warning") as warn, \
              patch("sys.argv", ["bits", "sign", "m.json", "-o", "x", "--sign-via-service",
                                 "--sign-service-url", "https://x", "--build-id", "7"]):
-            args, _parser = doParseArgs()
+            args, _parser = parse_args()
         self.assertEqual(warn.call_count, 3)
         self.assertFalse(hasattr(args, "signViaService") or hasattr(args, "buildId"))
 

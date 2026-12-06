@@ -21,7 +21,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits.args import doParseArgs
+from bits.args import parse_args
 
 # Exactly what bits/aliBuild exports before exec'ing bits.
 _ALIBUILD_ENV = {
@@ -44,7 +44,7 @@ _MINIMAL_COMMANDS = {
 
 def _parse(argv):
     sys.argv = ["aliBuild"] + argv
-    args, _ = doParseArgs()
+    args, _ = parse_args()
     return args
 
 

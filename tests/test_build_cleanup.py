@@ -119,8 +119,8 @@ class BuiltPackageCleanupTest(unittest.TestCase):
         with patch.dict(os.environ, {"BITS_BUILD_WORK_DIR": self.dir, "BITS_DIST_HASH": "0123456789"}), \
              patch("bits.build.run.execute",
                    side_effect=lambda cmd, printer, **kw: printer("bits:stage:recipe") or rc), \
-             patch("bits.build.failure.detectArch", return_value=ARCH), \
-             patch("bits.build.run.doFinalSync") as sync, \
+             patch("bits.build.failure.detect_host_arch", return_value=ARCH), \
+             patch("bits.build.run.final_sync") as sync, \
              patch("bits.monitoring.host.note_build"):
             runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None,
                             self.dir, self.dir, None)

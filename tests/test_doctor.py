@@ -28,7 +28,7 @@ from bits.commands.doctor.checks import (
     _run_check_store_checks,
     _run_runner_checks,
 )
-from bits.commands.doctor.command import _emit_check_store_json, _emit_check_store_text, doDoctor
+from bits.commands.doctor.command import _emit_check_store_json, _emit_check_store_text, bits_doctor
 
 # ── Recipe stubs (unchanged) ───────────────────────────────────────────────────
 
@@ -160,14 +160,14 @@ class DoctorTestCase(unittest.TestCase):
         out = resetOut()
         with _Ends() as cm:
             args.packages = ["Package1"]
-            doDoctor(args, MagicMock())
+            bits_doctor(args, MagicMock())
         self.assertEqual(cm.code, 0)
 
         # System dependency not found
         out = resetOut()
         with _Ends() as cm:
             args.packages = ["SysDep"]
-            doDoctor(args, MagicMock())
+            bits_doctor(args, MagicMock())
         self.assertEqual(cm.code, 1)
         self.assertIn("There were errors: build cannot be performed", cm.message)
 
@@ -175,7 +175,7 @@ class DoctorTestCase(unittest.TestCase):
         out = resetOut()
         with _Ends() as cm:
             args.packages = ["BreakDefaults"]
-            doDoctor(args, MagicMock())
+            bits_doctor(args, MagicMock())
         self.assertEqual(cm.code, 2)
         self.assertRegex(out["error"].getvalue(), "- its_not_there")
 
@@ -183,7 +183,7 @@ class DoctorTestCase(unittest.TestCase):
         out = resetOut()
         with _Ends() as cm:
             args.packages = ["TestDef1"]
-            doDoctor(args, MagicMock())
+            bits_doctor(args, MagicMock())
         self.assertEqual(cm.code, 2)
         self.assertRegex(out["banner"].getvalue(), "- common_default")
         self.assertNotRegex(out["banner"].getvalue(), "- default1")
@@ -474,10 +474,10 @@ class TestRunRunnerChecks(unittest.TestCase):
         self.assertIn("remote store", names)
 
 
-# ── doDoctor --runner dispatch ─────────────────────────────────────────────────
+# ── bits_doctor --runner dispatch ─────────────────────────────────────────────────
 
 class TestDoDocorRunnerMode(unittest.TestCase):
-    """Test the --runner dispatch path in doDoctor."""
+    """Test the --runner dispatch path in bits_doctor."""
 
     def _args(self, **kw):
         base = dict(
@@ -500,7 +500,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         with patch("bits.commands.doctor.command._run_runner_checks", return_value=all_pass), \
              patch("bits.commands.doctor.command._emit_runner_text"):
             with _Ends() as ctx:
-                doDoctor(self._args(), MagicMock())
+                bits_doctor(self._args(), MagicMock())
         self.assertEqual(ctx.code, 0)
 
     def test_exits_1_when_any_fail(self):
@@ -508,7 +508,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         with patch("bits.commands.doctor.command._run_runner_checks", return_value=checks), \
              patch("bits.commands.doctor.command._emit_runner_text"):
             with _Ends() as ctx:
-                doDoctor(self._args(), MagicMock())
+                bits_doctor(self._args(), MagicMock())
         self.assertEqual((ctx.code, ctx.message), (1, "doctor: 1 check(s) failed"))
 
     def test_exits_0_when_only_warn(self):
@@ -516,7 +516,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         with patch("bits.commands.doctor.command._run_runner_checks", return_value=checks), \
              patch("bits.commands.doctor.command._emit_runner_text"):
             with _Ends() as ctx:
-                doDoctor(self._args(), MagicMock())
+                bits_doctor(self._args(), MagicMock())
         self.assertEqual(ctx.code, 0)
 
     def test_json_output_structure(self):
@@ -532,7 +532,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
             sys.stdout = captured
             try:
                 with _Ends():
-                    doDoctor(self._args(json_output=True), MagicMock())
+                    bits_doctor(self._args(json_output=True), MagicMock())
             finally:
                 sys.stdout = old_stdout
         report = json.loads(captured.getvalue())
@@ -545,7 +545,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         self.assertEqual(report["exit_code"], 0)
 
     def test_compiler_missing_sets_exitcode_in_recipe_mode(self):
-        """Regression: missing compiler must make doDoctor exit non-zero."""
+        """Regression: missing compiler must make bits_doctor exit non-zero."""
         args = Namespace(
             packages=["SomePackage"],
             architecture="slc9_x86-64",
@@ -568,7 +568,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         mock_parser.error.side_effect = SystemExit(2)
         with self.assertRaises(SystemExit) as ctx:
             with patch("bits.commands.doctor.command.exists", return_value=False):
-                doDoctor(args, mock_parser)
+                bits_doctor(args, mock_parser)
         # parser.error called for missing configDir — non-zero
         self.assertNotEqual(ctx.exception.code, 0)
 
@@ -799,7 +799,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
         mock_parser.error.side_effect = SystemExit(2)
         with patch("bits.commands.doctor.command.exists", return_value=False):
             with self.assertRaises(SystemExit) as ctx:
-                doDoctor(args, mock_parser)
+                bits_doctor(args, mock_parser)
         # configDir doesn't exist → exits via parser.error before reaching --check-store
         self.assertNotEqual(ctx.exception.code, 0)  # configDir guard fires first
 
@@ -852,7 +852,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
                    .HTTPError(None, 404, "Not Found", {}, None)), \
              patch("sys.stdout", captured):
             with _Ends() as ctx:
-                doDoctor(args, MagicMock())
+                bits_doctor(args, MagicMock())
         self.assertEqual(ctx.code, 0)
         report = json.loads(captured.getvalue())
         self.assertEqual(report["mode"], "check-store")
@@ -886,7 +886,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
                    return_value=(True, "", ["release"])), \
              patch("bits.commands.doctor.command.banner") as banner:
             with _Ends():
-                doDoctor(args, MagicMock())
+                bits_doctor(args, MagicMock())
         said = "\n".join(c.args[0] % c.args[1:] for c in banner.call_args_list)
         self.assertIn("- ROOT\n- boost\n- zlib", said)
 

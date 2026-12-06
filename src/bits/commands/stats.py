@@ -286,7 +286,7 @@ def render_package(work_dir, package):
 
 # ── entry point ─────────────────────────────────────────────────────────────
 
-def doStats(args, parser):
+def bits_stats(args, parser):
   work_dir = getattr(args, "workDir", "sw")
   arch = getattr(args, "architecture", "") or ""
   as_json = getattr(args, "json_output", False)
