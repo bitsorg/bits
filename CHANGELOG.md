@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** bits-console backend: `GET /healthz` says whether the backend found bits under the key `bits` (was `bits_helpers`, the package's old name).
 
 # 0.8.0 — 2026-12-02
 ## Code reorganisation

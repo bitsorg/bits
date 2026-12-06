@@ -673,7 +673,7 @@ def healthz():
   """Liveness + wiring status. No secrets in the response."""
   return {
       "status": "ok",
-      "bits_helpers": _BITS_FOUND,     # the key keeps its name: clients read it
+      "bits": _BITS_FOUND,
       "sign_proxy_configured": settings.sign_proxy_configured(),
       "webauthn_configured": settings.webauthn_configured(),
       "build_queue": bool(settings.orch_queue and settings.orch_db),

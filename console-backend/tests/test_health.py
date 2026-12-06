@@ -19,7 +19,8 @@ class TestHealth(unittest.TestCase):
         body = r.json()
         self.assertEqual(body["status"], "ok")
         # bits must import in the test env (backend reuses it in B2/B3).
-        self.assertTrue(body["bits_helpers"])
+        self.assertTrue(body["bits"])
+        self.assertNotIn("bits_helpers", body)
         self.assertIn("sign_proxy_configured", body)
 
     def test_index_serves_pwa(self):
