@@ -29,7 +29,7 @@ class SpecError(BitsError):
   pass
 
 
-def validateSpec(spec):
+def validate_spec(spec):
   if not spec:
     raise SpecError("Empty recipe.")
   if type(spec) != OrderedDict:
@@ -44,7 +44,7 @@ def validateSpec(spec):
     spec["version"] = "0"
 
 
-def getRecipeReader(url: str, dist=None, genPackages={}, repo_dir=None):
+def get_recipe_reader(url: str, dist=None, genPackages={}, repo_dir=None):
   m = re.search(r'^(dist|generate):(.*)@([^@]+)$', url)
   if m and m.group(1) == "generate":
     pkg, version = m.group(2), m.group(3)
@@ -76,7 +76,7 @@ class GeneratedPackage:
                            (self.url, type(recipe).__name__))
         return recipe.strip()
       # Whatever a generator raises: its command is tried, or the failure is said
-      # (ToolFailed is a RuntimeError, whose text parseRecipe reports as it is).
+      # (ToolFailed is a RuntimeError, whose text parse_recipe reports as it is).
       except Exception as exc:
         if self.command is None:
           if isinstance(exc, ToolFailed):
@@ -119,9 +119,9 @@ class GitReader:
                          .format(dist=self.configDir, gh=gh, fn=fn))
     return d
 
-def yamlDump(s):
+def yaml_dump(s):
   # Ordered-map YAML dumper. Kept for external recipe generators (e.g. cms.bits)
-  # that import yamlLoad/yamlDump from bits to re-emit a recipe header.
+  # that import yaml_load/yaml_dump from bits to re-emit a recipe header.
   class YamlOrderedDumper(yaml.SafeDumper):
     pass
   def represent_ordereddict(dumper, data):
@@ -135,7 +135,7 @@ def yamlDump(s):
   return yaml.dump(s, Dumper=YamlOrderedDumper)
 
 
-def yamlLoad(s):
+def yaml_load(s):
   class YamlSafeOrderedLoader(yaml.SafeLoader):
     """YAML Loader with `!include` constructor."""
 
@@ -258,7 +258,7 @@ def resolveIncludes(body, recipe_url, repo_dir=None, _visited=None, _depth=0):
   return INCLUDE_RE.sub(_splice, body)
 
 
-def parseRecipe(reader, generatePackages=None, visited=None):
+def parse_recipe(reader, generatePackages=None, visited=None):
   assert(reader.__call__)
   err, spec, recipe = (None, None, None)
   try:
@@ -299,7 +299,7 @@ def parseRecipe(reader, generatePackages=None, visited=None):
       header,
       flags=re.MULTILINE,
     )
-    spec = yamlLoad(header)
+    spec = yaml_load(header)
     if spec and "from" in spec:
       basename = os.path.basename(getattr(reader, "url", "") or "")
       filename = basename[:-3] if basename.endswith(".sh") else basename
@@ -311,11 +311,11 @@ def parseRecipe(reader, generatePackages=None, visited=None):
       visited.append(spec["from"])
       parent_dir = os.path.join(repoDir, spec["from"])
       base_filename, pkgdir = resolveFilename({}, filename, parent_dir, generatePackages or {})
-      base_reader = getRecipeReader(base_filename, repoDir, (generatePackages or {}).get(pkgdir, {}), pkgdir)
-      err, base_spec, base_recipe = parseRecipe(base_reader, generatePackages, visited)
-      spec, recipe_append = handleMergePolicy(spec, base_spec)
+      base_reader = get_recipe_reader(base_filename, repoDir, (generatePackages or {}).get(pkgdir, {}), pkgdir)
+      err, base_spec, base_recipe = parse_recipe(base_reader, generatePackages, visited)
+      spec, recipe_append = handle_merge_policy(spec, base_spec)
       recipe = recipe + base_recipe if recipe_append else recipe
-    validateSpec(spec)
+    validate_spec(spec)
   except RuntimeError as e:
     err = str(e)
   except OSError as e:
@@ -327,11 +327,11 @@ def parseRecipe(reader, generatePackages=None, visited=None):
   except ValueError:
     err = "Unable to parse %s. Header missing." % reader.url
   except Exception as e:
-    err = "Unknown Exception in parseRecipe {}.\n{}".format(reader.url, e)
+    err = "Unknown Exception in parse_recipe {}.\n{}".format(reader.url, e)
   return err, spec, recipe
 
 
-def getGeneratedPackages(configDir):
+def get_generated_packages(configDir):
   all_pkgs = {}
   pkgDirs = getConfigPaths(configDir)
   def generated_in(directory, pkgdir):
@@ -372,7 +372,7 @@ def _coerce_to_list(val):
     return val.replace(" ", "").split(",")
   return val
 
-def handleMergePolicy(override_spec, final_base):
+def handle_merge_policy(override_spec, final_base):
   mergePolicy = override_spec.get("merge_policy", {})
   remove_keys  = _coerce_to_list(mergePolicy.get("remove", []))
   force_inherit = _coerce_to_list(mergePolicy.get("inherit", []))

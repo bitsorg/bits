@@ -33,7 +33,7 @@ class BitsHelpersTest(unittest.TestCase):
 
   def test_they_are_the_functions_of_bits(self):
     done = run("import bits_helpers.utilities as old, bits.utilities as new\n"
-               "print(old.yamlLoad is new.yamlLoad, old.yamlDump is new.yamlDump, sorted(old.__all__))\n")
+               "print(old.yamlLoad is new.yaml_load, old.yamlDump is new.yaml_dump, sorted(old.__all__))\n")
     self.assertEqual(done.returncode, 0, done.stderr)
     self.assertEqual(done.stdout.strip(), "True True ['yamlDump', 'yamlLoad']")
 

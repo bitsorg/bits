@@ -16,7 +16,7 @@ import unittest
 from unittest.mock import patch
 
 from bits.args import parse_args, _parse_flavours
-from bits.recipes.matchers import filterByArchitectureDefaults
+from bits.recipes.matchers import filter_by_architecture_defaults
 
 # Shared architecture that passes validation checks.
 _ARCH = "slc7_x86-64"
@@ -252,11 +252,11 @@ class FlavourFlagTest(unittest.TestCase):
     def test_flavour_gates_conditional_require(self):
         # A flavour in the vars dict activates "(?cuda)"; absent/falsey excludes it.
         reqs = ["ROOT", "cudnn:(?cuda)"]
-        on = list(filterByArchitectureDefaults(_ARCH, ["dev"], reqs, _parse_flavours(["cuda"])))
+        on = list(filter_by_architecture_defaults(_ARCH, ["dev"], reqs, _parse_flavours(["cuda"])))
         self.assertIn("cudnn", on)
-        off = list(filterByArchitectureDefaults(_ARCH, ["dev"], reqs, _parse_flavours(["!cuda"])))
+        off = list(filter_by_architecture_defaults(_ARCH, ["dev"], reqs, _parse_flavours(["!cuda"])))
         self.assertNotIn("cudnn", off)
-        none = list(filterByArchitectureDefaults(_ARCH, ["dev"], reqs, {}))
+        none = list(filter_by_architecture_defaults(_ARCH, ["dev"], reqs, {}))
         self.assertNotIn("cudnn", none)
 
 

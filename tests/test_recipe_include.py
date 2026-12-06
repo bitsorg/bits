@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Tests for the recipe-body `#!include` directive (a narrow text splice resolved
-in parseRecipe, before variable substitution and hashing)."""
+in parse_recipe, before variable substitution and hashing)."""
 
 import os
 import shutil
@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from bits.utilities import resolve_spec_data
-from bits.recipes.reader import resolveIncludes, parseRecipe
+from bits.recipes.reader import resolveIncludes, parse_recipe
 
 
 class BufferReader:
@@ -150,7 +150,7 @@ class TestRecipeInclude(unittest.TestCase):
         self._write("snip.sh", "echo from-include\n")
         recipe_url = os.path.join(self.tmp, "pkg.sh")
         text = 'package: pkg\nversion: 1\n---\n#!include "snip.sh"\n'
-        err, spec, body = parseRecipe(BufferReader(recipe_url, text))
+        err, spec, body = parse_recipe(BufferReader(recipe_url, text))
         self.assertIsNone(err)
         self.assertEqual(spec["package"], "pkg")
         self.assertIn("echo from-include", body)
@@ -159,7 +159,7 @@ class TestRecipeInclude(unittest.TestCase):
     def test_parseRecipe_missing_include_becomes_error(self):
         recipe_url = os.path.join(self.tmp, "pkg.sh")
         text = 'package: pkg\nversion: 1\n---\n#!include "missing.sh"\n'
-        err, spec, body = parseRecipe(BufferReader(recipe_url, text))
+        err, spec, body = parse_recipe(BufferReader(recipe_url, text))
         self.assertIsNotNone(err)
         self.assertIn("#!include", err)
 

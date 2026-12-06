@@ -4,10 +4,10 @@
 import unittest
 import platform
 from unittest.mock import ANY, patch
-from bits.recipes.defaults import parseDefaults
-from bits.recipes.reader import parseRecipe, getRecipeReader
+from bits.recipes.defaults import parse_defaults
+from bits.recipes.reader import parse_recipe, get_recipe_reader
 from bits.recipes.reader import FileReader, GitReader, GeneratedPackage
-from bits.recipes.defaults import validateDefaults, incompatibleFlavorDefaults
+from bits.recipes.defaults import validate_defaults, incompatible_flavor_defaults
 from bits.recipes.reader import SpecError
 from bits.errors import BitsError
 from collections import OrderedDict
@@ -115,7 +115,7 @@ class TestGeneratedPackage(unittest.TestCase):
 
   def test_parseRecipe_reports_a_failed_callable_by_its_own_message(self):
     reader = GeneratedPackage({"url": "generate:foo@1", "generate": lambda: 1 / 0})
-    err, _, _ = parseRecipe(reader)
+    err, _, _ = parse_recipe(reader)
     self.assertEqual(err, "generated recipe generate:foo@1: callable failed: "
                           "ZeroDivisionError: division by zero")
 
@@ -141,61 +141,61 @@ class TestGeneratedPackage(unittest.TestCase):
 
 class TestRecipes(unittest.TestCase):
   def test_recipes(self) -> None:
-    err, meta, body = parseRecipe(BufferReader("test1.sh", TEST1))
+    err, meta, body = parse_recipe(BufferReader("test1.sh", TEST1))
     self.assertEqual(err, None)
     self.assertEqual(meta["package"], "foo")
     self.assertEqual(meta["version"],  "bar")
-    err, meta, body = parseRecipe(BufferReader("test_broken_1.sh", TEST_BROKEN_1))
+    err, meta, body = parse_recipe(BufferReader("test_broken_1.sh", TEST_BROKEN_1))
     self.assertEqual(err,  "test_broken_1.sh: recipe has no '---' front-matter terminator line")
-    err, meta, body = parseRecipe(BufferReader("test_broken_2.sh", TEST_BROKEN_2))
+    err, meta, body = parse_recipe(BufferReader("test_broken_2.sh", TEST_BROKEN_2))
     self.assertEqual(err, "Malformed header for test_broken_2.sh\nEmpty recipe.")
     self.assertTrue(not meta and not body)
-    err, meta, body = parseRecipe(BufferReader("test_broken_3.sh", TEST_BROKEN_3))
+    err, meta, body = parse_recipe(BufferReader("test_broken_3.sh", TEST_BROKEN_3))
     self.assertEqual(err.encode("ascii"), ERROR_MSG_3.encode("ascii"))
     self.assertEqual(meta, None)
     self.assertEqual(body.strip(), "")
-    err, meta, body = parseRecipe(BufferReader("test_broken_4.sh", TEST_BROKEN_4))
+    err, meta, body = parse_recipe(BufferReader("test_broken_4.sh", TEST_BROKEN_4))
     self.assertEqual(err, ERROR_MSG_4)
-    err, meta, body = parseRecipe(BufferReader("test_broken_5.sh", TEST_BROKEN_5))
+    err, meta, body = parse_recipe(BufferReader("test_broken_5.sh", TEST_BROKEN_5))
     self.assertEqual(err, ERROR_MSG_5)
-    err, meta, body = parseRecipe(BufferReader("test_broken_6.sh", TEST_BROKEN_6))
+    err, meta, body = parse_recipe(BufferReader("test_broken_6.sh", TEST_BROKEN_6))
     self.assertEqual(err.strip(), ERROR_MSG_6.strip())
 
   def test_freetext_autoquote(self) -> None:
     # A ": " inside an unquoted description used to trip YAML
     # ("mapping values are not allowed here"); it is now auto-quoted.
-    err, meta, body = parseRecipe(BufferReader(
+    err, meta, body = parse_recipe(BufferReader(
       "fq1.sh", "package: foo\nversion: 1\ndescription: Foo: the bar (baz)\n---\n"))
     self.assertEqual(err, None)
     self.assertEqual(meta["description"], "Foo: the bar (baz)")
     # acknowledgement with parentheses + colon-space.
-    err, meta, body = parseRecipe(BufferReader(
+    err, meta, body = parse_recipe(BufferReader(
       "fq2.sh", "package: foo\nversion: 1\nacknowledgement: Portions (C) 2020: ACME\n---\n"))
     self.assertEqual(err, None)
     self.assertEqual(meta["acknowledgement"], "Portions (C) 2020: ACME")
     # An already-quoted value is preserved (transform is idempotent).
-    err, meta, body = parseRecipe(BufferReader(
+    err, meta, body = parse_recipe(BufferReader(
       "fq3.sh", 'package: foo\nversion: 1\ndescription: "already: fine"\n---\n'))
     self.assertEqual(err, None)
     self.assertEqual(meta["description"], "already: fine")
     # A block scalar (|) is left untouched by the sanitizer.
-    err, meta, body = parseRecipe(BufferReader(
+    err, meta, body = parse_recipe(BufferReader(
       "fq4.sh", "package: foo\nversion: 1\ndescription: |\n  line one\n  line two\n---\n"))
     self.assertEqual(err, None)
     self.assertIn("line one", meta["description"])
     self.assertIn("line two", meta["description"])
 
   def test_getRecipeReader(self) -> None:
-    f = getRecipeReader("foo")
+    f = get_recipe_reader("foo")
     self.assertEqual(type(f), FileReader)
-    f = getRecipeReader("dist:foo@master")
+    f = get_recipe_reader("dist:foo@master")
     self.assertEqual(type(f), FileReader)
-    f = getRecipeReader("dist:foo@master", "alidist")
+    f = get_recipe_reader("dist:foo@master", "alidist")
     self.assertEqual(type(f), GitReader)
 
   def test_parseDefaults(self) -> None:
     disable = ["bar"]
-    err, overrides, taps, _defaults_meta = parseDefaults(disable,
+    err, overrides, taps, _defaults_meta = parse_defaults(disable,
                                         lambda: ({ "disable": "foo",
                                                    "overrides": OrderedDict({"ROOT@master": {"requires": "GCC"}})},
                                                  ""),
@@ -207,7 +207,7 @@ class TestRecipes(unittest.TestCase):
   def test_parseDefaults_rejects_unknown_revision_policy(self) -> None:
     for value in ("hashes", "Hash", None):
       with self.subTest(value=value):
-        err, overrides, taps, meta = parseDefaults(
+        err, overrides, taps, meta = parse_defaults(
             [], lambda: ({"revision_policy": value}, ""), Recoder())
         self.assertEqual(
             err, "Unknown revision_policy %r; supported value is 'hash'." % value)
@@ -216,35 +216,35 @@ class TestRecipes(unittest.TestCase):
         self.assertEqual(meta, {})
 
   def test_parseDefaults_accepts_hash_revision_policy(self) -> None:
-    err, overrides, taps, meta = parseDefaults(
+    err, overrides, taps, meta = parse_defaults(
         [], lambda: ({"revision_policy": "hash"}, ""), Recoder())
     self.assertIsNone(err)
     self.assertEqual(meta["revision_policy"], "hash")
 
   def test_validateDefault(self) -> None:
-    ok, out, validDefaults = validateDefaults({"something": True}, "release")
+    ok, out, validDefaults = validate_defaults({"something": True}, "release")
     self.assertEqual(ok, True)
-    ok, out, validDefaults = validateDefaults({"package": "foo","valid_defaults": ["o2", "o2-dataflow"]}, "release")
+    ok, out, validDefaults = validate_defaults({"package": "foo","valid_defaults": ["o2", "o2-dataflow"]}, "release")
     self.assertEqual(ok, False)
     self.assertEqual(out, "Cannot compile foo with `release' default. Valid defaults are\n - o2\n - o2-dataflow")
-    ok, out, validDefaults = validateDefaults({"package": "foo","valid_defaults": ["o2", "o2-dataflow"]}, "o2")
+    ok, out, validDefaults = validate_defaults({"package": "foo","valid_defaults": ["o2", "o2-dataflow"]}, "o2")
     self.assertEqual(ok, True)
-    ok, out, validDefaults = validateDefaults({"package": "foo","valid_defaults": "o2-dataflow"}, "o2")
+    ok, out, validDefaults = validate_defaults({"package": "foo","valid_defaults": "o2-dataflow"}, "o2")
     self.assertEqual(ok, False)
     self.assertEqual(validDefaults, ["o2-dataflow"])
-    ok, out, validDefaults = validateDefaults({"package": "foo","valid_defaults": "o2"}, "o2")
+    ok, out, validDefaults = validate_defaults({"package": "foo","valid_defaults": "o2"}, "o2")
     self.assertEqual(ok, True)
-    ok, out, validDefaults = validateDefaults({"package": "foo","valid_defaults": 1}, "o2")
+    ok, out, validDefaults = validate_defaults({"package": "foo","valid_defaults": 1}, "o2")
     self.assertEqual(ok, False)
     self.assertEqual(out, 'valid_defaults needs to be a string or a list of strings. Found [1].')
-    ok, out, validDefaults = validateDefaults({"package": "foo", "valid_defaults": {}}, "o2")
+    ok, out, validDefaults = validate_defaults({"package": "foo", "valid_defaults": {}}, "o2")
     self.assertEqual(ok, False)
     self.assertEqual(out, 'valid_defaults needs to be a string or a list of strings. Found [{}].')
 
   def test_incompatibleFlavorDefaults(self) -> None:
     # No package restricts defaults -> always compatible.
-    self.assertEqual(incompatibleFlavorDefaults([], ["release", "o2"]), ([], False))
-    self.assertEqual(incompatibleFlavorDefaults(None, ["release", "o2"]), ([], False))
+    self.assertEqual(incompatible_flavor_defaults([], ["release", "o2"]), ([], False))
+    self.assertEqual(incompatible_flavor_defaults(None, ["release", "o2"]), ([], False))
 
     valid = ["ali", "alo", "o2", "o2-acts"]
     meta = {"_valid_defaults_exempt": ["alidist", "release"]}
@@ -252,20 +252,20 @@ class TestRecipes(unittest.TestCase):
     # Structural layers (release base + alidist variant) are exempt; the flavor
     # leaf 'o2' is accepted -> compatible. This is the release::alidist::o2 case.
     self.assertEqual(
-        incompatibleFlavorDefaults(valid, ["release", "alidist", "o2"], meta),
+        incompatible_flavor_defaults(valid, ["release", "alidist", "o2"], meta),
         ([], False))
 
     # A real flavor mismatch is still rejected.
-    bad, missing = incompatibleFlavorDefaults(valid, ["release", "alidist", "nope"], meta)
+    bad, missing = incompatible_flavor_defaults(valid, ["release", "alidist", "nope"], meta)
     self.assertEqual((bad, missing), (["nope"], False))
 
     # 'release' is always exempt even without meta; a flavor package built with
     # no flavor selected is flagged as missing (preserves the original gate).
-    self.assertEqual(incompatibleFlavorDefaults(valid, ["release"]), ([], True))
-    self.assertEqual(incompatibleFlavorDefaults(valid, ["release"], {}), ([], True))
+    self.assertEqual(incompatible_flavor_defaults(valid, ["release"]), ([], True))
+    self.assertEqual(incompatible_flavor_defaults(valid, ["release"], {}), ([], True))
 
     # A valid single flavor passes.
-    self.assertEqual(incompatibleFlavorDefaults(valid, ["release", "o2"]), ([], False))
+    self.assertEqual(incompatible_flavor_defaults(valid, ["release", "o2"]), ([], False))
 
 if __name__ == '__main__':
     unittest.main()

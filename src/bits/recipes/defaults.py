@@ -14,7 +14,7 @@ from collections import OrderedDict
 from os.path import exists
 
 from bits.log import banner, debug, dieOnError, info
-from bits.recipes.reader import getRecipeReader, parseRecipe
+from bits.recipes.reader import get_recipe_reader, parse_recipe
 from bits.paths import getConfigPaths, resolveDefaultsFilename
 from bits.utilities import asList
 
@@ -29,7 +29,7 @@ def override_key(key):
   return pkg.lower() + sep + matcher
 
 
-def validateDefaults(finalPkgSpec, defaults):
+def validate_defaults(finalPkgSpec, defaults):
   if "valid_defaults" not in finalPkgSpec:
     return (True, "", [])
   validDefaults = asList(finalPkgSpec["valid_defaults"])
@@ -45,7 +45,7 @@ def validateDefaults(finalPkgSpec, defaults):
                    ", ".join(invalidDefaults),
                    "\n".join([" - " + x for x in validDefaults])), validDefaults)
 
-def incompatibleFlavorDefaults(validDefaults, defaults, defaults_meta=None):
+def incompatible_flavor_defaults(validDefaults, defaults, defaults_meta=None):
   """Evaluate the valid_defaults gate for a chained-defaults build, ignoring
   structural/overlay layers.
 
@@ -53,7 +53,7 @@ def incompatibleFlavorDefaults(validDefaults, defaults, defaults_meta=None):
   ``o2-epn``). Structural layers are not flavors and must be ignored: the
   always-present ``release`` base, and any default whose file declares
   ``valid_defaults_exempt: true`` (e.g. the ``alidist`` variant). Their names
-  are collected by :func:`readDefaults` into ``defaults_meta['_valid_defaults_exempt']``.
+  are collected by :func:`read_defaults` into ``defaults_meta['_valid_defaults_exempt']``.
 
   Returns ``(bad, missing)``:
 
@@ -179,7 +179,7 @@ DEFAULT_BUILD_TYPE = "opt"
 _BUILD_TYPES = ("opt", "dbg")
 
 
-def readDefaults(configDir, defaults, error, architecture):
+def read_defaults(configDir, defaults, error, architecture):
   """The merged defaults of the chain *defaults*, and their bodies.
 
   A chain that qualifies the architecture but names no build type (no profile
@@ -260,7 +260,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
     else:
       defaults_dirs[xdefaults] = os.path.dirname(os.path.abspath(xDefaults))
     if xDefaults is not None and exists(xDefaults):
-      err, xMeta, xBody = parseRecipe(getRecipeReader(xDefaults))
+      err, xMeta, xBody = parse_recipe(get_recipe_reader(xDefaults))
       if xBody.strip() != "":
         defaultsBody += "\n" + xBody.strip()
       if err:
@@ -279,7 +279,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
       # A structural/overlay default (e.g. the 'alidist' variant) is not a
       # build flavor: packages must not gate their valid_defaults on it. Read
       # and strip the marker before the merge so it does not leak into the
-      # merged metadata (see incompatibleFlavorDefaults).
+      # merged metadata (see incompatible_flavor_defaults).
       if xMeta.pop("valid_defaults_exempt", False):
         valid_defaults_exempt.append(xdefaults)
       # Normalise this profile's overrides to dict-form *before* the chain merge
@@ -287,12 +287,12 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
       # last profile wins on a per-package key. Without this, merge_dicts sees a
       # list-form block ("- pkg = ver") and a dict-form block ("pkg:\n  ...") as
       # incompatible types and the later one REPLACES the earlier wholesale,
-      # silently dropping the other profile's pins. asDict turns both shapes into
+      # silently dropping the other profile's pins. as_dict turns both shapes into
       # an OrderedDict, which merge_dicts then merges recursively (key-by-key,
       # last wins).
       if "overrides" in xMeta:
-        xMeta["overrides"] = asDict(xMeta["overrides"])
-        # Keyed as parseDefaults keys the merged overrides; only a profile that
+        xMeta["overrides"] = as_dict(xMeta["overrides"])
+        # Keyed as parse_defaults keys the merged overrides; only a profile that
         # changes what the package fetches claims it (the blocks deep-merge).
         for key, block in xMeta["overrides"].items():
           if SOURCE_KEYS & set(block or {}):
@@ -339,7 +339,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
 
 
 
-def asDict(overrides_array):
+def as_dict(overrides_array):
   """
   Collapse an array of override dictionaries into a single OrderedDict.
 
@@ -349,7 +349,7 @@ def asDict(overrides_array):
   Returns:
       OrderedDict: A single merged OrderedDict
   """
-  debug("asDict: %s ",json.dumps(overrides_array,indent = 4))
+  debug("as_dict: %s ",json.dumps(overrides_array,indent = 4))
 
   if not overrides_array:
     return OrderedDict()
@@ -390,18 +390,18 @@ def asDict(overrides_array):
     elif isinstance(item, dict):
       result = merge_dicts(result, item)
 
-  debug("asDict (result): %s ",json.dumps(result))
+  debug("as_dict (result): %s ",json.dumps(result))
   return result
 
 # (Almost pure part of the defaults parsing)
 # Override defaultsGetter for unit tests.
-def parseDefaults(disable, defaultsGetter, log, architecture=None, configDir=None):
+def parse_defaults(disable, defaultsGetter, log, architecture=None, configDir=None):
   defaultsMeta, defaultsBody = defaultsGetter()
   if architecture and configDir:
     archDefaults = resolveDefaultsFilename(architecture, configDir, failOnError=False)
     if archDefaults is not None and os.path.exists(archDefaults):
       defaultsArchMeta = {}
-      err, defaultsArchMeta, archBody = parseRecipe(getRecipeReader(archDefaults, configDir))
+      err, defaultsArchMeta, archBody = parse_recipe(get_recipe_reader(archDefaults, configDir))
       if err:
         dieOnError(err, err)   # was dieOnError(err, None, None): 3 args + a None message
       banner("Using defaults-%s file found in %s", architecture, configDir)
@@ -425,7 +425,7 @@ def parseDefaults(disable, defaultsGetter, log, architecture=None, configDir=Non
     log("Package %s has been disabled by current default.", x)
   disable.extend(defaultsDisable)
 
-  defaultsMeta["overrides"] = asDict(defaultsMeta.get("overrides", OrderedDict()))
+  defaultsMeta["overrides"] = as_dict(defaultsMeta.get("overrides", OrderedDict()))
 
   if type(defaultsMeta.get("overrides", OrderedDict())) != OrderedDict:
     return ("overrides should be a dictionary", None, None, {})

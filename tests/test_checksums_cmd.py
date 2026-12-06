@@ -447,7 +447,7 @@ class TestSmallerPoints(unittest.TestCase):
             build._prefetch_package(spec, None, self.tmp, "slc9_x86-64")   # no SystemExit
 
     def test_readdefaults_records_override_dirs(self):
-        from bits.recipes.defaults import readDefaults
+        from bits.recipes.defaults import read_defaults
         a, b = os.path.join(self.tmp, "a"), os.path.join(self.tmp, "b")
         _w(os.path.join(a, "defaults-release.sh"),
            "package: defaults-release\nversion: v1\noverrides:\n  ROOT:\n    tag: v1\n---\n")
@@ -455,7 +455,7 @@ class TestSmallerPoints(unittest.TestCase):
            "package: defaults-dev\nversion: v1\noverrides:\n  ROOT:osx:\n    tag: v2\n  Boost@x:\n    version: '1'\n"
            "  ROOT:\n    env: {X: '1'}\n---\n")
         with patch.dict(os.environ, {"BITS_PATH": b}):
-            meta, _ = readDefaults(a, ["release", "dev"], lambda *_: None, "slc9_x86-64")
+            meta, _ = read_defaults(a, ["release", "dev"], lambda *_: None, "slc9_x86-64")
         self.assertEqual(meta["_override_dirs"], {"root": a, "root:osx": b, "boost": b})
         self.assertEqual(meta["_version_profiles"], {"boost": "dev"})      # who pins a version
 

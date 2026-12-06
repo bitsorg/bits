@@ -50,7 +50,7 @@ import os
 
 from bits.log import debug, error
 from bits.paths import recipe_files
-from bits.recipes.reader import parseRecipe, FileReader
+from bits.recipes.reader import parse_recipe, FileReader
 import re
 
 
@@ -124,7 +124,7 @@ def collect_homebrew(configDirs, architecture):
       if real in seen:
         continue
       seen.add(real)
-      err, spec, _ = parseRecipe(FileReader(path, repo_dir=configDir))
+      err, spec, _ = parse_recipe(FileReader(path, repo_dir=configDir))
       if err or not spec:
         # Not a parseable recipe (e.g. a defaults-*.sh helper). Skip quietly.
         continue

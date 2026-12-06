@@ -691,7 +691,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
         return Namespace(**base)
 
     def _specs(self):
-        """Return a minimal specs dict like getPackageList would produce."""
+        """Return a minimal specs dict like get_package_list would produce."""
         from collections import OrderedDict
         specs = OrderedDict()
         specs["DepA"] = {
@@ -804,7 +804,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
         self.assertNotEqual(ctx.exception.code, 0)  # configDir guard fires first
 
     def test_doDoctor_check_store_full_flow(self):
-        """End-to-end: --check-store with mocked getPackageList and probe."""
+        """End-to-end: --check-store with mocked get_package_list and probe."""
         import io
         from io import StringIO
 
@@ -840,11 +840,11 @@ class TestRunCheckStoreChecks(unittest.TestCase):
              patch("bits.commands.doctor.command.expanduser", return_value="/tmp/.rootlogon.C"), \
              patch("bits.commands.doctor.checks.expanduser", return_value="/tmp/.rootlogon.C"), \
              patch("bits.commands.doctor.checks.os.path.exists", return_value=False), \
-             patch("bits.commands.doctor.command.getPackageList", side_effect=fake_gpl), \
-             patch("bits.commands.doctor.command.parseDefaults",
+             patch("bits.commands.doctor.command.get_package_list", side_effect=fake_gpl), \
+             patch("bits.commands.doctor.command.parse_defaults",
                    return_value=(None, {}, [], {})), \
-             patch("bits.commands.doctor.command.readDefaults", return_value={}), \
-             patch("bits.commands.doctor.command.validateDefaults",
+             patch("bits.commands.doctor.command.read_defaults", return_value={}), \
+             patch("bits.commands.doctor.command.validate_defaults",
                    return_value=(True, "", ["release"])), \
              patch("bits.hashing.storeHashes", side_effect=fake_store_hashes), \
              patch("urllib.request.urlopen",
@@ -878,11 +878,11 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             remoteStore="", insecure=False, json_output=False,
             workDir=tempfile.gettempdir(), configDir="/tmp")
         with patch("bits.commands.doctor.command.exists", return_value=True), \
-             patch("bits.commands.doctor.command.getPackageList", side_effect=fake_gpl), \
-             patch("bits.commands.doctor.command.parseDefaults",
+             patch("bits.commands.doctor.command.get_package_list", side_effect=fake_gpl), \
+             patch("bits.commands.doctor.command.parse_defaults",
                    return_value=(None, {}, [], {})), \
-             patch("bits.commands.doctor.command.readDefaults", return_value={}), \
-             patch("bits.commands.doctor.command.validateDefaults",
+             patch("bits.commands.doctor.command.read_defaults", return_value={}), \
+             patch("bits.commands.doctor.command.validate_defaults",
                    return_value=(True, "", ["release"])), \
              patch("bits.commands.doctor.command.banner") as banner:
             with _Ends():

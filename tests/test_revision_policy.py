@@ -8,7 +8,7 @@ from unittest.mock import patch
 from bits.build.run import create_version_link, storeHashes
 from bits.store.sync import RsyncRemoteSync
 from bits.store.sync import HttpRemoteSync
-from bits.recipes.packages import getPackageList
+from bits.recipes.packages import get_package_list
 from bits.utilities import resolve_store_path, ver_rev
 from bits.store.rev_index import marker_key, revision_from_tarball, revision_of
 from bits.status import _scan_local_tars
@@ -23,11 +23,11 @@ class RevisionPolicyTest(unittest.TestCase):
         specs = {}
         with patch("bits.recipes.packages.resolveFilename",
                    side_effect=lambda taps, pkg, cfg, gen: (pkg, "/recipes")), \
-             patch("bits.recipes.packages.getRecipeReader",
+             patch("bits.recipes.packages.get_recipe_reader",
                    side_effect=lambda path, *a, **kw: lambda: recipes[path]), \
-             patch("bits.recipes.packages.getGeneratedPackages", return_value={"/recipes": {}}), \
+             patch("bits.recipes.packages.get_generated_packages", return_value={"/recipes": {}}), \
              patch("bits.recipes.packages.load_for_spec", return_value={}):
-            getPackageList(
+            get_package_list(
                 packages=["app"], specs=specs, configDir="/recipes",
                 preferSystem=False, noSystem="*", architecture="slc9_x86-64",
                 disable=[], defaults=["release"],

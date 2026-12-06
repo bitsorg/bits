@@ -4,14 +4,14 @@ own_hash packages (the toolchain) drop build-type append_arch qualifiers
 (-opt/-dbg, marked `own_hash_neutral: true`) from their store/deploy arch, so
 one compiler build is shared across build types. Compiler qualifiers (-gcc15,
 -clang) are kept. See arch.compute_own_hash_arch / effective_arch and
-defaults.readDefaults collection.
+defaults.read_defaults collection.
 """
 import os
 import tempfile
 
 from bits.arch import (
     compute_combined_arch, compute_own_hash_arch, effective_arch, SHARED_ARCH)
-from bits.recipes.defaults import readDefaults
+from bits.recipes.defaults import read_defaults
 
 
 def test_own_hash_arch_drops_marked_qualifier():
@@ -76,7 +76,7 @@ def test_readdefaults_collects_own_hash_neutral():
         _write(d, "gcc15", "package: defaults-gcc15\nversion: v1\nappend_arch: -gcc15\n---\n")
         _write(d, "opt", "package: defaults-opt\nversion: v1\nappend_arch: -opt\nown_hash_neutral: true\n---\n")
         errs = []
-        meta, _body = readDefaults(d, ["gcc15", "opt"], errs.append, "x86_64-el9")
+        meta, _body = read_defaults(d, ["gcc15", "opt"], errs.append, "x86_64-el9")
         assert not errs
         assert meta["_append_arch_qualifiers"] == ["-gcc15", "-opt"]
         assert meta["_own_hash_drop_qualifiers"] == ["-opt"]
@@ -89,6 +89,6 @@ def test_readdefaults_no_marker_no_drop_list():
     with tempfile.TemporaryDirectory() as d:
         _write(d, "gcc15", "package: defaults-gcc15\nversion: v1\nappend_arch: -gcc15\n---\n")
         errs = []
-        meta, _body = readDefaults(d, ["gcc15"], errs.append, "x86_64-el9")
+        meta, _body = read_defaults(d, ["gcc15"], errs.append, "x86_64-el9")
         assert not errs
         assert "_own_hash_drop_qualifiers" not in meta

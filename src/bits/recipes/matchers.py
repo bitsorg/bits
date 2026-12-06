@@ -240,7 +240,7 @@ def exported_flavours(variables, flavours):
   return OrderedDict((k, v) for k, v in (flavours or {}).items() if k not in unexported)
 
 
-def filterByArchitectureDefaults(arch, defaults, requires, default_vars=None, version=None):
+def filter_by_architecture_defaults(arch, defaults, requires, default_vars=None, version=None):
   """Yield requirements from *requires* that are satisfied by *arch*/*defaults*.
 
   *version* is the depending package's own resolved version; pass it so a
@@ -251,7 +251,7 @@ def filterByArchitectureDefaults(arch, defaults, requires, default_vars=None, ve
     if _matcher_active(matcher, arch, defaults, default_vars, version):
       yield require
 
-def disabledByArchitectureDefaults(arch, defaults, requires, default_vars=None, version=None):
+def disabled_by_architecture_defaults(arch, defaults, requires, default_vars=None, version=None):
   """Yield requirements from *requires* that are *not* satisfied by *arch*/*defaults*."""
   for r in requires:
     require, matcher, _pin = _parse_req_matcher(r)
@@ -291,7 +291,7 @@ def _parse_patch_entry(entry):
   return name.strip(), matcher, checksum, strip
 
 
-def filterPatches(patches, arch, defaults, default_vars, version):
+def filter_patches(patches, arch, defaults, default_vars, version):
   """Return the ``patches:`` entries active for this build, with any ``:matcher``
   stripped so downstream (checksum lookup, copy to $SOURCEDIR, ``patch``) sees a
   plain ``name[,algo:digest]``. Entries without a matcher are always kept.

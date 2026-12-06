@@ -3,7 +3,7 @@
 
 """
 Tests for src/bits/recipes/repo_provider.py and the related changes to
-src/bits/utilities.py (getConfigPaths, getPackageList provider_dirs).
+src/bits/utilities.py (getConfigPaths, get_package_list provider_dirs).
 
 All git/network operations are mocked so the tests run offline without any
 real repository.
@@ -30,7 +30,7 @@ from bits.recipes.repo_provider import (
     cwd_is_recipe_dir,
     fetch_repo_providers_iteratively,
 )
-from bits.recipes.packages import getPackageList
+from bits.recipes.packages import get_package_list
 from bits.paths import getConfigPaths
 
 
@@ -718,7 +718,7 @@ class TestFetchRepoProvidersIteratively(unittest.TestCase):
 
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  5.  getPackageList – provider_dirs tracking                            ║
+# ║  5.  get_package_list – provider_dirs tracking                            ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
 # Recipes used by the package-list test
@@ -758,7 +758,7 @@ class MockReaderPkgList:
         return self._contents
 
 
-@mock.patch("bits.recipes.packages.getRecipeReader", new=MockReaderPkgList)
+@mock.patch("bits.recipes.packages.get_recipe_reader", new=MockReaderPkgList)
 @mock.patch("bits.paths.exists",
             new=lambda f: f in _PKGLIST_RECIPES)
 class TestGetPackageListProviderDirs(unittest.TestCase):
@@ -766,7 +766,7 @@ class TestGetPackageListProviderDirs(unittest.TestCase):
 
     def _call(self, packages, provider_dirs):
         specs = {}
-        getPackageList(
+        get_package_list(
             packages=packages,
             specs=specs,
             configDir="CONFIG_DIR",
@@ -894,7 +894,7 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
         ---
     """)
 
-    # A minimal common.bits.sh so that parseRecipe doesn't complain about requires
+    # A minimal common.bits.sh so that parse_recipe doesn't complain about requires
     _BITS_PROVIDERS_SH = dedent("""\
         package: bits-providers
         version: "1"
@@ -922,8 +922,8 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
 
     @patch("bits.recipes.repo_provider.info")      # avoid LogFormatter double-format bug
     @patch("bits.recipes.repo_provider.clone_or_update_provider")
-    @patch("bits.recipes.repo_provider.parseRecipe")
-    @patch("bits.recipes.repo_provider.getRecipeReader")
+    @patch("bits.recipes.repo_provider.parse_recipe")
+    @patch("bits.recipes.repo_provider.get_recipe_reader")
     def test_returns_config_checkout_when_default_sh_found(
         self, mock_reader, mock_parse, mock_clone, _info,
     ):
@@ -983,8 +983,8 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
     @patch("bits.recipes.repo_provider.warning")   # avoid LogFormatter double-format bug
     @patch("bits.recipes.repo_provider.info")
     @patch("bits.recipes.repo_provider.clone_or_update_provider")
-    @patch("bits.recipes.repo_provider.parseRecipe")
-    @patch("bits.recipes.repo_provider.getRecipeReader")
+    @patch("bits.recipes.repo_provider.parse_recipe")
+    @patch("bits.recipes.repo_provider.get_recipe_reader")
     def test_returns_none_when_config_clone_fails(
         self, mock_reader, mock_parse, mock_clone, _info, _warn,
     ):
@@ -1014,8 +1014,8 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
 
     @patch("bits.recipes.repo_provider.info")
     @patch("bits.recipes.repo_provider.clone_or_update_provider")
-    @patch("bits.recipes.repo_provider.parseRecipe")
-    @patch("bits.recipes.repo_provider.getRecipeReader")
+    @patch("bits.recipes.repo_provider.parse_recipe")
+    @patch("bits.recipes.repo_provider.get_recipe_reader")
     def test_organisation_recipe_preferred_over_default(
         self, mock_reader, mock_parse, mock_clone, _info,
     ):
@@ -1052,8 +1052,8 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
 
     @patch("bits.recipes.repo_provider.info")
     @patch("bits.recipes.repo_provider.clone_or_update_provider")
-    @patch("bits.recipes.repo_provider.parseRecipe")
-    @patch("bits.recipes.repo_provider.getRecipeReader")
+    @patch("bits.recipes.repo_provider.parse_recipe")
+    @patch("bits.recipes.repo_provider.get_recipe_reader")
     def test_organisation_falls_back_to_default_sh_when_org_sh_absent(
         self, mock_reader, mock_parse, mock_clone, _info,
     ):
@@ -1206,7 +1206,7 @@ class TestApplyProviderOverride(unittest.TestCase):
         self.assertEqual(spec["tag"], "v42")           # %(lcgversion)s expanded
 
     def test_override_matches_case_insensitively(self):
-        # override keys are lowercased by parseDefaults; the require may be mixed.
+        # override keys are lowercased by parse_defaults; the require may be mixed.
         spec = {"package": "LCG.bits", "tag": "main", "source": "orig"}
         rp._apply_provider_override(spec, "LCG.bits", {"lcg.bits": {"tag": "x"}},
                                     ["release"], {})

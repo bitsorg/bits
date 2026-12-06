@@ -6,25 +6,25 @@
 A defaults file (defaults-*.sh) can declare a top-level ``requires`` (and/or
 ``build_requires``) field to pull in repository-provider packages.  Before
 this feature, the provider-scan only walked the user-specified packages list;
-the defaults spec's own requires were processed later inside ``getPackageList``
+the defaults spec's own requires were processed later inside ``get_package_list``
 and therefore too late to trigger provider cloning.
 
 The fix extracts ``defaultsMeta.get("requires")`` and
-``defaultsMeta.get("build_requires")`` after ``parseDefaults()`` and adds
+``defaultsMeta.get("build_requires")`` after ``parse_defaults()`` and adds
 them to the seed list passed to ``fetch_repo_providers_iteratively``.
 
 Because every non-defaults package automatically has ``defaults-release``
-appended to its ``build_requires`` inside ``getPackageList``, any package
+appended to its ``build_requires`` inside ``get_package_list``, any package
 listed in the defaults' own ``requires`` would create an unresolvable cycle:
 
     defaults-release → provider-pkg → defaults-release
 
-To prevent this, ``getPackageList`` strips ``requires`` and ``build_requires``
+To prevent this, ``get_package_list`` strips ``requires`` and ``build_requires``
 from the ``defaults-release`` spec before the dependency-following step.  The
 provider repos have already been loaded by Phase 2 at this point.
 
 These tests verify:
- 1. ``parseDefaults`` propagates a top-level ``requires`` field untouched.
+ 1. ``parse_defaults`` propagates a top-level ``requires`` field untouched.
  2. The seed list is built correctly from both ``requires`` and
     ``build_requires``, and is empty when neither field is present.
  3. A provider declared in a defaults ``requires`` is discovered and cloned by
@@ -47,8 +47,8 @@ from unittest.mock import MagicMock, patch, call
 
 # ── path setup ────────────────────────────────────────────────────────────────
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bits.recipes.defaults import parseDefaults
-from bits.recipes.reader import parseRecipe, getRecipeReader
+from bits.recipes.defaults import parse_defaults
+from bits.recipes.reader import parse_recipe, get_recipe_reader
 
 
 # ---------------------------------------------------------------------------
@@ -68,7 +68,7 @@ def _noop_log(*args, **kwargs):
 
 
 # ---------------------------------------------------------------------------
-# 1.  parseDefaults propagates a top-level requires field
+# 1.  parse_defaults propagates a top-level requires field
 # ---------------------------------------------------------------------------
 
 class TestParseDefaultsPropagatesRequires(unittest.TestCase):
@@ -82,9 +82,9 @@ class TestParseDefaultsPropagatesRequires(unittest.TestCase):
     def _parse(self, yaml_header):
         path = _write_sh(self.tmp, "defaults-release", yaml_header)
         def getter():
-            err, meta, body = parseRecipe(getRecipeReader(path))
+            err, meta, body = parse_recipe(get_recipe_reader(path))
             return (meta or {}, body or "")
-        err, overrides, taps, meta = parseDefaults(
+        err, overrides, taps, meta = parse_defaults(
             disable       = [],
             defaultsGetter= getter,
             log           = _noop_log,
@@ -336,11 +336,11 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# 4.  End-to-end: parseDefaults → seed → provider discovery
+# 4.  End-to-end: parse_defaults → seed → provider discovery
 # ---------------------------------------------------------------------------
 
 class TestDefaultsRequiresEndToEnd(unittest.TestCase):
-    """Combine parseDefaults and fetch_repo_providers_iteratively to verify
+    """Combine parse_defaults and fetch_repo_providers_iteratively to verify
     the full pipeline that bits_build now exercises."""
 
     def setUp(self):
@@ -383,9 +383,9 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
 
         # Simulate bits_build's sequence
         def getter():
-            err, meta, body = parseRecipe(getRecipeReader(defaults_path))
+            err, meta, body = parse_recipe(get_recipe_reader(defaults_path))
             return (meta or {}, body or "")
-        err, overrides, taps, defaultsMeta = parseDefaults(
+        err, overrides, taps, defaultsMeta = parse_defaults(
             disable        = [],
             defaultsGetter = getter,
             log            = _noop_log,
@@ -424,9 +424,9 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
         defaults_path = _write_sh(self.config_dir, "defaults-release", defaults_yaml)
 
         def getter():
-            err, meta, body = parseRecipe(getRecipeReader(defaults_path))
+            err, meta, body = parse_recipe(get_recipe_reader(defaults_path))
             return (meta or {}, body or "")
-        err, overrides, taps, defaultsMeta = parseDefaults(
+        err, overrides, taps, defaultsMeta = parse_defaults(
             disable        = [],
             defaultsGetter = getter,
             log            = _noop_log,
@@ -455,13 +455,13 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# 5.  getPackageList does NOT propagate defaults requires into the build graph
+# 5.  get_package_list does NOT propagate defaults requires into the build graph
 #     (cycle prevention)
 # ---------------------------------------------------------------------------
 
 class TestDefaultsRequiresNoCycle(unittest.TestCase):
     """Verify that a top-level ``requires`` in a defaults file does NOT create
-    a dependency cycle inside ``getPackageList``.
+    a dependency cycle inside ``get_package_list``.
 
     The cycle would be:
         defaults-release → provider-pkg → defaults-release
@@ -470,7 +470,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
     its ``build_requires`` automatically (line 1037 in utilities.py).
 
     The fix strips ``requires`` / ``build_requires`` from the defaults-release
-    spec inside ``getPackageList`` before the dependency-following step.
+    spec inside ``get_package_list`` before the dependency-following step.
     """
 
     def setUp(self):
@@ -485,12 +485,12 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
         return _write_sh(self.config_dir, name, yaml_header)
 
     def _call_getPackageList(self, packages, overrides=None, architecture="slc7_x86-64"):
-        """Thin wrapper around getPackageList using the test config dir."""
-        from bits.recipes.packages import getPackageList
+        """Thin wrapper around get_package_list using the test config dir."""
+        from bits.recipes.packages import get_package_list
         from bits.cmd import getstatusoutput
 
         specs = {}
-        result = getPackageList(
+        result = get_package_list(
             packages              = packages,
             specs                 = specs,
             configDir             = self.config_dir,
@@ -509,7 +509,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
         return specs, result
 
     def test_defaults_requires_does_not_cause_cycle(self):
-        """defaults-release.requires is stripped inside getPackageList so that
+        """defaults-release.requires is stripped inside get_package_list so that
         the provider package does not auto-depend on defaults-release."""
         # defaults file declares a provider in its requires
         self._write_recipe("defaults-release", textwrap.dedent("""\
@@ -537,14 +537,14 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
             specs, _ = self._call_getPackageList(["zlib"])
         except SystemExit as e:
             self.fail(
-                "getPackageList raised SystemExit (likely a dependency cycle): %s" % e
+                "get_package_list raised SystemExit (likely a dependency cycle): %s" % e
             )
 
         # defaults-release should be in specs but must have empty requires
         self.assertIn("defaults-release", specs)
         dr = specs["defaults-release"]
         self.assertEqual(dr.get("requires", []), [],
-                         "defaults-release.requires must be empty inside getPackageList")
+                         "defaults-release.requires must be empty inside get_package_list")
 
         # my-provider must NOT appear in specs — it's only loaded as a provider,
         # not built as a regular package
@@ -555,7 +555,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
         the matcher is active for the architecture (e.g. 'root:osx' => macOS)."""
         self._write_recipe("defaults-release", "package: defaults-release\nversion: '1'\n")
         self._write_recipe("root", "package: root\nversion: v6.38.00\ntag: v6-38-00\n")
-        # parseDefaults lowercases override keys, so pass the lowercased form.
+        # parse_defaults lowercases override keys, so pass the lowercased form.
         ovr = {"defaults-release": {},
                "root:osx": {"version": "v6.40.00", "tag": "v6-40-00"}}
 
@@ -594,13 +594,13 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
             specs, _ = self._call_getPackageList(["zlib"])
         except SystemExit as e:
             self.fail(
-                "getPackageList raised SystemExit (likely a dependency cycle): %s" % e
+                "get_package_list raised SystemExit (likely a dependency cycle): %s" % e
             )
 
         self.assertIn("defaults-release", specs)
         dr = specs["defaults-release"]
         self.assertEqual(dr.get("build_requires", []), [],
-                         "defaults-release.build_requires must be empty inside getPackageList")
+                         "defaults-release.build_requires must be empty inside get_package_list")
         self.assertNotIn("my-build-provider", specs)
 
     def test_defaults_without_requires_still_works(self):
@@ -617,7 +617,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
         try:
             specs, _ = self._call_getPackageList(["zlib"])
         except SystemExit as e:
-            self.fail("getPackageList raised SystemExit unexpectedly: %s" % e)
+            self.fail("get_package_list raised SystemExit unexpectedly: %s" % e)
 
         self.assertIn("defaults-release", specs)
         self.assertIn("zlib", specs)

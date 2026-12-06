@@ -199,7 +199,7 @@ def enforcement_mode(spec: dict, args, defaults_meta: dict = None) -> str:
      ``defaults-*.sh`` provides the site-wide base policy.
   4. **Off** — no verification when nothing is configured.
 
-  *defaults_meta* is the mapping returned by ``parseDefaults()``; pass it
+  *defaults_meta* is the mapping returned by ``parse_defaults()``; pass it
   whenever it is available so that the defaults profile is honoured.  The
   function remains fully backward-compatible when called without it.
 
@@ -227,7 +227,7 @@ def write_checksums_enabled(args, defaults_meta: dict = None) -> bool:
   1. ``--write-checksums`` CLI flag — unconditional override.
   2. ``write_checksums: true`` in the active ``defaults-*.sh`` — site-wide base.
 
-  *defaults_meta* is the mapping returned by ``parseDefaults()``.  The
+  *defaults_meta* is the mapping returned by ``parse_defaults()``.  The
   function is backward-compatible when called without it (returns the CLI
   flag value only).
   """

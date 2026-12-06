@@ -42,12 +42,12 @@ from concurrent.futures import ThreadPoolExecutor
 from bits.checksum import checksum_file, parse_entry
 from bits.store.checksum_store import (find_checksum_file, parse_checksum_file,
                                          update_checksum_file, _same_checksum)
-from bits.recipes.defaults import asDict, merge_dicts
+from bits.recipes.defaults import as_dict, merge_dicts
 from bits.errors import BitsError
 from bits.log import error, info, warning
 from bits.recipes.matchers import _parse_patch_entry, resolve_variables
 from bits.paths import recipe_file_name, recipe_files
-from bits.recipes.reader import getRecipeReader, parseRecipe
+from bits.recipes.reader import get_recipe_reader, parse_recipe
 from bits.utilities import apply_version_from, resolve_spec_data
 from bits.build.workarea import _resolve_source_entry, _split_arch_prefix
 
@@ -61,7 +61,7 @@ _HASHED_PROTOCOLS = ("http://", "https://", "ftp://", "ftps://")
 
 def _read(path, repo_dir=None):
   """Parsed YAML header of recipe *path*, or ``None`` (warned) if unparsable."""
-  err, meta, _ = parseRecipe(getRecipeReader(path, repo_dir=repo_dir))
+  err, meta, _ = parse_recipe(get_recipe_reader(path, repo_dir=repo_dir))
   if err or not isinstance(meta, dict):
     warning("Skipping %s: %s", path, err or "not a recipe")
     return None
@@ -264,7 +264,7 @@ def plan(repo, recipe_dirs, profile_names, packages, arch):
   profiles = profiles_in(repo, profile_names) if profile_names else []
   release = next((m for m in map(_release, search) if m is not None), {})
   rel_vars = resolve_variables(release.get("variables"), {}, arch, ["release"])
-  rel_chain = [asDict(release.get("overrides") or {})]
+  rel_chain = [as_dict(release.get("overrides") or {})]
   todo = {}
 
   def add(pkg, patches_dir, got, origin):
@@ -289,7 +289,7 @@ def plan(repo, recipe_dirs, profile_names, packages, arch):
     variables = resolve_variables(merge_dicts(release.get("variables") or {},
                                               {} if rel else pmeta.get("variables") or {}),
                                   {}, arch, defaults)
-    chain = rel_chain + ([] if rel else [asDict(pmeta.get("overrides") or {})])
+    chain = rel_chain + ([] if rel else [as_dict(pmeta.get("overrides") or {})])
     views.append((pname, defaults, variables, source_mode(release, pmeta), chain, rel))
 
   for name in sorted(set(own) | set(found if profiles else ())):

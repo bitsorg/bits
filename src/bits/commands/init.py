@@ -11,8 +11,8 @@ from bits.cmd import credential_free_env, getstatusoutput
 from bits.errors import BitsError
 from bits.scm.git import git, Git
 from bits.log import banner, debug, dieOnError, error, info, warning
-from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults, incompatibleFlavorDefaults
-from bits.recipes.packages import getPackageList
+from bits.recipes.defaults import parse_defaults, read_defaults, validate_defaults, incompatible_flavor_defaults
+from bits.recipes.packages import get_package_list
 from bits.build.workarea import update_reference_repo_spec
 from bits.commands.shared_options import add_dry_run_help
 from bits.commands import use as bits_use
@@ -290,8 +290,8 @@ def bits_init(args):
   # Use standard functions supporting overrides and taps. Ignore all disables
   # and system packages as they are irrelevant in this context
   specs = {}
-  defaultsReader = lambda: readDefaults(args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture)
-  (err, overrides, taps, _defaultsMeta) = parseDefaults([], defaultsReader, debug)
+  defaultsReader = lambda: read_defaults(args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture)
+  (err, overrides, taps, _defaultsMeta) = parse_defaults([], defaultsReader, debug)
 
   # Native (provider) mode: make recipes in repository-providers reachable so a
   # package living in a *required* provider repo (e.g. ROOT in alidist.bits,
@@ -322,7 +322,7 @@ def bits_init(args):
     except Exception as _e:  # pylint: disable=broad-except
       debug("init: provider loading skipped (%r)", _e)
 
-  (_,_,_,validDefaults) = getPackageList(packages=[ p["name"] for p in pkgs ],
+  (_,_,_,validDefaults) = get_package_list(packages=[ p["name"] for p in pkgs ],
                                          specs=specs,
                                          configDir=args.configDir,
                                          preferSystem=False,
@@ -333,11 +333,11 @@ def bits_init(args):
                                          performPreferCheck=lambda pkg, cmd: getstatusoutput(
                                              ["bash", "-c", cmd], env=credential_free_env()),
                                          performRequirementCheck=lambda *x, **y: (0, ""),
-                                         performValidateDefaults=lambda spec : validateDefaults(spec, args.defaults),
+                                         performValidateDefaults=lambda spec : validate_defaults(spec, args.defaults),
                                          overrides=overrides,
                                          taps=taps,
                                          log=debug)
-  _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, _defaultsMeta)
+  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, _defaultsMeta)
   dieOnError(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
              "Valid defaults:\n\n- " +

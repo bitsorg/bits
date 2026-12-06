@@ -62,7 +62,7 @@ from bits.log import debug, info, warning, banner, dieOnError
 from bits.scm.git import Git
 from bits.build.workarea import update_reference_repo_spec, logged_scm
 from bits.utilities import resolve_spec_data, symlink
-from bits.recipes.reader import getGeneratedPackages, getRecipeReader, parseRecipe
+from bits.recipes.reader import get_generated_packages, get_recipe_reader, parse_recipe
 from bits.paths import checkForFilename, getConfigPaths, recipe_file_name, recipe_files
 from bits.recipes.matchers import _parse_req_matcher
 
@@ -211,7 +211,7 @@ def _add_to_bits_path(
 def _apply_provider_override(spec, pkg, overrides, defaults, default_vars):
   """Apply the defaults ``overrides:`` for a repository provider onto its spec.
 
-  Repository providers are cloned on this early path, *before* getPackageList's
+  Repository providers are cloned on this early path, *before* get_package_list's
   override pass runs, so a ``overrides: <provider>: {source, tag}`` in the
   active defaults would otherwise be silently ignored. Honour the clone-relevant
   fields (``source``, ``tag``) here so e.g. a stacks-style config can point a
@@ -252,7 +252,7 @@ def _try_read_spec(pkg_lower: str, config_dir: str, taps: dict):
   Returns an ``OrderedDict`` spec on success, ``None`` if the recipe is not
   found on the current ``BITS_PATH`` (without terminating the process).
   """
-  generated = getGeneratedPackages(config_dir)
+  generated = get_generated_packages(config_dir)
   for pkg_dir in getConfigPaths(config_dir):
     gen_pkgs_for_dir = generated.get(pkg_dir, {})
     if pkg_lower in gen_pkgs_for_dir:
@@ -265,7 +265,7 @@ def _try_read_spec(pkg_lower: str, config_dir: str, taps: dict):
         continue
       gen_pkgs = {}
 
-    err, spec, _ = parseRecipe(getRecipeReader(filename, config_dir, gen_pkgs, repo_dir=pkg_dir))
+    err, spec, _ = parse_recipe(get_recipe_reader(filename, config_dir, gen_pkgs, repo_dir=pkg_dir))
     if err or spec is None:
       continue
     return spec
@@ -513,7 +513,7 @@ def load_always_on_providers(
 
   2. **``always_load: true`` recipes in the primary config dir** — every
      recipe file in *config_dir* that declares **both** ``provides_repository:
-     true`` and ``always_load: true`` is cloned before ``getPackageList``
+     true`` and ``always_load: true`` is cloned before ``get_package_list``
      runs.  A recipe named ``bits-providers`` is skipped here when source 1
      already handled it (avoiding a double-clone).
 
@@ -554,7 +554,7 @@ def load_always_on_providers(
   # ── 2. ``always_load: true`` recipes in the primary config dir ──────────
   for sh_path in recipe_files(abspath(config_dir), include_defaults=True):
     try:
-      err, spec, _ = parseRecipe(getRecipeReader(sh_path, repo_dir=config_dir))
+      err, spec, _ = parse_recipe(get_recipe_reader(sh_path, repo_dir=config_dir))
     except Exception as exc:
       # Every recipe is scanned here; a broken one is reported when it is used.
       debug("%s: skipped while looking for always_load providers: %s", sh_path, exc)
@@ -764,7 +764,7 @@ def bootstrap_default_config(args, work_dir: str) -> Optional[str]:
     return None
 
   try:
-    err, default_spec, _ = parseRecipe(getRecipeReader(chosen_sh, repo_dir=providers_checkout))
+    err, default_spec, _ = parse_recipe(get_recipe_reader(chosen_sh, repo_dir=providers_checkout))
   except Exception as exc:
     warning("Bootstrap: could not parse %s.bits.sh: %s", chosen_label, exc)
     return None
@@ -847,7 +847,7 @@ def resolve_registry_repo(args, name: str, work_dir: str, quiet: bool = False):
     _warn("No '%s.sh' in the provider registry %s.", name, url)
     return None
   try:
-    err, reg_spec, _ = parseRecipe(getRecipeReader(sh, repo_dir=providers_checkout))
+    err, reg_spec, _ = parse_recipe(get_recipe_reader(sh, repo_dir=providers_checkout))
   except Exception as exc:  # pylint: disable=broad-except
     _warn("Could not parse %s.sh from the registry: %s", name, exc)
     return None
@@ -892,7 +892,7 @@ def fetch_repo_providers_iteratively(
   reachable from the *packages* list.
 
   Returns a dict ``{checkout_dir: (package_name, commit_hash)}`` suitable
-  for passing to ``getPackageList`` as *provider_dirs*.
+  for passing to ``get_package_list`` as *provider_dirs*.
 
   Algorithm
   ---------
@@ -947,7 +947,7 @@ def fetch_repo_providers_iteratively(
           not_found.add(pkg)
           continue
         # Honour `overrides: <provider>: {source, tag}` from the active
-        # defaults — this early path predates getPackageList's override
+        # defaults — this early path predates get_package_list's override
         # pass, so without this a provider fork/branch could not be
         # selected from defaults.
         _apply_provider_override(spec, pkg, overrides, defaults, default_vars)

@@ -44,12 +44,12 @@ but are not enforced by CI.
 | `src/bits/args.py` | Argument parsing for all sub-commands |
 | `src/bits/build/run.py` | Core build orchestration (~4 000 lines); `bits_build` |
 | `src/bits/hashing.py` | Build-hash computation (`storeHashes`) and the hash-excluded recipe keys |
-| `src/bits/recipes/` (`reader.py`, `packages.py`, `defaults.py`) | Recipe parsing (`parseRecipe`), dependency resolution (`getPackageList`), defaults loading and merging |
+| `src/bits/recipes/` (`reader.py`, `packages.py`, `defaults.py`) | Recipe parsing (`parse_recipe`), dependency resolution (`get_package_list`), defaults loading and merging |
 | `src/bits/arch.py`, `recipes/matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`getConfigPaths`) |
-| `src/bits/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yamlLoad`/`yamlDump` for external generators |
+| `src/bits/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yaml_load` and `yaml_dump` of `recipes/reader.py` |
 | `src/bits/recipes/repo_provider.py` | Iterative repository-provider discovery and caching |
 | `src/bits/deps.py` | DOT/PDF dependency graph generation via Graphviz |
-| `bits_helpers/` (repository root) | The one name recipe repositories may import: `bits_helpers.utilities` with `yamlLoad` and `yamlDump` (the generators of `cms.bits`). The package itself is `bits`, in `src/` |
+| `bits_helpers/` (repository root) | The one name recipe repositories may import: `bits_helpers.utilities` with `yamlLoad` and `yamlDump`, the old names of `yaml_load` and `yaml_dump` (the generators of `cms.bits`). The package itself is `bits`, in `src/` |
 | `src/bits/commands/` | One module per command: `bits NAME` is `commands/NAME.py`; `shared_options.py` holds the options several commands share. The commands of `cvmfs/` and `compliance/` are in those packages |
 | `src/bits/commands/init.py` | `bits init` — writable development checkouts |
 | `src/bits/commands/doctor/` (`command.py`, `checks.py`, `setup.py`) | `bits doctor` — system-requirements checking |
@@ -122,7 +122,7 @@ A selection of the main test files (`tests/` holds over 100):
 | `test_cleanup.py` | `src/bits/cleanup.py`: sentinel paths, LRU eviction, age-based eviction, disk-pressure mode, flock concurrency safety |
 | `test_container_workdir.py` | `container_workDir` / `cachedTarball` path rewriting logic in `build/run.py`; all four flag combinations; `re.escape()` correctness for paths with regex metacharacters |
 | `test_always_on_providers.py` | `_parse_provider_url`, `_make_bits_providers_spec`, `load_always_on_providers` (BITS_PROVIDERS path, `always_load` scan, double-clone prevention, failure isolation) |
-| `test_defaults_requires_provider.py` | `parseDefaults` propagating top-level `requires`; defaults-provider seed construction; provider discovery seeded from defaults requires; backward compatibility |
+| `test_defaults_requires_provider.py` | `parse_defaults` propagating top-level `requires`; defaults-provider seed construction; provider discovery seeded from defaults requires; backward compatibility |
 | `test_build.py` | `bits_build` integration, hash computation, build script generation |
 | `test_clean.py` | Stale-artifact detection and removal |
 | `test_cmd.py` | `DockerRunner` and subprocess helpers |

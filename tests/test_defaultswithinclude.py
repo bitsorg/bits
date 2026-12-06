@@ -8,7 +8,7 @@ import unittest
 import yaml
 import bits.utilities
 from bits.recipes.defaults import merge_dicts
-from bits.recipes.reader import yamlLoad
+from bits.recipes.reader import yaml_load
 
 class TestYamlLoadIncludes(unittest.TestCase):
 
@@ -42,7 +42,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
             f.write(main)
 
         with open(os.path.join(self.dir, "main.yaml")) as f:
-            data = yamlLoad(f)
+            data = yaml_load(f)
 
         self.assertEqual(data["a"], 1)
         self.assertEqual(data["overrides"]["b"], 2)
@@ -60,7 +60,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
             """)
 
         with open(main) as f:
-            data = yamlLoad(f)
+            data = yaml_load(f)
 
         self.assertEqual(data["root"]["nested"]["x"], 42)
 
@@ -74,7 +74,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
 
         with self.assertRaises(yaml.YAMLError) as ctx:
             with open(main) as f:
-                yamlLoad(f)
+                yaml_load(f)
         self.assertIn("nofile.yaml", str(ctx.exception))
 
     def test_relative_path_resolution(self):
@@ -89,7 +89,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
             f.write("child: !include sub/child.yaml")
 
         with open(main) as f:
-            data = yamlLoad(f)
+            data = yaml_load(f)
 
         self.assertEqual(data["child"]["v"], 99)
 
@@ -103,7 +103,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
             """)
 
         with open(main) as f:
-            data = yamlLoad(f)
+            data = yaml_load(f)
 
         keys = list(data.keys())
         self.assertEqual(keys, ["x", "y"])

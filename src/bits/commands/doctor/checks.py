@@ -503,7 +503,7 @@ def _run_check_store_checks(args, specs: dict, own: set,
         hash_approx = True
 
   # Compute all hashes in topological order (specs is insertion-ordered,
-  # dependencies before dependents, as returned by getPackageList).
+  # dependencies before dependents, as returned by get_package_list).
   for pkg in list(specs.keys()):
     try:
       _storeHashes(pkg, specs, considerRelocation=False)

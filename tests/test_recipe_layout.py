@@ -11,7 +11,7 @@ from unittest.mock import patch
 from bits.commands.checksums import plan, recipes_in
 from bits.compliance.audit import scan_recipes
 from bits.paths import resolveDefaultsFilename, resolveFilename, resolveLocalPath
-from bits.recipes.reader import GitReader, getGeneratedPackages, getRecipeReader, parseRecipe
+from bits.recipes.reader import GitReader, get_generated_packages, get_recipe_reader, parse_recipe
 from bits.recipes.repo_provider import (
     _local_provider_dir, load_always_on_providers, resolve_registry_repo,
 )
@@ -152,7 +152,7 @@ class TestRecipeLayout(unittest.TestCase):
         root_file = self.directory / 'root-file.sh'
         root_file.write_text(recipe('Root-File'))
         root = str(self.directory)
-        generated = getGeneratedPackages(root)
+        generated = get_generated_packages(root)
         self.assertEqual(resolveFilename({}, 'generated', root, generated), ('generate:generated@1', root))
         self.assertEqual(resolveFilename({}, 'root-generated', root, generated), ('generate:root-generated@2', root))
         self.assertEqual(resolveFilename({}, 'root-file', root, generated), (str(root_file), root))
@@ -160,7 +160,7 @@ class TestRecipeLayout(unittest.TestCase):
         path.write_text(recipe('Foo') + '#!include <root.inc>\n#!include "local.inc"\n')
         (self.directory / 'root.inc').write_text('echo root')
         (recipes / 'local.inc').write_text('echo local')
-        err, _, body = parseRecipe(getRecipeReader(str(path), repo_dir=root))
+        err, _, body = parse_recipe(get_recipe_reader(str(path), repo_dir=root))
         self.assertIsNone(err)
         self.assertEqual(body.strip().splitlines(), ['echo root', 'echo local'])
 

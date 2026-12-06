@@ -15,13 +15,13 @@ from bits.commands.shared_options import (
     _WarnAliasAction, _add_container_engine, _add_s3_connection_opts)
 from bits.cmd import DockerRunner, getstatusoutput
 from bits.recipes.defaults import (
-    incompatibleFlavorDefaults, parseDefaults, readDefaults, validateDefaults)
+    incompatible_flavor_defaults, parse_defaults, read_defaults, validate_defaults)
 from bits.errors import BitsError
 from bits.commands.doctor.checks import (
     CheckResult, FAIL, PASS, SKIP, WARN, _COLOUR, _RESET, _run_check_store_checks,
     _run_runner_checks, checkPreferSystem, checkRequirements, prunePaths, systemInfo)
 from bits.log import banner, error, info, logger, warning
-from bits.recipes.packages import getPackageList
+from bits.recipes.packages import get_package_list
 from bits.paths import checkForFilename
 
 
@@ -353,19 +353,19 @@ def bits_doctor(args, parser):
     systemInfo()
 
     specs = {}
-    defaultsReader = lambda: readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
-    (err_def, overrides, taps, _defaultsMeta) = parseDefaults(args.disable, defaultsReader, info)
+    defaultsReader = lambda: read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
+    (err_def, overrides, taps, _defaultsMeta) = parse_defaults(args.disable, defaultsReader, info)
     if err_def:
       raise BitsError(str(err_def))
 
     def performValidateDefaults(spec):
-      (ok, msg, valid) = validateDefaults(spec, args.defaults)
+      (ok, msg, valid) = validate_defaults(spec, args.defaults)
       if not ok:
         error("%s", msg)
       return (ok, msg, valid)
 
     fromSystem, own, failed, validDefaults = \
-        getPackageList(packages                = packages,
+        get_package_list(packages                = packages,
                        specs                   = specs,
                        configDir               = args.configDir,
                        preferSystem            = args.preferSystem,
@@ -412,7 +412,7 @@ def bits_doctor(args, parser):
            "Look at the error messages above to get hints on what packages you need to install separately.",
            "\n- ".join(sorted(failed)))
     exitcode = 1
-  _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, _defaultsMeta)
+  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, _defaultsMeta)
   if _bad_defaults or _missing_flavor:
     banner("The list of packages cannot be built with the defaults you have specified.\n"
            "List of valid defaults:\n\n- %s\n\n"

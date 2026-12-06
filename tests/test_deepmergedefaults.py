@@ -81,18 +81,18 @@ class DeepMergeTest(unittest.TestCase):
 
 
 class ReadDefaultsExemptTest(unittest.TestCase):
-    """readDefaults collects structural (valid_defaults_exempt) chain layers."""
+    """read_defaults collects structural (valid_defaults_exempt) chain layers."""
 
     def _read(self, chain, metas):
         from unittest.mock import patch
-        from bits.recipes.defaults import readDefaults
+        from bits.recipes.defaults import read_defaults
         with patch("bits.recipes.defaults.resolveDefaultsFilename",
                    side_effect=lambda name, cfg, failOnError=False: name), \
              patch("bits.recipes.defaults.exists", return_value=True), \
-             patch("bits.recipes.defaults.getRecipeReader", side_effect=lambda p: p), \
-             patch("bits.recipes.defaults.parseRecipe",
+             patch("bits.recipes.defaults.get_recipe_reader", side_effect=lambda p: p), \
+             patch("bits.recipes.defaults.parse_recipe",
                    side_effect=lambda reader: (None, dict(metas[reader]), "")):
-            return readDefaults("/cfg", chain, lambda m: None, "x86_64-el8")
+            return read_defaults("/cfg", chain, lambda m: None, "x86_64-el8")
 
     def test_collects_marker_and_strips_it(self):
         metas = {
@@ -113,16 +113,16 @@ class ReadDefaultsExemptTest(unittest.TestCase):
 
 
 class ReadDefaultsMissingTest(unittest.TestCase):
-    """readDefaults records defaults with no file and where the others came from."""
+    """read_defaults records defaults with no file and where the others came from."""
 
     def test_missing_and_dirs(self):
         import os
         import tempfile
-        from bits.recipes.defaults import readDefaults
+        from bits.recipes.defaults import read_defaults
         cfg = tempfile.mkdtemp()
         with open(os.path.join(cfg, "defaults-o2.sh"), "w") as fh:
             fh.write("package: defaults-o2\nversion: v1\n---\n")
-        meta, _ = readDefaults(cfg, ["release", "alice", "o2"], lambda m: None, "x86_64-el9")
+        meta, _ = read_defaults(cfg, ["release", "alice", "o2"], lambda m: None, "x86_64-el9")
         self.assertEqual(meta.get("_missing_defaults"), ["release", "alice"])
         self.assertEqual(meta.get("_defaults_dirs"), {"o2": os.path.abspath(cfg)})
 

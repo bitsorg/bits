@@ -24,7 +24,7 @@ import re
 
 from bits.log import debug, dieOnError
 from bits.utilities import git
-from bits.recipes.defaults import parseDefaults, readDefaults
+from bits.recipes.defaults import parse_defaults, read_defaults
 from bits.recipes.matchers import resolve_variables
 from bits.arch import compute_combined_arch
 from bits.cvmfs.layout import (
@@ -54,9 +54,9 @@ def bits_cvmfs_path(args, parser):
 
   # Load the defaults profile exactly like `bits status` — only the group's
   # system: block (templates) is consulted; no recipe/version resolution.
-  defaults_reader = lambda: readDefaults(
+  defaults_reader = lambda: read_defaults(
       args.configDir, args.defaults, parser.error, args.architecture)
-  err, _overrides, _taps, defaults_meta = parseDefaults(
+  err, _overrides, _taps, defaults_meta = parse_defaults(
       args.disable, defaults_reader, debug, args.architecture, args.configDir)
   dieOnError(err, err)
   # Fold --set values into the variables exactly as the build does, so an

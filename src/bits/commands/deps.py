@@ -12,11 +12,11 @@ from tempfile import NamedTemporaryFile
 from bits.commands.shared_options import _WarnAliasAction, _add_container_engine
 from bits.cmd import credential_free_env, execute, getstatusoutput
 from bits.recipes.defaults import (
-    incompatibleFlavorDefaults, parseDefaults, readDefaults, validateDefaults)
+    incompatible_flavor_defaults, parse_defaults, read_defaults, validate_defaults)
 from bits.deps import deps_graph
 from bits.log import debug, dieOnError, error, info
 from bits.recipes.matchers import resolve_variables
-from bits.recipes.packages import getPackageList
+from bits.recipes.packages import get_package_list
 from bits.recipes.repo_provider import fetch_repo_providers_iteratively, load_always_on_providers
 
 
@@ -138,10 +138,10 @@ def bits_deps(args, parser):
     # `bits deps` has no --flavour input, but still resolve `variables:` so any
     # gated entries (and the predefined arch vars) are materialised into a flat
     # map for the (?NAME) matchers rather than leaking raw {value, when} dicts.
-    meta, body = readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
+    meta, body = read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
     meta["variables"] = resolve_variables(meta.get("variables"), {}, args.architecture, args.defaults)
     return meta, body
-  (err, overrides, taps, defaultsMeta) = parseDefaults(args.disable, defaultsReader, debug)
+  (err, overrides, taps, defaultsMeta) = parse_defaults(args.disable, defaultsReader, debug)
 
   # Repository-provider discovery — mirror the build path (bits_build). Without it,
   # packages provided by repository providers are not on BITS_PATH and resolution
@@ -182,7 +182,7 @@ def bits_deps(args, parser):
     return getstatusoutput(cmd, env=credential_free_env())   # recipe code: no tokens
 
   systemPackages, ownPackages, failed, validDefaults = \
-      getPackageList(packages                = [args.package],
+      get_package_list(packages                = [args.package],
                      specs                   = specs,
                      configDir               = args.configDir,
                      preferSystem            = args.preferSystem,
@@ -192,14 +192,14 @@ def bits_deps(args, parser):
                      defaults                = args.defaults,
                      performPreferCheck      = performCheck,
                      performRequirementCheck = performCheck,
-                     performValidateDefaults = lambda spec: validateDefaults(spec, args.defaults),
+                     performValidateDefaults = lambda spec: validate_defaults(spec, args.defaults),
                      overrides               = overrides,
                      taps                    = taps,
                      log                     = debug,
                      provider_dirs           = provider_dirs,
                      defaults_meta           = defaultsMeta)
 
-  _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, defaultsMeta)
+  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, defaultsMeta)
   dieOnError(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
              "Valid defaults:\n\n- " +
@@ -248,7 +248,7 @@ def bits_deps(args, parser):
       color = "gold"
     else:
       # A package that is not in any dependency set and is not the top-level
-      # target — this should never happen given the getPackageList results.
+      # target — this should never happen given the get_package_list results.
       raise AssertionError("Unclassified package %r — this is a bug" % k)
 
     # Node definition

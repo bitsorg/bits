@@ -11,7 +11,7 @@ import tempfile
 from shlex import quote
 
 from bits.cmd import getstatusoutput
-from bits.recipes.packages import getPackageList
+from bits.recipes.packages import get_package_list
 
 
 RECIPES = {
@@ -177,15 +177,15 @@ class MockReader:
 
 def getPackageListWithDefaults(packages, force_rebuild=(), satisfied=None, system_info=None,
                                overrides=None, defaults_meta=None):
-    specs = {}   # getPackageList will mutate this
+    specs = {}   # get_package_list will mutate this
     def perform_prefer_check_with_temp_dir(pkg, cmd):
       with tempfile.TemporaryDirectory(prefix=f"bits_prefer_check_{pkg['package']}_") as temp_dir:
         return getstatusoutput(cmd, cwd=temp_dir)
-    return_values = getPackageList(
+    return_values = get_package_list(
         packages=packages,
         specs=specs,
         configDir="CONFIG_DIR",
-        # Make sure getPackageList considers prefer_system_check.
+        # Make sure get_package_list considers prefer_system_check.
         # (Even with preferSystem=False + noSystem=None, it is sufficient
         # if the prefer_system regex matches the architecture.)
         preferSystem=True,
@@ -208,7 +208,7 @@ def getPackageListWithDefaults(packages, force_rebuild=(), satisfied=None, syste
     return (specs, *return_values)
 
 
-@mock.patch("bits.recipes.packages.getRecipeReader", new=MockReader)
+@mock.patch("bits.recipes.packages.get_recipe_reader", new=MockReader)
 @mock.patch("bits.paths.exists", new=lambda f: f in RECIPES)
 class ReplacementTestCase(unittest.TestCase):
     """Test that system package replacements are working."""
@@ -375,7 +375,7 @@ class ReplacementTestCase(unittest.TestCase):
             self.assertFalse("HEREE" in os.listdir())
 
 
-@mock.patch("bits.recipes.packages.getRecipeReader", new=MockReader)
+@mock.patch("bits.recipes.packages.get_recipe_reader", new=MockReader)
 @mock.patch("bits.paths.exists", new=lambda f: f in RECIPES)
 class ForceRebuildTestCase(unittest.TestCase):
     """Test that force_rebuild keys are applied properly."""
@@ -406,7 +406,7 @@ RECIPES["CONFIG_DIR/pinned.sh"] = dedent("""\
     """)
 
 
-@mock.patch("bits.recipes.packages.getRecipeReader", new=MockReader)
+@mock.patch("bits.recipes.packages.get_recipe_reader", new=MockReader)
 @mock.patch("bits.paths.exists", new=lambda f: f in RECIPES)
 class ChecksumStoreTestCase(unittest.TestCase):
     """The checksum files are read after the overrides; a legacy pin needs the
@@ -417,7 +417,7 @@ class ChecksumStoreTestCase(unittest.TestCase):
     def _specs(self, overrides):
         specs = {}
         with patch("bits.recipes.packages.load_for_spec", return_value=self.STORE) as load:
-            getPackageList(packages=["pinned"], specs=specs, configDir="CONFIG_DIR",
+            get_package_list(packages=["pinned"], specs=specs, configDir="CONFIG_DIR",
                            preferSystem=False, noSystem=None, architecture="ARCH",
                            disable=[], defaults=["release"],
                            performPreferCheck=lambda *_: (1, ""),
@@ -442,7 +442,7 @@ class ChecksumStoreTestCase(unittest.TestCase):
         self.assertEqual(spec["pin_commits"], {"v2": "b" * 40})
 
 
-@mock.patch("bits.recipes.packages.getRecipeReader", new=MockReader)
+@mock.patch("bits.recipes.packages.get_recipe_reader", new=MockReader)
 @mock.patch("bits.paths.exists", new=lambda f: f in RECIPES)
 class ChecksumsDirTestCase(ChecksumStoreTestCase):
     """A package whose sources a profile override changed records new checksums
@@ -451,7 +451,7 @@ class ChecksumsDirTestCase(ChecksumStoreTestCase):
     def _dir(self, overrides):
         specs = {}
         with patch("bits.recipes.packages.load_for_spec", return_value=self.STORE):
-            getPackageList(packages=["pinned"], specs=specs, configDir="CONFIG_DIR",
+            get_package_list(packages=["pinned"], specs=specs, configDir="CONFIG_DIR",
                            preferSystem=False, noSystem=None, architecture="ARCH",
                            disable=[], defaults=["release"],
                            performPreferCheck=lambda *_: (1, ""),

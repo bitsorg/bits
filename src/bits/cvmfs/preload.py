@@ -63,7 +63,7 @@ def _norm_tests(raw):
 
 
 def recipe_tests(spec):
-  """Tests from a recipe's hash-excluded ``preload:`` section (via ``parseRecipe``).
+  """Tests from a recipe's hash-excluded ``preload:`` section (via ``parse_recipe``).
 
   *spec* is the parsed YAML front-matter; ``spec['preload']`` is the test list.
   Returns ``[(exe, [args]), …]`` (empty when the recipe declares none).
@@ -82,8 +82,8 @@ def load_config(yaml_text):
   mappings; ``arch`` accepts a scalar or list (None ⇒ discover). An empty/{}
   ``packages`` means "all packages that carry a recipe preload:".
   """
-  from bits.recipes.reader import yamlLoad
-  data = yamlLoad(yaml_text) or {}
+  from bits.recipes.reader import yaml_load
+  data = yaml_load(yaml_text) or {}
   arch = data.get("arch")
   if isinstance(arch, str):
     arch = [arch]
@@ -401,12 +401,12 @@ def main(argv=None):
   def recipe_reader(pkg):
     from bits.paths import checkForFilename
     from bits.log import debug
-    from bits.recipes.reader import parseRecipe, FileReader
+    from bits.recipes.reader import parse_recipe, FileReader
     path = checkForFilename({}, pkg, a.config_dir)
     if not os.path.isfile(path):
       return None
     try:
-      _err, spec, _body = parseRecipe(FileReader(path, repo_dir=a.config_dir))
+      _err, spec, _body = parse_recipe(FileReader(path, repo_dir=a.config_dir))
       return spec
     except Exception as exc:
       debug("preload: recipe %s does not parse: %s", path, exc)

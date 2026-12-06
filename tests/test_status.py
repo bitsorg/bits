@@ -650,7 +650,7 @@ class TestDoStatus(unittest.TestCase):
         self.work_dir = os.path.join(self.tmp, "sw")
         os.makedirs(self.work_dir)
         # Create the recipes dir so bits_status's configDir existence guard passes
-        # in tests that mock getPackageList rather than populating real recipes.
+        # in tests that mock get_package_list rather than populating real recipes.
         os.makedirs(os.path.join(self.tmp, "recipes"), exist_ok=True)
 
     def tearDown(self):
@@ -737,10 +737,10 @@ class TestDoStatus(unittest.TestCase):
 
         calls = []
         args = self._make_args(["defaults-release"], json_output=True)
-        with patch("bits.status.readDefaults", return_value=(meta, "")), \
-             patch("bits.status.parseDefaults",
+        with patch("bits.status.read_defaults", return_value=(meta, "")), \
+             patch("bits.status.parse_defaults",
                    return_value=(None, {"defaults-release": {}}, {}, meta)), \
-             patch("bits.status.getPackageList", side_effect=get_packages), \
+             patch("bits.status.get_package_list", side_effect=get_packages), \
              patch("bits.commands.status.topological_sort", return_value=["defaults-release"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.prunePaths"), \
@@ -799,10 +799,10 @@ class TestDoStatus(unittest.TestCase):
             return [], ["defaults-release"], set(), None
 
         args = self._make_args(["defaults-release"], json_output=True)
-        with patch("bits.status.readDefaults",
+        with patch("bits.status.read_defaults",
                    return_value=(deepcopy(defaults_meta), "")), \
-             patch("bits.status.parseDefaults", side_effect=parse_defaults), \
-             patch("bits.status.getPackageList", side_effect=get_packages), \
+             patch("bits.status.parse_defaults", side_effect=parse_defaults), \
+             patch("bits.status.get_package_list", side_effect=get_packages), \
              patch("bits.commands.status.topological_sort",
                    return_value=["defaults-release"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
@@ -842,9 +842,9 @@ class TestDoStatus(unittest.TestCase):
 
         self.assertEqual(status_hash, build_spec["remote_revision_hash"])
 
-    @patch("bits.status.getPackageList")
-    @patch("bits.status.parseDefaults")
-    @patch("bits.status.readDefaults")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
     @patch("bits.hashing.storeHashes")
     @patch("bits.build.run.store_hook")
     def test_build_from_source_reported(self, mock_hook, mock_store_hashes,
@@ -860,7 +860,7 @@ class TestDoStatus(unittest.TestCase):
         mock_get_package_list.return_value = ([], ["mylib"], set(), None)
 
         import bits.commands.status as status_mod
-        # Inject spec into the specs dict passed to getPackageList
+        # Inject spec into the specs dict passed to get_package_list
         def fake_get_pkg_list(*args, **kwargs):
             kwargs["specs"]["mylib"] = spec
             return ([], ["mylib"], set(), None)
@@ -946,10 +946,10 @@ class TestDoStatus(unittest.TestCase):
         import bits.commands.status as status_mod
         parser = argparse.ArgumentParser()
         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-        with patch("bits.status.getPackageList", side_effect=fake_get_pkg_list), \
-             patch("bits.status.parseDefaults",
+        with patch("bits.status.get_package_list", side_effect=fake_get_pkg_list), \
+             patch("bits.status.parse_defaults",
                    return_value=(None, {}, {}, defaults_meta or {})), \
-             patch("bits.status.readDefaults", return_value=None), \
+             patch("bits.status.read_defaults", return_value=None), \
              patch("bits.hashing.storeHashes", side_effect=fake_store_hashes), \
              patch("bits.build.run.store_hook"), \
              patch("bits.commands.status.topological_sort", return_value=["mylib"]), \
@@ -964,9 +964,9 @@ class TestDoStatus(unittest.TestCase):
         self.assertEqual(package["state"], BUILD_FROM_SOURCE)
         return package["hash"]
 
-    @patch("bits.status.getPackageList")
-    @patch("bits.status.parseDefaults")
-    @patch("bits.status.readDefaults")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
     @patch("bits.hashing.storeHashes")
     @patch("bits.build.run.store_hook")
     def test_already_installed_reported(self, mock_hook, mock_store_hashes,
@@ -1011,9 +1011,9 @@ class TestDoStatus(unittest.TestCase):
             data = json.loads(mock_out.getvalue())
         self.assertEqual(data["packages"][0]["state"], ALREADY_INSTALLED)
 
-    @patch("bits.status.getPackageList")
-    @patch("bits.status.parseDefaults")
-    @patch("bits.status.readDefaults")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
     @patch("bits.hashing.storeHashes")
     @patch("bits.build.run.store_hook")
     def test_docker_checks_and_fingerprint_as_in_build(self, mock_hook, mock_store_hashes,
@@ -1072,9 +1072,9 @@ class TestDoStatus(unittest.TestCase):
         self.assertIn("rpm -q zlib", ran)
         self.assertEqual((seen["fp"], seen["arch"]), ("fp123", "neutral-arch"))
 
-    @patch("bits.status.getPackageList")
-    @patch("bits.status.parseDefaults")
-    @patch("bits.status.readDefaults")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
     @patch("bits.hashing.storeHashes")
     @patch("bits.build.run.store_hook")
     def test_tarball_sources_win_over_git_as_in_build(self, mock_hook, mock_store_hashes,
@@ -1118,9 +1118,9 @@ class TestDoStatus(unittest.TestCase):
         clone.assert_not_called()
         refs.assert_not_called()
 
-    @patch("bits.status.getPackageList")
-    @patch("bits.status.parseDefaults")
-    @patch("bits.status.readDefaults")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
     @patch("bits.hashing.storeHashes")
     @patch("bits.build.run.store_hook")
     def test_json_output_structure(self, mock_hook, mock_store_hashes,
@@ -1164,9 +1164,9 @@ class TestDoStatus(unittest.TestCase):
         for field in ("package", "version", "hash", "state"):
             self.assertIn(field, pkg)
 
-    @patch("bits.status.getPackageList")
-    @patch("bits.status.parseDefaults")
-    @patch("bits.status.readDefaults")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
     @patch("bits.hashing.storeHashes")
     @patch("bits.build.run.store_hook")
     def test_hash_unknown_on_storeHashes_failure(self, mock_hook, mock_store_hashes,

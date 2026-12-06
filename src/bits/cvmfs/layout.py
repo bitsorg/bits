@@ -349,7 +349,7 @@ def swap_repository(path, repository):
 
 
 # cvmfs.yaml: a recipe repository's CVMFS layout in a file of its own, the same
-# keys as under system: in its defaults. readDefaults merges it as part of the
+# keys as under system: in its defaults. read_defaults merges it as part of the
 # first profile taken from that repository, beneath that profile's own keys: so
 # a later profile still changes a key (a nightly's releases and views), and a
 # group overlay's file wins over the base repository's (atlas over stacks) and

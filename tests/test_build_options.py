@@ -780,7 +780,7 @@ class TestResolvePackages(unittest.TestCase):
     in_container = runner.return_value.__enter__.return_value
     in_container.return_value = fingerprint
     with mock.patch.object(build, "DockerRunner", runner), \
-         mock.patch.object(build, "getPackageList", return_value=listed) as asked, \
+         mock.patch.object(build, "get_package_list", return_value=listed) as asked, \
          mock.patch("bits.log.error"):
       got = build.resolve_packages(args, ["ROOT"], {}, "raw", {}, {}, ["/p"], {}, {"E": "1"})
     return got, args, asked, runner
@@ -805,7 +805,7 @@ class TestResolvePackages(unittest.TestCase):
       self.resolve(([], [], ["yacc-like"], None))
 
   def test_defaults_that_do_not_fit_stop_the_build(self):
-    with mock.patch.object(build, "incompatibleFlavorDefaults", return_value=(["o2"], False)), \
+    with mock.patch.object(build, "incompatible_flavor_defaults", return_value=(["o2"], False)), \
          self.assertRaises(SystemExit):
       self.resolve()
 
@@ -1009,7 +1009,7 @@ class TestLoadDefaults(unittest.TestCase):
                                  defaults=["release", "gcc15"], initdotshFromModules=None),
                             **given))
     parser = mock.Mock()
-    with mock.patch.object(build, "parseDefaults",
+    with mock.patch.object(build, "parse_defaults",
                            return_value=(parse_error, {"o": 1}, {"t": 1}, meta)) as parsed, \
          mock.patch.object(build, "providers_and_defaults",
                            return_value=({"o": 2}, {"t": 2}, meta, ["/p"], ["/p"])) as provided, \
@@ -1030,7 +1030,7 @@ class TestLoadDefaults(unittest.TestCase):
   def test_the_reader_resolves_variables_and_marks_the_init_mode(self):
     _, parsed, _, _, args, parser = self.load()
     reader = parsed.call_args[0][1]
-    with mock.patch.object(build, "readDefaults", return_value=({"m": 1}, "body")) as read, \
+    with mock.patch.object(build, "read_defaults", return_value=({"m": 1}, "body")) as read, \
          mock.patch.object(build, "resolve_defaults_variables") as resolved, \
          mock.patch.object(build, "add_initdotsh_hash_marker") as marked:
       self.assertEqual(reader(), ({"m": 1}, "body"))

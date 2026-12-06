@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""getPackageList — resolve a set of requested packages into the full, ordered
+"""get_package_list — resolve a set of requested packages into the full, ordered
 build list: read each recipe, evaluate architecture/variable gates, apply system
 (prefer/require) checks via caller callbacks, register version pins and patches,
 and fold in checksum-store data. The top of the dependency graph; imports from
@@ -16,9 +16,9 @@ from bits.store.checksum_store import load_for_spec, merge_into_spec
 from bits.log import banner, debug, dieOnError, warning
 from bits.manifest import sbom_tool
 from bits.recipes.matchers import (_collect_version_pins, _matcher_active,
-                                   disabledByArchitectureDefaults,
-                                   filterByArchitectureDefaults, filterPatches)
-from bits.recipes.reader import getRecipeReader, parseRecipe, getGeneratedPackages
+                                   disabled_by_architecture_defaults,
+                                   filter_by_architecture_defaults, filter_patches)
+from bits.recipes.reader import get_recipe_reader, parse_recipe, get_generated_packages
 from bits.paths import resolveFilename, getConfigPaths, checkForFilename
 from bits.utilities import recipeSourceLabel, resolve_version
 from bits.recipes.defaults import SOURCE_KEYS, resolve_pkg_family
@@ -151,7 +151,7 @@ def _record_system(info, taken, query):
       info[spec["package"]]["sbom"] = "tool"
 
 
-def getPackageList(packages, specs, configDir, preferSystem, noSystem,
+def get_package_list(packages, specs, configDir, preferSystem, noSystem,
                    architecture, disable, defaults, performPreferCheck, performRequirementCheck,
                    performValidateDefaults, overrides, taps, log, force_rebuild=(),
                    provider_dirs=None, defaults_meta=None, satisfied_requirements=None,
@@ -186,7 +186,7 @@ def getPackageList(packages, specs, configDir, preferSystem, noSystem,
   takenFromSystem = {}      # package -> (spec, check output), for system_info
   trackingEnvCache = {}
   packages = packages[:]
-  generatedPackages = getGeneratedPackages(configDir)
+  generatedPackages = get_generated_packages(configDir)
   validDefaults = []  # empty list: all OK; None: no valid default; non-empty list: list of valid ones
   if provider_dirs is None:
     provider_dirs = {}
@@ -256,8 +256,8 @@ def getPackageList(packages, specs, configDir, preferSystem, noSystem,
                 "is the intended one.", p, recipeSourceLabel(pkgdir, provider_dirs),
                 recipeSourceLabel(_later, provider_dirs), ", ".join(_defaults_dirs[_later]))
 
-    reader = getRecipeReader(filename, configDir, generatedPackages[pkgdir], repo_dir=pkgdir)
-    err, spec, recipe = parseRecipe(reader, generatedPackages)
+    reader = get_recipe_reader(filename, configDir, generatedPackages[pkgdir], repo_dir=pkgdir)
+    err, spec, recipe = parse_recipe(reader, generatedPackages)
     dieOnError(err, err)
     # Unless there was an error, both spec and recipe should be valid.
     # otherwise the error should have been caught above.
@@ -301,7 +301,7 @@ def getPackageList(packages, specs, configDir, preferSystem, noSystem,
 
       # Strip top-level ``requires`` / ``build_requires`` from the defaults
       # spec before the dependency-following step below.  These fields are
-      # consumed earlier, in the Phase 2 provider scan (before getPackageList
+      # consumed earlier, in the Phase 2 provider scan (before get_package_list
       # is called), to seed ``fetch_repo_providers_iteratively``.  If they
       # were left here, every package listed in defaults ``requires`` would
       # auto-receive a ``defaults-release`` build dependency (line 1037), which
@@ -326,7 +326,7 @@ def getPackageList(packages, specs, configDir, preferSystem, noSystem,
     _ovr_vars = (defaults_meta or {}).get("variables")
     _ovr_dir = None   # repo of the profile whose override changed the sources
     for override in overrides:
-      # parseDefaults() lowercases an override's package regex, not its matcher,
+      # parse_defaults() lowercases an override's package regex, not its matcher,
       # so the package name is matched lowercased. FIXME: re.IGNORECASE would do.
       pkg_re, sep, matcher = override.partition(":")
       if not re.fullmatch(pkg_re, p.lower()):
@@ -426,7 +426,7 @@ def getPackageList(packages, specs, configDir, preferSystem, noSystem,
             # influence the package's hash, so allow the user to override it.
             replacement.setdefault("version", requested_version)
             # Carry over structural keys set on the original spec earlier in
-            # getPackageList that build/run.py needs and that are NOT recomputed for
+            # get_package_list that build/run.py needs and that are NOT recomputed for
             # the replacement. pkgdir (the recipe directory, used for PKGDIR) is
             # mandatory — without it bits_build raises KeyError: 'pkgdir' when it
             # builds the replacement (e.g. a HomebrewRecipe shim).
@@ -506,11 +506,11 @@ def getPackageList(packages, specs, configDir, preferSystem, noSystem,
       _pin_owners.setdefault(_pinned, spec["package"])
 
     # For the moment we treat build_requires just as requires.
-    fn = lambda what: disabledByArchitectureDefaults(architecture, defaults, spec.get(what, []), _default_vars, _own_version)
+    fn = lambda what: disabled_by_architecture_defaults(architecture, defaults, spec.get(what, []), _default_vars, _own_version)
     spec["disabled"] += [x for x in fn("requires")]
     spec["disabled"] += [x for x in fn("build_requires")]
     spec["disabled"] += [x for x in fn("untracked_requires")]
-    fn = lambda what: filterByArchitectureDefaults(architecture, defaults, spec.get(what, []), _default_vars, _own_version)
+    fn = lambda what: filter_by_architecture_defaults(architecture, defaults, spec.get(what, []), _default_vars, _own_version)
     # Before disabled (e.g. system-provided) packages are dropped: the build
     # manifest keeps the edges to system packages for the SBOM. Not hashed.
     spec["unfiltered_requires"] = {"runtime": list(fn("requires")) + list(fn("untracked_requires")),
@@ -573,11 +573,11 @@ def getPackageList(packages, specs, configDir, preferSystem, noSystem,
     dieOnError(spec["version"] in ("", ".", ".."),
                "%s: version %r is not a directory name" % (spec["package"], spec["version"]))
     # Resolve version-/arch-/defaults-conditional patches now that the version is
-    # final (after overrides + pins). filterPatches drops inactive entries and
+    # final (after overrides + pins). filter_patches drops inactive entries and
     # strips the :matcher, so the hash, checkout copy, $PATCHn env and patch
     # application all see the same plain name[,checksum] list.
     if "patches" in spec:
-      spec["patches"], spec["patch_strip"] = filterPatches(
+      spec["patches"], spec["patch_strip"] = filter_patches(
                                       spec.get("patches"), architecture, defaults,
                                       _default_vars, spec["version"])
     spec["recipe"] = recipe.strip("\n")

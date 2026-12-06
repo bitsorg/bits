@@ -18,7 +18,7 @@ from io import StringIO
 from collections import OrderedDict
 
 from bits.utilities import resolve_tag, resolve_store_path
-from bits.recipes.reader import parseRecipe
+from bits.recipes.reader import parse_recipe
 from bits.build.run import (bits_build, build_one_package, _BuildLoopCtx, enter_target,
                                 latest_alias_note)
 from bits import plan
@@ -324,7 +324,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits.recipes.packages.dieOnError", new=MagicMock())
     @patch("bits.recipes.defaults.dieOnError", new=MagicMock())
     @patch("bits.recipes.packages.warning")
-    @patch("bits.build.run.readDefaults",
+    @patch("bits.build.run.read_defaults",
            new=MagicMock(return_value=(OrderedDict({"package": "defaults-release", "disable": []}), "")))
     @patch("shutil.rmtree", new=MagicMock(return_value=None))
     @patch("os.makedirs", new=MagicMock(return_value=None))
@@ -481,7 +481,7 @@ class BuildTestCase(unittest.TestCase):
 
     def setup_spec(self, script):
         """Parse the alidist recipe in SCRIPT and return its spec."""
-        err, spec, recipe = parseRecipe(lambda: script)
+        err, spec, recipe = parse_recipe(lambda: script)
         self.assertIsNone(err)
         spec["recipe"] = "" if spec["package"].startswith("defaults-") else recipe.strip("\n")
         spec.setdefault("tag", spec["version"])

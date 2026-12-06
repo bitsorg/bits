@@ -8,7 +8,7 @@ import os
 import subprocess
 import unittest
 
-from bits.recipes.reader import parseRecipe
+from bits.recipes.reader import parse_recipe
 
 _RECIPE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _MODULE_RECIPE = os.path.join(_RECIPE_DIR, "bits-recipe-tools", "ModuleRecipe")
@@ -17,12 +17,12 @@ _MODULE_RECIPE = os.path.join(_RECIPE_DIR, "bits-recipe-tools", "ModuleRecipe")
 class TestViewFlagParse(unittest.TestCase):
     def test_view_true_lands_in_spec(self):
         recipe = "package: lcg-view\nversion: \"1\"\nview: true\n---\n"
-        err, spec, _ = parseRecipe(lambda: recipe)
+        err, spec, _ = parse_recipe(lambda: recipe)
         self.assertIsNone(err)
         self.assertTrue(spec.get("view"))
 
     def test_no_view_flag_absent(self):
-        err, spec, _ = parseRecipe(lambda: "package: x\nversion: \"1\"\n---\n")
+        err, spec, _ = parse_recipe(lambda: "package: x\nversion: \"1\"\n---\n")
         self.assertIsNone(err)
         self.assertFalse(spec.get("view"))
 

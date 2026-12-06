@@ -6,7 +6,7 @@ import unittest
 # Assuming you are using the mock library to ... mock things
 from unittest.mock import patch
 
-from bits.recipes.matchers import filterByArchitectureDefaults, disabledByArchitectureDefaults
+from bits.recipes.matchers import filter_by_architecture_defaults, disabled_by_architecture_defaults
 from bits.recipes.matchers import resolve_variables
 from bits.arch import detect_arch, predefined_arch_vars
 from bits.utilities import Hasher
@@ -16,8 +16,8 @@ from bits.utilities import resolve_version, resolve_spec_data, resolve_tag
 from bits.utilities import apply_version_from
 from bits.utilities import topological_sort
 from bits.recipes.matchers import _parse_req_matcher, _collect_version_pins
-from bits.recipes.defaults import asDict, merge_dicts, parseDefaults
-from bits.recipes.matchers import _version_compare, _parse_patch_entry, filterPatches, _matcher_active
+from bits.recipes.defaults import as_dict, merge_dicts, parse_defaults
+from bits.recipes.matchers import _version_compare, _parse_patch_entry, filter_patches, _matcher_active
 from collections import OrderedDict
 import bits
 import bits.log
@@ -294,63 +294,63 @@ class TestUtilities(unittest.TestCase):
     self.assertEqual(asList(None), [None])
 
   def test_filterByArchitecture(self) -> None:
-    self.assertEqual(["AliRoot"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot"])))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!osx)"])))
-    self.assertEqual(["GCC"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!osx)", "GCC"])))
-    self.assertEqual(["AliRoot", "GCC"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!slc6)", "GCC"])))
-    self.assertEqual(["GCC"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:osx"])))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_x86-64", "ali", [])))
-    self.assertEqual(["GCC"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:defaults=ali"])))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_x86-64", "o2", ["AliRoot:slc6", "GCC:defaults=ali"])))
+    self.assertEqual(["AliRoot"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot"])))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!osx)"])))
+    self.assertEqual(["GCC"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!osx)", "GCC"])))
+    self.assertEqual(["AliRoot", "GCC"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!slc6)", "GCC"])))
+    self.assertEqual(["GCC"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:osx"])))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_x86-64", "ali", [])))
+    self.assertEqual(["GCC"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:defaults=ali"])))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_x86-64", "o2", ["AliRoot:slc6", "GCC:defaults=ali"])))
     # Version-pinned entries: filter still yields the plain name
-    self.assertEqual(["root"], list(filterByArchitectureDefaults("slc8_x86-64", "release", ["root = 6.24.02"])))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_arm64", "release", ["root = 6.24.02:(?!osx)"])))
-    self.assertEqual(["root"], list(filterByArchitectureDefaults("slc8_x86-64", "release", ["root = 6.24.02:(?!osx)"])))
+    self.assertEqual(["root"], list(filter_by_architecture_defaults("slc8_x86-64", "release", ["root = 6.24.02"])))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_arm64", "release", ["root = 6.24.02:(?!osx)"])))
+    self.assertEqual(["root"], list(filter_by_architecture_defaults("slc8_x86-64", "release", ["root = 6.24.02:(?!osx)"])))
     # Version-gated requires keyed on the depending package's own version:
     # the 5th positional arg is the owner version (sort -V comparison).
     reqs = ["CMake", "curl:version>=v6.40.00"]
     self.assertEqual(["CMake", "curl"],
-                     list(filterByArchitectureDefaults("osx_arm64", "release", reqs, None, "v6.40.00")))
+                     list(filter_by_architecture_defaults("osx_arm64", "release", reqs, None, "v6.40.00")))
     self.assertEqual(["CMake"],
-                     list(filterByArchitectureDefaults("osx_arm64", "release", reqs, None, "v6.38.00")))
+                     list(filter_by_architecture_defaults("osx_arm64", "release", reqs, None, "v6.38.00")))
     self.assertEqual(["CMake", "curl"],
-                     list(filterByArchitectureDefaults("osx_arm64", "release", reqs, None, "v6.42.00")))
+                     list(filter_by_architecture_defaults("osx_arm64", "release", reqs, None, "v6.42.00")))
     # Combined arch + version atom: curl only on non-osx AND >= 6.40.
     reqs2 = ["curl:(?!osx) && version>=v6.40.00"]
-    self.assertEqual(["curl"], list(filterByArchitectureDefaults("slc9_x86-64", "release", reqs2, None, "v6.40.00")))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_arm64", "release", reqs2, None, "v6.40.00")))
-    self.assertEqual([], list(filterByArchitectureDefaults("slc9_x86-64", "release", reqs2, None, "v6.38.00")))
+    self.assertEqual(["curl"], list(filter_by_architecture_defaults("slc9_x86-64", "release", reqs2, None, "v6.40.00")))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_arm64", "release", reqs2, None, "v6.40.00")))
+    self.assertEqual([], list(filter_by_architecture_defaults("slc9_x86-64", "release", reqs2, None, "v6.38.00")))
 
   def test_disabledByArchitecture(self) -> None:
-    self.assertEqual([], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot"])))
-    self.assertEqual(["AliRoot"], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!osx)"])))
-    self.assertEqual(["AliRoot"], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!osx)", "GCC"])))
-    self.assertEqual([], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!slc6)", "GCC"])))
-    self.assertEqual(["AliRoot"], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:osx"])))
-    self.assertEqual([], list(disabledByArchitectureDefaults("osx_x86-64", "ali", [])))
-    self.assertEqual(["AliRoot"], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:defaults=ali"])))
-    self.assertEqual(["AliRoot", "GCC"], list(disabledByArchitectureDefaults("osx_x86-64", "o2", ["AliRoot:slc6", "GCC:defaults=ali"])))
+    self.assertEqual([], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot"])))
+    self.assertEqual(["AliRoot"], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!osx)"])))
+    self.assertEqual(["AliRoot"], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!osx)", "GCC"])))
+    self.assertEqual([], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!slc6)", "GCC"])))
+    self.assertEqual(["AliRoot"], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:osx"])))
+    self.assertEqual([], list(disabled_by_architecture_defaults("osx_x86-64", "ali", [])))
+    self.assertEqual(["AliRoot"], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:defaults=ali"])))
+    self.assertEqual(["AliRoot", "GCC"], list(disabled_by_architecture_defaults("osx_x86-64", "o2", ["AliRoot:slc6", "GCC:defaults=ali"])))
     # Version-pinned entries are disabled according to the matcher, not the pin
-    self.assertEqual(["root"], list(disabledByArchitectureDefaults("osx_arm64", "release", ["root = 6.24.02:(?!osx)"])))
+    self.assertEqual(["root"], list(disabled_by_architecture_defaults("osx_arm64", "release", ["root = 6.24.02:(?!osx)"])))
 
   def test_variable_conditional_requires(self) -> None:
     """`dep:(?VAR)` is active iff defaults variable VAR is truthy."""
     arch = "ubuntu2510_x86-64-gcc15-dbg"
     # Active when the variable is truthy ...
-    self.assertEqual(["cuda"], list(filterByArchitectureDefaults(
+    self.assertEqual(["cuda"], list(filter_by_architecture_defaults(
         arch, ["dev4", "cuda"], ["cuda:(?cuda)"], {"cuda": "true"})))
-    self.assertEqual([], list(disabledByArchitectureDefaults(
+    self.assertEqual([], list(disabled_by_architecture_defaults(
         arch, ["dev4", "cuda"], ["cuda:(?cuda)"], {"cuda": "true"})))
     # ... and disabled when unset or false-ish ...
     for vars_ in (None, {}, {"cuda": "false"}, {"cuda": "off"}, {"cuda": "0"}, {"cuda": ""}):
-      self.assertEqual([], list(filterByArchitectureDefaults(
+      self.assertEqual([], list(filter_by_architecture_defaults(
           arch, ["dev4"], ["cuda:(?cuda)"], vars_)), vars_)
-      self.assertEqual(["cuda"], list(disabledByArchitectureDefaults(
+      self.assertEqual(["cuda"], list(disabled_by_architecture_defaults(
           arch, ["dev4"], ["cuda:(?cuda)"], vars_)), vars_)
     # A variable matcher must not be confused with a real arch regex like (?!osx)
-    self.assertEqual([], list(filterByArchitectureDefaults(
+    self.assertEqual([], list(filter_by_architecture_defaults(
         "osx_arm64", ["dev4"], ["GCC:(?!osx)"], {"cuda": "true"})))
-    self.assertEqual(["GCC"], list(filterByArchitectureDefaults(
+    self.assertEqual(["GCC"], list(filter_by_architecture_defaults(
         arch, ["dev4"], ["GCC:(?!osx)"], {"cuda": "true"})))
 
   def test_predefined_arch_vars(self) -> None:
@@ -398,7 +398,7 @@ class TestUtilities(unittest.TestCase):
     # The resolved variables then drive package gating end to end.
     rv = resolve_variables({"heavygen": {"value": True, "when": "(?openloops) && (?!osx)"}},
                            {"openloops": "1"}, linux, ["dev4"])
-    self.assertEqual(["herwig3"], list(filterByArchitectureDefaults(
+    self.assertEqual(["herwig3"], list(filter_by_architecture_defaults(
         linux, ["dev4"], ["herwig3:(?heavygen)"], rv)))
 
   def test_variables_not_exported(self) -> None:
@@ -649,26 +649,26 @@ class AsDictTest(unittest.TestCase):
     def test_string_pin_shorthand(self):
         # A list of "name = value" strings (same syntax as requires: pins) must
         # produce per-package {version, tag} overrides, not be silently dropped.
-        out = asDict(["acts = 44.4.0", "k4actstracking = v00-02"])
+        out = as_dict(["acts = 44.4.0", "k4actstracking = v00-02"])
         self.assertEqual(dict(out["acts"]), {"version": "44.4.0", "tag": "44.4.0"})
         self.assertEqual(dict(out["k4actstracking"]), {"version": "v00-02", "tag": "v00-02"})
 
     def test_dict_form_preserved(self):
-        out = asDict([{"GCC-Toolchain": {"source": "x", "tag": "v1"}}])
+        out = as_dict([{"GCC-Toolchain": {"source": "x", "tag": "v1"}}])
         self.assertEqual(dict(out["GCC-Toolchain"]), {"source": "x", "tag": "v1"})
 
     def test_mixed_and_malformed(self):
         # bare names (no '=') are ignored; valid pins still applied.
-        out = asDict(["justaname", "a = 1"])
+        out = as_dict(["justaname", "a = 1"])
         self.assertNotIn("justaname", out)
         self.assertEqual(dict(out["a"]), {"version": "1", "tag": "1"})
 
     def test_empty_is_empty(self):
-        self.assertEqual(asDict([]), {})
-        self.assertEqual(asDict(None), {})
+        self.assertEqual(as_dict([]), {})
+        self.assertEqual(as_dict(None), {})
 
 class OverrideMatcherCaseTest(unittest.TestCase):
-    """parseDefaults lowercases an override's package regex, not its matcher:
+    """parse_defaults lowercases an override's package regex, not its matcher:
     variable names, versions and profile names in the matcher keep their case."""
 
     ARCH = "slc9_x86-64"
@@ -676,7 +676,7 @@ class OverrideMatcherCaseTest(unittest.TestCase):
     def _keys(self, *keys):
         meta = {"package": "defaults-release", "version": "v1",
                 "overrides": OrderedDict((k, {"tag": "t"}) for k in keys)}
-        err, overrides, _, _ = parseDefaults([], lambda: (meta, ""), print)
+        err, overrides, _, _ = parse_defaults([], lambda: (meta, ""), print)
         self.assertIsNone(err)
         return [k for k in overrides if k != "defaults-release"]
 
@@ -709,13 +709,13 @@ class DefaultsChainMergeTest(unittest.TestCase):
 
     @staticmethod
     def _merge_chain(*profiles):
-        # Mirror readDefaults: normalise each profile's overrides to dict-form
+        # Mirror read_defaults: normalise each profile's overrides to dict-form
         # BEFORE merging, so list-form and dict-form blocks interoperate.
         merged = OrderedDict()
         for p in profiles:
             p = OrderedDict(p)
             if "overrides" in p:
-                p["overrides"] = asDict(p["overrides"])
+                p["overrides"] = as_dict(p["overrides"])
             merged = merge_dicts(merged, p)
         return merged["overrides"]
 
@@ -916,19 +916,19 @@ class VersionMatcherTest(unittest.TestCase):
 
     def test_filter_patches_strips_matcher_and_drops_inactive(self):
         pl = ["a.patch:version=v40r2", "b.patch", "c.patch:version>=v40r4,sha256:zz"]
-        # filterPatches now returns (patches, strip_map); patches unchanged here.
-        self.assertEqual(filterPatches(pl, self.ARCH, ["dev4"], None, "v40r2")[0],
+        # filter_patches now returns (patches, strip_map); patches unchanged here.
+        self.assertEqual(filter_patches(pl, self.ARCH, ["dev4"], None, "v40r2")[0],
                          ["a.patch", "b.patch"])
-        self.assertEqual(filterPatches(pl, self.ARCH, ["dev4"], None, "v40r4")[0],
+        self.assertEqual(filter_patches(pl, self.ARCH, ["dev4"], None, "v40r4")[0],
                          ["b.patch", "c.patch,sha256:zz"])
 
     def test_filter_patches_records_strip(self):
         pl = ["a.patch:strip=0", "b.patch", "c.patch:version=v40r2&&strip=0"]
-        patches, strips = filterPatches(pl, self.ARCH, ["dev4"], None, "v40r2")
+        patches, strips = filter_patches(pl, self.ARCH, ["dev4"], None, "v40r2")
         self.assertEqual(patches, ["a.patch", "b.patch", "c.patch"])
         self.assertEqual(strips, {"a.patch": 0, "c.patch": 0})
         # a strip whose gate is inactive is not recorded (patch itself dropped)
-        _, strips2 = filterPatches(["d.patch:version=v99&&strip=0"],
+        _, strips2 = filter_patches(["d.patch:version=v99&&strip=0"],
                                    self.ARCH, ["dev4"], None, "v40r2")
         self.assertEqual(strips2, {})
 
@@ -971,23 +971,23 @@ class TestResolveTag(unittest.TestCase):
 
 
 class YamlCompatReexportTest(unittest.TestCase):
-    """External recipe generators (e.g. cms.bits) import yamlLoad/yamlDump from
-    bits.utilities. yamlLoad moved to bits.recipes.reader and yamlDump was
+    """External recipe generators (e.g. cms.bits) import yaml_load/yaml_dump from
+    bits.utilities. yaml_load moved to bits.recipes.reader and yaml_dump was
     restored there; both must stay importable at the OLD utilities location so a
     future move does not silently break out-of-repo callers."""
 
     def test_reexported_from_utilities(self):
-        from bits.utilities import yamlLoad, yamlDump
+        from bits.utilities import yaml_load, yaml_dump
         from bits.recipes import reader as recipe
-        self.assertIs(yamlLoad, recipe.yamlLoad)
-        self.assertIs(yamlDump, recipe.yamlDump)
+        self.assertIs(yaml_load, recipe.yaml_load)
+        self.assertIs(yaml_dump, recipe.yaml_dump)
 
     def test_round_trip_preserves_content(self):
-        from bits.utilities import yamlLoad, yamlDump
-        d = yamlLoad("package: Foo\nversion: 1.0\ntag: v1\n")
-        out = yamlDump(d)
+        from bits.utilities import yaml_load, yaml_dump
+        d = yaml_load("package: Foo\nversion: 1.0\ntag: v1\n")
+        out = yaml_dump(d)
         self.assertIn("package: Foo", out)
-        self.assertEqual(dict(yamlLoad(out)), dict(d))
+        self.assertEqual(dict(yaml_load(out)), dict(d))
 
 
 

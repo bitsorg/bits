@@ -3,7 +3,7 @@
 
 import argparse
 from bits.utilities import normalise_multiple_options
-from bits.recipes.defaults import readDefaults
+from bits.recipes.defaults import read_defaults
 from bits.arch import (detect_host_arch, arch_distro_token, arch_machine_token,
                                normalise_arch_key, detectArchComponents,
                                apply_arch_template, qualified_arch)
@@ -500,12 +500,12 @@ def _defaults_architecture_template(args):
   or None. Read defensively: a malformed/unreadable defaults set must not break
   argument parsing (the build flow re-reads and reports defaults errors)."""
   try:
-    meta, _ = readDefaults(args.configDir, args.defaults,
+    meta, _ = read_defaults(args.configDir, args.defaults,
                            lambda *a, **k: None, args.architecture)
     val = meta.get("architecture")
     return val if isinstance(val, str) and val.strip() else None
   except (Exception, SystemExit):
-    # readDefaults exits on a malformed defaults set or cvmfs.yaml; bits_build
+    # read_defaults exits on a malformed defaults set or cvmfs.yaml; bits_build
     # re-reads them and reports it.
     return None
 
@@ -529,13 +529,13 @@ def _defaults_docker(args, key):
   Read defensively: a malformed/unreadable defaults set must not break arg parsing.
   """
   try:
-    meta, _ = readDefaults(args.configDir, args.defaults,
+    meta, _ = read_defaults(args.configDir, args.defaults,
                            lambda *a, **k: None, args.architecture)
     sysd = meta.get("system", {}) or {}
     val = sysd.get(key, meta.get(key))
     return val.strip() if isinstance(val, str) and val.strip() else None
   except (Exception, SystemExit):
-    # readDefaults calls sys.exit(1) on a malformed defaults file; don't let this
+    # read_defaults calls sys.exit(1) on a malformed defaults file; don't let this
     # peek abort arg parsing — bits_build re-reads defaults and reports it properly.
     return None
 
@@ -575,7 +575,7 @@ def _with_release_base(defaults):
 
   ``release`` is prepended only when not already present anywhere in the chain
   (an explicit ``release::x`` or ``x::release`` is respected as written).
-  ``readDefaults`` silently skips a missing ``defaults-release`` file, so stacks
+  ``read_defaults`` silently skips a missing ``defaults-release`` file, so stacks
   that do not ship one are unaffected.
   """
   defaults = list(defaults)
@@ -718,7 +718,7 @@ def finaliseArgs(args, parser):
 
   # Minimal finalisation for cvmfs-path: only the defaults profile is loaded
   # (no package/version resolution), so just normalise the defaults + disable
-  # lists into the shapes parseDefaults expects.
+  # lists into the shapes parse_defaults expects.
   if args.action == "cvmfs-path":
     if hasattr(args, "defaults"):
       args.defaults = _with_release_base(args.defaults.split("::"))

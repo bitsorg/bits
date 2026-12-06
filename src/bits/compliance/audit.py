@@ -121,21 +121,21 @@ def resolve_group_specs(args, parser):
   from bits.cmd import credential_free_env, getstatusoutput
   from bits.recipes.repo_provider import (
       fetch_repo_providers_iteratively, load_always_on_providers)
-  from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults
-  from bits.recipes.packages import getPackageList
+  from bits.recipes.defaults import parse_defaults, read_defaults, validate_defaults
+  from bits.recipes.packages import get_package_list
   from bits.paths import getConfigPaths
   from bits.recipes.matchers import resolve_variables
 
   config_dir = os.path.abspath(args.configDir)
 
   def defaultsReader():
-    meta, body = readDefaults(config_dir, args.defaults, parser.error,
+    meta, body = read_defaults(config_dir, args.defaults, parser.error,
                               args.architecture)
     meta["variables"] = resolve_variables(meta.get("variables"), {},
                                           args.architecture, args.defaults)
     return meta, body
 
-  err, overrides, taps, defaultsMeta = parseDefaults(args.disable,
+  err, overrides, taps, defaultsMeta = parse_defaults(args.disable,
                                                      defaultsReader, debug)
   if err:
     parser.error(err)
@@ -169,7 +169,7 @@ def resolve_group_specs(args, parser):
     return getstatusoutput(cmd, env=credential_free_env())   # recipe code: no tokens
 
   specs = {}
-  system_pkgs, _own, failed, _valid = getPackageList(
+  system_pkgs, _own, failed, _valid = get_package_list(
       packages                = list(args.packages),
       specs                   = specs,
       configDir               = config_dir,
@@ -180,7 +180,7 @@ def resolve_group_specs(args, parser):
       defaults                = args.defaults,
       performPreferCheck      = performCheck,
       performRequirementCheck = performCheck,
-      performValidateDefaults = lambda spec: validateDefaults(spec, args.defaults),
+      performValidateDefaults = lambda spec: validate_defaults(spec, args.defaults),
       overrides               = overrides,
       taps                    = taps,
       log                     = debug,

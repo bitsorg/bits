@@ -443,9 +443,9 @@ class LayoutFileTest(unittest.TestCase):
 
     def _read(self, config_dir, chain, path=""):
         from unittest import mock
-        from bits.recipes.defaults import readDefaults
+        from bits.recipes.defaults import read_defaults
         with mock.patch.dict(os.environ, {"BITS_PATH": path}):
-            return RT(readDefaults(config_dir, chain, lambda *_: None, "slc9_x86-64")[0])
+            return RT(read_defaults(config_dir, chain, lambda *_: None, "slc9_x86-64")[0])
 
     def test_no_file_changes_nothing(self):
         base = self._repo("base", {"defaults-release.sh": "package: defaults-release\nversion: v1\n"
@@ -541,16 +541,16 @@ class LayoutFileTest(unittest.TestCase):
             self.assertIn(msg, str(cm.exception))
 
     def test_read_defaults_takes_it(self):
-        from bits.recipes.defaults import readDefaults
+        from bits.recipes.defaults import read_defaults
         self._write("defaults-release.sh", "package: defaults-release\nversion: v1\n---\n")
         self._write("cvmfs.yaml", self.LAYOUT)
         from unittest import mock
         with mock.patch.dict(os.environ, {"BITS_PATH": ""}):
-            meta, _ = readDefaults(self.dir, ["release"], lambda *_: None, "slc9_x86-64")
+            meta, _ = read_defaults(self.dir, ["release"], lambda *_: None, "slc9_x86-64")
         self.assertEqual(RT(meta)["modules"], "{prefix}/{arch}/Modules/modulefiles/{pkg}")
         self._write("cvmfs.yaml", "prefx: /cvmfs/x\n")
         with self.assertRaises(SystemExit):
-            readDefaults(self.dir, ["release"], lambda *_: None, "slc9_x86-64")
+            read_defaults(self.dir, ["release"], lambda *_: None, "slc9_x86-64")
 
 
 if __name__ == "__main__":

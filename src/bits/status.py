@@ -34,10 +34,10 @@ from typing import Dict, Optional, Tuple
 
 from bits.scm.git import Git
 from bits.log import debug, info, warning, banner
-from bits.recipes.packages import getPackageList
+from bits.recipes.packages import get_package_list
 from bits.utilities import (
     prunePaths, resolve_links_path, resolve_store_path, ver_rev, is_virtual_package)
-from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults
+from bits.recipes.defaults import parse_defaults, read_defaults, validate_defaults
 from bits.arch import compute_combined_arch, compute_own_hash_arch, effective_arch
 from bits.cmd import DockerRunner
 from bits.store.rev_index import REVISION_TOKEN_PATTERN
@@ -322,7 +322,7 @@ def resolve_specs(args, parser):
   initdotsh_explicit = resolve_initdotsh_mode(args)
 
   def defaults_reader():
-    meta, body = readDefaults(
+    meta, body = read_defaults(
         args.configDir, args.defaults, parser.error, args.architecture
     )
     resolve_defaults_variables(meta, args, branch_basename)   # as build does
@@ -330,14 +330,14 @@ def resolve_specs(args, parser):
     return meta, body
 
   _cli_disable = list(args.disable)
-  err, overrides, taps, defaults_meta = parseDefaults(
+  err, overrides, taps, defaults_meta = parse_defaults(
       args.disable, defaults_reader, debug, args.architecture, args.configDir
   )
   dieOnError(err, err)
   # The providers and the defaults they hold, exactly as bits build gets them.
   overrides, taps, defaults_meta, provider_dirs, fetched = providers_and_defaults(
       args, packages, work_dir, defaults_reader, _cli_disable, overrides, taps,
-      defaults_meta, parse=parseDefaults)
+      defaults_meta, parse=parse_defaults)
   announce_providers(fetched)
   apply_defaults_legacy_initdotsh(args, defaults_meta, initdotsh_explicit)
 
@@ -364,7 +364,7 @@ def resolve_specs(args, parser):
       with tempfile.TemporaryDirectory(prefix="bits_status_check_") as tmp:
         return run(cmd, cwd=tmp)
 
-    systemPackages, ownPackages, failed, validDefaults = getPackageList(
+    systemPackages, ownPackages, failed, validDefaults = get_package_list(
         packages                = packages,
         specs                   = specs,
         configDir               = args.configDir,
@@ -376,7 +376,7 @@ def resolve_specs(args, parser):
         defaults                = args.defaults,
         performPreferCheck      = _check,
         performRequirementCheck = _check,
-        performValidateDefaults = lambda spec: validateDefaults(spec, args.defaults),
+        performValidateDefaults = lambda spec: validate_defaults(spec, args.defaults),
         overrides               = overrides,
         taps                    = taps,
         log                     = debug,

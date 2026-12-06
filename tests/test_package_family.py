@@ -6,7 +6,7 @@
 
 Covers:
   - resolve_pkg_family(): glob matching, default fallback, no-config fallback
-  - spec["pkg_family"] set correctly by getPackageList()
+  - spec["pkg_family"] set correctly by get_package_list()
   - _pkg_install_path(): path construction with and without family
   - generate_initdotsh(): init.sh paths use the dep's family segment
   - storeHashes(): pkg_family is included in the hash
@@ -21,8 +21,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bits.utilities import resolve_tag
 from bits.recipes.defaults import resolve_pkg_family
-from bits.recipes.packages import getPackageList
-from bits.recipes.reader import parseRecipe
+from bits.recipes.packages import get_package_list
+from bits.recipes.reader import parse_recipe
 from bits.build.run import _pkg_install_path
 from bits.hashing import storeHashes
 from bits.build.initdotsh import generate_initdotsh
@@ -199,13 +199,13 @@ class TestGenerateInitdotshFamily(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# getPackageList integration — pkg_family is assigned from defaults_meta
+# get_package_list integration — pkg_family is assigned from defaults_meta
 # ---------------------------------------------------------------------------
 
 class TestGetPackageListPkgFamily(unittest.TestCase):
-    """Check that getPackageList assigns pkg_family from the defaults metadata."""
+    """Check that get_package_list assigns pkg_family from the defaults metadata."""
 
-    # Minimal recipe YAML bodies for getPackageList
+    # Minimal recipe YAML bodies for get_package_list
     RECIPES = {
         "myapp": "package: myapp\nversion: v1\n---\n",
         "defaults-release": "package: defaults-release\nversion: v1\n---\n",
@@ -233,15 +233,15 @@ class TestGetPackageListPkgFamily(unittest.TestCase):
 
         with patch("bits.recipes.packages.resolveFilename",
                    side_effect=fake_resolveFilename), \
-             patch("bits.recipes.packages.getRecipeReader",
+             patch("bits.recipes.packages.get_recipe_reader",
                    side_effect=fake_getRecipeReader), \
-             patch("bits.recipes.packages.getGeneratedPackages",
+             patch("bits.recipes.packages.get_generated_packages",
                    return_value={"/pkgdir": {}}), \
              patch("bits.recipes.packages.load_for_spec",
                    return_value=None), \
              patch("bits.recipes.packages.merge_into_spec",
                    return_value=None):
-            getPackageList(
+            get_package_list(
                 packages=["myapp"],
                 specs=specs,
                 configDir="/fake",
@@ -311,7 +311,7 @@ make install
 """
 
 def _make_spec(recipe_text):
-    err, spec, recipe = parseRecipe(lambda: recipe_text)
+    err, spec, recipe = parse_recipe(lambda: recipe_text)
     assert err is None, err
     spec["recipe"] = "" if spec["package"].startswith("defaults-") else recipe.strip("\n")
     spec.setdefault("tag", spec["version"])

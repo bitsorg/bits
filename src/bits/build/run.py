@@ -21,11 +21,11 @@ from bits.utilities import resolve_store_path, ver_rev, tarball_name, is_virtual
 from bits.utilities import cli_environment
 from bits.utilities import _pkg_install_path, build_work_dir, _devel_suffix
 from bits.arch import effective_arch, SHARED_ARCH, compute_combined_arch, compute_own_hash_arch
-from bits.recipes.defaults import parseDefaults, readDefaults
+from bits.recipes.defaults import parse_defaults, read_defaults
 from bits.recipes.matchers import resolve_variables, exported_flavours
-from bits.recipes.packages import getPackageList
+from bits.recipes.packages import get_package_list
 from bits.hashing import storeHashes
-from bits.recipes.defaults import validateDefaults, incompatibleFlavorDefaults
+from bits.recipes.defaults import validate_defaults, incompatible_flavor_defaults
 from bits.utilities import Hasher
 from bits.utilities import resolve_tag, resolve_version, resolve_spec_data
 from bits.utilities import apply_version_from
@@ -1874,7 +1874,7 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
     _satisfied_reqs = set()   # system_requirement packages found present (SBOM)
     _system_info = {}         # their versions and references, as their checks said
     systemPackages, ownPackages, failed, validDefaults = \
-      getPackageList(packages                = packages,
+      get_package_list(packages                = packages,
                      specs                   = specs,
                      configDir               = args.configDir,
                      preferSystem            = args.preferSystem,
@@ -1885,7 +1885,7 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
                      defaults                = args.defaults,
                      performPreferCheck      = perform_prefer_check_with_temp_dir,
                      performRequirementCheck = perform_prefer_check_with_temp_dir,
-                     performValidateDefaults = lambda spec: validateDefaults(spec, args.defaults),
+                     performValidateDefaults = lambda spec: validate_defaults(spec, args.defaults),
                      overrides               = overrides,
                      taps                    = taps,
                      log                     = debug,
@@ -1908,7 +1908,7 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
       # This is best effort: without it the fingerprint stays empty.
       pass
 
-  _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, defaultsMeta)
+  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, defaultsMeta)
   dieOnError(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n"
              "Valid defaults:\n\n- %s" % ("::".join(args.defaults), "\n- ".join(sorted(validDefaults or []))))
@@ -2164,7 +2164,7 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   themselves, the provider directories, and whether dependency roots go on
   CMAKE_PREFIX_PATH."""
   def defaultsReader():
-    meta, body = readDefaults(args.configDir, args.defaults, parser.error, args.architecture)
+    meta, body = read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
     # Resolve the `variables:` block into a flat map. Entries may be gated
     # (`name: {value: V, when: MATCHER}`) on CLI flavours, the predefined
     # architecture variables (osx/linux/arm64/...), or earlier entries; the CLI
@@ -2187,17 +2187,17 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   # --legacy-initdotsh (CLI) or BITS_LEGACY_INITDOTSH=1 (the environment — the
   # aliBuild wrapper sets it) selects the legacy build-time init.sh, which injects
   # nothing above and so hashes byte-identically to the pre-modules default (bits
-  # can still reuse alidist tarballs). Resolved here, before parseDefaults runs the
+  # can still reuse alidist tarballs). Resolved here, before parse_defaults runs the
   # reader closure above that reads args.initdotshFromModules.
   # Whether legacy mode was chosen EXPLICITLY (CLI flag or env var). Only then
   # does it win over a defaults-file request below; the CLI flags set
   # initdotshFromModules to True/False (None when absent), env is
   # BITS_LEGACY_INITDOTSH.
   _initdotsh_explicit = resolve_initdotsh_mode(args)
-  # Preserve the CLI-supplied disables: parseDefaults appends the config-dir
+  # Preserve the CLI-supplied disables: parse_defaults appends the config-dir
   # disables to this list in place, so the re-parse below must start clean.
   _cli_disable = list(args.disable)
-  (err, overrides, taps, defaultsMeta) = parseDefaults(args.disable,
+  (err, overrides, taps, defaultsMeta) = parse_defaults(args.disable,
                                         defaultsReader, debug, args.architecture, args.configDir)
   dieOnError(err, err)
 
@@ -2287,7 +2287,7 @@ def run_scheduled_builds(args, cfg, scheduler, monitoredDirs, workDir):
 
 
 def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
-                           overrides, taps, defaultsMeta, parse=parseDefaults):
+                           overrides, taps, defaultsMeta, parse=parse_defaults):
   """Clone the repository providers and re-read the defaults until both settle
   (bits status uses this too, for the same defaults and hashes). Returns
   (overrides, taps, defaultsMeta, provider_dirs, fetched provider dirs)."""

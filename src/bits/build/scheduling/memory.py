@@ -283,7 +283,7 @@ def effective_jobs(requested: int, spec: dict, builders: int = 1,
   requested:
       The ``-j N`` value (or CPU count) chosen by the user / scheduler.
   spec:
-      The package spec dict as returned by ``getPackageList``.
+      The package spec dict as returned by ``get_package_list``.
   builders:
       The number of packages building in parallel (``--builders``).  The CPU
       and memory budgets are split across this many concurrent builders.
