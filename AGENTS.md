@@ -48,7 +48,9 @@ CI uses `tox`, which includes unit tests and integration commands that clone rec
 
 Imports go at the top of a module. Inside a function only: a name taken from another module of ours (`from bits.x import f`), so that a test replacing `bits.x.f` reaches it and a value is read when used; `bits.trust`, which needs `cryptography`; third-party libraries loaded on use (`boto3`, `botocore`, `psutil`, `qrcode`); an import guarded by `try`; the command modules in `args.py`; in `console-backend`, its own modules and `bits`. `tests/test_imports_at_start.py` checks that starting bits does not load `boto3`.
 
-Ruff is a check-only gate with a deliberately limited ruleset. Preserve surrounding style, including the existing two-space indentation in many modules. Do not run a repository-wide formatter or blanket automatic fixes as part of an unrelated change. Never run `ruff check --fix` on the tree: it removes imports kept only to probe availability (such as `psutil` in `args.py`); mark those `# noqa: F401`. Inspect generated package metadata after editable installs and keep unintended generated changes out of commits.
+Names: functions, methods and variables in snake_case; classes in CapWords; module-level constants in UPPER_SNAKE. The function behind a command is `bits_` plus the command as typed, spaces and hyphens as underscores (`bits store gc` is `bits_store_gc`). A name another repository imports keeps its old name as an alias (`bits_helpers.utilities.yamlLoad` and `yamlDump`, for cms.bits). Python code is indented by 2 spaces; a test file keeps the indentation it has, and a new one uses 2.
+
+Ruff is a check-only gate with a deliberately limited ruleset. Do not run a repository-wide formatter or blanket automatic fixes as part of an unrelated change. Never run `ruff check --fix` on the tree: it removes imports kept only to probe availability (such as `psutil` in `args.py`); mark those `# noqa: F401`. Inspect generated package metadata after editable installs and keep unintended generated changes out of commits.
 
 ## Build correctness
 

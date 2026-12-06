@@ -426,7 +426,7 @@ statement are in that patch.
 
 | Step | Patch |
 |---|---|
-| 9.1 | The naming rule (snake_case; classes CapWords; constants UPPER_SNAKE) in `AGENTS.md`, next to the indentation rule that is there |
+| 9.1 | The naming rule (snake_case; classes CapWords; constants UPPER_SNAKE) in `AGENTS.md`, next to the indentation rule, which now says 2 spaces throughout. **Done** |
 | 9.2 | Renames by area, one module per patch; an alias for one release where another repository imports the name |
 | 9.3 | Comments: the blocks above 5 lines first, longest first, one module per patch, comments only. Then the long docstrings. A test keeps new blocks short |
 | 9.4 | Lint, one rule at a time, each green before the next: `F401`, `F841`, then naming, blind `except`, `print` |
