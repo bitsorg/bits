@@ -19,6 +19,8 @@ import shlex
 import subprocess as commands
 from os.path import abspath, dirname, basename
 import sys
+import json
+import os as _os
 
 # Default workdir: the environment, else the site configuration (paths.work_dir).
 DEFAULT_WORK_DIR = (os.environ.get("BITS_WORK_DIR") or os.environ.get("ALICE_WORK_DIR")
@@ -788,7 +790,6 @@ def finaliseArgs(args, parser):
   # manifest's configuration).
   from_manifest = getattr(args, "fromManifest", None)
   if from_manifest and args.action == "build":
-    import json, os as _os
     if not _os.path.isfile(from_manifest):
       parser.error("--from-manifest: file not found: %s" % from_manifest)
     try:

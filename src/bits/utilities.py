@@ -109,7 +109,6 @@ def pkg_to_shell_id(name: str) -> str:
   paths (tarballs, install dirs, SPECS dirs) always use the original
   package name unchanged.
   """
-  import re
   return re.sub(r'[^A-Za-z0-9_]', '_', name).upper()
 
 

@@ -51,6 +51,7 @@ import os
 from bits.log import debug, error
 from bits.paths import recipe_files
 from bits.recipes.reader import parseRecipe, FileReader
+import re
 
 
 def _as_list(value):
@@ -86,7 +87,6 @@ def _formula_from_spec(spec, architecture, formulae, taps, where):
   regex matches ``architecture`` (so a Linux-only declaration is never emitted
   into a macOS Brewfile). ``where`` names the source for error messages.
   """
-  import re
   declared = _as_list(spec.get("homebrew_formula"))
   if not declared:
     return

@@ -18,6 +18,8 @@ import hashlib
 import os
 import re
 from types import SimpleNamespace
+import json
+import tarfile
 
 
 def _label(args) -> str:
@@ -115,8 +117,6 @@ def build_id_from_manifest(manifest) -> str:
 def tarball_meta(tarball, member, max_members=256, max_size=4 << 20):
   """The JSON object at *member* (<arch>/<pkg>/<ver-rev>/.meta.json) of *tarball*, or
   None. Read streaming: packing sorts the members, so it comes among the first."""
-  import json
-  import tarfile
   try:
     with tarfile.open(tarball, "r|gz") as tf:
       for n, entry in enumerate(tf):

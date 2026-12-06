@@ -17,6 +17,7 @@ import sys
 from os.path import expanduser, isabs, isdir, isfile, join
 
 from bits.paths import bits_dir
+import yaml
 
 USER_DIR = "~/.bits/site.d"
 SYSTEM_DIR = "/etc/bits/site.d"
@@ -74,7 +75,6 @@ def _merge(into, src, path, origin, origins):
 
 def load():
   """({merged values}, {dotted key: file it came from}); stops bits on a bad file."""
-  import yaml
   data, origins = {}, {}
   for path in files():
     try:

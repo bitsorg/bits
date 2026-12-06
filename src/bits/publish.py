@@ -14,6 +14,14 @@ from os.path import abspath, basename, exists, join
 from bits.errors import BitsError, Refused
 from bits.log import debug, error, info, warning, banner
 from bits.utilities import resolve_store_path
+import glob as _glob
+import json as _json
+import socket
+import datetime
+import binascii
+import getpass
+import tempfile as _tf
+import shutil as _shutil
 
 _NO_STORE = ("no store: give --remote-store, set $BITS_S3_STORE, or store.operations "
              "in a site configuration file")
@@ -69,8 +77,6 @@ def _find_installroot(work_dir, architecture, package, version=None):
 
 def _load_manifest_spec(work_dir, package, version):
   """Newest build-manifest entry for *package* (optionally pinned to *version*)."""
-  import glob as _glob
-  import json as _json
   pats = [join(work_dir, "MANIFESTS", "bits-manifest-*.json"),
           join(work_dir, "bits-manifest-*.json")]
   files = sorted({f for p in pats for f in _glob.glob(p) if not f.endswith("latest.json")},
@@ -123,7 +129,6 @@ def _publish_s3(package, version, architecture, work_dir, write_store, parser, d
 
 def _newest_manifest_file(work_dir):
   """Path to the newest build manifest (bits-manifest-*.json), or None."""
-  import glob as _glob
   pats = [join(work_dir, "MANIFESTS", "bits-manifest-*.json"),
           join(work_dir, "bits-manifest-*.json")]
   files = sorted({f for p in pats for f in _glob.glob(p) if not f.endswith("latest.json")},
@@ -165,9 +170,6 @@ def _run_leaf():
   even for two publishes on the same host within the same second; combined with
   the deterministic build_id folder, concurrent publishes land side by side.
   """
-  import socket
-  import datetime
-  import binascii
   host = re.sub(r"[^A-Za-z0-9._-]", "_", socket.gethostname().split(".")[0]) or "host"
   ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
   rnd = binascii.hexlify(os.urandom(4)).decode()
@@ -195,7 +197,6 @@ def _publish_jobs():
 def _bom_documents(published, manifest_doc, architecture, build_id):
   """``(packages, [(effective_arch, BOM)])`` for the *published* ``(entry,
   store tarball)`` pairs: the minimal BOM entries, and one BOM per architecture."""
-  import getpass, socket, datetime
   from bits.checksum import checksum_file
   # completed_at is kept per package so every hash carries "when built".
   # license/redistributable are the compliance metadata: the BOM (and
@@ -311,7 +312,6 @@ def _published_bom(writers, build_id, published, manifest_doc, architecture):
   exactly as a publish makes them, and must equal the stored ones but for who
   published them and when. Anything else in the bucket is never certified.
   """
-  import json as _json
   pid = _pipeline()[0]
   w = next(iter(writers.values()), None)
   if not (pid and build_id and _object_writer(w)):
@@ -363,7 +363,6 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
   the BOMs this CI pipeline's publish step already wrote for the same packages
   are returned instead of publishing again.
   """
-  import json as _json
   from bits.store.sync import remote_from_url
   if manifest and manifest != "latest":
     man = os.path.abspath(os.path.expanduser(manifest))
@@ -388,7 +387,6 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
   # bits-store as it is (the job's token); else the bucket with its own keys
   write_store = store_url if str(store_url).startswith("bits-store+") else _normalize_s3_store(store_url)
   from bits.checksum import checksum_file
-  import glob as _glob
 
   from bits.utilities import tarball_name
 
@@ -545,7 +543,6 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     w = next(iter(writers.values()), None)
     if _object_writer(w):
       from bits.provenance import build_id_from_manifest
-      import tempfile as _tf
       # Canonical, deterministic build_id (same id the build itself used):
       # <label>-<digest> over the full package set. Two hosts building the
       # same release agree on it, so it names the release in the bucket.
@@ -605,7 +602,6 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
             _bom_failed = _arch
             break
       finally:
-        import shutil as _shutil
         _shutil.rmtree(_bomdir, ignore_errors=True)
       if _bom_failed is not None:
         raise BitsError("BOM upload failed for architecture %s — aborting the "

@@ -53,6 +53,7 @@ from typing import List, NamedTuple, Optional
 
 from bits.errors import Refused
 from bits.log import debug, info, warning
+import json
 
 
 # ---------------------------------------------------------------------------
@@ -638,8 +639,6 @@ def _entry_paths(work_dir, e):
 
 def _local_build_manifests(work_dir, keep_builds):
   """Newest *keep_builds* build manifests per top-level architecture."""
-  import glob
-  import json
   files = [f for f in glob.glob(join(work_dir, "MANIFESTS",
                                      "bits-manifest-*.json"))
            if not os.path.islink(f)]
@@ -761,7 +760,6 @@ def mark_published_from(work_dir, src, into=None):
   and a pkg_id ``<package>-<version>-<revision>-<platform>``, the revision taken
   from it. Returns the number recorded (*into*: see record_published).
   """
-  import json
   path = src
   if "://" in str(src):
     from bits.build.download import fetch_fresh

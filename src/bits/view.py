@@ -26,6 +26,7 @@ or publish path is separate.
 
 import json
 import os
+import shutil
 
 # The colon-separated path variables a view collapses onto itself. Only these:
 # a single-valued one (ROOTSYS, <PKG>_ROOT) locates files of its own package
@@ -182,7 +183,6 @@ def build_published_view(roots, name, build_id, architecture, store_root,
   # Rebuild cleanly: a leftover view from a previous publish would otherwise make
   # build_view skip every pre-existing file as a conflict, yielding a stale view.
   if os.path.isdir(view_dir):
-    import shutil
     shutil.rmtree(view_dir, ignore_errors=True)
   result = build_view(roots, view_dir, subdirs=subdirs, relative=True, link=link)
   catalog_dir = os.path.join(store_root, views_dir, dirname)

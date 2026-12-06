@@ -175,6 +175,9 @@ from bits.build.epoch import BUILD_EPOCH
 from bits.files import write_atomic
 from bits.log import debug, warning
 from bits.utilities import resolve_store_path, tarball_name
+import getpass
+import socket
+from urllib.parse import quote
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -190,8 +193,6 @@ def _builder_id() -> str:
   Captured at build time so the "who built this hash" provenance is recorded
   at the source, rather than inferred from whoever later publishes it.
   """
-  import getpass
-  import socket
   try:
     user = getpass.getuser()
   except Exception:
@@ -335,7 +336,6 @@ def _references(spec: dict) -> list:
   """The recipe's `references:` (``cpe:2.3:…`` and ``pkg:…`` strings, with
   %(version)s, %(name)s and %(tag)s filled in). A PythonPipRecipe that names
   no purl gets ``pkg:pypi/<PYPI_NAME or package>@<version>``."""
-  from urllib.parse import quote
   name, version = str(spec.get("package") or ""), str(spec.get("version") or "")
   fill = {"%(version)s": version, "%(name)s": name, "%(package)s": name,
           "%(tag)s": str(spec.get("tag") or "")}
