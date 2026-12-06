@@ -23,37 +23,37 @@ _BEACON_BATCH = 200
 
 def send_reuse_beacon(console_url, build_id, hashes, timeout=2.0,
                       batch=_BEACON_BATCH):
-    """Report reused hashes to ``<console_url>/api/reuse`` without blocking.
+  """Report reused hashes to ``<console_url>/api/reuse`` without blocking.
 
-    ``GET /api/reuse?build=<build_id>&hashes=<h1,h2,…>`` (batched). Runs in a
-    daemon thread; all network errors are swallowed. Returns the thread (so
-    tests/callers may join it) or None when there is nothing to send.
-    """
-    if not console_url or not build_id or not hashes:
-        return None
-    # Only speak http(s): never let a misconfigured URL turn this into a
-    # file://, ftp:// or other local/SSRF fetch via urlopen.
-    if not str(console_url).lower().startswith(("http://", "https://")):
-        return None
-    hashes = list(dict.fromkeys(hashes))          # de-dup, keep order
-    base = console_url.rstrip("/") + "/api/reuse"
+  ``GET /api/reuse?build=<build_id>&hashes=<h1,h2,…>`` (batched). Runs in a
+  daemon thread; all network errors are swallowed. Returns the thread (so
+  tests/callers may join it) or None when there is nothing to send.
+  """
+  if not console_url or not build_id or not hashes:
+    return None
+  # Only speak http(s): never let a misconfigured URL turn this into a
+  # file://, ftp:// or other local/SSRF fetch via urlopen.
+  if not str(console_url).lower().startswith(("http://", "https://")):
+    return None
+  hashes = list(dict.fromkeys(hashes))          # de-dup, keep order
+  base = console_url.rstrip("/") + "/api/reuse"
 
-    def _worker():
-        for i in range(0, len(hashes), batch):
-            q = urlencode({"build": build_id, "hashes": ",".join(hashes[i:i + batch])})
-            resp = None
-            try:
-                resp = urlopen(base + "?" + q, timeout=timeout)  # nosec - best-effort GET
-            except Exception:
-                pass                                # never propagate; best-effort
-            finally:
-                if resp is not None:
-                    try:
-                        resp.close()
-                    except Exception:
-                        # The reply is not used: a failed close changes nothing.
-                        pass
+  def _worker():
+    for i in range(0, len(hashes), batch):
+      q = urlencode({"build": build_id, "hashes": ",".join(hashes[i:i + batch])})
+      resp = None
+      try:
+        resp = urlopen(base + "?" + q, timeout=timeout)  # nosec - best-effort GET
+      except Exception:
+        pass                                # never propagate; best-effort
+      finally:
+        if resp is not None:
+          try:
+            resp.close()
+          except Exception:
+            # The reply is not used: a failed close changes nothing.
+            pass
 
-    t = threading.Thread(target=_worker, name="bits-reuse-beacon", daemon=True)
-    t.start()
-    return t
+  t = threading.Thread(target=_worker, name="bits-reuse-beacon", daemon=True)
+  t.start()
+  return t
