@@ -38,14 +38,17 @@ COPYLEFT = ("gpl2only", "gpl2plus", "gpl3", "agpl")
 CAN_CONFLICT = ("gpl2only", "gpl3", "agpl")      # the classes conflict() knows a rule for
 STRICTNESS = {"permissive": 0, "weak": 1, "lgpl": 2, "gpl2plus": 3, "gpl2only": 4, "gpl3": 4,
               "agpl": 5, "custom": 6, "unknown": 7}
+
 # Exceptions that exist to permit combining: a licence carrying one grants it.
 _EXCEPTION_OK = re.compile(r"^(GCC-exception|GCC-Runtime|Classpath-exception|LLVM-exception|"
                            r"Universal-FOSS-exception|Autoconf-exception|Bison-exception|"
                            r"Font-exception)", re.I)
+
 # File-level (weak) copyleft: shown apart, no conflict rule.
 _WEAK = re.compile(r"^(MPL|EPL|CDDL|EUPL|OSL|CPL|MS-RL|CECILL)-", re.I)
 MAX_WITH = 20                       # dependencies listed per conflict finding
 MAX_ALTERNATIVES = 64               # ways to satisfy one licence expression, at most
+
 # Standalone build tools, at times in a recipe's requires: no combined work.
 BUILD_TOOLS = {n.lower() for n in (
     "CMake", "ninja", "gmake", "make", "m4", "autotools", "automake", "autoconf", "libtool",

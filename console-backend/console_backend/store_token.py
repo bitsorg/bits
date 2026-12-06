@@ -20,6 +20,7 @@ MAX_TIME = 2**53 - 1
 METHODS = ("GET", "PUT", "POST")  # POST: the admin API's questions (bits-store 0.8.8)
 _SEGMENT = re.compile(r"[A-Za-z0-9._~+!@=,:*-]{1,255}")
 _SEED = re.compile(r"[A-Za-z0-9_-]{43}")
+
 # The prefix a token's sub has exactly when its key's signer is that one (bits-store's).
 SUBJECTS = {"build": "build:", "admin": "admin:"}
 

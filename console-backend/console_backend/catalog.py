@@ -35,6 +35,7 @@ _log = logging.getLogger("console_backend.catalog")
 #   /repos/{o}/{r}/tags            tags
 #   /repos/{o}/{r}/branches        branches
 _SHAPES = re.compile(r"^/repos/[^/]+/[^/]+(?:|/git/trees/.+|/git/blobs/.+|/tags|/branches)$")
+
 # Every segment as GitHub names it: no "%" (requests decodes it, then urllib3 drops
 # "%2e%2e" segments: CG1), no empty, "." or ".." segment, which would move the path.
 _SEGMENT = re.compile(r"[A-Za-z0-9._~:@+-]+")

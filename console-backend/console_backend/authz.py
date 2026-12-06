@@ -20,6 +20,7 @@ def _humans(users):
 _CACHE = {}          # key -> (resolved_policy, expiry); service-token path only
 _STALE = {}          # key -> (last good resolved_policy, expiry); served if a refresh fails
 _CACHE_TTL = 60
+
 # How long a last-good policy may be served while GitLab is unreachable. Long
 # enough to ride out a blip, bounded so a revoked admin can't keep access through
 # a prolonged outage — past this the backend fails closed (deny).

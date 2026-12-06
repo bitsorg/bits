@@ -37,12 +37,14 @@ from . import (actions, approvals, authority, build_queue, certified, certifier,
                sbom_scan, schedules, shadow, store_problems, trace, watches)
 
 log = logging.getLogger("bits_orchestrator")
+
 # Steps that record what the outside world says, and the nightly results read from them:
 # no other step waits for them.
 COLLECTORS = ("collect", "nightly_results", "backfill", "store_problems", "phases", "trace", "scan",
               "history", "store_match")
 STALE_S = 3600                     # the collectors with no step ended this long: a failing step
 RESTARTS = 3                       # their thread stopped this often in an hour: not started again
+
 # The steps and thread that certify: their failures are certification failures too.
 CERTIFY_STEPS = ("certify", "withdraw", "certifier", "mirror", "marker")
 
@@ -64,6 +66,7 @@ class Worker:
     self._errors_lock = threading.Lock()
     self.deps = kinds.Deps(settings)
     self.authorize = authority.checker(settings)
+
     # Actions first, so an approved cancel never waits behind a long catch-up.
     self.steps = [
         ("actions", self._run_actions),
@@ -97,6 +100,7 @@ class Worker:
       at = [n for n, _ in self.steps].index("index") + 1
       self.steps.insert(at, ("certify", lambda: certifier.trigger(
           self.conn, settings, self.deps.reader())))
+
       # Its own step: a paused or failing certify step never holds back a
       # revocation.
       self.steps.insert(at, ("withdraw", lambda: certifier.withdrawals(self.conn, settings)))
@@ -108,10 +112,12 @@ class Worker:
       # Queued builds start on free hosts, once the running ones are settled.
       at = [n for n, _ in self.steps].index("settle") + 1
       self.steps.insert(at, ("dispatch", self._dispatch))
+
       # The nightly schedules that are due queue their builds, for this dispatch,
       # and those whose followed branches moved their commit builds.
       self.steps.insert(at, ("watches", self._watches))
       self.steps.insert(at, ("schedules", self._schedules))
+
       # What became of their runs, once pipelines and failures are recorded.
       at = [n for n, _ in self.steps].index("collect") + 1
       self.steps.insert(at, ("nightly_results", lambda: nightlies.results(self._c())))
@@ -120,6 +126,7 @@ class Worker:
       at = [n for n, _ in self.steps].index("trace") + 1
       self.steps.insert(at, ("scan", lambda: sbom_scan.step(
           self._c(), self.deps.store(), settings.orch_scanner_url, settings.orch_scans_dir)))
+
       # Each release's risk, once a day (the Vulnerabilities page's chart).
       self.steps.insert(at + 1, ("history", lambda: sbom_history.snapshot(self._c())))
     if settings.orch_owns_set:
@@ -127,6 +134,7 @@ class Worker:
       # store says whose manifests these are.
       self.steps.insert(len(self.steps) - 3, ("mirror", self._mirror))
       self.steps.insert(len(self.steps) - 3, ("marker", self._marker))
+
       # Each certified BOM against its build's copy in the store (shadow.py did it
       # before M8b; without it the set stayed "unchecked").
       at = [n for n, _ in self.steps].index("trace") + 1
@@ -289,6 +297,7 @@ class Worker:
     outside one: the first event appended would fork the chain."""
     if self.outside is None:
       return
+
     # Signing waits for this run's first comparison, not one the database
     # (perhaps a restored copy) remembers.
     with db.transaction(self.conn):

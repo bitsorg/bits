@@ -190,6 +190,7 @@ def _s3(settings, name, base, token):
       return hit[1], False
     import boto3
     from botocore.config import Config
+
     # Its own session: the default one is not safe to share between threads.
     client = boto3.session.Session().client(
         "s3", endpoint_url=base, aws_access_key_id=token,

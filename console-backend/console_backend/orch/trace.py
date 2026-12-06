@@ -83,6 +83,7 @@ def step(conn, prepubs, get=_get):
           break
         records = []
       rows = [r for r in records if isinstance(r, dict)] if isinstance(records, list) else []
+
       # No records yet: recent from now, so it is read again while they come.
       last = max([_ms(r.get("ts")) for r in rows] or [now])
       with db.transaction(conn):
@@ -137,6 +138,7 @@ def pipeline(conn, pid):
   variables = json.loads(p["variables"] or "{}")
   q = conn.execute("SELECT requested_by, batch FROM build_queue WHERE pipeline_id = ?"
                    " ORDER BY id LIMIT 1", (pid,)).fetchone()
+
   # The queue's requester is the backend's own record; BITS_CERTIFIER is a pipeline
   # variable, which the backend sets on the pipelines it starts, but anyone
   # starting one in GitLab could set too.

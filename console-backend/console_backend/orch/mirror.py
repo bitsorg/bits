@@ -61,12 +61,14 @@ def push(conn, settings, forge, limit=5):
       acts = []
       for path, body in sorted(adds.items()):
         fp = "manifests/" + path
+
         # base64: the exact bytes, UTF-8 or not (one that is not stopped the mirror)
         content = {"file_path": fp, "content": base64.b64encode(body).decode(), "encoding": "base64"}
         if not forge.file_exists(fp, branch):
           acts.append(dict(content, action="create"))
         elif forge.file_raw(fp, branch) != body:
           acts.append(dict(content, action="update"))
+
         # (already there as it is: pushed before a crash, nothing to commit)
       for path in sorted(gone):
         fp = "manifests/" + path

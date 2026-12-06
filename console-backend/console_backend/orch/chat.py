@@ -106,6 +106,7 @@ COMPARED = ("DEFAULTS", "RUNNER_ARCH", "BITS_BUILD_ARGS",
 LOG_TAIL = 128 * 1024        # bytes of a log read for an explanation
 LOG_LINES = 200              # its last lines kept
 LOGS_KEPT_S = 600            # a build's logs as read, reused this long
+
 # Where a job stopped -> the artifact that tells why (bits writes them beside its output).
 ARTIFACT = {"build": "bits-build.log", "publish": "bits-publish.log", "finish": "bits-publish.log"}
 _logs = collections.OrderedDict()   # (pipeline, failed jobs) -> (monotonic, {title: text})
@@ -374,6 +375,7 @@ def vector_key(settings):
 
 def embed(settings, texts, timeout=30):
   """The vectors of *texts* from the embedding model (blocking); ChatError when it cannot."""
+
   # Kept loaded for an hour: a question must not wait for it to load (10 s at most).
   body = {"model": settings.chat_embed_model, "input": list(texts), "truncate": True, "keep_alive": "1h"}
   try:

@@ -18,6 +18,7 @@ TEMPLATE = {"issuer": "https://bits-store.example.org", "audience": "example-sit
                                  "secret_key_env": "BITS_STORE_MAIN_SECRET_KEY"}},
             "bindings": [{"prefix": "/store", "volume": "main", "key_prefix": "TARS"}]}
 CONSOLE_KID = "console-1"
+
 # The console's signing keys, as the host helper reports them: (its field, the form's,
 # the helper's field for its id in bits-store's config, the id else, signer, what it signs).
 SIGNERS = (("console_key", "trust_console", None, CONSOLE_KID, "user", "the console's store-token key"),

@@ -113,6 +113,7 @@ def tree(reader, sha, cache_dir):
       total += m.size
       if total > MAX_TREE:
         raise RuntimeError("the manifests tree at %s is over %d bytes" % (sha[:12], MAX_TREE))
+
       # <archive top dir>/manifests/<group>/<file>.json -> manifests/<group>/...
       rel = m.name.split("/manifests/", 1)[1] if "/manifests/" in m.name else m.name[len("manifests/"):]
       out = os.path.join(root, rel)
@@ -474,6 +475,7 @@ def _compare(conn, row, reader, store, settings, cache_dir, build_by_arch, trust
   with db.transaction(conn):
     _set(conn, pid, job_id=(job or {}).get("id"), job_status=status,
          updated_at=str(pipeline.get("updated_at") or row["updated_at"]))
+
     # Whether that version of the certified set was signed (M8 needs to know).
     conn.execute("UPDATE set_versions SET job_status = ? WHERE pipeline_id = ?",
                  (status or "none", pid))
@@ -550,6 +552,7 @@ def _compare_trees(conn, pid, sha, before, new_root, old_root, job, reader, stor
                             parsed, key_id, compute)
   ours, refused = compute(new_root)
   runs = [refused] if refused else judge(ours, parsed)
+
   # The same from the certified set as of this certification (M5): the set
   # must give exactly what the tree gives.
   from . import certified
@@ -636,6 +639,7 @@ def _record(conn, pid, sha, mode, arch, state, source, n, ours_sha, signed_sha, 
   if state == "unverified" and mode == "shadow":
     events.append(conn, "shadow.unverified", _subject(pid), events.WORKER,
                   {"arch": arch, "source": source, "commit": sha})
+
   # The tree's result is an event either way; the set's only when it differs.
   if (state == "mismatch" or (state == "match" and mode in ("shadow", "replay"))
           or state in ("unsynced", "refused", "missing", "error")):

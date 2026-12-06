@@ -49,6 +49,7 @@ SEVERITIES = ("critical", "high", "medium", "low", "other")
 SBOM = "sbom.cdx.json"
 INDEX_VERSION = 5                  # a good scan older than this indexes its build again
 FINDINGS_INDEX = 2                 # the index the findings and the plans need
+
 # purl types grype matches (pkg:generic and pkg:github it cannot)
 MATCHED_PURLS = {"apk", "cargo", "cocoapods", "composer", "conan", "deb", "gem", "golang",
                  "hackage", "hex", "maven", "npm", "nuget", "pub", "pypi", "rpm", "swift"}

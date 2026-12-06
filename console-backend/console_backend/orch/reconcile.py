@@ -37,6 +37,7 @@ log = logging.getLogger("bits_orchestrator")
 BUILD_SOURCES = {"api", "trigger", "web"}
 ACTIVE = {"created", "waiting_for_resource", "preparing", "pending", "running",
           "scheduled", "manual"}
+
 # A manual job nobody started is finished as far as the build is concerned.
 TERMINAL_JOB = {"success", "failed", "canceled", "skipped", "manual"}
 _VARS = ("COMMUNITY", "PACKAGE", "VERSION", "PLATFORM", "PUBLISH_CVMFS")
@@ -49,6 +50,7 @@ INDEX_GIVE_UP_MS = 6 * 3600 * 1000
 STALE_AFTER = datetime.timedelta(days=3)   # a build job times out after 24 h
 HINT_MAX_AGE_MS = 24 * 3600 * 1000
 MAX_PER_STEP = 50                  # pipelines settled or indexed per pass
+
 # A finished one, again at most daily and a few per pass: whether GitLab still has it.
 RECHECK_DONE_MS = 24 * 3600 * 1000
 RECHECK_DONE_PER_STEP = 5
@@ -230,6 +232,7 @@ def record_pipeline(conn, reader, p):
   variables are read once (they never change). Returns its row."""
   pid = int(p["id"])
   old = conn.execute("SELECT * FROM pipelines WHERE id = ?", (pid,)).fetchone()
+
   # Only what this response carries: the listing has no finished_at, the
   # single-pipeline read does; a field it lacks is kept, not blanked.
   names = {"status": "gl_status", "name": "name", "ref": "ref", "sha": "sha",
@@ -240,6 +243,7 @@ def record_pipeline(conn, reader, p):
     if all(old[k] == v for k, v in fields.items()) and not old["deleted_ms"]:
       return old
     fields["deleted_ms"] = 0                     # GitLab has it (a 404 was not a delete)
+
     # Changed on GitLab: its jobs are looked at again on this pass (a retry
     # makes it running again; a wedged status job after a failed build does not).
     sets = ", ".join("%s = :%s" % (c, c) for c in sorted(fields))
@@ -373,6 +377,7 @@ def _set_outcome(conn, r, outcome, jobs_json, extra=None):
         # jobs already recorded are skipped.
         conn.execute("UPDATE pipelines SET collected_ms = 0 WHERE id = ?", (r["id"],))
       return False
+
     # Finished (or running again): its builds are indexed, and its failures
     # collected, when it ends.
     conn.execute("UPDATE pipelines SET indexed_ms = 0, collected_ms = 0 WHERE id = ?",
@@ -390,6 +395,7 @@ def settle(conn, reader):
   a deleted one (404) is settled from its last known status, any other error
   is tried again on a later pass."""
   now = db.now_ms()
+
   # Running ones at most every RECHECK_MS; any one GitLab changed (or a hint
   # pointed at) now.
   rows = conn.execute(
@@ -533,6 +539,7 @@ def index_cli(conn, store):
         " AND state = 'signed' AND approval_id = ?", (CLI_PIPELINE, r["build_id"], r["approval_id"]))
         for k, _sha in json.loads(b or "[]")})
     arches, packages, top, published = _bom_facts(s3, bucket, keys)
+
     # A BOM not read now is tried again on the next pass, for INDEX_GIVE_UP_MS.
     if len(arches) < len(keys) and db.now_ms() - r["updated_ms"] < INDEX_GIVE_UP_MS:
       continue
@@ -561,6 +568,7 @@ def index(conn, store):
     return 0
   s3, bucket = store
   now = db.now_ms()
+
   # Indexed when it starts or finishes (indexed_ms reset to 0), when a hint
   # points at it, and, while it has no builds yet, every INDEX_RETRY_MS while it
   # runs and until INDEX_GIVE_UP_MS after it finished (checked_ms).

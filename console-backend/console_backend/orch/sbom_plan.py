@@ -219,6 +219,7 @@ def converge(conn, plans):
   for key, uses in seen.items():
     if not any(e for _, _, e in uses):
       continue
+
     # what each line needs: its target, or its own version where it has no open finding
     needs = [e["target"] if e else r["version"] for pl, r, e in uses
              if e or r["ref"] not in pl["_open"]]

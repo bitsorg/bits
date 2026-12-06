@@ -133,6 +133,7 @@ def change(conn, add=None, remove=(), cause=None):
   changes."""
   live = {r["path"]: r["bom_sha256"] for r in conn.execute(
       "SELECT path, bom_sha256 FROM certified WHERE removed_version IS NULL")}
+
   # A member that stays needs no body: _apply reads only those it adds.
   files = {path: (None, sha) for path, sha in live.items() if path not in remove}
   for path, body in (add or {}).items():

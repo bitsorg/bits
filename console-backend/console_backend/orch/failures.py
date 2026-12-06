@@ -69,8 +69,10 @@ _SECRETS = [
     (re.compile(r"(?i)([?&][\w.-]*(?:token|key|secret|password|sig|signature)=)[^&\s\"']+"),
      r"\1<redacted>"),
 ]
+
 # --token x, --password=x (group 1: the run holding the option, 2: up to the value)
 _OPTION = r"(?=[\w-]*--)([\w-]+)([= ]\s*)"
+
 # KEY=value, KEY: value, "key": "value" (environment, YAML, JSON)
 _KEY_VALUE = r"([\w.-]+)([\"']?\s*[=:]\s*)"
 
@@ -157,14 +159,17 @@ _SECTION = re.compile(r"section_(start|end):\d+:[A-Za-z0-9_.-]+(\[[^\][\n]*\])?\
 _FAILED = re.compile(r"BUILD FAILED:\s*(\S+?)@(\S+)")
 _BITS_VERSION = re.compile(r"^\s*bits:\s*(.+?)\s*$", re.M)
 _TRUNCATED = "Job's log exceeded limit"
+
 # bits' logger prefixes each line of an error with its level ("ERROR: ...", or in
 # debug "2026-10-11@09:00:01:ERROR:<pkg>:<version>: ...").
 _LEVEL = re.compile(r"^(?:\d{4}-\d\d-\d\d@\d\d:\d\d:\d\d:)?(?:ERROR|CRITICAL)(?::[^\s:]+){0,3}: ?")
+
 # GitLab runner's own lines after the script: not the failure.
 _RUNNER = re.compile(r"^(Uploading artifacts|Downloading artifacts|Cleaning up|Saving cache|"
                      r"Restoring cache|Running after_script|Job succeeded|(ERROR: )?Job failed: exit code|"
                      r"WARNING: .*(artifact|cache)|[a-z_./-]+: found \d+ matching|"
                      r"Uploading artifacts as|Executing \"step_|Not uploading)", re.I)
+
 # Where bits' failure message ends (its next headings).
 _BLOCK_END = re.compile(r"^\s*(Environment:|Development Packages:|Next Steps|BUILD FAILED:)")
 
@@ -202,6 +207,7 @@ def parse(lines, before=40):
         block.append(nxt)
     excerpt = "\n".join(block).strip("\n") \
         or "\n".join(lines[max(0, i - before):i]).strip("\n")
+
     # A package reported twice (the run summary repeats it): the last one wins.
     found[m.group(1)] = (m.group(1), m.group(2), excerpt, bits_version)
   return list(found.values())
@@ -252,6 +258,7 @@ def key_lines(excerpt, n=5):
       continue
     if in_matched:
       matched.append(ln)
+
   # The real error lines first: with make -j, "make[N]: *** ... Error N" lines
   # would otherwise push them out of the last n.
   errs = [ln for ln in matched if re.search(r"(?i)error|undefined reference|fatal|traceback", ln)
@@ -303,6 +310,7 @@ SEEDS = [
      "A tag moved upstream; bits-store keeps the commit it had, which builds go on using",
      "Nothing for builds; tell the upstream project, or pin the recipe to the commit", 0),
 ]
+
 # New seeds go at the end: a database has had the first *n* of them ("1": the first four).
 FIRST_SEEDS = 4
 

@@ -220,6 +220,7 @@ def _standing(conn, s, n):
   a = approvals.standing_in_force(conn, subject(s["id"]), s["content_sha256"])
   if not a or not set(s["certify_groups"]) <= set(a["groups"]):
     return None, "no standing approval"
+
   # Each build's pre-approval takes a run when it starts: those still waiting count.
   waiting = conn.execute("SELECT COUNT(*) AS n FROM build_queue WHERE requested_by = ? AND certify = 1"
                          " AND state IN ('queued', 'dispatching')", (subject(s["id"]),)).fetchone()["n"]
@@ -269,6 +270,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
     go.append((c, attempt))
   if fired_by == "publish" and go:
     a, why_not = _standing(conn, s, len(go))
+
     # A certifying build takes its run when it starts, one that only publishes now.
     if a and not s["certify"] and not approvals.take_runs(
             conn, a["id"], len(go), {"schedule": subject(s["id"]), "night": night, "trigger": trigger}):

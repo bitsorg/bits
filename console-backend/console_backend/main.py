@@ -42,6 +42,7 @@ except Exception:  # pragma: no cover - environment check only
 settings = config.Settings()
 credstore = credentials.CredentialStore(settings.credentials_path)
 cli_signs = session.CliSignStore()
+
 # Approved pre-approvals live in the orchestrator database when BITS_ORCH_DB is
 # set (they survive a restart; grants and uses are audit events), else in memory.
 preapprovals = orch_approvals.Preapprovals(lambda: settings)
@@ -126,6 +127,7 @@ async def _cors(request: Request, call_next):
     resp = Response(status_code=204)
   else:
     resp = await call_next(request)
+
   # Vary on Origin whether or not this one matched, so a shared cache never
   # serves a CORS/no-CORS response to the wrong origin.
   vary = resp.headers.get("vary")
@@ -235,6 +237,7 @@ BUILD_VALUES = {
                           "PREPUB_NO_PREPARE_LOCK", "PREPUB_PREWARM")}}
 _BUILD_VALUE_RES = {k: re.compile(v, re.ASCII) for k, v in BUILD_VALUES.items()}
 BUILD_VARIABLES = frozenset(BUILD_VALUES) | {"BITS_BUILD_ARGS", "BITS_RUNNER_TAG"}   # checked below
+
 # What the pipeline no longer reads from a trigger (BITS_STRATUM0_URL: the community's
 # config): dropped, as a re-publish of an older build carries them.
 RETIRED_VARIABLES = frozenset(("GIT_THROUGH_STORE", "PIP_THROUGH_STORE", "BITS_STRATUM0_URL"))
@@ -286,6 +289,7 @@ def _checked_build(data, community, ref, variables, op="build"):
   if not authz.is_admin_for(user, community, resolved):
     audit.record("ops_denied", op=op, user=user, community=community, principal="human")
     raise HTTPException(403, "%s is not an admin for community %s" % (user, community))
+
   # The pipeline runs with the ops token (GITLAB_USER_LOGIN is the bot): BITS_CERTIFIER
   # is the human authenticated and admin-checked above (a caller's own value is
   # stripped). BITS_QUEUE_ENTRY is the build queue's own mark of its pipelines.
@@ -364,6 +368,7 @@ async def _ops_pipeline_ctx(request, pid, gone_ok=False):
       raise _forge_failed(e)
   user = data["user"]
   resolved = await run_in_threadpool(_resolved_policy, data["token"])
+
   # A pipeline whose community can't be resolved (no COMMUNITY var — a Pages/push
   # or legacy pipeline in the shared project) authorizes ONLY an overall admin.
   # is_admin_for(user, "", ...) must NOT be used: an empty group falls back to the
@@ -431,6 +436,7 @@ async def ops_variables(pid: str, request: Request):
     variables = await run_in_threadpool(forge.pipeline_variables, pid)
   except forge_ops.ForgeError as e:
     raise _forge_failed(e)
+
   # Trigger-time variables only (never project/group CI variables): the console
   # sets them and passes no credentials that way. Keep it so.
   return JSONResponse(
@@ -583,6 +589,7 @@ def auth_login(return_to: str = ""):
       auth_oidc.authorize_url(settings, state, challenge,
                               max_age=(settings.login_max_age or None)),
       status_code=302)
+
   # Bind the callback to THIS browser (login-CSRF defense). A SameSite=Lax cookie
   # is still sent on the top-level GET return from GitLab; the callback requires it
   # to equal `state`, so an attacker cannot feed a victim a pre-made callback link
@@ -723,6 +730,7 @@ def me(request: Request):
 
 _MAX_BODY = 32 * 1024 * 1024   # 32 MiB cap on a submitted manifest
 _APPROVE_MAX = 256 * 1024      # a request_id + WebAuthn assertion is small
+
 # The CLI store retains the manifest until approval and is reachable
 # unauthenticated, so cap it hard (manifests are KiB/low-MiB JSON) — bounds
 # memory. A per-IP rate limit at the reverse proxy is the belt-and-suspenders.
@@ -879,6 +887,7 @@ async def store_admin_sbom(pipeline: int, request: Request, build: str = ""):
       "SELECT community FROM builds WHERE pipeline_id = ? AND build_id = ?", (pipeline, bid)).fetchone())
   from bits.build.download import get_url_checksum  # the surrounding bits repo's
   url, sub = settings.store_admin_url, "admin:" + data["user"]
+
   # a token per question: one with POST is refused whole by a bits-store before 0.8.8
   sign = lambda caps: _sign_store_token(sub, "admin", caps, store_admin.TOKEN_TTL, "admin",
                                         chained=False, view="sbom")["token"]   # reads only
@@ -983,6 +992,7 @@ async def store_admin_action(action: str, request: Request):
   if action in STEPUP_STORE:     # it removes from the store: a touch of the admin's passkey (SA1)
     stepped_up(request, data, {"store": action, "body_sha256": hashlib.sha256(body).hexdigest()})
   what = {k: str(v)[:500] for k, v in payload.items() if k in store_admin.AUDITED}
+
   # Its token is an event of the audit chain, with what it is for: before the action.
   out = await run_in_threadpool(_sign_store_token, "admin:" + data["user"], "admin",
                                 [("PUT", "/_admin/" + action)], store_admin.TOKEN_TTL, "admin",
@@ -1341,6 +1351,7 @@ async def cli_request(request: Request):
   cli_signs.put(req_id, {"digest": digest, "challenge": _new_challenge(digest),
                          "groups": groups, "manifest": body, "code": code, "addr": addr,
                          "status": "pending", "envelope": None, "signed_by": None})
+
   # The caller (CLI) builds the approve URL itself from the backend URL it already
   # connected to (its --console arg) + /approve?approve=<request_id>. The backend
   # does NOT construct it: that avoids trusting a proxied Host header and needs no
@@ -1384,6 +1395,7 @@ async def cli_approve(req_id: str, request: Request):
     raise HTTPException(400, "expected {assertion, code}")
   if not cli_signs.get(req_id):
     raise HTTPException(400, "unknown or already-handled request")
+
   # The policy (with the service token: no approver token on this path) before the
   # request is read again, so the section from get to the claim below has no await.
   resolved = await run_in_threadpool(_resolved_policy, None)
@@ -1397,6 +1409,7 @@ async def cli_approve(req_id: str, request: Request):
   if not found:
     raise HTTPException(400, "unknown credential")
   user, cred = found
+
   # Re-check admin from the passkey's user.
   denied = [g for g in req["groups"] if not authz.is_admin_for(user, g, resolved)]
   if denied:
@@ -1404,6 +1417,7 @@ async def cli_approve(req_id: str, request: Request):
                  denied=denied, principal="human", via="cli")
     raise HTTPException(403, "%s is not a community admin for: %s"
                         % (user, ", ".join(denied)))
+
   # Claim before the first await so concurrent approves can't both sign. The
   # section above (get -> user_for -> is_admin_for) is all synchronous,
   # so under the single-threaded event loop it runs to here atomically — keep it
@@ -1464,6 +1478,7 @@ async def preapprove_request(request: Request):
       raise ValueError
     build_id = str(bid).strip()
     groups = payload.get("groups")
+
     # At least one group: with none the admin check passes for anyone, and the
     # record blocks the build's real pre-approval (409) for its lifetime.
     if not _valid_build_id(build_id) or not isinstance(groups, list) or not groups \
@@ -1479,6 +1494,7 @@ async def preapprove_request(request: Request):
                  principal="human")
     raise HTTPException(403, "%s is not a community admin for: %s"
                         % (user, ", ".join(denied)))
+
   # Don't let a fresh request silently replace a live approval of the build.
   existing = await _pa(preapprovals.get, build_id)
   if existing and existing["status"] == "approved":
@@ -1486,6 +1502,7 @@ async def preapprove_request(request: Request):
   creds = credstore.get(user)
   if not creds:
     raise HTTPException(400, "no passkey enrolled; enrol first")
+
   # No manifest yet: the passkey signs the build and its groups (and a nonce), so
   # the record can be checked against its assertion later (verify_binding).
   nonce = secrets.token_bytes(16)
@@ -1517,6 +1534,7 @@ async def preapprove_approve(request: Request):
   user = data["user"]
   if req["user"] != user:
     raise HTTPException(403, "pre-approval belongs to another user")
+
   # Re-check admin now (close the revoke-within-window gap).
   resolved = await run_in_threadpool(_resolved_policy, data["token"])
   denied = [g for g in req["groups"] if not authz.is_admin_for(user, g, resolved)]
@@ -1539,12 +1557,14 @@ async def preapprove_approve(request: Request):
                  reason="approval_failed", principal="human")
     raise HTTPException(403, "approval verification failed")
   credstore.update_sign_count(user, cred_id, new_count)
+
   # Re-fetch the live record: a concurrent request could have replaced it (or a
   # second approve already flipped it) during the verify await. Only flip if it is
   # still the same pending record for this user.
   live = await _pa(preapprovals.get, build_id)
   if not live or live["status"] != "pending" or live.get("user") != user:
     raise HTTPException(409, "pre-approval changed during approval; retry")
+
   # Stored with the assertion that approved it; refused if another approval
   # of this build landed meanwhile.
   if not await _pa(preapprovals.approve, build_id,
@@ -1582,6 +1602,7 @@ def _short(secret):
 
 _GROUP_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _HEX64_RE = re.compile(r"[0-9a-f]{64}")
+
 # CLI keys are deterministic <defaults label>-<12 hex> build_ids, never a console
 # (numeric) pipeline id, so the two flows can't touch each other's records.
 _CLI_BUILD_ID_RE = re.compile(r"[A-Za-z0-9._-]+-[0-9a-f]{12}")
@@ -1615,6 +1636,7 @@ def _parse_cli_preapproval(payload):
       if not (isinstance(h, str) and h.isascii() and h.isalnum() and len(h) <= 64
               and sha and _HEX64_RE.fullmatch(sha)):
         raise ValueError
+
       # who uploaded the object, when not this build: shown, and bound as it is
       by = e.get("stored_by") or ""
       if not (isinstance(by, str) and by.isprintable() and len(by) <= 128):
@@ -1668,6 +1690,7 @@ async def cli_preapprove_request(request: Request):
   existing = await _pa(preapprovals.get, build_id)
   if existing and existing["status"] == "approved":
     raise HTTPException(409, "build %s is already pre-approved" % build_id)
+
   # The passkey signs exactly what is approved (and a nonce: verify_binding).
   nonce = secrets.token_bytes(16)
   challenge = orch_approvals.bound_challenge(
@@ -1732,6 +1755,7 @@ async def cli_preapprove_approve(req_id: str, request: Request):
   if not found:
     raise HTTPException(400, "unknown credential")
   user, cred = found
+
   # Claim before the first await (synchronous above), as cli_approve does.
   req["status"] = "approving"
   try:

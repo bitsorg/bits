@@ -53,6 +53,7 @@ from .. import store_admin
 
 log = logging.getLogger("bits_orchestrator.certifier")
 KIND = "certify"
+
 # A build of no pipeline (made with the CLI, certified by its CLI pre-approval)
 # and a withdrawal have pipeline 0 in certify_runs; a withdrawal's build is
 # "set@<version>", which no bits build id can be.
@@ -62,9 +63,11 @@ WITHDRAWAL_PREFIX = "set@"
 
 def _is_withdrawal(row):
   return row["pipeline_id"] == NO_PIPELINE and str(row["build_id"]).startswith(WITHDRAWAL_PREFIX)
+
 # Re-signing an architecture's manifest without the BOMs the certified set has
 # removed: it only takes trust away, so it needs no pre-approval.
 WITHDRAW = "withdraw"
+
 # Taking a build's BOMs out of the set the worker owns (M8b); the withdrawals
 # then re-sign the manifests without them.
 DECERTIFY = "decertify"
@@ -197,6 +200,7 @@ def trigger(conn, settings, console):
           " FROM builds b JOIN pipelines p ON p.id = b.pipeline_id LEFT JOIN certify_runs c ON"
           " c.pipeline_id = b.pipeline_id AND c.build_id = b.build_id AND c.arch = '*'"
           " WHERE b.recorded_ms >= ? AND ")
+
   # A new one while its pipeline runs or succeeded, or failed after handing it over
   # (its publish refused, say) within its wait or pre-approved; one waiting is refused
   # in the end, whatever the pipeline did. Not one of a cancelled pipeline.
@@ -275,6 +279,7 @@ def _consider(conn, settings, console, r):
   if str(variables.get("CERTIFY") or "").strip().lower() != "true":
     _decide(conn, pid, bid, "skipped", "certification not requested", event=False)
     return 0
+
   # With the queue, the console starts every build: one started in GitLab by hand
   # had variables the console never checked.
   entry = build_queue.started(conn, {"id": pid, "variables": r["variables"]}) \
@@ -302,6 +307,7 @@ def _consider(conn, settings, console, r):
     return 0
   remote = str(cfg.get("certify_manifests_remote") or "").strip() or DEFAULT_REMOTE
   project = settings.orch_manifests_project
+
   # (A numeric project id cannot be compared with a remote's path.)
   if project and not project.isdigit() and _project_of(remote) != project.strip("/"):
     _decide(conn, pid, bid, "skipped", "certified into %s, not %s" % (remote, project))
@@ -314,6 +320,7 @@ def _consider(conn, settings, console, r):
   def signing(conn, _row):
     _upsert(conn, pid, bid, "*", "signing", "", approval_id=pre["id"],
             approver=pre["approver"])
+
   # One action a build; a refused or failed one is asked again under its newer approval.
   again = r["decided"] in ("refused", "failed")
   key = "certify:%d:%s" % (pid, bid) + (":%d" % pre["id"] if again else "")
@@ -443,6 +450,7 @@ def cli_boms(store, bid, approval):
     if arch in run:
       raise Refused("two store BOMs of build %s for %s in one run" % (bid, arch))
     run[arch] = (key, doc)
+
   # (arch, hash, sha256[, stored_by]): who uploaded each, when the approval bound it
   bound = {(a, h, sha, *rest[2:3]) for a, h, sha, *rest in json.loads(approval["packages"] or "[]")}
   by = all(len(t) == 4 for t in bound)
@@ -579,6 +587,7 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
         doc = dict(doc, packages=[e for e in doc.get("packages") or []
                                   if not (isinstance(e, dict) and str(
                                       e.get("package") or "").lower() in gone)])
+
       # Who certified it and when, in the set's copy: each package's approval
       # chain (bits certify). Certified again: the set's stamp, unchanged.
       stamp = {"certified_by": [approver], "certified_at": certify.now_iso()}
@@ -682,6 +691,7 @@ def _sign_and_write(conn, settings, store, row, sign=None, writer=None):
         raise Refused("not signed without a pre-approval: %s" % why)
     else:
       resolved = authz.resolved_admin_policy(settings, None)
+
       # The build's group; a run made before it was recorded: every group, as then.
       mine = [row["grp"]] if row["grp"] else groups
       denied = [g for g in mine if not authz.is_admin_for(row["approver"], g, resolved)]
@@ -706,6 +716,7 @@ def _sign_and_write(conn, settings, store, row, sign=None, writer=None):
     if kid is None or kid != row["key_id"]:
       raise Refused("the signature over the %s manifest does not verify by key %s"
                     % (arch, row["key_id"]))
+
     # Kept at once: a failed write retries with this signature, not a new one.
     with db.transaction(conn):
       conn.execute("UPDATE certify_runs SET signature = ?, signed_ms = ?, updated_ms = ?"
@@ -721,6 +732,7 @@ def _sign_and_write(conn, settings, store, row, sign=None, writer=None):
       writer = credproxy.s3_writer(settings)[0]
     bucket = store[1]
     key = "%s-%s.json" % (write_prefix(settings), arch)
+
     # The manifest first, then its signature. In between, a reader sees the
     # new manifest with the old signature, which does not verify: it fails
     # closed, never trusts other bytes.
@@ -778,6 +790,7 @@ def run(params, deps):
           for arch, body, fields in todo:
             if arch in keep:
               continue
+
             # New bytes: no signature of an earlier run of this arch.
             _upsert(conn, pid, bid, arch, "signing", "", manifest=body,
                     approval_id=a["id"], approver=a["approver"], signature=None,
@@ -798,6 +811,7 @@ def run(params, deps):
       if isinstance(e, (Refused, actions.Defer)):
         raise
       from .. import signproxy
+
       # The store, GitLab, a proxy (an unreachable socket is an OSError,
       # a failed proxy call a RuntimeError) or signing not configured yet.
       if (shadow.transient(e) or shadow._transient_cause(e)
@@ -916,6 +930,7 @@ def removal_only(settings, store, arch, body, conn=None):
   if extra:
     return ("it would add %d entr(y/ies) (%s), or change more than the group of one"
             % (len(extra), ", ".join(extra[:5])))
+
   # An entry kept as signed keeps its approvals or fewer (one signed before chains
   # were: any; a regrouped one: its group's BOM in the set certifies it, with its chain).
   chains = {_ident(e): _list(e["approvals"]) for e in olds if "approvals" in e}
@@ -946,6 +961,7 @@ def withdrawals(conn, settings, now=None):
             "SELECT 1 FROM certified WHERE arch = ? AND removed_version > ? AND"
             " removed_version <= ? LIMIT 1", (arch, sv, version)).fetchone() is None:
       continue
+
     # Re-signing from the set would drop a build being certified now, or one
     # certified a moment ago that is not in the set yet: wait for those (a
     # build not in the set a day later was not taken in, and is dropped).
@@ -955,6 +971,7 @@ def withdrawals(conn, settings, now=None):
             " certified s WHERE s.build_id = c.build_id AND s.arch = c.arch))) LIMIT 1",
             (arch, NO_PIPELINE, now - WAIT_MS)).fetchone():
       continue
+
     # Asked for again when it failed (a few times): a removal must not stay trusted.
     failed = conn.execute("SELECT COUNT(*) FROM actions WHERE kind = ? AND subject = ? AND"
                           " state = 'failed'", (WITHDRAW, "withdraw:%s:%d" % (arch, version))
@@ -1050,6 +1067,7 @@ def run_withdraw(params, deps):
   sign, writer = getattr(deps, "sign", None), getattr(deps, "writer", None)
   arch, version = _name(params["arch"], "architecture"), int(params["set_version"])
   bid = WITHDRAWAL_PREFIX + str(version) + ("-" + params["refresh"] if params.get("refresh") else "")
+
   # Made from the set as it is when it runs, not as it was when requested: a
   # build the set took in meanwhile must stay in.
   version = certified.current(conn)[0] or version
@@ -1564,6 +1582,7 @@ class Certifier(threading.Thread):
                                    DECERTIFY_PACKAGE})
             failed_actions(conn)
             repair(conn, self.settings, deps.store(), getattr(deps, "writer", None))
+
             # Until M8b: compared with the CI's certifications.
             if not self.settings.orch_owns_set:
               from . import canary

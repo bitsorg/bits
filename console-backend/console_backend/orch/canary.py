@@ -92,6 +92,7 @@ def record_ci(conn, settings, cert_pid, sha, before, new_root, old_root, parsed)
         continue
       rows.append((cert_pid, pid, bid, arch, content_digest(doc), sha, before or "",
                    db.now_ms()))
+
     # (A savepoint: a failed insert leaves the shadow's transaction as it was.)
     conn.execute("SAVEPOINT canary_ci")
     try:
@@ -156,6 +157,7 @@ def match(conn, settings, now=None):
                     {"pipeline": p["pipeline_id"], "build_id": p["build_id"],
                      "arch": p["arch"], "certification": p["certification"]})
     n += 1
+
   # The CI certifying the same build again: the worker's was compared already.
   for r in conn.execute(
           "SELECT o.certification, o.build_id, o.arch FROM ci_outputs o WHERE o.compare = ''"

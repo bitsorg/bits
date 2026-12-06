@@ -241,6 +241,7 @@ class GitLabForge:
         return r
       r.close()
       nxt = urljoin(url, r.headers["Location"])
+
       # The token only to the API's own scheme and host (the credentials
       # proxy rewrites its upstream's redirects to itself).
       here, there = urlsplit(self._api), urlsplit(nxt)

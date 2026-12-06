@@ -776,6 +776,7 @@ async def build_sbom(pipeline: int, request: Request, format: str = "cyclonedx",
     raise HTTPException(400, "format is one of: %s" % ", ".join(sorted(SBOM_FILES)))
   if vulnerabilities and format != "cyclonedx":
     raise HTTPException(400, "vulnerabilities come with the CycloneDX SBOM only")
+
   # The pipeline's community (its builds' too) first: what it published is theirs to know.
   mine = await _debug_scope(data)
   community = await run_in_threadpool(_read, lambda conn: (conn.execute(
@@ -1200,6 +1201,7 @@ async def ci_store_token(request: Request):
       raise _Refused("not a build pipeline of a community")
     if entry == "dispatching":       # GitLab's answer lost: the worker's next pass adopts it
       raise HTTPException(503, "pipeline %d is still being dispatched: retry the job" % pid)
+
     # its variables name any community: only one the console checked counts
     if entry is None:
       raise _Refused("not a build the console dispatched")
@@ -1871,6 +1873,7 @@ async def standing_request(request: Request):
   creds = m.credstore.get(data["user"])
   if not creds:
     raise HTTPException(400, "no passkey enrolled; enrol first")
+
   # The passkey signs exactly this binding (plus a fresh nonce); the record keeps
   # both, so the approval can be checked again later (approvals.verify_binding).
   nonce = secrets.token_bytes(16)
@@ -1961,6 +1964,7 @@ async def revoke_approval(approval_id: int, request: Request):
   if r is None:
     raise HTTPException(404, "no such approval")
   groups = json.loads(r["groups"])
+
   # Its approver, an admin of every one of its groups, or an overall admin. A
   # pre-approval declared with no groups is for its approver and overall admins
   # only (all([]) would let anyone).

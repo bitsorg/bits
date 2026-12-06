@@ -339,6 +339,7 @@ def _approval_of(conn, entry):
                        (entry["id"],)).fetchone()
     r = run and _active(conn, "standing", standing_subject(entry["requested_by"],
                                                            run["content_sha256"]))
+
     # The pipeline names its certifier when it is queued: that approver's approval only.
     named = {v.get("key"): v.get("value") for v in json.loads(entry["variables"])
              if isinstance(v, dict)}.get("BITS_CERTIFIER")

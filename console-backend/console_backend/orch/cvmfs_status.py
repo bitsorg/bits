@@ -53,6 +53,7 @@ def _built(store, keys, package):
     return "", "", ""
   rev = str(entry.get("revision") or "")
   vdir = "%s-%s" % (entry.get("version"), rev) if rev else str(entry.get("version"))
+
   # The build's arch as the CI job named it; older BOMs record the host's.
   own = str(entry.get("effective_architecture") or bom.get("effective_architecture") or "")
   return build_architecture(boms) or own, vdir, own
@@ -124,6 +125,7 @@ def step(conn, forge, store):
         return 0
       if not isinstance(exc, ValueError):
         raise
+
       # Never overwrite a document that cannot be read: it holds the history.
       raise RuntimeError("%s in the package registry is not JSON" % FILE)
     if new:

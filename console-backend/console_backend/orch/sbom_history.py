@@ -145,6 +145,7 @@ def snapshot(conn, now=None):
       break
     todo.append((key, bids))
     n += len(bids)
+
   # Counted before the write lock is taken (today's again each pass of a backfill).
   got = counts(conn, {b: builds[b][0] for _, bids in list(latest.items()) + todo for b in bids}, now=now)
   blind = _blind(conn)

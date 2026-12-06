@@ -34,6 +34,7 @@ from . import store as store_page_view
 
 HELPER_SOCKET = os.environ.get("BITS_ADMIN_HELPER_SOCKET", "/run/bits-admin-helper/helper.sock")
 CODE_FILE = os.environ.get("BITS_ADMIN_CODE_FILE", "/run/bits-admin/setup-code")
+
 # Left by sudo make admin-reset: at start, the setup code works again for CODE_TTL.
 RESET_FILE = os.environ.get("BITS_ADMIN_RESET_FILE", "/run/bits-admin/reset")
 ORIGINS = [o.strip().rstrip("/") for o in

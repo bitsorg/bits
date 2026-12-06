@@ -263,6 +263,7 @@ def _runs(conn, settings, console, store, new_root, old_root, job, parsed, key_i
   archs = sorted({shadow._bom_arch(json.dumps(d)) or "?" for _k, d, _x in boms.values()})
   if "?" in archs:
     raise Refuse("a store BOM whose architecture the CI cannot tell")
+
   # The tree the CI certified (its deletions applied), the build's files
   # replaced by the store's copies.
   root = os.path.join(os.path.dirname(os.path.abspath(new_root)) + ".replay", "manifests")

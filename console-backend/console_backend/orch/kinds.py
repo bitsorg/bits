@@ -71,6 +71,7 @@ class Deps:
   # keyed client of one store apart. New store keys (not the proxy's): at a restart.
   _stores = {}
   _store_lock = threading.Lock()     # the shadow thread shares it; boto3 clients
+
                                      # must not be created by two threads at once
 
   def store(self):
@@ -101,6 +102,7 @@ class Deps:
       key = ("keys", self.settings.orch_s3_endpoint, url)
       if key not in Deps._stores:
         from bits.store.sync import remote_from_url
+
         # Read only: no write store ("", not None, which the S3 backend cannot take).
         r = remote_from_url(url, "", "", tempfile.gettempdir())
         Deps._stores[key] = (r.s3, r.remoteStore)
@@ -114,6 +116,7 @@ def _anonymous_client(settings):
   import boto3
   from botocore import UNSIGNED
   from botocore.config import Config
+
   # Its own session: the default one is not safe to share between threads.
   return boto3.session.Session().client(
       "s3", endpoint_url=endpoint, region_name=settings.orch_s3_region,

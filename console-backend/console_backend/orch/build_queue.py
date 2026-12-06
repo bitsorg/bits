@@ -634,6 +634,7 @@ def dispatch(conn, forge, hs, then=None):
         continue
       _host_found(conn, r)
       pick = (free(arch) or [None])[0]
+
     # A pipeline routed to this architecture and not on a runner yet will
     # take one of its free hosts: those stay free for it.
     if pick is None or (arch and len(free(arch)) <= waiting.get(arch, 0)):

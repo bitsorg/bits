@@ -102,6 +102,7 @@ def check(p, community):
   """The stored fields of a schedule from the request *p*, or Invalid."""
   if not isinstance(p, dict):
     raise Invalid("expected a JSON object")
+
   # community_dir: the community's directory in the console (communities/<dir>/).
   s = {"community": community.strip().lower(), "community_dir": community.strip()}
   if not _DIR.fullmatch(s["community_dir"]):
@@ -153,6 +154,7 @@ def check(p, community):
   s["extra_build_args"] = _text(p, "extra_build_args", _ARGS, "bits build arguments without quotes")
   if re.search(r"(^|\s)--defaults(=|\s|$)", s["extra_build_args"]):
     raise Invalid("extra_build_args: give the defaults in defaults (the build job resolves its CVMFS target with them)")
+
   # What the nights' builds will give bits (nightlies.build_args), as their pipeline checks it
   chains = ["::".join(filter(None, (c, s["defaults"]))) for c in s["variants"] or [""]]
   words = [w for c in chains if c for w in ("--defaults", c)]
@@ -170,6 +172,7 @@ def check(p, community):
   s["days"] = days
   s["time"] = _text(p, "time", _TIME, "HH:MM")
   s["nightly"] = _flag(p, "nightly", True)
+
   # A client that predates on_commit: a watch list builds, as it did.
   s["on_commit"] = p.get("on_commit", "build" if s["watch"] else "")
   if s["on_commit"] == "publish":
@@ -190,6 +193,7 @@ def check(p, community):
   if not (s["nightly"] or s["on_commit"] or s["publish"]):
     raise Invalid("nightly, on_commit, publish: turn on at least one")
   s["certify"], s["cvmfs"] = _flag(p, "certify"), _flag(p, "cvmfs")
+
   # How the builds reach CVMFS, as the Build dialog sends it; "" each: the build
   # job's default (ingest) and the community's direct-S3 default.
   s["publish_path"] = "" if p.get("publish_path") is None else p["publish_path"]
@@ -202,6 +206,7 @@ def check(p, community):
   if d3 == "true" and s["publish_path"] == "staged":
     raise Invalid("direct_s3: only on the ingest paths (ingest, ingest-batch)")
   s["direct_s3"] = d3
+
   # Whether this schedule's publishes may REPLACE a package another build put at
   # the same path with a different hash. Needed by a rotating nightly layout,
   # whose {day} path is rebuilt every week. "" leaves the community's default.
@@ -236,6 +241,7 @@ def content_sha256(s):
   for k in ("variants", "publish", "release_view"):   # only when set: older schedules keep their hash
     if s.get(k):
       content[k] = s[k]
+
   # Replacing counts only when ON: the capability moves the hash (so an approver
   # sees it), turning it explicitly OFF does not cost the slot its approval.
   if s.get("replace_on_conflict") == "true":
@@ -400,6 +406,7 @@ def update(conn, sid, s, user, revision):
     if revision != old["revision"]:
       raise Conflict("changed since: revision %d, not %d" % (old["revision"], revision))
     _taken(conn, s, sid)
+
     # Who claims the development head: whoever turned it on (sbom_scan.head_claims says so).
     head_by = (old["head_by"] if old["head"] else user) if s["head"] else ""
     cols, vals = _store(conn, dict(s, enabled=old["enabled"], community_dir=old["community_dir"],

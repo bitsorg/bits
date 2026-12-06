@@ -31,6 +31,7 @@ def _uv(settings):
 def registration_options(settings, user, existing):
   """Return ``(options_json, challenge_bytes)`` for navigator.credentials.create."""
   uv = _uv(settings)
+
   # residentKey=required: the passkey MUST be discoverable, because the
   # cross-device approve page offers it without naming the user (usernameless
   # get() with empty allowCredentials). Required (not preferred) fails fast at

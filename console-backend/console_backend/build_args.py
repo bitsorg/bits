@@ -12,12 +12,14 @@ import sys
 _WORD = re.compile(r"[A-Za-z0-9._+-]{1,200}")
 _LIST = re.compile(r"[A-Za-z0-9._+-]{1,200}(,[A-Za-z0-9._+-]{1,200}){0,50}")
 _SEGMENT = r"([A-Za-z0-9][A-Za-z0-9._+-]{0,299})?"       # a CVMFS path segment ({day}, {release}, ...)
+
 # A defaults variable, exported to the build and its init.sh: none a program reads
 # in lower case (curl's, pip's, git's proxies; zsh's tied path variables).
 _SET = re.compile(r"(?!(path|cdpath|fpath|manpath|module_path|mailpath)=|[a-z0-9_]*_proxy=)"
                   r"[a-z][a-z0-9_]{0,99}=" + _SEGMENT)
 _ANNOTATE = re.compile(r"[A-Za-z0-9._+-]{1,200}=[A-Za-z0-9._+:@%^-]{0,300}")
 DEFAULTS_CHAIN = re.compile(r"[A-Za-z0-9._+-]{1,100}(::[A-Za-z0-9._+-]{1,100}){0,10}")
+
 # A recipe repository a build may clone (BITS_EXTRA_REPOS), as bits-setup.sh allows.
 RECIPE_REPO = re.compile(r"https://(github\.com|gitlab\.cern\.ch|gitlab\.com)/[A-Za-z0-9._~/-]+"
                          r"(@(?!-)[A-Za-z0-9._/-]+)?")

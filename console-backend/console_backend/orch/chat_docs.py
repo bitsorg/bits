@@ -51,6 +51,7 @@ MAX_FILE = 2 * 1024 * 1024
 MAX_LISTING = 32 * 1024 * 1024
 MAX_FILES = 100           # markdown files of one repository, at most
 MAX_PAGES = 50            # of a GitLab tree (100 entries each)
+
 # Not docs for users: licences, others' code, plans (ROADMAP: what does not exist
 # yet), instructions for coding agents (AGENTS); and TASKS, only links to the docs.
 SKIP = re.compile(r"(^|/)(vendor|node_modules|third_party|\.github)/"
@@ -119,6 +120,7 @@ def _site_gitlab(gitlab, host):
   if not (api and token):
     return None                         # read as anyone, as before
   q = lambda x: urllib.parse.quote(str(x), safe="")
+
   # through the credentials proxy encoded twice: it decodes the path once (forge_ops._seg)
   return api, {"PRIVATE-TOKEN": token}, (lambda x: q(q(x))) if gitlab[2] else q
 
@@ -245,6 +247,7 @@ def _list_gitlab(session, repo, gitlab=None):
   else:
     raise ValueError("more than %d pages" % MAX_PAGES)
   q = lambda x: urllib.parse.quote(x, safe="/")
+
   # the site's: its ref one segment (feature/x as feature%2Fx), as its API reads need
   ref = urllib.parse.quote(branch, safe="") if site else q(branch)
   return {"%s/-/raw/%s/%s" % (repo, ref, q(p)): b for p, b in _markdown(paths)}
@@ -263,6 +266,7 @@ def expand(conn, session, sources, errors, down, now, every_s, token="", github=
     kept = json.loads(row["files"]) if row else {r[0]: r[1] for r in conn.execute(
         "SELECT source, blob FROM chat_sources WHERE substr(source, 1, ?) = ?",
         (len(src) + 1, src + "/"))}
+
     # As SKIP is now: a file listed before it was skipped leaves the index too.
     kept = {s: b for s, b in kept.items() if not SKIP.search(s)}
     host = host_of(src)
@@ -381,6 +385,7 @@ def refresh(conn, sources, session=None, every_s=3600, now=None, token="", githu
   ensure(conn)
   fixed_now = now
   now = now or db.now_ms()
+
   # float(): a time once stored as "….0" (every_s a float) stopped every pass.
   if now < float(reconcile._kv_get(conn, "chat.docs.next_ms", "0") or 0):
     return 0

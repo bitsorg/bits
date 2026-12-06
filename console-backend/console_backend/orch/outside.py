@@ -355,6 +355,7 @@ def recover(conn, client, who, page=1000, mirror=None):
   for r in rows:
     kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
   from . import certified
+
   # What the set gained comes from the mirror, not from these events alone: the
   # outside copy's token could otherwise add to what the worker signs.
   try:
