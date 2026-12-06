@@ -428,8 +428,8 @@ statement are in that patch.
 |---|---|
 | 9.1 | The naming rule (snake_case; classes CapWords; constants UPPER_SNAKE) in `AGENTS.md`, next to the indentation rule, which now says 2 spaces throughout. **Done** |
 | 9.2 | Renames, one patch per area: the commands' functions (`bits_<command>`, the tables above), the build, the SCM methods, the recipes, the rest; 116 functions and methods, every use in the code, the tests, comments and messages. `bits_helpers.utilities` keeps `yamlLoad` and `yamlDump`. Not renamed: the store client's `remoteStore` and `writeStore`, which mirror the option destinations `args.remoteStore` and `args.writeStore` and go with them. **Done** |
-| 9.3 | Comments: the blocks above 5 lines first, longest first, one module per patch, comments only. Then the long docstrings. A test keeps new blocks short |
-| 9.4 | Lint, one rule at a time, each green before the next: `F401`, `F841`, then naming, blind `except`, `print` |
+| 9.3 | Comments: an empty line above each block (706 added); shortening the old ones dropped, it lost context. The rule is in AGENTS.md. **Done** |
+| 9.4 | Lint, one rule at a time, each green before the next: `F401` (**done**: 88 removed, rule on), `F841`, then naming, blind `except`, `print` |
 | 9.5 | Scripts: as few as possible beside `bits` (table below), one script per patch, each with a CHANGELOG line. `bitsDeps`, `bitsDoctor`, `pb` and `bitsModules` are removed; `aliBuild` and `bitsBuild` stay; `bitsStore` is step 9.6. No other repository, the Debian packaging or the documentation names a removed script. **Done** |
 | 9.6 | `bitsStore` (bash, 1,272 lines, of which 1,190 were Python in a heredoc): the Python is `bits.store.command`, moved as it was; importing it reads nothing (`configure()`); it finds the keys file and the store itself; `bits store` runs it as the other commands run theirs; the script is removed. **Done** |
 | 9.7 | `bits` (bash, 1,295 lines): what is not environment set-up moves to Python, one subcommand per patch |
