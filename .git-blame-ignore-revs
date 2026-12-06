@@ -1,0 +1,16 @@
+# Commits that only re-indent: git blame skips them with
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+1562f1da09b17776cf9fc1fa9db71c82f8ebbad0 # src/bits (the modules outside packages) is indented by 2 spaces
+4206451abacd1ce076379621fa0b99d793fe0e0a # src/bits/build is indented by 2 spaces
+19c4080c81c8495398b18ae5005b190ce5a344e9 # src/bits/commands is indented by 2 spaces
+1461a83d75947420545c1b8ab3fe33b0649dc101 # src/bits/compliance is indented by 2 spaces
+5d662318ec38c0a9ed74e6dc012adc7ab391aaf6 # src/bits/cvmfs is indented by 2 spaces
+16dcf1252efbc124630f582c8a692c4c705e1df8 # src/bits/monitoring is indented by 2 spaces
+779d338778d6e01c093257ee47c95b9c566673d2 # src/bits/overlay is indented by 2 spaces
+059945e043b32c47d770d14e9debcdb1e0427873 # src/bits/recipes is indented by 2 spaces
+5a595f93eed1c9af7877de2434f876cc0399bb2e # src/bits/scm is indented by 2 spaces
+f01a4f793af28bd0d59321a24e6816762fb21337 # src/bits/store is indented by 2 spaces
+c6e6d901842d77a794037c629fe67435469b774d # src/bits/trust is indented by 2 spaces
+c7ac4decda928614bd755f59340e004e96ee580a # console_backend (top level, chat-eval) is indented by 2 spaces
+8cde51524be7b4cde66a83ec46e026120c279406 # console_backend/admin is indented by 2 spaces
+a6fe3cf98fe95b91b6a7145c22407a9897d856bb # console_backend/orch is indented by 2 spaces
