@@ -82,13 +82,16 @@ extend-exclude = ["console-backend/console_backend/vendor"]
 [tool.ruff.lint]
 # Real-bug rules: syntax errors (E9), bad comparisons/asserts (F63), misplaced
 # statements (F7), undefined names (F82), unused imports (F401) and unused local
-# variables (F841), and naming that is settled (N802, N812, N814, N815, N816).
-# More rules are added one at a time, each after the tree is clean.
+# variables (F841), and naming (N802, N803, N806, N812, N814, N815, N816).
+# Left off on purpose: N818 (the public BitsError family is Refused, Retry,
+# Defer...), BLE001 (274 deliberate blind excepts, guarded by
+# tests/test_exits_and_handlers.py), T201 (238 print calls are the CLI's output,
+# guarded by tests/test_direct_output.py).
 # WARNING: do NOT run `ruff check --fix` blindly on this tree: F401 strips
 # import-for-side-effect probes (e.g. `import psutil` in args.py), which carry
 # an explicit `# noqa: F401`.
 select = ["E9", "F63", "F7", "F82", "F401", "F841",
-          "N802", "N812", "N814", "N815", "N816"]
+          "N802", "N803", "N806", "N812", "N814", "N815", "N816"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests keep their own style: test names mirror what they test, short module aliases.

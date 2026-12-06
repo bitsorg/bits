@@ -142,7 +142,7 @@ jobs:
 
   # Lint with ruff (issue #59). CHECK-ONLY: the ruleset is in pyproject.toml
   # [tool.ruff.lint]: real bugs (E9/F63/F7/F82), unused imports and variables
-  # (F401/F841) and settled naming (N802/N812/N814/N815/N816). It does NOT run
+  # (F401/F841) and settled naming (N802/N803/N806/N812/N814/N815/N816). It does NOT run
   # `ruff format` (a separate flag-day) and does NOT `--fix`.
   lint:
     name: lint (ruff)
