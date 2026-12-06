@@ -23,6 +23,11 @@ from bits.log import error, warning, debug, info
 from bits.checksum import check_file
 from bits.files import write_atomic
 import json
+import subprocess
+from http.client import HTTPException
+from urllib.error import HTTPError
+import shutil
+import shlex
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +147,7 @@ def packCheckout(tempdir, dest, *exports):
       where the code is checked out in a temporary directory and then tarred
       up.
   """
-  import subprocess      # no shell: dest and the export name come from the URL
+  # no shell: dest and the export name come from the URL
   r = subprocess.run(["tar", "-zcf", dest, "--"] + list(exports), cwd=tempdir,
                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
   if r.returncode:
@@ -221,8 +226,6 @@ def fetch_fresh(url, dest_dir, name, work_dir=None):
 def _http_get(url, headers, timeout=60):
   """``(status, body, etag)`` for a GET of *url*; 304 gives no body. Raises
   OSError on any other failure."""
-  from http.client import HTTPException
-  from urllib.error import HTTPError
   try:
     resp = urlopen(Request(url, headers=headers), timeout=timeout)
     with resp:
@@ -359,7 +362,6 @@ def downloadGit(source, dest, work_dir):
   if "submodules" in args:
     steps.append(["git", "submodule", "update", "--recursive", "--init"])
   steps.append(["find", ".", "!", "-path", args["filter"], "-delete"])
-  import subprocess
   for step in steps:
     # bits' own git, not recipe code: the user's agent or credentials (private repositories)
     r = subprocess.run(step, cwd=exportpath, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -370,7 +372,6 @@ def downloadGit(source, dest, work_dir):
   for name in (".git", ".gitattributes", ".gitignore"):
     target = join(exportpath, name)
     if os.path.isdir(target) and not os.path.islink(target):
-      import shutil
       shutil.rmtree(target)
     elif os.path.lexists(target):
       os.unlink(target)
@@ -514,8 +515,6 @@ def downloadPip(source, dest, work_dir):
   if not re.fullmatch(r"pip(3(\.[0-9]+)?)?", basename(pip)) or basename(pip) != pip and not os.path.isabs(pip):
     warning("Refusing pip source %s: pip=%s is not pip, pip3 or an absolute path to one", source, pip)
     return False
-  import shlex
-  import subprocess
   from bits.cmd import credential_free_env   # an sdist's build code runs here
   env = dict(credential_free_env(), **{k: v for k, v in os.environ.items()   # pip's own:
              if k.startswith("PIP_") or k.lower() in ("http_proxy", "https_proxy", "no_proxy")})
@@ -533,7 +532,6 @@ def downloadPip(source, dest, work_dir):
   return exists(join(dest, filename))
 
 def downloadFile(source, dest, work_dir):
-  import shutil
   # str.removeprefix is Python >= 3.9; CI still runs 3.8.
   path = source[len("file:/"):] if source.startswith("file:/") else source
   shutil.copy(path, dest)
@@ -553,7 +551,6 @@ downloadHandlers = {
 def _copy_local_source(source, dest, checksum, enforce_mode):
   """A file:// source, copied as it is now (issue #147): a cache keyed by its URL
   kept the first copy after an edit, and the remote store has no use for it."""
-  import shutil
   path = source[len("file:/"):]
   if not exists(path):
     raise OSError("Unable to find local source {}".format(source))
@@ -728,7 +725,7 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       debug("Archiving source file %s to remote store", filename)
       sync_helper.upload_source(realFile, url_checksum, filename)
     if dest is not None:
-      import shutil      # no shell: the file is named by the URL's last segment
+      # no shell: the file is named by the URL's last segment
       try:
         os.makedirs(dest, exist_ok=True)
         shutil.copy(realFile, dest)

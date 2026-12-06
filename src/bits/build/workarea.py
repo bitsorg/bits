@@ -22,6 +22,11 @@ from bits.build.progress import package_info, package_label
 from bits.build.download import download
 from bits.utilities import call_ignoring_oserrors, symlink, short_commit_hash, asList
 from bits.checksum import parse_entry, check_file as check_file_checksum, checksum_file
+import fnmatch
+import tarfile
+import hashlib
+import json
+import logging
 
 FETCH_LOG_NAME = "fetch-log.txt"
 
@@ -411,7 +416,6 @@ def _resolve_source_entry(entry, architecture):
   # --- Architecture-conditional prefix: (arch_glob_or_regex)url ---
   split = _split_arch_prefix(entry)
   if split is not None:
-    import fnmatch
     arch_pat, rest = split
     # Patterns may be either POSIX-extended regexes (e.g. "(?!osx)",
     # "slc[0-9].*") or simple glob wildcards (e.g. "*x86-64*linux*").
@@ -537,7 +541,6 @@ def _assert_safe_archive_members(filepath):
 
   Raises ``ValueError`` on an unsafe member; returns None when safe/unscanned.
   """
-  import tarfile
   try:
     with tarfile.open(filepath) as tf:
       for m in tf:
@@ -600,7 +603,6 @@ def _patchset_fingerprint(spec, patches_dir):
   patches = spec.get("patches")
   if not patches:
     return None
-  import hashlib
   h = hashlib.sha256()
   strips = spec.get("patch_strip") or {}
   for patch_entry in patches:
@@ -638,7 +640,6 @@ def _wipe_source_if_patchset_changed(spec, source_dir):
       "Reversed (or previously applied) patch detected" and corruption, so the
       tree must be re-extracted clean first.
   """
-  import json
   patched = os.path.join(source_dir, ".bits_patched")
   extracted = os.path.join(source_dir, ".bits_extracted")
   current = _patchset_fingerprint(spec, os.path.join(spec["pkgdir"], "patches"))
@@ -693,7 +694,6 @@ def _apply_patches(spec, source_dir):
   if os.path.exists(sentinel):
     return
 
-  import logging
   _patch_checksums = spec.get("patch_checksums") or {}
   pkg_label = "%s@%s" % (spec.get("package", "?"), spec.get("version", "?"))
   progress = ProgressPrint("Patching %s" % pkg_label)
@@ -752,7 +752,6 @@ def _apply_patches(spec, source_dir):
   progress.end("done")
   # Record the patch-set fingerprint so a later build can detect a changed patch
   # set and re-extract (see _wipe_source_if_patchset_changed).
-  import json
   with open(sentinel, "w") as _sf:
     json.dump({"patchset": _patchset_fingerprint(spec, source_dir)}, _sf)
 
@@ -783,7 +782,6 @@ def _extract_source_archives(source_dir, expected_names=None):
   bits code that hardcoded --strip-components=1) is detected and replaced
   when the required depth has changed.
   """
-  import json
   sentinel = os.path.join(source_dir, ".bits_extracted")
 
   # Guard against a caller that never created source_dir (e.g. empty
@@ -881,7 +879,6 @@ def _file_stat(path):
 def _wipe_source_if_local_archive_changed(source_dir, entries):
   """Remove source_dir when a file:// archive among *entries* is not the one it
   was extracted from (#147): the tree is keyed by version, not by the archive."""
-  import json
   sentinel = os.path.join(source_dir, ".bits_extracted")
   if not os.path.exists(sentinel):
     return

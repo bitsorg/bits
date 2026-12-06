@@ -16,6 +16,7 @@ from bits.store.rev_index import REVISION_TOKEN_PATTERN
 from bits.utilities import (
     _pkg_install_path, call_ignoring_oserrors, resolve_links_path, resolve_store_path, symlink,
     tarball_name, ver_rev)
+from bits.store import rev_index
 
 
 def _cached_store_listing(sync_helper, arch, pkg_hash):
@@ -66,7 +67,6 @@ def _store_revision_records(spec, spec_arch, work_dir, sync_helper):
   Returns at most one ``(revision, hash)`` pair, so the fold cannot tie against
   itself.
   """
-  from bits.store import rev_index
 
   def _revs(names):
     # Skip revision-less objects (force_revision="" -> ""), and localN objects:
@@ -150,7 +150,6 @@ def _revision_index_records(spec, spec_arch, args, work_dir, sync_helper):
   stale ``(revision, our-hash)`` pairing can never out-rank the real object name.
   Pairs for other hashes are kept: they still reserve their revision numbers.
   """
-  from bits.store import rev_index
   manifest_recs = rev_index.manifest_records(
     trusted_reuse_records(args, work_dir),
     spec["package"], spec["version"], spec_arch)

@@ -78,6 +78,10 @@ import time
 import subprocess
 
 from jinja2.sandbox import SandboxedEnvironment
+from bits.monitoring import host as _bits_monitor
+from collections import OrderedDict as _OD, deque
+import atexit
+import threading as _threading
 
 
 def apply_defaults_legacy_initdotsh(args, defaults_meta, explicit) -> bool:
@@ -739,8 +743,6 @@ def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scr
   _arch = effective_arch(spec, args.architecture)
   if _cache:
     _cache_state = fetch_cache.restore(spec, syncHelper, workDir, _cache, _arch)
-  from bits.monitoring import host as _bits_monitor
-  from collections import deque
   _output = deque(maxlen=400)        # the end of the build script's output
   _recipe_ran = []                   # BUILD/<pkg>-latest/log is this run's once the recipe ran
 
@@ -1577,7 +1579,6 @@ def start_manifest(args, packages, provider_dirs, workDir):
     # the full dependency graph has been resolved.
     target            = packages[-1] if packages else "",
   )
-  import atexit
   atexit.register(_flush_manifest, args.manifest)   # what an aborted build recorded
   args.manifest.add_providers(provider_dirs)
 
@@ -1695,7 +1696,6 @@ def make_scheduler(args, cfg, buildOrder, workDir):
     # Collect concise per-package failures during the run so we can write a
     # readable summary at the end (write_failure_summary), instead of leaving the
     # user to scroll the full verbose error dump.
-    import threading as _threading
     scheduler.buildFailures = []
     scheduler.buildFailuresLock = _threading.Lock()
 
@@ -2381,7 +2381,6 @@ def resolve_defaults_variables(meta, args, branch_basename):
     meta["variables"]["release"] = _resolve_release(meta, branch_basename)
   # Flavours also go into the env (so the hash), not those of `export: false` variables.
   if exported:
-    from collections import OrderedDict as _OD
     # An empty `env:` block parses to None, so setdefault would keep it None.
     if not isinstance(meta.get("env"), dict):
       meta["env"] = _OD()

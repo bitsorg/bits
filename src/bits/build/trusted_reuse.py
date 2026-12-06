@@ -12,6 +12,8 @@ from bits import site
 from bits.errors import Refused
 from bits.log import debug, dieOnError, warning
 from bits.store.sync import store_urls
+import urllib.request
+import urllib.error
 
 
 def _localize_manifest(src, work_dir):
@@ -180,8 +182,6 @@ def _url_not_found(url):
   """True only if *url* is an http(s) URL answering 404 (not on other errors)."""
   if not str(url).startswith(("http://", "https://")):
     return False
-  import urllib.request
-  import urllib.error
   try:
     urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=10).close()
   except urllib.error.HTTPError as exc:
