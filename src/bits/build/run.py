@@ -382,65 +382,65 @@ def force_fetch(args, _package):
 
 
 def update_git_repos(args, specs, buildOrder):
-    """Update and/or fetch required git repositories in parallel.
+  """Update and/or fetch required git repositories in parallel.
 
-    If any repository fails to be fetched, then it is retried, while allowing the
-    user to input their credentials if required.
-    """
+  If any repository fails to be fetched, then it is retried, while allowing the
+  user to input their credentials if required.
+  """
 
-    def update_repo(package, git_prompt):
-        # Note: spec["scm"] should already be initialized before this is called
-        # This function just updates the repository and fetches refs
-        assert "scm" in specs[package], f"specs[{package!r}] has no scm key"
-        updateReferenceRepoSpec(args.referenceSources, package, specs[package],
-                                fetch=args.fetchRepos, allowGitPrompt=git_prompt,
-                                wanted_refs=wanted_refs(specs[package]),
-                                fetch_window=0 if force_fetch(args, package) else fetch_window())
+  def update_repo(package, git_prompt):
+    # Note: spec["scm"] should already be initialized before this is called
+    # This function just updates the repository and fetches refs
+    assert "scm" in specs[package], f"specs[{package!r}] has no scm key"
+    updateReferenceRepoSpec(args.referenceSources, package, specs[package],
+                            fetch=args.fetchRepos, allowGitPrompt=git_prompt,
+                            wanted_refs=wanted_refs(specs[package]),
+                            fetch_window=0 if force_fetch(args, package) else fetch_window())
 
-        # Retrieve git heads
-        output = logged_scm(specs[package]["scm"], package, args.referenceSources,
-                            specs[package]["scm"].listRefsCmd(specs[package].get("reference", specs[package]["source"])),
-                            ".", prompt=git_prompt, logOutput=False)
-        specs[package]["scm_refs"] = specs[package]["scm"].parseRefs(output)
+    # Retrieve git heads
+    output = logged_scm(specs[package]["scm"], package, args.referenceSources,
+                        specs[package]["scm"].listRefsCmd(specs[package].get("reference", specs[package]["source"])),
+                        ".", prompt=git_prompt, logOutput=False)
+    specs[package]["scm_refs"] = specs[package]["scm"].parseRefs(output)
 
-    progress = ProgressPrint("Updating repositories")
-    requires_auth = set()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
-        future_to_download = {
-          executor.submit(update_repo, package, git_prompt=False): package
-          for package in buildOrder if "source" in specs[package]
-        }
-        for i, future in enumerate(concurrent.futures.as_completed(future_to_download)):
-            futurePackage = future_to_download[future]
-            progress("[%d/%d] Updating repository for %s",
-                     i, len(future_to_download), futurePackage)
-            try:
-                future.result()
-            except SCMError:
-                # The SCM failed. Let's assume this is because the user needs
-                # to supply a password.
-                debug("%r requires auth; will prompt later", futurePackage)
-                requires_auth.add(futurePackage)
-            except Exception as exc:
-                progress.end("error", error=True)
-                dieOnError(True, "Error on fetching %r: %s. Aborting." %
-                           (futurePackage, exc))
-            else:
-                debug("%r package updated: %d refs found", futurePackage,
-                      len(specs[futurePackage]["scm_refs"]))
-    progress.end("done")
+  progress = ProgressPrint("Updating repositories")
+  requires_auth = set()
+  with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+    future_to_download = {
+      executor.submit(update_repo, package, git_prompt=False): package
+      for package in buildOrder if "source" in specs[package]
+    }
+    for i, future in enumerate(concurrent.futures.as_completed(future_to_download)):
+      futurePackage = future_to_download[future]
+      progress("[%d/%d] Updating repository for %s",
+               i, len(future_to_download), futurePackage)
+      try:
+        future.result()
+      except SCMError:
+        # The SCM failed. Let's assume this is because the user needs
+        # to supply a password.
+        debug("%r requires auth; will prompt later", futurePackage)
+        requires_auth.add(futurePackage)
+      except Exception as exc:
+        progress.end("error", error=True)
+        dieOnError(True, "Error on fetching %r: %s. Aborting." %
+                   (futurePackage, exc))
+      else:
+        debug("%r package updated: %d refs found", futurePackage,
+              len(specs[futurePackage]["scm_refs"]))
+  progress.end("done")
 
-    # Now execute git commands for private packages one-by-one, so the user can
-    # type their username and password without multiple prompts interfering.
-    for package in requires_auth:
-        banner("If prompted now, enter your username and password for %s below\n"
-               "If you are prompted too often, see: "
-               "https://github.com/bitsorg/bits/blob/main/docs/troubleshooting.markdown"
-               "#bits-keeps-asking-for-my-password",
-               specs[package]["source"])
-        update_repo(package, git_prompt=True)
-        debug("%r package updated: %d refs found", package,
-              len(specs[package]["scm_refs"]))
+  # Now execute git commands for private packages one-by-one, so the user can
+  # type their username and password without multiple prompts interfering.
+  for package in requires_auth:
+    banner("If prompted now, enter your username and password for %s below\n"
+           "If you are prompted too often, see: "
+           "https://github.com/bitsorg/bits/blob/main/docs/troubleshooting.markdown"
+           "#bits-keeps-asking-for-my-password",
+           specs[package]["source"])
+    update_repo(package, git_prompt=True)
+    debug("%r package updated: %d refs found", package,
+          len(specs[package]["scm_refs"]))
 
 
 # Creates a directory in the store which contains symlinks to the package
@@ -514,30 +514,30 @@ def reconstruct_local_layout(spec, specs, arch, work_dir):
     _dist_links(spec, specs, arch, work_dir, repo_type, requires_key)
 
 def storeHook(package, specs, defaults) -> bool:
-    spec = specs.get(package)
-    if not spec or package == f"defaults-{defaults}":
-        return False
+  spec = specs.get(package)
+  if not spec or package == f"defaults-{defaults}":
+    return False
 
-    defaults_key = f"defaults-{defaults}"
-    default_spec = specs.get(defaults_key, {})
-    default_hook = default_spec.get("hook", {})
-    default_params = default_spec.get("hook_params", {})
+  defaults_key = f"defaults-{defaults}"
+  default_spec = specs.get(defaults_key, {})
+  default_hook = default_spec.get("hook", {})
+  default_params = default_spec.get("hook_params", {})
 
-    pkg_hook = spec.get("hook")
+  pkg_hook = spec.get("hook")
 
-    # Handle disabled hooks
-    if type(pkg_hook) is str and pkg_hook == "disable":
-        spec["hook"] = {}
-        spec["hook_params"] = {}
-        return False
+  # Handle disabled hooks
+  if type(pkg_hook) is str and pkg_hook == "disable":
+    spec["hook"] = {}
+    spec["hook_params"] = {}
+    return False
 
-    # Set hook (inherit from defaults if package has none)
-    spec["hook"] = pkg_hook if pkg_hook else default_hook.copy() if default_hook else {}
+  # Set hook (inherit from defaults if package has none)
+  spec["hook"] = pkg_hook if pkg_hook else default_hook.copy() if default_hook else {}
 
-    # Merge params (package params override defaults)
-    spec["hook_params"] = {**default_params, **spec.get("hook_params", {})}
+  # Merge params (package params override defaults)
+  spec["hook_params"] = {**default_params, **spec.get("hook_params", {})}
 
-    return bool(spec["hook"])
+  return bool(spec["hook"])
 
 
 def hash_local_changes(spec):
@@ -591,20 +591,20 @@ def hash_local_changes(spec):
 
 
 def _source_mode(defaults_meta):
-    """'git' or 'tar' — which source a recipe that declares BOTH should build from.
+  """'git' or 'tar' — which source a recipe that declares BOTH should build from.
 
-    A group chooses in its defaults (``system.source_mode`` or a ``source_mode``
-    variable in defaults-release.sh); the default is ``tar`` (build from the cached
-    tarball ``sources:``). ``BITS_SOURCE_MODE`` overrides for a one-off build.
-    Recipes that declare only one source form are unaffected either way.
-    """
-    val = os.environ.get("BITS_SOURCE_MODE", "").strip().lower()
-    if not val:
-        system = (defaults_meta or {}).get("system", {}) or {}
-        variables = (defaults_meta or {}).get("variables", {}) or {}
-        val = str(system.get("source_mode")
-                  or variables.get("source_mode") or "tar").strip().lower()
-    return "git" if val == "git" else "tar"
+  A group chooses in its defaults (``system.source_mode`` or a ``source_mode``
+  variable in defaults-release.sh); the default is ``tar`` (build from the cached
+  tarball ``sources:``). ``BITS_SOURCE_MODE`` overrides for a one-off build.
+  Recipes that declare only one source form are unaffected either way.
+  """
+  val = os.environ.get("BITS_SOURCE_MODE", "").strip().lower()
+  if not val:
+    system = (defaults_meta or {}).get("system", {}) or {}
+    variables = (defaults_meta or {}).get("variables", {}) or {}
+    val = str(system.get("source_mode")
+              or variables.get("source_mode") or "tar").strip().lower()
+  return "git" if val == "git" else "tar"
 
 
 PIP_BUILDS = ("wheel", "source", "all")
@@ -629,18 +629,18 @@ def _apply_pip_build(spec, mode):
 
 
 def _apply_source_mode(spec, mode):
-    """Disambiguate a recipe that declares BOTH a git source (``source:``/``tag:``)
-    AND tarball ``sources:`` — keep only the selected form so the two build paths
-    never both run. ``version:`` is untouched; in ``tar`` mode the git ``tag:`` is
-    dropped so the tarball identity stays version-based (``tag`` defaults to
-    ``version`` downstream). A recipe with only one form is left alone.
-    """
-    if "source" in spec and spec.get("sources"):
-        if mode == "git":
-            spec.pop("sources", None)          # build from git; ignore the tarballs
-        else:                                  # tar (default)
-            spec.pop("source", None)           # build from tarball; ignore git...
-            spec.pop("tag", None)              # ...and its git ref (-> version)
+  """Disambiguate a recipe that declares BOTH a git source (``source:``/``tag:``)
+  AND tarball ``sources:`` — keep only the selected form so the two build paths
+  never both run. ``version:`` is untouched; in ``tar`` mode the git ``tag:`` is
+  dropped so the tarball identity stays version-based (``tag`` defaults to
+  ``version`` downstream). A recipe with only one form is left alone.
+  """
+  if "source" in spec and spec.get("sources"):
+    if mode == "git":
+      spec.pop("sources", None)          # build from git; ignore the tarballs
+    else:                                  # tar (default)
+      spec.pop("source", None)           # build from tarball; ignore git...
+      spec.pop("tag", None)              # ...and its git ref (-> version)
 
 
 def mark_build_dir(spec, args):
@@ -1341,57 +1341,57 @@ def report_build_done(args, specs, mainPackage, mainBuildFamily, raw_architectur
   it, the build directories of development packages, and the directories whose untracked
   files caused rebuilds."""
   if not args.onlyDeps:
-      # Resolve the main package's install root (sw/<arch>/<pkg>/<ver-rev>) so
-      # the success summary points at the package directory, not just the arch
-      # root -- mirroring the Install Root shown on failure.
-      _install_root_line = ""
-      _main_spec = specs.get(mainPackage)
-      if _main_spec is not None:
-        try:
-          _install_root_line = "\nThe %s install root is:\n\n  %s\n" % (
-            mainPackage,
-            abspath(_pkg_install_path(args.workDir,
-                                      effective_arch(_main_spec, args.architecture),
-                                      _main_spec)))
-        except Exception:  # pylint: disable=broad-except
-          # The line only decorates the summary, which stands without it.
-          _install_root_line = ""
-      # When --defaults qualified the architecture (qualify_arch), the install
-      # tree lives under the combined arch string, but `bits enter` auto-detects
-      # only the raw base arch -- so the suggested command must pass -a
-      # explicitly, otherwise it would look in the wrong sw/<arch>.
-      if args.architecture != raw_architecture:
-        _arch_flag = "-a %s " % args.architecture
-        _chain = "::".join(d for d in args.defaults if d != "release")
-        _arch_note = (
-            "\n\n(This build used the defaults-qualified architecture "
-            f"`{args.architecture}'; pass it with -a as above, or record the platform "
-            f"and defaults with `bits use --architecture {raw_architecture} --defaults {_chain}'.)")
-      else:
-        _arch_flag, _arch_note = "", ""
-      # A --docker build targets the container's OS: prefer_system deps
-      # (libxml2, ...) come from there, so `enter` must run inside a matching
-      # container, not the host. Point at the enter command shown above.
-      if getattr(args, "docker", False):
-        _container_note = (
-            "\n\nBuilt with --docker: run the `enter` command above inside a "
-            "matching container, not on the host (prefer_system deps such as "
-            "libxml2 come from the container's OS).")
-      else:
-        _container_note = ""
-      banner(f"Build of {mainPackage} successfully completed on `{socket.gethostname()}'.\n"
-             "Your software installation is at:"
-             f"\n\n  {abspath(join(args.workDir, args.architecture))}\n"
-             f"{_install_root_line}\n"
-             "You can use this package by loading the environment:"
-             f"\n\n  bits {_arch_flag}enter {enter_target(mainPackage, _main_spec, mainBuildFamily)}"
-             f"{latest_alias_note(mainPackage, _main_spec, mainBuildFamily)}"
-             f"{_arch_note}{_container_note}",
-             )
+    # Resolve the main package's install root (sw/<arch>/<pkg>/<ver-rev>) so
+    # the success summary points at the package directory, not just the arch
+    # root -- mirroring the Install Root shown on failure.
+    _install_root_line = ""
+    _main_spec = specs.get(mainPackage)
+    if _main_spec is not None:
+      try:
+        _install_root_line = "\nThe %s install root is:\n\n  %s\n" % (
+          mainPackage,
+          abspath(_pkg_install_path(args.workDir,
+                                    effective_arch(_main_spec, args.architecture),
+                                    _main_spec)))
+      except Exception:  # pylint: disable=broad-except
+        # The line only decorates the summary, which stands without it.
+        _install_root_line = ""
+    # When --defaults qualified the architecture (qualify_arch), the install
+    # tree lives under the combined arch string, but `bits enter` auto-detects
+    # only the raw base arch -- so the suggested command must pass -a
+    # explicitly, otherwise it would look in the wrong sw/<arch>.
+    if args.architecture != raw_architecture:
+      _arch_flag = "-a %s " % args.architecture
+      _chain = "::".join(d for d in args.defaults if d != "release")
+      _arch_note = (
+          "\n\n(This build used the defaults-qualified architecture "
+          f"`{args.architecture}'; pass it with -a as above, or record the platform "
+          f"and defaults with `bits use --architecture {raw_architecture} --defaults {_chain}'.)")
+    else:
+      _arch_flag, _arch_note = "", ""
+    # A --docker build targets the container's OS: prefer_system deps
+    # (libxml2, ...) come from there, so `enter` must run inside a matching
+    # container, not the host. Point at the enter command shown above.
+    if getattr(args, "docker", False):
+      _container_note = (
+          "\n\nBuilt with --docker: run the `enter` command above inside a "
+          "matching container, not on the host (prefer_system deps such as "
+          "libxml2 come from the container's OS).")
+    else:
+      _container_note = ""
+    banner(f"Build of {mainPackage} successfully completed on `{socket.gethostname()}'.\n"
+           "Your software installation is at:"
+           f"\n\n  {abspath(join(args.workDir, args.architecture))}\n"
+           f"{_install_root_line}\n"
+           "You can use this package by loading the environment:"
+           f"\n\n  bits {_arch_flag}enter {enter_target(mainPackage, _main_spec, mainBuildFamily)}"
+           f"{latest_alias_note(mainPackage, _main_spec, mainBuildFamily)}"
+           f"{_arch_note}{_container_note}",
+           )
   else:
-      banner("Successfully built dependencies for package %s on `%s'.\n",
-             mainPackage, socket.gethostname()
-            )
+    banner("Successfully built dependencies for package %s on `%s'.\n",
+           mainPackage, socket.gethostname()
+          )
   for spec in specs.values():
     if spec["is_devel_pkg"]:
       banner("Build directory for devel package %s:\n%s/BUILD/%s-latest%s/%s",
@@ -2091,10 +2091,10 @@ def set_sources(args, defaultsMeta, specs, develPkgs):
     # Only initialize Sapling if it's in PATH and the repo uses it
     use_sapling = False
     if "source" in spec:
-        source_path = Path(spec["source"])
-        has_sapling = ( (source_path / ".sl").exists() or (source_path / ".git" / "sl").exists() )
-        if has_sapling and shutil.which("sl"):
-            use_sapling = True
+      source_path = Path(spec["source"])
+      has_sapling = ( (source_path / ".sl").exists() or (source_path / ".git" / "sl").exists() )
+      if has_sapling and shutil.which("sl"):
+        use_sapling = True
     spec["scm"] = Sapling() if use_sapling else Git()
 
     reference_repo = join(os.path.abspath(args.referenceSources), pkg.lower())

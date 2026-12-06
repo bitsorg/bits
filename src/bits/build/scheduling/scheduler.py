@@ -181,7 +181,7 @@ class Scheduler:
       who, item = self.notifyQueue.get()
       item[0](*item[1:])
     if self.rescheduleParallel:
-       self.__doRescheduleParallel()
+      self.__doRescheduleParallel()
 
   def __releaseWorker(self):
     self.parallelThreads -= 1
@@ -191,9 +191,9 @@ class Scheduler:
     self.jobs[taskId] = {"taskType": taskType, "scheduler": "parallel", "deps": deps, "spec":spec, "priority": 1}
     if taskType in ["build", "download", "fetch"]:
       try:
-          self.jobs[taskId]["priority"] = 100000 - spec[1].requiredBy
+        self.jobs[taskId]["priority"] = 100000 - spec[1].requiredBy
       except (AttributeError, IndexError):
-          self.jobs[taskId]["priority"] = 1
+        self.jobs[taskId]["priority"] = 1
     self.pendingJobs.append(taskId)
     self.finalJobDeps.append(taskId)
 
