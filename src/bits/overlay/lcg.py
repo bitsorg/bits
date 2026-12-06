@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""``bits lcg-view`` — emit an lcgcmake-style LCG release view over a built bits
+"""``bits overlay lcg`` — emit an lcgcmake-style LCG release view over a built bits
 closure, so ATLAS's ``find_package(LCG <n> EXACT)`` resolves against the bits
 install tree instead of an lcgcmake release.
 
@@ -142,6 +142,24 @@ def manifest_line(name, dir_path, meta):
     return "%s;%s;%s;%s;%s" % (name, pkg_hash, version, dir_path, ",".join(dep_tokens))
 
 
+def entries_of(records, arch):
+    """What a recipe needs at publish time to rewrite the manifest for CVMFS:
+    per package its line, its publish identity and its own CVMFS templates."""
+    entries = []
+    for name, (install_dir, meta) in sorted(records.items()):
+        pkg = meta["package"]
+        rev = str(pkg.get("revision") or "")
+        entries.append({
+            "name": name,
+            "line": manifest_line(name, os.path.abspath(install_dir), meta),
+            "pkg": pkg["name"], "version": pkg["version"], "revision": rev,
+            "tag": pkg["version"] + ("-" + rev if rev else ""),
+            "family": pkg.get("pkg_family") or "",
+            "arch": pkg.get("effective_architecture") or arch,
+            "templates": meta.get("cvmfs_templates") or {}})
+    return entries
+
+
 def _atomic_write(path, text):
     """Temp file + os.replace so a reader never sees a truncated manifest and an
     interrupted run leaves the previous file intact."""
@@ -178,6 +196,15 @@ def main(argv=None):
     parser.add_argument("--closure", default="",
                         help="A .meta.json (e.g. the view package's own): list only "
                              "the packages of its dependency closure.")
+    parser.add_argument("--add", action="append", default=[], metavar="NAME=DIR",
+                        help="Also take the package installed in DIR, which the scan "
+                             "does not cover (another architecture), in place of a "
+                             "scanned one of that name. Repeatable.")
+    parser.add_argument("--entries", default="", metavar="FILE",
+                        help="Also write FILE (JSON): per package its name, manifest "
+                             "line, version, revision, family, architecture and CVMFS "
+                             "templates, for a recipe that rewrites the manifest "
+                             "when the packages are published.")
     parser.add_argument("--lib-path-var", dest="lib_path_var", default="LD_LIBRARY_PATH",
                         help="Loader path variable for the view setup.sh "
                              "(DYLD_LIBRARY_PATH on macOS). Default: %(default)s.")
@@ -198,11 +225,26 @@ def main(argv=None):
         error("lcg-view: no installed packages with .meta.json under %s/%s",
               args.work_dir, args.architecture)
         return 1
+    for added in args.add:
+        name, sep, install_dir = added.partition("=")
+        if not (name and sep and install_dir):
+            error("lcg-view: --add takes NAME=DIR, not %r", added)
+            return 2
+        try:
+            meta = _load_meta(os.path.join(install_dir, ".meta.json"))
+            pkg = meta.get("package") if isinstance(meta, dict) else None
+            if not (isinstance(pkg, dict) and pkg.get("name") and pkg.get("version")):
+                raise ValueError("no package name/version in it")
+            records[name] = (install_dir, meta)
+        except (OSError, ValueError) as exc:
+            error("lcg-view: cannot read the .meta.json of %s: %s", name, exc)
+            return 1
 
     lines = []
     try:
         for name, (install_dir, meta) in records.items():
             lines.append(manifest_line(name, os.path.abspath(install_dir), meta))
+        entries = entries_of(records, args.architecture) if args.entries else None
     except ValueError as exc:
         error("lcg-view: %s", exc)
         return 1
@@ -224,6 +266,14 @@ def main(argv=None):
         return 1
 
     info("lcg-view: wrote %d packages to %s", len(lines), externals)
+
+    if args.entries:
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(args.entries)), exist_ok=True)
+            _atomic_write(args.entries, json.dumps(entries, indent=1))
+        except OSError as exc:
+            error("lcg-view: could not write %s: %s", args.entries, exc)
+            return 1
 
     if args.build_view:
         rc = _build_view_and_setup(records, args.build_view, args.lib_path_var)

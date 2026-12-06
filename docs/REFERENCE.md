@@ -2227,6 +2227,7 @@ lists the available formats.
 ```bash
 bits overlay lcg -a ARCH --platform PLATFORM --version-number N \
                  [--postfix P] [--out DIR] [--build-view DIR] [-w DIR] [--closure META]
+                 [--add NAME=DIR]... [--entries FILE]
 ```
 
 | Option | Description |
@@ -2238,6 +2239,8 @@ bits overlay lcg -a ARCH --platform PLATFORM --version-number N \
 | `--postfix P` | LCG version postfix (e.g. `_ATLAS_5`). Default: none. |
 | `--out DIR` | `LCG_RELEASE_BASE` root to write `LCG_<num><postfix>/` under (default: current directory). |
 | `--closure META` | List only the packages of the dependency closure in META, a `.meta.json` (the view package passes its own), at their versions; without it every package of the arch subtree is listed. |
+| `--add NAME=DIR` | Also take the package installed in DIR, which the scan does not cover (for instance a toolchain under another architecture); it replaces a scanned package of that name, and `--closure` does not filter it. Repeatable. |
+| `--entries FILE` | Also write FILE, a JSON list with one record per listed package: its `name`, manifest `line`, `pkg`, `version`, `revision`, `tag`, `family`, `arch` and its own CVMFS `templates`. A recipe uses it to rewrite the manifest when the packages are published. |
 | `--build-view DIR` | Also build the merged symlink view of the closure in DIR, with a `setup.sh` that collapses `PATH`/`LD_LIBRARY_PATH`/… onto it (no lcgcmake `create_lcg_view` needed). |
 | `--lib-path-var VAR` | Loader path variable for that `setup.sh` (default `LD_LIBRARY_PATH`; use `DYLD_LIBRARY_PATH` on macOS). |
 

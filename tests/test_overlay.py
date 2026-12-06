@@ -95,5 +95,90 @@ class TestLcgCollect(unittest.TestCase):
         self.assertTrue(records["ROOT"][0].endswith("ROOT/1-1"))
 
 
+class TestLcgEntriesAndAdd(unittest.TestCase):
+    """--entries writes what a recipe needs at publish time; --add lists one more package."""
+    ARCH = "x86_64-el9-gcc14-opt"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.wd = tmp.name
+        self._meta(os.path.join(self.wd, self.ARCH, "ROOT", "6.36-2"),
+                   {"name": "ROOT", "version": "6.36", "revision": "2", "hash": "abc"},
+                   cvmfs_templates={"package": "{prefix}/{pkg}/{tag}"})
+        self._meta(os.path.join(self.wd, self.ARCH, "MCGenerators", "evtgen", "2.2"),
+                   {"name": "evtgen", "version": "2.2", "pkg_family": "MCGenerators",
+                    "effective_architecture": "x86_64-el9-gcc14"})
+        self.gcc = os.path.join(self.wd, "x86_64-el9", "GCC-Toolchain", "14-1")
+        self._meta(self.gcc, {"name": "GCC-Toolchain", "version": "14", "revision": "1"})
+        self.out = os.path.join(self.wd, "out")
+        self.entries = os.path.join(self.out, "etc", "lcg-view", "entries.json")
+
+    def _meta(self, d, package, **more):
+        os.makedirs(d)
+        with open(os.path.join(d, ".meta.json"), "w") as fh:
+            json.dump(dict({"package": package}, **more), fh)
+
+    def run_lcg(self, *extra):
+        from bits.overlay.lcg import main
+        with patch("builtins.print"):
+            return main(["-a", self.ARCH, "-w", self.wd, "--platform", self.ARCH,
+                         "--version-number", "110", "--out", self.out] + list(extra))
+
+    def manifest(self):
+        with open(os.path.join(self.out, "LCG_110", "LCG_externals_%s.txt" % self.ARCH)) as fh:
+            return fh.read().splitlines()
+
+    def test_no_entries_file_unless_asked(self):
+        self.assertEqual(self.run_lcg(), 0)
+        self.assertFalse(os.path.exists(self.entries))
+
+    def test_entries_have_each_package_s_line_identity_and_templates(self):
+        self.assertEqual(self.run_lcg("--entries", self.entries), 0)
+        with open(self.entries) as fh:
+            entries = json.load(fh)
+        self.assertEqual([e["name"] for e in entries], ["ROOT", "evtgen"])
+        root, evtgen = entries
+        self.assertEqual(sorted(e["line"] for e in entries), self.manifest())
+        self.assertEqual((root["pkg"], root["version"], root["revision"], root["tag"]),
+                         ("ROOT", "6.36", "2", "6.36-2"))
+        self.assertEqual((root["family"], root["arch"]), ("", self.ARCH))
+        self.assertEqual(root["templates"], {"package": "{prefix}/{pkg}/{tag}"})
+        # No revision: the tag is the version; the family and the package's own arch.
+        self.assertEqual((evtgen["revision"], evtgen["tag"]), ("", "2.2"))
+        self.assertEqual((evtgen["family"], evtgen["arch"], evtgen["templates"]),
+                         ("MCGenerators", "x86_64-el9-gcc14", {}))
+
+    def test_add_lists_a_package_the_scan_does_not_cover(self):
+        self.assertEqual(self.run_lcg("--add", "GCC-Toolchain=" + self.gcc,
+                                      "--entries", self.entries), 0)
+        line = "GCC-Toolchain;;14;%s;" % self.gcc
+        self.assertIn(line, self.manifest())
+        with open(self.entries) as fh:
+            entries = {e["name"]: e for e in json.load(fh)}
+        self.assertEqual(sorted(entries), ["GCC-Toolchain", "ROOT", "evtgen"])
+        self.assertEqual((entries["GCC-Toolchain"]["line"], entries["GCC-Toolchain"]["tag"]),
+                         (line, "14-1"))
+
+    def test_a_bad_add_writes_nothing_and_says_why(self):
+        for arg, rc in (("GCC-Toolchain", 2), ("=x", 2), ("GCC-Toolchain=", 2),
+                        ("GCC-Toolchain=" + self.wd, 1)):
+            with self.assertLogs("bits", "ERROR") as logs:
+                self.assertEqual(self.run_lcg("--add", arg, "--entries", self.entries), rc, arg)
+            self.assertIn("lcg-view", logs.output[0])
+            self.assertFalse(os.path.exists(self.out), arg)
+        for n, package in enumerate(({"version": "1"}, ["not", "a", "mapping"])):
+            d = os.path.join(self.wd, "bad%d" % n)
+            self._meta(d, package)
+            with self.assertLogs("bits", "ERROR") as logs:
+                self.assertEqual(self.run_lcg("--add", "X=" + d), 1)
+            self.assertIn("no package name/version", logs.output[0])
+
+    def test_add_replaces_a_scanned_package_of_that_name(self):
+        self.assertEqual(self.run_lcg("--add", "ROOT=" + self.gcc), 0)
+        self.assertEqual([l for l in self.manifest() if l.startswith("ROOT;")],
+                         ["ROOT;;14;%s;" % self.gcc])
+
+
 if __name__ == "__main__":
     unittest.main()
