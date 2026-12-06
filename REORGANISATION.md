@@ -430,7 +430,7 @@ statement are in that patch.
 | 9.2 | Renames by area, one module per patch; an alias for one release where another repository imports the name |
 | 9.3 | Comments: the blocks above 5 lines first, longest first, one module per patch, comments only. Then the long docstrings. A test keeps new blocks short |
 | 9.4 | Lint, one rule at a time, each green before the next: `F401`, `F841`, then naming, blind `except`, `print` |
-| 9.5 | Scripts: reduce to `bits` and `aliBuild` (table below), one script per patch, each with a CHANGELOG line |
+| 9.5 | Scripts: as few as possible beside `bits` (table below), one script per patch, each with a CHANGELOG line. `bitsDeps`, `bitsDoctor`, `pb` and `bitsModules` are removed; `aliBuild` and `bitsBuild` stay; `bitsStore` is step 9.6. No other repository, the Debian packaging or the documentation names a removed script. **Done** |
 | 9.6 | `bitsStore` (bash, 1,264 lines): one subcommand per patch moves to Python behind `bits store`; the script goes when the last one has moved |
 | 9.7 | `bits` (bash, 1,295 lines): what is not environment set-up moves to Python, one subcommand per patch |
 
