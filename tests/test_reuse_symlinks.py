@@ -88,7 +88,7 @@ class DeploymentSelectionTest(unittest.TestCase):
         self.assertTrue((local / "payload").is_symlink())
         self.assertEqual((local / "payload/data").read_text(), "unchanged")
         consumer = generate_initdotsh("App", {"App": dict(package="App", requires=["data-example"]),
-                                              "data-example": spec}, self.arch, workDir=str(self.work))
+                                              "data-example": spec}, self.arch, work_dir=str(self.work))
         output = subprocess.check_output(
             ["bash", "-ec", consumer + '\nprintf "%s" "$DATA_EXAMPLE_ROOT"'], text=True)
         self.assertEqual(output, str(local))
@@ -378,7 +378,7 @@ class ReuseSymlinksTest(unittest.TestCase):
         (self.source / "bin/gcc").write_text("#!/bin/sh\nprintf 'compiler works\\n'\n")
         (self.source / "bin/gcc").chmod(0o755)
         self.original = generate_initdotsh(
-            "gcc", {"gcc": self.spec}, self.arch, workDir=str(self.root / "old-build"),
+            "gcc", {"gcc": self.spec}, self.arch, work_dir=str(self.root / "old-build"),
             post_build=True)
         # Cover a literal deployment path as well as WORK_DIR-based paths.
         self.original += '\nexport GCC_EXTRA="%s/include"\n' % self.source
@@ -401,7 +401,7 @@ class ReuseSymlinksTest(unittest.TestCase):
         self.spec["reuse_symlinked"] = True
         app = dict(package="App", requires=["gcc"])
         consumer = generate_initdotsh("App", {"App": app, "gcc": self.spec}, self.arch,
-                                      workDir=str(self.work), reuse_cvmfs_base=str(self.base))
+                                      work_dir=str(self.work), reuse_cvmfs_base=str(self.base))
         env = self.environment(consumer)
         self.assertEqual(env["GCC_ROOT"], str(local))
         self.assertEqual(env["GCC_EXTRA"], str(local / "include"))
@@ -505,7 +505,7 @@ class ReuseSymlinksTest(unittest.TestCase):
                 # of the package being staged, as a real deployment does.
                 (self.source / "etc/profile.d/init.sh").write_text(generate_initdotsh(
                     "gcc", {"gcc": self.spec}, self.arch,
-                    workDir=str(self.root / "old-build"), post_build=True))
+                    work_dir=str(self.root / "old-build"), post_build=True))
                 local = self.stage()
                 env = self.environment('export BITS_ARCH_PREFIX=consumer\n. %s'
                                        % quote(str(local / "etc/profile.d/init.sh")))
@@ -526,11 +526,11 @@ class ReuseSymlinksTest(unittest.TestCase):
         (source / "etc/profile.d").mkdir(parents=True)
         (source / "bin").mkdir()
         (source / "etc/profile.d/init.sh").write_text(generate_initdotsh(
-            "Tools", {"Tools": tools}, self.arch, workDir=str(self.base), post_build=True))
+            "Tools", {"Tools": tools}, self.arch, work_dir=str(self.base), post_build=True))
         self.spec["requires"] = ["Tools"]
         (self.source / "etc/profile.d/init.sh").write_text(generate_initdotsh(
             "gcc", {"gcc": self.spec, "Tools": tools}, self.arch,
-            workDir=str(self.base), post_build=True))
+            work_dir=str(self.base), post_build=True))
         tool_root = stage_reused_package(tools, str(self.base), str(self.work), self.arch,
                                          source_path=source)
         local = self.stage()
@@ -693,6 +693,6 @@ class ReuseSymlinksTest(unittest.TestCase):
         self.assertNotIn("reuse_symlinked", spec)
         self.assertFalse(self.work.exists())
         init = generate_initdotsh("App", {"App": dict(package="App", requires=["gcc"]), "gcc": spec},
-                                  self.arch, workDir=str(self.work),
+                                  self.arch, work_dir=str(self.work),
                                   reuse_cvmfs_base=str(self.base))
         self.assertIn(str(self.base), init)

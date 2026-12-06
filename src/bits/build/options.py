@@ -43,7 +43,7 @@ def truthy(value):
   return str(value).strip().lower() in ("1", "true", "yes", "on") if value is not None else False
 
 
-def resolve_trust_options(args, defaultsMeta):
+def resolve_trust_options(args, defaults_meta):
   """Fill in the signed-reuse options the command line left open: the trust manifest,
   whether reuse must be signed (on unless said otherwise) and the trust groups, from
   the defaults; then, with no manifest named, those of the read store."""
@@ -51,7 +51,7 @@ def resolve_trust_options(args, defaultsMeta):
   # community turn on signed reuse + point at its common manifest once, so a bare
   # `bits build` gets it. Precedence: CLI > system:.
   if not getattr(args, "trustManifest", None):
-    _tm = system_option(defaultsMeta, "trust_manifest", None)
+    _tm = system_option(defaults_meta, "trust_manifest", None)
     if _tm:
       args.trustManifest = str(_tm).strip()
 
@@ -61,7 +61,7 @@ def resolve_trust_options(args, defaultsMeta):
   # but the store has no signed manifest, the reuse gate degrades to a rebuild
   # (see trusted_reuse_index), so this never breaks an uncertified store.
   if getattr(args, "requireSignedReuse", None) is None:
-    _rsr = system_option(defaultsMeta, "require_signed_reuse", None)
+    _rsr = system_option(defaults_meta, "require_signed_reuse", None)
     args.requireSignedReuse = truthy(_rsr) if _rsr is not None else True
 
   # Disabling the gate while a remote store is configured means recalled
@@ -76,7 +76,7 @@ def resolve_trust_options(args, defaultsMeta):
             "--require-signed-reuse or system: require_signed_reuse: true.",
             args.remote_store)
   if not getattr(args, "trustGroups", None):
-    _tg = system_option(defaultsMeta, "trust_groups", None)
+    _tg = system_option(defaults_meta, "trust_groups", None)
     if _tg:
       args.trustGroups = str(_tg).strip()
 
@@ -89,7 +89,7 @@ def resolve_trust_options(args, defaultsMeta):
   if getattr(args, "requireSignedReuse", False) and not getattr(args, "trustManifest", None):
     _srcs, _guessed = stores_trust_manifest_srcs(
       getattr(args, "remote_store", ""),
-      system_option(defaultsMeta, "trust_manifest_prefix", "MANIFESTS/common-manifest"),
+      system_option(defaults_meta, "trust_manifest_prefix", "MANIFESTS/common-manifest"),
       getattr(args, "s3Endpoint", None), getattr(args, "workDir", None), trust_arches(args))
     if _guessed:
       args._guessedTrustManifests = _guessed     # names guessed, may not exist
@@ -100,7 +100,7 @@ def resolve_trust_options(args, defaultsMeta):
       debug("--require-signed-reuse: trust manifests -> %s", args.trustManifest)
 
 
-def resolve_scheduling_options(args, defaultsMeta):
+def resolve_scheduling_options(args, defaults_meta):
   """Fill in the two scheduling options the command line left open, from the defaults:
   whether the final package gets the full -j, and critical-path order. Both on unless
   said otherwise."""
@@ -111,7 +111,7 @@ def resolve_scheduling_options(args, defaultsMeta):
   # above — JOBS never feeds a package hash, so this changes wall time only.
   # Precedence: --unleash-final/--no-unleash-final > system.build_unleash_final > on.
   if getattr(args, "unleashFinal", None) is None:
-    _uf = system_option(defaultsMeta, "build_unleash_final", True)
+    _uf = system_option(defaults_meta, "build_unleash_final", True)
     args.unleashFinal = _uf if isinstance(_uf, bool) \
         else str(_uf).strip().lower() in ("1", "true", "yes", "on")
 
@@ -119,12 +119,12 @@ def resolve_scheduling_options(args, defaultsMeta):
   # order only, never build output). Precedence: explicit flag >
   # system.build_critical_path_schedule > on.
   if getattr(args, "criticalPathSchedule", None) is None:
-    _cp = system_option(defaultsMeta, "build_critical_path_schedule", True)
+    _cp = system_option(defaults_meta, "build_critical_path_schedule", True)
     args.criticalPathSchedule = _cp if isinstance(_cp, bool) \
         else str(_cp).strip().lower() in ("1", "true", "yes", "on")
 
 
-def resolve_reuse_policy(args, defaultsMeta, _reuse_from_policy):
+def resolve_reuse_policy(args, defaults_meta, _reuse_from_policy):
   """Settle args.reusePolicy: --reuse-policy, else the policy given with --reuse-from
   (*_reuse_from_policy*), else the defaults', else strict. Stops when the two given
   disagree, or when a relaxed policy would be published."""
@@ -141,7 +141,7 @@ def resolve_reuse_policy(args, defaultsMeta, _reuse_from_policy):
                "specify the policy once." % (args.reusePolicy, _reuse_from_policy))
   if getattr(args, "reusePolicy", None) is None:
     args.reusePolicy = _reuse_from_policy \
-        or str(system_option(defaultsMeta, "reuse_policy", "strict")).strip().lower()
+        or str(system_option(defaults_meta, "reuse_policy", "strict")).strip().lower()
   if args.reusePolicy not in ("strict", "relaxed"):
     args.reusePolicy = "strict"
 
@@ -160,7 +160,7 @@ def resolve_reuse_policy(args, defaultsMeta, _reuse_from_policy):
                "published. Drop --write-store, or use --symlink-policy strict.")
 
 
-def resolve_publish_templates(args, defaultsMeta, branch_basename):
+def resolve_publish_templates(args, defaults_meta, branch_basename):
   """Set args.cvmfsTemplates: the CVMFS path templates of the defaults with the release,
   the day and the defaults' variables filled in (and args.day when a template uses it).
   *branch_basename*: the recipes' branch, which names the release when nothing else does."""
@@ -175,7 +175,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
       resolve_cvmfs_templates, resolve_release, path_release, bake_release,
       resolve_day, bake_day, bake_variables)
   args.cvmfsTemplates = resolve_cvmfs_templates(
-      defaultsMeta, os.environ.get("BITS_CVMFS_PREFIX") or None)
+      defaults_meta, os.environ.get("BITS_CVMFS_PREFIX") or None)
 
   # {release} is a build-level constant — the release LABEL resolved from the same
   # inputs that pick the lcg.bits branch (explicit non-trunk release: → recipe
@@ -185,7 +185,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
   # `bits cvmfs-path` bakes the identical value for the reserve.
   # {family}/{pkg}/{tag}/{platform} stay as tokens (resolved per package).
   if args.cvmfsTemplates:
-    _release_path = path_release(resolve_release(defaultsMeta, branch_basename))
+    _release_path = path_release(resolve_release(defaults_meta, branch_basename))
 
     # {day} is a nightly deploy-path slot (layout-only: never hashed, never in the
     # store or manifest key). Resolve it only when a template actually uses it, so
@@ -193,11 +193,11 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
     _tmpl_keys = ("path", "packages", "views", "modules", "shared", "prefix", "user_prefix")
     _has_day = any("{day}" in (args.cvmfsTemplates.get(_k) or "") for _k in _tmpl_keys)
     _day_override = getattr(args, "day", None)
-    _day = resolve_day(defaultsMeta, _day_override) if _has_day else None
+    _day = resolve_day(defaults_meta, _day_override) if _has_day else None
     if _day is not None:
       args.day = _day
-      _sys_meta = (defaultsMeta or {}).get("system") or {}
-      if _day_override is None and "day" not in (defaultsMeta or {}) \
+      _sys_meta = (defaults_meta or {}).get("system") or {}
+      if _day_override is None and "day" not in (defaults_meta or {}) \
          and "day" not in _sys_meta:
         warning("{day} path slot auto-filled to %r (UTC weekday). For a reserved "
                 "build (bits cvmfs-path then build) pass --day explicitly so the "
@@ -211,7 +211,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
         # Not in the prefixes: those are the authorization boundary.
         try:
           args.cvmfsTemplates[_k] = _t if _k in ("prefix", "user_prefix") else \
-            bake_variables(_t, defaultsMeta.get("variables"))
+            bake_variables(_t, defaults_meta.get("variables"))
         except ValueError as exc:
           die_on_error(True, "CVMFS %s template: %s" % (_k, exc))
 
@@ -221,7 +221,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
       args.cvmfsTemplates["day"] = _day
 
 
-def resolve_run_options(args, defaultsMeta):
+def resolve_run_options(args, defaults_meta):
   """Fill in, from the environment and the defaults, what the command line left open
   about how packages are run: the sandbox and its network, the fetch cache, the tests
   of the top package. Stops when the sandbox asked for cannot run."""
@@ -234,7 +234,7 @@ def resolve_run_options(args, defaultsMeta):
   # `sandbox:` (on/off), turns on sandbox-exec for a macOS build outside Docker.
   if getattr(args, "sandbox", None) is None:
     from bits.build.sandbox import default_mode
-    args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), system_option(defaultsMeta, "sandbox", None),
+    args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), system_option(defaults_meta, "sandbox", None),
                                 bool(getattr(args, "docker", False)))
 
   # A sandbox that cannot run, or a path its profile cannot hold: said now, not at
@@ -245,20 +245,20 @@ def resolve_run_options(args, defaultsMeta):
     die_on_error(bool(_why), "sandbox: %s" % _why)
 
   # The cache of sources builds download themselves (issue #129), if any.
-  args.fetchCache = fetch_cache.cache_name(system_option(defaultsMeta, "fetch_cache", None))
+  args.fetchCache = fetch_cache.cache_name(system_option(defaults_meta, "fetch_cache", None))
 
   # Tests of the top package (--run-tests, or run_tests: under system:). Not hashed.
   if getattr(args, "runTests", None) is None:
-    args.runTests = str(system_option(defaultsMeta, "run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
+    args.runTests = str(system_option(defaults_meta, "run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
   args.testRunId = "%d-%d" % (time.time(), os.getpid())   # ties a result to this run
   if getattr(args, "sandboxNetwork", None) is None:
-    _dn = system_option(defaultsMeta, "sandbox_network", "on")
+    _dn = system_option(defaults_meta, "sandbox_network", "on")
     if isinstance(_dn, bool):
       _dn = "on" if _dn else "off"
     args.sandboxNetwork = str(_dn).strip().lower()
 
 
-def resolve_resource_options(args, defaultsMeta):
+def resolve_resource_options(args, defaults_meta):
   """Fill in, from the defaults, the CPU oversubscription factor the command line
   left open, and set the memory assumed per job for recipes that state none."""
   # CPU oversubscription factor for the per-builder -j share. Precedence:
@@ -266,7 +266,7 @@ def resolve_resource_options(args, defaultsMeta):
   # Memory budgeting is unaffected (see effective_jobs).
   if getattr(args, "oversubscribe", None) is None:
     try:
-      args.oversubscribe = float(system_option(defaultsMeta, "build_oversubscribe", 1.0))
+      args.oversubscribe = float(system_option(defaults_meta, "build_oversubscribe", 1.0))
     except (TypeError, ValueError):
       args.oversubscribe = 1.0
 
@@ -279,7 +279,7 @@ def resolve_resource_options(args, defaultsMeta):
   # available_memory_mib(), this also makes builds self-throttle instead of
   # being OOM-killed inside a --memory-limited container.
   from bits.build.scheduling.memory import parse_memory as _parse_mem
-  _mpjd = system_option(defaultsMeta, "mem_per_job_default", "2 GiB")
+  _mpjd = system_option(defaults_meta, "mem_per_job_default", "2 GiB")
   if str(_mpjd).strip().lower() in ("0", "off", "false", "no", "none", ""):
     args.memPerJobDefault = 0
   else:
@@ -290,7 +290,7 @@ def resolve_resource_options(args, defaultsMeta):
       args.memPerJobDefault = 2048
 
 
-def resolve_store_options(args, defaultsMeta):
+def resolve_store_options(args, defaults_meta):
   """Take the stores from the defaults when the command line named none, and make a
   write store given alone the read store too."""
   # Binary store URL from the active defaults (system.remote_store). Under
@@ -299,7 +299,7 @@ def resolve_store_options(args, defaultsMeta):
   # built-in arch default. '::rw' shorthand is honoured as on the CLI.
   if (not getattr(args, "remoteStoreExplicit", False)
       and not getattr(args, "no_remote_store", False)):
-    _rs, _rw = defaults_store_url(defaultsMeta)
+    _rs, _rw = defaults_store_url(defaults_meta)
     if _rs:
       if _rw and not getattr(args, "write_store", ""):
         args.write_store = _rs
@@ -314,7 +314,7 @@ def resolve_store_options(args, defaultsMeta):
     args.remote_store = args.write_store
 
 
-def resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_basename):
+def resolve_reuse_source(args, defaults_meta, _cvmfs, raw_architecture, branch_basename):
   """Settle args.reuseFrom, the modules tree packages are reused from: --reuse-from, else
   $BITS_REUSE_FROM; "cvmfs" is the layout's (*_cvmfs*) or the templates' modules path.
   Returns the policy given with it (::strict, ::relaxed), or None."""
@@ -341,8 +341,8 @@ def resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_ba
   _reuse_layout = _cvmfs
   if _reuse_src == "cvmfs" and not (_cvmfs and _cvmfs.get("module_path")):
     _mp = reuse_module_path_from_templates(
-        defaultsMeta, raw_architecture, os.environ.get("BITS_CVMFS_PREFIX") or None,
-        path_release(resolve_release(defaultsMeta, branch_basename)),
+        defaults_meta, raw_architecture, os.environ.get("BITS_CVMFS_PREFIX") or None,
+        path_release(resolve_release(defaults_meta, branch_basename)),
         arch=args.architecture)
     if _mp:
       _reuse_layout = dict(_cvmfs or {}, module_path=_mp)

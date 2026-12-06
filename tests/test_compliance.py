@@ -363,7 +363,7 @@ class GroupChecksEnvTest(unittest.TestCase):
         seen = {}
 
         def get_package_list(**kw):
-            seen["check"] = kw["performPreferCheck"]
+            seen["check"] = kw["perform_prefer_check"]
             raise SystemExit(0)
         with patch("bits.recipes.packages.get_package_list", side_effect=get_package_list), \
              patch("bits.recipes.repo_provider.load_always_on_providers", return_value={}), \

@@ -267,7 +267,7 @@ def bits_status(args, parser) -> None:
     x["build_requires"]   = [r for r in x["build_requires"]   if r not in args.disable]
     x["runtime_requires"] = [r for r in x["runtime_requires"] if r not in args.disable]
 
-  buildOrder = list(topological_sort(specs))
+  build_order = list(topological_sort(specs))
 
   # ── Devel package detection ────────────────────────────────────────────────
   if args.forceTracked:
@@ -277,11 +277,11 @@ def bits_status(args, parser) -> None:
         {basename(d) for d in glob("*") if os.path.isdir(d)}
         - frozenset(args.noDevel)
     )
-    devel_pkgs = frozenset(buildOrder) & devel_candidates
+    devel_pkgs = frozenset(build_order) & devel_candidates
 
     # Warn on case mismatches (mirroring build/run.py's die_on_error check)
     upper_candidates = {d.upper() for d in devel_candidates}
-    upper_pkgs = {p for p in buildOrder if p.upper() in upper_candidates}
+    upper_pkgs = {p for p in build_order if p.upper() in upper_candidates}
     mismatched = upper_pkgs - devel_pkgs
     if mismatched:
       warning(
@@ -373,10 +373,10 @@ def bits_status(args, parser) -> None:
   if fetch_repos:
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
       list(pool.map(lambda p: _fetch_refs_with_clone(specs[p], reference_sources, p),
-                    [p for p in buildOrder
+                    [p for p in build_order
                      if "source" in specs[p] and not specs[p]["is_devel_pkg"]]))
 
-  for p in buildOrder:
+  for p in build_order:
     spec = specs[p]
 
     if "source" in spec and not spec["is_devel_pkg"]:
@@ -429,7 +429,7 @@ def bits_status(args, parser) -> None:
     )
     try:
       store_hook(p, specs, args.defaults[0])
-      store_hashes(p, specs, considerRelocation=consider_relocation)
+      store_hashes(p, specs, consider_relocation=consider_relocation)
       debug("Status hashes for %s: remote %s; local %s", p,
             spec.get("remote_revision_hash", "?"),
             spec.get("local_revision_hash", "?"))

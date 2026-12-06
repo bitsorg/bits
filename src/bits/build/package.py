@@ -300,8 +300,8 @@ def host_dirs_read_only(work_dir, container_work_dir, reference_sources):
   return out
 
 
-def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_architecture,
-                        develPrefix, cachedTarball, _reuse_relocations_file):
+def package_environment(spec, specs, args, cfg, sync_helper, main_package, raw_architecture,
+                        devel_prefix, cached_tarball, _reuse_relocations_file):
   """The environment build.sh runs in for *spec*: its identity, dependencies, sources
   and patches, hooks, the pip index and pin, --environment and its tracked variables.
   Returns it as (name, value) pairs, the bits directory, the --environment names given
@@ -309,45 +309,45 @@ def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_arc
   # Define the environment so that it can be passed up to the
   # actual build script
   bits_dir = paths.bits_dir()
-  buildEnvironment = [
+  build_environment = [
     ("BITS_REUSE_RELOCATIONS_FILE", _reuse_relocations_file),
     ("ARCHITECTURE", raw_architecture),
     ("EFFECTIVE_ARCHITECTURE", effective_arch(spec, args.architecture)),
     ("BUILD_REQUIRES", " ".join(spec["build_requires"])),
-    ("CACHED_TARBALL", cachedTarball),
-    ("BITS_TARBALL_VOUCHED", "1" if cachedTarball and spec.get("_tarball_vouched") else ""),
+    ("CACHED_TARBALL", cached_tarball),
+    ("BITS_TARBALL_VOUCHED", "1" if cached_tarball and spec.get("_tarball_vouched") else ""),
     ("CAN_DELETE", args.aggressiveCleanup and "1" or ""),
     # Whether a write store will need this package's tarball for upload. Under
     # --aggressive-cleanup the build script otherwise skips creating the tarball
     # (to save space), but final_sync still needs it to upload — so keep it when
     # a write store is configured. The space is reclaimed after upload below.
-    ("BITS_HAS_WRITE_STORE", "1" if getattr(syncHelper, "write_store", "") else ""),
+    ("BITS_HAS_WRITE_STORE", "1" if getattr(sync_helper, "write_store", "") else ""),
     ("COMMIT_HASH", short_commit_hash(spec)),
     # The machine the build runs on (a container's hostname is not it): on top of the log.
     ("BITS_BUILD_HOST", socket.gethostname()),
     ("DEPS_HASH", spec.get("deps_hash", "")),
     ("DEVEL_HASH", spec.get("devel_hash", "")),
-    ("DEVEL_PREFIX", develPrefix),
+    ("DEVEL_PREFIX", devel_prefix),
     ("BUILD_FAMILY", spec["build_family"]),
     ("GIT_COMMITTER_NAME", "unknown"),
     ("GIT_COMMITTER_EMAIL", "unknown"),
     ("INCREMENTAL_BUILD_HASH", spec.get("incremental_hash", "0")),
     # The final (top-level) package builds alone once its dependencies finish,
     # so give it the full -j instead of the per-builder share (builders=1).
-    # mainPackage is buildOrder[-1] (in --only-deps it is popped off and never
+    # main_package is buildOrder[-1] (in --only-deps it is popped off and never
     # built, so nothing matches and nothing is unleashed). No-op for
     # --builders == 1, keeping the common path byte-identical.
     ("JOBS", str(effective_jobs(
       args.jobs, spec,
       builders=(1 if (cfg.unleash_final
                       and args.builders > 1
-                      and spec["package"] == mainPackage)
+                      and spec["package"] == main_package)
                 else args.builders),
       oversubscribe=cfg.oversubscribe,
       default_mem_per_job=cfg.mem_per_job_default))),
     # bits-recipe-tools run UnitTest() for the top package only (TestRecipe).
-    ("BITS_RUN_TESTS", "1" if getattr(args, "runTests", False) and spec["package"] == mainPackage else ""),
-    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if spec["package"] == mainPackage else ""),
+    ("BITS_RUN_TESTS", "1" if getattr(args, "runTests", False) and spec["package"] == main_package else ""),
+    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if spec["package"] == main_package else ""),
     ("PKGFAMILY", spec.get("pkg_family", "")),
     ("PKGHASH", spec["hash"]),
     ("PKGNAME", spec["package"]),
@@ -375,51 +375,51 @@ def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_arc
      if fetch_cache.enabled(spec, getattr(args, "fetchCache", "")) else ""),
   ]
   if getattr(args, "confineWorkDir", False) and args.docker:
-    buildEnvironment.append(("BITS_CONFINE_WORK_DIR", "1"))   # build_template.sh: its own paths only
+    build_environment.append(("BITS_CONFINE_WORK_DIR", "1"))   # build_template.sh: its own paths only
   if "sources" in spec:
     for idx, src in enumerate(spec["sources"]):
       url, _ = parse_checksum_entry(src)   # strip any ,algo:digest suffix
-      buildEnvironment.append(("SOURCE%s" % idx, basename(url)))
-    buildEnvironment.append(("SOURCE_COUNT", str(len(spec["sources"]))))
+      build_environment.append(("SOURCE%s" % idx, basename(url)))
+    build_environment.append(("SOURCE_COUNT", str(len(spec["sources"]))))
   else:
-    buildEnvironment.append(("SOURCE_COUNT", "0"))
+    build_environment.append(("SOURCE_COUNT", "0"))
   if "patches" in spec:
     for idx, src in enumerate(spec["patches"]):
       patch_name, _ = parse_checksum_entry(src)  # strip any ,algo:digest suffix
-      buildEnvironment.append(("PATCH%s" % idx, basename(patch_name)))
-    buildEnvironment.append(("PATCH_COUNT", str(len(spec["patches"]))))
+      build_environment.append(("PATCH%s" % idx, basename(patch_name)))
+    build_environment.append(("PATCH_COUNT", str(len(spec["patches"]))))
   else:
-    buildEnvironment.append(("PATCH_COUNT", "0"))
+    build_environment.append(("PATCH_COUNT", "0"))
 
   # Add resolved hooks as environment variables (POST_INSTALL -> POST_INSTALL_HOOKS)
-  buildEnvironment.extend(hooks_env(spec.get("hook", {})))
+  build_environment.extend(hooks_env(spec.get("hook", {})))
 
   # pip's index: the site's bits-store /pypi when it answers (before -e, which wins)
-  buildEnvironment += pypi_index.build_environment(bool(getattr(args, "docker", False)),
+  build_environment += pypi_index.build_environment(bool(getattr(args, "docker", False)),
                                                    getattr(args, "dockerImage", None))
   if spec.get("pip_build"):
-    buildEnvironment.append(("BITS_PIP_BUILD", spec["pip_build"]))   # PythonPipRecipe reads it
-  if pip_recipe(spec.get("recipe")) and not cachedTarball:   # the file the first build installed (pip_pins)
+    build_environment.append(("BITS_PIP_BUILD", spec["pip_build"]))   # PythonPipRecipe reads it
+  if pip_recipe(spec.get("recipe")) and not cached_tarball:   # the file the first build installed (pip_pins)
     _pin_key = pip_pins.key(spec, specs, effective_arch(spec, args.architecture))
-    spec["pip_pin"] = pip_pins.read(syncHelper, _pin_key)
+    spec["pip_pin"] = pip_pins.read(sync_helper, _pin_key)
     if spec["pip_pin"]:
-      buildEnvironment.append(("BITS_PIP_PIN", "%(file)s %(sha256)s" % spec["pip_pin"]))
+      build_environment.append(("BITS_PIP_PIN", "%(file)s %(sha256)s" % spec["pip_pin"]))
 
   # Add the extra environment as passed from the command line.
   _cli_env, _cli_names = cli_environment(args.environment)
-  buildEnvironment += _cli_env
+  build_environment += _cli_env
 
   # Add the computed track_env environment
-  buildEnvironment += [(key, value) for key, value in spec.get("track_env", {}).items()]
+  build_environment += [(key, value) for key, value in spec.get("track_env", {}).items()]
 
 
   # What the macOS sandbox lets this package's build write is derived from it.
-  _pkg_env = {k: v for k, v in buildEnvironment if isinstance(v, str)}
-  return buildEnvironment, bits_dir, _cli_names, _pkg_env
+  _pkg_env = {k: v for k, v in build_environment if isinstance(v, str)}
+  return build_environment, bits_dir, _cli_names, _pkg_env
 
 
-def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _cli_names,
-                          bits_dir, container_workDir, scriptDir):
+def package_build_command(spec, specs, args, cfg, build_environment, _pkg_env, _cli_names,
+                          bits_dir, container_work_dir, script_dir):
   """The command that runs build.sh for *spec* with its environment: inside the build
   container with --docker, else with bash on the host; then wrapped in the sandbox the
   build asks for."""
@@ -442,13 +442,13 @@ def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _c
     _src_dir = os.path.join(abspath(args.workDir), "SOURCES")
     _ro_enabled = os.environ.get("BITS_READONLY_SOURCES", "1").strip().lower() \
                   not in ("0", "false", "no", "off", "")
-    _ro_sources = ("-v %s:%s/SOURCES:ro " % (quote(_src_dir), container_workDir)
+    _ro_sources = ("-v %s:%s/SOURCES:ro " % (quote(_src_dir), container_work_dir)
                    if _ro_enabled and os.path.isdir(_src_dir)
                    else "")
 
     # What the host uses later (its git repositories, LOGS/, MANIFESTS/): read-only
     # too, or a recipe's hook, config or symlink there acts on the host.
-    _ro_sources += host_dirs_read_only(abspath(args.workDir), container_workDir,
+    _ro_sources += host_dirs_read_only(abspath(args.workDir), container_work_dir,
                                        getattr(args, "referenceSources", None))
 
     # Run as the host uid so files in the mounted workdir stay the user's. Rootless
@@ -501,13 +501,13 @@ def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _c
                     and not root.startswith("/cvmfs/"))),
       platformArg="--platform %s " % quote(_docker_platform) if _docker_platform else "",
       image=quote(args.dockerImage),
-      mounts=container_mounts(abspath(args.workDir), container_workDir, _ro_sources,
-                              abspath(args.configDir), scriptDir, bits_dir, spec["_own_paths"]),
-      container_workDir=container_workDir,
+      mounts=container_mounts(abspath(args.workDir), container_work_dir, _ro_sources,
+                              abspath(args.configDir), script_dir, bits_dir, spec["_own_paths"]),
+      container_workDir=container_work_dir,
       extraArgs=" ".join(map(quote, without_network(args.docker_extra_args)
                              if container_without_network(spec, args, True)
                              else args.docker_extra_args)),
-      additionalEnv=" ".join([shell_env(buildEnvironment, "-e ")] + ["-e " + quote(n) for n in _cli_names]),
+      additionalEnv=" ".join([shell_env(build_environment, "-e ")] + ["-e " + quote(n) for n in _cli_names]),
       # Used e.g. by O2DPG-sim-tests to find the O2DPG repository.
       develVolumes=" ".join(
         '-v "$PWD/$(readlink {pkg} || echo {pkg})":/{pkg}:rw'.format(pkg=quote(spec["package"]))
@@ -520,8 +520,8 @@ def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _c
                     if "reference" in spec else ""),
     )
   else:
-    env_vars = shell_env(buildEnvironment)
-    build_command =  "env -- {} {} -e -x {}/build.sh 2>&1".format(env_vars, BASH, quote(scriptDir))
+    env_vars = shell_env(build_environment)
+    build_command =  "env -- {} {} -e -x {}/build.sh 2>&1".format(env_vars, BASH, quote(script_dir))
 
   # Apply recipe sandbox (the build container / podman / sandbox-exec) if configured.
   # sandbox=auto selects the best available mode; sandbox=off is a no-op.
@@ -535,13 +535,13 @@ def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _c
       docker_active=bool(getattr(args, "docker", False)),
       pkg_env=_pkg_env,
       build_workdir=abspath(build_work_dir(spec, args)),
-      script_dir=abspath(scriptDir),
+      script_dir=abspath(script_dir),
   )
   return build_command
 
 
-def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, workDir,
-                         raw_architecture, develPrefix, _cmake_prefix_env, monitoredDirs,
+def prepare_build_script(p, spec, specs, args, cfg, defaults_meta, sync_helper, work_dir,
+                         raw_architecture, devel_prefix, _cmake_prefix_env, monitored_dirs,
                          specs_for_checksum_phase):
   """Write build.sh and the recipe copy of package *p* into its SPECS directory. On the
   way: fetch its sources when it is built from source by a single builder, add it to the
@@ -552,21 +552,21 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
   with open(join(paths.SCRIPTS_DIR, "build_template.sh")) as fp:
     cmd_raw = fp.read()
 
-  container_workDir = ""
-  cachedTarball = spec["cachedTarball"]
+  container_work_dir = ""
+  cached_tarball = spec["cachedTarball"]
   if args.docker:
     if not args.containerUseWorkDir:
-      container_workDir = "/container/bits/sw"
-      cachedTarball = re.sub("^" + re.escape(workDir), container_workDir, cachedTarball)
+      container_work_dir = "/container/bits/sw"
+      cached_tarball = re.sub("^" + re.escape(work_dir), container_work_dir, cached_tarball)
     else:
-      container_workDir = workDir
+      container_work_dir = work_dir
 
   # Resolve the effective checksum mode for this package, taking into account
   # CLI flags, per-recipe enforce_checksums, and the defaults-profile
-  # checksum_mode field (via defaultsMeta).
-  effective_checksum_mode = checksum_enforcement_mode(spec, args, defaultsMeta)
+  # checksum_mode field (via defaults_meta).
+  effective_checksum_mode = checksum_enforcement_mode(spec, args, defaults_meta)
 
-  if not cachedTarball:
+  if not cached_tarball:
     # During download only apply warn/enforce — these are security gates that
     # must fire before compilation.  print/write are deferred to the
     # post-build phase so they work for already-cached packages too.
@@ -578,9 +578,9 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
     # single-builder path still checks out inline.
     if args.builders == 1:
       try:
-        checkout_sources(spec, workDir, args.referenceSources, args.docker,
+        checkout_sources(spec, work_dir, args.referenceSources, args.docker,
                          enforce_mode=_download_time_mode(effective_checksum_mode),
-                         sync_helper=syncHelper,
+                         sync_helper=sync_helper,
                          parallel_sources=cfg.parallel_sources,
                          architecture=raw_architecture)
       except OSError as e:
@@ -588,19 +588,19 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
           spec.get("package", "?"), spec.get("version", "?"), e))
 
   # Collect every processed spec for the post-build checksum phase.
-  # This includes specs whose tarball was cached (cachedTarball != "").
+  # This includes specs whose tarball was cached (cached_tarball != "").
   specs_for_checksum_phase.append(spec)
 
   family = spec.get("pkg_family", "")
 
   # ver_rev(spec) is used so that the SPECS directory name matches the actual
   # install path when force_revision is set (e.g. "" drops the revision suffix).
-  scriptDir = join(workDir, "SPECS", effective_arch(spec, args.architecture),
+  script_dir = join(work_dir, "SPECS", effective_arch(spec, args.architecture),
                    *([family] if family else []),
                    spec["package"],
                    ver_rev(spec))
 
-  init_workDir = container_workDir if args.docker else args.workDir
+  init_work_dir = container_work_dir if args.docker else args.workDir
 
   # Reused deps are set up by sourcing their deployed init.sh from the CVMFS
   # Packages base (an absolute /cvmfs path, identical on host and in the
@@ -616,38 +616,38 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
     if _reuse_relocations:
       # Exact package mappings above preserve families and effective arches.
       # The fallback maps other paths under the deployment's Packages root.
-      _reuse_relocations[cfg.symlink_packages_from.rstrip("/")] = abspath(init_workDir)
+      _reuse_relocations[cfg.symlink_packages_from.rstrip("/")] = abspath(init_work_dir)
     try:
       _reuse_relocations_text = serialize_relocation_table(_reuse_relocations)
     except ValueError as exc:
       die_on_error(True, str(exc))
-  makedirs(scriptDir, exist_ok=True)
+  makedirs(script_dir, exist_ok=True)
   _reuse_relocations_file = ""
   if _reuse_relocations_text:
     _map_name = "reuse-relocations.tsv"
-    write_all(join(scriptDir, _map_name), _reuse_relocations_text + "\n")
+    write_all(join(script_dir, _map_name), _reuse_relocations_text + "\n")
     _reuse_relocations_file = join(
-        abspath(init_workDir), os.path.relpath(scriptDir, abspath(args.workDir)),
+        abspath(init_work_dir), os.path.relpath(script_dir, abspath(args.workDir)),
         _map_name)
 
   # Remember where the resource monitor will write this package's trace so we
   # can aggregate build stats once the run finishes (P3).
   if args.resourceMonitoring:
-    monitoredDirs[p] = scriptDir
-  write_all("{}/{}.sh".format(scriptDir, spec["package"]), spec["recipe"])
+    monitored_dirs[p] = script_dir
+  write_all("{}/{}.sh".format(script_dir, spec["package"]), spec["recipe"])
   hook_params_locals = hook_params_exports(spec["package"], spec.get("hook_params", {}))
-  write_all("%s/build.sh" % scriptDir, cmd_raw % {
+  write_all("%s/build.sh" % script_dir, cmd_raw % {
     "provenance": create_provenance_info(spec["package"], specs, args),
-    "initdotsh_deps": generate_initdotsh(p, specs, args.architecture, workDir=init_workDir, post_build=False,
+    "initdotsh_deps": generate_initdotsh(p, specs, args.architecture, work_dir=init_work_dir, post_build=False,
                                          from_modules=getattr(args, "initdotshFromModules", False),
                                          cmake_prefix_env=_cmake_prefix_env,
                                          reuse_cvmfs_base=_reuse_cvmfs_base),
-    "initdotsh_full": generate_initdotsh(p, specs, args.architecture, workDir=init_workDir, post_build=True,
+    "initdotsh_full": generate_initdotsh(p, specs, args.architecture, work_dir=init_work_dir, post_build=True,
                                          from_modules=getattr(args, "initdotshFromModules", False),
                                          cmake_prefix_env=_cmake_prefix_env,
                                          reuse_cvmfs_base=_reuse_cvmfs_base),
-    "develPrefix": develPrefix,
-    "workDir": workDir,
+    "develPrefix": devel_prefix,
+    "workDir": work_dir,
     "configDir": abspath(args.configDir),
     "incremental_recipe": spec.get("incremental_recipe", ":"),
     "requires": " ".join(spec["requires"]),
@@ -656,4 +656,4 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
     "BITS_HOOK_PARAMS": hook_params_locals,
     "notice_block": _notice_block(spec),
   })
-  return cachedTarball, container_workDir, effective_checksum_mode, scriptDir, _reuse_relocations_file
+  return cached_tarball, container_work_dir, effective_checksum_mode, script_dir, _reuse_relocations_file

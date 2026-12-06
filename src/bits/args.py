@@ -206,8 +206,8 @@ class _ArgCtx:
   in). config-dir also takes a per-action default because `bits init` places
   recipes under DEVELPREFIX, not BITS_REPO_DIR.
   """
-  def __init__(self, detectedArch):
-    self.detectedArch = detectedArch
+  def __init__(self, detected_arch):
+    self.detectedArch = detected_arch
 
   def architecture(self, p, help):
     p.add_argument("-a", "--architecture", dest="architecture", metavar="ARCH",
@@ -263,7 +263,7 @@ def add_version_arguments(subparsers, ctx):
 
 
 def parse_args():
-  detectedArch = detect_host_arch()
+  detected_arch = detect_host_arch()
 
   # Each command's options are defined next to the command. Imported here, when
   # the parser is built: args.py itself does not depend on the command modules.
@@ -290,7 +290,7 @@ def parse_args():
 
   # Per-command argument registration lives in the add_*_arguments() functions;
   # `ctx` carries the shared cross-cutting adders (architecture, work_dir, …).
-  ctx = _ArgCtx(detectedArch)
+  ctx = _ArgCtx(detected_arch)
 
   # The command people type (bitsBuild is run through it).
   _prog = "aliBuild" if os.environ.get("BITS_BRANDING", "").strip().lower() == "alibuild" else "bits"

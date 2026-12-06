@@ -31,7 +31,7 @@ import logging
 FETCH_LOG_NAME = "fetch-log.txt"
 
 
-def cleanup_git_log(referenceSources):
+def cleanup_git_log(reference_sources):
   """Remove a stale fetch-log.txt.
 
   You must call this function before running update_reference_repo_spec or
@@ -39,15 +39,15 @@ def cleanup_git_log(referenceSources):
   that running those functions in parallel works properly.
   """
   try:
-    os.unlink(os.path.join(referenceSources, FETCH_LOG_NAME))
+    os.unlink(os.path.join(reference_sources, FETCH_LOG_NAME))
   except OSError as exc:
     # Ignore errors when deleting a nonexistent file.
     die_on_error(exc.errno != errno.ENOENT,
                "Could not delete stale git log: %s" % exc)
 
 
-def logged_scm(scm, package, referenceSources,
-               command, directory, prompt, logOutput=True, fatal=True):
+def logged_scm(scm, package, reference_sources,
+               command, directory, prompt, log_output=True, fatal=True):
   """Run an SCM command, but produce an output file if it fails.
 
   This is useful in CI, so that we can pick up SCM failures and show them in
@@ -60,11 +60,11 @@ def logged_scm(scm, package, referenceSources,
   """
   debug("%s %s for repository for %s...", scm.name, command[0], package)
   err, output = scm.exec(command, directory=directory, check=False, prompt=prompt)
-  if logOutput:
+  if log_output:
     debug(output)
   if err:
     try:
-      with codecs.open(os.path.join(referenceSources, FETCH_LOG_NAME),
+      with codecs.open(os.path.join(reference_sources, FETCH_LOG_NAME),
                        "a", encoding="utf-8", errors="replace") as logf:
         logf.write("%s command for package %r failed.\n"
                    "Command: %s %s\nIn directory: %s\nExit code: %d\n"
@@ -90,20 +90,20 @@ def logged_scm(scm, package, referenceSources,
   return output
 
 
-def update_reference_repo_spec(referenceSources, p, spec,
-                            fetch=True, usePartialClone=True, allowGitPrompt=True,
+def update_reference_repo_spec(reference_sources, p, spec,
+                            fetch=True, use_partial_clone=True, allow_git_prompt=True,
                             wanted_refs=(), fetch_window=0):
   """
   Update source reference area whenever possible, and set the spec's "reference"
   if available for reading.
 
-  @referenceSources : a string containing the path to the sources to be updated
+  @reference_sources : a string containing the path to the sources to be updated
   @p                : the name of the package to be updated
   @spec             : the spec of the package to be updated (an OrderedDict)
   @fetch            : whether to fetch updates: if False, only clone if not found
   """
-  spec["reference"] = update_reference_repo(referenceSources, p, spec, fetch,
-                                          usePartialClone, allowGitPrompt,
+  spec["reference"] = update_reference_repo(reference_sources, p, spec, fetch,
+                                          use_partial_clone, allow_git_prompt,
                                           wanted_refs, fetch_window)
   if not spec["reference"]:
     del spec["reference"]
@@ -214,8 +214,8 @@ def _record_fetch(reference_repo):
   call_ignoring_oserrors(os.utime, os.path.join(reference_repo, FETCH_SENTINEL), None)
 
 
-def update_reference_repo(referenceSources, p, spec,
-                        fetch=True, usePartialClone=True, allowGitPrompt=True,
+def update_reference_repo(reference_sources, p, spec,
+                        fetch=True, use_partial_clone=True, allow_git_prompt=True,
                         wanted_refs=(), fetch_window=0):
   """
   Update source reference area, if possible.
@@ -228,7 +228,7 @@ def update_reference_repo(referenceSources, p, spec,
   Throws a fatal error in case repository cannot be updated even if it appears
   to be writeable.
 
-  @referenceSources : a string containing the path to the sources to be updated
+  @reference_sources : a string containing the path to the sources to be updated
   @p                : the name of the package to be updated
   @spec             : the spec of the package to be updated (an OrderedDict)
   @fetch            : whether to fetch updates: if False, only clone if not found
@@ -240,46 +240,46 @@ def update_reference_repo(referenceSources, p, spec,
   scm = spec["scm"]
 
   debug("Updating references.")
-  referenceRepo = os.path.join(os.path.abspath(referenceSources), p.lower())
+  reference_repo = os.path.join(os.path.abspath(reference_sources), p.lower())
 
-  call_ignoring_oserrors(os.makedirs, os.path.abspath(referenceSources), exist_ok=True)
+  call_ignoring_oserrors(os.makedirs, os.path.abspath(reference_sources), exist_ok=True)
 
-  if not is_writeable(referenceSources):
-    if _is_valid_reference_repo(referenceRepo, scm):
-      debug("Using %s as reference for %s", referenceRepo, p)
-      return referenceRepo  # reference is read-only
+  if not is_writeable(reference_sources):
+    if _is_valid_reference_repo(reference_repo, scm):
+      debug("Using %s as reference for %s", reference_repo, p)
+      return reference_repo  # reference is read-only
     else:
       # Either absent, or present-but-corrupt in a read-only area we can't fix.
-      debug("No usable reference for %s in %s", p, referenceSources)
+      debug("No usable reference for %s in %s", p, reference_sources)
       return None  # not fatal — checkout falls back to a full clone
 
   # A directory left behind by an interrupted/partial clone exists but is NOT a
   # valid bare mirror: `git fetch` in it dies with "not a git repository" and it
   # stays broken on every subsequent run. Treat such a dir as absent — wipe it
   # and re-clone, so the reference cache self-heals.
-  repo_valid = _is_valid_reference_repo(referenceRepo, scm)
-  if os.path.exists(referenceRepo) and not repo_valid:
+  repo_valid = _is_valid_reference_repo(reference_repo, scm)
+  if os.path.exists(reference_repo) and not repo_valid:
     warning("Reference repo for %s at %s is incomplete/corrupt "
-            "(interrupted clone?) — removing and re-cloning.", p, referenceRepo)
-    call_ignoring_oserrors(shutil.rmtree, referenceRepo, ignore_errors=True)
+            "(interrupted clone?) — removing and re-cloning.", p, reference_repo)
+    call_ignoring_oserrors(shutil.rmtree, reference_repo, ignore_errors=True)
 
   if not repo_valid:
-    cmd = scm.clone_reference_cmd(spec["source"], referenceRepo, usePartialClone)
-    logged_scm(scm, p, referenceSources, cmd, ".", allowGitPrompt)
-    _record_fetch(referenceRepo)      # just cloned: no reason to fetch it again
-  elif fetch and _needs_fetch(scm, referenceRepo, wanted_refs, fetch_window):
+    cmd = scm.clone_reference_cmd(spec["source"], reference_repo, use_partial_clone)
+    logged_scm(scm, p, reference_sources, cmd, ".", allow_git_prompt)
+    _record_fetch(reference_repo)      # just cloned: no reason to fetch it again
+  elif fetch and _needs_fetch(scm, reference_repo, wanted_refs, fetch_window):
     ref_match_rule = as_list(spec.get("ref_match_rule", ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"]))
     cmd = scm.fetch_cmd(spec["source"], *ref_match_rule)
 
     # A mirror that cannot be updated (offline, server down) still has what it
     # fetched before: use that, as --no-fetch-repos does, and say so.
-    if logged_scm(scm, p, referenceSources, cmd, referenceRepo, allowGitPrompt,
+    if logged_scm(scm, p, reference_sources, cmd, reference_repo, allow_git_prompt,
                   fatal=False) is None:
       warning("%s: could not fetch updates; using the commits its mirror already has.", p)
     else:
-      _record_fetch(referenceRepo)
+      _record_fetch(reference_repo)
 
-  return referenceRepo  # reference is read-write
+  return reference_repo  # reference is read-write
 
 
 def _is_valid_reference_repo(path, scm):
@@ -1113,7 +1113,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
     report_source("{} (ref: {})".format(spec["source"], spec["tag"]))
     shutil.rmtree(source_dir, ignore_errors=True)
     scm_exec(scm.clone_source_cmd(spec["source"], source_dir, spec.get("reference"),
-                                usePartialClone=True))
+                                use_partial_clone=True))
     scm_exec(scm.set_write_url_cmd(spec.get("write_repo", spec["source"])), source_dir)
     scm_exec(scm.checkout_cmd(spec["tag"]), source_dir)
     _verify_commit_pin(scm, spec, source_dir, enforce_mode)

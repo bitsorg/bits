@@ -372,10 +372,10 @@ class NeededTest(unittest.TestCase):
     specs = {"cmake": sp("cmake"), "app": sp("app", ["cmake"])}
     planned = copy.deepcopy(specs)
     for p in ("cmake", "app"):
-      store_hashes(p, planned, considerRelocation=False)
+      store_hashes(p, planned, consider_relocation=False)
       planned[p]["hash"], planned[p]["revision"] = planned[p]["remote_revision_hash"], "1"
     plan.adopt(specs, planned, {"cmake"})       # the loop then starts at app
-    store_hashes("app", specs, considerRelocation=False)
+    store_hashes("app", specs, consider_relocation=False)
     self.assertEqual(specs["app"]["remote_hashes"], planned["app"]["remote_hashes"])
 
   def test_with_consumer_hash_as_too(self):
@@ -389,11 +389,11 @@ class NeededTest(unittest.TestCase):
              "app": sp("app", ["tool"])}
     planned = copy.deepcopy(specs)
     for p in ("tool", "app"):
-      store_hashes(p, planned, considerRelocation=False)
+      store_hashes(p, planned, consider_relocation=False)
       planned[p]["hash"], planned[p]["revision"] = planned[p]["local_revision_hash"], "local1"
     self.assertNotEqual(planned["tool"]["_consumer_hash"], planned["tool"]["hash"])
     plan.adopt(specs, planned, {"tool"})        # tool is not needed: the loop starts at app
-    store_hashes("app", specs, considerRelocation=False)
+    store_hashes("app", specs, consider_relocation=False)
     self.assertEqual(specs["app"]["local_hashes"], planned["app"]["local_hashes"])
 
 if __name__ == "__main__":

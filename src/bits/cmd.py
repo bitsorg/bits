@@ -133,9 +133,9 @@ class DockerRunner:
   def __enter__(self):
     if self._docker_image:
       # "sleep inf" pauses forever, until we kill it.
-      envOpts = [opt for k, v in self._extra_env.items() for opt in ("-e", f"{k}={v}")]
+      env_opts = [opt for k, v in self._extra_env.items() for opt in ("-e", f"{k}={v}")]
       volumes = [opt for v in self._extra_volumes for opt in ("-v", v)]
-      cmd = [engine(), "run", "--detach"] + envOpts + volumes + ["--rm", "--entrypoint="]
+      cmd = [engine(), "run", "--detach"] + env_opts + volumes + ["--rm", "--entrypoint="]
       if self._platform:
         cmd += ["--platform", self._platform]
       cmd += self._docker_run_args
@@ -149,11 +149,11 @@ class DockerRunner:
           command_prefix="env " + " ".join(f"{k}={quote(v)}" for (k,v) in self._extra_env.items()) + " "
         return getstatusoutput(f"{command_prefix}{BASH} -c {quote(cmd)}",
                                cwd=cwd, env=credential_free_env())   # recipe code
-      envOpts = []
+      env_opts = []
       for env in self._extra_env.items():
-        envOpts.append("-e")
-        envOpts.append(f"{env[0]}={env[1]}")
-      exec_cmd = [engine(), "container", "exec"] + envOpts + [self._container, "bash", "-c", cmd]
+        env_opts.append("-e")
+        env_opts.append(f"{env[0]}={env[1]}")
+      exec_cmd = [engine(), "container", "exec"] + env_opts + [self._container, "bash", "-c", cmd]
       return getstatusoutput(exec_cmd, cwd=cwd)
 
     return getstatusoutput_docker

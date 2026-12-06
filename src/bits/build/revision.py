@@ -281,7 +281,7 @@ def better_tarball(spec, old, new):
   return old if hashes.index(old_hash) < hashes.index(new_hash) else new
 
 
-def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageBranch):
+def pick_revision(p, spec, args, work_dir, sync_helper, main_package, devel_package_branch):
   """Give *spec* its revision, hash and build family: a revision already built
   with a matching hash, or else the next free one. Returns the development prefix."""
   # Decide how it should be called, based on the hash and what is already
@@ -312,8 +312,8 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
     # Keep the remote hash for lookup and reuse. A policy-injected label can
     # fall back to the local hash after the remote reuse attempt below.
     spec["hash"] = spec["remote_revision_hash"]
-    check_fixed_label(spec, effective_arch(spec, args.architecture), syncHelper,
-                      getattr(syncHelper, "write_store", None))
+    check_fixed_label(spec, effective_arch(spec, args.architecture), sync_helper,
+                      getattr(sync_helper, "write_store", None))
   else:
     # Normal revision-counter logic: scan existing symlinks and find the
     # next free (or already-matching) revision number.
@@ -323,7 +323,7 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
     # can lead to false positives that trigger a warning below.
     spec_arch = effective_arch(spec, args.architecture)
     links_regex = tarball_link_regex(spec, spec_arch)
-    symlink_dir = join(workDir, resolve_links_path(spec_arch, spec["package"]))
+    symlink_dir = join(work_dir, resolve_links_path(spec_arch, spec["package"]))
     try:
       packages = [join(symlink_dir, symlink_path)
                   for symlink_path in os.listdir(symlink_dir)
@@ -344,13 +344,13 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
   # to tag all the packages incurred in the build, this way we can have
   # a latest-<buildFamily> link for all of them an we will not incur in the
   # flip - flopping described in https://github.com/alisw/alibuild/issues/325.
-  develPrefix = ""
-  possibleDevelPrefix = getattr(args, "develPrefix", develPackageBranch)
+  devel_prefix = ""
+  possible_devel_prefix = getattr(args, "develPrefix", devel_package_branch)
   if spec["is_devel_pkg"]:
-    develPrefix = possibleDevelPrefix
+    devel_prefix = possible_devel_prefix
 
-  if possibleDevelPrefix:
-    spec["build_family"] = "{}-{}".format(possibleDevelPrefix, "_".join(args.defaults))
+  if possible_devel_prefix:
+    spec["build_family"] = "{}-{}".format(possible_devel_prefix, "_".join(args.defaults))
   else:
     spec["build_family"] = "_".join(args.defaults)
 
@@ -364,11 +364,11 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
     debug("Packages already built using this version\n%s", "\n".join(packages))
 
     candidate = None
-    busyRevisions = set()
+    busy_revisions = set()
 
     # We can tell that the remote store is read-only if it has an empty or
     # no write_store property. See below for explanation of why we need this.
-    revisionPrefix = "" if getattr(syncHelper, "write_store", "") else "local"
+    revision_prefix = "" if getattr(sync_helper, "write_store", "") else "local"
     for symlink_path in packages:
       # Skip dangling symlinks: a missing target means the tarball was deleted
       # from the store (e.g. by a partial cleanup) and cannot be reused.
@@ -380,10 +380,10 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
         # rebuilds, so this is diagnostic noise, not actionable — keep it debug.
         debug("Ignoring dangling symlink in tarball directory: %s", symlink_path)
         continue
-      realPath = readlink(symlink_path)
-      match = re.match(tarball_target_regex(spec, spec_arch), realPath)
+      real_path = readlink(symlink_path)
+      match = re.match(tarball_target_regex(spec, spec_arch), real_path)
       if not match:
-        warning("Symlink %s -> %s couldn't be parsed", symlink_path, realPath)
+        warning("Symlink %s -> %s couldn't be parsed", symlink_path, real_path)
         continue
       rev_hash, revision = match.groups()
       if revision is None:
@@ -395,15 +395,15 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
               ("local" not in revision and rev_hash in spec["remote_hashes"])):
         # This tarball's hash doesn't match what we need. Remember that its
         # revision number is taken, in case we assign our own later.
-        if revision.startswith(revisionPrefix) and revision[len(revisionPrefix):].isdigit():
-          # Strip revisionPrefix; the rest is an integer. Convert it to an int
+        if revision.startswith(revision_prefix) and revision[len(revision_prefix):].isdigit():
+          # Strip revision_prefix; the rest is an integer. Convert it to an int
           # so we can get a sensible max() existing revision below.
-          busyRevisions.add(int(revision[len(revisionPrefix):]))
+          busy_revisions.add(int(revision[len(revision_prefix):]))
         continue
 
       # Don't re-use local revisions when we have a read-write store, so that
       # packages we'll upload later don't depend on local revisions.
-      if getattr(syncHelper, "write_store", False) and "local" in revision:
+      if getattr(sync_helper, "write_store", False) and "local" in revision:
         debug("Skipping revision %s because we want to upload later", revision)
         continue
 
@@ -419,9 +419,9 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
     if (not spec["is_devel_pkg"] and
         (candidate is None or candidate[0].startswith("local"))):
       try:
-        candidate, busyRevisions = _fold_revision_records(
-          _revision_index_records(spec, spec_arch, args, workDir, syncHelper),
-          spec, candidate, busyRevisions, revisionPrefix)
+        candidate, busy_revisions = _fold_revision_records(
+          _revision_index_records(spec, spec_arch, args, work_dir, sync_helper),
+          spec, candidate, busy_revisions, revision_prefix)
       except Exception as exc:
         # The rev-index is a best-effort supplement; never let a manifest/marker
         # read (network, S3, parse) abort or misdirect a build. Fall back to the
@@ -436,13 +436,13 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
       # interference with the remote store -- in case this package is built
       # somewhere else, the next revision N might be assigned there, and would
       # conflict with our revision N.
-      # The code finding busyRevisions above already ensures that revision
-      # numbers start with revisionPrefix, and has left us plain ints.
-      spec["revision"] = revisionPrefix + str(
-        min(set(range(1, max(busyRevisions) + 2)) - busyRevisions)
-        if busyRevisions else 1)
-      if not revisionPrefix:          # a write store: take the number in it before building
-        spec["revision"] = reserve_revision(spec, spec_arch, syncHelper, busyRevisions)
+      # The code finding busy_revisions above already ensures that revision
+      # numbers start with revision_prefix, and has left us plain ints.
+      spec["revision"] = revision_prefix + str(
+        min(set(range(1, max(busy_revisions) + 2)) - busy_revisions)
+        if busy_revisions else 1)
+      if not revision_prefix:          # a write store: take the number in it before building
+        spec["revision"] = reserve_revision(spec, spec_arch, sync_helper, busy_revisions)
     else:
       spec["revision"] = revision
 
@@ -459,10 +459,10 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
         # exist (if this is the first run through the loop). On the second run
         # through, the path should have been created by the build process.
         call_ignoring_oserrors(symlink, ver_rev(spec),
-                               join(dirname(_pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)),
+                               join(dirname(_pkg_install_path(work_dir, effective_arch(spec, args.architecture), spec)),
                                     "latest-{build_family}".format(**spec)))
         call_ignoring_oserrors(symlink, ver_rev(spec),
-                               join(dirname(_pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)), "latest"))
+                               join(dirname(_pkg_install_path(work_dir, effective_arch(spec, args.architecture), spec)), "latest"))
 
     # Now we know whether we're using a local or remote package, so we can
     # set the proper hash and tarball directory.
@@ -470,4 +470,4 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
       spec["hash"] = spec["local_revision_hash"]
     else:
       spec["hash"] = spec["remote_revision_hash"]
-  return develPrefix
+  return devel_prefix

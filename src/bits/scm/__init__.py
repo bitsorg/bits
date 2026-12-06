@@ -27,9 +27,9 @@ class SCM:
     raise NotImplementedError
   def fetch_cmd(self, remote, *refs):
     raise NotImplementedError
-  def clone_reference_cmd(self, spec, referenceRepo, usePartialClone):
+  def clone_reference_cmd(self, spec, reference_repo, use_partial_clone):
     raise NotImplementedError
-  def clone_source_cmd(self, source, destination, referenceRepo, usePartialClone):
+  def clone_source_cmd(self, source, destination, reference_repo, use_partial_clone):
     raise NotImplementedError
   def set_write_url_cmd(self, url):
     raise NotImplementedError

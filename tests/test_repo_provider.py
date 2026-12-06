@@ -768,14 +768,14 @@ class TestGetPackageListProviderDirs(unittest.TestCase):
         get_package_list(
             packages=packages,
             specs=specs,
-            configDir="CONFIG_DIR",
-            preferSystem=False,
-            noSystem=None,
+            config_dir="CONFIG_DIR",
+            prefer_system=False,
+            no_system=None,
             architecture="ARCH",
             disable=[],
             defaults=["release"],
-            performPreferCheck=lambda pkg, cmd: (0, ""),
-            performRequirementCheck=lambda pkg, cmd: (0, ""),
+            perform_prefer_check=lambda pkg, cmd: (0, ""),
+            perform_requirement_check=lambda pkg, cmd: (0, ""),
             perform_validate_defaults=lambda spec: (True, "", ["release"]),
             overrides={"defaults-release": {}},
             taps={},
@@ -1131,7 +1131,7 @@ class TestStoreHashesProviderHash(unittest.TestCase):
         from bits.hashing import store_hashes
         specs = {spec["package"]: spec, "defaults-release": self._make_spec(
             package="defaults-release", version="v1", requires=[])}
-        store_hashes(spec["package"], specs, considerRelocation=False)
+        store_hashes(spec["package"], specs, consider_relocation=False)
         return spec
 
     def test_same_recipe_different_provider_hash_gives_same_build_hash(self):

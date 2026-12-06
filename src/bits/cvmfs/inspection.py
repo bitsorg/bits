@@ -153,19 +153,19 @@ def _verrev(pkg):
 
 def format_meta(meta, deps=False, provenance_only=False):
   pkg = meta.get("package", {}) or {}
-  L = ["%s  %s" % (pkg.get("name", "?"), _verrev(pkg))]
-  L.append("  hash:         %s" % pkg.get("hash", ""))
-  L.append("  architecture: %s" % meta.get("architecture", ""))
-  L.append("  abi_tag:      %s" % meta.get("abi_tag", ""))
-  L.append("  build_id:     %s" % meta.get("build_id", ""))
-  L.append("  provenance:   %s" % meta.get("provenance", ""))
-  L.append("  reuse_policy: %s" % meta.get("reuse_policy", ""))
-  L.append("  defaults:     %s" % " ".join(meta.get("defaults", []) or []))
-  L.append("  bits:         %s   dist %s"
-           % (meta.get("bits_version", ""),
-              ((meta.get("dist") or {}).get("commit", "") or "")[:12]))
+  out_lines = ["%s  %s" % (pkg.get("name", "?"), _verrev(pkg))]
+  out_lines.append("  hash:         %s" % pkg.get("hash", ""))
+  out_lines.append("  architecture: %s" % meta.get("architecture", ""))
+  out_lines.append("  abi_tag:      %s" % meta.get("abi_tag", ""))
+  out_lines.append("  build_id:     %s" % meta.get("build_id", ""))
+  out_lines.append("  provenance:   %s" % meta.get("provenance", ""))
+  out_lines.append("  reuse_policy: %s" % meta.get("reuse_policy", ""))
+  out_lines.append("  defaults:     %s" % " ".join(meta.get("defaults", []) or []))
+  out_lines.append("  bits:         %s   dist %s"
+                   % (meta.get("bits_version", ""),
+                      ((meta.get("dist") or {}).get("commit", "") or "")[:12]))
   if provenance_only:
-    return "\n".join(L)
+    return "\n".join(out_lines)
   if deps:
     d = meta.get("dependencies", {}) or {}
     for scope in ("direct", "recursive"):
@@ -173,11 +173,11 @@ def format_meta(meta, deps=False, provenance_only=False):
       for kind in ("build", "runtime"):
         items = sd.get(kind, []) or []
         if items:
-          L.append("  %s %s (%d):" % (scope, kind, len(items)))
+          out_lines.append("  %s %s (%d):" % (scope, kind, len(items)))
           for it in items:
-            L.append("    - %s %s-%s" % (it.get("name"),
-                     it.get("version"), it.get("revision")))
-  return "\n".join(L)
+            out_lines.append("    - %s %s-%s" % (it.get("name"),
+                                    it.get("version"), it.get("revision")))
+  return "\n".join(out_lines)
 
 
 # ── summary ──────────────────────────────────────────────────────────────────

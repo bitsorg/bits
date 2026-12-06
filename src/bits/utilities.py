@@ -188,8 +188,8 @@ def resolve_links_path(architecture, package):
   return "/".join(("TARS", architecture, package))
 
 
-def _pkg_install_path(workDir, architecture, spec):
-  """Return the path ``<workDir>/<arch>[/<family>]/<pkg>/<ver>[-<rev>]``.
+def _pkg_install_path(work_dir, architecture, spec):
+  """Return the path ``<work_dir>/<arch>[/<family>]/<pkg>/<ver>[-<rev>]``.
 
   *architecture* should already be the *effective* architecture for *spec*
   (i.e. the result of ``effective_arch(spec, build_arch)``).  Callers are
@@ -206,8 +206,8 @@ def _pkg_install_path(workDir, architecture, spec):
   """
   family = spec.get("pkg_family", "")
   if family:
-    return join(workDir, architecture, family, spec["package"], ver_rev(spec))
-  return join(workDir, architecture, spec["package"], ver_rev(spec))
+    return join(work_dir, architecture, family, spec["package"], ver_rev(spec))
+  return join(work_dir, architecture, spec["package"], ver_rev(spec))
 
 
 def build_work_dir(spec, args):
@@ -425,12 +425,12 @@ def apply_version_from(spec, default_vars):
 def normalise_multiple_options(option, sep=","):
   return [x for x in ",".join(option).split(sep) if x]
 
-def prune_paths(workDir):
+def prune_paths(work_dir):
   for x in ["PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
     if x not in os.environ:
       continue
-    workDirEscaped = re.escape("%s" % workDir) + "[^:]*:?"
-    os.environ[x] = re.sub(workDirEscaped, "", os.environ[x])
+    work_dir_escaped = re.escape("%s" % work_dir) + "[^:]*:?"
+    os.environ[x] = re.sub(work_dir_escaped, "", os.environ[x])
   for x in list(os.environ.keys()):
     if x.endswith("_VERSION") and x != "BITS_VERSION":
       os.environ.pop(x)
@@ -511,15 +511,15 @@ def _file_id(path):
   return (os.path.realpath(path), st.st_ino, st.st_size, st.st_mtime_ns)
 
 
-def remove_build_dirs(spec, args, workDir, buildWorkDir, sources=False):
+def remove_build_dirs(spec, args, work_dir, build_workdir, sources=False):
   """Delete a built package's BUILD/<hash>, INSTALLROOT/<hash> (SOURCES/<pkg> too
   with *sources*) and its BUILD/<pkg>-latest link when it points there; a devel
   package's and with --no-auto-cleanup, keep. Read-only directories are made writable."""
   if spec["is_devel_pkg"] or not getattr(args, "autoCleanup", False):
     return
-  dirs = [join(buildWorkDir, "BUILD", spec["hash"]), join(workDir, "INSTALLROOT", spec["hash"])]
+  dirs = [join(build_workdir, "BUILD", spec["hash"]), join(work_dir, "INSTALLROOT", spec["hash"])]
   if sources:
-    dirs.append(join(workDir, "SOURCES", spec["package"]))
+    dirs.append(join(work_dir, "SOURCES", spec["package"]))
   debug("Cleaning up:\n%s", "\n".join(dirs))
   writable = lambda q: os.chmod(q, os.stat(q).st_mode | 0o700)
   for d in dirs:
@@ -537,7 +537,7 @@ def remove_build_dirs(spec, args, workDir, buildWorkDir, sources=False):
   if "develPrefix" in args:
     links.append(spec["package"] + "-latest-" + args.develPrefix)
   for link in links:   # another run of the work dir may have pointed it at its build
-    link = join(buildWorkDir, "BUILD", link)
+    link = join(build_workdir, "BUILD", link)
     if call_ignoring_oserrors(readlink, link) == spec["hash"]:
       call_ignoring_oserrors(unlink, link)
 

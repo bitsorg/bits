@@ -721,7 +721,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
 
     def test_calls_store_hashes_and_probe(self):
         """Check that store_hashes is called and probe is invoked per target."""
-        def fake_store_hashes(pkg, specs, considerRelocation):
+        def fake_store_hashes(pkg, specs, consider_relocation):
             specs[pkg]["remote_hashes"] = ["deadbeef01234567" * 2]
             specs[pkg]["local_hashes"]  = ["deadbeef01234567" * 2]
 
@@ -744,7 +744,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             # No 'tag' key → commit_hash will be set to "0"
         }
 
-        def fake_store_hashes(pkg, specs_, considerRelocation):
+        def fake_store_hashes(pkg, specs_, consider_relocation):
             specs_[pkg].setdefault("remote_hashes", [])
             specs_[pkg].setdefault("local_hashes",  [])
 
@@ -813,7 +813,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
                 kw["specs"][pkg] = spec
             return (set(), {"ROOT"}, set(), None)
 
-        def fake_store_hashes(pkg, specs_, considerRelocation):
+        def fake_store_hashes(pkg, specs_, consider_relocation):
             specs_[pkg]["remote_hashes"] = ["aa" * 16]
             specs_[pkg]["local_hashes"]  = ["aa" * 16]
 

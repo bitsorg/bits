@@ -21,7 +21,7 @@ def _hash(recipe, mode):
           "is_devel_pkg": False, "requires": [], "env": OrderedDict(), "append_path": OrderedDict(),
           "prepend_path": OrderedDict()}
   build._apply_pip_build(spec, mode)
-  hashing.store_hashes("six", {"six": spec}, considerRelocation=False)
+  hashing.store_hashes("six", {"six": spec}, consider_relocation=False)
   return spec["remote_revision_hash"]
 
 

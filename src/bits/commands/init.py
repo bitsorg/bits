@@ -292,7 +292,7 @@ def bits_init(args):
   # and system packages as they are irrelevant in this context
   specs = {}
   defaults_reader = lambda: read_defaults(args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture)
-  (err, overrides, taps, _defaultsMeta) = parse_defaults([], defaults_reader, debug)
+  (err, overrides, taps, _defaults_meta) = parse_defaults([], defaults_reader, debug)
 
   # Native (provider) mode: make recipes in repository-providers reachable so a
   # package living in a *required* provider repo (e.g. ROOT in alidist.bits,
@@ -323,26 +323,26 @@ def bits_init(args):
     except Exception as _e:  # pylint: disable=broad-except
       debug("init: provider loading skipped (%r)", _e)
 
-  (_,_,_,validDefaults) = get_package_list(packages=[ p["name"] for p in pkgs ],
+  (_,_,_,valid_defaults) = get_package_list(packages=[ p["name"] for p in pkgs ],
                                          specs=specs,
-                                         configDir=args.configDir,
-                                         preferSystem=False,
-                                         noSystem="*",
+                                         config_dir=args.configDir,
+                                         prefer_system=False,
+                                         no_system="*",
                                          architecture="",
                                          disable=[],
                                          defaults=args.defaults,
-                                         performPreferCheck=lambda pkg, cmd: getstatusoutput(
+                                         perform_prefer_check=lambda pkg, cmd: getstatusoutput(
                                              ["bash", "-c", cmd], env=credential_free_env()),
-                                         performRequirementCheck=lambda *x, **y: (0, ""),
+                                         perform_requirement_check=lambda *x, **y: (0, ""),
                                          perform_validate_defaults=lambda spec : validate_defaults(spec, args.defaults),
                                          overrides=overrides,
                                          taps=taps,
                                          log=debug)
-  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, _defaultsMeta)
+  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(valid_defaults, args.defaults, _defaults_meta)
   die_on_error(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
              "Valid defaults:\n\n- " +
-             "\n- ".join(sorted(validDefaults)))
+             "\n- ".join(sorted(valid_defaults)))
 
   for p in pkgs:
     spec = specs.get(p["name"])
@@ -350,8 +350,8 @@ def bits_init(args):
     spec["scm"] = Git()
     die_on_error(spec is None, "cannot find recipe for package %s" % p["name"])
     dest = join(args.develPrefix, spec["package"])
-    writeRepo = spec.get("write_repo", spec.get("source"))
-    die_on_error(not writeRepo, "package %s has no source field and cannot be developed" % spec["package"])
+    write_repo = spec.get("write_repo", spec.get("source"))
+    die_on_error(not write_repo, "package %s has no source field and cannot be developed" % spec["package"])
     if path.exists(dest):
       warning("not cloning %s since it already exists", spec["package"])
       continue
@@ -366,17 +366,17 @@ def bits_init(args):
       cmd.extend(["-b", p["ver"]])
     cmd.append(dest)
     git(cmd)
-    git(("remote", "set-url", "--push", "upstream", writeRepo), directory=dest)
+    git(("remote", "set-url", "--push", "upstream", write_repo), directory=dest)
 
     # Make it point relatively to the mirrors for relocation: as per Git specifics, the path has to
     # be relative to the repository's `.git` directory. Don't do it if no common path is found
-    repoObjects = os.path.join(os.path.realpath(dest), ".git", "objects")
-    refObjects = os.path.join(os.path.realpath(args.referenceSources),
+    repo_objects = os.path.join(os.path.realpath(dest), ".git", "objects")
+    ref_objects = os.path.join(os.path.realpath(args.referenceSources),
                               spec["package"].lower(), "objects")
-    repoAltConf = os.path.join(repoObjects, "info", "alternates")
-    if len(os.path.commonprefix([repoObjects, refObjects])) > 1:
-      with open(repoAltConf, "w") as fil:
-        fil.write(os.path.relpath(refObjects, repoObjects) + "\n")
+    repo_alt_conf = os.path.join(repo_objects, "info", "alternates")
+    if len(os.path.commonprefix([repo_objects, ref_objects])) > 1:
+      with open(repo_alt_conf, "w") as fil:
+        fil.write(os.path.relpath(ref_objects, repo_objects) + "\n")
 
   banner("Development directory %s created%s", args.develPrefix,
          " for "+", ".join(x["name"].lower() for x in pkgs) if pkgs else "")

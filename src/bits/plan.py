@@ -428,7 +428,7 @@ def _foreseen(build_order, specs, args, raw_architecture, work_dir, write_store,
   for p in build_order:
     spec = trial[p]
     store_hook(p, trial, args.defaults[0])
-    store_hashes(p, trial, considerRelocation=(
+    store_hashes(p, trial, consider_relocation=(
       raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH))
     store.spec = spec
     state, spec["hash"], spec["revision"] = classify(
@@ -502,7 +502,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
   for p in build_order:
     spec = specs[p]
     store_hook(p, specs, args.defaults[0])
-    store_hashes(p, specs, considerRelocation=(
+    store_hashes(p, specs, consider_relocation=(
       raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH))
     state, spec["hash"], spec["revision"] = classify(
         spec, args.architecture, work_dir, lister, can_list, write_store, trusted,

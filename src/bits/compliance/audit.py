@@ -136,7 +136,7 @@ def resolve_group_specs(args, parser):
                                           args.architecture, args.defaults)
     return meta, body
 
-  err, overrides, taps, defaultsMeta = parse_defaults(args.disable,
+  err, overrides, taps, defaults_meta = parse_defaults(args.disable,
                                                      defaults_reader, debug)
   if err:
     parser.error(err)
@@ -155,14 +155,14 @@ def resolve_group_specs(args, parser):
   always_on = load_always_on_providers(
       bits_providers=getattr(args, "bits_providers", None),
       overrides=overrides, defaults=args.defaults,
-      default_vars=defaultsMeta.get("variables"), **prov)
+      default_vars=defaults_meta.get("variables"), **prov)
   provider_dirs = fetch_repo_providers_iteratively(
       packages     = list(args.packages)
-                     + list(defaultsMeta.get("requires", []))
-                     + list(defaultsMeta.get("build_requires", [])),
+                     + list(defaults_meta.get("requires", []))
+                     + list(defaults_meta.get("build_requires", [])),
       overrides    = overrides,
       defaults     = args.defaults,
-      default_vars = defaultsMeta.get("variables"),
+      default_vars = defaults_meta.get("variables"),
       **prov)
   provider_dirs.update(always_on)
 
@@ -173,20 +173,20 @@ def resolve_group_specs(args, parser):
   system_pkgs, _own, failed, _valid = get_package_list(
       packages                = list(args.packages),
       specs                   = specs,
-      configDir               = config_dir,
-      preferSystem            = False,
-      noSystem                = None,
+      config_dir               = config_dir,
+      prefer_system            = False,
+      no_system                = None,
       architecture            = args.architecture,
       disable                 = args.disable,
       defaults                = args.defaults,
-      performPreferCheck      = perform_check,
-      performRequirementCheck = perform_check,
+      perform_prefer_check      = perform_check,
+      perform_requirement_check = perform_check,
       perform_validate_defaults = lambda spec: validate_defaults(spec, args.defaults),
       overrides               = overrides,
       taps                    = taps,
       log                     = debug,
       provider_dirs           = provider_dirs,
-      defaults_meta           = defaultsMeta)
+      defaults_meta           = defaults_meta)
   if failed:
     warning("compliance: could not resolve: %s", ", ".join(sorted(failed)))
   return specs, system_pkgs, get_config_paths(config_dir)

@@ -142,7 +142,7 @@ def bits_deps(args, parser):
     meta, body = read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
     meta["variables"] = resolve_variables(meta.get("variables"), {}, args.architecture, args.defaults)
     return meta, body
-  (err, overrides, taps, defaultsMeta) = parse_defaults(args.disable, defaults_reader, debug)
+  (err, overrides, taps, defaults_meta) = parse_defaults(args.disable, defaults_reader, debug)
 
   # Repository-provider discovery — mirror the build path (bits_build). Without it,
   # packages provided by repository providers are not on BITS_PATH and resolution
@@ -169,43 +169,43 @@ def bits_deps(args, parser):
   always_on_dirs = load_always_on_providers(
       bits_providers = getattr(args, "bits_providers", None),
       overrides = overrides, defaults = args.defaults,
-      default_vars = defaultsMeta.get("variables"), **_prov)
+      default_vars = defaults_meta.get("variables"), **_prov)
   provider_dirs = fetch_repo_providers_iteratively(
       packages = [args.package]
-                 + list(defaultsMeta.get("requires", []))
-                 + list(defaultsMeta.get("build_requires", [])),
+                 + list(defaults_meta.get("requires", []))
+                 + list(defaults_meta.get("build_requires", [])),
       overrides    = overrides,
       defaults     = args.defaults,
-      default_vars = defaultsMeta.get("variables"),
+      default_vars = defaults_meta.get("variables"),
       **_prov)
   provider_dirs.update(always_on_dirs)
 
   def perform_check(pkg, cmd):
     return getstatusoutput(cmd, env=credential_free_env())   # recipe code: no tokens
 
-  systemPackages, ownPackages, failed, validDefaults = \
+  system_packages, own_packages, failed, valid_defaults = \
       get_package_list(packages                = [args.package],
                      specs                   = specs,
-                     configDir               = args.configDir,
-                     preferSystem            = args.preferSystem,
-                     noSystem                = args.noSystem,
+                     config_dir               = args.configDir,
+                     prefer_system            = args.preferSystem,
+                     no_system                = args.noSystem,
                      architecture            = args.architecture,
                      disable                 = args.disable,
                      defaults                = args.defaults,
-                     performPreferCheck      = perform_check,
-                     performRequirementCheck = perform_check,
+                     perform_prefer_check      = perform_check,
+                     perform_requirement_check = perform_check,
                      perform_validate_defaults = lambda spec: validate_defaults(spec, args.defaults),
                      overrides               = overrides,
                      taps                    = taps,
                      log                     = debug,
                      provider_dirs           = provider_dirs,
-                     defaults_meta           = defaultsMeta)
+                     defaults_meta           = defaults_meta)
 
-  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, defaultsMeta)
+  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(valid_defaults, args.defaults, defaults_meta)
   die_on_error(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
              "Valid defaults:\n\n- " +
-             "\n- ".join(sorted(validDefaults)))
+             "\n- ".join(sorted(valid_defaults)))
 
   for s in specs.values():
     # Remove disabled packages

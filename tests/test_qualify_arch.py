@@ -382,7 +382,7 @@ class TestInitdotshWithCombinedArch(unittest.TestCase):
         combined = "slc7_x86-64-dev-gcc13"
         specs = self._build_specs(combined)
         initsh = generate_initdotsh("MyPkg", specs, combined,
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         self.assertIn(': "${BITS_ARCH_PREFIX:=%s}"' % combined, initsh)
 
     def test_bits_arch_prefix_without_qualify_arch(self):
@@ -390,7 +390,7 @@ class TestInitdotshWithCombinedArch(unittest.TestCase):
         raw = "slc7_x86-64"
         specs = self._build_specs(raw)
         initsh = generate_initdotsh("MyPkg", specs, raw,
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         self.assertIn(': "${BITS_ARCH_PREFIX:=%s}"' % raw, initsh)
         self.assertNotIn("dev", initsh.split("BITS_ARCH_PREFIX")[1][:30])
 

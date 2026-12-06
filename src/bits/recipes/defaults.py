@@ -29,23 +29,23 @@ def override_key(key):
   return pkg.lower() + sep + matcher
 
 
-def validate_defaults(finalPkgSpec, defaults):
-  if "valid_defaults" not in finalPkgSpec:
+def validate_defaults(final_pkg_spec, defaults):
+  if "valid_defaults" not in final_pkg_spec:
     return (True, "", [])
-  validDefaults = as_list(finalPkgSpec["valid_defaults"])
-  nonStringDefaults = [x for x in validDefaults if not isinstance(x, str)]
-  if nonStringDefaults:
-    return (False, "valid_defaults needs to be a string or a list of strings. Found %s." % nonStringDefaults, [])
-  defaultsList = as_list(defaults)
-  invalidDefaults = [d for d in defaultsList if d not in validDefaults]
-  if not invalidDefaults:
-    return (True, "", validDefaults)
+  valid_defaults = as_list(final_pkg_spec["valid_defaults"])
+  non_string_defaults = [x for x in valid_defaults if not isinstance(x, str)]
+  if non_string_defaults:
+    return (False, "valid_defaults needs to be a string or a list of strings. Found %s." % non_string_defaults, [])
+  defaults_list = as_list(defaults)
+  invalid_defaults = [d for d in defaults_list if d not in valid_defaults]
+  if not invalid_defaults:
+    return (True, "", valid_defaults)
   return (False, "Cannot compile %s with `%s' default. Valid defaults are\n%s" %
-                  (finalPkgSpec["package"],
-                   ", ".join(invalidDefaults),
-                   "\n".join([" - " + x for x in validDefaults])), validDefaults)
+                  (final_pkg_spec["package"],
+                   ", ".join(invalid_defaults),
+                   "\n".join([" - " + x for x in valid_defaults])), valid_defaults)
 
-def incompatible_flavor_defaults(validDefaults, defaults, defaults_meta=None):
+def incompatible_flavor_defaults(valid_defaults, defaults, defaults_meta=None):
   """Evaluate the valid_defaults gate for a chained-defaults build, ignoring
   structural/overlay layers.
 
@@ -59,17 +59,17 @@ def incompatible_flavor_defaults(validDefaults, defaults, defaults_meta=None):
 
   * ``bad``     – chosen flavor defaults the packages do not accept;
   * ``missing`` – ``True`` when the packages require a flavor
-    (``validDefaults`` is non-empty) but only structural layers were selected.
+    (``valid_defaults`` is non-empty) but only structural layers were selected.
 
-  When *validDefaults* is falsy (no package restricts defaults, e.g. a plain
+  When *valid_defaults* is falsy (no package restricts defaults, e.g. a plain
   LCG build) the build is always compatible and ``([], False)`` is returned.
   """
-  if not validDefaults:
+  if not valid_defaults:
     return ([], False)
   exempt = set((defaults_meta or {}).get("_valid_defaults_exempt", ()))
   exempt.add("release")
   flavors = [d for d in defaults if d not in exempt]
-  bad = [d for d in flavors if d not in validDefaults]
+  bad = [d for d in flavors if d not in valid_defaults]
   return (bad, not flavors)
 
 
@@ -179,7 +179,7 @@ DEFAULT_BUILD_TYPE = "opt"
 _BUILD_TYPES = ("opt", "dbg")
 
 
-def read_defaults(configDir, defaults, error, architecture):
+def read_defaults(config_dir, defaults, error, architecture):
   """The merged defaults of the chain *defaults*, and their bodies.
 
   A chain that qualifies the architecture but names no build type (no profile
@@ -189,11 +189,11 @@ def read_defaults(configDir, defaults, error, architecture):
   before any trailing structural overlay, and exempt from recipes'
   valid_defaults (it was implied, not asked for).
   """
-  meta, body = _read_defaults_chain(configDir, defaults, error, architecture)
+  meta, body = _read_defaults_chain(config_dir, defaults, error, architecture)
   if (meta.get("_append_arch_qualifiers") and not meta.get("_own_hash_drop_qualifiers")
       and not any(d in _BUILD_TYPES for d in defaults)
       and isinstance(defaults, list)
-      and resolve_defaults_filename(DEFAULT_BUILD_TYPE, configDir, failOnError=False)):
+      and resolve_defaults_filename(DEFAULT_BUILD_TYPE, config_dir, fail_on_error=False)):
     exempt = set(meta.get("_valid_defaults_exempt") or ()) - {"release"}
     at = len(defaults)
     while at > 0 and defaults[at - 1] in exempt:
@@ -201,7 +201,7 @@ def read_defaults(configDir, defaults, error, architecture):
     before = "::".join(defaults)
     defaults.insert(at, DEFAULT_BUILD_TYPE)
     info("--defaults %s names no build type: building %s", before, "::".join(defaults))
-    meta, body = _read_defaults_chain(configDir, defaults, error, architecture)
+    meta, body = _read_defaults_chain(config_dir, defaults, error, architecture)
 
     # Implied, not asked for: a recipe's valid_defaults gate is not held against it.
     meta["_valid_defaults_exempt"] = list(meta.get("_valid_defaults_exempt") or []) + [
@@ -209,9 +209,9 @@ def read_defaults(configDir, defaults, error, architecture):
   return meta, body
 
 
-def _read_defaults_chain(configDir, defaults, error, architecture):
-  defaultsMeta = {}
-  defaultsBody = ""
+def _read_defaults_chain(config_dir, defaults, error, architecture):
+  defaults_meta = {}
+  defaults_body = ""
   append_arch_qualifiers = []  # per-default append_arch values, in chain order
   own_hash_drop_qualifiers = []  # append_arch values own_hash pkgs drop (build-type)
   valid_defaults_exempt = []   # structural/overlay defaults, in chain order
@@ -227,8 +227,8 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
   # atlas::gcc15), then the search path (-c, then BITS_PATH).
   search = []
   group = [x for x in defaults if x != "release"][:1] or defaults[:1]
-  group = [resolve_defaults_filename(x, configDir, failOnError=False) for x in group]
-  for d in [os.path.dirname(f) for f in group if f and exists(f)] + get_config_paths(configDir):
+  group = [resolve_defaults_filename(x, config_dir, fail_on_error=False) for x in group]
+  for d in [os.path.dirname(f) for f in group if f and exists(f)] + get_config_paths(config_dir):
     if os.path.abspath(d) not in search:
       search.append(os.path.abspath(d))
   layout_rank = {}             # layout key -> most specific rank that set it
@@ -253,39 +253,39 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
     return merge_dicts(dict(meta, system=system), {"system": keep})
 
   for xdefaults in defaults:
-    xDefaults = resolve_defaults_filename(xdefaults, configDir, failOnError=False)
-    xMeta = {}
-    if xDefaults is None or not exists(xDefaults):
+    x_defaults = resolve_defaults_filename(xdefaults, config_dir, fail_on_error=False)
+    x_meta = {}
+    if x_defaults is None or not exists(x_defaults):
       # Not fatal here: this also runs before repository providers are loaded.
       # The build checks _missing_defaults once the search path is complete.
       missing_defaults.append(xdefaults)
     else:
-      defaults_dirs[xdefaults] = os.path.dirname(os.path.abspath(xDefaults))
-    if xDefaults is not None and exists(xDefaults):
-      err, xMeta, xBody = parse_recipe(get_recipe_reader(xDefaults))
-      if xBody.strip() != "":
-        defaultsBody += "\n" + xBody.strip()
+      defaults_dirs[xdefaults] = os.path.dirname(os.path.abspath(x_defaults))
+    if x_defaults is not None and exists(x_defaults):
+      err, x_meta, x_body = parse_recipe(get_recipe_reader(x_defaults))
+      if x_body.strip() != "":
+        defaults_body += "\n" + x_body.strip()
       if err:
         error(err)
         sys.exit(1)
 
       # Collect append_arch value before merging (merge_dicts would flatten it
       # into a single scalar and we need the ordered per-default list).
-      if "append_arch" in xMeta:
-        append_arch_qualifiers.append(xMeta["append_arch"])
+      if "append_arch" in x_meta:
+        append_arch_qualifiers.append(x_meta["append_arch"])
 
         # `own_hash_neutral: true` marks a build-type (or otherwise
         # toolchain-irrelevant) append_arch; own_hash packages drop it from their
         # store/deploy arch so one compiler build serves every build type.
-        if xMeta.get("own_hash_neutral"):
-          own_hash_drop_qualifiers.append(xMeta["append_arch"])
-      xMeta.pop("own_hash_neutral", None)  # profile marker, not merged metadata
+        if x_meta.get("own_hash_neutral"):
+          own_hash_drop_qualifiers.append(x_meta["append_arch"])
+      x_meta.pop("own_hash_neutral", None)  # profile marker, not merged metadata
 
       # A structural/overlay default (e.g. the 'alidist' variant) is not a
       # build flavor: packages must not gate their valid_defaults on it. Read
       # and strip the marker before the merge so it does not leak into the
       # merged metadata (see incompatible_flavor_defaults).
-      if xMeta.pop("valid_defaults_exempt", False):
+      if x_meta.pop("valid_defaults_exempt", False):
         valid_defaults_exempt.append(xdefaults)
 
       # Normalise this profile's overrides to dict-form *before* the chain merge
@@ -296,12 +296,12 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
       # silently dropping the other profile's pins. as_dict turns both shapes into
       # an OrderedDict, which merge_dicts then merges recursively (key-by-key,
       # last wins).
-      if "overrides" in xMeta:
-        xMeta["overrides"] = as_dict(xMeta["overrides"])
+      if "overrides" in x_meta:
+        x_meta["overrides"] = as_dict(x_meta["overrides"])
 
         # Keyed as parse_defaults keys the merged overrides; only a profile that
         # changes what the package fetches claims it (the blocks deep-merge).
-        for key, block in xMeta["overrides"].items():
+        for key, block in x_meta["overrides"].items():
           if SOURCE_KEYS & set(block or {}):
             override_dirs[override_key(key)] = defaults_dirs.get(xdefaults)
           if "version" in (block or {}):
@@ -312,40 +312,40 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
       d = defaults_dirs.get(xdefaults)
       if d not in layout_dirs:
         layout_dirs.add(d)
-        defaultsMeta = _layout(d, defaultsMeta)
-      defaultsMeta = merge_dicts(defaultsMeta, xMeta)
+        defaults_meta = _layout(d, defaults_meta)
+      defaults_meta = merge_dicts(defaults_meta, x_meta)
 
       # A profile's own layout keys always apply, and no less specific
       # repository's file overrides them later.
       for k in LAYOUT_KEYS:
-        if k in (xMeta.get("system") or {}):
+        if k in (x_meta.get("system") or {}):
           layout_rank[k] = min(layout_rank.get(k, len(search)), _rank(d))
 
   # Store the collected per-default qualifiers so compute_combined_arch can
   # use them instead of appending every default name to the architecture.
   if append_arch_qualifiers:
-    defaultsMeta["_append_arch_qualifiers"] = append_arch_qualifiers
+    defaults_meta["_append_arch_qualifiers"] = append_arch_qualifiers
   if own_hash_drop_qualifiers:
-    defaultsMeta["_own_hash_drop_qualifiers"] = own_hash_drop_qualifiers
+    defaults_meta["_own_hash_drop_qualifiers"] = own_hash_drop_qualifiers
 
   # The 'release' base is auto-injected into every chain and is never a build
   # flavor, so it is always structural (exempt from the valid_defaults gate).
   if "release" in defaults and "release" not in valid_defaults_exempt:
     valid_defaults_exempt.append("release")
-  defaultsMeta["_valid_defaults_exempt"] = valid_defaults_exempt
+  defaults_meta["_valid_defaults_exempt"] = valid_defaults_exempt
 
   # The recipe directory's cvmfs.yaml, when no profile came from there: beneath
   # every profile.
-  if os.path.abspath(configDir) not in layout_dirs:
-    defaultsMeta = merge_dicts(_layout(os.path.abspath(configDir), {}), defaultsMeta)
-  defaultsMeta["_missing_defaults"] = missing_defaults
-  defaultsMeta["_defaults_dirs"] = defaults_dirs
-  defaultsMeta["_override_dirs"] = override_dirs
-  defaultsMeta["_version_profiles"] = version_profiles
+  if os.path.abspath(config_dir) not in layout_dirs:
+    defaults_meta = merge_dicts(_layout(os.path.abspath(config_dir), {}), defaults_meta)
+  defaults_meta["_missing_defaults"] = missing_defaults
+  defaults_meta["_defaults_dirs"] = defaults_dirs
+  defaults_meta["_override_dirs"] = override_dirs
+  defaults_meta["_version_profiles"] = version_profiles
 
-  debug("Merged Defaults: %s ",json.dumps(defaultsMeta,indent = 4))
+  debug("Merged Defaults: %s ",json.dumps(defaults_meta,indent = 4))
 
-  return (defaultsMeta, defaultsBody)
+  return (defaults_meta, defaults_body)
 
 
 
@@ -405,21 +405,21 @@ def as_dict(overrides_array):
 
 # (Almost pure part of the defaults parsing)
 # Override defaultsGetter for unit tests.
-def parse_defaults(disable, defaultsGetter, log, architecture=None, configDir=None):
-  defaultsMeta, defaultsBody = defaultsGetter()
-  if architecture and configDir:
-    archDefaults = resolve_defaults_filename(architecture, configDir, failOnError=False)
-    if archDefaults is not None and os.path.exists(archDefaults):
-      defaultsArchMeta = {}
-      err, defaultsArchMeta, archBody = parse_recipe(get_recipe_reader(archDefaults, configDir))
+def parse_defaults(disable, defaults_getter, log, architecture=None, config_dir=None):
+  defaults_meta, defaults_body = defaults_getter()
+  if architecture and config_dir:
+    arch_defaults = resolve_defaults_filename(architecture, config_dir, fail_on_error=False)
+    if arch_defaults is not None and os.path.exists(arch_defaults):
+      defaults_arch_meta = {}
+      err, defaults_arch_meta, arch_body = parse_recipe(get_recipe_reader(arch_defaults, config_dir))
       if err:
         die_on_error(err, err)   # was die_on_error(err, None, None): 3 args + a None message
-      banner("Using defaults-%s file found in %s", architecture, configDir)
-      debug("Architecture-specific defaults mentioned in: %s ", archDefaults)
-      defaultsMeta = merge_dicts(defaultsMeta, defaultsArchMeta, skip_keys={"package"})
+      banner("Using defaults-%s file found in %s", architecture, config_dir)
+      debug("Architecture-specific defaults mentioned in: %s ", arch_defaults)
+      defaults_meta = merge_dicts(defaults_meta, defaults_arch_meta, skip_keys={"package"})
 
-  revision_policy = defaultsMeta.get("revision_policy")
-  if "revision_policy" in defaultsMeta and revision_policy != "hash":
+  revision_policy = defaults_meta.get("revision_policy")
+  if "revision_policy" in defaults_meta and revision_policy != "hash":
     return ("Unknown revision_policy %r; supported value is 'hash'." %
             revision_policy, None, None, {})
 
@@ -429,23 +429,23 @@ def parse_defaults(disable, defaultsGetter, log, architecture=None, configDir=No
   # could disable alien for O2. For this reason we need to parse their
   # metadata early and extract the override and disable data.
 
-  defaultsDisable = as_list(defaultsMeta.get("disable", []))
+  defaults_disable = as_list(defaults_meta.get("disable", []))
 
-  for x in defaultsDisable:
+  for x in defaults_disable:
     log("Package %s has been disabled by current default.", x)
-  disable.extend(defaultsDisable)
+  disable.extend(defaults_disable)
 
-  defaultsMeta["overrides"] = as_dict(defaultsMeta.get("overrides", OrderedDict()))
+  defaults_meta["overrides"] = as_dict(defaults_meta.get("overrides", OrderedDict()))
 
-  if type(defaultsMeta.get("overrides", OrderedDict())) != OrderedDict:
+  if type(defaults_meta.get("overrides", OrderedDict())) != OrderedDict:
     return ("overrides should be a dictionary", None, None, {})
 
   overrides, taps = OrderedDict(), {}
-  commonEnv = {"env": defaultsMeta["env"]} if "env" in defaultsMeta else {}
-  overrides["defaults-release"] = commonEnv
-  for k, v in defaultsMeta.get("overrides", {}).items():
+  common_env = {"env": defaults_meta["env"]} if "env" in defaults_meta else {}
+  overrides["defaults-release"] = common_env
+  for k, v in defaults_meta.get("overrides", {}).items():
     f = override_key(k)
     if "@" in k:
       taps[f] = "dist:"+k
     overrides[f] = dict(**(v or {}))
-  return (None, overrides, taps, defaultsMeta)
+  return (None, overrides, taps, defaults_meta)

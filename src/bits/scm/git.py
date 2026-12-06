@@ -50,21 +50,21 @@ class Git(SCM):
   def list_refs_cmd(self, repository):
     return ["ls-remote", "--heads", "--tags", repository]
 
-  def clone_reference_cmd(self, spec, referenceRepo, usePartialClone):
-    cmd = ["clone", "--bare", spec, referenceRepo]
-    if usePartialClone:
+  def clone_reference_cmd(self, spec, reference_repo, use_partial_clone):
+    cmd = ["clone", "--bare", spec, reference_repo]
+    if use_partial_clone:
       cmd.extend(clone_speedup_options())
     return cmd
 
-  def clone_source_cmd(self, source, destination, referenceRepo, usePartialClone):
+  def clone_source_cmd(self, source, destination, reference_repo, use_partial_clone):
     cmd = ["clone", "-n", source, destination]
-    if referenceRepo:
+    if reference_repo:
       # If we're building inside a Docker container, we can't refer to the
       # mirror repo directly, since Git uses an absolute path. With
       # "--dissociate", we still copy the objects locally, but we don't refer
       # to them by path.
-      cmd.extend(["--dissociate", "--reference", referenceRepo])
-    if usePartialClone:
+      cmd.extend(["--dissociate", "--reference", reference_repo])
+    if use_partial_clone:
       cmd.extend(clone_speedup_options())
     return cmd
 
@@ -101,7 +101,7 @@ def git(args, directory=".", check=True, prompt=True):
 
 
 def _git(args, directory, prompt, extra):
-  lastGitOverride = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+  last_git_override = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
   debug("Executing git %s (in directory %s)", " ".join(args), directory)
 
   # Nothing a repository's own config or hooks name runs: bits fetches and checks
@@ -109,8 +109,8 @@ def _git(args, directory, prompt, extra):
   overrides = ([("safe.directory", "$PWD"), ("gc.auto", "0")] if directory else []) + \
     [("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("protocol.ext.allow", "never")] + \
     [(k, quote(v)) for k, v in extra]
-  config = "GIT_CONFIG_COUNT=%d " % (lastGitOverride + len(overrides)) + " ".join(
-    "GIT_CONFIG_KEY_{n}={k} GIT_CONFIG_VALUE_{n}={v}".format(n=lastGitOverride + i, k=quote(k), v=v)
+  config = "GIT_CONFIG_COUNT=%d " % (last_git_override + len(overrides)) + " ".join(
+    "GIT_CONFIG_KEY_{n}={k} GIT_CONFIG_VALUE_{n}={v}".format(n=last_git_override + i, k=quote(k), v=v)
     for i, (k, v) in enumerate(overrides)) if overrides else ""
 
   # We can't use git --git-dir=%s/.git or git -C %s here as the former requires

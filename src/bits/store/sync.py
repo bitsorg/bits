@@ -821,7 +821,7 @@ class HttpRemoteSync(RemoteSync):
     warning("%s did not answer (first for %s): what it holds is built or fetched from "
             "upstream instead while it does not", self.remote_store, what)
 
-  def get_retry(self, url, dest=None, returnResult=False, log=True, session=None, progress=debug,
+  def get_retry(self, url, dest=None, return_result=False, log=True, session=None, progress=debug,
                failed=None):
     """The answer for *url*, or None when it is absent (404) or the store did not
     answer: then *url* is appended to the list *failed*, if given."""
@@ -832,9 +832,9 @@ class HttpRemoteSync(RemoteSync):
     tmp = "%s.%d.%d.tmp" % (dest, os.getpid(), threading.get_ident()) if dest else None
     for i in range(0, self.httpConnRetries):
       if i > 0:
-        pauseSec = self.httpBackoff * (2 ** (i - 1))
-        debug("GET %s failed: retrying in %.2f", url, pauseSec)
-        time.sleep(pauseSec)
+        pause_sec = self.httpBackoff * (2 ** (i - 1))
+        debug("GET %s failed: retrying in %.2f", url, pause_sec)
+        time.sleep(pause_sec)
 
         # If the download has failed, enable debug output, even if it was
         # disabled before. We disable debug output for e.g. symlink downloads
@@ -845,8 +845,8 @@ class HttpRemoteSync(RemoteSync):
       try:
         if log:
           debug("GET %s: processing (attempt %d/%d)", url, i+1, self.httpConnRetries)
-        if dest or returnResult:
-          # Destination specified -- file (dest) or buffer (returnResult).
+        if dest or return_result:
+          # Destination specified -- file (dest) or buffer (return_result).
           # Use requests in stream mode
           resp = get(url, stream=True, verify=not self.insecure, timeout=self.httpTimeoutSec)
 
@@ -857,38 +857,38 @@ class HttpRemoteSync(RemoteSync):
           resp.raise_for_status()
           size = int(resp.headers.get("content-length", "-1"))
           downloaded = 0
-          reportTime = time.time()
+          report_time = time.time()
           result = []
 
           try:
-            destFp = open(tmp, "wb") if dest else None
+            dest_fp = open(tmp, "wb") if dest else None
             for chunk in filter(bool, resp.iter_content(chunk_size=32768)):
-              if destFp:
-                destFp.write(chunk)
-              if returnResult:
+              if dest_fp:
+                dest_fp.write(chunk)
+              if return_result:
                 result.append(chunk)
               downloaded += len(chunk)
               if log and size != -1:
                 now = time.time()
                 if downloaded == size:
                   progress("[100%%] Download complete")
-                elif now - reportTime > 1:
+                elif now - report_time > 1:
                   progress("[%.0f%%] downloaded...", 100 * downloaded / size)
-                  reportTime = now
+                  report_time = now
           finally:
-            if destFp:
-              destFp.close()
+            if dest_fp:
+              dest_fp.close()
 
           if size not in (downloaded, -1):
             raise PartialDownloadError(downloaded, size)
           if dest:
             os.rename(tmp, dest)  # we should not have errors here
-          return b''.join(result) if returnResult else True
+          return b''.join(result) if return_result else True
         else:
           # For CERN S3 we need to construct the JSON ourself...
-          s3Request = re.match("https://s3.cern.ch/swift/v1[/]+([^/]*)/(.*)$", url)
-          if s3Request:
-            [bucket, prefix] = s3Request.groups()
+          s3_request = re.match("https://s3.cern.ch/swift/v1[/]+([^/]*)/(.*)$", url)
+          if s3_request:
+            [bucket, prefix] = s3_request.groups()
             url = "https://s3.cern.ch/swift/v1/{}/?prefix={}".format(bucket, prefix.lstrip("/"))
             resp = get(url, verify=not self.insecure, timeout=self.httpTimeoutSec)
             if resp.status_code == 404:
@@ -1005,14 +1005,14 @@ class HttpRemoteSync(RemoteSync):
 
       os.makedirs(os.path.join(self.workdir, store_path), exist_ok=True)
 
-      destPath = os.path.join(self.workdir, store_path, use_tarball)
-      if not os.path.isfile(destPath):   # do not download twice
+      dest_path = os.path.join(self.workdir, store_path, use_tarball)
+      if not os.path.isfile(dest_path):   # do not download twice
         progress = ProgressPrint("Downloading tarball for %s@%s" %
                                  (spec["package"], spec["version"]), min_interval=5.0)
         progress("[0%%] Starting download of %s", use_tarball)  # initialise progress bar
         failed = []
         self.get_retry("/".join((self.remote_store, store_path, use_tarball)),
-                      destPath, session=session, progress=progress, failed=failed)
+                      dest_path, session=session, progress=progress, failed=failed)
         progress.end("done")
         if failed:
           self._not_answered(use_tarball)
@@ -1037,7 +1037,7 @@ class HttpRemoteSync(RemoteSync):
       # don't generate, so a missing one (get_retry -> None) is normal: fall back
       # to the per-symlink listing below.
       manifest = self.get_retry("{}/{}.manifest".format(self.remote_store, links_path),
-                               returnResult=True, session=session) or b""
+                               return_result=True, session=session) or b""
       symlinks = {
         linkname.decode("utf-8"): target.decode("utf-8")
         for linkname, sep, target in (line.partition(b"\t")
@@ -1066,7 +1066,7 @@ class HttpRemoteSync(RemoteSync):
         # This symlink isn't in the manifest yet, and we don't have it locally,
         # so download it individually.
         target = self.get_retry("/".join((self.remote_store, links_path, linkname)),
-                               returnResult=True, log=False, session=session)
+                               return_result=True, log=False, session=session)
         if target:
           symlinks[linkname] = target.decode("utf-8").rstrip("\r\n")
     for linkname, target in symlinks.items():

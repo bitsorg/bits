@@ -355,7 +355,7 @@ def bits_doctor(args, parser):
 
     specs = {}
     defaults_reader = lambda: read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
-    (err_def, overrides, taps, _defaultsMeta) = parse_defaults(args.disable, defaults_reader, info)
+    (err_def, overrides, taps, _defaults_meta) = parse_defaults(args.disable, defaults_reader, info)
     if err_def:
       raise BitsError(str(err_def))
 
@@ -365,28 +365,28 @@ def bits_doctor(args, parser):
         error("%s", msg)
       return (ok, msg, valid)
 
-    fromSystem, own, failed, validDefaults = \
+    from_system, own, failed, valid_defaults = \
         get_package_list(packages                = packages,
                        specs                   = specs,
-                       configDir               = args.configDir,
-                       preferSystem            = args.preferSystem,
-                       noSystem                = args.noSystem,
+                       config_dir               = args.configDir,
+                       prefer_system            = args.preferSystem,
+                       no_system                = args.noSystem,
                        architecture            = args.architecture,
                        disable                 = args.disable,
                        defaults                = args.defaults,
-                       performPreferCheck      = lambda pkg, cmd: check_prefer_system(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
-                       performRequirementCheck = lambda pkg, cmd: check_requirements(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
+                       perform_prefer_check      = lambda pkg, cmd: check_prefer_system(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
+                       perform_requirement_check = lambda pkg, cmd: check_requirements(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
                        perform_validate_defaults = perform_validate_defaults,
                        overrides               = overrides,
                        taps                    = taps,
                        log                     = info)
 
-  alwaysBuilt = {x for x in specs} - fromSystem - own - failed
+  always_built = {x for x in specs} - from_system - own - failed
 
   # ── --check-store mode: probe remote store for each package bits would build ─
   if getattr(args, "checkStore", False):
     store_url = (getattr(args, "remote_store", "") or "").rstrip("/")
-    store_checks = _run_check_store_checks(args, specs, own, alwaysBuilt)
+    store_checks = _run_check_store_checks(args, specs, own, always_built)
     if getattr(args, "json_output", False):
       _emit_check_store_json(store_checks, args.architecture, store_url)
     else:
@@ -394,14 +394,14 @@ def bits_doctor(args, parser):
     return
 
   # ── Standard recipe-check output ────────────────────────────────────────────
-  if alwaysBuilt:
+  if always_built:
     banner("The following packages will be built by bits because\n"
            " usage of a system version of it is not allowed or supported, by policy:\n\n- %s",
-           " \n- ".join(sorted(alwaysBuilt)))
-  if fromSystem:
+           " \n- ".join(sorted(always_built)))
+  if from_system:
     banner("The following packages will be picked up from the system:\n\n- %s\n\n"
            "If this is not what you want, you have to uninstall / unload them.",
-           "\n- ".join(sorted(fromSystem)))
+           "\n- ".join(sorted(from_system)))
   if own:
     banner("The following packages will be built by bits because they couldn't be picked up from the system:\n\n"
            "- %s\n\n"
@@ -413,14 +413,14 @@ def bits_doctor(args, parser):
            "Look at the error messages above to get hints on what packages you need to install separately.",
            "\n- ".join(sorted(failed)))
     exitcode = 1
-  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, _defaultsMeta)
+  _bad_defaults, _missing_flavor = incompatible_flavor_defaults(valid_defaults, args.defaults, _defaults_meta)
   if _bad_defaults or _missing_flavor:
     banner("The list of packages cannot be built with the defaults you have specified.\n"
            "List of valid defaults:\n\n- %s\n\n"
            "Use the `--defaults' switch to specify one of them.",
-           "\n- ".join(validDefaults))
+           "\n- ".join(valid_defaults))
     exitcode = 2
-  if validDefaults is None:
+  if valid_defaults is None:
     banner("No valid defaults combination was found for the given list of packages, check your recipes!")
     exitcode = 3
   if exitcode:

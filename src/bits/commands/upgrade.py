@@ -760,7 +760,7 @@ def bits_upgrade(args, parser):
     pin = spec.get("pinned_by") or ""
     try:
       if pin.startswith("defaults:"):
-        path = resolve_defaults_filename(pin.split(":", 1)[1], sargs.configDir, failOnError=False)
+        path = resolve_defaults_filename(pin.split(":", 1)[1], sargs.configDir, fail_on_error=False)
         if path and _cached_repo(path):
           raise NeedsHand("its profile is in a provider's cached checkout (%s): check that"
                           " repository out and build with it" % _origin(path, r["provider_dirs"]))

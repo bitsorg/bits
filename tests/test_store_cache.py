@@ -124,7 +124,7 @@ class RoundsTest(unittest.TestCase):
     tmp = tempfile.TemporaryDirectory()
     self.addCleanup(tmp.cleanup)
 
-    def hashes(p, specs, considerRelocation=False):
+    def hashes(p, specs, consider_relocation=False):
       s = specs[p]
       if "remote_revision_hash" in s:
         return

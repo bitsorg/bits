@@ -47,15 +47,15 @@ def add_brew_arguments(subparsers, ctx):
   return brew_parser
 
 
-def _standalone_scan_dirs(configDir, work_dir):
-  """Directories `bits brew` scans standalone: configDir + cloned providers.
+def _standalone_scan_dirs(config_dir, work_dir):
+  """Directories `bits brew` scans standalone: config_dir + cloned providers.
 
   Provider repositories cloned by a previous build live under
   ``<work-dir>/REPOS``; including them makes a standalone ``bits brew`` closure-
   aware on a multi-repo provider stack without re-running provider discovery.
-  Before the first build there are none, so only configDir is scanned.
+  Before the first build there are none, so only config_dir is scanned.
   """
-  dirs = [configDir]
+  dirs = [config_dir]
   repos = os.path.join(os.path.abspath(work_dir), "REPOS")
   dirs.extend(sorted(path for path in glob.glob(os.path.join(repos, "*", "*"))
                      if os.path.isdir(path) and not os.path.islink(path)))

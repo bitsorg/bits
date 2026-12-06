@@ -85,7 +85,7 @@ class TestParseDefaultsPropagatesRequires(unittest.TestCase):
             return (meta or {}, body or "")
         err, overrides, taps, meta = parse_defaults(
             disable       = [],
-            defaultsGetter= getter,
+            defaults_getter= getter,
             log           = _noop_log,
         )
         self.assertIsNone(err)
@@ -386,7 +386,7 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
             return (meta or {}, body or "")
         err, overrides, taps, defaultsMeta = parse_defaults(
             disable        = [],
-            defaultsGetter = getter,
+            defaults_getter = getter,
             log            = _noop_log,
         )
         self.assertIsNone(err)
@@ -427,7 +427,7 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
             return (meta or {}, body or "")
         err, overrides, taps, defaultsMeta = parse_defaults(
             disable        = [],
-            defaultsGetter = getter,
+            defaults_getter = getter,
             log            = _noop_log,
         )
         self.assertIsNone(err)
@@ -491,14 +491,14 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
         result = get_package_list(
             packages              = packages,
             specs                 = specs,
-            configDir             = self.config_dir,
-            preferSystem          = False,
-            noSystem              = None,
+            config_dir             = self.config_dir,
+            prefer_system          = False,
+            no_system              = None,
             architecture          = architecture,
             disable               = [],
             defaults              = ["release"],
-            performPreferCheck    = lambda pkg, cmd: (1, ""),
-            performRequirementCheck = lambda pkg, cmd: (1, ""),
+            perform_prefer_check    = lambda pkg, cmd: (1, ""),
+            perform_requirement_check = lambda pkg, cmd: (1, ""),
             perform_validate_defaults = lambda spec: (True, "", ["release"]),
             overrides             = overrides or {"defaults-release": {}},
             taps                  = {},

@@ -85,7 +85,7 @@ class ReadDefaultsExemptTest(unittest.TestCase):
         from unittest.mock import patch
         from bits.recipes.defaults import read_defaults
         with patch("bits.recipes.defaults.resolve_defaults_filename",
-                   side_effect=lambda name, cfg, failOnError=False: name), \
+                   side_effect=lambda name, cfg, fail_on_error=False: name), \
              patch("bits.recipes.defaults.exists", return_value=True), \
              patch("bits.recipes.defaults.get_recipe_reader", side_effect=lambda p: p), \
              patch("bits.recipes.defaults.parse_recipe",

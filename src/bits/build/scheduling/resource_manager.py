@@ -28,13 +28,13 @@ class ResourceManager:
       blocking).  Defaults to ``False`` (best-effort packing).
   """
 
-  def __init__(self, ESstats, scheduler, highestPriorityOnly=False):
-    self.esStats = dict(ESstats)   # shallow copy: the caller keeps its own keys
+  def __init__(self, esstats, scheduler, highest_priority_only=False):
+    self.esStats = dict(esstats)   # shallow copy: the caller keeps its own keys
     self.scheduler = scheduler
-    self.machineResources = ESstats["resources"]
+    self.machineResources = esstats["resources"]
     self.resourceList = ["cpu", "rss"]
     self.allocated = {}
-    self.highestPriorityOnly = highestPriorityOnly
+    self.highestPriorityOnly = highest_priority_only
     self.seenPackages = {}
     self.priorityList = ["time"]  # can be any list from the stat keys
 
@@ -52,8 +52,8 @@ class ResourceManager:
           if self.esStats["packages"][xtype][pkg][res] > self.machineResources[res]:
             self.esStats["packages"][xtype][pkg][res] = self.machineResources[res]
 
-  def alloc_resources_for_externals(self, externalsList, count=1000):
-    """Return an ordered subset of *externalsList* that fits in available resources.
+  def alloc_resources_for_externals(self, externals_list, count=1000):
+    """Return an ordered subset of *externals_list* that fits in available resources.
 
     Jobs are sorted by the configured priority metric (default: build time)
     and greedily allocated until *count* jobs are scheduled or resources are
@@ -62,7 +62,7 @@ class ResourceManager:
     externals_to_run = []
     if count <= 0:
       return externals_to_run
-    for ext_full in externalsList:
+    for ext_full in externals_list:
       stats = {"name": ext_full}
       ext_items = ext_full.split(":", 1)
       ext = ext_items[-1].lower()

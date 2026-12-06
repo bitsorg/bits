@@ -141,7 +141,7 @@ def apply_local_hash_fallback(spec, write_store, reusable):
   return False
 
 
-def store_hashes(package, specs, considerRelocation):
+def store_hashes(package, specs, consider_relocation):
   """Calculate various hashes for package, and store them in specs[package].
 
   Assumes that all dependencies of the package already have a definitive hash.
@@ -359,7 +359,7 @@ def store_hashes(package, specs, considerRelocation):
   elif spec["is_devel_pkg"]:
     h_all(spec["devel_hash"])
 
-  if considerRelocation and "relocate_paths" in spec:
+  if consider_relocation and "relocate_paths" in spec:
     h_all("relocate:"+" ".join(sorted(spec["relocate_paths"])))
 
   spec["deps_hash"] = dh.hexdigest()
@@ -382,10 +382,10 @@ def store_hashes(package, specs, considerRelocation):
   spec["local_hashes"] = [spec["local_revision_hash"]] + \
     list({h.hexdigest() for _, _, h, in h_alternatives} - {spec["local_revision_hash"]})
   _apply_revision_policy(spec)
-  _store_consumer_hash(package, specs, considerRelocation)
+  _store_consumer_hash(package, specs, consider_relocation)
 
 
-def _store_consumer_hash(package, specs, considerRelocation):
+def _store_consumer_hash(package, specs, consider_relocation):
   """consumer_hash_as: {version, tag}: dependents fold this package's remote hash
   as it was at that version and git tag, so bumping it does not rebuild them.
   Not applied to a development checkout, whose edits must reach dependents."""
@@ -406,5 +406,5 @@ def _store_consumer_hash(package, specs, considerRelocation):
   alias = {k: v for k, v in spec.items() if k not in ("consumer_hash_as", "force_rebuild",
     "remote_revision_hash", "local_revision_hash", "force_revision")}
   alias.update(version=pin["version"], tag=tag, commit_hash=tag)  # a tag is its own commit_hash
-  store_hashes(package, dict(specs, **{package: alias}), considerRelocation)
+  store_hashes(package, dict(specs, **{package: alias}), consider_relocation)
   spec["_consumer_hash"] = alias["remote_revision_hash"]

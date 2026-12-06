@@ -19,13 +19,13 @@ from bits.build.scheduling.resource_manager import ResourceManager
 class _SchedulerQuitCommand:
   pass
 
-def transition(what, fromList, toList):
+def transition(what, from_list, to_list):
   try:
-    fromList.remove(what)
+    from_list.remove(what)
   except ValueError as e:
     warning("%s not in source list", what)
     raise e
-  toList.append(what)
+  to_list.append(what)
 
 class Scheduler:
   # A simple job scheduler.
@@ -45,8 +45,8 @@ class Scheduler:
   # There is one, special, "final-job" which depends on all the scheduled jobs
   # either parallel or serial. This job is guaranteed to be executed last and
   # avoids having deadlocks due to all the queues having been disposed.
-  def __init__(self, parallelThreads, logDelegate=None, buildStats=None, parallelDownloads=2,
-               criticalPath=True):
+  def __init__(self, parallel_threads, log_delegate=None, build_stats=None, parallel_downloads=2,
+               critical_path=True):
     self.workersQueue = PriorityQueue()
     self.resultsQueue = Queue()
     self.notifyQueue = Queue()
@@ -57,20 +57,20 @@ class Scheduler:
     self.runningJobsCache = []
     self.doneJobs = []
     self.brokenJobs = []
-    self.parallelThreads = parallelThreads+parallelDownloads
-    self.logDelegate = logDelegate
+    self.parallelThreads = parallel_threads+parallel_downloads
+    self.logDelegate = log_delegate
     self.resourceManager = None
-    self.runningJobsCount = {"build": 0, "fetch": 0, "download": 0, "max_build": parallelThreads, "max_download": parallelDownloads}
+    self.runningJobsCount = {"build": 0, "fetch": 0, "download": 0, "max_build": parallel_threads, "max_download": parallel_downloads}
     self.errors = {}
 
     # Critical-path scheduling: order ready jobs by the longest (history-weighted)
     # path to the sink, so the build's long pole starts as early as its
     # dependencies allow. Default on; reduces to graph depth with no history.
-    self.criticalPath = criticalPath
+    self.criticalPath = critical_path
     self._buildTimes = {}     # package -> recorded wall time (s), from build stats
     self._defaultCost = 1.0   # cold-start fallback weight (=> depth ordering)
-    if buildStats:
-      with open(buildStats) as ref:
+    if build_stats:
+      with open(build_stats) as ref:
         _stats = json.load(ref)
       self.resourceManager = ResourceManager(_stats, self)
       try:
@@ -151,7 +151,7 @@ class Scheduler:
   def __create_worker(self):
     def worker():
       while True:
-        pri, taskId, item = self.workersQueue.get()
+        pri, task_id, item = self.workersQueue.get()
         try:
           result = item[0](*item[1:])
         except BaseException as e:
@@ -169,12 +169,12 @@ class Scheduler:
         if isinstance(result, _SchedulerQuitCommand):
           self.notify_task_master(self.__release_worker)
           return
-        self.debug(taskId + ":" + str(item[0]) + " done")
-        self.notify_master(self.__update_job_status, taskId, result)
-        if (taskId in self.jobs) and ("taskType" in self.jobs[taskId]):
-          taskType = self.jobs[taskId]["taskType"]
-          if self.resourceManager and taskType == "build":
-            self.notify_master(self.resourceManager.release_resources_for_external, taskId)
+        self.debug(task_id + ":" + str(item[0]) + " done")
+        self.notify_master(self.__update_job_status, task_id, result)
+        if (task_id in self.jobs) and ("taskType" in self.jobs[task_id]):
+          task_type = self.jobs[task_id]["taskType"]
+          if self.resourceManager and task_type == "build":
+            self.notify_master(self.resourceManager.release_resources_for_external, task_id)
         self.notify_master(self.__reschedule_parallel)
     return worker
 
@@ -189,25 +189,25 @@ class Scheduler:
   def __release_worker(self):
     self.parallelThreads -= 1
 
-  def parallel(self, taskId, deps, taskType, *spec):
-    if taskId in self.jobs: return
-    self.jobs[taskId] = {"taskType": taskType, "scheduler": "parallel", "deps": deps, "spec":spec, "priority": 1}
-    if taskType in ["build", "download", "fetch"]:
+  def parallel(self, task_id, deps, task_type, *spec):
+    if task_id in self.jobs: return
+    self.jobs[task_id] = {"taskType": task_type, "scheduler": "parallel", "deps": deps, "spec":spec, "priority": 1}
+    if task_type in ["build", "download", "fetch"]:
       try:
-        self.jobs[taskId]["priority"] = 100000 - spec[1].requiredBy
+        self.jobs[task_id]["priority"] = 100000 - spec[1].requiredBy
       except (AttributeError, IndexError):
-        self.jobs[taskId]["priority"] = 1
-    self.pendingJobs.append(taskId)
-    self.finalJobDeps.append(taskId)
+        self.jobs[task_id]["priority"] = 1
+    self.pendingJobs.append(task_id)
+    self.finalJobDeps.append(task_id)
 
-  def _job_cost(self, taskId):
+  def _job_cost(self, task_id):
     """Critical-path weight of a single job: its recorded build wall time (or
     the cold-start default) for build jobs; 0 for fetch/download/sentinel jobs,
     which act as zero-cost connectors in the DAG (cf. Ninja's phony edges)."""
-    job = self.jobs.get(taskId, {})
+    job = self.jobs.get(task_id, {})
     if job.get("taskType") != "build":
       return 0.0
-    pkg = taskId.split(":", 1)[1] if ":" in taskId else taskId
+    pkg = task_id.split(":", 1)[1] if ":" in task_id else task_id
     return self._buildTimes.get(pkg.lower(), self._defaultCost)   # stats keep the recipe spelling
 
   def compute_critical_paths(self):
@@ -270,16 +270,16 @@ class Scheduler:
     self.rescheduleParallel = True
 
   def __do_reschedule_parallel(self):
-    parallelJobs = [j for j in self.pendingJobs if self.jobs[j]["scheduler"] == "parallel"]
+    parallel_jobs = [j for j in self.pendingJobs if self.jobs[j]["scheduler"] == "parallel"]
 
     # First of all clean up the pending parallel jobs from all those
     # which have broken dependencies.
-    for taskId in parallelJobs:
-      brokenDeps = [dep for dep in self.jobs[taskId]["deps"] if dep in self.brokenJobs]
-      if not brokenDeps:
+    for task_id in parallel_jobs:
+      broken_deps = [dep for dep in self.jobs[task_id]["deps"] if dep in self.brokenJobs]
+      if not broken_deps:
         continue
-      transition(taskId, self.pendingJobs, self.brokenJobs)
-      self.errors[taskId] = "The following dependencies could not complete:\n%s" % "\n".join(brokenDeps)
+      transition(task_id, self.pendingJobs, self.brokenJobs)
+      self.errors[task_id] = "The following dependencies could not complete:\n%s" % "\n".join(broken_deps)
 
     # If no tasks left, quit. Notice we need to check also for serial jobs
     # since they might queue more parallel payloads.
@@ -293,40 +293,40 @@ class Scheduler:
     if self.runningJobsCache != self.runningJobs:
       self.runningJobsCache = self.runningJobs[:]
 
-    allJobs =[]
-    for taskId in parallelJobs:
-      pendingDeps = [dep for dep in self.jobs[taskId]["deps"] if not dep in self.doneJobs]
-      if pendingDeps:
+    all_jobs =[]
+    for task_id in parallel_jobs:
+      pending_deps = [dep for dep in self.jobs[task_id]["deps"] if not dep in self.doneJobs]
+      if pending_deps:
         continue
-      allJobs.append({"id": taskId, "priority": self.jobs[taskId]["priority"]})
-    buildJobs =[]
-    downloadJobs = []
-    forceJobs = []
-    bldCount = self.runningJobsCount["max_build"]-self.runningJobsCount["build"]
-    dwnCount = self.runningJobsCount["max_download"]-self.runningJobsCount["download"]
-    for task in sorted(allJobs, key=lambda k: k['priority']):
-      taskId = task["id"]
-      taskType = self.jobs[taskId]["taskType"]
-      if taskType == "download":
-        if dwnCount>0:
-          downloadJobs.append(taskId)
-          dwnCount -= 1
-      elif taskType == "build":
-        if bldCount>0: #include all build jobs so that we can match those which can be run
-          buildJobs.append(taskId)
+      all_jobs.append({"id": task_id, "priority": self.jobs[task_id]["priority"]})
+    build_jobs =[]
+    download_jobs = []
+    force_jobs = []
+    bld_count = self.runningJobsCount["max_build"]-self.runningJobsCount["build"]
+    dwn_count = self.runningJobsCount["max_download"]-self.runningJobsCount["download"]
+    for task in sorted(all_jobs, key=lambda k: k['priority']):
+      task_id = task["id"]
+      task_type = self.jobs[task_id]["taskType"]
+      if task_type == "download":
+        if dwn_count>0:
+          download_jobs.append(task_id)
+          dwn_count -= 1
+      elif task_type == "build":
+        if bld_count>0: #include all build jobs so that we can match those which can be run
+          build_jobs.append(task_id)
       else:
-        forceJobs.append(taskId)
-    if bldCount>0 and buildJobs:
+        force_jobs.append(task_id)
+    if bld_count>0 and build_jobs:
       if self.resourceManager:
-        buildJobs = self.resourceManager.alloc_resources_for_externals(buildJobs, count=bldCount)
+        build_jobs = self.resourceManager.alloc_resources_for_externals(build_jobs, count=bld_count)
       else:
-        buildJobs = buildJobs[:bldCount]
-    for taskId in forceJobs + downloadJobs + buildJobs:
-      taskType = self.jobs[taskId]["taskType"]
-      if taskType in self.runningJobsCount:
-        self.runningJobsCount[taskType] += 1
-      transition(taskId, self.pendingJobs, self.runningJobs)
-      self.__schedule_parallel(taskId, self.jobs[taskId]["spec"], priority=self.jobs[taskId]["priority"])
+        build_jobs = build_jobs[:bld_count]
+    for task_id in force_jobs + download_jobs + build_jobs:
+      task_type = self.jobs[task_id]["taskType"]
+      if task_type in self.runningJobsCount:
+        self.runningJobsCount[task_type] += 1
+      transition(task_id, self.pendingJobs, self.runningJobs)
+      self.__schedule_parallel(task_id, self.jobs[task_id]["spec"], priority=self.jobs[task_id]["priority"])
 
   # Move every job that is still running or pending (except the sentinel
   # final-job) into the broken set with an explanatory error.  Called by the
@@ -335,85 +335,85 @@ class Scheduler:
   # caller prints a complete summary instead of the build hanging.
   def __fail_stuck_jobs(self, reason):
     stuck = list(self.runningJobs) + [j for j in self.pendingJobs if j != "final-job"]
-    for taskId in stuck:
-      if taskId in self.runningJobs:
-        transition(taskId, self.runningJobs, self.brokenJobs)
-      elif taskId in self.pendingJobs:
-        transition(taskId, self.pendingJobs, self.brokenJobs)
-      self.errors.setdefault(taskId, reason)
+    for task_id in stuck:
+      if task_id in self.runningJobs:
+        transition(task_id, self.runningJobs, self.brokenJobs)
+      elif task_id in self.pendingJobs:
+        transition(task_id, self.pendingJobs, self.brokenJobs)
+      self.errors.setdefault(task_id, reason)
 
   # Update the job with the result of running.
-  def __update_job_status(self, taskId, error):
-    if "taskType" in self.jobs[taskId]:
-      taskType = self.jobs[taskId]["taskType"]
-      if taskType in self.runningJobsCount:
-        self.runningJobsCount[taskType] -= 1
+  def __update_job_status(self, task_id, error):
+    if "taskType" in self.jobs[task_id]:
+      task_type = self.jobs[task_id]["taskType"]
+      if task_type in self.runningJobsCount:
+        self.runningJobsCount[task_type] -= 1
     if not error:
-      transition(taskId, self.runningJobs, self.doneJobs)
+      transition(task_id, self.runningJobs, self.doneJobs)
       return
-    transition(taskId, self.runningJobs, self.brokenJobs)
-    self.errors[taskId] = error
+    transition(task_id, self.runningJobs, self.brokenJobs)
+    self.errors[task_id] = error
 
   # One task at the time.
-  def __schedule_parallel(self, taskId, commandSpec, priority=1):
-    self.workersQueue.put((priority, taskId, commandSpec))
+  def __schedule_parallel(self, task_id, command_spec, priority=1):
+    self.workersQueue.put((priority, task_id, command_spec))
 
   # Helper to enqueue commands for all the threads.
-  def shout(self, *commandSpec):
+  def shout(self, *command_spec):
     for x in range(self.parallelThreads):
-      self.__schedule_parallel("quit-" + str(x), commandSpec)
+      self.__schedule_parallel("quit-" + str(x), command_spec)
 
   # Helper to enqueu replies to the master thread.
-  def notify_task_master(self, *commandSpec):
-    self.resultsQueue.put((threading.current_thread(), commandSpec))
+  def notify_task_master(self, *command_spec):
+    self.resultsQueue.put((threading.current_thread(), command_spec))
 
-  def notify_master(self, *commandSpec):
-    self.notifyQueue.put((threading.current_thread(), commandSpec))
+  def notify_master(self, *command_spec):
+    self.notifyQueue.put((threading.current_thread(), command_spec))
 
-  def force_done(self, taskId):
-    if taskId in self.doneJobs: return
-    if not taskId in self.jobs: self.jobs[taskId]={}
-    if not taskId in self.pendingJobs: self.pendingJobs.append(taskId)
-    transition(taskId, self.pendingJobs, self.doneJobs)
+  def force_done(self, task_id):
+    if task_id in self.doneJobs: return
+    if not task_id in self.jobs: self.jobs[task_id]={}
+    if not task_id in self.pendingJobs: self.pendingJobs.append(task_id)
+    transition(task_id, self.pendingJobs, self.doneJobs)
 
-  def serial(self, taskId, deps, *commandSpec):
-    if taskId in self.jobs: return
-    spec = [self.run_serial, taskId, deps] + list(commandSpec)
+  def serial(self, task_id, deps, *command_spec):
+    if task_id in self.jobs: return
+    spec = [self.run_serial, task_id, deps] + list(command_spec)
     self.resultsQueue.put((threading.current_thread(), spec))
-    self.jobs[taskId] = {"scheduler": "serial", "deps": deps, "spec": spec}
-    self.pendingJobs.append(taskId)
-    self.finalJobDeps.append(taskId)
+    self.jobs[task_id] = {"scheduler": "serial", "deps": deps, "spec": spec}
+    self.pendingJobs.append(task_id)
+    self.finalJobDeps.append(task_id)
 
-  def run_serial(self, taskId, deps, *commandSpec):
-    pendingDeps = [dep for dep in deps if not dep in self.doneJobs]
-    brokenDeps = [dep for dep in deps if dep in self.brokenJobs]
-    if brokenDeps:
+  def run_serial(self, task_id, deps, *command_spec):
+    pending_deps = [dep for dep in deps if not dep in self.doneJobs]
+    broken_deps = [dep for dep in deps if dep in self.brokenJobs]
+    if broken_deps:
       #put back if there are other pending tasks
-      if [dep for dep in pendingDeps if not dep in brokenDeps]:
-        self.resultsQueue.put((threading.current_thread(), [self.run_serial, taskId, deps] + list(commandSpec)))
+      if [dep for dep in pending_deps if not dep in broken_deps]:
+        self.resultsQueue.put((threading.current_thread(), [self.run_serial, task_id, deps] + list(command_spec)))
         return
-      transition(taskId, self.pendingJobs, self.brokenJobs)
-      self.errors[taskId] = "The following dependencies could not complete:\n%s" % "\n".join(brokenDeps)
+      transition(task_id, self.pendingJobs, self.brokenJobs)
+      self.errors[task_id] = "The following dependencies could not complete:\n%s" % "\n".join(broken_deps)
 
       # Remember to do the scheduling again!
       self.notify_master(self.__reschedule_parallel)
       return
 
     # Put back the task on the queue, since it has pending dependencies.
-    if pendingDeps:
-      self.resultsQueue.put((threading.current_thread(), [self.run_serial, taskId, deps] + list(commandSpec)))
+    if pending_deps:
+      self.resultsQueue.put((threading.current_thread(), [self.run_serial, task_id, deps] + list(command_spec)))
       return
 
     # No broken dependencies and no pending ones. Run the job.
-    if not (taskId in self.doneJobs):
-      transition(taskId, self.pendingJobs, self.runningJobs)
+    if not (task_id in self.doneJobs):
+      transition(task_id, self.pendingJobs, self.runningJobs)
       try:
-        result = commandSpec[0](*commandSpec[1:])
+        result = command_spec[0](*command_spec[1:])
       except Exception:
         s = StringIO()
         traceback.print_exc(file=s)
         result = s.getvalue()
-      self.__update_job_status(taskId, result)
+      self.__update_job_status(task_id, result)
 
     # Remember to do the scheduling again!
     self.notify_master(self.__reschedule_parallel)

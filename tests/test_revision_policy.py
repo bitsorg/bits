@@ -28,18 +28,18 @@ class RevisionPolicyTest(unittest.TestCase):
              patch("bits.recipes.packages.get_generated_packages", return_value={"/recipes": {}}), \
              patch("bits.recipes.packages.load_for_spec", return_value={}):
             get_package_list(
-                packages=["app"], specs=specs, configDir="/recipes",
-                preferSystem=False, noSystem="*", architecture="slc9_x86-64",
+                packages=["app"], specs=specs, config_dir="/recipes",
+                prefer_system=False, no_system="*", architecture="slc9_x86-64",
                 disable=[], defaults=["release"],
-                performPreferCheck=lambda *a: (1, ""),
-                performRequirementCheck=lambda *a: (0, ""),
+                perform_prefer_check=lambda *a: (1, ""),
+                perform_requirement_check=lambda *a: (0, ""),
                 perform_validate_defaults=lambda *a: (True, "", None),
                 overrides=overrides or {}, taps={}, log=lambda *a: None,
                 defaults_meta=defaults or {},
             )
         for name in ("defaults-release", "app"):
             specs[name].update(commit_hash="0", is_devel_pkg=False)
-            store_hashes(name, specs, considerRelocation=False)
+            store_hashes(name, specs, consider_relocation=False)
             specs[name]["hash"] = specs[name]["remote_revision_hash"]
         return specs
 
@@ -54,7 +54,7 @@ class RevisionPolicyTest(unittest.TestCase):
                 self.assertNotEqual(spec["force_revision"], spec["local_revision_hash"])
             spec["revision"] = spec["force_revision"]
             self.assertEqual(ver_rev(spec), "1-" + spec["hash"])
-            store_hashes(name, hashed, considerRelocation=False)
+            store_hashes(name, hashed, consider_relocation=False)
             self.assertEqual(spec["force_revision"], spec["hash"])
         self.assertNotEqual(hashed["app"]["force_revision"],
                             hashed["defaults-release"]["force_revision"])
@@ -216,7 +216,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
                  "app": {"package": "app", "version": "1", "revision": "1",
                          "requires": ["libfoo"], "untracked_requires": ["libfoo"]}}
         with tempfile.TemporaryDirectory() as work_dir:
-            script = generate_initdotsh("app", specs, self.ARCH, workDir=work_dir)
+            script = generate_initdotsh("app", specs, self.ARCH, work_dir=work_dir)
             self.assertIn('[ -n "${LIBFOO_REVISION}" ] || . "$WORK_DIR/$BITS_ARCH_PREFIX"'
                           '/libfoo/2.3-1/etc/profile.d/init.sh', script)
             old = os.path.join(work_dir, self.ARCH, "libfoo", "2.3-1", "etc", "profile.d")

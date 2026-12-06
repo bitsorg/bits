@@ -116,21 +116,21 @@ URL_AUTH_RE = re.compile(r'^(http(s|)://)([^:]+:[^@]+)@(.+)$')
 class MalformedUrl(InvalidValue):
   """A source URL that bits cannot parse, or that lacks a parameter it needs."""
 
-  def __init__(self, url, missingParams=()):
-    if not missingParams:
+  def __init__(self, url, missing_params=()):
+    if not missing_params:
       super().__init__("The following url is malformed: %s." % url)
     else:
       super().__init__("The following parameters are missing from url %s: %s"
-                       % (url, missingParams))
+                       % (url, missing_params))
 
 def format(s, **kwds):
   return s % kwds
 
-def execute_with_error_check(command, errorMessage):
+def execute_with_error_check(command, error_message):
   debug(command)
   error, output = getstatusoutput(command)
   if error:
-    info(errorMessage + ":")
+    info(error_message + ":")
     info("")
     info(command)
     info("")
@@ -162,9 +162,9 @@ def makedirs(path):
 URL_TIMEOUT = 120   # s without an answer, per connection or read
 
 
-def download_urllib2(source, destDir, work_dir, dest_filename=None):
+def download_urllib2(source, dest_dir, work_dir, dest_filename=None):
   try:
-    dest = "/".join([destDir.rstrip("/"), dest_filename if dest_filename else basename(source)])
+    dest = "/".join([dest_dir.rstrip("/"), dest_filename if dest_filename else basename(source)])
     headers={"Cache-Control": "no-cache"}
     m = URL_AUTH_RE.match(source)
     if m:
@@ -379,7 +379,7 @@ def download_git(source, dest, work_dir):
 
 
 def parse_git_url(url):
-  protocol, gitroot, args = parse_url(url, requestedKind="git",
+  protocol, gitroot, args = parse_url(url, requested_kind="git",
                                      defaults={"obj": "master/HEAD"})
   parts = args["obj"].rsplit("/", 1)
   if len(parts) != 2:
@@ -405,8 +405,8 @@ def parse_git_url(url):
 
 
 
-def create_temp_dir(workDir, subDir):
-  tempdir = join(workDir, subDir)
+def create_temp_dir(work_dir, sub_dir):
+  tempdir = join(work_dir, sub_dir)
   if not exists(tempdir):
     makedirs(tempdir)
   tempdir = mkdtemp(dir=tempdir)
@@ -420,32 +420,32 @@ def get_url_checksum(s):
   m = md5adder(fix_url(s).encode())
   return m.hexdigest()
 
-def parse_url(url, requestedKind=None, defaults={}, required=[]):
+def parse_url(url, requested_kind=None, defaults={}, required=[]):
   match = re.match("([^+:]*)([^:]*)://([^?]*)(.*)", url)
   if not match:
     raise MalformedUrl(url)
-  protocol, deliveryProtocol, server, arguments = match.groups()
+  protocol, delivery_protocol, server, arguments = match.groups()
   arguments = arguments.strip("?")
 
   # In case of urls of the kind:
   # git+https://some.web.git.repository.net
   # we consider "https" the actual protocol and
   # "git" merely the request kind.
-  if requestedKind and not protocol == requestedKind:
+  if requested_kind and not protocol == requested_kind:
     raise MalformedUrl(url)
-  if deliveryProtocol:
-    protocol = deliveryProtocol.strip("+")
+  if delivery_protocol:
+    protocol = delivery_protocol.strip("+")
   arguments.replace("&amp;", "&")
   args = list(defaults.items())
-  parsedArgs = re.split("&", arguments)
-  parsedArgs = [x.split("=") for x in parsedArgs]
-  parsedArgs = [(len(x) != 2 and [x[0], True]) or x for x in parsedArgs]
-  args.extend(parsedArgs)
-  argsDict = dict(args)
-  missingArgs = [arg for arg in required if arg not in argsDict]
-  if missingArgs:
-    raise MalformedUrl(url, missingArgs)
-  return protocol, server, argsDict
+  parsed_args = re.split("&", arguments)
+  parsed_args = [x.split("=") for x in parsed_args]
+  parsed_args = [(len(x) != 2 and [x[0], True]) or x for x in parsed_args]
+  args.extend(parsed_args)
+  args_dict = dict(args)
+  missing_args = [arg for arg in required if arg not in args_dict]
+  if missing_args:
+    raise MalformedUrl(url, missing_args)
+  return protocol, server, args_dict
 
 def fix_url(s):
   for x in ['no-cmssdt-cache=1', 'cmdist-generated=1']:
@@ -474,30 +474,30 @@ def download_pip(source, dest, work_dir):
   pack = pack + '==' + pkg[1].strip()
   pip_opts = "--no-deps --no-binary=:all:"
   pip="pip"
-  isSourceDownload=True
+  is_source_download=True
 
   for opt in opts:
     if opt.startswith("pip="): pip=opt.split('=',1)[-1]
     elif opt.startswith("pip_options="):
-      pip_optsT = opt[12:].replace("+", " ").replace("%20", " ").replace("%3D", "=")
+      pip_opts_t = opt[12:].replace("+", " ").replace("%20", " ").replace("%3D", "=")
 
       # hack here a alternative source location
       pip_opts = ''
-      spSrc = pip_optsT.split()
-      for i in range(len(spSrc)):
-        if 'ALTSRC' in spSrc[i]:
-          pack = spSrc[i + 1]
+      sp_src = pip_opts_t.split()
+      for i in range(len(sp_src)):
+        if 'ALTSRC' in sp_src[i]:
+          pack = sp_src[i + 1]
           i = i + 1
         else:
-          if ("no-binary" in spSrc[i]) or ("only-binary" in spSrc[i]):
-            spSrc[i] = re.sub(',arch=[a-z0-9_]+','',spSrc[i])
-          pip_opts = pip_opts + ' ' + spSrc[i]
-          if "only-binary=:all:" in spSrc[i]:
-            isSourceDownload=False
-          elif "no-binary" in spSrc[i] and "all" not in spSrc[i]:
-            isSourceDownload=False #not totally robust - but basically use pip if source is overridden
+          if ("no-binary" in sp_src[i]) or ("only-binary" in sp_src[i]):
+            sp_src[i] = re.sub(',arch=[a-z0-9_]+','',sp_src[i])
+          pip_opts = pip_opts + ' ' + sp_src[i]
+          if "only-binary=:all:" in sp_src[i]:
+            is_source_download=False
+          elif "no-binary" in sp_src[i] and "all" not in sp_src[i]:
+            is_source_download=False #not totally robust - but basically use pip if source is overridden
 
-  if isSourceDownload:
+  if is_source_download:
     debug("Looking for sources at https://pypi.org/pypi/"+pack.split('=')[0]+"/json")
     fj=urlopen("https://pypi.org/pypi/"+pack.split('=')[0]+"/json", timeout=URL_TIMEOUT)
     data=json.load(fj)
@@ -633,10 +633,10 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       raise MalformedUrl(source)
     source = "cmstc://?{}{}{}&module=CMSSW&export=src&output=/{}".format(release, baserel, extratags, output)
 
-  cacheDir = abspath(join(work_dir, "SOURCES/cache"))
-  urlTypeRe = re.compile(r"([^:+]*)([^:]*)://.*")
-  match = urlTypeRe.match(source)
-  if not urlTypeRe.match(source):
+  cache_dir = abspath(join(work_dir, "SOURCES/cache"))
+  url_type_re = re.compile(r"([^:+]*)([^:]*)://.*")
+  match = url_type_re.match(source)
+  if not url_type_re.match(source):
     raise MalformedUrl(source)
   protocol = match.group(1)
   if protocol not in DOWNLOAD_HANDLERS:
@@ -645,16 +645,16 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       "Unsupported protocol %r in source URL.\n"
       "  Supported protocols: %s\n"
       "  URL: %s" % (protocol, ", ".join(sorted(DOWNLOAD_HANDLERS)), source))
-  downloadHandler = DOWNLOAD_HANDLERS[protocol]
+  download_handler = DOWNLOAD_HANDLERS[protocol]
   filename = source.rsplit("/", 1)[1]
-  downloadDir = join(cacheDir, url_checksum[0:2], url_checksum)
+  download_dir = join(cache_dir, url_checksum[0:2], url_checksum)
   try:
-    makedirs(downloadDir)
+    makedirs(download_dir)
   except OSError as e:
-    if not exists(downloadDir):
+    if not exists(download_dir):
       raise e
 
-  realFile = join(downloadDir, filename)
+  real_file = join(download_dir, filename)
 
   # Cross-thread download de-duplication. Waiting alone is not enough: this
   # function itself must CREATE the sentinel while it downloads, or two
@@ -665,12 +665,12 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
   # cannot acquire the sentinel waits for the owner, then re-checks the
   # cache; a stale sentinel (dead owner) is broken by the waiter.
   _acquired = False
-  while not exists(realFile):
-    if _acquire_download(realFile):
+  while not exists(real_file):
+    if _acquire_download(real_file):
       _acquired = True
       break
-    _wait_for_sentinel(realFile)
-    _sent = _sentinel_path(realFile)
+    _wait_for_sentinel(real_file)
+    _sent = _sentinel_path(real_file)
     if os.path.exists(_sent):
       if _sentinel_is_stale(_sent):
         try:
@@ -684,9 +684,9 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
         break
   fetched_from_upstream = False
   try:
-    if exists(realFile):
+    if exists(real_file):
       if progress:
-        progress("local cache {} (source: {})".format(realFile, source))
+        progress("local cache {} (source: {})".format(real_file, source))
     else:
       # Before hitting the upstream URL, check whether the remote store
       # already has an archived copy of this source.  This makes rebuilds
@@ -695,30 +695,30 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
         debug("Trying remote store for source file: %s", filename)
         if progress and getattr(sync_helper, "remote_store", ""):
           progress("{} (source: {})".format(sync_helper.remote_store, source))
-        sync_helper.fetch_source_from(url_checksum, filename, downloadDir, keyed_url)
+        sync_helper.fetch_source_from(url_checksum, filename, download_dir, keyed_url)
 
-      if not exists(realFile):
+      if not exists(real_file):
         debug("Trying to fetch source file: %s", source)
         if progress:
           progress(source)
-        downloadHandler(source, downloadDir, work_dir)
+        download_handler(source, download_dir, work_dir)
         fetched_from_upstream = True
   finally:
     if _acquired:
       try:
-        os.unlink(_sentinel_path(realFile))
+        os.unlink(_sentinel_path(real_file))
       except OSError:
         pass
 
-  if exists(realFile):
+  if exists(real_file):
     # Verify checksum against the cached copy (covers both fresh downloads
     # and cache hits so a corrupted cache entry is caught on the next use).
     try:
-      check_file(realFile, filename, checksum, enforce_mode)
+      check_file(real_file, filename, checksum, enforce_mode)
     except SystemExit:
       from bits.checksum import verify_file
-      if checksum and not verify_file(realFile, checksum):
-        os.unlink(realFile)    # a copy failing its checksum is fetched anew next time
+      if checksum and not verify_file(real_file, checksum):
+        os.unlink(real_file)    # a copy failing its checksum is fetched anew next time
       raise
 
     # Archive to the write store when the file came from the upstream URL
@@ -726,14 +726,14 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
     # This ensures every new download is preserved for future builds.
     if fetched_from_upstream and sync_helper is not None:
       debug("Archiving source file %s to remote store", filename)
-      sync_helper.upload_source(realFile, url_checksum, filename)
+      sync_helper.upload_source(real_file, url_checksum, filename)
     if dest is not None:
       # no shell: the file is named by the URL's last segment
       try:
         os.makedirs(dest, exist_ok=True)
-        shutil.copy(realFile, dest)
+        shutil.copy(real_file, dest)
       except OSError as exc:   # else the build fails later, at the extraction
-        raise OSError("Could not copy source %s to %s: %s" % (realFile, dest, exc)) from exc
+        raise OSError("Could not copy source %s to %s: %s" % (real_file, dest, exc)) from exc
   else:
-    raise OSError("Unable to download source {} in to {}".format(source, downloadDir))
-  return realFile
+    raise OSError("Unable to download source {} in to {}".format(source, download_dir))
+  return real_file

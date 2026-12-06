@@ -15,7 +15,7 @@ from bits.commands.shared_options import add_dry_run_help
 from bits.errors import BitsError
 
 
-def decide_clean(workDir, architecture, aggressiveCleanup):
+def decide_clean(work_dir, architecture, aggressive_cleanup):
   """Decide what to delete, without actually doing it.
 
   To clean up obsolete build directories:
@@ -40,22 +40,22 @@ def decide_clean(workDir, architecture, aggressiveCleanup):
   In the case of installed packages and tarballs, only those for the given
   architecture are considered for deletion.
   """
-  symlinksBuild = [os.readlink(x) for x in glob.glob("%s/BUILD/*-latest*" % workDir)]
+  symlinks_build = [os.readlink(x) for x in glob.glob("%s/BUILD/*-latest*" % work_dir)]
 
   # $WORK_DIR/TMP should always be cleaned up. This does not happen only
   # in the case we run out of space while unpacking. INSTALLROOT is similar,
   # though it is not cleaned up automatically in case of build errors.
   # $WORK_DIR/<architecture>/store can be cleaned up as well, because
   # we do not need the actual tarballs after they have been built.
-  toDelete = ["%s/TMP" % workDir, "%s/INSTALLROOT" % workDir]
-  if aggressiveCleanup:
-    toDelete += ["{}/TARS/{}/store".format(workDir, architecture),
-                 "{}/TARS/{}/store".format(workDir, SHARED_ARCH),
-                 "{}/TARS/shared/store".format(workDir),  # legacy pre-rename
-                 "%s/SOURCES" % (workDir)]
-  allBuildStuff = glob.glob("%s/BUILD/*" % workDir)
-  toDelete += [x for x in allBuildStuff
-               if not path.islink(x) and basename(x) not in symlinksBuild]
+  to_delete = ["%s/TMP" % work_dir, "%s/INSTALLROOT" % work_dir]
+  if aggressive_cleanup:
+    to_delete += ["{}/TARS/{}/store".format(work_dir, architecture),
+                 "{}/TARS/{}/store".format(work_dir, SHARED_ARCH),
+                 "{}/TARS/shared/store".format(work_dir),  # legacy pre-rename
+                 "%s/SOURCES" % (work_dir)]
+  all_build_stuff = glob.glob("%s/BUILD/*" % work_dir)
+  to_delete += [x for x in all_build_stuff
+               if not path.islink(x) and basename(x) not in symlinks_build]
 
   # Packages may be installed directly under <arch>/<pkg>/ (legacy layout)
   # or under <arch>/<family>/<pkg>/ (grouped layout).  We use a two-level
@@ -63,50 +63,50 @@ def decide_clean(workDir, architecture, aggressiveCleanup):
   # Architecture-independent packages live under SHARED_ARCH/ with the same
   # two-level structure (<pkg>/ or <family>/<pkg>/); the literal "shared/" globs
   # below also sweep installs made before the shared->share sentinel rename.
-  installGlob1 = "{}/{}/*/".format(workDir, architecture)          # arch, legacy
-  installGlob2 = "{}/{}/*/*/".format(workDir, architecture)        # arch, grouped
-  installGlob3 = "{}/{}/*/".format(workDir, SHARED_ARCH)           # noarch, legacy
-  installGlob4 = "{}/{}/*/*/".format(workDir, SHARED_ARCH)         # noarch, grouped
-  installGlob5 = "{}/shared/*/".format(workDir)                    # noarch, pre-rename
-  installGlob6 = "{}/shared/*/*/".format(workDir)                  # noarch, pre-rename grouped
-  allInstallGlobs = (installGlob1, installGlob2, installGlob3, installGlob4,
-                     installGlob5, installGlob6)
-  installedPackages = {dirname(x)
-                       for pat in allInstallGlobs
+  install_glob1 = "{}/{}/*/".format(work_dir, architecture)          # arch, legacy
+  install_glob2 = "{}/{}/*/*/".format(work_dir, architecture)        # arch, grouped
+  install_glob3 = "{}/{}/*/".format(work_dir, SHARED_ARCH)           # noarch, legacy
+  install_glob4 = "{}/{}/*/*/".format(work_dir, SHARED_ARCH)         # noarch, grouped
+  install_glob5 = "{}/shared/*/".format(work_dir)                    # noarch, pre-rename
+  install_glob6 = "{}/shared/*/*/".format(work_dir)                  # noarch, pre-rename grouped
+  all_install_globs = (install_glob1, install_glob2, install_glob3, install_glob4,
+                     install_glob5, install_glob6)
+  installed_packages = {dirname(x)
+                       for pat in all_install_globs
                        for x in glob.glob(pat)}
-  symlinksInstall = []
-  for x in installedPackages:
-    symlinksInstall += [path.realpath(y) for y in glob.glob(x + "/latest*")]
-  toDelete += [x
-               for pat in (g + "*" for g in allInstallGlobs)
+  symlinks_install = []
+  for x in installed_packages:
+    symlinks_install += [path.realpath(y) for y in glob.glob(x + "/latest*")]
+  to_delete += [x
+               for pat in (g + "*" for g in all_install_globs)
                for x in glob.glob(pat)
-               if not path.islink(x) and path.realpath(x) not in symlinksInstall]
-  toDelete = [x for x in toDelete if path.exists(x)]
-  return toDelete
+               if not path.islink(x) and path.realpath(x) not in symlinks_install]
+  to_delete = [x for x in to_delete if path.exists(x)]
+  return to_delete
 
 
-def bits_clean(workDir, architecture, aggressiveCleanup, dryRun):
+def bits_clean(work_dir, architecture, aggressive_cleanup, dry_run):
   """Delete what `bits clean` finds; BitsError if a directory could not be."""
-  toDelete = decide_clean(workDir, architecture, aggressiveCleanup)
-  if not toDelete:
+  to_delete = decide_clean(work_dir, architecture, aggressive_cleanup)
+  if not to_delete:
     log.info("Nothing to delete.")
     return
 
   log.banner("This %s delete the following directories:\n%s",
-             "would" if dryRun else "will", "\n".join(toDelete))
-  if dryRun:
+             "would" if dry_run else "will", "\n".join(to_delete))
+  if dry_run:
     log.info("--dry-run / -n specified. Doing nothing.")
     return
 
   failed = 0
-  for directory in toDelete:
+  for directory in to_delete:
     try:
       shutil.rmtree(directory)
     except OSError as exc:
       failed += 1
       log.error("Unable to delete %s:", directory, exc_info=exc)
   if failed:
-    raise BitsError("clean: %d of %d directories could not be deleted" % (failed, len(toDelete)))
+    raise BitsError("clean: %d of %d directories could not be deleted" % (failed, len(to_delete)))
 
 
 def add_clean_arguments(subparsers, ctx):

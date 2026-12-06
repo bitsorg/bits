@@ -45,14 +45,14 @@ def validate_spec(spec):
     spec["version"] = "0"
 
 
-def get_recipe_reader(url: str, dist=None, genPackages={}, repo_dir=None):
+def get_recipe_reader(url: str, dist=None, gen_packages={}, repo_dir=None):
   m = re.search(r'^(dist|generate):(.*)@([^@]+)$', url)
   if m and m.group(1) == "generate":
     pkg, version = m.group(2), m.group(3)
 
     # search across all generated dirs
-    if pkg in genPackages and genPackages[pkg]["version"] == version:
-      return GeneratedPackage(genPackages[pkg])
+    if pkg in gen_packages and gen_packages[pkg]["version"] == version:
+      return GeneratedPackage(gen_packages[pkg])
     raise ValueError(f"Generated package {pkg}@{version} not found")
   elif m and dist:
     return GitReader(url, dist)
@@ -106,8 +106,8 @@ class FileReader:
 
 # Read a recipe from a git repository using git show.
 class GitReader:
-  def __init__(self, url, configDir) -> None:
-    self.url, self.configDir = url, configDir
+  def __init__(self, url, config_dir) -> None:
+    self.url, self.configDir = url, config_dir
   def __call__(self):
     m = re.search(r'^dist:(.*)@([^@]+)$', self.url)
     fn, gh = m.groups()
@@ -263,7 +263,7 @@ def resolve_includes(body, recipe_url, repo_dir=None, _visited=None, _depth=0):
   return INCLUDE_RE.sub(_splice, body)
 
 
-def parse_recipe(reader, generatePackages=None, visited=None):
+def parse_recipe(reader, generate_packages=None, visited=None):
   assert(reader.__call__)
   err, spec, recipe = (None, None, None)
   try:
@@ -311,16 +311,16 @@ def parse_recipe(reader, generatePackages=None, visited=None):
     if spec and "from" in spec:
       basename = os.path.basename(getattr(reader, "url", "") or "")
       filename = basename[:-3] if basename.endswith(".sh") else basename
-      repoDir = repo_dir or os.environ.get("BITS_REPO_DIR")
+      base_repo_dir = repo_dir or os.environ.get("BITS_REPO_DIR")
       if visited is None:
         visited = []
       if spec["from"] in visited:
         raise RuntimeError(f" Cyclic Dependency: {' -> '.join(list(visited) + [spec['from']])}")
       visited.append(spec["from"])
-      parent_dir = os.path.join(repoDir, spec["from"])
-      base_filename, pkgdir = resolve_filename({}, filename, parent_dir, generatePackages or {})
-      base_reader = get_recipe_reader(base_filename, repoDir, (generatePackages or {}).get(pkgdir, {}), pkgdir)
-      err, base_spec, base_recipe = parse_recipe(base_reader, generatePackages, visited)
+      parent_dir = os.path.join(base_repo_dir, spec["from"])
+      base_filename, pkgdir = resolve_filename({}, filename, parent_dir, generate_packages or {})
+      base_reader = get_recipe_reader(base_filename, base_repo_dir, (generate_packages or {}).get(pkgdir, {}), pkgdir)
+      err, base_spec, base_recipe = parse_recipe(base_reader, generate_packages, visited)
       spec, recipe_append = handle_merge_policy(spec, base_spec)
       recipe = recipe + base_recipe if recipe_append else recipe
     validate_spec(spec)
@@ -339,9 +339,9 @@ def parse_recipe(reader, generatePackages=None, visited=None):
   return err, spec, recipe
 
 
-def get_generated_packages(configDir):
+def get_generated_packages(config_dir):
   all_pkgs = {}
-  pkgDirs = get_config_paths(configDir)
+  pkg_dirs = get_config_paths(config_dir)
   def generated_in(directory, pkgdir):
     dir_pkgs = {}
     for packages_py in glob(join(escape(directory), "*", "packages.py")):
@@ -360,7 +360,7 @@ def get_generated_packages(configDir):
       sys.path.pop(0)
     return dir_pkgs
 
-  for pkgdir in pkgDirs:
+  for pkgdir in pkg_dirs:
     dir_pkgs = generated_in(pkgdir, pkgdir)
     nested_pkgs = generated_in(join(pkgdir, RECIPE_SUBDIR), pkgdir)
     for name, meta in nested_pkgs.items():
@@ -381,10 +381,10 @@ def _coerce_to_list(val):
   return val
 
 def handle_merge_policy(override_spec, final_base):
-  mergePolicy = override_spec.get("merge_policy", {})
-  remove_keys  = _coerce_to_list(mergePolicy.get("remove", []))
-  force_inherit = _coerce_to_list(mergePolicy.get("inherit", []))
-  merge_keys   = _coerce_to_list(mergePolicy.get("merge", []))
+  merge_policy = override_spec.get("merge_policy", {})
+  remove_keys  = _coerce_to_list(merge_policy.get("remove", []))
+  force_inherit = _coerce_to_list(merge_policy.get("inherit", []))
+  merge_keys   = _coerce_to_list(merge_policy.get("merge", []))
   recipe_append = "recipe" not in remove_keys
   for k in remove_keys:
     if k in final_base:

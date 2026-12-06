@@ -319,7 +319,7 @@ def clone_or_update_provider(
   update_reference_repo_spec(
       reference_sources, package, mirror_spec,
       fetch=fetch_repos or has_cached_checkout,
-      usePartialClone=True, allowGitPrompt=False,
+      use_partial_clone=True, allow_git_prompt=False,
   )
   mirror_dir = mirror_spec.get("reference")
 
@@ -328,7 +328,7 @@ def clone_or_update_provider(
     try:
       refs = scm.parse_refs(logged_scm(scm, package, reference_sources,
                                       scm.list_refs_cmd(repo), ".",
-                                      prompt=False, logOutput=False))
+                                      prompt=False, log_output=False))
     except SystemExit:
       refs = {}
     return refs, (refs.get("refs/tags/" + tag) or refs.get("refs/heads/" + tag)
@@ -386,7 +386,7 @@ def clone_or_update_provider(
     shutil.rmtree(checkout_dir, ignore_errors=True)
 
     err, out = scm.exec(
-        scm.clone_source_cmd(source, checkout_dir, mirror_dir, usePartialClone=True),
+        scm.clone_source_cmd(source, checkout_dir, mirror_dir, use_partial_clone=True),
         directory=".", check=False,
     )
     die_on_error(err,

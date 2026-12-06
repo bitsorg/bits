@@ -510,17 +510,17 @@ class BuildTestCase(unittest.TestCase):
         for spec in specs.values():
             spec["is_devel_pkg"] = False
 
-        store_hashes("defaults-release", specs, considerRelocation=False)
+        store_hashes("defaults-release", specs, consider_relocation=False)
         default["hash"] = default["remote_revision_hash"]
         self.assertEqual(default["hash"], TEST_DEFAULT_RELEASE_BUILD_HASH)
         self.assertEqual(default["remote_hashes"], [TEST_DEFAULT_RELEASE_BUILD_HASH])
 
-        store_hashes("zlib", specs, considerRelocation=False)
+        store_hashes("zlib", specs, consider_relocation=False)
         zlib["hash"] = zlib["local_revision_hash"]
         self.assertEqual(zlib["hash"], TEST_ZLIB_BUILD_HASH)
         self.assertEqual(zlib["local_hashes"], [TEST_ZLIB_BUILD_HASH])
 
-        store_hashes("ROOT", specs, considerRelocation=False)
+        store_hashes("ROOT", specs, consider_relocation=False)
         root["hash"] = root["local_revision_hash"]
         self.assertEqual(root["hash"], TEST_ROOT_BUILD_HASH)
         # Equivalent "commit hashes": "f7b336611753f1f4aaa94222b0d620748ae230c0"
@@ -528,7 +528,7 @@ class BuildTestCase(unittest.TestCase):
         self.assertEqual(len(root["local_hashes"]), 2)
         self.assertEqual(root["local_hashes"][0], TEST_ROOT_BUILD_HASH)
 
-        store_hashes("Extra", specs, considerRelocation=False)
+        store_hashes("Extra", specs, consider_relocation=False)
         extra["hash"] = extra["local_revision_hash"]
         self.assertEqual(extra["hash"], TEST_EXTRA_BUILD_HASH)
         # Equivalent "commit hashes": "v1", "v2", "ba22".
@@ -551,7 +551,7 @@ class BuildTestCase(unittest.TestCase):
                       "requires": ["D", "E"],
                       "untracked_requires": ["D"] if untracked else []},
             }
-            store_hashes("C", specs, considerRelocation=False)
+            store_hashes("C", specs, consider_relocation=False)
             return specs["C"]["remote_revision_hash"], specs["C"]["deps_hash"]
 
         # Tracked: changing D's hash changes the consumer's identity hash.
@@ -584,7 +584,7 @@ class BuildTestCase(unittest.TestCase):
             if mode_on:
                 d.setdefault("env", OrderedDict())["BITS_INITDOTSH_FROM_MODULES"] = "1"
             specs = {d["package"]: d}
-            store_hashes("defaults-release", specs, considerRelocation=False)
+            store_hashes("defaults-release", specs, consider_relocation=False)
             return d["remote_revision_hash"]
 
         # Off: byte-identical to the pinned golden hash (no rebuild for anyone).
@@ -831,13 +831,13 @@ class BuildTestCase(unittest.TestCase):
                                            'export PYTHON_REVISION=1\n'),
                 ("cvmfs/Zlib/1.3-1", 'export ZLIB_REVISION=1\n'),
                 ("sw/slc7_x86-64/Lib/1.0-1",
-                 generate_initdotsh("Lib", specs, "slc7_x86-64", workDir=local,
+                 generate_initdotsh("Lib", specs, "slc7_x86-64", work_dir=local,
                                     post_build=True, reuse_cvmfs_base=cvmfs))):
             init = os.path.join(tmp, path, "etc/profile.d/init.sh")
             os.makedirs(os.path.dirname(init))
             with open(init, "w") as fh:
                 fh.write(text)
-        out = generate_initdotsh("App", specs, "slc7_x86-64", workDir=local,
+        out = generate_initdotsh("App", specs, "slc7_x86-64", work_dir=local,
                                  post_build=False, reuse_cvmfs_base=cvmfs)
         res = subprocess.run(["bash", "-ec", out + '\necho "python=$PYTHON_REVISION lib=$LIB_REVISION tools=${TOOLS_REVISION-unset}"'],
                              capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
@@ -860,7 +860,7 @@ class InitdotshDependencyOrderTest(unittest.TestCase):
 
     def test_prerequisites_first_and_runs_with_a_stale_toolchain(self):
         specs = self._specs()
-        out = generate_initdotsh("ninja", specs, "el9", workDir="/sw", post_build=False)
+        out = generate_initdotsh("ninja", specs, "el9", work_dir="/sw", post_build=False)
         sourced = [l.split("/")[-5] for l in out.splitlines() if "profile.d/init.sh" in l]
         self.assertEqual(sourced, ["defaults-release", "GCC-Toolchain", "CMake"])
         with tempfile.TemporaryDirectory() as tmp:

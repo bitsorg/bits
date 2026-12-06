@@ -237,20 +237,20 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
   (and noted for the end-of-run summary) with --builders > 1, else the run stops."""
   # We do not use the override for devel packages, because we
   # want to avoid having to rebuild things when the /tmp gets cleaned.
-  buildWorkDir = build_work_dir(spec, args)
+  build_workdir = build_work_dir(spec, args)
 
   # Determine paths
-  devSuffix = _devel_suffix(spec, args)
-  log_path = abspath(join(buildWorkDir, "BUILD", f"{spec['package']}-latest{devSuffix}", "log"))
+  dev_suffix = _devel_suffix(spec, args)
+  log_path = abspath(join(build_workdir, "BUILD", f"{spec['package']}-latest{dev_suffix}", "log"))
   log_is_current = recipe_ran
-  build_dir = f"{buildWorkDir}/BUILD/{spec['package']}-latest{devSuffix}/{spec['package']}"
+  build_dir = f"{build_workdir}/BUILD/{spec['package']}-latest{dev_suffix}/{spec['package']}"
 
   # Staging install prefix ($INSTALLROOT in the recipe): where the package's
   # files are installed before being tarred. Useful for inspecting a partial
   # install after a failure.
   try:
     install_root = _pkg_install_path(
-      join(buildWorkDir, "INSTALLROOT", spec["hash"]),
+      join(build_workdir, "INSTALLROOT", spec["hash"]),
       effective_arch(spec, args.architecture), spec)
   except Exception:  # pylint: disable=broad-except
     # The path only helps the report, which stands without it.
@@ -275,22 +275,22 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
 
   # Build the error message
   devel_note = " (development package)" if spec["is_devel_pkg"] else ""
-  buildErrMsg = f"{red}{bold}BUILD FAILED:{reset} {spec['package']}@{spec['version']}{devel_note}\n"
-  buildErrMsg += "=" * 70 + "\n\n"
+  build_err_msg = f"{red}{bold}BUILD FAILED:{reset} {spec['package']}@{spec['version']}{devel_note}\n"
+  build_err_msg += "=" * 70 + "\n\n"
 
-  buildErrMsg += f"{bold}Build Host:{reset}\n"
-  buildErrMsg += f"  {socket.gethostname()} (the paths below are on it)\n\n"
+  build_err_msg += f"{bold}Build Host:{reset}\n"
+  build_err_msg += f"  {socket.gethostname()} (the paths below are on it)\n\n"
 
-  buildErrMsg += f"{bold}Log File:{reset}\n"
-  buildErrMsg += (f"  {log_path}\n\n" if log_is_current
+  build_err_msg += f"{bold}Log File:{reset}\n"
+  build_err_msg += (f"  {log_path}\n\n" if log_is_current
                   else "  none: the build stopped before its recipe started\n\n")
 
-  buildErrMsg += f"{bold}Build Directory:{reset}\n"
-  buildErrMsg += f"  {build_dir}\n"
+  build_err_msg += f"{bold}Build Directory:{reset}\n"
+  build_err_msg += f"  {build_dir}\n"
 
   if install_root:
-    buildErrMsg += f"{bold}Install Root:{reset}\n"
-    buildErrMsg += f"  {install_root}\n"
+    build_err_msg += f"{bold}Install Root:{reset}\n"
+    build_err_msg += f"  {install_root}\n"
 
   # Surface the proximate error so the user does not have to open the full log.
   excerpt = ""
@@ -298,26 +298,26 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
     before = _script_failure(output)
     excerpt = "\n".join(before)
     if before:
-      buildErrMsg += f"\n{bold}Before the recipe, bits' build script printed:{reset}\n"
-      buildErrMsg += "".join("    %s\n" % ln for ln in before)
+      build_err_msg += f"\n{bold}Before the recipe, bits' build script printed:{reset}\n"
+      build_err_msg += "".join("    %s\n" % ln for ln in before)
   elif err:
     excerpt = _extract_error_excerpt(log_path) or ""
     if excerpt:
-      buildErrMsg += f"\n{bold}Error excerpt:{reset}\n"
-      buildErrMsg += excerpt + "\n"
+      build_err_msg += f"\n{bold}Error excerpt:{reset}\n"
+      build_err_msg += excerpt + "\n"
     after = _after_recipe(output, log_path)
     if after:
-      buildErrMsg += f"\n{bold}After the recipe, bits' build script printed:{reset}\n"
-      buildErrMsg += "".join("    %s\n" % ln for ln in after)
+      build_err_msg += f"\n{bold}After the recipe, bits' build script printed:{reset}\n"
+      build_err_msg += "".join("    %s\n" % ln for ln in after)
   if err:
     from bits.build.sandbox import failure_hint
     hint = failure_hint(build_command)
     if hint:
-      buildErrMsg += f"\n{bold}Sandbox:{reset}\n  {hint}\n"
+      build_err_msg += f"\n{bold}Sandbox:{reset}\n  {hint}\n"
 
-  updatablePkgs = [dep for dep in spec["requires"] if specs[dep]["is_devel_pkg"]]
+  updatable_pkgs = [dep for dep in spec["requires"] if specs[dep]["is_devel_pkg"]]
   if spec["is_devel_pkg"]:
-    updatablePkgs.append(spec["package"])
+    updatable_pkgs.append(spec["package"])
 
   # Gather build info for the error message
   try:
@@ -355,9 +355,9 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
 
     args_str = " ".join(cli_args)
 
-    buildErrMsg += f"\n{bold}Environment:{reset}\n"
-    buildErrMsg += "".join(f"  {line}\n" for line in failure_os_lines(args, detected_arch))
-    buildErrMsg += f"  bits: {__version__ or 'unknown'} (bits@{os.environ['BITS_DIST_HASH'][:10]})\n"
+    build_err_msg += f"\n{bold}Environment:{reset}\n"
+    build_err_msg += "".join(f"  {line}\n" for line in failure_os_lines(args, detected_arch))
+    build_err_msg += f"  bits: {__version__ or 'unknown'} (bits@{os.environ['BITS_DIST_HASH'][:10]})\n"
 
     if detected_arch.startswith("osx"):
       xcode_info = getstatusoutput("xcodebuild -version")[1]
@@ -368,28 +368,28 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
         xcode_str = f"{xcode_lines[0]} ({xcode_lines[1]})"
       else:
         xcode_str = xcode_lines[0] if xcode_lines else "Unknown"
-      buildErrMsg += f"  XCode: {xcode_str}\n"
+      build_err_msg += f"  XCode: {xcode_str}\n"
 
-    buildErrMsg += f"  Arguments: {args_str}\n"
+    build_err_msg += f"  Arguments: {args_str}\n"
 
   except Exception as exc:
     warning("Failed to gather build info", exc_info=exc)
 
   # Add note about development packages if applicable
-  if updatablePkgs:
-    buildErrMsg += f"\n{bold}Development Packages:{reset}\n"
-    buildErrMsg += "  Development sources are not updated automatically.\n"
-    buildErrMsg += "  This may be due to outdated sources. To update:\n"
-    buildErrMsg += "".join(f"\n    ( cd {dp} && git pull --rebase )" for dp in updatablePkgs)
-    buildErrMsg += "\n"
+  if updatable_pkgs:
+    build_err_msg += f"\n{bold}Development Packages:{reset}\n"
+    build_err_msg += "  Development sources are not updated automatically.\n"
+    build_err_msg += "  This may be due to outdated sources. To update:\n"
+    build_err_msg += "".join(f"\n    ( cd {dp} && git pull --rebase )" for dp in updatable_pkgs)
+    build_err_msg += "\n"
 
   # Add Next Steps section
-  buildErrMsg += f"\n{bold}Next Steps:{reset}\n"
+  build_err_msg += f"\n{bold}Next Steps:{reset}\n"
   if log_is_current:
-    buildErrMsg += f"  • View error log:          cat {log_path}\n"
+    build_err_msg += f"  • View error log:          cat {log_path}\n"
   if not args.debug:
-    buildErrMsg += f"  • Rebuild with debug:      bits build {spec['package']} --debug\n"
-  buildErrMsg += f"  • Please upload the full log to CERNBox/Dropbox if you intend to request support.\n"
+    build_err_msg += f"  • Rebuild with debug:      bits build {spec['package']} --debug\n"
+  build_err_msg += f"  • Please upload the full log to CERNBox/Dropbox if you intend to request support.\n"
 
   if getattr(args, "manifest", None) is not None:
     args.manifest.fail("%s@%s" % (spec["package"], spec["version"]), "its build script failed")
@@ -405,5 +405,5 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
                         "excerpt": excerpt})
       except Exception:  # pylint: disable=broad-except
         pass
-    return buildErrMsg.strip()
-  die_on_error(err, buildErrMsg.strip())
+    return build_err_msg.strip()
+  die_on_error(err, build_err_msg.strip())

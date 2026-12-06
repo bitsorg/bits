@@ -171,28 +171,28 @@ class TestGenerateInitdotshFamily(unittest.TestCase):
 
     def test_dep_sourcing_no_families(self):
         specs = self._make_specs()
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw")
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw")
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"/DepPkg/v1-1/etc/profile.d/init.sh', script)
 
     def test_dep_sourcing_with_dep_family(self):
         specs = self._make_specs(dep_family="lcg")
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw")
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw")
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"/lcg/DepPkg/v1-1/etc/profile.d/init.sh', script)
 
     def test_self_root_no_family(self):
         specs = self._make_specs()
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw", post_build=True)
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw", post_build=True)
         self.assertIn('export MYPKG_ROOT="$WORK_DIR/$BITS_ARCH_PREFIX"/MyPkg/v2-3', script)
 
     def test_self_root_with_family(self):
         specs = self._make_specs(self_family="cms")
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw", post_build=True)
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw", post_build=True)
         self.assertIn('export MYPKG_ROOT="$WORK_DIR/$BITS_ARCH_PREFIX"/cms/MyPkg/v2-3', script)
 
     def test_dep_family_does_not_bleed_into_self_root(self):
         """Even if dep has a family, the self ROOT export uses self's own family."""
         specs = self._make_specs(dep_family="lcg", self_family="cms")
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw", post_build=True)
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw", post_build=True)
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"/lcg/DepPkg/', script)
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"/cms/MyPkg/', script)
 
@@ -243,14 +243,14 @@ class TestGetPackageListPkgFamily(unittest.TestCase):
             get_package_list(
                 packages=["myapp"],
                 specs=specs,
-                configDir="/fake",
-                preferSystem=False,
-                noSystem="*",
+                config_dir="/fake",
+                prefer_system=False,
+                no_system="*",
                 architecture="slc9_x86-64",
                 disable=[],
                 defaults=["release"],
-                performPreferCheck=fake_prefer_check,
-                performRequirementCheck=fake_req_check,
+                perform_prefer_check=fake_prefer_check,
+                perform_requirement_check=fake_req_check,
                 perform_validate_defaults=fake_validate,
                 overrides={"defaults-release": {}},
                 taps={},
@@ -340,9 +340,9 @@ class TestPkgFamilyAffectsHash(unittest.TestCase):
             defaults["package"]: defaults,
             pkg["package"]: pkg,
         }
-        store_hashes("defaults-release", specs, considerRelocation=False)
+        store_hashes("defaults-release", specs, consider_relocation=False)
         defaults["hash"] = defaults["remote_revision_hash"]
-        store_hashes("mypkg", specs, considerRelocation=False)
+        store_hashes("mypkg", specs, consider_relocation=False)
         return pkg["remote_revision_hash"], pkg["local_revision_hash"]
 
     def test_no_family_vs_with_family_differ(self):

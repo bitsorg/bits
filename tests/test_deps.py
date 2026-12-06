@@ -164,7 +164,7 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
         seen = {}
 
         def get_package_list(**kw):
-            seen["check"] = kw["performPreferCheck"]
+            seen["check"] = kw["perform_prefer_check"]
             raise SystemExit(0)
         with patch.object(os.path, "exists", lambda n: n in RECIPES), \
              patch("bits.commands.deps.get_package_list", side_effect=get_package_list), \

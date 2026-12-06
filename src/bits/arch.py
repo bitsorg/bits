@@ -216,7 +216,7 @@ def legacy_arch():
   return os.environ.get("BITS_LEGACY_ARCH", "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def arch_components(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor,
+def arch_components(has_os_release, os_release_lines, platform_tuple, platform_system, platform_processor,
                     legacy=None):
   """Return the substitution dict from which the architecture string is built.
 
@@ -231,19 +231,19 @@ def arch_components(hasOsRelease, osReleaseLines, platformTuple, platformSystem,
   these keys (e.g. "%(os)s_%(_machine)s" for ubuntu2510_x86_64, or
   "%(_machine)s-%(os)s" for x86_64-ubuntu2510).
   """
-  if platformSystem == "Darwin":
-    processor = platformProcessor
+  if platform_system == "Darwin":
+    processor = platform_processor
     if not processor:
       processor = "x86-64" if platform.machine() == "x86_64" else "arm64"
     os_token = "osx"
   else:
-    distribution, version, flavour = platformTuple
+    distribution, version, flavour = platform_tuple
     distribution = distribution.lower()
 
     # If platform.dist does not return something sensible,
     # let's try with /etc/os-release
-    if distribution not in ["ubuntu", "red hat enterprise linux", "redhat", "centos", "almalinux", "rocky linux"] and hasOsRelease:
-      for x in osReleaseLines:
+    if distribution not in ["ubuntu", "red hat enterprise linux", "redhat", "centos", "almalinux", "rocky linux"] and has_os_release:
+      for x in os_release_lines:
         key, is_prop, val = x.partition("=")
         if not is_prop:
           continue
@@ -265,7 +265,7 @@ def arch_components(hasOsRelease, osReleaseLines, platformTuple, platformSystem,
     elif distribution in ["redhat", "red hat enterprise linux", "centos", "almalinux", "rocky linux"]:
       distribution = "slc" if (legacy_arch() if legacy is None else legacy) else "el"
 
-    processor = platformProcessor
+    processor = platform_processor
     if not processor:
       # Sometimes platform.processor returns an empty string
       processor = getoutput(("uname", "-m")).strip()
@@ -288,11 +288,11 @@ def apply_arch_template(template, components):
     raise ValueError("invalid architecture template %r: %s" % (template, exc))
 
 
-def detect_arch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor,
+def detect_arch(has_os_release, os_release_lines, platform_tuple, platform_system, platform_processor,
                  legacy=None):
   legacy = legacy_arch() if legacy is None else legacy
-  c = arch_components(hasOsRelease, osReleaseLines, platformTuple, platformSystem,
-                      platformProcessor, legacy)
+  c = arch_components(has_os_release, os_release_lines, platform_tuple, platform_system,
+                      platform_processor, legacy)
   return apply_arch_template(
     LEGACY_ARCH_TEMPLATE if legacy or c["os"] == "osx" else DEFAULT_ARCH_TEMPLATE, c)
 
@@ -343,26 +343,26 @@ def _platform_tuple():
 def detect_host_arch():
   try:
     with open("/etc/os-release") as osr:
-      osReleaseLines = osr.readlines()
-    hasOsRelease = True
+      os_release_lines = osr.readlines()
+    has_os_release = True
   except OSError:
-    osReleaseLines = []
-    hasOsRelease = False
+    os_release_lines = []
+    has_os_release = False
   if platform.system() == "Darwin":
     if platform.machine() == "x86_64":
       return "osx_x86-64"
     else:
       return "osx_arm64"
   try:
-    platformTuple = _platform_tuple()
-    platformSystem = platform.system()
-    platformProcessor = platform.processor()
-    if not platformProcessor or " " in platformProcessor:
-      platformProcessor = platform.machine()
-    return detect_arch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor)
+    platform_tuple = _platform_tuple()
+    platform_system = platform.system()
+    platform_processor = platform.processor()
+    if not platform_processor or " " in platform_processor:
+      platform_processor = platform.machine()
+    return detect_arch(has_os_release, os_release_lines, platform_tuple, platform_system, platform_processor)
   except Exception:
     # An unknown platform must still give an architecture string.
-    return detect_arch(hasOsRelease, osReleaseLines, ["unknown", "", ""], "", "")
+    return detect_arch(has_os_release, os_release_lines, ["unknown", "", ""], "", "")
 
 
 def detect_arch_components():
@@ -371,23 +371,23 @@ def detect_arch_components():
   rendered against the locally detected platform."""
   try:
     with open("/etc/os-release") as osr:
-      osReleaseLines = osr.readlines()
-    hasOsRelease = True
+      os_release_lines = osr.readlines()
+    has_os_release = True
   except OSError:
-    osReleaseLines = []
-    hasOsRelease = False
+    os_release_lines = []
+    has_os_release = False
   if platform.system() == "Darwin":
     machine = "x86-64" if platform.machine() == "x86_64" else platform.machine()
     return {"os": "osx", "machine": machine.replace("_", "-"), "_machine": machine.replace("-", "_")}
   try:
-    platformProcessor = platform.processor()
-    if not platformProcessor or " " in platformProcessor:
-      platformProcessor = platform.machine()
-    return arch_components(hasOsRelease, osReleaseLines, _platform_tuple(),
-                           platform.system(), platformProcessor)
+    platform_processor = platform.processor()
+    if not platform_processor or " " in platform_processor:
+      platform_processor = platform.machine()
+    return arch_components(has_os_release, os_release_lines, _platform_tuple(),
+                           platform.system(), platform_processor)
   except Exception:
     # An unknown platform must still give its components.
-    return arch_components(hasOsRelease, osReleaseLines, ["unknown", "", ""], "", "")
+    return arch_components(has_os_release, os_release_lines, ["unknown", "", ""], "", "")
 def predefined_arch_vars(architecture):
   """Predefined, architecture-derived boolean variables (truthy ones only).
 

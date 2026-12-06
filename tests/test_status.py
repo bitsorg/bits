@@ -865,7 +865,7 @@ class TestDoStatus(unittest.TestCase):
             return ([], ["mylib"], set(), None)
         mock_get_package_list.side_effect = fake_get_pkg_list
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             specs[p]["remote_revision_hash"] = rh
             specs[p]["local_revision_hash"]  = "local" + rh
             specs[p]["remote_hashes"] = [rh]
@@ -928,7 +928,7 @@ class TestDoStatus(unittest.TestCase):
             kwargs["specs"]["mylib"] = spec
             return ([], ["mylib"], set(), None)
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             package = specs[p]
             package["remote_revision_hash"] = rh
             package["local_revision_hash"] = lh
@@ -984,7 +984,7 @@ class TestDoStatus(unittest.TestCase):
             return ([], ["zlib"], set(), None)
         mock_get_package_list.side_effect = fake_get_pkg_list
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             specs[p]["remote_revision_hash"] = rh
             specs[p]["local_revision_hash"]  = "local" + rh
             specs[p]["remote_hashes"] = [rh]
@@ -1039,13 +1039,13 @@ class TestDoStatus(unittest.TestCase):
                 return False
 
         def fake_get_pkg_list(*args, **kwargs):
-            seen["noSystem"] = kwargs["noSystem"]
-            seen["check"] = kwargs["performPreferCheck"](spec, "rpm -q zlib")
+            seen["noSystem"] = kwargs["no_system"]
+            seen["check"] = kwargs["perform_prefer_check"](spec, "rpm -q zlib")
             kwargs["specs"]["GCC-Toolchain"] = spec
             return ([], ["GCC-Toolchain"], set(), None)
         mock_get_package_list.side_effect = fake_get_pkg_list
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             seen.update(fp=specs[p].get("container_fingerprint"),
                         arch=specs[p].get("_own_hash_arch"))
             specs[p].update(remote_revision_hash=rh, local_revision_hash="l" + rh,
@@ -1094,7 +1094,7 @@ class TestDoStatus(unittest.TestCase):
         mock_get_package_list.side_effect = fake_get_pkg_list
         seen = {}
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             seen.update(source="source" in specs[p], tag=specs[p].get("tag"))
             specs[p].update(remote_revision_hash=rh, local_revision_hash="l" + rh,
                             remote_hashes=[rh], local_hashes=["l" + rh], deps_hash="")
@@ -1137,7 +1137,7 @@ class TestDoStatus(unittest.TestCase):
             return ([], ["cmake"], set(), None)
         mock_get_package_list.side_effect = fake_get_pkg_list
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             specs[p]["remote_revision_hash"] = rh
             specs[p]["local_revision_hash"]  = "local" + rh
             specs[p]["remote_hashes"] = [rh]

@@ -151,8 +151,8 @@ def _record_system(info, taken, query):
       info[spec["package"]]["sbom"] = "tool"
 
 
-def get_package_list(packages, specs, configDir, preferSystem, noSystem,
-                   architecture, disable, defaults, performPreferCheck, performRequirementCheck,
+def get_package_list(packages, specs, config_dir, prefer_system, no_system,
+                   architecture, disable, defaults, perform_prefer_check, perform_requirement_check,
                    perform_validate_defaults, overrides, taps, log, force_rebuild=(),
                    provider_dirs=None, defaults_meta=None, satisfied_requirements=None,
                    system_info=None):
@@ -160,7 +160,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
 
   *satisfied_requirements*, when a set, collects the ``system_requirement``
   packages whose check passed (taken from the system, like the prefer_system
-  ones in the returned ``systemPackages``, but not reported as such).
+  ones in the returned ``system_packages``, but not reported as such).
   *system_info*, when a dict, gets for every package taken from the system its
   version and references (see system_version), for the SBOM.
 
@@ -178,16 +178,16 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       this value into the package's content-addressable build hash so that
       upgrading a provider triggers a rebuild of all packages sourced from it.
   """
-  systemPackages = set()
-  ownPackages = set()
-  failedRequirements = set()
-  testCache = {}
-  requirementsCache = {}
-  takenFromSystem = {}      # package -> (spec, check output), for system_info
-  trackingEnvCache = {}
+  system_packages = set()
+  own_packages = set()
+  failed_requirements = set()
+  test_cache = {}
+  requirements_cache = {}
+  taken_from_system = {}      # package -> (spec, check output), for system_info
+  tracking_env_cache = {}
   packages = packages[:]
-  generatedPackages = get_generated_packages(configDir)
-  validDefaults = []  # empty list: all OK; None: no valid default; non-empty list: list of valid ones
+  generated_packages = get_generated_packages(config_dir)
+  valid_defaults = []  # empty list: all OK; None: no valid default; non-empty list: list of valid ones
   if provider_dirs is None:
     provider_dirs = {}
   recipe_sources = {}   # package name -> "<repository>@<commit>" origin label
@@ -205,7 +205,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
   # Repos that supply an active defaults file (e.g. ship.bits for defaults-ship)
   # usually carry that group's own versions of shared recipes: warn when one of
   # them is searched AFTER the repo a recipe was taken from (see below).
-  _search_dirs = [os.path.abspath(d) for d in get_config_paths(configDir)]
+  _search_dirs = [os.path.abspath(d) for d in get_config_paths(config_dir)]
 
   # The repo holding defaults-release (and usually the compiler/build-type axes)
   # is the shared base that group repos override on purpose: not a group repo.
@@ -247,9 +247,9 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     # they will end up with the same hash. The defaults must be called
     # "defaults-release" for this to work, since the defaults are a dependency
     # and all dependencies' names go into a package's hash.
-    filename,pkgdir = resolve_filename(taps, pkg_filename, configDir, generatedPackages)
+    filename,pkgdir = resolve_filename(taps, pkg_filename, config_dir, generated_packages)
 
-    die_on_error(not filename, "Package {} not found in {}".format(p, configDir))
+    die_on_error(not filename, "Package {} not found in {}".format(p, config_dir))
     assert(filename is not None)
 
     if p != "defaults-release" and pkg_filename not in taps and not filename.startswith("generate:"):
@@ -260,8 +260,8 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
                 "is the intended one.", p, recipe_source_label(pkgdir, provider_dirs),
                 recipe_source_label(_later, provider_dirs), ", ".join(_defaults_dirs[_later]))
 
-    reader = get_recipe_reader(filename, configDir, generatedPackages[pkgdir], repo_dir=pkgdir)
-    err, spec, recipe = parse_recipe(reader, generatedPackages)
+    reader = get_recipe_reader(filename, config_dir, generated_packages[pkgdir], repo_dir=pkgdir)
+    err, spec, recipe = parse_recipe(reader, generated_packages)
     die_on_error(err, err)
 
     # Unless there was an error, both spec and recipe should be valid.
@@ -367,53 +367,53 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     # If --always-prefer-system is passed or if prefer_system is set to true
     # inside the recipe, use the script specified in the prefer_system_check
     # stanza to see if we can use the system version of the package.
-    systemRE = spec.get("prefer_system", "(?!.*)")
+    system_re = spec.get("prefer_system", "(?!.*)")
     try:
-      systemREMatches = re.match(systemRE, architecture)
+      system_rematches = re.match(system_re, architecture)
     except TypeError:
-      die_on_error(True, "Malformed entry prefer_system: {} in {}".format(systemRE, spec["package"]))
+      die_on_error(True, "Malformed entry prefer_system: {} in {}".format(system_re, spec["package"]))
 
-    noSystemList = []
-    if noSystem == "*":
-      noSystemList = [spec["package"]]
-    elif noSystem is not None:
-      noSystemList = noSystem.split(",")
-    systemExcluded = (spec["package"] in noSystemList)
-    allowSystemPackageUpload = spec.get("allow_system_package_upload", False)
+    no_system_list = []
+    if no_system == "*":
+      no_system_list = [spec["package"]]
+    elif no_system is not None:
+      no_system_list = no_system.split(",")
+    system_excluded = (spec["package"] in no_system_list)
+    allow_system_package_upload = spec.get("allow_system_package_upload", False)
 
     # Fill the track env with the actual result from executing the script.
-    for env, trackingCode in spec.get("track_env", {}).items():
+    for env, tracking_code in spec.get("track_env", {}).items():
       key = spec["package"] + env
-      if key not in trackingEnvCache:
-        status, out = performPreferCheck(spec, trackingCode)
-        die_on_error(status, f"Error while executing track_env for {key}: {trackingCode} => {out}")
-        trackingEnvCache[key] = out
-      spec["track_env"][env] = trackingEnvCache[key]
+      if key not in tracking_env_cache:
+        status, out = perform_prefer_check(spec, tracking_code)
+        die_on_error(status, f"Error while executing track_env for {key}: {tracking_code} => {out}")
+        tracking_env_cache[key] = out
+      spec["track_env"][env] = tracking_env_cache[key]
 
-    if (not systemExcluded or allowSystemPackageUpload) and  (preferSystem or systemREMatches):
+    if (not system_excluded or allow_system_package_upload) and  (prefer_system or system_rematches):
       requested_version = resolve_version(spec, defaults, "unavailable", "unavailable")
       cmd = "REQUESTED_VERSION={version}\n{check}".format(
         version=quote(requested_version),
         check=spec.get("prefer_system_check", "false"),
       ).strip()
-      if spec["package"] not in testCache:
-        testCache[spec["package"]] = performPreferCheck(spec, cmd)
-      err, output = testCache[spec["package"]]
+      if spec["package"] not in test_cache:
+        test_cache[spec["package"]] = perform_prefer_check(spec, cmd)
+      err, output = test_cache[spec["package"]]
       if err:
         # prefer_system_check errored; this means we must build the package ourselves.
-        ownPackages.add(spec["package"])
+        own_packages.add(spec["package"])
       else:
         # prefer_system_check succeeded; this means we should use the system package.
         match = re.search(r"^bits_system_replace:(?P<key>.*)$", output, re.MULTILINE)
-        if not match and systemExcluded:
+        if not match and system_excluded:
           # No replacement spec name given. Fall back to old system package
           # behaviour and just disable the package.
-          ownPackages.add(spec["package"])
-        elif not match and not systemExcluded:
+          own_packages.add(spec["package"])
+        elif not match and not system_excluded:
           # No replacement spec name given. Fall back to old system package
           # behaviour and just disable the package.
-          systemPackages.add(spec["package"])
-          takenFromSystem[spec["package"]] = (spec, output)
+          system_packages.add(spec["package"])
+          taken_from_system[spec["package"]] = (spec, output)
           if spec["package"] not in _disable_set:
             disable.append(spec["package"])
             _disable_set.add(spec["package"])
@@ -443,7 +443,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
                            "recipe_source", "force_revision", "revision_policy"):
               if _carry in spec and _carry not in replacement:
                 replacement[_carry] = spec[_carry]
-            recipeSpec, spec = spec, replacement
+            recipe_spec, spec = spec, replacement
 
             # Allows generalising the version based on the actual key provided
             spec["version"] = spec["version"].replace("%(key)s", key)
@@ -457,10 +457,10 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
             # basically instantaneous, so report to the user that we're taking
             # it from the system.
             if recipe:
-              ownPackages.add(spec["package"])
+              own_packages.add(spec["package"])
             else:
-              systemPackages.add(spec["package"])
-              takenFromSystem[spec["package"]] = (recipeSpec, output)
+              system_packages.add(spec["package"])
+              taken_from_system[spec["package"]] = (recipe_spec, output)
           else:
             warning(f"Could not find named replacement spec for {spec['package']}: {key}, "
                     "falling back to building the package ourselves.")
@@ -469,12 +469,12 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
                "System requirements %s cannot have a recipe" % spec["package"])
     if re.match(spec.get("system_requirement", "(?!.*)"), architecture):
       cmd = spec.get("system_requirement_check", "false")
-      if spec["package"] not in requirementsCache:
-        requirementsCache[spec["package"]] = performRequirementCheck(spec, cmd.strip())
+      if spec["package"] not in requirements_cache:
+        requirements_cache[spec["package"]] = perform_requirement_check(spec, cmd.strip())
 
-      err, output = requirementsCache[spec["package"]]
+      err, output = requirements_cache[spec["package"]]
       if err:
-        failedRequirements.update([spec["package"]])
+        failed_requirements.update([spec["package"]])
         spec["version"] = "failed"
       else:
         if spec["package"] not in _disable_set:
@@ -482,19 +482,19 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
           _disable_set.add(spec["package"])
         if satisfied_requirements is not None:
           satisfied_requirements.add(spec["package"])
-        takenFromSystem[spec["package"]] = (spec, output)
+        taken_from_system[spec["package"]] = (spec, output)
 
     spec["disabled"] = list(disable)
     if spec["package"] in disable:
       continue
 
     # Check whether the package is compatible with the specified defaults
-    if validDefaults is not None:
+    if valid_defaults is not None:
       (ok,msg,valid) = perform_validate_defaults(spec)
       if valid:
-        validDefaults = [ v for v in validDefaults if v in valid ] if validDefaults else valid[:]
-        if not validDefaults:
-          validDefaults = None  # no valid default works for all current packages
+        valid_defaults = [ v for v in valid_defaults if v in valid ] if valid_defaults else valid[:]
+        if not valid_defaults:
+          valid_defaults = None  # no valid default works for all current packages
 
     # Collect version pins declared by this spec's requires / build_requires
     # *before* the lists are reduced to plain package names by the filter step
@@ -628,5 +628,5 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     for _src, _pkgs in by_source.items():
       log("  %s  ←  %s", _src, ", ".join(_pkgs))
 
-  _record_system(system_info, list(takenFromSystem.values()), performPreferCheck)
-  return (systemPackages, ownPackages, failedRequirements, validDefaults)
+  _record_system(system_info, list(taken_from_system.values()), perform_prefer_check)
+  return (system_packages, own_packages, failed_requirements, valid_defaults)

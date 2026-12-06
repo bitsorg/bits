@@ -74,12 +74,12 @@ CheckResult = Tuple[str, str, str]  # (name, status, detail)
 
 # ── Existing helpers (unchanged) ───────────────────────────────────────────────
 
-def prune_paths(workDir) -> None:
+def prune_paths(work_dir) -> None:
   for x in ["PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
     if x not in os.environ:
       continue
-    workDirEscaped = re.escape("%s" % workDir) + "[^:]*:?"
-    os.environ[x] = re.sub(workDirEscaped, "", os.environ[x])
+    work_dir_escaped = re.escape("%s" % work_dir) + "[^:]*:?"
+    os.environ[x] = re.sub(work_dir_escaped, "", os.environ[x])
 
 
 def check_prefer_system(spec, cmd, homebrew_replacement, getstatusoutput_docker):
@@ -194,7 +194,7 @@ def _check_qemu_binfmt(arch: str) -> Tuple[str, str]:
   the QEMU interpreter name from it (e.g. ``qemu-aarch64``) and look for a
   matching entry under ``/proc/sys/fs/binfmt_misc/``.
   """
-  _BITS_TO_QEMU = {
+  _bits_to_qemu = {
       "aarch64": "qemu-aarch64",
       "arm64":   "qemu-aarch64",
       "ppc64le": "qemu-ppc64le",
@@ -203,7 +203,7 @@ def _check_qemu_binfmt(arch: str) -> Tuple[str, str]:
   }
   # Derive the QEMU interpreter name from the bits arch string.
   qemu_name = None
-  for key, val in _BITS_TO_QEMU.items():
+  for key, val in _bits_to_qemu.items():
     if key in arch:
       qemu_name = val
       break
@@ -506,7 +506,7 @@ def _run_check_store_checks(args, specs: dict, own: set,
   # dependencies before dependents, as returned by get_package_list).
   for pkg in list(specs.keys()):
     try:
-      store_hashes(pkg, specs, considerRelocation=False)
+      store_hashes(pkg, specs, consider_relocation=False)
     except Exception:
       pass  # leave spec without remote_hashes; probe will WARN
 

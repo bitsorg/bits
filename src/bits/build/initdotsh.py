@@ -31,7 +31,7 @@ def _prerequisites_first(reqs, specs):
   return out
 
 
-def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=False,
+def generate_initdotsh(package, specs, architecture, work_dir="sw", post_build=False,
                        from_modules=False, cmake_prefix_env=False,
                        reuse_cvmfs_base=None):
   """Return the contents of the given package's etc/profile/init.sh as a string.
@@ -60,7 +60,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
   lines = [': "${BITS_ARCH_PREFIX:=%s}"' % architecture]
   lines.extend([
     'if [ -z "${WORK_DIR}" ]; then',
-    '    WORK_DIR=%s' % abspath(workDir),
+    '    WORK_DIR=%s' % abspath(work_dir),
     'fi',
   ])
 

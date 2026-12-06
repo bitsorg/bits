@@ -130,8 +130,8 @@ def build_main(args, parser):
       warning("Cannot create directory %s: %s", args.workDir, e)
 
   if args.action == "clean":
-    bits_clean(workDir=args.workDir, architecture=args.architecture,
-            aggressiveCleanup=args.aggressiveCleanup, dryRun=args.dryRun)
+    bits_clean(work_dir=args.workDir, architecture=args.architecture,
+            aggressive_cleanup=args.aggressiveCleanup, dry_run=args.dryRun)
   elif args.action == "init":
     bits_init(args)
   elif args.action == "build":
@@ -173,8 +173,8 @@ def main():
     # The profiler is activated by passing --profile on the command line.
     # cProfile and friends are imported here to keep startup fast in the
     # common (non-profiling) case.
-    useProfiler = "--profile" in sys.argv
-    if useProfiler:
+    use_profiler = "--profile" in sys.argv
+    if use_profiler:
       import cProfile
       import pstats
       from io import StringIO

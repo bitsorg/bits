@@ -102,10 +102,10 @@ def _formula_from_spec(spec, architecture, formulae, taps, where):
   taps.update(_as_list(spec.get("homebrew_taps")))
 
 
-def collect_homebrew(configDirs, architecture):
+def collect_homebrew(config_dirs, architecture):
   """Return (formulae, taps) declared by recipes for architecture.
 
-  ``configDirs`` is a directory path or an iterable of directory paths; every
+  ``config_dirs`` is a directory path or an iterable of directory paths; every
   ``*.sh`` under each is parsed as a recipe (non-recipes such as ``defaults-*.sh``
   are skipped). The Brewfile is a macOS artifact, so for a non-osx architecture
   nothing is emitted; on osx the build-system base formulae (BASE_FORMULAE) are
@@ -115,16 +115,16 @@ def collect_homebrew(configDirs, architecture):
   if not str(architecture).startswith("osx"):
     return formulae, taps
   formulae |= BASE_FORMULAE
-  if isinstance(configDirs, str):
-    configDirs = [configDirs]
+  if isinstance(config_dirs, str):
+    config_dirs = [config_dirs]
   seen = set()
-  for configDir in configDirs:
-    for path in recipe_files(configDir, include_defaults=True):
+  for config_dir in config_dirs:
+    for path in recipe_files(config_dir, include_defaults=True):
       real = os.path.realpath(path)
       if real in seen:
         continue
       seen.add(real)
-      err, spec, _ = parse_recipe(FileReader(path, repo_dir=configDir))
+      err, spec, _ = parse_recipe(FileReader(path, repo_dir=config_dir))
       if err or not spec:
         # Not a parseable recipe (e.g. a defaults-*.sh helper). Skip quietly.
         continue

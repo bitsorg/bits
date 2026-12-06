@@ -593,8 +593,8 @@ class LocalSourceChecksumEntryTest(unittest.TestCase):
             with open(src, "w") as fh:
                 fh.write("content")
             plain, checked = self._spec(["file:/" + src]), self._spec(["file:/" + src + "," + self.DIGEST])
-            store_hashes("zlib", {"zlib": plain}, considerRelocation=False)
-            store_hashes("zlib", {"zlib": checked}, considerRelocation=False)
+            store_hashes("zlib", {"zlib": plain}, consider_relocation=False)
+            store_hashes("zlib", {"zlib": checked}, consider_relocation=False)
             self.assertEqual(plain["remote_revision_hash"], checked["remote_revision_hash"])
 
 
@@ -609,7 +609,7 @@ class FileContentHashTest(unittest.TestCase):
                 "append_path": OrderedDict(), "prepend_path": OrderedDict(), "pkgdir": tmp}
         spec.update(extra)
         with patch.object(hashing, "BUILD_EPOCH", 0):
-            hashing.store_hashes("zlib", {"zlib": spec}, considerRelocation=False)
+            hashing.store_hashes("zlib", {"zlib": spec}, consider_relocation=False)
         return spec["remote_revision_hash"]
 
     def _write(self, path, data):

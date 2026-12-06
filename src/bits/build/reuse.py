@@ -26,15 +26,15 @@ from bits.utilities import (
     tarball_name, ver_rev)
 
 
-def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hashPath):
-  """Is the package installed at *hashPath* with the selected hash? If so finish
+def handle_already_installed(spec, args, work_dir, build_workdir, sync_helper, hash_path):
+  """Is the package installed at *hash_path* with the selected hash? If so finish
   with it (clean up, upload a tarball the store lacks, record it) and return true."""
-  hashFile = hashPath + "/.build-hash"
-  if os.path.islink(hashPath) and os.path.isdir(hashPath):
-    fileHash = spec["hash"]
+  hash_file = hash_path + "/.build-hash"
+  if os.path.islink(hash_path) and os.path.isdir(hash_path):
+    file_hash = spec["hash"]
   else:
-    fileHash = read_hash_file(hashFile)
-  if fileHash == spec["hash"] and not spec["is_devel_pkg"]:
+    file_hash = read_hash_file(hash_file)
+  if file_hash == spec["hash"] and not spec["is_devel_pkg"]:
     # If we get here, the installed package matches the selected hash. It is
     # already usable, so we can register its dependency closure and skip work.
     debug("%s: Already installed", package_label(spec))
@@ -49,8 +49,8 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
     # the effective (neutral) arch actually differs from the build arch.
     _bridge_eff = effective_arch(spec, args.architecture)
     if spec.get("own_hash") and _bridge_eff != args.architecture:
-      _bridge_neutral = _pkg_install_path(workDir, _bridge_eff, spec)
-      _bridge_build   = _pkg_install_path(workDir, args.architecture, spec)
+      _bridge_neutral = _pkg_install_path(work_dir, _bridge_eff, spec)
+      _bridge_build   = _pkg_install_path(work_dir, args.architecture, spec)
       if os.path.isdir(_bridge_neutral) and not os.path.exists(_bridge_build):
         try:
           os.makedirs(os.path.dirname(_bridge_build), exist_ok=True)
@@ -63,7 +63,7 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
     # If using incremental builds, next time we execute the script we need to remove
     # the placeholders which avoid rebuilds.
     if spec["is_devel_pkg"] and "incremental_recipe" in spec:
-      unlink(hashFile)
+      unlink(hash_file)
     if "obsolete_tarball" in spec:
       unlink(realpath(spec["obsolete_tarball"]))
       unlink(spec["obsolete_tarball"])
@@ -72,10 +72,10 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
     # assuming the package is not a development one. We also can
     # delete the SOURCES in case we have aggressive-cleanup enabled.
     if not spec["is_devel_pkg"] and args.autoCleanup:
-      remove_build_dirs(spec, args, workDir, buildWorkDir, sources=args.aggressiveCleanup)
+      remove_build_dirs(spec, args, work_dir, build_workdir, sources=args.aggressiveCleanup)
       try:
-        rmdir(join(buildWorkDir, "BUILD"))
-        rmdir(join(workDir, "INSTALLROOT"))
+        rmdir(join(build_workdir, "BUILD"))
+        rmdir(join(work_dir, "INSTALLROOT"))
       except OSError:
         # Best effort: a directory that cannot be removed stays where it is.
         pass
@@ -89,13 +89,13 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
     # so this is a cheap no-op in the common case. Guards mirror final_sync
     # (skip local revisions, repository packages, non-redistributable binaries).
     from bits.store.sync import may_upload
-    if getattr(syncHelper, "write_store", "") \
+    if getattr(sync_helper, "write_store", "") \
        and not spec["revision"].startswith("local") \
        and not spec.get("provides_repository") \
-       and may_upload(syncHelper, spec):
+       and may_upload(sync_helper, spec):
       _eff_arch = effective_arch(spec, args.architecture)
       _tarname  = tarball_name(spec, _eff_arch)
-      _local_tar = os.path.join(workDir, resolve_store_path(_eff_arch, spec["hash"]), _tarname)
+      _local_tar = os.path.join(work_dir, resolve_store_path(_eff_arch, spec["hash"]), _tarname)
 
       # Gate on the WRITE-store object itself (a HEAD), never the manifest or the
       # read store: after a store wipe the package is installed locally but the
@@ -109,7 +109,7 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
       # on error we fall through and try the (idempotent) publish anyway.
       _in_write_store = False
       try:
-        _in_write_store = syncHelper.writestore_has_tarball(spec, args.architecture)
+        _in_write_store = sync_helper.writestore_has_tarball(spec, args.architecture)
       except Exception as exc:
         warning("%s@%s write-store check failed (%s); will try to publish anyway",
                 spec["package"], spec["version"], exc)
@@ -121,7 +121,7 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
         # store hiccup (expired creds / transient network) must NOT fail an
         # otherwise-complete package, unlike a freshly built one in final_sync.
         try:
-          syncHelper.upload_symlinks_and_tarball(spec)
+          sync_helper.upload_symlinks_and_tarball(spec)
           package_info("%s: uploaded from local cache", package_label(spec))
         except Exception as exc:
           warning("%s@%s store sync failed: %s", spec["package"], spec["version"], exc)
@@ -131,12 +131,12 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
 
     # Record in the build manifest that this package was already installed.
     if getattr(args, "manifest", None) is not None:
-      _record_package(args, spec, "already_installed", workDir)
+      _record_package(args, spec, "already_installed", work_dir)
 
     # Touch the sentinel so the cleanup command knows this package was used.
     try:
       from bits.cleanup import touch_sentinel as _touch_sentinel
-      _touch_sentinel(workDir, effective_arch(spec, args.architecture), spec["package"],
+      _touch_sentinel(work_dir, effective_arch(spec, args.architecture), spec["package"],
                       ver_rev(spec), family=spec.get("pkg_family", ""))
     except Exception as exc:
       # Bookkeeping for `bits prune` only: it must never fail a build.
@@ -145,7 +145,7 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
   return False
 
 
-def reuse_from_symlinks(p, spec, cfg, args, workDir):
+def reuse_from_symlinks(p, spec, cfg, args, work_dir):
   """Take the package from --symlink-packages-from when it is there: linked into
   the work directory, or already installed from it. True when that settled it."""
   # Direct deployment selection needs neither a modulefile nor an overlay.
@@ -156,11 +156,11 @@ def reuse_from_symlinks(p, spec, cfg, args, workDir):
   try:
     _linked = select_symlink_package(
         spec, cfg, args.architecture,
-        trusted=(trusted_reuse_index(args, workDir)
+        trusted=(trusted_reuse_index(args, work_dir)
                  if getattr(cfg, "symlink_packages_from", None) and cfg.require_signed_reuse
                  else None))
     if _linked:
-      _existing = matching_local_install(spec, _linked, workDir, args.architecture)
+      _existing = matching_local_install(spec, _linked, work_dir, args.architecture)
       if _existing:
         spec["revision"] = _linked["revision"]
         spec["hash"] = _linked["hash"]
@@ -169,13 +169,13 @@ def reuse_from_symlinks(p, spec, cfg, args, workDir):
         package_info("%s: Already installed at %s (%s)", package_label(spec), _existing,
                      _linked["hash"][:12])
         if getattr(args, "manifest", None) is not None:
-          _record_package(args, spec, "already_installed", workDir)
+          _record_package(args, spec, "already_installed", work_dir)
         return True
-      _runtime_work = workDir
+      _runtime_work = work_dir
       if args.docker:
-        _runtime_work = workDir if args.containerUseWorkDir else "/container/bits/sw"
+        _runtime_work = work_dir if args.containerUseWorkDir else "/container/bits/sw"
       _local_reuse = stage_reused_package(
-          spec, _linked["install_base"], workDir, args.architecture,
+          spec, _linked["install_base"], work_dir, args.architecture,
           runtime_work_dir=_runtime_work, source_path=_linked["source"],
           stage_hooks=stage_hook_scripts(spec, getattr(args, "configDir", "")))
       spec["revision"] = _linked["revision"]
@@ -188,14 +188,14 @@ def reuse_from_symlinks(p, spec, cfg, args, workDir):
       package_info("%s: Linked from %s (%s policy) to %s", package_label(spec),
                    _linked["source"], cfg.symlink_policy, _local_reuse)
       if getattr(args, "manifest", None) is not None:
-        _record_package(args, spec, "already_installed", workDir)
+        _record_package(args, spec, "already_installed", work_dir)
       return True
   except (OSError, ValueError) as exc:
     die_on_error(True, "Cannot symlink package %s: %s" % (p, exc))
   return False
 
 
-def reuse_from_overlay(spec, cfg, args, workDir):
+def reuse_from_overlay(spec, cfg, args, work_dir):
   """Take the package as a module of the deployment overlay when the reuse
   policy allows it. True when that settled it."""
   # 4b: select reused packages from the module overlay. Consumers source init.sh
@@ -232,19 +232,19 @@ def reuse_from_overlay(spec, cfg, args, workDir):
         spec.setdefault("deps_hash", "")
         package_info("%s: Reusing CVMFS overlay module %s (not built)", package_label(spec), _mid)
         if getattr(args, "manifest", None) is not None:
-          _record_package(args, spec, "already_installed", workDir)
+          _record_package(args, spec, "already_installed", work_dir)
         return True
   return False
 
 
-def use_installed_or_clear(spec, args, workDir, buildWorkDir, syncHelper):
+def use_installed_or_clear(spec, args, work_dir, build_workdir, sync_helper):
   """True when the package is installed with the selected hash. Otherwise
   whatever is in its install directory is removed."""
   # Now that we have all the information about the package we want to build, let's
   # check if it wasn't built / unpacked already.
-  hashPath = _pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)
-  own_install_dir(workDir, hashPath)     # removed below: never another's
-  hashFile = hashPath + "/.build-hash"
+  hash_path = _pkg_install_path(work_dir, effective_arch(spec, args.architecture), spec)
+  own_install_dir(work_dir, hash_path)     # removed below: never another's
+  hash_file = hash_path + "/.build-hash"
 
   # If the folder is a symlink that resolves to an existing directory,
   # we consider it to be on CVMFS and take the hash for good.
@@ -254,24 +254,24 @@ def use_installed_or_clear(spec, args, workDir, buildWorkDir, syncHelper):
   # are NOT mistaken for a successfully installed package.
   # Development packages have their own rebuild-detection logic above.
   # spec["hash"] is only useful here for regular packages.
-  if handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hashPath):
+  if handle_already_installed(spec, args, work_dir, build_workdir, sync_helper, hash_path):
     return True
 
-  if os.path.islink(hashPath) and os.path.isdir(hashPath):
-    fileHash = spec["hash"]
+  if os.path.islink(hash_path) and os.path.isdir(hash_path):
+    file_hash = spec["hash"]
   else:
-    fileHash = read_hash_file(hashFile)
-  if fileHash != "0":
+    file_hash = read_hash_file(hash_file)
+  if file_hash != "0":
     debug("Mismatch between local area (%s) and the one which I should build (%s). Redoing.",
-          fileHash, spec["hash"])
+          file_hash, spec["hash"])
 
-  # shutil.rmtree under Python 2 fails when hashFile is unicode and the
+  # shutil.rmtree under Python 2 fails when hash_file is unicode and the
   # directory contains files with non-ASCII names, e.g. Golang/Boost.
-  shutil.rmtree(dirname(hashFile).encode("utf-8"), True)
+  shutil.rmtree(dirname(hash_file).encode("utf-8"), True)
   return False
 
 
-def fetch_cached_tarball(spec, args, syncHelper, tar_hash_dir, _prefetch_executor):
+def fetch_cached_tarball(spec, args, sync_helper, tar_hash_dir, _prefetch_executor):
   """Ask the store for the package's tarball and set spec["cachedTarball"] to the
   one to use, or "". Returns the tarballs that were here before the fetch (none
   when the directory was pruned meanwhile)."""
@@ -303,7 +303,7 @@ def fetch_cached_tarball(spec, args, syncHelper, tar_hash_dir, _prefetch_executo
   try:
     _on_disk = set(glob(os.path.join(tar_hash_dir, "*gz")))   # before the fetch
     if not spec.get("store_tarball_refused"):   # refused once this run: built instead
-      syncHelper.fetch_tarball(spec)
+      sync_helper.fetch_tarball(spec)
     tarballs = [t for t in glob(os.path.join(tar_hash_dir, "*gz"))
                 if os.path.isfile(t)]  # skip dangling symlinks
   finally:
@@ -319,7 +319,7 @@ def fetch_cached_tarball(spec, args, syncHelper, tar_hash_dir, _prefetch_executo
       os.utime(tar_hash_dir)        # in use: bits prune keeps one touched within a day
     except OSError:                 # pruned this moment: from the store again (and its gate)
       _on_disk = set()
-      syncHelper.fetch_tarball(spec)
+      sync_helper.fetch_tarball(spec)
       tarballs = [t for t in glob(os.path.join(tar_hash_dir, "*gz")) if os.path.isfile(t)]
       spec["cachedTarball"] = _select_cached_tarball(
         tarballs, spec, effective_arch(spec, args.architecture))
@@ -328,7 +328,7 @@ def fetch_cached_tarball(spec, args, syncHelper, tar_hash_dir, _prefetch_executo
   return _on_disk
 
 
-def gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir, _on_disk):
+def gate_tarball_by_signature(spec, args, cfg, work_dir, sync_helper, tar_hash_dir, _on_disk):
   """With signed reuse required, keep spec["cachedTarball"] only if it was packed
   here or a verified signed manifest vouches for it; otherwise the package is
   built. Always notes in the spec whether the tarball was packed here earlier."""
@@ -340,22 +340,22 @@ def gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir
 
   # an earlier run's on this host, as an installed tree is (the manifest says so)
   spec["_packed_earlier"] = bool(spec["cachedTarball"] and not cfg.require_signed_reuse
-                                 and packed_ledger.packed_here(workDir, spec["cachedTarball"]))
+                                 and packed_ledger.packed_here(work_dir, spec["cachedTarball"]))
   for _attempt in (1, 2):
     _tarball = spec["cachedTarball"]
     if not (_tarball and cfg.require_signed_reuse):
       break
-    if packed_ledger.packed_here(workDir, _tarball):
+    if packed_ledger.packed_here(work_dir, _tarball):
       spec["_tarball_vouched"] = spec["_packed_earlier"] = True
       break
-    _idx = trusted_reuse_index(args, workDir)
+    _idx = trusted_reuse_index(args, work_dir)
     _key = (effective_arch(spec, args.architecture), spec["hash"])
 
     # a restricted build: vouched for by bits-store's signature, checked on download
     _sha, _by = _idx.get(_key), None
     if _sha is None:                # vouched for by its upload's signature: whose upload
-      _sha = syncHelper.verified_private(*_key)
-      _by = _sha and (syncHelper.writer_of(*_key) or "unknown")
+      _sha = sync_helper.verified_private(*_key)
+      _by = _sha and (sync_helper.writer_of(*_key) or "unknown")
     if _sha is None:
       warning("Trusted reuse: %s@%s not vouched for by the signed manifest; "
               "discarding the tarball and rebuilding.",
@@ -386,7 +386,7 @@ def gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir
       break
     try:                            # kept aside, never unpacked
       info("Trusted reuse: %s moved to %s", os.path.basename(_tarball),
-           packed_ledger.quarantine(workDir, _tarball))
+           packed_ledger.quarantine(work_dir, _tarball))
     except OSError as exc:
       warning("Trusted reuse: could not move %s aside (%s)", _tarball, exc)
       spec["store_tarball_refused"] = True
@@ -396,13 +396,13 @@ def gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir
       break
 
     # On disk before the fetch, which then kept it: the store's copy is asked for once.
-    syncHelper.fetch_tarball(spec)
+    sync_helper.fetch_tarball(spec)
     spec["cachedTarball"] = _select_cached_tarball(
       [t for t in glob(os.path.join(tar_hash_dir, "*gz")) if os.path.isfile(t)],
       spec, effective_arch(spec, args.architecture))
 
 
-def fall_back_to_local_hash(spec, args, workDir, buildWorkDir, syncHelper):
+def fall_back_to_local_hash(spec, args, work_dir, build_workdir, sync_helper):
   """When the remote identity found nothing to reuse and the policy allows it,
   switch the package to its local hash. True when it is installed with that."""
   # A hash-policy package first looks up the remote identity, so read-only
@@ -411,56 +411,56 @@ def fall_back_to_local_hash(spec, args, workDir, buildWorkDir, syncHelper):
   from bits.hashing import apply_local_hash_fallback
   remote_eff = effective_arch(spec, args.architecture)
   remote_link = os.path.join(
-      workDir, resolve_links_path(remote_eff, spec["package"]),
+      work_dir, resolve_links_path(remote_eff, spec["package"]),
       tarball_name(spec, remote_eff))
   remote_hash = spec["hash"]
   if apply_local_hash_fallback(
-      spec, getattr(syncHelper, "write_store", ""), spec["cachedTarball"]):
+      spec, getattr(sync_helper, "write_store", ""), spec["cachedTarball"]):
     if spec["hash"] != remote_hash:
       call_ignoring_oserrors(unlink, remote_link)
-    create_version_link(spec, args.architecture, workDir)
+    create_version_link(spec, args.architecture, work_dir)
     local_hash_dir = os.path.join(
-        workDir, resolve_store_path(effective_arch(spec, args.architecture), spec["hash"]))
+        work_dir, resolve_store_path(effective_arch(spec, args.architecture), spec["hash"]))
     local_tarballs = [t for t in glob(os.path.join(local_hash_dir, "*gz"))
                       if os.path.isfile(t)]
     spec["cachedTarball"] = _select_cached_tarball(
         local_tarballs, spec, effective_arch(spec, args.architecture))
 
     local_hash_path = _pkg_install_path(
-        workDir, effective_arch(spec, args.architecture), spec)
-    if handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, local_hash_path):
+        work_dir, effective_arch(spec, args.architecture), spec)
+    if handle_already_installed(spec, args, work_dir, build_workdir, sync_helper, local_hash_path):
       return True
-    own_install_dir(workDir, local_hash_path)
+    own_install_dir(work_dir, local_hash_path)
     shutil.rmtree(local_hash_path.encode("utf-8"), True)
   return False
 
 
-def find_reusable_tarball(spec, args, cfg, workDir, syncHelper, buildWorkDir, _prefetch_executor):
+def find_reusable_tarball(spec, args, cfg, work_dir, sync_helper, build_workdir, _prefetch_executor):
   """Set spec["cachedTarball"] to a tarball that may be unpacked instead of
   building, or to "". True when the package turned out to be installed already."""
-  tar_hash_dir = os.path.join(workDir, resolve_store_path(effective_arch(spec, args.architecture), spec["hash"]))
+  tar_hash_dir = os.path.join(work_dir, resolve_store_path(effective_arch(spec, args.architecture), spec["hash"]))
   debug("Looking for cached tarball in %s", tar_hash_dir)
   spec["cachedTarball"] = ""
 
   # Virtual packages (provides_repository, defaults-release) are never in the
   # store: skip the fetch/select/trusted-reuse scan entirely and build locally.
   if not spec["is_devel_pkg"] and not is_virtual_package(spec):
-    _on_disk = fetch_cached_tarball(spec, args, syncHelper, tar_hash_dir, _prefetch_executor)
+    _on_disk = fetch_cached_tarball(spec, args, sync_helper, tar_hash_dir, _prefetch_executor)
 
     # Verify the recalled tarball against the local integrity ledger.
     # Only active when --store-integrity is set (or store_integrity = true
     # in bits.rc); off by default for backward compatibility.
     if spec["cachedTarball"] and cfg.store_integrity:
       from bits.store.integrity import verify_tarball_checksum
-      verify_tarball_checksum(spec, workDir, args.architecture, spec["cachedTarball"])
-    gate_tarball_by_signature(spec, args, cfg, workDir, syncHelper, tar_hash_dir, _on_disk)
+      verify_tarball_checksum(spec, work_dir, args.architecture, spec["cachedTarball"])
+    gate_tarball_by_signature(spec, args, cfg, work_dir, sync_helper, tar_hash_dir, _on_disk)
 
-    if fall_back_to_local_hash(spec, args, workDir, buildWorkDir, syncHelper):
+    if fall_back_to_local_hash(spec, args, work_dir, build_workdir, sync_helper):
       return True
   return False
 
 
-def requeue_skipped_dependencies(p, spec, specs, args, workDir, syncHelper, ctx):
+def requeue_skipped_dependencies(p, spec, specs, args, work_dir, sync_helper, ctx):
   """A package planned as reused has to be built after all: put what it needs to
   build, and then itself, back at the front of the build order (true when it did).
   A tarball the store turned out not to have is forgotten in the store cache."""
@@ -474,7 +474,7 @@ def requeue_skipped_dependencies(p, spec, specs, args, workDir, syncHelper, ctx)
   if ctx.planned.get(p) == _plan.REMOTE and not spec["cachedTarball"]:
     try:                     # not in the store after all: asked for again next time
       from bits.store.cache import StoreCache, store_id
-      _kept = StoreCache(workDir, store_id(syncHelper))
+      _kept = StoreCache(work_dir, store_id(sync_helper))
       _kept.forget(effective_arch(spec, args.architecture), spec.get("remote_hashes") or ())
       _kept.save()
     except Exception as exc:          # pylint: disable=broad-except

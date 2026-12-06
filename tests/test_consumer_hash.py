@@ -26,9 +26,9 @@ def _app_hash(tools, defaults="defaults_A"):
                      "commit_hash": "1.0", "scm_refs": {}, "pkg_family": "",
                      "is_devel_pkg": False, "env": OrderedDict(),
                      "requires": ["defaults-release", "tools"]}}
-    store_hashes("tools", specs, considerRelocation=False)
+    store_hashes("tools", specs, consider_relocation=False)
     tools["hash"] = tools["remote_revision_hash"]
-    store_hashes("app", specs, considerRelocation=False)
+    store_hashes("app", specs, consider_relocation=False)
     return specs["app"]["remote_revision_hash"]
 
 

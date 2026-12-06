@@ -185,7 +185,7 @@ def _write_checksums_for_spec(spec, work_dir, architecture=""):
     debug("--write-checksums: nothing new to record for %s", pkgname)
 
 
-def run_checksum_phase(args, defaultsMeta, specs_for_checksum_phase, workDir, raw_architecture):
+def run_checksum_phase(args, defaults_meta, specs_for_checksum_phase, work_dir, raw_architecture):
   """After the build: print or write the source checksums of the packages in
   *specs_for_checksum_phase*, when the run asks for either."""
   # ── Post-build checksum phase ──────────────────────────────────────────────
@@ -196,10 +196,10 @@ def run_checksum_phase(args, defaultsMeta, specs_for_checksum_phase, workDir, ra
   #
   # The mode is resolved from the global config (CLI flags + defaults profile),
   # not from the per-spec effective_checksum_mode of the last loop iteration.
-  _global_mode = checksum_enforcement_mode({}, args, defaultsMeta)
+  _global_mode = checksum_enforcement_mode({}, args, defaults_meta)
   _do_print = (_global_mode == "print")
-  _do_write = write_checksums_enabled(args, defaultsMeta)
+  _do_write = write_checksums_enabled(args, defaults_meta)
   if (_do_print or _do_write) and specs_for_checksum_phase:
-    _run_post_build_checksum_phase(specs_for_checksum_phase, workDir,
+    _run_post_build_checksum_phase(specs_for_checksum_phase, work_dir,
                                    do_print=_do_print, do_write=_do_write,
                                    architecture=raw_architecture)

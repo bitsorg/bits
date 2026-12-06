@@ -131,7 +131,7 @@ class TestGenerateInitdotshDotPackage(unittest.TestCase):
     def test_export_root_uses_sanitised_name(self):
         specs = _make_specs("common.bits")
         initsh = generate_initdotsh("common.bits", specs, "slc7_x86-64",
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         # Should contain COMMON_BITS_ROOT, not COMMON.BITS_ROOT
         self.assertIn("COMMON_BITS_ROOT", initsh)
         self.assertNotIn("COMMON.BITS_ROOT", initsh)
@@ -139,21 +139,21 @@ class TestGenerateInitdotshDotPackage(unittest.TestCase):
     def test_export_version_uses_sanitised_name(self):
         specs = _make_specs("common.bits")
         initsh = generate_initdotsh("common.bits", specs, "slc7_x86-64",
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         self.assertIn("COMMON_BITS_VERSION", initsh)
         self.assertNotIn("COMMON.BITS_VERSION", initsh)
 
     def test_export_revision_uses_sanitised_name(self):
         specs = _make_specs("common.bits")
         initsh = generate_initdotsh("common.bits", specs, "slc7_x86-64",
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         self.assertIn("COMMON_BITS_REVISION", initsh)
         self.assertNotIn("COMMON.BITS_REVISION", initsh)
 
     def test_export_hash_uses_sanitised_name(self):
         specs = _make_specs("common.bits")
         initsh = generate_initdotsh("common.bits", specs, "slc7_x86-64",
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         self.assertIn("COMMON_BITS_HASH", initsh)
         self.assertNotIn("COMMON.BITS_HASH", initsh)
 
@@ -161,7 +161,7 @@ class TestGenerateInitdotshDotPackage(unittest.TestCase):
         """The guard [ -n "${DEP_REVISION}" ] must use a sanitised dep name."""
         specs = _make_specs("my-pkg", dep_package="common.bits")
         initsh = generate_initdotsh("my-pkg", specs, "slc7_x86-64",
-                                    workDir="/sw", post_build=False)
+                                    work_dir="/sw", post_build=False)
         self.assertIn("COMMON_BITS_REVISION", initsh)
         self.assertNotIn("COMMON.BITS_REVISION", initsh)
 
@@ -169,7 +169,7 @@ class TestGenerateInitdotshDotPackage(unittest.TestCase):
         """Filesystem path in init.sh still uses the original dotted name."""
         specs = _make_specs("common.bits")
         initsh = generate_initdotsh("common.bits", specs, "slc7_x86-64",
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         # The actual install path must contain the literal package name
         self.assertIn("common.bits/2.0-1", initsh)
 
@@ -177,7 +177,7 @@ class TestGenerateInitdotshDotPackage(unittest.TestCase):
         """Dash-only names are unaffected — no regression."""
         specs = _make_specs("GCC-Toolchain")
         initsh = generate_initdotsh("GCC-Toolchain", specs, "slc7_x86-64",
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         self.assertIn("GCC_TOOLCHAIN_ROOT", initsh)
         self.assertNotIn("GCC-TOOLCHAIN_ROOT", initsh)
         self.assertIn("GCC-Toolchain/2.0-1", initsh)  # path uses original name
@@ -193,7 +193,7 @@ class TestBuildEnvSearchPaths(unittest.TestCase):
 
     def test_library_path_and_cpath_emitted(self):
         initsh = generate_initdotsh("my-pkg", _make_specs("my-pkg"), "slc7_x86-64",
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         # full guarded line: guard + prepend form, not just presence
         self.assertIn('[ ! -d "$MY_PKG_ROOT/lib" ] || export LIBRARY_PATH="$MY_PKG_ROOT/lib${LIBRARY_PATH+:$LIBRARY_PATH}"', initsh)
         for var in ("CPATH=", "C_INCLUDE_PATH=", "CPLUS_INCLUDE_PATH="):

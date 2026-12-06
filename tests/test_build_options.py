@@ -646,7 +646,7 @@ class TestMakeScheduler(unittest.TestCase):
     scheduler, made, ladder, _ = self.make(builders=3)
     self.assertIs(scheduler, made.return_value)
     self.assertEqual(made.call_args[0][0], 3)
-    self.assertEqual((made.call_args[1]["parallelDownloads"], made.call_args[1]["criticalPath"]),
+    self.assertEqual((made.call_args[1]["parallel_downloads"], made.call_args[1]["critical_path"]),
                      (1, True))
     self.assertEqual((scheduler.buildFailures, scheduler.nice_ladder, scheduler.renice_watchdog),
                      ([], None, None))

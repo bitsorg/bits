@@ -184,18 +184,18 @@ def getPackageListWithDefaults(packages, force_rebuild=(), satisfied=None, syste
     return_values = get_package_list(
         packages=packages,
         specs=specs,
-        configDir="CONFIG_DIR",
+        config_dir="CONFIG_DIR",
         # Make sure get_package_list considers prefer_system_check.
         # (Even with preferSystem=False + noSystem=None, it is sufficient
         # if the prefer_system regex matches the architecture.)
-        preferSystem=True,
-        noSystem=None,
+        prefer_system=True,
+        no_system=None,
         architecture="ARCH",
         disable=[],
         defaults=["release"],
         # Mock recipes just run "echo" or ":", so this is safe.
-        performPreferCheck=perform_prefer_check_with_temp_dir,
-        performRequirementCheck=perform_prefer_check_with_temp_dir,
+        perform_prefer_check=perform_prefer_check_with_temp_dir,
+        perform_requirement_check=perform_prefer_check_with_temp_dir,
         perform_validate_defaults=lambda spec: (True, "", ["release"]),
         overrides=dict({"defaults-release": {}}, **(overrides or {})),
         defaults_meta=defaults_meta,
@@ -417,11 +417,11 @@ class ChecksumStoreTestCase(unittest.TestCase):
     def _specs(self, overrides):
         specs = {}
         with patch("bits.recipes.packages.load_for_spec", return_value=self.STORE) as load:
-            get_package_list(packages=["pinned"], specs=specs, configDir="CONFIG_DIR",
-                           preferSystem=False, noSystem=None, architecture="ARCH",
+            get_package_list(packages=["pinned"], specs=specs, config_dir="CONFIG_DIR",
+                           prefer_system=False, no_system=None, architecture="ARCH",
                            disable=[], defaults=["release"],
-                           performPreferCheck=lambda *_: (1, ""),
-                           performRequirementCheck=lambda *_: (1, ""),
+                           perform_prefer_check=lambda *_: (1, ""),
+                           perform_requirement_check=lambda *_: (1, ""),
                            perform_validate_defaults=lambda spec: (True, "", ["release"]),
                            overrides=dict({"defaults-release": {}}, **overrides), taps={},
                            log=lambda *_: None,
@@ -451,11 +451,11 @@ class ChecksumsDirTestCase(ChecksumStoreTestCase):
     def _dir(self, overrides):
         specs = {}
         with patch("bits.recipes.packages.load_for_spec", return_value=self.STORE):
-            get_package_list(packages=["pinned"], specs=specs, configDir="CONFIG_DIR",
-                           preferSystem=False, noSystem=None, architecture="ARCH",
+            get_package_list(packages=["pinned"], specs=specs, config_dir="CONFIG_DIR",
+                           prefer_system=False, no_system=None, architecture="ARCH",
                            disable=[], defaults=["release"],
-                           performPreferCheck=lambda *_: (1, ""),
-                           performRequirementCheck=lambda *_: (1, ""),
+                           perform_prefer_check=lambda *_: (1, ""),
+                           perform_requirement_check=lambda *_: (1, ""),
                            perform_validate_defaults=lambda spec: (True, "", ["release"]),
                            overrides=dict({"defaults-release": {}}, **overrides), taps={},
                            log=lambda *_: None,

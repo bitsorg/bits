@@ -203,9 +203,9 @@ class TestComputePackageHashes(unittest.TestCase):
     return store.call_args
 
   def test_relocation_counts_only_on_macos_and_not_for_shared_packages(self):
-    self.assertEqual(self.hashes("slc9_x86-64"), mock.call("zlib", mock.ANY, considerRelocation=False))
-    self.assertEqual(self.hashes("osx_arm64").kwargs, {"considerRelocation": True})
-    self.assertEqual(self.hashes("osx_arm64", architecture="share").kwargs, {"considerRelocation": False})
+    self.assertEqual(self.hashes("slc9_x86-64"), mock.call("zlib", mock.ANY, consider_relocation=False))
+    self.assertEqual(self.hashes("osx_arm64").kwargs, {"consider_relocation": True})
+    self.assertEqual(self.hashes("osx_arm64", architecture="share").kwargs, {"consider_relocation": False})
 
 
 class TestWarnSharedWithArchDeps(unittest.TestCase):

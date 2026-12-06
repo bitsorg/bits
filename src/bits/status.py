@@ -142,7 +142,7 @@ def _fetch_refs_with_clone(spec: dict, reference_sources: str,
   """
   try:
     update_reference_repo_spec(reference_sources, package, spec,
-                            fetch=True, allowGitPrompt=False)
+                            fetch=True, allow_git_prompt=False)
     scm = spec.get("scm", Git())
     ref_repo = spec.get("reference", "")
     if ref_repo and os.path.isdir(ref_repo):
@@ -369,18 +369,18 @@ def resolve_specs(args, parser):
       with tempfile.TemporaryDirectory(prefix="bits_status_check_") as tmp:
         return run(cmd, cwd=tmp)
 
-    systemPackages, ownPackages, failed, validDefaults = get_package_list(
+    system_packages, own_packages, failed, valid_defaults = get_package_list(
         packages                = packages,
         specs                   = specs,
-        configDir               = args.configDir,
-        preferSystem            = False,
-        noSystem                = None if docker else "*",
+        config_dir               = args.configDir,
+        prefer_system            = False,
+        no_system                = None if docker else "*",
         architecture            = raw_architecture,
         disable                 = args.disable,
         force_rebuild           = args.force_rebuild,
         defaults                = args.defaults,
-        performPreferCheck      = _check,
-        performRequirementCheck = _check,
+        perform_prefer_check      = _check,
+        perform_requirement_check = _check,
         perform_validate_defaults = lambda spec: validate_defaults(spec, args.defaults),
         overrides               = overrides,
         taps                    = taps,
@@ -393,8 +393,8 @@ def resolve_specs(args, parser):
     rc, out = run("cat /opt/bits/container-fingerprint.hash 2>/dev/null || true")
     fingerprint = out.strip() if rc == 0 else ""
 
-  if systemPackages:
-    info("Taken from the system: %s", ", ".join(sorted(systemPackages)))
+  if system_packages:
+    info("Taken from the system: %s", ", ".join(sorted(system_packages)))
   own = sorted(p for p, s in specs.items() if s.get("own_hash"))
   if docker and own and not fingerprint:
     warning("%s has no readable /opt/bits/container-fingerprint.hash: the hashes of "

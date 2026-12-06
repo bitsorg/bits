@@ -120,7 +120,7 @@ class TestBuildStats(unittest.TestCase):
             json.dump({"resources": {"cpu": 1000, "rss": 10**10},
                        "packages": {"build": {"ROOT": {"cpu": 100, "rss": 10**6, "time": 50}}},
                        "known": [], "defaults": {"cpu": [100], "rss": [10**6], "time": [1]}}, fh)
-        s = Scheduler(2, buildStats=path)
+        s = Scheduler(2, build_stats=path)
         s.jobs["build:ROOT"] = {"taskType": "build"}
         self.assertEqual(s._job_cost("build:ROOT"), 50.0)
 
