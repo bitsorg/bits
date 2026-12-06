@@ -366,6 +366,17 @@ fi
 
 This ensures PR builds benefit from the shared cache without polluting the production store.
 
+### Show CI builds on a CDash dashboard
+
+As lcgcmake does, a CI job can submit each build to CDash, with the failed packages' errors and logs:
+
+```bash
+bits build --cdash 'https://cdash.cern.ch/submit.php?project=Bits' \
+           --cdash-group dev4 --cdash-build-name "ROOT-dev4-$ARCH" ROOT
+```
+
+Nothing is submitted without `--cdash`. See [bits build: reporting to CDash](REFERENCE.md#bits-build-reporting-to-cdash).
+
 ## Disk space and deployments
 
 ### Evict old packages to free disk space

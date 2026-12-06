@@ -32,7 +32,7 @@ BROAD = {
   "arch.py": 2, "args.py": 5, "beacon.py": 2, "build/checksums.py": 1, "build/download.py": 3,
   "build/failure.py": 3, "build/reuse.py": 4, "build/reuse_symlinks.py": 3,
   "build/revision.py": 2, "build/run.py": 18, "build/sandbox.py": 1, "build/stats.py": 1,
-  "build/trusted_reuse.py": 5, "build/workarea.py": 4, "checksums_cmd.py": 1, "cleanup.py": 2,
+  "build/trusted_reuse.py": 5, "build/workarea.py": 4, "cdash.py": 1, "checksums_cmd.py": 1, "cleanup.py": 2,
   "cli.py": 2, "compliance.py": 7, "cvmfs/catalog.py": 2, "cvmfs/import_cmd.py": 1,
   "cvmfs/inspection.py": 1, "cvmfs/publish.py": 9, "cvmfs/release.py": 3, "cvmfs/stage.py": 5,
   "cvmfs/stage_cmd.py": 4, "deps_cmd.py": 1, "doctor.py": 5, "doctor_setup.py": 1,

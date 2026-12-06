@@ -49,6 +49,15 @@ class FailureReportTest(unittest.TestCase):
     self.run_build(2, m)
     m.fail.assert_called_once_with("zlib@v1.3.1", "its build script failed")
 
+  def test_a_failed_package_is_noted_for_cdash(self):
+    # NEGATIVE CONTROL: a package that built is not noted.
+    with patch("bits.cdash.note_failure") as note:
+      self.run_build(0)
+      note.assert_not_called()
+      self.run_build(2)
+    self.assertEqual(note.call_args[0][:3], ("zlib", "v1.3.1", None))   # no recipe ran: no log
+
+
 
 if __name__ == "__main__":
   unittest.main()

@@ -11,6 +11,7 @@ import logging
 import os
 import shlex
 import sys
+import time
 import traceback
 from os.path import exists, expanduser
 
@@ -40,7 +41,7 @@ def _missing_module(exc):
 try:
   from bits.errors import BitsError, UsageError, quiet_interrupt, report as report_error
   quiet_interrupt()   # early: covers the imports and the parsing below
-  from bits import __version__, _VERSION_INFO
+  from bits import __version__, _VERSION_INFO, cdash
   from bits.version import version_line
   from bits.args import doParseArgs
   from bits.brew_cmd import doBrew
@@ -136,12 +137,15 @@ def doMain(args, parser):
   elif args.action == "init":
     doInit(args)
   elif args.action == "build":
+    started = time.time()
     try:
       doBuild(args, parser)
     except BaseException as exc:
       if getattr(args, "manifest", None) is not None:
         args.manifest.stopped(exc)   # an error or Ctrl-C does not leave it "in_progress"
+      cdash.submit(args, started, exc)
       raise
+    cdash.submit(args, started)
   elif args.action in COMMANDS:
     COMMANDS[args.action](args, parser)
   else:

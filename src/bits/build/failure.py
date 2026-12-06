@@ -11,7 +11,7 @@ import sys
 from os.path import abspath, join
 from shlex import quote
 
-from bits import __version__
+from bits import __version__, cdash
 from bits.arch import detectArch, effective_arch
 from bits.cmd import getstatusoutput
 from bits.log import dieOnError, info, warning
@@ -390,6 +390,7 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
 
   if getattr(args, "manifest", None) is not None:
     args.manifest.fail("%s@%s" % (spec["package"], spec["version"]), "its build script failed")
+  cdash.note_failure(spec["package"], spec["version"], log_path if log_is_current else None, excerpt)
   if args.builders > 1:
     # Record a concise entry for the end-of-run failure summary (write_failure_summary).
     fails = getattr(scheduler, "buildFailures", None)
