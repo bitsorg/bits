@@ -256,9 +256,9 @@ def doDeps(args, parser):
 
     # Connections (different whether it's a build dependency or a runtime one)
     for dep in spec["build_requires"]:
-     dot += '"{}" -> "{}" [color=grey70]\n'.format(k, dep)
+      dot += '"{}" -> "{}" [color=grey70]\n'.format(k, dep)
     for dep in spec["runtime_requires"]:
-     dot += '"{}" -> "{}" [color=dodgerblue3]\n'.format(k, dep)
+      dot += '"{}" -> "{}" [color=dodgerblue3]\n'.format(k, dep)
 
   dot += "}\n"
 

@@ -57,18 +57,18 @@ _SHORT_FLAG_TO_ATTR = {entry[2]: entry[0] for entry in _INIT_RC_MAP if entry[2]}
 
 
 def _explicit_rc_keys(explicit_flags):
-    """Return the set of bits.rc keys the user explicitly requested."""
-    keys = set()
-    for flag in explicit_flags:
-        if flag in _LONG_FLAG_TO_RC:
-            keys.add(_LONG_FLAG_TO_RC[flag])
-        elif flag in _SHORT_FLAG_TO_ATTR:
-            attr = _SHORT_FLAG_TO_ATTR[flag]
-            for a, rc_key, _ in _INIT_RC_MAP:
-                if a == attr:
-                    keys.add(rc_key)
-                    break
-    return keys
+  """Return the set of bits.rc keys the user explicitly requested."""
+  keys = set()
+  for flag in explicit_flags:
+    if flag in _LONG_FLAG_TO_RC:
+      keys.add(_LONG_FLAG_TO_RC[flag])
+    elif flag in _SHORT_FLAG_TO_ATTR:
+      attr = _SHORT_FLAG_TO_ATTR[flag]
+      for a, rc_key, _ in _INIT_RC_MAP:
+        if a == attr:
+          keys.add(rc_key)
+          break
+  return keys
 
 
 # Where each persistable setting is recorded in the bits use profile.
@@ -89,81 +89,81 @@ _INIT_ENV_ONLY = {"organisation": ("BITS_COMMUNITY",    "organisation"),
 
 
 def _saved(section):
-    """The active profile's *section* tokens ([] without one)."""
-    from bits.commands import use as bits_use
-    path = bits_use._read_path()
-    return bits_use.read_all(path).get(section, []) if path else []
+  """The active profile's *section* tokens ([] without one)."""
+  from bits.commands import use as bits_use
+  path = bits_use._read_path()
+  return bits_use.read_all(path).get(section, []) if path else []
 
 
 def _merged(old, new):
-    """*old* tokens without the options *new* sets (flag VALUE pairs), then *new*."""
-    aliases = {"-a": "--architecture"}
-    flags = {aliases.get(t, t) for t in new[::2]}
-    kept, skip = [], False
-    for t in old:
-        if skip:
-            skip = False
-        elif aliases.get(t, t) in flags:
-            skip = True
-        elif t.split("=", 1)[0] not in flags:
-            kept.append(t)
-    return kept + new
+  """*old* tokens without the options *new* sets (flag VALUE pairs), then *new*."""
+  aliases = {"-a": "--architecture"}
+  flags = {aliases.get(t, t) for t in new[::2]}
+  kept, skip = [], False
+  for t in old:
+    if skip:
+      skip = False
+    elif aliases.get(t, t) in flags:
+      skip = True
+    elif t.split("=", 1)[0] not in flags:
+      kept.append(t)
+  return kept + new
 
 
 def doInitConfig(args):
-    """Record the options supplied on the CLI as a reusable ``bits use`` profile
-    (``./.bitsuse`` or a ~/.bits/use record), so they need not be repeated on
-    every build. Only settings the user explicitly named are saved:
-    ``--architecture`` and ``--defaults`` go to ``[common]``, the rest to ``[build]``.
+  """Record the options supplied on the CLI as a reusable ``bits use`` profile
+  (``./.bitsuse`` or a ~/.bits/use record), so they need not be repeated on
+  every build. Only settings the user explicitly named are saved:
+  ``--architecture`` and ``--defaults`` go to ``[common]``, the rest to ``[build]``.
 
-    ``organisation`` (the community) and ``providers`` have no build-time flag; for
-    those the user is pointed at ``$BITS_COMMUNITY`` / ``$BITS_PROVIDERS``. With --dry-run the
-    resulting profile is printed without writing.
-    """
-    from bits.commands import use as bits_use
+  ``organisation`` (the community) and ``providers`` have no build-time flag; for
+  those the user is pointed at ``$BITS_COMMUNITY`` / ``$BITS_PROVIDERS``. With --dry-run the
+  resulting profile is printed without writing.
+  """
+  from bits.commands import use as bits_use
 
-    explicit = getattr(args, "_init_explicit", set())
-    rc_keys  = _explicit_rc_keys(explicit)
+  explicit = getattr(args, "_init_explicit", set())
+  rc_keys  = _explicit_rc_keys(explicit)
 
-    if not rc_keys:
-        info("No configuration options specified — nothing to save.\n"
-             "Run 'bits init --help' to see the settings you can persist.\n"
-             "To clone package sources for development, supply a PACKAGE name:\n"
-             "  bits init [--dist USER/REPO@BRANCH] PACKAGE")
-        return
+  if not rc_keys:
+    info("No configuration options specified — nothing to save.\n"
+         "Run 'bits init --help' to see the settings you can persist.\n"
+         "To clone package sources for development, supply a PACKAGE name:\n"
+         "  bits init [--dist USER/REPO@BRANCH] PACKAGE")
+    return
 
-    tokens = {"common": [], "build": []}
-    for key in rc_keys:
-        if key in _INIT_ENV_ONLY:
-            env, attr = _INIT_ENV_ONLY[key]
-            val = getattr(args, attr, None)
-            warning("'%s' has no build-time flag and is not saved to the profile; "
-                    "set it globally with %s=%s", key, env,
-                    val if val is not None else "…")
-            continue
-        section, flag, attr = _INIT_PROFILE_MAP[key]
-        val = getattr(args, attr, None)
-        if val is None:
-            continue
-        if isinstance(val, list):          # defaults is a list after finaliseArgs
-            val = "::".join(val)
-        tokens[section] += [flag, str(val)]
+  tokens = {"common": [], "build": []}
+  for key in rc_keys:
+    if key in _INIT_ENV_ONLY:
+      env, attr = _INIT_ENV_ONLY[key]
+      val = getattr(args, attr, None)
+      warning("'%s' has no build-time flag and is not saved to the profile; "
+              "set it globally with %s=%s", key, env,
+              val if val is not None else "…")
+      continue
+    section, flag, attr = _INIT_PROFILE_MAP[key]
+    val = getattr(args, attr, None)
+    if val is None:
+      continue
+    if isinstance(val, list):          # defaults is a list after finaliseArgs
+      val = "::".join(val)
+    tokens[section] += [flag, str(val)]
 
-    if args.dryRun:
-        preview = "\n".join("[%s] %s" % (s, " ".join(t)) for s, t in tokens.items() if t)
-        info("Would save to the bits use profile:\n%s", preview or "(nothing)")
-        return
+  if args.dryRun:
+    preview = "\n".join("[%s] %s" % (s, " ".join(t)) for s, t in tokens.items() if t)
+    info("Would save to the bits use profile:\n%s", preview or "(nothing)")
+    return
 
-    if tokens["common"]:                   # [common] keeps the other one of -a / --defaults
-        tokens["common"] = _merged(_saved("common"), tokens["common"])
-    saved_to = None
-    for section in ("common", "build"):
-        if tokens[section]:
-            saved_to = bits_use.write_section(section, tokens[section])
-    if saved_to:
-        banner("Saved to the bits use profile (%s).", bits_use._src_label(saved_to))
-    else:
-        info("Nothing saved (community/providers use environment variables).")
+  if tokens["common"]:                   # [common] keeps the other one of -a / --defaults
+    tokens["common"] = _merged(_saved("common"), tokens["common"])
+  saved_to = None
+  for section in ("common", "build"):
+    if tokens[section]:
+      saved_to = bits_use.write_section(section, tokens[section])
+  if saved_to:
+    banner("Saved to the bits use profile (%s).", bits_use._src_label(saved_to))
+  else:
+    info("Nothing saved (community/providers use environment variables).")
 
 
 def _checkout_recipes_only(args):
