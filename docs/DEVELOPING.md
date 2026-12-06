@@ -20,7 +20,7 @@ pip install -e '.[test,docs]'   # quotes needed in zsh
 
 CI lints with ruff in check-only mode (`ruff check .`), configured under
 `[tool.ruff]` in `pyproject.toml` and limited to real-bug rules (E9, F63, F7,
-F82). Run the same check before submitting a patch:
+F82) and unused imports (F401). Run the same check before submitting a patch:
 
 ```bash
 pip install ruff
