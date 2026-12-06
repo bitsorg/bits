@@ -1001,11 +1001,11 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
         )
         ctx = _BuildLoopCtx(
             args=args, cfg=cfg, specs={spec["package"]: spec},
-            workDir=work_dir, syncHelper=sync, scheduler=None,
-            mainPackage=spec["package"], raw_architecture=arch,
-            develPackageBranch="", defaultsMeta={}, buildTargets="",
+            work_dir=work_dir, sync_helper=sync, scheduler=None,
+            main_package=spec["package"], raw_architecture=arch,
+            devel_package_branch="", defaults_meta={}, build_targets="",
             packages=[], prefetch_executor=None, cmake_prefix_env=False,
-            specs_for_checksum_phase=[], monitoredDirs={},
+            specs_for_checksum_phase=[], monitored_dirs={},
         )
         if prepare:
             ctx = prepare(ctx)
@@ -1089,12 +1089,12 @@ class PlannedReuseBuiltAfterAllTest(unittest.TestCase):
             app = ctx.specs["hash-policy-test"]
             if refused:                           # what the pass before decided
                 app["store_tarball_refused"] = True
-                fetch = ctx.syncHelper.fetch_tarball
+                fetch = ctx.sync_helper.fetch_tarball
 
                 def counted(spec):
                     self.fetched += 1
                     fetch(spec)
-                ctx.syncHelper.fetch_tarball = counted
+                ctx.sync_helper.fetch_tarball = counted
             ctx.specs["cmake"] = {"package": "cmake", "is_devel_pkg": False, "requires": [],
                                   "hash": "c" * 40, "revision": "1", "not_needed": True}
             app["requires"] = app["build_requires"] = ["cmake"]
@@ -1184,14 +1184,14 @@ class PackedHereTest(unittest.TestCase):
     def _run(self, work_dir, store=False):
         def prepare(ctx):
             ctx.cfg.require_signed_reuse = True
-            fetch = ctx.syncHelper.fetch_tarball
+            fetch = ctx.sync_helper.fetch_tarball
 
             def keeps_a_file_on_disk(spec):          # as the store backends do
                 self.fetches += 1
                 if not glob.glob(os.path.join(work_dir, resolve_store_path(
                         TEST_ARCHITECTURE, self.remote_hash), "*gz")):
                     fetch(spec)
-            ctx.syncHelper.fetch_tarball = keeps_a_file_on_disk
+            ctx.sync_helper.fetch_tarball = keeps_a_file_on_disk
             return ctx
         self.fetches = 0
         with patch("bits.build.reuse.trusted_reuse_index", return_value=self.index):

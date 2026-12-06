@@ -15,14 +15,14 @@ class TestRemoteReuse(unittest.TestCase):
         spec.update(remote_revision_hash="bb", local_revision_hash="cc")
         ctx = MagicMock()
         ctx.specs = {"fftw": spec}
-        ctx.workDir = ctx.args.workDir = "/sw"
+        ctx.work_dir = ctx.args.workDir = "/sw"
         ctx.args.architecture = ctx.raw_architecture = arch
         ctx.args.defaults = ["release"]
-        ctx.args.develPrefix = ctx.develPackageBranch = ""
+        ctx.args.develPrefix = ctx.devel_package_branch = ""
         ctx.cfg.reuse_overlay = None
         ctx.cfg.symlink_packages_from = None
-        ctx.syncHelper.write_store = ""
-        ctx.mainPackage = "fftw"
+        ctx.sync_helper.write_store = ""
+        ctx.main_package = "fftw"
         link = "fftw-3.3.10-local1.%s.tar.gz" % arch
         target = "../../%s/store/cc/cc/%s" % (arch, link)
         for records, expected in [([("2", "bb")], ("2", "bb")),

@@ -73,11 +73,11 @@ class DeploymentSelectionTest(unittest.TestCase):
         self.assertIsNone(cfg.reuse_overlay)
         spec = dict(self.spec)
         ctx = _BuildLoopCtx(
-            args=args, cfg=cfg, specs={spec["package"]: spec}, workDir=str(self.work),
-            syncHelper=None, scheduler=None, mainPackage=spec["package"],
-            raw_architecture=self.arch, develPackageBranch="", defaultsMeta={},
-            buildTargets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
-            specs_for_checksum_phase=[], monitoredDirs={})
+            args=args, cfg=cfg, specs={spec["package"]: spec}, work_dir=str(self.work),
+            sync_helper=None, scheduler=None, main_package=spec["package"],
+            raw_architecture=self.arch, devel_package_branch="", defaults_meta={},
+            build_targets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
+            specs_for_checksum_phase=[], monitored_dirs={})
         with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
              patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
@@ -105,10 +105,10 @@ class DeploymentSelectionTest(unittest.TestCase):
         spec = dict(self.spec)
         ctx = _BuildLoopCtx(
             args=args, cfg=BuildConfig.from_args(args), specs={spec["package"]: spec},
-            workDir=str(self.work), syncHelper=None, scheduler=None,
-            mainPackage=spec["package"], raw_architecture=self.arch, develPackageBranch="",
-            defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
-            cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
+            work_dir=str(self.work), sync_helper=None, scheduler=None,
+            main_package=spec["package"], raw_architecture=self.arch, devel_package_branch="",
+            defaults_meta={}, build_targets="", packages=[], prefetch_executor=None,
+            cmake_prefix_env=False, specs_for_checksum_phase=[], monitored_dirs={})
         with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
              patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
@@ -128,10 +128,10 @@ class DeploymentSelectionTest(unittest.TestCase):
         spec = dict(self.spec, hook={"SYMLINK_STAGE": "mark"})
         ctx = _BuildLoopCtx(
             args=args, cfg=BuildConfig.from_args(args), specs={spec["package"]: spec},
-            workDir=str(self.work), syncHelper=None, scheduler=None,
-            mainPackage=spec["package"], raw_architecture=self.arch, develPackageBranch="",
-            defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
-            cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
+            work_dir=str(self.work), sync_helper=None, scheduler=None,
+            main_package=spec["package"], raw_architecture=self.arch, devel_package_branch="",
+            defaults_meta={}, build_targets="", packages=[], prefetch_executor=None,
+            cmake_prefix_env=False, specs_for_checksum_phase=[], monitored_dirs={})
         with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
              patch("bits.build.run.log_current_package"), patch.dict(os.environ, {"BITS_PATH": ""}):
             build_one_package(spec["package"], ctx)
@@ -153,11 +153,11 @@ class DeploymentSelectionTest(unittest.TestCase):
         args = Namespace(defaults=["release"], architecture=self.arch, docker=False,
                          symlinkPackagesFrom=str(self.root), manifest=None)
         ctx = _BuildLoopCtx(
-            args=args, cfg=cfg, specs={spec["package"]: spec}, workDir=str(self.work),
-            syncHelper=None, scheduler=None, mainPackage=spec["package"],
-            raw_architecture=self.arch, develPackageBranch="", defaultsMeta={},
-            buildTargets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
-            specs_for_checksum_phase=[], monitoredDirs={})
+            args=args, cfg=cfg, specs={spec["package"]: spec}, work_dir=str(self.work),
+            sync_helper=None, scheduler=None, main_package=spec["package"],
+            raw_architecture=self.arch, devel_package_branch="", defaults_meta={},
+            build_targets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
+            specs_for_checksum_phase=[], monitored_dirs={})
         with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
              patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
@@ -213,11 +213,11 @@ class DeploymentSelectionTest(unittest.TestCase):
         cfg = BuildConfig.from_args(args)
         spec = dict(self.spec)
         ctx = _BuildLoopCtx(
-            args=args, cfg=cfg, specs={spec["package"]: spec}, workDir=str(self.work),
-            syncHelper=None, scheduler=None, mainPackage=spec["package"],
-            raw_architecture=self.arch, develPackageBranch="", defaultsMeta={},
-            buildTargets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
-            specs_for_checksum_phase=[], monitoredDirs={})
+            args=args, cfg=cfg, specs={spec["package"]: spec}, work_dir=str(self.work),
+            sync_helper=None, scheduler=None, main_package=spec["package"],
+            raw_architecture=self.arch, devel_package_branch="", defaults_meta={},
+            build_targets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
+            specs_for_checksum_phase=[], monitored_dirs={})
         with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
              patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
@@ -345,10 +345,10 @@ class DeploymentSelectionTest(unittest.TestCase):
             spec = dict(self.spec)
             ctx = _BuildLoopCtx(
                 args=args, cfg=BuildConfig.from_args(args), specs={spec["package"]: spec},
-                workDir=str(self.work), syncHelper=None, scheduler=None,
-                mainPackage=spec["package"], raw_architecture=self.arch, develPackageBranch="",
-                defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
-                cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
+                work_dir=str(self.work), sync_helper=None, scheduler=None,
+                main_package=spec["package"], raw_architecture=self.arch, devel_package_branch="",
+                defaults_meta={}, build_targets="", packages=[], prefetch_executor=None,
+                cmake_prefix_env=False, specs_for_checksum_phase=[], monitored_dirs={})
             with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
                  patch("bits.build.run.log_current_package"), \
                  patch("bits.build.reuse.trusted_reuse_index", return_value={"k": "v"}), \
@@ -681,10 +681,10 @@ class ReuseSymlinksTest(unittest.TestCase):
                          reuseCvmfsBase=str(self.base))
         ctx = _BuildLoopCtx(
             args=args, cfg=BuildConfig.from_args(args), specs={"gcc": spec},
-            workDir=str(self.work), syncHelper=None, scheduler=None,
-            mainPackage="gcc", raw_architecture=self.arch, develPackageBranch="",
-            defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
-            cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
+            work_dir=str(self.work), sync_helper=None, scheduler=None,
+            main_package="gcc", raw_architecture=self.arch, devel_package_branch="",
+            defaults_meta={}, build_targets="", packages=[], prefetch_executor=None,
+            cmake_prefix_env=False, specs_for_checksum_phase=[], monitored_dirs={})
         with patch("bits.build.run.store_hook"), \
              patch("bits.build.run.store_hashes"), \
              patch("bits.build.run.log_current_package"), \

@@ -980,12 +980,12 @@ def final_sync(spec, specs, args, syncHelper):
 @dataclass
 class _BuildLoopCtx:
   """Enclosing state the per-package build loop body reads/mutates."""
-  args: object; cfg: object; specs: dict; workDir: str
-  syncHelper: object; scheduler: object; mainPackage: str
-  raw_architecture: str; develPackageBranch: str; defaultsMeta: dict
-  buildTargets: str; packages: object
+  args: object; cfg: object; specs: dict; work_dir: str
+  sync_helper: object; scheduler: object; main_package: str
+  raw_architecture: str; devel_package_branch: str; defaults_meta: dict
+  build_targets: str; packages: object
   prefetch_executor: object; cmake_prefix_env: bool
-  specs_for_checksum_phase: object; monitoredDirs: dict
+  specs_for_checksum_phase: object; monitored_dirs: dict
   build_work_dir: str = ""
 
   # Issue #141: the plan's states, the packages it found not needed (build-only
@@ -1155,18 +1155,18 @@ def build_one_package(p, ctx):
   args = ctx.args
   cfg = ctx.cfg
   specs = ctx.specs
-  workDir = ctx.workDir
-  syncHelper = ctx.syncHelper
+  workDir = ctx.work_dir
+  syncHelper = ctx.sync_helper
   scheduler = ctx.scheduler
-  mainPackage = ctx.mainPackage
+  mainPackage = ctx.main_package
   raw_architecture = ctx.raw_architecture
-  develPackageBranch = ctx.develPackageBranch
-  defaultsMeta = ctx.defaultsMeta
-  buildTargets = ctx.buildTargets
+  develPackageBranch = ctx.devel_package_branch
+  defaultsMeta = ctx.defaults_meta
+  buildTargets = ctx.build_targets
   _prefetch_executor = ctx.prefetch_executor
   _cmake_prefix_env = ctx.cmake_prefix_env
   specs_for_checksum_phase = ctx.specs_for_checksum_phase
-  monitoredDirs = ctx.monitoredDirs
+  monitoredDirs = ctx.monitored_dirs
 
   spec = specs[p]
   debug("%s: Preparing (checking installed packages and cache)", package_label(spec))
@@ -2623,12 +2623,12 @@ def bits_build(args, parser):
   mainBuildFamily = ("{}-{}".format(_mdp, "_".join(args.defaults)) if _mdp
                      else "_".join(args.defaults))
   ctx = _BuildLoopCtx(
-      args=args, cfg=cfg, specs=specs, workDir=workDir, syncHelper=syncHelper,
-      scheduler=scheduler, mainPackage=mainPackage, raw_architecture=raw_architecture,
-      develPackageBranch=develPackageBranch, defaultsMeta=defaultsMeta,
-      buildTargets=buildTargets, packages=packages,
+      args=args, cfg=cfg, specs=specs, work_dir=workDir, sync_helper=syncHelper,
+      scheduler=scheduler, main_package=mainPackage, raw_architecture=raw_architecture,
+      devel_package_branch=develPackageBranch, defaults_meta=defaultsMeta,
+      build_targets=buildTargets, packages=packages,
       prefetch_executor=_prefetch_executor, cmake_prefix_env=_cmake_prefix_env,
-      specs_for_checksum_phase=specs_for_checksum_phase, monitoredDirs=monitoredDirs,
+      specs_for_checksum_phase=specs_for_checksum_phase, monitored_dirs=monitoredDirs,
       planned=_states, skipped=_skipped, build_order=buildOrder, full_order=_full_order)
   set_package_progress(specs, buildOrder)
   try:
