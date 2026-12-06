@@ -100,7 +100,7 @@ class FileReader:
   def __call__(self):
     with open(self.url) as f:
       return f.read()
-      
+
 # Read a recipe from a git repository using git show.
 class GitReader:
   def __init__(self, url, configDir) -> None:
@@ -138,7 +138,7 @@ def yamlDump(s):
 def yamlLoad(s):
   class YamlSafeOrderedLoader(yaml.SafeLoader):
     """YAML Loader with `!include` constructor."""
-    
+
     def __init__(self, stream: IO) -> None:
       """Initialise Loader."""
       try:

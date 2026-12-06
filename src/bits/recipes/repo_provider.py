@@ -82,8 +82,8 @@ BITS_PROVIDERS_PACKAGE = "bits-providers"
 # ── Internal helpers ────────────────────────────────────────────────────────
 
 def _provider_cache_root(work_dir: str, package: str) -> str:
-    """Return the per-package cache root: ``<work_dir>/REPOS/<package>/``."""
-    return join(abspath(work_dir), REPOS_CACHE_SUBDIR, package.lower())
+  """Return the per-package cache root: ``<work_dir>/REPOS/<package>/``."""
+  return join(abspath(work_dir), REPOS_CACHE_SUBDIR, package.lower())
 
 
 def _check_for_shadows(
@@ -91,57 +91,57 @@ def _check_for_shadows(
     position: str,
     provider_name: str = "",
 ) -> None:
-    """Warn when *incoming_dir* being added as *position* would shadow recipes
-    already visible on ``BITS_PATH``.
+  """Warn when *incoming_dir* being added as *position* would shadow recipes
+  already visible on ``BITS_PATH``.
 
-    Shadowing can only happen when *position* is ``"prepend"`` — the new
-    directory lands before every entry already present.  The function computes
-    the set of recipe base-names (``*.sh`` files, lower-cased, extension
-    stripped) for *incoming_dir* and compares it against all directories
-    currently listed in ``BITS_PATH``.  Each collision produces an individual
-    warning so that the operator can take corrective action via
-    ``provider_policy``.
+  Shadowing can only happen when *position* is ``"prepend"`` — the new
+  directory lands before every entry already present.  The function computes
+  the set of recipe base-names (``*.sh`` files, lower-cased, extension
+  stripped) for *incoming_dir* and compares it against all directories
+  currently listed in ``BITS_PATH``.  Each collision produces an individual
+  warning so that the operator can take corrective action via
+  ``provider_policy``.
 
-    The primary config dir (always position 0 in ``getConfigPaths``) is *not*
-    stored in ``BITS_PATH`` and is therefore not included in this scan.  It
-    is searched first unconditionally and cannot be shadowed by any provider
-    regardless of position.
-    """
-    if position != "prepend":
-        return  # append can never shadow entries that come before it
+  The primary config dir (always position 0 in ``getConfigPaths``) is *not*
+  stored in ``BITS_PATH`` and is therefore not included in this scan.  It
+  is searched first unconditionally and cannot be shadowed by any provider
+  regardless of position.
+  """
+  if position != "prepend":
+    return  # append can never shadow entries that come before it
 
-    current = os.environ.get("BITS_PATH", "")
-    existing_dirs = [p for p in current.split(",") if p and os.path.isdir(p)]
-    if not existing_dirs:
-        return  # nothing on BITS_PATH yet — no shadowing possible
+  current = os.environ.get("BITS_PATH", "")
+  existing_dirs = [p for p in current.split(",") if p and os.path.isdir(p)]
+  if not existing_dirs:
+    return  # nothing on BITS_PATH yet — no shadowing possible
 
-    incoming_recipes = {
-        recipe_file_name(f) for f in recipe_files(incoming_dir, include_defaults=True)
+  incoming_recipes = {
+      recipe_file_name(f) for f in recipe_files(incoming_dir, include_defaults=True)
+  }
+  if not incoming_recipes:
+    return  # empty provider directory — nothing to shadow
+
+  label = (
+      "Provider %r" % provider_name
+      if provider_name
+      else "Directory %r" % incoming_dir
+  )
+  for existing_dir in existing_dirs:
+    existing_recipes = {
+        recipe_file_name(f) for f in recipe_files(existing_dir, include_defaults=True)
     }
-    if not incoming_recipes:
-        return  # empty provider directory — nothing to shadow
-
-    label = (
-        "Provider %r" % provider_name
-        if provider_name
-        else "Directory %r" % incoming_dir
-    )
-    for existing_dir in existing_dirs:
-        existing_recipes = {
-            recipe_file_name(f) for f in recipe_files(existing_dir, include_defaults=True)
-        }
-        shadowed = incoming_recipes & existing_recipes
-        if shadowed:
-            warning(
-                "%s is being prepended and will shadow %d recipe(s) already "
-                "visible from %s: %s\n"
-                "  Expected if this provider is meant to override them; to keep\n"
-                "  the existing recipes first use:\n"
-                "    --provider-policy %s:append",
-                label, len(shadowed), existing_dir,
-                ", ".join(sorted(shadowed)),
-                provider_name or "?",
-            )
+    shadowed = incoming_recipes & existing_recipes
+    if shadowed:
+      warning(
+          "%s is being prepended and will shadow %d recipe(s) already "
+          "visible from %s: %s\n"
+          "  Expected if this provider is meant to override them; to keep\n"
+          "  the existing recipes first use:\n"
+          "    --provider-policy %s:append",
+          label, len(shadowed), existing_dir,
+          ", ".join(sorted(shadowed)),
+          provider_name or "?",
+      )
 
 
 def _add_to_bits_path(
@@ -150,126 +150,126 @@ def _add_to_bits_path(
     provider_name: str = "",
     policy: dict = None,
 ) -> None:
-    """Extend the in-process ``BITS_PATH`` with *directory*.
+  """Extend the in-process ``BITS_PATH`` with *directory*.
 
-    The change is written to ``os.environ`` so that every subsequent call to
-    ``getConfigPaths`` (which reads ``BITS_PATH``) picks it up.
+  The change is written to ``os.environ`` so that every subsequent call to
+  ``getConfigPaths`` (which reads ``BITS_PATH``) picks it up.
 
-    Position resolution (highest priority first)
-    --------------------------------------------
-    1. **User policy** — if *provider_name* appears in *policy* the value
-       there wins unconditionally.
-    2. **Recipe default** — ``repository_position`` from the provider recipe,
-       but only when it is ``"append"`` (the safe direction).  A recipe that
-       asks for ``"prepend"`` is *downgraded* to ``"append"`` unless the user
-       has explicitly granted prepend via *policy* (rule 1).
-    3. **Built-in default** — ``"append"`` when nothing else applies.
+  Position resolution (highest priority first)
+  --------------------------------------------
+  1. **User policy** — if *provider_name* appears in *policy* the value
+     there wins unconditionally.
+  2. **Recipe default** — ``repository_position`` from the provider recipe,
+     but only when it is ``"append"`` (the safe direction).  A recipe that
+     asks for ``"prepend"`` is *downgraded* to ``"append"`` unless the user
+     has explicitly granted prepend via *policy* (rule 1).
+  3. **Built-in default** — ``"append"`` when nothing else applies.
 
-    This means providers can never self-elevate to ``"prepend"`` without an
-    explicit user opt-in, closing the class of recipe-controlled PATH-hijacking
-    attacks described in the security analysis.
-    """
-    policy = policy or {}
+  This means providers can never self-elevate to ``"prepend"`` without an
+  explicit user opt-in, closing the class of recipe-controlled PATH-hijacking
+  attacks described in the security analysis.
+  """
+  policy = policy or {}
 
-    # Determine effective position
-    if provider_name and provider_name in policy:
-        position = policy[provider_name]
-        if position != recipe_position:
-            debug(
-                "Provider %r: policy overrides recipe position %r → %r",
-                provider_name, recipe_position, position,
-            )
-    elif recipe_position == "prepend" and provider_name:
-        # Recipe asks for prepend but the user has not granted it — downgrade.
-        warning(
-            "Provider %r requested repository_position: prepend but no "
-            "provider_policy entry grants it.  Falling back to append (safe "
-            "default).  To allow prepend, pass:\n"
-            "  --provider-policy %s:prepend",
-            provider_name, provider_name,
-        )
-        position = "append"
-    else:
-        position = recipe_position
+  # Determine effective position
+  if provider_name and provider_name in policy:
+    position = policy[provider_name]
+    if position != recipe_position:
+      debug(
+          "Provider %r: policy overrides recipe position %r → %r",
+          provider_name, recipe_position, position,
+      )
+  elif recipe_position == "prepend" and provider_name:
+    # Recipe asks for prepend but the user has not granted it — downgrade.
+    warning(
+        "Provider %r requested repository_position: prepend but no "
+        "provider_policy entry grants it.  Falling back to append (safe "
+        "default).  To allow prepend, pass:\n"
+        "  --provider-policy %s:prepend",
+        provider_name, provider_name,
+    )
+    position = "append"
+  else:
+    position = recipe_position
 
-    # Warn before mutating BITS_PATH (Solution B — shadow detection)
-    _check_for_shadows(directory, position, provider_name)
+  # Warn before mutating BITS_PATH (Solution B — shadow detection)
+  _check_for_shadows(directory, position, provider_name)
 
-    current = os.environ.get("BITS_PATH", "")
-    parts = [p for p in current.split(",") if p]
-    if directory in parts:
-        debug("Provider dir already in BITS_PATH: %s", directory)
-        return
-    if position == "prepend":
-        parts.insert(0, directory)
-    else:
-        parts.append(directory)
-    os.environ["BITS_PATH"] = ",".join(parts)
-    debug("BITS_PATH updated (%s): %s", position, os.environ["BITS_PATH"])
+  current = os.environ.get("BITS_PATH", "")
+  parts = [p for p in current.split(",") if p]
+  if directory in parts:
+    debug("Provider dir already in BITS_PATH: %s", directory)
+    return
+  if position == "prepend":
+    parts.insert(0, directory)
+  else:
+    parts.append(directory)
+  os.environ["BITS_PATH"] = ",".join(parts)
+  debug("BITS_PATH updated (%s): %s", position, os.environ["BITS_PATH"])
 
 
 def _apply_provider_override(spec, pkg, overrides, defaults, default_vars):
-    """Apply the defaults ``overrides:`` for a repository provider onto its spec.
+  """Apply the defaults ``overrides:`` for a repository provider onto its spec.
 
-    Repository providers are cloned on this early path, *before* getPackageList's
-    override pass runs, so a ``overrides: <provider>: {source, tag}`` in the
-    active defaults would otherwise be silently ignored. Honour the clone-relevant
-    fields (``source``, ``tag``) here so e.g. a stacks-style config can point a
-    provider at a fork or branch::
+  Repository providers are cloned on this early path, *before* getPackageList's
+  override pass runs, so a ``overrides: <provider>: {source, tag}`` in the
+  active defaults would otherwise be silently ignored. Honour the clone-relevant
+  fields (``source``, ``tag``) here so e.g. a stacks-style config can point a
+  provider at a fork or branch::
 
-        variables: {lcgversion: main}
-        overrides:
-          lcg.bits:
-            source: https://gitlab.cern.ch/sft/stacks/bits/lcg.bits
-            tag: "%(lcgversion)s"
+      variables: {lcgversion: main}
+      overrides:
+        lcg.bits:
+          source: https://gitlab.cern.ch/sft/stacks/bits/lcg.bits
+          tag: "%(lcgversion)s"
 
-    ``%(var)s`` in the override value is expanded from the defaults ``variables:``
-    (same engine recipes use). No-op when there is no override for *pkg*.
-    """
-    if not spec or not overrides:
-        return spec
-    ov = overrides.get((pkg or "").lower())
-    if not ov:
-        return spec
-    for field in ("source", "tag"):
-        if ov.get(field) is None:
-            continue
-        val = str(ov[field])
-        if "%(" in val:
-            try:
-                val = resolve_spec_data(spec, val, defaults or ["release"],
-                                        default_vars=default_vars, strict=True)
-            except Exception as exc:   # pylint: disable=broad-except
-                debug("provider override: could not expand %r for '%s' (%s)",
-                      val, pkg, exc)
-        spec[field] = val
+  ``%(var)s`` in the override value is expanded from the defaults ``variables:``
+  (same engine recipes use). No-op when there is no override for *pkg*.
+  """
+  if not spec or not overrides:
     return spec
+  ov = overrides.get((pkg or "").lower())
+  if not ov:
+    return spec
+  for field in ("source", "tag"):
+    if ov.get(field) is None:
+      continue
+    val = str(ov[field])
+    if "%(" in val:
+      try:
+        val = resolve_spec_data(spec, val, defaults or ["release"],
+                                default_vars=default_vars, strict=True)
+      except Exception as exc:   # pylint: disable=broad-except
+        debug("provider override: could not expand %r for '%s' (%s)",
+              val, pkg, exc)
+    spec[field] = val
+  return spec
 
 
 def _try_read_spec(pkg_lower: str, config_dir: str, taps: dict):
-    """Try to locate and parse only the YAML header of *pkg_lower*.
+  """Try to locate and parse only the YAML header of *pkg_lower*.
 
-    Returns an ``OrderedDict`` spec on success, ``None`` if the recipe is not
-    found on the current ``BITS_PATH`` (without terminating the process).
-    """
-    generated = getGeneratedPackages(config_dir)
-    for pkg_dir in getConfigPaths(config_dir):
-        gen_pkgs_for_dir = generated.get(pkg_dir, {})
-        if pkg_lower in gen_pkgs_for_dir:
-            meta = gen_pkgs_for_dir[pkg_lower]
-            filename = "generate:{}@{}".format(pkg_lower, meta["version"])
-            gen_pkgs = gen_pkgs_for_dir
-        else:
-            filename = checkForFilename(taps, pkg_lower, pkg_dir)
-            if not exists(filename):
-                continue
-            gen_pkgs = {}
+  Returns an ``OrderedDict`` spec on success, ``None`` if the recipe is not
+  found on the current ``BITS_PATH`` (without terminating the process).
+  """
+  generated = getGeneratedPackages(config_dir)
+  for pkg_dir in getConfigPaths(config_dir):
+    gen_pkgs_for_dir = generated.get(pkg_dir, {})
+    if pkg_lower in gen_pkgs_for_dir:
+      meta = gen_pkgs_for_dir[pkg_lower]
+      filename = "generate:{}@{}".format(pkg_lower, meta["version"])
+      gen_pkgs = gen_pkgs_for_dir
+    else:
+      filename = checkForFilename(taps, pkg_lower, pkg_dir)
+      if not exists(filename):
+        continue
+      gen_pkgs = {}
 
-        err, spec, _ = parseRecipe(getRecipeReader(filename, config_dir, gen_pkgs, repo_dir=pkg_dir))
-        if err or spec is None:
-            continue
-        return spec
-    return None
+    err, spec, _ = parseRecipe(getRecipeReader(filename, config_dir, gen_pkgs, repo_dir=pkg_dir))
+    if err or spec is None:
+      continue
+    return spec
+  return None
 
 
 # ── Clone / cache a provider repository ────────────────────────────────────
@@ -280,163 +280,163 @@ def clone_or_update_provider(
     reference_sources: str,
     fetch_repos: bool,
 ) -> tuple:
-    """Clone (or reuse a cached checkout of) the repository described by *spec*.
+  """Clone (or reuse a cached checkout of) the repository described by *spec*.
 
-    Returns ``(checkout_dir, commit_hash)`` where *checkout_dir* is the local
-    directory that should be added to ``BITS_PATH``.
+  Returns ``(checkout_dir, commit_hash)`` where *checkout_dir* is the local
+  directory that should be added to ``BITS_PATH``.
 
-    The function follows the same mirror-then-clone pattern used by the main
-    build system:
+  The function follows the same mirror-then-clone pattern used by the main
+  build system:
 
-    1. Create / update a bare *mirror* of the source repository under
-       *reference_sources* (same directory that ``--reference-sources`` uses).
-    2. Resolve ``tag`` to an actual commit hash via ``ls-remote``.
-    3. If a checkout for that hash already exists (cache hit), reuse it.
-    4. Otherwise clone from the mirror into the cache directory and check
-       out the requested tag.
-    """
-    package = spec["package"]
-    source = spec.get("source", "")
-    tag = spec.get("tag", spec.get("version", "HEAD"))
+  1. Create / update a bare *mirror* of the source repository under
+     *reference_sources* (same directory that ``--reference-sources`` uses).
+  2. Resolve ``tag`` to an actual commit hash via ``ls-remote``.
+  3. If a checkout for that hash already exists (cache hit), reuse it.
+  4. Otherwise clone from the mirror into the cache directory and check
+     out the requested tag.
+  """
+  package = spec["package"]
+  source = spec.get("source", "")
+  tag = spec.get("tag", spec.get("version", "HEAD"))
 
-    dieOnError(not source,
-               "Repository provider '%s' has no 'source' URL." % package)
+  dieOnError(not source,
+             "Repository provider '%s' has no 'source' URL." % package)
 
-    scm = Git()
-    cache_root = _provider_cache_root(work_dir, package)
-    os.makedirs(cache_root, exist_ok=True)
+  scm = Git()
+  cache_root = _provider_cache_root(work_dir, package)
+  os.makedirs(cache_root, exist_ok=True)
 
-    # ── 1. Update / create bare mirror ──────────────────────────────────
-    # Always refresh the mirror when a cached checkout already exists so that
-    # we can detect upstream changes on every run (the user may have tagged a
-    # new version of the provider repository since the last build).  On the
-    # very first clone there is no cache yet, so we respect the caller's
-    # ``fetch_repos`` flag to avoid unnecessary network access.
-    has_cached_checkout = exists(join(cache_root, "latest"))
-    mirror_spec = OrderedDict(spec)
-    mirror_spec["scm"] = scm
-    mirror_spec["is_devel_pkg"] = False
-    updateReferenceRepoSpec(
-        reference_sources, package, mirror_spec,
-        fetch=fetch_repos or has_cached_checkout,
-        usePartialClone=True, allowGitPrompt=False,
+  # ── 1. Update / create bare mirror ──────────────────────────────────
+  # Always refresh the mirror when a cached checkout already exists so that
+  # we can detect upstream changes on every run (the user may have tagged a
+  # new version of the provider repository since the last build).  On the
+  # very first clone there is no cache yet, so we respect the caller's
+  # ``fetch_repos`` flag to avoid unnecessary network access.
+  has_cached_checkout = exists(join(cache_root, "latest"))
+  mirror_spec = OrderedDict(spec)
+  mirror_spec["scm"] = scm
+  mirror_spec["is_devel_pkg"] = False
+  updateReferenceRepoSpec(
+      reference_sources, package, mirror_spec,
+      fetch=fetch_repos or has_cached_checkout,
+      usePartialClone=True, allowGitPrompt=False,
+  )
+  mirror_dir = mirror_spec.get("reference")
+
+  # ── 2. Resolve tag → commit hash ────────────────────────────────────
+  def _resolve(repo):
+    try:
+      refs = scm.parseRefs(logged_scm(scm, package, reference_sources,
+                                      scm.listRefsCmd(repo), ".",
+                                      prompt=False, logOutput=False))
+    except SystemExit:
+      refs = {}
+    return refs, (refs.get("refs/tags/" + tag) or refs.get("refs/heads/" + tag)
+                  or refs.get(tag))
+
+  scm_refs, found = _resolve(mirror_dir or source)
+  if not found and mirror_dir and tag != "HEAD" and not _COMMIT_RE.match(tag):
+    scm_refs, found = _resolve(source)      # the mirror may predate the tag
+  commit_hash = found or tag  # fall-back: tag is already a raw commit hash
+  # A name that is no branch, tag or commit would only fail later, at checkout.
+  dieOnError(commit_hash == tag and tag != "HEAD" and not _COMMIT_RE.match(tag),
+             "Repository provider '%s': %s '%s' in %s." % (
+                 package, "no branch or tag" if scm_refs else
+                 "cannot list the branches and tags to find", tag, source))
+  short_hash = commit_hash[:10] if len(commit_hash) > 10 else commit_hash
+  # Safety: an empty hash would collapse checkout_dir to cache_root itself,
+  # causing shutil.rmtree to wipe the entire package cache on the next step.
+  dieOnError(not short_hash,
+             "commit_hash resolved to empty string for provider '%s' tag '%s' — "
+             "refusing to construct checkout_dir to prevent clobbering the "
+             "package cache." % (package, tag))
+
+  # M2: optional integrity pin. When the provider recipe declares ``commit:``,
+  # the resolved commit MUST match it — so a force-push or account compromise
+  # that moves ``tag`` to a different commit fails the build fail-closed instead
+  # of silently changing what is cloned and built. Accepts a full hash or a
+  # >= 7-char prefix; moving the pin is a deliberate, reviewed recipe change.
+  pin = str(spec.get("commit") or "").strip().lower()   # blank/None -> no pin
+  if pin:
+    got = str(commit_hash).lower()
+    dieOnError(len(pin) < 7 or not got.startswith(pin),
+               "Repository provider '%s' is pinned to commit '%s' but tag '%s' "
+               "resolves to '%s' — refusing to build (the branch moved, or the "
+               "pin is malformed). Update the `commit:` pin deliberately if this "
+               "change is intended." % (package, pin, tag, commit_hash))
+    debug("provider %s: commit %s verified against pin %s", package, short_hash, pin)
+
+  checkout_dir = join(cache_root, short_hash)
+
+  # ── 3./4. Cache hit, else clone + checkout, one bits at a time ──────────
+  # Under the lock a checkout without its marker is a failed or killed earlier
+  # attempt (the cache root is this provider's own), so it is redone.
+  with _cache_lock(cache_root, package):
+    marker = join(checkout_dir, ".bits_provider_ok")
+    if exists(marker):
+      debug("Provider '%s' is up-to-date (cache hit @ %s)", package, short_hash)
+      symlink(short_hash, join(cache_root, "latest"))
+      return checkout_dir, commit_hash
+
+    banner("Fetching repository provider '%s' @ %s", package, tag)
+    if exists(checkout_dir):
+      info("Removing an unfinished checkout of provider '%s' at %s", package, checkout_dir)
+    shutil.rmtree(checkout_dir, ignore_errors=True)
+
+    err, out = scm.exec(
+        scm.cloneSourceCmd(source, checkout_dir, mirror_dir, usePartialClone=True),
+        directory=".", check=False,
     )
-    mirror_dir = mirror_spec.get("reference")
+    dieOnError(err,
+               "Failed to clone repository provider '%s' from %s:\n%s"
+               % (package, source, out))
 
-    # ── 2. Resolve tag → commit hash ────────────────────────────────────
-    def _resolve(repo):
-        try:
-            refs = scm.parseRefs(logged_scm(scm, package, reference_sources,
-                                            scm.listRefsCmd(repo), ".",
-                                            prompt=False, logOutput=False))
-        except SystemExit:
-            refs = {}
-        return refs, (refs.get("refs/tags/" + tag) or refs.get("refs/heads/" + tag)
-                      or refs.get(tag))
+    err, out = scm.exec(
+        scm.checkoutCmd(tag), directory=checkout_dir, check=False,
+    )
+    dieOnError(err,
+               "Failed to check out tag '%s' for provider '%s':\n%s"
+               % (tag, package, out))
 
-    scm_refs, found = _resolve(mirror_dir or source)
-    if not found and mirror_dir and tag != "HEAD" and not _COMMIT_RE.match(tag):
-        scm_refs, found = _resolve(source)      # the mirror may predate the tag
-    commit_hash = found or tag  # fall-back: tag is already a raw commit hash
-    # A name that is no branch, tag or commit would only fail later, at checkout.
-    dieOnError(commit_hash == tag and tag != "HEAD" and not _COMMIT_RE.match(tag),
-               "Repository provider '%s': %s '%s' in %s." % (
-                   package, "no branch or tag" if scm_refs else
-                   "cannot list the branches and tags to find", tag, source))
-    short_hash = commit_hash[:10] if len(commit_hash) > 10 else commit_hash
-    # Safety: an empty hash would collapse checkout_dir to cache_root itself,
-    # causing shutil.rmtree to wipe the entire package cache on the next step.
-    dieOnError(not short_hash,
-               "commit_hash resolved to empty string for provider '%s' tag '%s' — "
-               "refusing to construct checkout_dir to prevent clobbering the "
-               "package cache." % (package, tag))
+    # Ensure the checkout directory exists (the actual git clone creates it,
+    # but tests or edge-cases may not – makedirs is idempotent).
+    os.makedirs(checkout_dir, exist_ok=True)
 
-    # M2: optional integrity pin. When the provider recipe declares ``commit:``,
-    # the resolved commit MUST match it — so a force-push or account compromise
-    # that moves ``tag`` to a different commit fails the build fail-closed instead
-    # of silently changing what is cloned and built. Accepts a full hash or a
-    # >= 7-char prefix; moving the pin is a deliberate, reviewed recipe change.
-    pin = str(spec.get("commit") or "").strip().lower()   # blank/None -> no pin
-    if pin:
-        got = str(commit_hash).lower()
-        dieOnError(len(pin) < 7 or not got.startswith(pin),
-                   "Repository provider '%s' is pinned to commit '%s' but tag '%s' "
-                   "resolves to '%s' — refusing to build (the branch moved, or the "
-                   "pin is malformed). Update the `commit:` pin deliberately if this "
-                   "change is intended." % (package, pin, tag, commit_hash))
-        debug("provider %s: commit %s verified against pin %s", package, short_hash, pin)
+    # Write the completion marker so subsequent runs get a cache hit
+    with open(marker, "w") as fh:
+      fh.write(commit_hash + "\n")
 
-    checkout_dir = join(cache_root, short_hash)
-
-    # ── 3./4. Cache hit, else clone + checkout, one bits at a time ──────────
-    # Under the lock a checkout without its marker is a failed or killed earlier
-    # attempt (the cache root is this provider's own), so it is redone.
-    with _cache_lock(cache_root, package):
-        marker = join(checkout_dir, ".bits_provider_ok")
-        if exists(marker):
-            debug("Provider '%s' is up-to-date (cache hit @ %s)", package, short_hash)
-            symlink(short_hash, join(cache_root, "latest"))
-            return checkout_dir, commit_hash
-
-        banner("Fetching repository provider '%s' @ %s", package, tag)
-        if exists(checkout_dir):
-            info("Removing an unfinished checkout of provider '%s' at %s", package, checkout_dir)
-        shutil.rmtree(checkout_dir, ignore_errors=True)
-
-        err, out = scm.exec(
-            scm.cloneSourceCmd(source, checkout_dir, mirror_dir, usePartialClone=True),
-            directory=".", check=False,
-        )
-        dieOnError(err,
-                   "Failed to clone repository provider '%s' from %s:\n%s"
-                   % (package, source, out))
-
-        err, out = scm.exec(
-            scm.checkoutCmd(tag), directory=checkout_dir, check=False,
-        )
-        dieOnError(err,
-                   "Failed to check out tag '%s' for provider '%s':\n%s"
-                   % (tag, package, out))
-
-        # Ensure the checkout directory exists (the actual git clone creates it,
-        # but tests or edge-cases may not – makedirs is idempotent).
-        os.makedirs(checkout_dir, exist_ok=True)
-
-        # Write the completion marker so subsequent runs get a cache hit
-        with open(marker, "w") as fh:
-            fh.write(commit_hash + "\n")
-
-        symlink(short_hash, join(cache_root, "latest"))
-        banner("Provider '%s' ready at %s", package, checkout_dir)
-        return checkout_dir, commit_hash
+    symlink(short_hash, join(cache_root, "latest"))
+    banner("Provider '%s' ready at %s", package, checkout_dir)
+    return checkout_dir, commit_hash
 
 
 @contextmanager
 def _cache_lock(cache_root: str, package: str):
-    """Hold *cache_root*'s lock: another bits checking this provider out is waited
-    for. Where there is no lock to be had (permissions, NFS) it goes on without."""
-    path, fd = join(cache_root, ".lock"), None
-    for flags in (os.O_RDWR | os.O_CREAT, os.O_RDONLY):   # another user's lock file
-        try:
-            fd = os.open(path, flags, 0o666)
-            break
-        except OSError:
-            continue
+  """Hold *cache_root*'s lock: another bits checking this provider out is waited
+  for. Where there is no lock to be had (permissions, NFS) it goes on without."""
+  path, fd = join(cache_root, ".lock"), None
+  for flags in (os.O_RDWR | os.O_CREAT, os.O_RDONLY):   # another user's lock file
     try:
-        if fd is None:
-            raise OSError("cannot open it")
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            info("Waiting for another bits checking out provider '%s'", package)
-            fcntl.flock(fd, fcntl.LOCK_EX)
-    except OSError as e:
-        warning("Provider '%s': cannot lock %s (%s); going on without it", package, path, e)
+      fd = os.open(path, flags, 0o666)
+      break
+    except OSError:
+      continue
+  try:
+    if fd is None:
+      raise OSError("cannot open it")
     try:
-        yield
-    finally:
-        if fd is not None:
-            os.close(fd)   # releases the lock
+      fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+      info("Waiting for another bits checking out provider '%s'", package)
+      fcntl.flock(fd, fcntl.LOCK_EX)
+  except OSError as e:
+    warning("Provider '%s': cannot lock %s (%s); going on without it", package, path, e)
+  try:
+    yield
+  finally:
+    if fd is not None:
+      os.close(fd)   # releases the lock
 
 
 # ── Always-on provider loading ───────────────────────────────────────────────
@@ -863,15 +863,15 @@ def resolve_registry_repo(args, name: str, work_dir: str, quiet: bool = False):
 # ── Iterative provider discovery ────────────────────────────────────────────
 
 def announce_providers(provider_dirs: dict) -> None:
-    """Print the 'Repository providers loaded' banner for *provider_dirs*."""
-    if provider_dirs:
-        banner(
-            "Repository providers loaded:\n%s",
-            "\n".join(
-                "  %s  ->  %s  (commit %s)" % (name, checkout, commit[:10])
-                for checkout, (name, commit) in provider_dirs.items()
-            ),
-        )
+  """Print the 'Repository providers loaded' banner for *provider_dirs*."""
+  if provider_dirs:
+    banner(
+        "Repository providers loaded:\n%s",
+        "\n".join(
+            "  %s  ->  %s  (commit %s)" % (name, checkout, commit[:10])
+            for checkout, (name, commit) in provider_dirs.items()
+        ),
+    )
 
 
 def fetch_repo_providers_iteratively(
@@ -888,146 +888,146 @@ def fetch_repo_providers_iteratively(
     force_tracked: bool = False,
     announce: bool = True,
 ) -> dict:
-    """Discover, clone, and register all repository-provider packages
-    reachable from the *packages* list.
+  """Discover, clone, and register all repository-provider packages
+  reachable from the *packages* list.
 
-    Returns a dict ``{checkout_dir: (package_name, commit_hash)}`` suitable
-    for passing to ``getPackageList`` as *provider_dirs*.
+  Returns a dict ``{checkout_dir: (package_name, commit_hash)}`` suitable
+  for passing to ``getPackageList`` as *provider_dirs*.
 
-    Algorithm
-    ---------
-    Each outer iteration does a depth-first walk of the dependency graph
-    using whatever is currently on ``BITS_PATH``.  When a package with
-    ``provides_repository: true`` is encountered for the first time, its
-    repository is cloned and added to ``BITS_PATH``; the walk then restarts
-    from scratch so that recipes newly visible on the extended path (including
-    any providers *inside* the freshly-cloned repository) are discovered.
-    The loop terminates when a full walk completes without finding any new
-    providers (stable point) or after ``MAX_PROVIDER_ITERATIONS`` restarts.
-    """
-    # checkout_dir -> (pkg_name, commit_hash)
-    provider_dirs: dict = {}
-    policy = provider_policy or {}
-    # package names already cloned (avoids re-cloning on every restart)
-    cloned: set = set()
-    # provider name -> tag it was actually cloned at, so we can warn when a
-    # later reference asks for a *different* version of an already-loaded
-    # provider (which is silently ignored — one version per provider per build).
-    cloned_tag: dict = {}
-    warned_version_conflicts: set = set()
-    # packages we have successfully read (cache to avoid re-parsing)
-    resolved: dict = {}
-    # packages that couldn't be found on the most recent full walk
-    not_found: set = set()
+  Algorithm
+  ---------
+  Each outer iteration does a depth-first walk of the dependency graph
+  using whatever is currently on ``BITS_PATH``.  When a package with
+  ``provides_repository: true`` is encountered for the first time, its
+  repository is cloned and added to ``BITS_PATH``; the walk then restarts
+  from scratch so that recipes newly visible on the extended path (including
+  any providers *inside* the freshly-cloned repository) are discovered.
+  The loop terminates when a full walk completes without finding any new
+  providers (stable point) or after ``MAX_PROVIDER_ITERATIONS`` restarts.
+  """
+  # checkout_dir -> (pkg_name, commit_hash)
+  provider_dirs: dict = {}
+  policy = provider_policy or {}
+  # package names already cloned (avoids re-cloning on every restart)
+  cloned: set = set()
+  # provider name -> tag it was actually cloned at, so we can warn when a
+  # later reference asks for a *different* version of an already-loaded
+  # provider (which is silently ignored — one version per provider per build).
+  cloned_tag: dict = {}
+  warned_version_conflicts: set = set()
+  # packages we have successfully read (cache to avoid re-parsing)
+  resolved: dict = {}
+  # packages that couldn't be found on the most recent full walk
+  not_found: set = set()
 
-    for iteration in range(MAX_PROVIDER_ITERATIONS):
-        debug("Provider discovery: starting iteration %d", iteration + 1)
+  for iteration in range(MAX_PROVIDER_ITERATIONS):
+    debug("Provider discovery: starting iteration %d", iteration + 1)
 
-        found_new_provider = False
-        # Packages to visit in this walk.  After a provider is cloned, we
-        # also re-queue anything that was "not found" in previous walks
-        # because it might now be reachable.
-        queue = list(packages)
-        visited: set = set()
+    found_new_provider = False
+    # Packages to visit in this walk.  After a provider is cloned, we
+    # also re-queue anything that was "not found" in previous walks
+    # because it might now be reachable.
+    queue = list(packages)
+    visited: set = set()
 
-        while queue:
-            pkg = queue.pop(0)
-            pkg_lower = pkg.lower()
+    while queue:
+      pkg = queue.pop(0)
+      pkg_lower = pkg.lower()
 
-            if pkg_lower in visited:
-                continue
-            visited.add(pkg_lower)
+      if pkg_lower in visited:
+        continue
+      visited.add(pkg_lower)
 
-            # Use cached spec when available
-            if pkg in resolved:
-                spec = resolved[pkg]
-            else:
-                spec = _try_read_spec(pkg_lower, config_dir, taps)
-                if spec is None:
-                    not_found.add(pkg)
-                    continue
-                # Honour `overrides: <provider>: {source, tag}` from the active
-                # defaults — this early path predates getPackageList's override
-                # pass, so without this a provider fork/branch could not be
-                # selected from defaults.
-                _apply_provider_override(spec, pkg, overrides, defaults, default_vars)
-                resolved[pkg] = spec
-                not_found.discard(pkg)
+      # Use cached spec when available
+      if pkg in resolved:
+        spec = resolved[pkg]
+      else:
+        spec = _try_read_spec(pkg_lower, config_dir, taps)
+        if spec is None:
+          not_found.add(pkg)
+          continue
+        # Honour `overrides: <provider>: {source, tag}` from the active
+        # defaults — this early path predates getPackageList's override
+        # pass, so without this a provider fork/branch could not be
+        # selected from defaults.
+        _apply_provider_override(spec, pkg, overrides, defaults, default_vars)
+        resolved[pkg] = spec
+        not_found.discard(pkg)
 
-            # ── New provider found ───────────────────────────────────────
-            if spec.get("provides_repository") and pkg not in cloned:
-                _local = None if force_tracked else _local_provider_dir(config_dir, pkg)
-                if _local:
-                    checkout_dir, commit_hash = _local, _local_provider_hash(_local)
-                    info("Using local checkout of provider '%s' at %s (commit %s)",
-                         pkg, _local, commit_hash[:12])
-                else:
-                    checkout_dir, commit_hash = clone_or_update_provider(
-                        spec, work_dir, reference_sources, fetch_repos,
-                    )
-                _add_to_bits_path(
-                    checkout_dir,
-                    recipe_position=spec.get("repository_position", "append"),
-                    provider_name=pkg,
-                    policy=policy,
-                )
-                provider_dirs[checkout_dir] = (pkg, commit_hash)
-                cloned.add(pkg)
-                cloned_tag[pkg] = spec.get("tag", spec.get("version", "HEAD"))
-
-                # Invalidate the resolved-spec cache for packages that were
-                # not previously findable; they may now be reachable via the
-                # newly-added directory.
-                for missed in list(not_found):
-                    resolved.pop(missed, None)
-                queue.extend(not_found)
-
-                found_new_provider = True
-                break  # restart the walk with the extended BITS_PATH
-
-            # ── Enqueue transitive dependencies ─────────────────────────
-            deps = (
-                list(spec.get("requires", []))
-                + list(spec.get("build_requires", []))
-            )
-            # Warn if any dependency asks for a *specific* version of a provider
-            # repository that is already loaded at a different one. A repository
-            # provider is cloned once per build (deduped by name, at the tag from
-            # its provider recipe), so the version pin here is silently ignored —
-            # make that visible instead of mysterious.
-            for _r in deps:
-                try:
-                    _dep_name, _matcher, _pin = _parse_req_matcher(_r)
-                except Exception:  # pylint: disable=broad-except
-                    # Only a diagnostic is at stake: a requirement that does
-                    # not parse is reported where it is resolved.
-                    continue
-                if _pin and _dep_name in cloned and _pin != cloned_tag.get(_dep_name):
-                    _key = (_dep_name, _pin)
-                    if _key not in warned_version_conflicts:
-                        warned_version_conflicts.add(_key)
-                        warning(
-                            "%s requests provider repository '%s' at version '%s', "
-                            "but it is already loaded at '%s' (first reference wins). "
-                            "The requested version is IGNORED: a provider repo is "
-                            "loaded once per build, at the tag from its provider "
-                            "recipe. Set '%s' as that recipe's tag (or an @tag on its "
-                            "source URL) if every consumer in this build should use it.",
-                            spec.get("package", pkg), _dep_name, _pin,
-                            cloned_tag.get(_dep_name, "?"), _pin)
-            queue.extend(r for r in deps if r.lower() not in visited)
-
-        if not found_new_provider:
-            debug("Provider discovery stable after %d iteration(s).", iteration + 1)
-            break
-    else:
-        warning(
-            "Reached the maximum number of provider-discovery iterations (%d). "
-            "Some repository providers may not have been loaded.",
-            MAX_PROVIDER_ITERATIONS,
+      # ── New provider found ───────────────────────────────────────
+      if spec.get("provides_repository") and pkg not in cloned:
+        _local = None if force_tracked else _local_provider_dir(config_dir, pkg)
+        if _local:
+          checkout_dir, commit_hash = _local, _local_provider_hash(_local)
+          info("Using local checkout of provider '%s' at %s (commit %s)",
+               pkg, _local, commit_hash[:12])
+        else:
+          checkout_dir, commit_hash = clone_or_update_provider(
+              spec, work_dir, reference_sources, fetch_repos,
+          )
+        _add_to_bits_path(
+            checkout_dir,
+            recipe_position=spec.get("repository_position", "append"),
+            provider_name=pkg,
+            policy=policy,
         )
+        provider_dirs[checkout_dir] = (pkg, commit_hash)
+        cloned.add(pkg)
+        cloned_tag[pkg] = spec.get("tag", spec.get("version", "HEAD"))
 
-    if announce:
-        announce_providers(provider_dirs)
+        # Invalidate the resolved-spec cache for packages that were
+        # not previously findable; they may now be reachable via the
+        # newly-added directory.
+        for missed in list(not_found):
+          resolved.pop(missed, None)
+        queue.extend(not_found)
 
-    return provider_dirs
+        found_new_provider = True
+        break  # restart the walk with the extended BITS_PATH
+
+      # ── Enqueue transitive dependencies ─────────────────────────
+      deps = (
+          list(spec.get("requires", []))
+          + list(spec.get("build_requires", []))
+      )
+      # Warn if any dependency asks for a *specific* version of a provider
+      # repository that is already loaded at a different one. A repository
+      # provider is cloned once per build (deduped by name, at the tag from
+      # its provider recipe), so the version pin here is silently ignored —
+      # make that visible instead of mysterious.
+      for _r in deps:
+        try:
+          _dep_name, _matcher, _pin = _parse_req_matcher(_r)
+        except Exception:  # pylint: disable=broad-except
+          # Only a diagnostic is at stake: a requirement that does
+          # not parse is reported where it is resolved.
+          continue
+        if _pin and _dep_name in cloned and _pin != cloned_tag.get(_dep_name):
+          _key = (_dep_name, _pin)
+          if _key not in warned_version_conflicts:
+            warned_version_conflicts.add(_key)
+            warning(
+                "%s requests provider repository '%s' at version '%s', "
+                "but it is already loaded at '%s' (first reference wins). "
+                "The requested version is IGNORED: a provider repo is "
+                "loaded once per build, at the tag from its provider "
+                "recipe. Set '%s' as that recipe's tag (or an @tag on its "
+                "source URL) if every consumer in this build should use it.",
+                spec.get("package", pkg), _dep_name, _pin,
+                cloned_tag.get(_dep_name, "?"), _pin)
+      queue.extend(r for r in deps if r.lower() not in visited)
+
+    if not found_new_provider:
+      debug("Provider discovery stable after %d iteration(s).", iteration + 1)
+      break
+  else:
+    warning(
+        "Reached the maximum number of provider-discovery iterations (%d). "
+        "Some repository providers may not have been loaded.",
+        MAX_PROVIDER_ITERATIONS,
+    )
+
+  if announce:
+    announce_providers(provider_dirs)
+
+  return provider_dirs

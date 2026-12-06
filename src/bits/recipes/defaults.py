@@ -76,45 +76,45 @@ def incompatibleFlavorDefaults(validDefaults, defaults, defaults_meta=None):
 
 
 def merge_dicts(dict1, dict2, skip_keys=None) -> OrderedDict:
-    """
-    Merge two ordered dictionaries where dict2's keys updates dict1's keys recursively.
-    
-    Args:
-        dict1: First dictionary (base)
-        dict2: Second dictionary (updates)
-        skip_keys: Set of keys to skip during merge (won't be updated from dict2)
-    
-    Returns:
-        OrderedDict with merged values
-    """
-    if dict2 is None:
-      return dict1.copy()
-    if skip_keys is None:
-        skip_keys = set()
-    
-    # Add all keys from dict1 first
-    merged = dict1.copy()
-    
-    # Overwrite with dict2's values and add new keys
-    for key, value in dict2.items():
-        # Skip keys that are in the skip list
-        if key in skip_keys:
-            continue
-            
-        if key not in merged:
-            # Add new key from dict2
-            merged[key] = value
-        elif isinstance(merged[key], dict) and isinstance(value, dict):
-            # Recursively merge nested ordered dictionaries
-            merged[key] = merge_dicts(merged[key], value, skip_keys)
-        elif isinstance(merged[key], list) and isinstance(value, list):
-            # Merge lists, such as for "disabled"
-            merged[key].extend(value)
-        else:
-            # Overwrite existing key
-            merged[key] = value
-    
-    return merged
+  """
+  Merge two ordered dictionaries where dict2's keys updates dict1's keys recursively.
+
+  Args:
+      dict1: First dictionary (base)
+      dict2: Second dictionary (updates)
+      skip_keys: Set of keys to skip during merge (won't be updated from dict2)
+
+  Returns:
+      OrderedDict with merged values
+  """
+  if dict2 is None:
+    return dict1.copy()
+  if skip_keys is None:
+    skip_keys = set()
+
+  # Add all keys from dict1 first
+  merged = dict1.copy()
+
+  # Overwrite with dict2's values and add new keys
+  for key, value in dict2.items():
+    # Skip keys that are in the skip list
+    if key in skip_keys:
+      continue
+
+    if key not in merged:
+      # Add new key from dict2
+      merged[key] = value
+    elif isinstance(merged[key], dict) and isinstance(value, dict):
+      # Recursively merge nested ordered dictionaries
+      merged[key] = merge_dicts(merged[key], value, skip_keys)
+    elif isinstance(merged[key], list) and isinstance(value, list):
+      # Merge lists, such as for "disabled"
+      merged[key].extend(value)
+    else:
+      # Overwrite existing key
+      merged[key] = value
+
+  return merged
 
 def resolve_pkg_family(defaults_meta: dict, package_name: str) -> str:
   """Return the package family for *package_name* from the defaults metadata.
@@ -340,58 +340,58 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
 
 
 def asDict(overrides_array):
-    """
-    Collapse an array of override dictionaries into a single OrderedDict.
-    
-    Args:
-        overrides_array: A list containing dictionaries and/or lists of dictionaries
-                        to be merged, with later elements taking precedence.
-    Returns:
-        OrderedDict: A single merged OrderedDict
-    """
-    debug("asDict: %s ",json.dumps(overrides_array,indent = 4))
+  """
+  Collapse an array of override dictionaries into a single OrderedDict.
 
-    if not overrides_array:
-        return OrderedDict()
-     
-    if isinstance(overrides_array, OrderedDict):
-        return overrides_array
-      
-    # Start with an empty OrderedDict
-    result = OrderedDict()
+  Args:
+      overrides_array: A list containing dictionaries and/or lists of dictionaries
+                      to be merged, with later elements taking precedence.
+  Returns:
+      OrderedDict: A single merged OrderedDict
+  """
+  debug("asDict: %s ",json.dumps(overrides_array,indent = 4))
 
-    def _string_override(s):
-        """Support the "name = value" version-pin shorthand in overrides:, the
-        same syntax used for requires: pins. Returns {name: {version, tag}} so
-        that tarball URLs (%(version)s) and git checkouts (tag) both use the
-        pinned value, or None when the string is not a "name = value" pin."""
-        name, sep, value = s.partition("=")
-        name, value = name.strip(), value.strip()
-        if not (sep and name and value):
-            return None
-        return OrderedDict([(name, OrderedDict([("version", value), ("tag", value)]))])
+  if not overrides_array:
+    return OrderedDict()
 
-    for item in overrides_array:
-        if isinstance(item, str):
-            # e.g. "acts = 44.4.0" — previously silently ignored, which made a
-            # list-of-strings overrides: block a no-op.
-            d = _string_override(item)
-            if d is not None:
-                result = merge_dicts(result, d)
-        elif isinstance(item, list):
-            # Handle nested lists - recursively process each element
-            for subitem in item:
-                if isinstance(subitem, dict):
-                    result = merge_dicts(result, subitem)
-                elif isinstance(subitem, str):
-                    d = _string_override(subitem)
-                    if d is not None:
-                        result = merge_dicts(result, d)
-        elif isinstance(item, dict):
-            result = merge_dicts(result, item)
+  if isinstance(overrides_array, OrderedDict):
+    return overrides_array
 
-    debug("asDict (result): %s ",json.dumps(result))
-    return result
+  # Start with an empty OrderedDict
+  result = OrderedDict()
+
+  def _string_override(s):
+    """Support the "name = value" version-pin shorthand in overrides:, the
+    same syntax used for requires: pins. Returns {name: {version, tag}} so
+    that tarball URLs (%(version)s) and git checkouts (tag) both use the
+    pinned value, or None when the string is not a "name = value" pin."""
+    name, sep, value = s.partition("=")
+    name, value = name.strip(), value.strip()
+    if not (sep and name and value):
+      return None
+    return OrderedDict([(name, OrderedDict([("version", value), ("tag", value)]))])
+
+  for item in overrides_array:
+    if isinstance(item, str):
+      # e.g. "acts = 44.4.0" — previously silently ignored, which made a
+      # list-of-strings overrides: block a no-op.
+      d = _string_override(item)
+      if d is not None:
+        result = merge_dicts(result, d)
+    elif isinstance(item, list):
+      # Handle nested lists - recursively process each element
+      for subitem in item:
+        if isinstance(subitem, dict):
+          result = merge_dicts(result, subitem)
+        elif isinstance(subitem, str):
+          d = _string_override(subitem)
+          if d is not None:
+            result = merge_dicts(result, d)
+    elif isinstance(item, dict):
+      result = merge_dicts(result, item)
+
+  debug("asDict (result): %s ",json.dumps(result))
+  return result
 
 # (Almost pure part of the defaults parsing)
 # Override defaultsGetter for unit tests.
@@ -420,7 +420,7 @@ def parseDefaults(disable, defaultsGetter, log, architecture=None, configDir=Non
   # metadata early and extract the override and disable data.
 
   defaultsDisable = asList(defaultsMeta.get("disable", []))
-   
+
   for x in defaultsDisable:
     log("Package %s has been disabled by current default.", x)
   disable.extend(defaultsDisable)
