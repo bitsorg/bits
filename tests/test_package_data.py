@@ -34,7 +34,7 @@ class PackageDataTest(unittest.TestCase):
         with open(os.path.join(ROOT, "bits")) as f:
             run = {name for name in re.findall(r'"\$BITSDIR/(\w+)"', f.read())
                    if os.path.isfile(os.path.join(ROOT, name))}
-        self.assertIn("bitsStore", run)
+        self.assertIn("bitsBuild", run)
         self.assertEqual(sorted(run - set(installed)), [], "not in pyproject.toml's script-files")
 
 

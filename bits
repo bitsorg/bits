@@ -724,13 +724,12 @@ case "${1:-}" in
     shift; set -- store stats "$@" ;;
 esac
 
-# `bits store …` → bitsStore (S3 content-store inspection, verification, cleanup).
-# Handled before work-dir/module setup: the store tool talks to S3, not the local
-# install tree, so it needs neither a work dir nor an architecture. The leading
-# "store" token is dropped; everything after it is passed through verbatim.
+# `bits store …`: inspect, verify and clean up the S3 store (bits.store.command).
+# Before the work-dir and module set-up: it talks to S3, not to the install tree.
+# The leading "store" is dropped; what follows is passed on as it is.
 if [[ "${1:-}" == "store" ]]; then
   shift
-  exec "$BITSDIR/bitsStore" "$@"
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store.command import main; run(main)' "$@"
 fi
 
 # `bits use …` → save/show/clear a per-directory arg profile (./.bitsuse, or a
