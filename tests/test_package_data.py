@@ -27,6 +27,16 @@ class PackageDataTest(unittest.TestCase):
                     missing.append(rel)
         self.assertEqual(missing, [], "not in pyproject.toml's package-data")
 
+    def test_the_scripts_bits_runs_are_installed_with_it(self):
+        with open(os.path.join(ROOT, "pyproject.toml")) as f:
+            m = re.search(r"^script-files = (\[.*\])$", f.read(), re.M)
+        installed = ast.literal_eval(m.group(1))
+        with open(os.path.join(ROOT, "bits")) as f:
+            run = {name for name in re.findall(r'"\$BITSDIR/(\w+)"', f.read())
+                   if os.path.isfile(os.path.join(ROOT, name))}
+        self.assertIn("bitsStore", run)
+        self.assertEqual(sorted(run - set(installed)), [], "not in pyproject.toml's script-files")
+
 
 if __name__ == "__main__":
     unittest.main()

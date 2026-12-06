@@ -51,9 +51,9 @@ docs = [
 homepage = 'https://github.com/bitsorg/bits'
 
 [tool.setuptools]
-# aliBuild is the legacy-compatibility wrapper; it must be installed next to
-# bits, since it execs "$(dirname "$0")/bits".
-script-files = ["bits", "bitsBuild", "aliBuild"]
+# Installed next to bits: aliBuild runs "$(dirname "$0")/bits", and bits runs
+# bitsBuild and bitsStore from its own directory.
+script-files = ["bits", "bitsBuild", "bitsStore", "aliBuild"]
 
 [tool.setuptools_scm]
 write_to = "src/bits/_version.py"

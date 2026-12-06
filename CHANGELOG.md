@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** A pip-installed bits has `bits store`: the script `bitsStore`, which `bits store` runs, was not installed with it ("bitsStore: No such file or directory"). As for `bits use` and `bits cvmfs`, the `python3` on PATH must be the one bits was installed for.
 - **[Improvement]** Generated recipes can provide an in-process `generate` callable, with a visible warning and legacy `command` fallback on failure. Existing command-only generators are unchanged; generated text differences can rehash the generator's packages once.
 - **[Change]** The module `bits.lcg_view` is removed: it only re-exported `bits.overlay.lcg`. The command `bits lcg-view` still works, with its warning.
 - **[Fix]** `bits doctor PACKAGE`: the packages it lists (built by bits, from the system, missing) are sorted; their order changed from run to run.
