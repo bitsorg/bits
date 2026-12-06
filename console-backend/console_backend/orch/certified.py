@@ -46,7 +46,7 @@ def _subject(group, arch):
 
 def _describe(body):
     """(group-independent) facts about one BOM: (build_id, arch, problem)."""
-    from bits_helpers.trust import certify
+    from bits.trust import certify
     try:
         man = json.loads(body)
     except ValueError:
@@ -389,7 +389,7 @@ def match_store(conn, store, limit=MATCH_PER_PASS):
     """Match live certified BOMs not yet matched to their build's copy of the
     same architecture in the store: 'same' (ignoring certified_by), 'differs',
     or 'absent'. A store that fails to answer ends the pass; the rest wait."""
-    from bits_helpers.trust import certify
+    from bits.trust import certify
     if store is None:
         return 0
     s3, bucket = store

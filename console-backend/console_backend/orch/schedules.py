@@ -68,7 +68,7 @@ class Conflict(Exception):
 
 def time_zone():
     """The bits instance's time zone (site configuration console.time_zone)."""
-    from bits_helpers import site
+    from bits import site
     name = str(site.get("console.time_zone") or "UTC")
     try:
         return ZoneInfo(name)

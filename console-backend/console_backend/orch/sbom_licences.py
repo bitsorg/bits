@@ -62,7 +62,7 @@ def finding_id(kind):
 
 @functools.lru_cache(maxsize=1)
 def _spdx_ids():
-    from bits_helpers.compliance.spdx_ids import LICENSES
+    from bits.compliance.spdx_ids import LICENSES
     return frozenset(x.upper() for x in LICENSES)
 
 

@@ -32,12 +32,12 @@ from .orch import approvals as orch_approvals
 from .orch import events as orch_events
 from .orch import read_tokens as orch_read_tokens
 
-try:  # bits_helpers is provided by the surrounding bits repo (on PYTHONPATH).
-    from bits_helpers.trust import signatures as trust
-    _BITS_HELPERS = True
+try:  # The bits package: src/ of the surrounding bits repo, on PYTHONPATH.
+    from bits.trust import signatures as trust
+    _BITS_FOUND = True
 except Exception:  # pragma: no cover - environment check only
     trust = None
-    _BITS_HELPERS = False
+    _BITS_FOUND = False
 
 settings = config.Settings()
 credstore = credentials.CredentialStore(settings.credentials_path)
@@ -673,7 +673,7 @@ def healthz():
     """Liveness + wiring status. No secrets in the response."""
     return {
         "status": "ok",
-        "bits_helpers": _BITS_HELPERS,
+        "bits_helpers": _BITS_FOUND,     # the key keeps its name: clients read it
         "sign_proxy_configured": settings.sign_proxy_configured(),
         "webauthn_configured": settings.webauthn_configured(),
         "build_queue": bool(settings.orch_queue and settings.orch_db),
@@ -785,7 +785,7 @@ async def _do_sign(body, groups, signer, principal):
     authorization (and, on the approval path, the WebAuthn assertion) passed."""
     kid, _pub = await run_in_threadpool(
         _proxy_call, "signing proxy pubkey failed", trust.proxy_pubkey)
-    from bits_helpers.errors import Refused as PolicyRefused
+    from bits.errors import Refused as PolicyRefused
     try:
         policy = trust.load_key_policy()
     except PolicyRefused as exc:
@@ -877,7 +877,7 @@ async def store_admin_sbom(pipeline: int, request: Request, build: str = ""):
         raise HTTPException(502, "build %s's SBOM is not a JSON object" % bid)
     row = await run_in_threadpool(orch_api._read, lambda conn: conn.execute(
         "SELECT community FROM builds WHERE pipeline_id = ? AND build_id = ?", (pipeline, bid)).fetchone())
-    from bits_helpers.build.download import getUrlChecksum  # the surrounding bits repo's
+    from bits.build.download import getUrlChecksum  # the surrounding bits repo's
     url, sub = settings.store_admin_url, "admin:" + data["user"]
     # a token per question: one with POST is refused whole by a bits-store before 0.8.8
     sign = lambda caps: _sign_store_token(sub, "admin", caps, store_admin.TOKEN_TTL, "admin",
@@ -1011,7 +1011,7 @@ def _store_key(signer):
 def _store_token_signature(data, signer="user"):
     """Ed25519 signature of *data* by the security proxy's route for *signer*'s key."""
     if trust is None:
-        raise signproxy.Unavailable("bits_helpers is not installed")
+        raise signproxy.Unavailable("the bits package is not on the path")
     _, route, prefix, _ = _store_key(signer)
     env = signproxy.call(settings, trust.sign_bytes_via_proxy, data, route=route, prefix=prefix,
                          agent_socket=settings.store_token_sign_socket or None,

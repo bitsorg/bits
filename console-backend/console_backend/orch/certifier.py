@@ -367,7 +367,7 @@ def _approval(conn, params):
 def build_boms(conn, store, pid, bid):
     """{arch: (store key, BOM)}: the build's own BOMs, one per architecture,
     from the keys its build index names."""
-    from bits_helpers.trust import certify
+    from bits.trust import certify
     row = conn.execute("SELECT bom_keys FROM builds WHERE pipeline_id = ? AND build_id = ?",
                        (pid, bid)).fetchone()
     if row is None:
@@ -398,7 +398,7 @@ def build_boms(conn, store, pid, bid):
 
 def _cli_arch(doc):
     """A CLI BOM's architecture, read as the CLI pre-approval reads it."""
-    from bits_helpers.trust import certify
+    from bits.trust import certify
     arch = doc.get("effective_architecture")
     return arch if isinstance(arch, str) and arch else (certify.bom_architecture(doc) or "shared")
 
@@ -409,7 +409,7 @@ def cli_boms(store, bid, approval):
     compliance files beside them are not BOMs) that are exactly what its CLI
     pre-approval bound ((architecture, hash, tarball sha256) of every package).
     Defers while there is no such run (not uploaded yet); Refused otherwise."""
-    from bits_helpers.trust import certify
+    from bits.trust import certify
     s3, bucket = store
     group = (json.loads(approval["groups"] or "[]") or [""])[0]
     keys, token = [], None
@@ -422,7 +422,7 @@ def cli_boms(store, bid, approval):
         token = page.get("NextContinuationToken")
         if not page.get("IsTruncated") or not token:
             break
-    from bits_helpers.provenance import leaf_pipeline
+    from bits.provenance import leaf_pipeline
     runs = {}                                        # run leaf -> {arch: (key, BOM)}
     for key in sorted(k for k in keys if leaf_pipeline(k) is None):   # not a CI job's
         try:
@@ -540,8 +540,8 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
     """The rows to sign: [(arch, body bytes, fields)], computed from the set at
     its latest version and the build's store BOMs (a build of no pipeline: those
     its CLI *approval* bound, into its group). Raises Refused."""
-    from bits_helpers.trust import certify
-    from bits_helpers.trust import signatures as trust
+    from bits.trust import certify
+    from bits.trust import signatures as trust
     from .. import authz
     if pid == NO_PIPELINE:
         group = _name((json.loads(approval["groups"] or "[]") or [""])[0], "group")
@@ -655,7 +655,7 @@ def _newer_in_place(conn, settings, store, row):
 def _sign_and_write(conn, settings, store, row, sign=None, writer=None):
     """Sign the stored bytes (once: a rerun reuses the kept signature) and
     write them. The groups' checks are made again on the bytes being signed."""
-    from bits_helpers.trust import signatures as trust
+    from bits.trust import signatures as trust
     from .. import authz
     arch = _name(row["arch"], "architecture")
     body = bytes(row["manifest"])
@@ -858,7 +858,7 @@ def removal_only(settings, store, arch, body, conn=None):
     certified too: the merge then names the other). When the bytes in place do not
     verify (half written, a first manifest's too), the baseline is the newest manifest
     this database wrote for *arch*, none: empty; the sequence must follow both."""
-    from bits_helpers.trust import signatures as trust
+    from bits.trust import signatures as trust
     s3, bucket = store
     key = "%s-%s.json" % (write_prefix(settings), arch)
     trusted = trust.load_trusted_keys()
@@ -997,8 +997,8 @@ def refreshes(conn, settings, version, now):
 def compute_withdrawal(conn, settings, store, arch, version, probe=None, key_id=None):
     """The manifest of *arch* made from the set at *version* alone, and its
     certify_runs fields."""
-    from bits_helpers.trust import certify
-    from bits_helpers.trust import signatures as trust
+    from bits.trust import certify
+    from bits.trust import signatures as trust
     r = conn.execute("SELECT commit_sha FROM set_versions WHERE version = ?",
                      (version,)).fetchone()
     if r is None:
@@ -1284,7 +1284,7 @@ def _in_place(settings, store, arch):
 
 
 def _verifies(raw, sig):
-    from bits_helpers.trust import signatures as trust
+    from bits.trust import signatures as trust
     try:
         return bool(raw and sig and trust.verify_bytes(raw, json.loads(sig),
                                                        trust.load_trusted_keys()))

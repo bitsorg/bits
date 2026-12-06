@@ -97,7 +97,7 @@ class StoreTokenIssueTest(unittest.TestCase):
             _configure(BITS_STORE_TOKEN_TTL="30")
 
     def test_signed_by_the_security_proxy(self):
-        from bits_helpers.trust import signatures as trust
+        from bits.trust import signatures as trust
         key, seen = Ed25519PrivateKey.from_private_bytes(SEED), []
 
         def call(settings, fn, data, route=None, prefix=None, agent_socket=None, host=None):

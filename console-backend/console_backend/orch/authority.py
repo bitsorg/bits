@@ -8,8 +8,8 @@ community is for overall admins only."""
 from .. import authz
 
 try:
-    from bits_helpers.trust import forge as _forge
-except Exception:  # pragma: no cover - bits_helpers is on the path in every image
+    from bits.trust import forge as _forge
+except Exception:  # pragma: no cover - bits is on the path in every image
     _forge = None
 
 

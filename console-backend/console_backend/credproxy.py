@@ -135,7 +135,7 @@ def github(settings):
 
 
 def segment(settings, value):
-    """A path segment for a client that %-encodes it itself (bits_helpers'
+    """A path segment for a client that %-encodes it itself (bits'
     forge functions, which quote a group path's / as %2F): through the proxy,
     encoded once more beforehand, since the proxy decodes the path once before
     it forwards it. Unchanged without the proxy."""

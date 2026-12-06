@@ -158,7 +158,7 @@ def sources_of(settings):
     site's console docs (`console.docs`)."""
     if settings.chat_docs:
         return list(settings.chat_docs)
-    from bits_helpers import site
+    from bits import site
     return DEFAULT_SOURCES + [str(u) for u in (site.get("console.docs") or [])]
 
 

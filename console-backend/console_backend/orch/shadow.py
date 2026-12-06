@@ -479,8 +479,8 @@ def _compare(conn, row, reader, store, settings, cache_dir, build_by_arch, trust
 
 def _compare_trees(conn, pid, sha, before, new_root, old_root, job, reader, store, settings,
                    build_by_arch, trusted, probe_factory, console=None):
-    from bits_helpers.trust import certify
-    from bits_helpers.trust import signatures as trust
+    from bits.trust import certify
+    from bits.trust import signatures as trust
     build_by_arch = build_by_arch or certify.build_by_arch
     changed, archs = changed_archs(new_root, old_root)
     with db.transaction(conn):

@@ -213,7 +213,7 @@ def admin_token(settings, sub, caps, ttl=TOKEN_TTL):
     st = settings
     key = st.store_admin_token_key
     if st.store_admin_token_sign_route:
-        from bits_helpers.trust import signatures as trust  # the surrounding bits repo's
+        from bits.trust import signatures as trust  # the surrounding bits repo's
 
         def key(data):
             env = signproxy.call(st, trust.sign_bytes_via_proxy, data, route=st.store_admin_token_sign_route,

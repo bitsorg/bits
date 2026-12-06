@@ -462,7 +462,7 @@ def settle_now(conn, reader, pid):
 def _bom_facts(s3, bucket, keys):
     """arches, package count, top-level packages and publish time of a build's
     BOMs; an unreadable or non-BOM key is skipped (and logged)."""
-    from bits_helpers.cvmfs.release import get_json, is_bom
+    from bits.cvmfs.release import get_json, is_bom
     arches, packages, top, published = set(), 0, [], ""
     for key in keys:
         try:
@@ -483,7 +483,7 @@ def _bom_facts(s3, bucket, keys):
 def _index_one(conn, s3, bucket, r):
     """Read one pipeline's build index and record its builds, all in one
     transaction with indexed_ms, so a failure part way records nothing."""
-    from bits_helpers.cvmfs.release import get_json, list_keys
+    from bits.cvmfs.release import get_json, list_keys
     found = {}
     for key in list_keys(s3, bucket, "BUILDS/by-pipeline/%d/" % r["id"]):
         try:

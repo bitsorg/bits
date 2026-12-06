@@ -253,7 +253,7 @@ class RepoTest(_DB):
         self.assertTrue(chat_docs.is_repo("https://gl.test/g/bits-console"))
         self.assertFalse(chat_docs.is_repo("https://gl.test/g/p/-/raw/main/README.md"))
         self.assertFalse(chat_docs.is_repo("bitsorg/bits/README.md"))
-        with patch("bits_helpers.site.get", lambda k, d=None: ["https://gl.test/g/bits-console"]):
+        with patch("bits.site.get", lambda k, d=None: ["https://gl.test/g/bits-console"]):
             got = chat_docs.sources_of(config.Settings(env={}))
         self.assertEqual(got[-1], "https://gl.test/g/bits-console")
         self.assertIn("bitsorg/cvmfs-bits", got)

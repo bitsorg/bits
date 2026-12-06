@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""B1 skeleton tests: health endpoint + bits_helpers wiring."""
+"""B1 skeleton tests: health endpoint + bits wiring."""
 
 import unittest
 
@@ -18,7 +18,7 @@ class TestHealth(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         body = r.json()
         self.assertEqual(body["status"], "ok")
-        # bits_helpers must import in the test env (backend reuses it in B2/B3).
+        # bits must import in the test env (backend reuses it in B2/B3).
         self.assertTrue(body["bits_helpers"])
         self.assertIn("sign_proxy_configured", body)
 

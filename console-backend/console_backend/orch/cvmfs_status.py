@@ -34,7 +34,7 @@ def _built(store, keys, package):
     from a build's BOMs. A BOM
     gone from the store is passed over; any other read error is raised, so the
     build is looked at again on the next pass."""
-    from bits_helpers.cvmfs.release import build_architecture, get_json, is_bom
+    from bits.cvmfs.release import build_architecture, get_json, is_bom
     s3, bucket = store
     boms = []
     for key in keys:

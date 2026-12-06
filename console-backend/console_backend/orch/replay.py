@@ -143,7 +143,7 @@ def store_boms(conn, store, mr_docs, pid):
     whether it differs from the MR's)}, from the keys the pipeline's build
     index names (a build id is shared by every run of the same release: its
     store directory holds other pipelines' copies too)."""
-    from bits_helpers.trust import certify
+    from bits.trust import certify
     s3, bucket = store
     out, by_build = {}, {}
     for path, doc in sorted(mr_docs.items()):
@@ -211,8 +211,8 @@ def _groups(manifests):
 def key_policy(refuse):
     """bits' key policy, or the caller's refusal *refuse(reason)*: the worker
     signs nothing without a policy it can read."""
-    from bits_helpers import errors
-    from bits_helpers.trust import signatures as trust
+    from bits import errors
+    from bits.trust import signatures as trust
     try:
         policy = trust.load_key_policy()
     except errors.Refused as e:
@@ -243,7 +243,7 @@ def runs(conn, settings, console, store, sha, new_root, old_root, job, parsed, k
 
 def _runs(conn, settings, console, store, new_root, old_root, job, parsed, key_id, compute):
     from .. import authz
-    from bits_helpers.trust import signatures as trust
+    from bits.trust import signatures as trust
     if key_id is None:
         raise Missing("the CI's signed manifests do not verify against the trust anchor")
     pid, mr_docs = build_of(new_root, old_root)

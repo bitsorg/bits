@@ -703,7 +703,7 @@ async def _published_sbom(pipeline, name, build):
     if store is None:
         raise HTTPException(503, "no store configured (BITS_ORCH_STORE)")
     s3, bucket = store
-    from bits_helpers.provenance import pipeline_prefix
+    from bits.provenance import pipeline_prefix
     for leaf in (pipeline_prefix(pipeline) + name, name):     # its own, else an older build's
         key = "MANIFESTS/%s/%s" % (builds[0], leaf)
         try:

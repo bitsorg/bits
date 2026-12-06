@@ -121,7 +121,7 @@ class SetTest(_DB):
         self.assertEqual(live["lcg/x.json"]["problem"], "not JSON")
 
     def test_the_layout_problem_is_the_one_bits_has(self):
-        from bits_helpers.trust import certify
+        from bits.trust import certify
         root = os.path.join(self.dir, "repo", "manifests")
         for path in ("lcg/a.json", "lcg/sub/a.json", "a.json"):
             full = os.path.join(root, *path.split("/"))

@@ -9,8 +9,8 @@ import os
 import tempfile
 from unittest.mock import patch
 
-from bits_helpers import errors
-from bits_helpers.trust import signatures as trust
+from bits import errors
+from bits.trust import signatures as trust
 from console_backend import config
 from console_backend.orch import actions, certified, certifier, db, events
 from bearer_sessions import BearerSessions

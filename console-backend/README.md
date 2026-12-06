@@ -1,7 +1,7 @@
 # bits-console backend
 
 The relying party for manifest signing and the **only** client of the
-security-proxy. A Python/FastAPI service that reuses `bits_helpers` (`trust` for
+security-proxy. A Python/FastAPI service that reuses the `bits` package (`trust` for
 signing via the proxy, `forge`/authz for GitLab group policy). Runs on its **own
 origin** (e.g. `bits.cern.ch`), reached by the GitLab Pages frontend
 (`bits-console.web.cern.ch`); holds **no** signing key.
@@ -35,7 +35,7 @@ more addresses; it does not prevent it.
 
 ## Part of bits
 
-The backend signs, certifies and reads the store with the same `bits_helpers`
+The backend signs, certifies and reads the store with the same `bits` package
 code as the bits CLI (`trust`, `certify`, `forge`, `sync`, `cvmfs_release`), so
 the formats cannot drift apart. It is therefore not released on its own: it is
 deployed from the bits commit that bits-console pins as a submodule, and it
@@ -43,9 +43,9 @@ uses only the public functions of those modules (no `_private` helpers).
 
 ## Run / test (dev)
 
-    # from bits/console-backend, with the bits repo on the path for bits_helpers:
-    PYTHONPATH=.:.. python3 -m unittest discover -s tests
-    PYTHONPATH=.:.. uvicorn console_backend.main:app --port 8080   # /healthz
+    # from bits/console-backend, with the bits package (../src) on the path:
+    PYTHONPATH=.:../src python3 -m unittest discover -s tests
+    PYTHONPATH=.:../src uvicorn console_backend.main:app --port 8080   # /healthz
 
 ## Orchestrator
 

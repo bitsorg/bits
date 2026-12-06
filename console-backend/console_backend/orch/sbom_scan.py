@@ -257,7 +257,7 @@ def sbom_keys(conn, bid):
     """Where a build's SBOM may be: named for one pipeline that recorded it (one whose
     build was certified, else the first: a later record may be a job's claim), then
     unprefixed (an older build, or not from CI); never another pipeline's."""
-    from bits_helpers.provenance import pipeline_prefix
+    from bits.provenance import pipeline_prefix
     pids = [r["pipeline_id"] for r in conn.execute(
         "SELECT b.pipeline_id FROM builds b WHERE b.build_id = ? AND b.pipeline_id > 0"
         " ORDER BY EXISTS (SELECT 1 FROM certify_runs c WHERE c.pipeline_id = b.pipeline_id"

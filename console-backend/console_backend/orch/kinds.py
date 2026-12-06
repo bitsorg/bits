@@ -100,7 +100,7 @@ class Deps:
             key = ("keys", self.settings.orch_s3_endpoint, url)
             if key not in Deps._stores:
                 import tempfile
-                from bits_helpers.store.sync import remote_from_url
+                from bits.store.sync import remote_from_url
                 # Read only: no write store ("", not None, which the S3 backend cannot take).
                 r = remote_from_url(url, "", "", tempfile.gettempdir())
                 Deps._stores[key] = (r.s3, r.remoteStore)
