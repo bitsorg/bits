@@ -11,7 +11,7 @@ import unittest
 from argparse import Namespace
 from unittest.mock import MagicMock, patch
 
-from bits.build.run import build_work_dir, remove_build_dirs, runBuildCommand
+from bits.build.run import build_work_dir, remove_build_dirs, run_build_command
 
 ARCH = "slc7_x86-64"
 HASH = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
@@ -97,7 +97,7 @@ class RemoveBuildDirsTest(unittest.TestCase):
 
 
 class BuiltPackageCleanupTest(unittest.TestCase):
-    """runBuildCommand removes the trees once the package is built and synced,
+    """run_build_command removes the trees once the package is built and synced,
     and keeps them when the build fails (they are what one debugs)."""
 
     def setUp(self):
@@ -122,7 +122,7 @@ class BuiltPackageCleanupTest(unittest.TestCase):
              patch("bits.build.failure.detect_host_arch", return_value=ARCH), \
              patch("bits.build.run.final_sync") as sync, \
              patch("bits.monitoring.host.note_build"):
-            runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None,
+            run_build_command(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None,
                             self.dir, self.dir, None)
         return sync
 

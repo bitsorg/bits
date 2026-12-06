@@ -52,12 +52,12 @@ class NoShellTest(unittest.TestCase):
     import tarfile
     repo, out = self.git_repo(), os.path.join(self.work, "out")
     os.makedirs(out)
-    self.assertTrue(dl.downloadGit("git+file://%s?obj=main/v1" % repo, out, self.work))
+    self.assertTrue(dl.download_git("git+file://%s?obj=main/v1" % repo, out, self.work))
     with tarfile.open(os.path.join(out, "repov1.tar.gz")) as tf:
       self.assertEqual(sorted(tf.getnames()), ["repov1", "repov1/hello.txt"])
     for bad in ("main/v1;touch pwned", "main/v1$(touch pwned)", "main/--help"):
       with patch("bits.build.download.warning"):
-        self.assertFalse(dl.downloadGit("git+file://%s?obj=%s" % (repo, bad), out, self.work))
+        self.assertFalse(dl.download_git("git+file://%s?obj=%s" % (repo, bad), out, self.work))
     self.assertFalse(os.path.exists(os.path.join(self.work, "pwned")))
 
 
@@ -69,18 +69,18 @@ class NoShellTest(unittest.TestCase):
       raise OSError("offline")
     with patch("bits.build.download.urlopen", side_effect=opened):
       with self.assertRaises(OSError):
-        dl.downloadPip("pip://flask/3.1.1?output=/flask-3.1.1.tar.gz", self.work, self.work)
+        dl.download_pip("pip://flask/3.1.1?output=/flask-3.1.1.tar.gz", self.work, self.work)
     self.assertEqual(asked[-1], ("https://pypi.org/pypi/flask/json", dl.URL_TIMEOUT))
 
   def test_a_pip_source_runs_only_pip(self):
     import subprocess
     out = os.path.join(self.work, "out")
     os.makedirs(out)
-    with patch("bits.build.download.downloadUrllib2", return_value=False), \
+    with patch("bits.build.download.download_urllib2", return_value=False), \
          patch("bits.build.download.urlopen", side_effect=OSError("offline")), \
          patch("bits.build.download.warning") as warned:
       for opts in ("pip=touch pwned;pip", "pip=/bin/sh", "pip=/usr/bin/pipewire", "pip=bin/pip"):
-        self.assertFalse(dl.downloadPip("pip://flask/3.1.1?%s&pip_options=--only-binary=:all:&output=/f.tgz"
+        self.assertFalse(dl.download_pip("pip://flask/3.1.1?%s&pip_options=--only-binary=:all:&output=/f.tgz"
                                         % opts, out, self.work))
       self.assertEqual(warned.call_count, 4)
       open(os.path.join(out, "flask-3.1.1.tar.gz.downloading"), "w").close()   # download()'s sentinel
@@ -98,7 +98,7 @@ class NoShellTest(unittest.TestCase):
       with patch("subprocess.run", side_effect=run), \
            patch.dict(os.environ, {"PREPUB_API_TOKEN": "t", "PIP_INDEX_URL": "https://u:t@pypi.site/simple",
                                    "HTTPS_PROXY": "http://u:p@proxy:3128"}):
-        self.assertTrue(dl.downloadPip("pip://flask/3.1.1?pip_options=--only-binary=:all:;touch+pwned"
+        self.assertTrue(dl.download_pip("pip://flask/3.1.1?pip_options=--only-binary=:all:;touch+pwned"
                                        "&output=/flask-3.1.1.tar.gz", out, self.work))
     self.assertEqual(seen[0][:2], ["pip", "download"])
     self.assertEqual(seen[0][-2:], ["--", "flask==3.1.1"])
@@ -151,7 +151,7 @@ class UrllibTest(unittest.TestCase):
       seen.append((req.full_url, req.get_header("Authorization")))
       return io.BytesIO(b"data")
     with patch("bits.build.download.urlopen", side_effect=urlopen):
-      self.assertTrue(dl.downloadUrllib2("https://user:pw@example.org/x.tgz", self.work, self.work))
+      self.assertTrue(dl.download_urllib2("https://user:pw@example.org/x.tgz", self.work, self.work))
     self.assertEqual(seen, [("https://example.org/x.tgz", "Basic dXNlcjpwdw==")])
 
 
@@ -166,7 +166,7 @@ class UrllibTest(unittest.TestCase):
       asked.append(kw.get("timeout"))
       return Cut(b"only")
     with patch("bits.build.download.urlopen", side_effect=urlopen):
-      self.assertFalse(dl.downloadUrllib2("https://example.org/x.tgz", self.work, self.work))
+      self.assertFalse(dl.download_urllib2("https://example.org/x.tgz", self.work, self.work))
     self.assertEqual(os.listdir(self.work), [])          # no file, no .tmp left
     self.assertEqual(asked, [dl.URL_TIMEOUT])
 
@@ -187,7 +187,7 @@ class MalformedUrlTest(unittest.TestCase):
 
   def test_a_url_that_lacks_a_parameter(self):
     with self.assertRaises(dl.MalformedUrl) as raised:
-      dl.parseUrl("git://example.org/x?a=1", required=["obj"])
+      dl.parse_url("git://example.org/x?a=1", required=["obj"])
     self.assertEqual(raised.exception.message,
                      "The following parameters are missing from url "
                      "git://example.org/x?a=1: ['obj']")

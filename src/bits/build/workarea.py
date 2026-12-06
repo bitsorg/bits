@@ -34,8 +34,8 @@ FETCH_LOG_NAME = "fetch-log.txt"
 def cleanup_git_log(referenceSources):
   """Remove a stale fetch-log.txt.
 
-  You must call this function before running updateReferenceRepoSpec or
-  updateReferenceRepo any number of times. This is not done automatically, so
+  You must call this function before running update_reference_repo_spec or
+  update_reference_repo any number of times. This is not done automatically, so
   that running those functions in parallel works properly.
   """
   try:
@@ -89,7 +89,7 @@ def logged_scm(scm, package, referenceSources,
   return output
 
 
-def updateReferenceRepoSpec(referenceSources, p, spec,
+def update_reference_repo_spec(referenceSources, p, spec,
                             fetch=True, usePartialClone=True, allowGitPrompt=True,
                             wanted_refs=(), fetch_window=0):
   """
@@ -101,7 +101,7 @@ def updateReferenceRepoSpec(referenceSources, p, spec,
   @spec             : the spec of the package to be updated (an OrderedDict)
   @fetch            : whether to fetch updates: if False, only clone if not found
   """
-  spec["reference"] = updateReferenceRepo(referenceSources, p, spec, fetch,
+  spec["reference"] = update_reference_repo(referenceSources, p, spec, fetch,
                                           usePartialClone, allowGitPrompt,
                                           wanted_refs, fetch_window)
   if not spec["reference"]:
@@ -212,7 +212,7 @@ def _record_fetch(reference_repo):
   call_ignoring_oserrors(os.utime, os.path.join(reference_repo, FETCH_SENTINEL), None)
 
 
-def updateReferenceRepo(referenceSources, p, spec,
+def update_reference_repo(referenceSources, p, spec,
                         fetch=True, usePartialClone=True, allowGitPrompt=True,
                         wanted_refs=(), fetch_window=0):
   """

@@ -721,7 +721,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
             os.path.join(self.dir, "LOGS", "el9_x86-64", "build-summary.log")))
 
     def test_failure_log_paths_are_absolute(self):
-        from bits.build.run import runBuildCommand
+        from bits.build.run import run_build_command
         for builders in (1, 2):
             for devel in (False, True):
                 for override in ("", os.path.relpath(os.path.join(self.dir, "scratch"))):
@@ -748,19 +748,19 @@ class WriteFailureSummaryTest(unittest.TestCase):
                             if builders == 1:
                                 with self.assertLogs("bits", level="ERROR") as logs:
                                     with self.assertRaises(SystemExit) as exc:
-                                        runBuildCommand(sched, "zlib", {"zlib": spec}, args,
+                                        run_build_command(sched, "zlib", {"zlib": spec}, args,
                                                         "exit 7", None, self.dir, self.dir, None)
                                 self.assertEqual(exc.exception.code, 1)
                                 message = "\n".join(logs.output)
                             else:
-                                message = runBuildCommand(sched, "zlib", {"zlib": spec}, args,
+                                message = run_build_command(sched, "zlib", {"zlib": spec}, args,
                                                           "exit 7", None, self.dir, self.dir, None)
                                 self.assertEqual(sched.buildFailures[0]["log"], log_path)
                         self.assertIn("  " + log_path + "\n", message)
                         self.assertIn("error: fixture build failed", message)
 
     def test_build_nice_gives_no_cpu_shares_without_the_cpu_controller(self):
-        from bits.build.run import runBuildCommand
+        from bits.build.run import run_build_command
         for ctrls, shares in ((set(), False), ({"cpu", "memory"}, True), (None, True)):
             args = Namespace(builders=2, workDir=self.dir, debug=False, resourceMonitoring=False,
                              architecture=ARCH, docker=True, rootless_podman=True)
@@ -776,12 +776,12 @@ class WriteFailureSummaryTest(unittest.TestCase):
                  patch("bits.build.failure.detect_host_arch", return_value=ARCH), \
                  patch("bits.args._rootless_podman_controllers", return_value=ctrls), \
                  patch("bits.monitoring.host.note_build"):
-                runBuildCommand(sched, "zlib", {"zlib": spec}, args,
+                run_build_command(sched, "zlib", {"zlib": spec}, args,
                                 "podman run --rm img bash -ex /build.sh", None, self.dir, self.dir, None)
             self.assertEqual("--cpu-shares" in ran[0], shares, (ctrls, ran[0]))
 
     def test_a_failure_before_the_recipe_shows_the_script_not_an_older_log(self):
-        from bits.build.run import runBuildCommand
+        from bits.build.run import run_build_command
         args = Namespace(builders=2, workDir=self.dir, debug=False, resourceMonitoring=False,
                          architecture=ARCH)
         spec = dict(GOOD_SPEC, is_devel_pkg=False, requires=[])
@@ -801,7 +801,7 @@ class WriteFailureSummaryTest(unittest.TestCase):
              patch("bits.build.run.execute", side_effect=execute), \
              patch("bits.build.failure.detect_host_arch", return_value=ARCH), \
              patch("bits.monitoring.host.note_build"):
-            message = runBuildCommand(sched, "zlib", {"zlib": spec}, args, "exit 1", None,
+            message = run_build_command(sched, "zlib", {"zlib": spec}, args, "exit 1", None,
                                       self.dir, self.dir, None)
         self.assertNotIn("an older build's log", message)
         self.assertIn("none: the build stopped before its recipe started", message)

@@ -342,14 +342,14 @@ def _list_store_manifest_srcs(store, prefix, endpoint, work_dir):
     return []
   try:
     from urllib.parse import quote
-    from bits.build.download import downloadUrllib2
+    from bits.build.download import download_urllib2
     dest = os.path.join(work_dir, "MANIFESTS", "trust")
     os.makedirs(dest, exist_ok=True)
-    # Fresh name each call: downloadUrllib2 keeps a pre-existing file, so a fixed
+    # Fresh name each call: download_urllib2 keeps a pre-existing file, so a fixed
     # name could read a stale listing; unique name always fetches anew.
     name = "_manifest_list.%d.%s.json" % (os.getpid(), os.urandom(4).hex())
     listing = os.path.join(dest, name)
-    if not downloadUrllib2("%s/?prefix=%s&format=json" % (root, quote(prefix)),
+    if not download_urllib2("%s/?prefix=%s&format=json" % (root, quote(prefix)),
                            dest, work_dir, dest_filename=name):
       debug("could not list manifests at %s; using name construction", root)
       return []

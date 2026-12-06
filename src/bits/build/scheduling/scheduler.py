@@ -83,7 +83,7 @@ class Scheduler:
     # Add a final job, which will depend on any spawned task so that we do not
     # terminate until we are completely done.
     self.finalJobDeps = []
-    self.finalJobSpec = [self.run_serial, "final-job", self.finalJobDeps] + [self.__doLog, "Nothing else to be done, exiting."]
+    self.finalJobSpec = [self.run_serial, "final-job", self.finalJobDeps] + [self.__do_log, "Nothing else to be done, exiting."]
     self.resultsQueue.put((threading.current_thread(), self.finalJobSpec))
     self.jobs["final-job"] = {"scheduler": "serial", "deps": self.finalJobSpec, "spec": self.finalJobSpec}
     self.pendingJobs.append("final-job")
@@ -91,7 +91,7 @@ class Scheduler:
   def run(self):
     all_threads = []
     for i in range(self.parallelThreads):
-      t = Thread(target=self.__createWorker())
+      t = Thread(target=self.__create_worker())
       all_threads.append(t)
       t.daemon = True
       t.start()
@@ -105,11 +105,11 @@ class Scheduler:
       except Exception as e:  # pylint: disable=broad-except
         self.debug("critical-path scheduling unavailable, using default order (%r)" % (e,))
 
-    self.__doRescheduleParallel()
+    self.__do_reschedule_parallel()
     # Wait until all the workers are done.
     while self.parallelThreads:
       try:
-        self.__doNotifications()
+        self.__do_notifications()
         try:
           # Bounded wait so the master never blocks indefinitely.  During
           # normal operation the final-job re-queues itself continuously, so
@@ -123,7 +123,7 @@ class Scheduler:
           # still pending/running and stop -- guaranteeing the build always
           # finishes and prints its summary.
           if not any(t.is_alive() for t in all_threads):
-            self.__failStuckJobs("worker thread exited before reporting completion")
+            self.__fail_stuck_jobs("worker thread exited before reporting completion")
             break
           continue
         item[0](*item[1:])
@@ -137,15 +137,15 @@ class Scheduler:
         self.shout(self.quit)
 
     # Prune the queue.
-    self.__doNotifications ()
+    self.__do_notifications ()
     while self.resultsQueue.full():
       item = self.resultsQueue.get()
       item[0](*item[1:])
-    self.__doNotifications ()
+    self.__do_notifications ()
     return
 
   # Create a worker.
-  def __createWorker(self):
+  def __create_worker(self):
     def worker():
       while True:
         pri, taskId, item = self.workersQueue.get()
@@ -164,26 +164,26 @@ class Scheduler:
           result = s.getvalue() or ("task raised %r" % (e,))
 
         if isinstance(result, _SchedulerQuitCommand):
-          self.notifyTaskMaster(self.__releaseWorker)
+          self.notify_task_master(self.__release_worker)
           return
         self.debug(taskId + ":" + str(item[0]) + " done")
-        self.notifyMaster(self.__updateJobStatus, taskId, result)
+        self.notify_master(self.__update_job_status, taskId, result)
         if (taskId in self.jobs) and ("taskType" in self.jobs[taskId]):
           taskType = self.jobs[taskId]["taskType"]
           if self.resourceManager and taskType == "build":
-            self.notifyMaster(self.resourceManager.releaseResourcesForExternal, taskId)
-        self.notifyMaster(self.__rescheduleParallel)
+            self.notify_master(self.resourceManager.release_resources_for_external, taskId)
+        self.notify_master(self.__reschedule_parallel)
     return worker
 
-  def __doNotifications(self):
+  def __do_notifications(self):
     self.rescheduleParallel = False
     while self.notifyQueue.qsize():
       who, item = self.notifyQueue.get()
       item[0](*item[1:])
     if self.rescheduleParallel:
-      self.__doRescheduleParallel()
+      self.__do_reschedule_parallel()
 
-  def __releaseWorker(self):
+  def __release_worker(self):
     self.parallelThreads -= 1
 
   def parallel(self, taskId, deps, taskType, *spec):
@@ -260,10 +260,10 @@ class Scheduler:
     return weight
 
   # Does the rescheduling of tasks. Derived class should call it.
-  def __rescheduleParallel(self):
+  def __reschedule_parallel(self):
     self.rescheduleParallel = True
 
-  def __doRescheduleParallel(self):
+  def __do_reschedule_parallel(self):
     parallelJobs = [j for j in self.pendingJobs if self.jobs[j]["scheduler"] == "parallel"]
     # First of all clean up the pending parallel jobs from all those
     # which have broken dependencies.
@@ -278,7 +278,7 @@ class Scheduler:
     # since they might queue more parallel payloads.
     if not self.pendingJobs:
       self.shout(self.quit)
-      self.notifyTaskMaster(self.quit)
+      self.notify_task_master(self.quit)
       return
 
     # Otherwise do another round of scheduling of all the tasks. In this
@@ -311,7 +311,7 @@ class Scheduler:
         forceJobs.append(taskId)
     if bldCount>0 and buildJobs:
       if self.resourceManager:
-        buildJobs = self.resourceManager.allocResourcesForExternals(buildJobs, count=bldCount)
+        buildJobs = self.resourceManager.alloc_resources_for_externals(buildJobs, count=bldCount)
       else:
         buildJobs = buildJobs[:bldCount]
     for taskId in forceJobs + downloadJobs + buildJobs:
@@ -319,14 +319,14 @@ class Scheduler:
       if taskType in self.runningJobsCount:
         self.runningJobsCount[taskType] += 1
       transition(taskId, self.pendingJobs, self.runningJobs)
-      self.__scheduleParallel(taskId, self.jobs[taskId]["spec"], priority=self.jobs[taskId]["priority"])
+      self.__schedule_parallel(taskId, self.jobs[taskId]["spec"], priority=self.jobs[taskId]["priority"])
 
   # Move every job that is still running or pending (except the sentinel
   # final-job) into the broken set with an explanatory error.  Called by the
   # master watchdog when all worker threads have exited unexpectedly, so that
   # scheduler.errors / scheduler.brokenJobs reflect the unfinished work and the
   # caller prints a complete summary instead of the build hanging.
-  def __failStuckJobs(self, reason):
+  def __fail_stuck_jobs(self, reason):
     stuck = list(self.runningJobs) + [j for j in self.pendingJobs if j != "final-job"]
     for taskId in stuck:
       if taskId in self.runningJobs:
@@ -336,7 +336,7 @@ class Scheduler:
       self.errors.setdefault(taskId, reason)
 
   # Update the job with the result of running.
-  def __updateJobStatus(self, taskId, error):
+  def __update_job_status(self, taskId, error):
     if "taskType" in self.jobs[taskId]:
       taskType = self.jobs[taskId]["taskType"]
       if taskType in self.runningJobsCount:
@@ -348,22 +348,22 @@ class Scheduler:
     self.errors[taskId] = error
 
   # One task at the time.
-  def __scheduleParallel(self, taskId, commandSpec, priority=1):
+  def __schedule_parallel(self, taskId, commandSpec, priority=1):
     self.workersQueue.put((priority, taskId, commandSpec))
 
   # Helper to enqueue commands for all the threads.
   def shout(self, *commandSpec):
     for x in range(self.parallelThreads):
-      self.__scheduleParallel("quit-" + str(x), commandSpec)
+      self.__schedule_parallel("quit-" + str(x), commandSpec)
 
   # Helper to enqueu replies to the master thread.
-  def notifyTaskMaster(self, *commandSpec):
+  def notify_task_master(self, *commandSpec):
     self.resultsQueue.put((threading.current_thread(), commandSpec))
 
-  def notifyMaster(self, *commandSpec):
+  def notify_master(self, *commandSpec):
     self.notifyQueue.put((threading.current_thread(), commandSpec))
 
-  def forceDone(self, taskId):
+  def force_done(self, taskId):
     if taskId in self.doneJobs: return
     if not taskId in self.jobs: self.jobs[taskId]={}
     if not taskId in self.pendingJobs: self.pendingJobs.append(taskId)
@@ -388,7 +388,7 @@ class Scheduler:
       transition(taskId, self.pendingJobs, self.brokenJobs)
       self.errors[taskId] = "The following dependencies could not complete:\n%s" % "\n".join(brokenDeps)
       # Remember to do the scheduling again!
-      self.notifyMaster(self.__rescheduleParallel)
+      self.notify_master(self.__reschedule_parallel)
       return
 
     # Put back the task on the queue, since it has pending dependencies.
@@ -404,22 +404,22 @@ class Scheduler:
         s = StringIO()
         traceback.print_exc(file=s)
         result = s.getvalue()
-      self.__updateJobStatus(taskId, result)
+      self.__update_job_status(taskId, result)
     # Remember to do the scheduling again!
-    self.notifyMaster(self.__rescheduleParallel)
+    self.notify_master(self.__reschedule_parallel)
 
   # Helper method to do logging:
   def log(self, s):
     if self.logDelegate:
-      self.notifyMaster(self.logDelegate.info, s)
+      self.notify_master(self.logDelegate.info, s)
     else:
-      self.__doLog(s)
+      self.__do_log(s)
 
   def debug(self, s):
     if self.logDelegate:
-      self.notifyMaster(self.logDelegate.debug, s)
+      self.notify_master(self.logDelegate.debug, s)
     else:
-      self.__doLog(s)
+      self.__do_log(s)
 
   # Task which forces a worker to quit.
   def quit(self):
@@ -427,9 +427,9 @@ class Scheduler:
     return _SchedulerQuitCommand()
 
   # Helper for printouts.
-  def __doLog(self, s, level=0):
+  def __do_log(self, s, level=0):
     print (s)
 
   def reschedule(self):
-    self.notifyMaster(self.__rescheduleParallel)
+    self.notify_master(self.__reschedule_parallel)
 

@@ -54,7 +54,7 @@ from bits.build.reuse import (
     reuse_from_symlinks, use_installed_or_clear)
 from bits.build.progress import BuildProgress, package_info, package_label, set_package_progress
 from dataclasses import dataclass, field
-from bits.build.workarea import (logged_scm, updateReferenceRepoSpec,
+from bits.build.workarea import (logged_scm, update_reference_repo_spec,
                                    checkout_sources, fetch_window)
 try:
   from bits.monitoring.resource_monitor import run_monitor_on_command
@@ -396,7 +396,7 @@ def update_git_repos(args, specs, buildOrder):
     # Note: spec["scm"] should already be initialized before this is called
     # This function just updates the repository and fetches refs
     assert "scm" in specs[package], f"specs[{package!r}] has no scm key"
-    updateReferenceRepoSpec(args.referenceSources, package, specs[package],
+    update_reference_repo_spec(args.referenceSources, package, specs[package],
                             fetch=args.fetchRepos, allowGitPrompt=git_prompt,
                             wanted_refs=wanted_refs(specs[package]),
                             fetch_window=0 if force_fetch(args, package) else fetch_window())
@@ -466,7 +466,7 @@ def _dist_links(spec, specs, arch, work_dir, repo_type, requires_key):
   Writes ``TARS/<arch>/<repo_type>/<pkg>/<pkg>-<verrev>/`` with one symlink per
   (the package itself + its dependencies named in *requires_key*), each pointing
   at that dependency's content-addressed store tarball. Reads only the graph — no
-  S3, no filenames — so it is the pure core of ``createDistLinks``.
+  S3, no filenames — so it is the pure core of ``create_dist_links``.
 
   dist links are per-build-platform even when a package is ``shared``, so the
   tree arch is *arch* while each symlink target uses the dependency's own
@@ -485,7 +485,7 @@ def _dist_links(spec, specs, arch, work_dir, repo_type, requires_key):
     symlink(dep_tarball, target_dir)
 
 
-def createDistLinks(spec, specs, args, syncHelper, repoType, requiresType):
+def create_dist_links(spec, specs, args, syncHelper, repoType, requiresType):
   # At the point we call this function, spec has a single, definitive hash.
   # Thin wrapper over the pure graph->symlink core (kept for the existing call
   # sites' signature; syncHelper is unused — dist links come from the graph).
@@ -510,14 +510,14 @@ def reconstruct_local_layout(spec, specs, arch, work_dir):
   tarballs, and this rebuilds the version/dist symlink layout on the node from
   the resolved dependency graph instead of fetching it from S3. Pure graph ->
   symlinks — no S3 access, and it does NOT change the upload/fetch paths yet
-  (Phase 1). It reproduces what ``create_version_link`` + ``createDistLinks``
+  (Phase 1). It reproduces what ``create_version_link`` + ``create_dist_links``
   (hence the build/reuse paths) produce today.
   """
   create_version_link(spec, arch, work_dir)
   for repo_type, requires_key in DIST_LINK_TYPES:
     _dist_links(spec, specs, arch, work_dir, repo_type, requires_key)
 
-def storeHook(package, specs, defaults) -> bool:
+def store_hook(package, specs, defaults) -> bool:
   spec = specs.get(package)
   if not spec or package == f"defaults-{defaults}":
     return False
@@ -665,7 +665,7 @@ def mark_latest(spec, args, work_dir):
   call_ignoring_oserrors(create_version_link, spec, args.architecture, work_dir)
 
 
-def runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scriptDir, workDir, syncHelper):
+def run_build_command(scheduler, p, specs, args, build_command, cachedTarball, scriptDir, workDir, syncHelper):
   if getattr(args, "manifest", None) is not None:
     args.manifest.flush()   # what was recorded is on disk before a long compile
   spec = specs[p]
@@ -866,9 +866,9 @@ def final_sync(spec, specs, args, syncHelper):
   # We need to create 2 sets of links, once with the full requires,
   # once with only direct dependencies, since that's required to
   # register packages.
-  createDistLinks(spec, specs, args, syncHelper, "dist", "full_requires")
-  createDistLinks(spec, specs, args, syncHelper, "dist-direct", "requires")
-  createDistLinks(spec, specs, args, syncHelper, "dist-runtime", "full_runtime_requires")
+  create_dist_links(spec, specs, args, syncHelper, "dist", "full_requires")
+  create_dist_links(spec, specs, args, syncHelper, "dist-direct", "requires")
+  create_dist_links(spec, specs, args, syncHelper, "dist-runtime", "full_runtime_requires")
 
   # Make sure not to upload local-only packages! These might have been
   # produced in a previous run with a read-only remote store.
@@ -1018,7 +1018,7 @@ def compute_package_hashes(p, spec, specs, args, raw_architecture):
   # a single, definitive hash.
   debug("Calculating hash.")
   debug("develPkgs = %r", sorted(spec["package"] for spec in specs.values() if spec["is_devel_pkg"]))
-  storeHook(p, specs, args.defaults[0])
+  store_hook(p, specs, args.defaults[0])
   storeHashes(p, specs, considerRelocation=(
     raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH
   ))
@@ -1050,7 +1050,7 @@ def schedule_package_build(p, spec, specs, args, cfg, scheduler, syncHelper, wor
   after the dependencies built in this run and, without a tarball, its download."""
   buildTargets.append(p)
   if args.builders == 1:
-    runBuildCommand(scheduler, p, specs, args, build_command, cachedTarball, scriptDir, workDir, syncHelper)
+    run_build_command(scheduler, p, specs, args, build_command, cachedTarball, scriptDir, workDir, syncHelper)
   else:
     build_deps = ["build:%s" % d for d in specs[p]["full_requires"] if d in buildTargets]
     # When the package must be built from source, register its checkout as a
@@ -1066,7 +1066,7 @@ def schedule_package_build(p, spec, specs, args, cfg, scheduler, syncHelper, wor
                          _download_time_mode(effective_checksum_mode), syncHelper,
                          cfg.parallel_sources, raw_architecture)
       build_deps = build_deps + [fetch_id]
-    scheduler.parallel("build:%s" % p, build_deps, "build", runBuildCommand, scheduler, p, specs, args, build_command,cachedTarball, scriptDir, workDir, syncHelper)
+    scheduler.parallel("build:%s" % p, build_deps, "build", run_build_command, scheduler, p, specs, args, build_command,cachedTarball, scriptDir, workDir, syncHelper)
 
 
 def link_devel_builds(spec, args, workDir, buildWorkDir, develPrefix):
@@ -1867,7 +1867,7 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
   with DockerRunner(args.dockerImage, args.docker_extra_args, extra_env=extra_env,
                     extra_volumes=[f"{os.path.abspath(args.configDir)}:/pkgdist.bits:ro"] if args.docker else [],
                     platform=getattr(args, "dockerPlatform", None)) as getstatusoutput_docker:
-    def performPreferCheckWithTempDir(pkg, cmd):
+    def perform_prefer_check_with_temp_dir(pkg, cmd):
       with tempfile.TemporaryDirectory(prefix=f"bits_prefer_check_{pkg['package']}_") as temp_dir:
         return getstatusoutput_docker(cmd, cwd=temp_dir)
 
@@ -1883,8 +1883,8 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
                      disable                 = args.disable,
                      force_rebuild           = args.force_rebuild,
                      defaults                = args.defaults,
-                     performPreferCheck      = performPreferCheckWithTempDir,
-                     performRequirementCheck = performPreferCheckWithTempDir,
+                     performPreferCheck      = perform_prefer_check_with_temp_dir,
+                     performRequirementCheck = perform_prefer_check_with_temp_dir,
                      performValidateDefaults = lambda spec: validateDefaults(spec, args.defaults),
                      overrides               = overrides,
                      taps                    = taps,

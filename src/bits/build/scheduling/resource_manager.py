@@ -50,7 +50,7 @@ class ResourceManager:
           if self.esStats["packages"][xtype][pkg][res] > self.machineResources[res]:
             self.esStats["packages"][xtype][pkg][res] = self.machineResources[res]
 
-  def allocResourcesForExternals(self, externalsList, count=1000):
+  def alloc_resources_for_externals(self, externalsList, count=1000):
     """Return an ordered subset of *externalsList* that fits in available resources.
 
     Jobs are sorted by the configured priority metric (default: build time)
@@ -107,7 +107,7 @@ class ResourceManager:
           len(externals_ordered), ",".join(externals_ordered)))
     return externals_ordered
 
-  def releaseResourcesForExternal(self, external):
+  def release_resources_for_external(self, external):
     """Return the resources held by *external* to the machine pool."""
     if external not in self.allocated:
       return

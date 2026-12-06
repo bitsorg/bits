@@ -109,7 +109,7 @@ class TestBuildStats(unittest.TestCase):
                  "packages": {"build": {"ROOT": {"cpu": 700, "rss": 10**9, "time": 9}}},
                  "known": [], "defaults": {"cpu": [100], "rss": [10**6], "time": [1]}}
         rm = ResourceManager(stats, _FakeScheduler())
-        rm.allocResourcesForExternals(["build:ROOT"], count=1)
+        rm.alloc_resources_for_externals(["build:ROOT"], count=1)
         self.assertEqual(rm.seenPackages["build:ROOT"]["cpu"], 700)   # not the default 100
 
     def test_scheduler_build_times_match_case_insensitively(self):
@@ -130,7 +130,7 @@ class TestBuildStats(unittest.TestCase):
         path = bs.autoload_stats_path(self.dir)
         rm = ResourceManager(json.loads(Path(path).read_text()), _FakeScheduler())
         # a package present in the stats and a brand-new one (uses defaults)
-        admitted = rm.allocResourcesForExternals(
+        admitted = rm.alloc_resources_for_externals(
             ["build:root", "build:brandnew"], count=4)
         self.assertTrue(admitted)             # at least one fits an idle machine
         for name in admitted:

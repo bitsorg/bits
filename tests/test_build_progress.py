@@ -120,7 +120,7 @@ class BuildProgressTest(unittest.TestCase):
              patch.dict("os.environ", {"BITS_DIST_HASH": "0" * 40}), \
              patch("bits.monitoring.host.note_build"), \
              patch("bits.monitoring.commit_status.tick"):
-            build.runBuildCommand(None, "A", {"A": spec}, args,
+            build.run_build_command(None, "A", {"A": spec}, args,
                                   ["/bin/bash", "-c", "echo bits:stage:unpack"],
                                   "/cache/A.tar.gz", "/specs/A", "/sw", helper)
         sync.assert_called_once()

@@ -273,11 +273,11 @@ def _source_entries(spec: dict) -> list:
     return []
   try:
     from os.path import basename
-    from bits.build.download import getUrlChecksum
+    from bits.build.download import get_url_checksum
     from bits.store.sync import _source_remote_path
   except Exception:  # noqa: BLE001
     # Without these helpers the entries are written with no store path.
-    getUrlChecksum = _source_remote_path = None
+    get_url_checksum = _source_remote_path = None
   sources = spec.get("sources") or []
   result = []
   for raw in sources:
@@ -285,9 +285,9 @@ def _source_entries(spec: dict) -> list:
       continue
     url, checksum = parse_entry(raw)
     entry = {"url": url, "checksum": checksum}
-    if url and not url.startswith("file:/") and getUrlChecksum and _source_remote_path:
+    if url and not url.startswith("file:/") and get_url_checksum and _source_remote_path:
       try:
-        entry["store_path"] = _source_remote_path(getUrlChecksum(url), basename(url))
+        entry["store_path"] = _source_remote_path(get_url_checksum(url), basename(url))
       except Exception as exc:  # noqa: BLE001
         # The manifest is still valid without it: the entry has no store path.
         debug("manifest: no store path for %s: %s", url, exc)

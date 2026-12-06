@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""runBuildCommand gathers a failure's report (host, xcodebuild, log excerpt) only
+"""run_build_command gathers a failure's report (host, xcodebuild, log excerpt) only
 when the build failed: a successful package costs none of it."""
 
 import os
@@ -11,7 +11,7 @@ import unittest
 from argparse import Namespace
 from unittest.mock import MagicMock, patch
 
-from bits.build.run import runBuildCommand
+from bits.build.run import run_build_command
 
 SPEC = {"package": "zlib", "version": "v1.3.1", "revision": "1", "hash": "ab" * 20,
         "architecture": "", "is_devel_pkg": False, "requires": []}
@@ -30,7 +30,7 @@ class FailureReportTest(unittest.TestCase):
          patch("bits.build.failure.detect_host_arch", return_value="osx_arm64") as arch, \
          patch("bits.build.failure.getstatusoutput", return_value=(0, "Xcode 16\nBuild 1")) as xcode, \
          patch("bits.build.run.final_sync"), patch("bits.monitoring.host.note_build"):
-      message = runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None, work, work, None)
+      message = run_build_command(sched, "zlib", {"zlib": dict(SPEC)}, args, "true", None, work, work, None)
     return message, arch.call_count, xcode.call_count, sched.buildFailures
 
   def test_only_a_failure_is_reported(self):

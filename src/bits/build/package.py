@@ -31,7 +31,7 @@ from bits.utilities import (
 from bits.build.workarea import checkout_sources
 
 
-def writeAll(fn, txt) -> None:
+def write_all(fn, txt) -> None:
   with open(fn, "w") as f:
     f.write(txt)
 
@@ -464,7 +464,7 @@ def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _c
     # gitlab-runner 19.1.x regression — otherwise orphans the container and the
     # build keeps running). Label only; no hash impact.
     _job_id = (os.environ.get("BITS_JOB_ID") or os.environ.get("CI_JOB_ID") or "").strip()
-    # --confine-work-dir: made in runBuildCommand, when the build starts.
+    # --confine-work-dir: made in run_build_command, when the build starts.
     spec["_own_paths"] = (own_paths(_pkg_env, abspath(args.workDir))
                           if getattr(args, "confineWorkDir", False) else None)
     build_command = (
@@ -615,7 +615,7 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
   _reuse_relocations_file = ""
   if _reuse_relocations_text:
     _map_name = "reuse-relocations.tsv"
-    writeAll(join(scriptDir, _map_name), _reuse_relocations_text + "\n")
+    write_all(join(scriptDir, _map_name), _reuse_relocations_text + "\n")
     _reuse_relocations_file = join(
         abspath(init_workDir), os.path.relpath(scriptDir, abspath(args.workDir)),
         _map_name)
@@ -623,9 +623,9 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
   # can aggregate build stats once the run finishes (P3).
   if args.resourceMonitoring:
     monitoredDirs[p] = scriptDir
-  writeAll("{}/{}.sh".format(scriptDir, spec["package"]), spec["recipe"])
+  write_all("{}/{}.sh".format(scriptDir, spec["package"]), spec["recipe"])
   hook_params_locals = hook_params_exports(spec["package"], spec.get("hook_params", {}))
-  writeAll("%s/build.sh" % scriptDir, cmd_raw % {
+  write_all("%s/build.sh" % scriptDir, cmd_raw % {
     "provenance": create_provenance_info(spec["package"], specs, args),
     "initdotsh_deps": generate_initdotsh(p, specs, args.architecture, workDir=init_workDir, post_build=False,
                                          from_modules=getattr(args, "initdotshFromModules", False),

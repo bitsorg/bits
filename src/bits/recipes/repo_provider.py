@@ -60,7 +60,7 @@ from typing import Optional
 
 from bits.log import debug, info, warning, banner, dieOnError
 from bits.scm.git import Git
-from bits.build.workarea import updateReferenceRepoSpec, logged_scm
+from bits.build.workarea import update_reference_repo_spec, logged_scm
 from bits.utilities import resolve_spec_data, symlink
 from bits.recipes.reader import getGeneratedPackages, getRecipeReader, parseRecipe
 from bits.paths import checkForFilename, getConfigPaths, recipe_file_name, recipe_files
@@ -316,7 +316,7 @@ def clone_or_update_provider(
   mirror_spec = OrderedDict(spec)
   mirror_spec["scm"] = scm
   mirror_spec["is_devel_pkg"] = False
-  updateReferenceRepoSpec(
+  update_reference_repo_spec(
       reference_sources, package, mirror_spec,
       fetch=fetch_repos or has_cached_checkout,
       usePartialClone=True, allowGitPrompt=False,

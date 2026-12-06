@@ -69,7 +69,7 @@ class SwallowedErrorsTest(unittest.TestCase):
 
   def test_source_without_a_store_path(self):
     spec = {"sources": ["https://example.org/zlib-1.3.tar.gz"]}
-    with patch("bits.build.download.getUrlChecksum", side_effect=RuntimeError("bug")):
+    with patch("bits.build.download.get_url_checksum", side_effect=RuntimeError("bug")):
       entries = self._logged(lambda: manifest._source_entries(spec),
                              "no store path for https://example.org/zlib-1.3.tar.gz")
     self.assertNotIn("store_path", entries[0])

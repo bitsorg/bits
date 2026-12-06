@@ -60,13 +60,13 @@ class MirrorFetchWindowTest(unittest.TestCase):
                         ("is_devel_pkg", False), ("scm", _Scm())])
 
   def _run(self, wanted_ref, window):
-    """Returns the SCM commands updateReferenceRepo ran."""
+    """Returns the SCM commands update_reference_repo ran."""
     ran = []
     def fake_logged_scm(scm, p, refs, command, directory, prompt, **kw):
       ran.append(command[0])
       return ""
     with patch.object(workarea, "logged_scm", fake_logged_scm):
-      workarea.updateReferenceRepo(self.refs, "pkg", self._spec(),
+      workarea.update_reference_repo(self.refs, "pkg", self._spec(),
                                    wanted_refs=wanted_ref, fetch_window=window)
     return ran
 
@@ -156,7 +156,7 @@ class MirrorFetchWindowTest(unittest.TestCase):
       os.makedirs(self.mirror, exist_ok=True)
       return ""
     with patch.object(workarea, "logged_scm", fake_logged_scm):
-      workarea.updateReferenceRepo(self.refs, "pkg", self._spec(),
+      workarea.update_reference_repo(self.refs, "pkg", self._spec(),
                                    wanted_refs=("v1.0",), fetch_window=3600)
     self.assertEqual(ran, ["clone"])
     self.assertTrue(os.path.exists(os.path.join(self.mirror, workarea.FETCH_SENTINEL)))
@@ -183,7 +183,7 @@ class MirrorFetchWindowTest(unittest.TestCase):
   def test_a_failed_fetch_does_not_stamp(self):
     # Otherwise an offline run would mark the mirror current for 8 hours.
     with patch.object(workarea, "logged_scm", lambda *a, **k: None):
-      workarea.updateReferenceRepo(self.refs, "pkg", self._spec(),
+      workarea.update_reference_repo(self.refs, "pkg", self._spec(),
                                    wanted_refs=("v1.0",), fetch_window=3600)
     self.assertFalse(os.path.exists(os.path.join(self.mirror, workarea.FETCH_SENTINEL)))
 

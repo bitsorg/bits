@@ -12,7 +12,7 @@ import unittest
 from argparse import Namespace
 from unittest.mock import MagicMock, patch
 
-from bits.build.run import runBuildCommand
+from bits.build.run import run_build_command
 
 ARCH = "slc7_x86-64"
 HASH = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
@@ -46,7 +46,7 @@ class LatestLinksTest(unittest.TestCase):
              patch("bits.build.run.make_own_paths") as made, \
              patch("bits.monitoring.host.note_build"):
             spec = dict(SPEC, is_devel_pkg=devel, _own_paths=["own"] if confined else None)
-            runBuildCommand(sched, "zlib", {"zlib": spec}, args, "true", None, self.dir, self.dir, None)
+            run_build_command(sched, "zlib", {"zlib": spec}, args, "true", None, self.dir, self.dir, None)
         self.assertEqual(made.call_count, int(confined))
         return seen
 

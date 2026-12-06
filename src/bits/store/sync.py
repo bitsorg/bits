@@ -1800,7 +1800,7 @@ class Boto3RemoteSync(RemoteSync):
     # Hash-only store: the store keeps ONLY the content-addressed
     # tarball. No version-link or dist-symlink objects are written any more — the
     # local version/dist layout is reconstructed on the node from the graph
-    # (the build's create_version_link / createDistLinks) and the revision history
+    # (the build's create_version_link / create_dist_links) and the revision history
     # comes from the signed common manifest + the rev-index marker written above.
     # This removes the whole class of pointer-consistency bugs (one-sided state,
     # dist "Conflicts detected", orphan links) outright: an object either exists

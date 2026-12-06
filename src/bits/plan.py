@@ -417,14 +417,14 @@ def _foreseen(build_order, specs, args, raw_architecture, work_dir, write_store,
   as the plan will, from the *known* listings ({(arch, hash): names}) and, for
   hashes not listed yet, assuming the store has them, signed."""
   from bits.arch import SHARED_ARCH
-  from bits.build.run import storeHook
+  from bits.build.run import store_hook
   from bits.hashing import storeHashes
   store = _Assumed(known or {}, trusted)
   signed = store if trusted is not None else None
   trial, keys = copy.deepcopy(specs), []
   for p in build_order:
     spec = trial[p]
-    storeHook(p, trial, args.defaults[0])
+    store_hook(p, trial, args.defaults[0])
     storeHashes(p, trial, considerRelocation=(
       raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH))
     store.spec = spec
@@ -456,7 +456,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
   """({package: state}, packages not uploadable, whether the store was listed),
   as the build would decide. Sets each spec's hash and revision: a real build
   passes a copy of its specs, so that its own loop decides afresh."""
-  from bits.build.run import storeHook
+  from bits.build.run import store_hook
   from bits.hashing import storeHashes
   from bits.arch import SHARED_ARCH
   write_store = bool(getattr(sync_helper, "writeStore", ""))
@@ -495,7 +495,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
   states, unuploadable = {}, set()
   for p in build_order:
     spec = specs[p]
-    storeHook(p, specs, args.defaults[0])
+    store_hook(p, specs, args.defaults[0])
     storeHashes(p, specs, considerRelocation=(
       raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH))
     state, spec["hash"], spec["revision"] = classify(

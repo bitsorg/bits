@@ -197,7 +197,7 @@ class TestComputePackageHashes(unittest.TestCase):
   def hashes(self, raw_architecture, **more):
     spec = a_spec(is_devel_pkg=False, remote_hashes=["r"], local_hashes=["l"], **more)
     args = some_args(defaults=["release"])
-    with mock.patch.object(build, "storeHook") as hook, mock.patch.object(build, "storeHashes") as store:
+    with mock.patch.object(build, "store_hook") as hook, mock.patch.object(build, "storeHashes") as store:
       build.compute_package_hashes("zlib", spec, {"zlib": spec}, args, raw_architecture)
     hook.assert_called_once_with("zlib", {"zlib": spec}, "release")
     return store.call_args
@@ -315,7 +315,7 @@ class TestSchedulePackageBuild(unittest.TestCase):
     spec = a_spec(full_requires=["defaults-release", "gcc"])
     self.targets = ["gcc"] if targets is None else targets
     self.scheduler = mock.Mock()
-    with mock.patch.object(build, "runBuildCommand") as self.run:
+    with mock.patch.object(build, "run_build_command") as self.run:
       build.schedule_package_build("zlib", spec, {"zlib": spec}, some_args(builders=builders), a_cfg(),
                                    self.scheduler, mock.Mock(), "/w", "raw", self.targets,
                                    "command", tarball, "/w/SPECS", "warn")

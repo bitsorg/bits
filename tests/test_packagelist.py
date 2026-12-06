@@ -178,7 +178,7 @@ class MockReader:
 def getPackageListWithDefaults(packages, force_rebuild=(), satisfied=None, system_info=None,
                                overrides=None, defaults_meta=None):
     specs = {}   # getPackageList will mutate this
-    def performPreferCheckWithTempDir(pkg, cmd):
+    def perform_prefer_check_with_temp_dir(pkg, cmd):
       with tempfile.TemporaryDirectory(prefix=f"bits_prefer_check_{pkg['package']}_") as temp_dir:
         return getstatusoutput(cmd, cwd=temp_dir)
     return_values = getPackageList(
@@ -194,8 +194,8 @@ def getPackageListWithDefaults(packages, force_rebuild=(), satisfied=None, syste
         disable=[],
         defaults=["release"],
         # Mock recipes just run "echo" or ":", so this is safe.
-        performPreferCheck=performPreferCheckWithTempDir,
-        performRequirementCheck=performPreferCheckWithTempDir,
+        performPreferCheck=perform_prefer_check_with_temp_dir,
+        performRequirementCheck=perform_prefer_check_with_temp_dir,
         performValidateDefaults=lambda spec: (True, "", ["release"]),
         overrides=dict({"defaults-release": {}}, **(overrides or {})),
         defaults_meta=defaults_meta,

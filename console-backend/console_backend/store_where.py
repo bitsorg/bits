@@ -68,7 +68,7 @@ def looks(doc, bindings, community, url_checksum):
   """(places, questions) for the SBOM *doc*: places[ref] lists each thing kept,
   {what, url?, repo?, ask: [question indexes]}; questions are bits-store's
   {binding, under}. *bindings* are bits-store's (access view); *url_checksum*
-  is bits' getUrlChecksum (a source's folder in a sources binding)."""
+  is bits' get_url_checksum (a source's folder in a sources binding)."""
   tars = [b for b in bindings if b.get("format") == "tarballs"]
   srcs = [b for b in bindings if b.get("format") == "sources"]
   pypi = [b for b in bindings if b.get("format") == "pypi"]

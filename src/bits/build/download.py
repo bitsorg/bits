@@ -127,7 +127,7 @@ class MalformedUrl(InvalidValue):
 def format(s, **kwds):
   return s % kwds
 
-def executeWithErrorCheck(command, errorMessage):
+def execute_with_error_check(command, errorMessage):
   debug(command)
   error, output = getstatusoutput(command)
   if error:
@@ -142,7 +142,7 @@ def executeWithErrorCheck(command, errorMessage):
   return True
 
 
-def packCheckout(tempdir, dest, *exports):
+def pack_checkout(tempdir, dest, *exports):
   """ Use this helper method when download protocol is like cvs/svn/git
       where the code is checked out in a temporary directory and then tarred
       up.
@@ -163,7 +163,7 @@ def makedirs(path):
 URL_TIMEOUT = 120   # s without an answer, per connection or read
 
 
-def downloadUrllib2(source, destDir, work_dir, dest_filename=None):
+def download_urllib2(source, destDir, work_dir, dest_filename=None):
   try:
     dest = "/".join([destDir.rstrip("/"), dest_filename if dest_filename else basename(source)])
     headers={"Cache-Control": "no-cache"}
@@ -206,18 +206,18 @@ def downloadUrllib2(source, destDir, work_dir, dest_filename=None):
 
 def fetch_fresh(url, dest_dir, name, work_dir=None):
   """Download *url* to <dest_dir>/<name>, replacing any copy already there
-  (downloadUrllib2 alone keeps an existing file). Raises OSError when the
+  (download_urllib2 alone keeps an existing file). Raises OSError when the
   download fails; an older copy is then left alone, never returned."""
   os.makedirs(dest_dir, exist_ok=True)
   part = "%s.%d.%s.part" % (name, os.getpid(), os.urandom(4).hex())
   path = join(dest_dir, part)
   try:
-    downloadUrllib2(url, dest_dir, work_dir, dest_filename=part)
+    download_urllib2(url, dest_dir, work_dir, dest_filename=part)
     if not os.path.isfile(path):
       raise OSError("could not download %s" % url)
     os.replace(path, join(dest_dir, name))
   finally:
-    for left in [path] + glob(path + ".*.tmp"):      # (downloadUrllib2's own)
+    for left in [path] + glob(path + ".*.tmp"):      # (download_urllib2's own)
       if os.path.exists(left):
         unlink(left)
   return join(dest_dir, name)
@@ -334,9 +334,9 @@ def fetch_signed_manifest(src, dest_dir, work_dir=None):
 #
 # which will be used to pack only a subset of the checkout.
 
-def downloadGit(source, dest, work_dir):
-  protocol, gitroot, args = parseGitUrl(source)
-  tempdir = createTempDir(work_dir, "tmp")
+def download_git(source, dest, work_dir):
+  protocol, gitroot, args = parse_git_url(source)
+  tempdir = create_temp_dir(work_dir, "tmp")
 
   exportpath = join(tempdir, args["export"])
   if protocol=="git": protocol="https"
@@ -375,11 +375,11 @@ def downloadGit(source, dest, work_dir):
       shutil.rmtree(target)
     elif os.path.lexists(target):
       os.unlink(target)
-  return packCheckout(args["tempdir"], args["dest"], args["export"])
+  return pack_checkout(args["tempdir"], args["dest"], args["export"])
 
 
-def parseGitUrl(url):
-  protocol, gitroot, args = parseUrl(url, requestedKind="git",
+def parse_git_url(url):
+  protocol, gitroot, args = parse_url(url, requestedKind="git",
                                      defaults={"obj": "master/HEAD"})
   parts = args["obj"].rsplit("/", 1)
   if len(parts) != 2:
@@ -405,7 +405,7 @@ def parseGitUrl(url):
 
 
 
-def createTempDir(workDir, subDir):
+def create_temp_dir(workDir, subDir):
   tempdir = join(workDir, subDir)
   if not exists(tempdir):
     makedirs(tempdir)
@@ -416,11 +416,11 @@ def createTempDir(workDir, subDir):
 def sanitize(s):
   return re.sub(r"[^a-zA-Z_0-9*./-]", "", s)
 
-def getUrlChecksum(s):
-  m = md5adder(fixUrl(s).encode())
+def get_url_checksum(s):
+  m = md5adder(fix_url(s).encode())
   return m.hexdigest()
 
-def parseUrl(url, requestedKind=None, defaults={}, required=[]):
+def parse_url(url, requestedKind=None, defaults={}, required=[]):
   match = re.match("([^+:]*)([^:]*)://([^?]*)(.*)", url)
   if not match:
     raise MalformedUrl(url)
@@ -447,7 +447,7 @@ def parseUrl(url, requestedKind=None, defaults={}, required=[]):
     raise MalformedUrl(url, missingArgs)
   return protocol, server, argsDict
 
-def fixUrl(s):
+def fix_url(s):
   for x in ['no-cmssdt-cache=1', 'cmdist-generated=1']:
     if x in s:
       s = s.replace(x,'').replace("&&","&").replace("?&","?")
@@ -455,7 +455,7 @@ def fixUrl(s):
       if s.endswith('?'): s=s[:-1]
   return s
 
-def downloadPip(source, dest, work_dir):
+def download_pip(source, dest, work_dir):
   # Valid PIP URL formats are
   # pip://package/version?[pip_options=downloadOptions&][pip=pip_command&][pip_package=package&]output=/tarbalname
   # pip://package/version/tarbalname
@@ -469,7 +469,7 @@ def downloadPip(source, dest, work_dir):
   for tar_name in tar_names:
     pypi_file = '{}-{}.tar.gz'.format(tar_name, pkg[1].strip())
     pypi_url = 'https://pypi.io/packages/source/{}/{}/{}'.format(pack[0], pack, pypi_file)
-    if downloadUrllib2(pypi_url, dest, work_dir, dest_filename=filename):
+    if download_urllib2(pypi_url, dest, work_dir, dest_filename=filename):
       return
   pack = pack + '==' + pkg[1].strip()
   pip_opts = "--no-deps --no-binary=:all:"
@@ -507,7 +507,7 @@ def downloadPip(source, dest, work_dir):
           url=file["url"]
     if url is not None:
       debug("Found source on pypi - downloading")
-      return downloadUrllib2(url, dest, work_dir, dest_filename=filename)
+      return download_urllib2(url, dest, work_dir, dest_filename=filename)
 
   if not '--no-deps' in pip_opts: pip_opts = '--no-deps ' + pip_opts
   if not '--no-cache-dir' in pip_opts: pip_opts = '--no-cache-dir ' + pip_opts
@@ -531,20 +531,20 @@ def downloadPip(source, dest, work_dir):
     rename(join(dest, got[0]), join(dest, filename))      # as `mv *.* NAME` did
   return exists(join(dest, filename))
 
-def downloadFile(source, dest, work_dir):
+def download_file(source, dest, work_dir):
   # str.removeprefix is Python >= 3.9; CI still runs 3.8.
   path = source[len("file:/"):] if source.startswith("file:/") else source
   shutil.copy(path, dest)
   return
 
 downloadHandlers = {
-    "http": downloadUrllib2,
-    "https": downloadUrllib2,
-    "ftp": downloadUrllib2,
-    "ftps": downloadUrllib2,
-    "git": downloadGit,
-    "pip": downloadPip,
-    "file": downloadFile
+    "http": download_urllib2,
+    "https": download_urllib2,
+    "ftp": download_urllib2,
+    "ftps": download_urllib2,
+    "git": download_git,
+    "pip": download_pip,
+    "file": download_file
 }
 
 
@@ -601,10 +601,10 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
   """
   noCmssdtCache = True if 'no-cmssdt-cache=1' in source else False
   isCmsdistGenerated = True if 'cmdist-generated=1' in source else False
-  source = fixUrl(source)
+  source = fix_url(source)
   if source.startswith("file:/"):
     return _copy_local_source(source, dest, checksum, enforce_mode)
-  url_checksum = getUrlChecksum(source)
+  url_checksum = get_url_checksum(source)
   keyed_url = source    # the URL url_checksum is of, for a store to fetch
 
   # Syntactic sugar to allow the following urls for tag collector:

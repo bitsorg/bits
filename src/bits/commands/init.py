@@ -13,7 +13,7 @@ from bits.scm.git import git, Git
 from bits.log import banner, debug, dieOnError, error, info, warning
 from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults, incompatibleFlavorDefaults
 from bits.recipes.packages import getPackageList
-from bits.build.workarea import updateReferenceRepoSpec
+from bits.build.workarea import update_reference_repo_spec
 from bits.commands.shared_options import add_dry_run_help
 from bits.commands import use as bits_use
 import copy
@@ -357,7 +357,7 @@ def bits_init(args):
     p["ver"] = p["ver"] if p["ver"] else spec.get("tag", spec["version"])
     debug("cloning %s%s for development", spec["package"], " version "+p["ver"] if p["ver"] else "")
 
-    updateReferenceRepoSpec(args.referenceSources, spec["package"], spec, True, False)
+    update_reference_repo_spec(args.referenceSources, spec["package"], spec, True, False)
 
     cmd = ["clone", "--origin", "upstream", spec["source"],
            "--reference", join(args.referenceSources, spec["package"].lower())]

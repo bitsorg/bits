@@ -29,7 +29,7 @@ class TestRemoteReuse(unittest.TestCase):
                                   ([], ("local1", "cc"))]:
             with self.subTest(records=records), \
                  patch.object(build, "log_current_package"), \
-                 patch.object(build, "storeHook"), \
+                 patch.object(build, "store_hook"), \
                  patch.object(build, "storeHashes"), \
                  patch.object(build.os, "listdir", return_value=[link]), \
                  patch.object(build.os.path, "isfile", return_value=True), \

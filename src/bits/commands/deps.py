@@ -153,7 +153,7 @@ def bits_deps(args, parser):
   _prov = dict(
       config_dir        = args.configDir,
       work_dir          = _work_dir,
-      # updateReferenceRepo() does os.path.abspath() on this, so it must be a
+      # update_reference_repo() does os.path.abspath() on this, so it must be a
       # path, never None — mirror build's "%(workDir)s/MIRROR" default (the deps
       # parser doesn't define --reference-sources).
       reference_sources = getattr(args, "referenceSources", None) or os.path.join(_work_dir, "MIRROR"),

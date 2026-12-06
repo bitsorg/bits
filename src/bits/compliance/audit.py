@@ -319,7 +319,7 @@ def _recipe_source_prefixes(recipes_dir, rec, restricted):
   resolve rather than guessing) to the store's checksum-addressed
   ``SOURCES/cache/<h2>/<url_md5>/`` prefix. Returns ``(prefixes, unresolved)``.
   """
-  from bits.build.download import getUrlChecksum
+  from bits.build.download import get_url_checksum
   url_re = re.compile(r"^(source|version|tag|package):[ \t]*(.*?)[ \t]*$", re.M)
   prefixes, unresolved = [], []
   for pkg in sorted(restricted):
@@ -358,7 +358,7 @@ def _recipe_source_prefixes(recipes_dir, rec, restricted):
         continue
       if url.startswith(("git://", "git+")) or url.endswith(".git"):
         continue                       # git sources are not archived here
-      h = getUrlChecksum(url)
+      h = get_url_checksum(url)
       prefixes.append(("SOURCES/cache/%s/%s/" % (h[:2], h), name))
   return prefixes, unresolved
 

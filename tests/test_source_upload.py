@@ -8,7 +8,7 @@ import os
 import unittest
 import unittest.mock
 
-from bits.build.download import getUrlChecksum
+from bits.build.download import get_url_checksum
 from bits.store.source_upload import SourceUploadError, add_source
 
 from test_bits_store_sync import StandIn, Store
@@ -24,7 +24,7 @@ class AddSourceTest(StandIn):
     self.file = os.path.join(self.tmp.name, "downloaded.tar.gz")
     with open(self.file, "wb") as f:
       f.write(DATA)
-    h = getUrlChecksum(URL)
+    h = get_url_checksum(URL)
     self.key = "sources/archives/%s/%s/jdk-21_linux-x64_bin.tar.gz" % (h[:2], h)
 
   def add(self, entry=URL, **kw):

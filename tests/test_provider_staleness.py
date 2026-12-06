@@ -75,7 +75,7 @@ class TestProviderStalenessCheck(unittest.TestCase):
 
     # ── Core staleness-check behaviour ────────────────────────────────────
 
-    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.update_reference_repo_spec")
     @patch("bits.recipes.repo_provider.logged_scm")
     @patch("bits.recipes.repo_provider.Git")
     def test_mirror_always_refreshed_when_cache_exists(
@@ -94,16 +94,16 @@ class TestProviderStalenessCheck(unittest.TestCase):
         clone_or_update_provider(spec, self.work_dir, self.ref_dir,
                                  fetch_repos=False)
 
-        # updateReferenceRepoSpec must have been called with fetch=True
+        # update_reference_repo_spec must have been called with fetch=True
         mock_update_ref.assert_called_once()
         _, kwargs = mock_update_ref.call_args
         self.assertTrue(
             kwargs.get("fetch", False),
-            "updateReferenceRepoSpec was NOT called with fetch=True despite "
+            "update_reference_repo_spec was NOT called with fetch=True despite "
             "an existing cached checkout",
         )
 
-    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.update_reference_repo_spec")
     @patch("bits.recipes.repo_provider.logged_scm")
     @patch("bits.recipes.repo_provider.Git")
     def test_no_cache_respects_fetch_repos_false(
@@ -124,11 +124,11 @@ class TestProviderStalenessCheck(unittest.TestCase):
         _, kwargs = mock_update_ref.call_args
         self.assertFalse(
             kwargs.get("fetch", True),
-            "updateReferenceRepoSpec should NOT fetch when fetch_repos=False "
+            "update_reference_repo_spec should NOT fetch when fetch_repos=False "
             "and no cached checkout exists",
         )
 
-    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.update_reference_repo_spec")
     @patch("bits.recipes.repo_provider.logged_scm")
     @patch("bits.recipes.repo_provider.Git")
     def test_no_cache_with_fetch_repos_true_fetches(
@@ -150,7 +150,7 @@ class TestProviderStalenessCheck(unittest.TestCase):
 
     # ── New-version detection ──────────────────────────────────────────────
 
-    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.update_reference_repo_spec")
     @patch("bits.recipes.repo_provider.logged_scm")
     @patch("bits.recipes.repo_provider.Git")
     def test_upstream_update_triggers_new_clone(
@@ -184,7 +184,7 @@ class TestProviderStalenessCheck(unittest.TestCase):
         with open(marker) as fh:
             self.assertEqual(fh.read().strip(), new_commit)
 
-    @patch("bits.recipes.repo_provider.updateReferenceRepoSpec")
+    @patch("bits.recipes.repo_provider.update_reference_repo_spec")
     @patch("bits.recipes.repo_provider.logged_scm")
     @patch("bits.recipes.repo_provider.Git")
     def test_cache_hit_still_skips_clone_when_hash_unchanged(

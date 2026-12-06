@@ -68,7 +68,7 @@ class TestNiceLadder(unittest.TestCase):
         self.assertEqual(sorted(levels), [0, 5])
 
     def test_command_wrapping_is_valid_shell(self):
-        # mirror the native wrapping done in runBuildCommand
+        # mirror the native wrapping done in run_build_command
         cmd = "env A=b bash -e -x /work/build.sh 2>&1"
         wrapped = "nice -n %d /bin/sh -c %s" % (10, shlex.quote(cmd))
         # the quoted payload round-trips back to the original command
@@ -97,7 +97,7 @@ class TestCpuShares(unittest.TestCase):
         self.assertGreaterEqual(cpu_shares_for_nice(100), 2)
 
     def test_injection_into_docker_run(self):
-        # mirror the re.subn injection in runBuildCommand
+        # mirror the re.subn injection in run_build_command
         cmd = ("docker run --rm --entrypoint= --user 1:1 -v /w:/w "
                "img bash -ex /build.sh")
         shares = cpu_shares_for_nice(5)

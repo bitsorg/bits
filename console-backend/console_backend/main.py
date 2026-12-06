@@ -877,7 +877,7 @@ async def store_admin_sbom(pipeline: int, request: Request, build: str = ""):
     raise HTTPException(502, "build %s's SBOM is not a JSON object" % bid)
   row = await run_in_threadpool(orch_api._read, lambda conn: conn.execute(
       "SELECT community FROM builds WHERE pipeline_id = ? AND build_id = ?", (pipeline, bid)).fetchone())
-  from bits.build.download import getUrlChecksum  # the surrounding bits repo's
+  from bits.build.download import get_url_checksum  # the surrounding bits repo's
   url, sub = settings.store_admin_url, "admin:" + data["user"]
   # a token per question: one with POST is refused whole by a bits-store before 0.8.8
   sign = lambda caps: _sign_store_token(sub, "admin", caps, store_admin.TOKEN_TTL, "admin",
@@ -886,7 +886,7 @@ async def store_admin_sbom(pipeline: int, request: Request, build: str = ""):
   def ask():
     _, access = store_admin.get(url, "access", [], sign([("GET", "/_admin/access")]))
     bindings = [b for b in access.get("bindings") or [] if isinstance(b, dict) and isinstance(b.get("prefix"), str)]
-    places, questions = store_where.looks(doc, bindings, row["community"] if row else "", getUrlChecksum)
+    places, questions = store_where.looks(doc, bindings, row["community"] if row else "", get_url_checksum)
     if len(questions) > store_where.PLACES_MAX:
       raise HTTPException(413, "build %s's SBOM asks about more than %d places" % (bid, store_where.PLACES_MAX))
     found = []

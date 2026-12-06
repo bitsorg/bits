@@ -333,7 +333,7 @@ class TestDownloadChecksum(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     @patch("bits.build.download.check_file")
-    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     @patch("bits.build.download.makedirs")
     def test_checksum_passed_to_check_file(self, _mkd, _exec, mock_check):
         # Simulate a cache hit so no real network call happens.
@@ -345,7 +345,7 @@ class TestDownloadChecksum(unittest.TestCase):
         with patch("bits.build.download.abspath", return_value=self.tmp), \
              patch("bits.build.download.join", side_effect=os.path.join), \
              patch("bits.build.download.exists", return_value=True), \
-             patch("bits.build.download.getUrlChecksum", return_value="XX" * 2):
+             patch("bits.build.download.get_url_checksum", return_value="XX" * 2):
             from bits.build.download import download
             download("https://example.com/foo.tar.gz", self.tmp, self.tmp,
                      checksum="sha256:abc123", enforce_mode="warn")
@@ -356,13 +356,13 @@ class TestDownloadChecksum(unittest.TestCase):
         self.assertEqual(passed_mode, "warn")
 
     @patch("bits.build.download.check_file")
-    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     @patch("bits.build.download.makedirs")
     def test_no_checksum_passes_none(self, _mkd, _exec, mock_check):
         with patch("bits.build.download.abspath", return_value=self.tmp), \
              patch("bits.build.download.join", side_effect=os.path.join), \
              patch("bits.build.download.exists", return_value=True), \
-             patch("bits.build.download.getUrlChecksum", return_value="XX" * 2), \
+             patch("bits.build.download.get_url_checksum", return_value="XX" * 2), \
              patch("shutil.copy"):                          # the file exists only as mocked
             from bits.build.download import download
             download("https://example.com/foo.tar.gz", self.tmp, self.tmp)

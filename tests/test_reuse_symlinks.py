@@ -78,7 +78,7 @@ class DeploymentSelectionTest(unittest.TestCase):
             raw_architecture=self.arch, develPackageBranch="", defaultsMeta={},
             buildTargets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
             specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits.build.run.storeHook"), patch("bits.build.run.storeHashes"), \
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.storeHashes"), \
              patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
         local = self.work / "share/cms/data-example/V00-03-00"
@@ -109,7 +109,7 @@ class DeploymentSelectionTest(unittest.TestCase):
             mainPackage=spec["package"], raw_architecture=self.arch, develPackageBranch="",
             defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
             cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits.build.run.storeHook"), patch("bits.build.run.storeHashes"), \
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.storeHashes"), \
              patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
         entry, = manifest.packages()
@@ -132,7 +132,7 @@ class DeploymentSelectionTest(unittest.TestCase):
             mainPackage=spec["package"], raw_architecture=self.arch, develPackageBranch="",
             defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
             cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits.build.run.storeHook"), patch("bits.build.run.storeHashes"), \
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.storeHashes"), \
              patch("bits.build.run.log_current_package"), patch.dict(os.environ, {"BITS_PATH": ""}):
             build_one_package(spec["package"], ctx)
         local = self.work / "share/cms/data-example/V00-03-00"
@@ -158,7 +158,7 @@ class DeploymentSelectionTest(unittest.TestCase):
             raw_architecture=self.arch, develPackageBranch="", defaultsMeta={},
             buildTargets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
             specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits.build.run.storeHook"), patch("bits.build.run.storeHashes"), \
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.storeHashes"), \
              patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
         self.assertFalse(local.is_symlink())
@@ -218,7 +218,7 @@ class DeploymentSelectionTest(unittest.TestCase):
             raw_architecture=self.arch, develPackageBranch="", defaultsMeta={},
             buildTargets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
             specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits.build.run.storeHook"), patch("bits.build.run.storeHashes"), \
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.storeHashes"), \
              patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
         self.assertTrue(spec["reuse_symlinked"])
@@ -299,7 +299,7 @@ class DeploymentSelectionTest(unittest.TestCase):
         args = SimpleNamespace(defaults=["release"], architecture=self.arch)
         for trusted, state in (({}, plan.BUILD), (certified, plan.SYMLINK)):
             spec = dict(self.spec)
-            with patch("bits.build.run.storeHook"), patch("bits.hashing.storeHashes"), \
+            with patch("bits.build.run.store_hook"), patch("bits.hashing.storeHashes"), \
                  patch.object(plan, "_overlay_predicate", lambda cfg: None):
                 states, _, _ = plan.plan([spec["package"]], {spec["package"]: spec}, args,
                                          str(self.work), NoRemoteSync(), self.arch, cfg,
@@ -323,7 +323,7 @@ class DeploymentSelectionTest(unittest.TestCase):
                               build_local=[], require_signed_reuse=False)
         args = SimpleNamespace(defaults=["release"], architecture=self.arch)
         spec = dict(self.spec)
-        with patch("bits.build.run.storeHook"), patch("bits.hashing.storeHashes"), \
+        with patch("bits.build.run.store_hook"), patch("bits.hashing.storeHashes"), \
              patch.object(plan, "_overlay_predicate", lambda cfg: None):
             states, _, _ = plan.plan([spec["package"]], {spec["package"]: spec}, args,
                                      str(self.work), Store(), self.arch, cfg, None)
@@ -349,7 +349,7 @@ class DeploymentSelectionTest(unittest.TestCase):
                 mainPackage=spec["package"], raw_architecture=self.arch, develPackageBranch="",
                 defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
                 cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
-            with patch("bits.build.run.storeHook"), patch("bits.build.run.storeHashes"), \
+            with patch("bits.build.run.store_hook"), patch("bits.build.run.storeHashes"), \
                  patch("bits.build.run.log_current_package"), \
                  patch("bits.build.reuse.trusted_reuse_index", return_value={"k": "v"}), \
                  patch("bits.build.reuse_symlinks.select_symlink_package", select), \
@@ -685,7 +685,7 @@ class ReuseSymlinksTest(unittest.TestCase):
             mainPackage="gcc", raw_architecture=self.arch, develPackageBranch="",
             defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
             cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits.build.run.storeHook"), \
+        with patch("bits.build.run.store_hook"), \
              patch("bits.build.run.storeHashes"), \
              patch("bits.build.run.log_current_package"), \
              patch("bits.cvmfs.importer.overlay_reuse_module", return_value="gcc/14-hash"):

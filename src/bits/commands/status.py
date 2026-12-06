@@ -235,7 +235,7 @@ def bits_status(args, parser) -> None:
   # Deferred heavy imports (build/run.py pulls in jinja2, analytics, etc.)
   from bits.build.run import (
       _apply_pip_build, _apply_source_mode, _pip_build, _source_mode,
-      hash_local_changes, prepare_hash_inputs, storeHook)
+      hash_local_changes, prepare_hash_inputs, store_hook)
   from bits.build.options import defaults_store_url
   from bits.hashing import storeHashes
   from bits.build.config import BuildConfig
@@ -424,7 +424,7 @@ def bits_status(args, parser) -> None:
         and spec.get("architecture") != SHARED_ARCH
     )
     try:
-      storeHook(p, specs, args.defaults[0])
+      store_hook(p, specs, args.defaults[0])
       storeHashes(p, specs, considerRelocation=consider_relocation)
       debug("Status hashes for %s: remote %s; local %s", p,
             spec.get("remote_revision_hash", "?"),

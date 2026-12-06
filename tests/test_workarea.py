@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import call, patch, MagicMock  # In Python 3, mock is built-in
 from collections import OrderedDict
 
-from bits.build.workarea import updateReferenceRepoSpec, _apply_patches, _extract_source_archives
+from bits.build.workarea import update_reference_repo_spec, _apply_patches, _extract_source_archives
 from bits.scm.git import Git
 
 
@@ -84,7 +84,7 @@ class WorkareaTestCase(unittest.TestCase):
         """
         mock_exists.return_value = True
         spec = MOCK_SPEC.copy()
-        updateReferenceRepoSpec(referenceSources="sw/MIRROR", p="AliRoot",
+        update_reference_repo_spec(referenceSources="sw/MIRROR", p="AliRoot",
                                 spec=spec, fetch=True)
         mock_exists.assert_any_call("%s/sw/MIRROR/aliroot" % getcwd())
         mock_makedirs.assert_called_with("%s/sw/MIRROR" % getcwd(), exist_ok=True)
@@ -104,7 +104,7 @@ class WorkareaTestCase(unittest.TestCase):
             __enter__=lambda *args, **kw: MagicMock(
                 write=lambda output: self.assertEqual(output, "sentinel output")))
         spec = MOCK_SPEC.copy()
-        updateReferenceRepoSpec(referenceSources="sw/MIRROR", p="AliRoot",
+        update_reference_repo_spec(referenceSources="sw/MIRROR", p="AliRoot",
                                 spec=spec, fetch=True)
         mock_exists.assert_any_call("%s/sw/MIRROR/aliroot" % getcwd())
         mock_exists.assert_has_calls([])
@@ -125,7 +125,7 @@ class WorkareaTestCase(unittest.TestCase):
         mock_git.return_value = 128, "fatal: unable to access"
         spec = MOCK_SPEC.copy()
         with self.assertLogs(level="WARNING") as logs:
-            updateReferenceRepoSpec(referenceSources="sw/MIRROR", p="AliRoot",
+            update_reference_repo_spec(referenceSources="sw/MIRROR", p="AliRoot",
                                     spec=spec, fetch=True)
         self.assertEqual(spec.get("reference"), "%s/sw/MIRROR/aliroot" % getcwd())
         self.assertIn("using the commits its mirror already has", "\n".join(logs.output))
@@ -144,7 +144,7 @@ class WorkareaTestCase(unittest.TestCase):
                 write=lambda output: self.assertEqual(output, "sentinel output")))
         spec = MOCK_SPEC.copy()
         spec["ref_match_rule"] = ["+refs/heads/master:refs/heads/master"]
-        updateReferenceRepoSpec(referenceSources="sw/MIRROR", p="AliRoot",
+        update_reference_repo_spec(referenceSources="sw/MIRROR", p="AliRoot",
                                 spec=spec, fetch=True)
         mock_exists.assert_any_call("%s/sw/MIRROR/aliroot" % getcwd())
         mock_makedirs.assert_called_with("%s/sw/MIRROR" % getcwd(), exist_ok=True)
@@ -161,7 +161,7 @@ class WorkareaTestCase(unittest.TestCase):
         """Check nothing is fetched when mirror directory isn't writable."""
         mock_exists.side_effect = lambda path: not path.endswith("/aliroot")
         spec = MOCK_SPEC.copy()
-        updateReferenceRepoSpec(referenceSources="sw/MIRROR", p="AliRoot",
+        update_reference_repo_spec(referenceSources="sw/MIRROR", p="AliRoot",
                                 spec=spec, fetch=True)
         mock_exists.assert_any_call("%s/sw/MIRROR/aliroot" % getcwd())
         mock_makedirs.assert_called_with("%s/sw/MIRROR" % getcwd(), exist_ok=True)
@@ -178,7 +178,7 @@ class WorkareaTestCase(unittest.TestCase):
         mock_git.return_value = 0, ""
         mock_exists.side_effect = lambda path: not path.endswith("/aliroot")
         spec = MOCK_SPEC.copy()
-        updateReferenceRepoSpec(referenceSources="sw/MIRROR", p="AliRoot",
+        update_reference_repo_spec(referenceSources="sw/MIRROR", p="AliRoot",
                                 spec=spec, fetch=True)
         mock_exists.assert_any_call("%s/sw/MIRROR/aliroot" % getcwd())
         mock_makedirs.assert_called_with("%s/sw/MIRROR" % getcwd(), exist_ok=True)
@@ -201,7 +201,7 @@ class WorkareaTestCase(unittest.TestCase):
         # The mirror dir exists, but the bare-repo markers do not.
         mock_exists.side_effect = lambda p: not (p.endswith("/HEAD") or p.endswith("/objects"))
         spec = MOCK_SPEC.copy()
-        updateReferenceRepoSpec(referenceSources="sw/MIRROR", p="AliRoot",
+        update_reference_repo_spec(referenceSources="sw/MIRROR", p="AliRoot",
                                 spec=spec, fetch=True)
         mock_rmtree.assert_called_once_with("%s/sw/MIRROR/aliroot" % getcwd(),
                                             ignore_errors=True)

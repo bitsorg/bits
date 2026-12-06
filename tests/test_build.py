@@ -1024,7 +1024,7 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
             except OSError:
                 return "0"
 
-        with patch("bits.build.run.storeHook"), \
+        with patch("bits.build.run.store_hook"), \
              patch("bits.build.run.log_current_package"), \
              patch("bits.build.run.readHashFile", side_effect=read_hash), \
              patch("bits.build.reuse.readHashFile", side_effect=read_hash), \

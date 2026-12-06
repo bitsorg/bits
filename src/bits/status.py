@@ -41,7 +41,7 @@ from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults
 from bits.arch import compute_combined_arch, compute_own_hash_arch, effective_arch
 from bits.cmd import DockerRunner
 from bits.store.rev_index import REVISION_TOKEN_PATTERN
-from bits.build.workarea import updateReferenceRepoSpec
+from bits.build.workarea import update_reference_repo_spec
 
 # NOTE: bits.build.run is imported lazily inside resolve_specs() to avoid pulling
 # in jinja2, analytics, and other heavy initialisation at import time (which
@@ -140,7 +140,7 @@ def _fetch_refs_with_clone(spec: dict, reference_sources: str,
   The default (unless --no-fetch-repos); equivalent to what bits_build does.
   """
   try:
-    updateReferenceRepoSpec(reference_sources, package, spec,
+    update_reference_repo_spec(reference_sources, package, spec,
                             fetch=True, allowGitPrompt=False)
     scm = spec.get("scm", Git())
     ref_repo = spec.get("reference", "")

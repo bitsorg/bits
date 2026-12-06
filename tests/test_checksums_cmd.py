@@ -365,12 +365,12 @@ class TestBuildWriteChecksums(unittest.TestCase):
     merging into the existing file."""
 
     def setUp(self):
-        from bits.build.download import getUrlChecksum
+        from bits.build.download import get_url_checksum
         self.tmp = tempfile.mkdtemp()
         self.work = os.path.join(self.tmp, "sw")
         self.pkgdir = os.path.join(self.tmp, "repo.bits")
         self.url = URL + "p-1.tar.gz"
-        h = getUrlChecksum(self.url)
+        h = get_url_checksum(self.url)
         _w(os.path.join(self.work, "SOURCES", "cache", h[:2], h, "p-1.tar.gz"), "abc")
         _w(os.path.join(self.pkgdir, "patches", "fix.patch"), "abc")
         _w(os.path.join(self.pkgdir, "checksums", "p.checksum"),
@@ -478,10 +478,10 @@ class TestSmallerPoints(unittest.TestCase):
     def test_build_write_goes_to_the_profile_repo_and_skips_known(self):
         from unittest.mock import MagicMock
         from bits.build.checksums import _write_checksums_for_spec
-        from bits.build.download import getUrlChecksum
+        from bits.build.download import get_url_checksum
         recipes, stack, work = (os.path.join(self.tmp, x) for x in ("lcg", "stack", "sw"))
         for name in ("p-1.tgz", "p-2.tgz"):
-            h = getUrlChecksum(URL + name)
+            h = get_url_checksum(URL + name)
             _w(os.path.join(work, "SOURCES", "cache", h[:2], h, name), "abc")
         _w(os.path.join(recipes, "patches", "fix.patch"), "abc")
         abc = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

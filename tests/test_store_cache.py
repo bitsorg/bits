@@ -146,7 +146,7 @@ class RoundsTest(unittest.TestCase):
     store.remoteStore = "b3://store"
     args = SimpleNamespace(defaults=["release"], architecture=ARCH)
     cfg = SimpleNamespace(require_signed_reuse=False, fetch_build_requires=False)
-    with patch("bits.build.run.storeHook"), \
+    with patch("bits.build.run.store_hook"), \
          patch("bits.hashing.storeHashes", hashes), \
          patch.object(plan, "_overlay_predicate", lambda cfg: None):
       states, _, _ = plan.plan(["zlib", "curl"], specs, args, tmp.name, store, "slc9", cfg, None)
@@ -163,7 +163,7 @@ class RoundsTest(unittest.TestCase):
     cfg.require_signed_reuse = True
     for run in (1, 2):
       del calls[:]
-      with patch("bits.build.run.storeHook"), \
+      with patch("bits.build.run.store_hook"), \
            patch("bits.hashing.storeHashes", hashes), \
            patch.object(plan, "_overlay_predicate", lambda cfg: None):
         states, _, _ = plan.plan(["zlib", "curl"], specs, args, tmp.name, store, "slc9", cfg,

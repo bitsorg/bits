@@ -12,7 +12,7 @@ import unittest
 from argparse import Namespace
 from unittest.mock import MagicMock, patch
 
-from bits.build.run import runBuildCommand
+from bits.build.run import run_build_command
 
 SPEC = {"package": "zlib", "version": "v1.3.1", "revision": "1", "hash": "ab" * 20,
         "architecture": "", "is_devel_pkg": False, "requires": []}
@@ -32,7 +32,7 @@ class NativeBuildEnvTest(unittest.TestCase):
                                  "BITS_STORE_TOKEN": "s3cr"}), \
          patch("bits.build.failure.detect_host_arch", return_value="el9"), \
          patch("bits.monitoring.host.note_build"):
-      runBuildCommand(sched, "zlib", {"zlib": dict(SPEC)}, args, command, None, work, work, None)
+      run_build_command(sched, "zlib", {"zlib": dict(SPEC)}, args, command, None, work, work, None)
     with open(out) as f:
       return f.read()
 

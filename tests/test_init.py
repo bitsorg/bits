@@ -151,7 +151,7 @@ class InitTestCase(unittest.TestCase):
     @patch("bits.paths.exists")
     @patch("bits.commands.init.os")
     @patch("bits.commands.init.git")
-    @patch("bits.commands.init.updateReferenceRepoSpec")
+    @patch("bits.commands.init.update_reference_repo_spec")
     @patch("bits.recipes.reader.open")
     @patch("bits.commands.init.readDefaults")
     def test_doRealInit(self, mock_read_defaults, mock_open, mock_update_reference, mock_git, mock_os, mock_exists, mock_path,  mock_info, mock_banner) -> None:

@@ -28,7 +28,7 @@ try:
 except ImportError:
     _HAVE_BOTOCORE = False
 from bits.store.sync import _source_remote_path
-from bits.build.download import download, getUrlChecksum, fixUrl
+from bits.build.download import download, get_url_checksum, fix_url
 
 
 # ---------------------------------------------------------------------------
@@ -37,7 +37,7 @@ from bits.build.download import download, getUrlChecksum, fixUrl
 
 TEST_URL = "https://example.com/releases/libfoo-1.2.tar.gz"
 TEST_FILENAME = "libfoo-1.2.tar.gz"
-TEST_URL_HASH = getUrlChecksum(TEST_URL)
+TEST_URL_HASH = get_url_checksum(TEST_URL)
 TEST_REMOTE_PATH = _source_remote_path(TEST_URL_HASH, TEST_FILENAME)
 
 _FAKE_CONTENT = b"fake tarball content"
@@ -399,7 +399,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
     # Tests
     # -----
     @patch("bits.build.download.check_file", return_value=None)
-    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_no_sync_helper_still_works(self, _exec, _check):
         """Without sync_helper, download() behaves exactly as before."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -409,7 +409,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
             _check.assert_called_once()
 
     @patch("bits.build.download.check_file", return_value=None)
-    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_local_cache_hit_skips_store_interaction(self, _exec, _check):
         """When the local cache already has the file, the sync helper is untouched."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -422,7 +422,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
             mock_helper.upload_source.assert_not_called()
 
     @patch("bits.build.download.check_file", return_value=None)
-    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_remote_store_hit_skips_upstream_and_upload(self, _exec, _check):
         """On local cache miss + remote store hit, upstream is not contacted and
         upload_source is not called (file is already in the store)."""
@@ -449,7 +449,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
             mock_helper.upload_source.assert_not_called()
 
     @patch("bits.build.download.check_file", return_value=None)
-    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_upstream_download_triggers_upload(self, _exec, _check):
         """After a successful upstream download, upload_source() archives it."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -473,7 +473,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
             )
 
     @patch("bits.build.download.check_file", return_value=None)
-    @patch("bits.build.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_fetch_order_remote_before_upstream(self, _exec, _check):
         """fetch_source must be tried BEFORE the upstream downloadHandler."""
         call_order = []

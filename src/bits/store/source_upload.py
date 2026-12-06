@@ -13,7 +13,7 @@ import urllib.parse
 from bits.store import source_store
 from bits.store.bits_store_sync import SCHEME, BitsStoreSync
 from bits.checksum import parse_entry, verify_file
-from bits.build.download import fixUrl, getUrlChecksum
+from bits.build.download import fix_url, get_url_checksum
 from bits.errors import BitsError
 
 
@@ -37,7 +37,7 @@ def add_source(entry, path, store=None, insecure=False, restricted=False):
   Returns (the store's URL of it, True when stored, False when the store holds one
   for that URL already)."""
   url, checksum = parse_entry(entry.strip())
-  url = fixUrl(url)                     # as download() keys it, and names the file
+  url = fix_url(url)                     # as download() keys it, and names the file
   u = urllib.parse.urlsplit(url)
   if u.scheme not in ("http", "https") or not u.netloc or u.username or u.password:
     raise SourceUploadError("%s: not an http(s) URL without credentials" % url)
@@ -49,7 +49,7 @@ def add_source(entry, path, store=None, insecure=False, restricted=False):
   if checksum and not verify_file(path, checksum):
     raise SourceUploadError("%s does not match the recipe's checksum %s" % (path, checksum))
   base = store_base(store, restricted)
-  h = getUrlChecksum(url)
+  h = get_url_checksum(url)
   target = "%s/%s/%s/%s" % (base, h[:2], h, name)
   stored = BitsStoreSync(SCHEME + base, None, None, insecure=insecure, writable=True)._upload(target, path=path)
   return target, stored is not None

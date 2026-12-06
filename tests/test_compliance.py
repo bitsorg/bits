@@ -138,9 +138,9 @@ class EnforceTestCase(unittest.TestCase):
         self.rec = compliance.scan_recipes(self.d)
 
         from bits.utilities import resolve_store_path
-        from bits.build.download import getUrlChecksum
+        from bits.build.download import get_url_checksum
         sp = resolve_store_path("el9", "beef01")
-        src_h = getUrlChecksum("https://example.org/secret-1.tar.gz")
+        src_h = get_url_checksum("https://example.org/secret-1.tar.gz")
         self.objects = {
             "MANIFESTS/b1/x.el9.json": json.dumps({"packages": [
                 {"package": "Secret", "version": "1", "hash": "beef01",
@@ -381,7 +381,7 @@ class RecipeSourcePrefixNameTest(unittest.TestCase):
     kkmcee, starlight, …) have their SOURCES/cache/ archives purged too."""
 
     def test_name_substitution_resolves_prefix(self):
-        from bits.build.download import getUrlChecksum
+        from bits.build.download import get_url_checksum
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         base = "https://example.cern.ch/src"
@@ -391,7 +391,7 @@ class RecipeSourcePrefixNameTest(unittest.TestCase):
         rec = compliance.scan_recipes(d)
         prefixes, unresolved = compliance._recipe_source_prefixes(d, rec, {"qgraf"})
         self.assertEqual(unresolved, [])           # %(name)s no longer unresolved
-        h = getUrlChecksum("%s/qgraf-3.1.4.tgz" % base)
+        h = get_url_checksum("%s/qgraf-3.1.4.tgz" % base)
         self.assertIn("SOURCES/cache/%s/%s/" % (h[:2], h),
                       [p for p, _why in prefixes])
 

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The OS lines of a build failure report (runBuildCommand)."""
+"""The OS lines of a build failure report (run_build_command)."""
 import os
 import sys
 import unittest

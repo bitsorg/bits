@@ -738,7 +738,7 @@ class MarkInStoreTest(unittest.TestCase):
         helper = MagicMock(writeStore=write_store)
         helper.stores_restricted.return_value = bool(private)
         helper.upload_symlinks_and_tarball.return_value = taken
-        with patch.object(build, "createDistLinks"), patch.object(build, "package_info"), \
+        with patch.object(build, "create_dist_links"), patch.object(build, "package_info"), \
              patch("bits.cleanup.touch_sentinel"):
             build.final_sync(spec, {"A": spec}, args, helper)
         if private is False:
@@ -758,7 +758,7 @@ class MarkInStoreTest(unittest.TestCase):
                 "architecture": "share", "pkg_family": "externals"}
         args = Namespace(workDir=wd, architecture=ARCH, manifest=None, aggressiveCleanup=False,
                          storeIntegrity=False)
-        with patch.object(build, "createDistLinks"), patch.object(build, "package_info"), \
+        with patch.object(build, "create_dist_links"), patch.object(build, "package_info"), \
              patch("bits.cleanup.touch_sentinel") as touch:
             build.final_sync(spec, {"A": spec}, args, MagicMock(writeStore=""))
         touch.assert_called_once_with(wd, "share", "A", "1-1", record_size=True,
@@ -797,7 +797,7 @@ class PublishRecordRefreshTest(unittest.TestCase):
             with open(os.path.join(destDir, dest_filename), "w") as fh:
                 json.dump(rec, fh)
             return True
-        with patch("bits.build.download.downloadUrllib2", side_effect=fake):
+        with patch("bits.build.download.download_urllib2", side_effect=fake):
             mark_published_from(work, "https://cvmfs.example/cvmfs-status.json")
         self.assertTrue(os.path.exists(published_marker_path(work, "x86_64-el9", "zlib", "1.3-2")))
 

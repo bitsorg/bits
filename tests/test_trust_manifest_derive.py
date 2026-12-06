@@ -81,12 +81,12 @@ class TestListStoreManifestSrcs(unittest.TestCase):
                 json.dump(objs, fh)
             return True
 
-        orig = dl.downloadUrllib2
-        dl.downloadUrllib2 = fake_dl
+        orig = dl.download_urllib2
+        dl.download_urllib2 = fake_dl
         try:
             return _list_store_manifest_srcs(store, P, None, tempfile.mkdtemp())
         finally:
-            dl.downloadUrllib2 = orig
+            dl.download_urllib2 = orig
 
     def test_lists_manifests_sorted_excluding_sig_and_nonprefix(self):
         objs = [{"name": "MANIFESTS/common-manifest-x86_64-el9-gcc15.json"},
@@ -108,13 +108,13 @@ class TestListStoreManifestSrcs(unittest.TestCase):
     def test_download_failure_falls_back_to_empty(self):
         import bits.build.download as dl
         from bits.build.trusted_reuse import _list_store_manifest_srcs
-        orig = dl.downloadUrllib2
-        dl.downloadUrllib2 = lambda *a, **k: False   # fetch failed, wrote nothing
+        orig = dl.download_urllib2
+        dl.download_urllib2 = lambda *a, **k: False   # fetch failed, wrote nothing
         try:
             self.assertEqual(
                 _list_store_manifest_srcs("b3://b", P, None, tempfile.mkdtemp()), [])
         finally:
-            dl.downloadUrllib2 = orig
+            dl.download_urllib2 = orig
 
 
 
