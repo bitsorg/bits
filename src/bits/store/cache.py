@@ -46,6 +46,7 @@ class StoreCache:
     self.path = None
     if work_dir and store:
       digest = hashlib.sha256(store.encode()).hexdigest()[:16]
+
       # A dot directory: bits cleanup takes the other names there for architectures.
       self.path = os.path.join(work_dir, ".store-cache", digest + ".json")
     self.entries, self.dropped = self._read(), set()

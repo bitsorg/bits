@@ -24,6 +24,7 @@ import getpass
 import socket
 
 _TIMEOUT = 30
+
 # TLS context for backend calls. None = the system default (verifies). Set by each
 # sign, pre-approval and login call for its own --cafile / --insecure (_set_tls).
 _CTX = None
@@ -80,11 +81,13 @@ def sign_via_console(backend, manifest_path, sig_path=None, timeout=300,
     body = fh.read()
   local_digest = hashlib.sha256(body).hexdigest()
   resp = _post(base + "/sign/cli/request", body)
+
   # Cross-check the digest the backend reports against our own bytes.
   if resp.get("digest") != local_digest:
     raise Refused("backend digest %s != local %s" % (resp.get("digest"), local_digest))
   print("digest %s   groups: %s"
         % (local_digest, ", ".join(resp.get("groups", []))))
+
   # Build the approve URL ourselves from the backend we connected to; the approve
   # page is served there at /approve. Nothing origin-related comes from the server.
   approve_url = base + "/approve?approve=" + urllib.parse.quote(resp["request_id"])
@@ -106,6 +109,7 @@ def sign_via_console(backend, manifest_path, sig_path=None, timeout=300,
     status = res.get("status")
     if status == "signed":
       env = res["envelope"]
+
       # Do NOT trust the backend blindly: verify the envelope over OUR bytes
       # against the shipped trust anchor before writing it.
       kid = trust.verify_bytes(body, env, trust.load_trusted_keys())
@@ -236,6 +240,7 @@ def preapprove_via_console(backend, build_id, groups, boms, timeout=600,
       raise BitsError("the pre-approval request expired or is unknown")
     if 400 <= code < 500:
       raise BitsError("pre-approval polling failed (HTTP %s): %s" % (code, res.get("detail", "")))
+
     # pending / approving / transient errors: keep waiting; an approval already
     # being verified gets a short grace past the deadline.
     now = time.monotonic()

@@ -285,6 +285,7 @@ def load_key_policy(dirs=None):
   policy = None
   for d in (dirs if dirs is not None else default_trust_dirs()):
     path = os.path.join(d, "key-policy.json")
+
     # A policy that is there but cannot be understood is refused: skipping it
     # would lift the restrictions it holds, without a word.
     try:
@@ -533,6 +534,7 @@ def _verified_entries(manifest_path, sig_path, dirs, accept_groups, now):
     from bits.log import warning
     warning("trust: %s refused: %s", os.path.basename(manifest_path), rolled_back)
     return None, []
+
   # Per-key group binding: a signing key vouches only for the groups it is
   # authorised for (policy file opt-in; absent = no restriction).
   policy = load_key_policy(dirs)

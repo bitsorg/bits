@@ -103,6 +103,7 @@ def git(args, directory=".", check=True, prompt=True):
 def _git(args, directory, prompt, extra):
   lastGitOverride = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
   debug("Executing git %s (in directory %s)", " ".join(args), directory)
+
   # Nothing a repository's own config or hooks name runs: bits fetches and checks
   # out in mirrors and sources a build could have written to.
   overrides = ([("safe.directory", "$PWD"), ("gc.auto", "0")] if directory else []) + \
@@ -111,6 +112,7 @@ def _git(args, directory, prompt, extra):
   config = "GIT_CONFIG_COUNT=%d " % (lastGitOverride + len(overrides)) + " ".join(
     "GIT_CONFIG_KEY_{n}={k} GIT_CONFIG_VALUE_{n}={v}".format(n=lastGitOverride + i, k=quote(k), v=v)
     for i, (k, v) in enumerate(overrides)) if overrides else ""
+
   # We can't use git --git-dir=%s/.git or git -C %s here as the former requires
   # that the directory we're inspecting to be the root of a git directory, not
   # just contained in one (and that breaks CI tests), and the latter isn't

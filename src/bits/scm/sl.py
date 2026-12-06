@@ -32,10 +32,12 @@ class Sapling(SCM):
     ), timeout=SL_COMMAND_TIMEOUT_SEC)
     if err > 1:
       raise SCMError(f"Error {err} from sl bookmark -r . : {output}")
+
     # We use "none" to indicate there are no bookmarks. This means
     # that a devel package will act as a single branch, regardless of where we are.
     if not output.strip():
       return "none"
+
     # If a bookmark is there, we use it to determine that we should rebuild
     # when we move to it
     return output.split(" ")[2]
@@ -64,6 +66,7 @@ class Sapling(SCM):
 
 def sapling(args, directory=".", check=True, prompt=True):
   debug("Executing sl %s (in directory %s)", " ".join(args), directory)
+
   # We can't use git --git-dir=%s/.git or git -C %s here as the former requires
   # that the directory we're inspecting to be the root of a git directory, not
   # just contained in one (and that breaks CI tests), and the latter isn't

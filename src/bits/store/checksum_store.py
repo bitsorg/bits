@@ -337,6 +337,7 @@ def update_checksum_file(pkgdir: str, pkgname: str, new: dict):
     return None, conflicts
   if path is None:
     return write_checksum_file(pkgdir, pkgname, merged), conflicts
+
   # Add the new lines to the existing text; if that does not parse back to
   # the merged store (an unusual layout, e.g. `sources: {}`), rewrite it.
   with open(path, encoding="utf-8") as fh:

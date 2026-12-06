@@ -119,6 +119,7 @@ def load_build_manifests(source) -> list:
       except Exception as exc:
         warning("certify: skipping unreadable manifest %s (%s)", p, exc)
         continue
+
       # In a manifests repo the group is the directory:
       # manifests/<group>/<build_id>.json. Record it so merge tags entries
       # by their directory rather than defaulting untagged ones to 'common'.
@@ -283,6 +284,7 @@ def merge_common_manifest(manifests, default_group=None, valid_days=None,
     bid = man.get("build_id")
     if bid and bid not in sources:
       sources.append(bid)
+
     # The group is the manifest's directory's (manifests/<group>/), else the run's
     # --group: an entry naming another is refused (it would choose its approvers).
     man_group = man.get("_source_group") or default_group
@@ -301,6 +303,7 @@ def merge_common_manifest(manifests, default_group=None, valid_days=None,
                               e.get("version"), entry["group"], man_group))
       if man_group:
         entry["group"] = man_group
+
       # Stamp the bits fingerprint of the build that produced this object.
       # These live at the manifest level (one bits version per build), so
       # copy them onto the per-package entry — the common manifest merges
@@ -346,6 +349,7 @@ def merge_common_manifest(manifests, default_group=None, valid_days=None,
       "sources": sources,
       "packages": packages,
   }
+
   # Offline freshness (P5): source_commit ties the signature to a point in the
   # manifests-repo history (anti-rollback, git-native); expires bounds how long
   # a signed manifest is trusted so a stale one can't be replayed forever.
@@ -384,6 +388,7 @@ def validate_against_store(common, probe):
   pkgs = list(common.get("packages") or [])
   def ask(p):
     return probe(p.get("effective_architecture") or "", p.get("hash"), p.get("tarball"))
+
   # As many at once as the probe allows (.jobs); else here, in this thread: a probe
   # with an sqlite cache must stay in it. The first error is raised, as one by one.
   jobs = getattr(probe, "jobs", 1)
@@ -557,6 +562,7 @@ def _prepare_common(manifests, key_id, probe, default_group, valid_days,
     if fatal:
       # A byte-level lie about the store — corruption/tampering. Fail closed.
       raise CertifyError("store validation failed:\n  " + "\n  ".join(fatal))
+
   # Producer-side per-key group binding: refuse to sign groups this key is not
   # authorised for, so an unauthorised signature is never even produced.
   policy = trust.load_key_policy() if key_id is not None else None
@@ -670,11 +676,13 @@ def build_by_arch(manifests, probe=None, default_group=None, valid_days=None,
   buckets = {}
   for p in common["packages"]:
     buckets.setdefault(p.get("effective_architecture") or "shared", []).append(p)
+
   # Every scoped arch gets a file even when its packages are gone: an empty
   # signed manifest is the revocation of that platform's entries.
   if only is not None:
     for arch in only:
       buckets.setdefault(arch, [])
+
   # Always emit at least the shared file so consumers/GC have a well-formed,
   # signed artifact to read even when a certification is (transiently) empty.
   if not buckets:
@@ -757,6 +765,7 @@ def s3_probe(s3, bucket, default_arch, cache=None):
   def probe(arch, h, tarball=None):
     prefix = resolve_store_path(arch or default_arch, h) + "/"
     key = etag = size = None
+
     # Prefer the exact object the manifest names, so we validate *those* bytes
     # and never hash a different tarball that happens to share the hash dir.
     if tarball:
@@ -777,6 +786,7 @@ def s3_probe(s3, bucket, default_arch, cache=None):
       except Exception as exc:
         raise CertifyError("store list failed for %s: %s" % (prefix, exc))
       tars = [o for o in listing if o["Key"].endswith(".tar.gz")]
+
       # Only fall back when there is exactly one tarball: an ambiguous dir
       # must not be validated against an arbitrarily-chosen object.
       if len(tars) != 1:

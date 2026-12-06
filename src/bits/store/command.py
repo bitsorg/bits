@@ -20,6 +20,7 @@ except Exception:
 from bits import site
 
 PROG = "bits store"
+
 # Set by configure(), which main() calls first: importing this module reads nothing.
 STORE = ""
 NOW = None
@@ -38,6 +39,7 @@ def configure():
     sys.exit("bits store: no store: set $BITS_S3_STORE, or store.operations in a site "
              "configuration file (see bits doctor)")
   NOW = datetime.datetime.now(datetime.timezone.utc)
+
   # The default work dir of the gc, stats and upload verbs, as bits.args has it.
   _WORKDIR = (os.environ.get("BITS_WORK_DIR") or os.environ.get("ALICE_WORK_DIR")
               or site.get("paths.work_dir") or "sw")
@@ -219,6 +221,7 @@ def match_pkg(pkg, f):
     return False
   if f.version and pkg.get("version") not in f.version:
     return False
+
   # Provenance filters (from the fields certify now carries into each entry).
   if getattr(f, "bits_version", None) and pkg.get("bits_version") not in f.bits_version:
     return False
@@ -276,6 +279,7 @@ def add_link_objects(s3, bucket, keys, linkspecs):
     d = resolve_links_path(arch, package) + "/"
     if d not in seen_dirs:
       seen_dirs[d] = list(list_objs(s3, bucket, d))
+
     # Match a symlink for THIS version: "<version>-<revision>" (or the
     # version alone) to avoid pulling in sibling versions of the package.
     tag = f"{version}-{revision}" if (version and revision) else (version or "")
@@ -424,6 +428,7 @@ def resolve_before(s3, bucket, value):
       dt = None
   if dt is not None:
     return dt if dt.tzinfo else dt.replace(tzinfo=datetime.timezone.utc)
+
   # Not a timestamp — treat as an S3 object (exact key first, then substring).
   try:
     lm = s3.head_object(Bucket=bucket, Key=value).get("LastModified")

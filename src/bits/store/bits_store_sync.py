@@ -364,6 +364,7 @@ class BitsStoreSync(RemoteSync):
     except StoreWriteError as exc:
       if base != self.restricted:
         raise
+
       # refused (no capability or binding), unsigned (the signer without its key), or down
       warning("%s: not stored, kept on this host (%s)", name, exc)
       return False
@@ -410,6 +411,7 @@ class BitsStoreSync(RemoteSync):
       return None
     answer = _json(r, 201, url)
     puts = answer.get("parts") or [answer]
+
     # a build's upload is shown as its download is; in parts, each part said where
     # there is no terminal for the progress (CI logs)
     progress = ProgressPrint("Uploading %s" % name, min_interval=5.0) if name else None

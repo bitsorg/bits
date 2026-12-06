@@ -53,6 +53,7 @@ def load_admin_policy(source) -> dict:
     if not line:
       continue
     tokens = line.split()
+
     # A leading bare word (not @/&) is the group label; else the line is overall.
     if not tokens[0].startswith(("@", "&")):
       group = "*" if tokens[0] == "*" else tokens[0].lower()
@@ -199,6 +200,7 @@ class GitLabForge(Forge):
     if not self.commit_sha:
       return None
     mrs = self._get("repository/commits/%s/merge_requests" % self.commit_sha) or []
+
     # Only the MR that merged this commit (its merge, squash or head commit)
     # into this branch: not an open one, nor an older one that contains it.
     merged = [m for m in mrs if (m or {}).get("state") == "merged"
@@ -317,6 +319,7 @@ def _gl_ok(resp):
 
 # The least GitLab access level (Developer) at which a group member counts.
 MEMBER_ACCESS_LEVEL = 30
+
 # Not people: access-token bots (group_355494_bot_<hash>; once project_7_bot, _bot2)
 # and service accounts.
 _BOT_USER = re.compile(r"^(?:(?:group|project)_\d+_bot(?:\d*$|_)|service_account_)")

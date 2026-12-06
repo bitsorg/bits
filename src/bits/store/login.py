@@ -35,6 +35,7 @@ def login(console, group, token_file=TOKEN_FILE, timeout=600, cafile=None, insec
   base = console.rstrip("/")
   sign_console._check_console_url(base, insecure, secret=True)
   sign_console._set_tls(cafile, insecure)
+
   # Handed out once: make sure they can be written before asking.
   session_file = session_file or orchestrated.SESSION_FILE
   files = {"session": (session_file, _open_token_file(session_file))}
@@ -107,6 +108,7 @@ def _login(base, group, files, timeout):
       raise BitsError("the login request expired or is unknown")
     if 400 <= code < 500:
       raise BitsError("login polling failed (HTTP %s): %s" % (code, res.get("detail", "")))
+
     # pending / approving / transient errors: keep waiting; an approval being
     # verified gets a short grace past the deadline.
     if time.monotonic() >= deadline + (60 if status == "approving" else 0):

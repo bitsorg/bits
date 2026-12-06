@@ -306,6 +306,7 @@ def s3_client(settings, anonymous=False, **config):
   else:
     kwargs.update(aws_access_key_id=settings["access_key"],
                   aws_secret_access_key=settings["secret_key"])
+
     # Temporary (STS) credentials, e.g. from the keys file, carry a session token.
     if settings["session_token"]:
       kwargs["aws_session_token"] = settings["session_token"]
@@ -403,11 +404,13 @@ def remote_from_url(read_url, write_url, architecture, work_dir, insecure=False,
   Each may list several stores, comma-separated: reads try them in order, uploads
   go to every write store (MultiRemoteSync)."""
   reads, writes = store_urls(read_url), store_urls(write_url)
+
   # A write store alone is also the read store (as with ::rw); otherwise it would
   # fall through to NoRemoteSync below and nothing would be uploaded.
   die_on_error(any(w.startswith("cvmfs://") for w in writes),
              "Cannot use a cvmfs:// store as a --write-store: CVMFS is read-only.")
   reads = reads or list(writes)
+
   # For S3-backed stores, resolve + export the connection config before any S3
   # backend is built, so boto3 and the upload subprocess share one
   # endpoint/credentials. No-op for non-S3 stores (rsync/cvmfs/https).
@@ -416,6 +419,7 @@ def remote_from_url(read_url, write_url, architecture, work_dir, insecure=False,
                                  s3_region, s3_addressing_style)
   read_url = reads[0] if reads else ""
   write_url = writes[0] if writes else ""
+
   # Several stores, a read-only reader (http) with a writer, or two different
   # b3:// or bits-store+ stores, or one with another kind: one helper per store.
   if len(reads) > 1 or len(writes) > 1 or (write_url and (read_url.startswith("http") or (
@@ -823,6 +827,7 @@ class HttpRemoteSync(RemoteSync):
     answer: then *url* is appended to the list *failed*, if given."""
     get = session.get if session is not None else requests.get
     url = quote(url, safe=":/")
+
     # Its own temporary file: two processes (or threads) fetching one file must not share one.
     tmp = "%s.%d.%d.tmp" % (dest, os.getpid(), threading.get_ident()) if dest else None
     for i in range(0, self.httpConnRetries):
@@ -830,6 +835,7 @@ class HttpRemoteSync(RemoteSync):
         pauseSec = self.httpBackoff * (2 ** (i - 1))
         debug("GET %s failed: retrying in %.2f", url, pauseSec)
         time.sleep(pauseSec)
+
         # If the download has failed, enable debug output, even if it was
         # disabled before. We disable debug output for e.g. symlink downloads
         # to make sure the output log isn't overwhelmed. If the download
@@ -843,6 +849,7 @@ class HttpRemoteSync(RemoteSync):
           # Destination specified -- file (dest) or buffer (returnResult).
           # Use requests in stream mode
           resp = get(url, stream=True, verify=not self.insecure, timeout=self.httpTimeoutSec)
+
           # Never write an error body as if it were the file: a missing object
           # (404/NoSuchKey) or any HTTP error must not be saved as the archive.
           if resp.status_code == 404:
@@ -935,6 +942,7 @@ class HttpRemoteSync(RemoteSync):
 
   def fetch_tarball(self, spec) -> None:
     arch = effective_arch(spec, self.architecture)
+
     # Check for any existing tarballs we can use instead of fetching new ones.
     for pkg_hash in spec["remote_hashes"]:
       try:
@@ -965,6 +973,7 @@ class HttpRemoteSync(RemoteSync):
       store_path = use_tarball = None
       wanted = tarball_name_regex(spec, arch)
       unanswered = []
+
       # Find the first tarball that matches any possible hash and fetch it.
       for pkg_hash in spec["remote_hashes"]:
         store_path = resolve_store_path(arch, pkg_hash)
@@ -1035,6 +1044,7 @@ class HttpRemoteSync(RemoteSync):
                                       for line in manifest.splitlines())
         if sep and linkname and target
       }
+
       # Now add any remaining symlinks that aren't in the manifest yet. There
       # should always be relatively few of these, as the separate network
       # requests are a bit expensive.
@@ -1052,6 +1062,7 @@ class HttpRemoteSync(RemoteSync):
           # revisions that will conflict with remote revisions unless we upload
           # them anyway, so there's no need to redownload.
           continue
+
         # This symlink isn't in the manifest yet, and we don't have it locally,
         # so download it individually.
         target = self.get_retry("/".join((self.remoteStore, links_path, linkname)),
@@ -1174,6 +1185,7 @@ rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
   def upload_symlinks_and_tarball(self, spec) -> None:
     if not self.writeStore:
       return
+
     # ver_rev(spec) is used here instead of "{version}-{revision}" because the
     # tarball filename and the dist-symlink directory name must match what was
     # written to disk by build_template.sh.  When force_revision is set to ""
@@ -1190,6 +1202,7 @@ rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
     """
     if not self.writeStore:
       return None
+
     # Emit the script as a single shell -c '...' invocation.
     script = self._upload_script(spec).replace("'", "'\\''")
     return "bash -e -c '{}'".format(script)
@@ -1369,6 +1382,7 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
   def upload_symlinks_and_tarball(self, spec) -> None:
     if not self.writeStore:
       return
+
     # ver_rev(spec) is used here (not "{version}-{revision}") for the same
     # reason as in RsyncRemoteSync: the tarball filename and dist-symlink
     # directory must match what build_template.sh wrote to disk.  If
@@ -1587,6 +1601,7 @@ class Boto3RemoteSync(RemoteSync):
                            Body=spec["hash"].encode("utf-8"))
     except Exception as exc:
       debug("rev-index: could not write marker %s (%s)", key, exc)
+
     # A fixed label (#146) that already names another package is not uploaded.
     fixed = spec.get("force_revision") and not spec.get("_revision_policy_hash_injected")
     die_on_error(bool(fixed and recorded) and recorded != spec["hash"],
@@ -1609,6 +1624,7 @@ class Boto3RemoteSync(RemoteSync):
           self.s3.put_object(**put)
       except ParamValidationError:     # a botocore without it
         self.s3.put_object(**put)
+
     # Read back: without write-once, of two builds writing at once the last one wins.
     got = self.s3.get_object(Bucket=self.writeStore, Key=key)
     holder = got["Body"].read().decode("utf-8", "replace").strip()
@@ -1689,6 +1705,7 @@ class Boto3RemoteSync(RemoteSync):
     # If we already have a tarball with any equivalent hash, don't check S3.
     for pkg_hash in spec["remote_hashes"]:
       store_path = resolve_store_path(arch, pkg_hash)
+
       # Use os.path.isfile() to skip dangling symlinks that glob would otherwise return.
       if any(os.path.isfile(t) for t in glob.glob(
           os.path.join(self.workdir, store_path, "%s-*.tar.gz" % spec["package"]))):
@@ -1709,6 +1726,7 @@ class Boto3RemoteSync(RemoteSync):
         progress = ProgressPrint("Downloading tarball for %s@%s" %
                                  (spec["package"], spec["version"]), min_interval=5.0)
         progress("[0%%] Starting download of %s", tarball)   # initialise progress bar
+
         # Create containing directory locally. (exist_ok= is python3-specific.)
         os.makedirs(os.path.join(self.workdir, store_path), exist_ok=True)
         meta = self.s3.head_object(Bucket=self.remoteStore, Key=tarball)
@@ -1744,6 +1762,7 @@ class Boto3RemoteSync(RemoteSync):
         if not has_sep:
           debug("Ignoring malformed line in manifest: %r", line)
           continue
+
         # Both fields are UNTRUSTED remote data: one shared rule for every
         # backend (see safe_link_pair) — a '/'-or-'..' NAME would plant the
         # link outside links_path, a climbing TARGET would point it outside
@@ -1835,6 +1854,7 @@ class Boto3RemoteSync(RemoteSync):
     self.s3.upload_file(Bucket=self.writeStore, Key=tar_path,
                         Filename=local_file,
                         ExtraArgs={"Metadata": {_SHA256_META: sha}})
+
     # Another build of this hash may have stored its own meanwhile (both saw none):
     # the manifest records what the store holds, as for an object kept above.
     try:
