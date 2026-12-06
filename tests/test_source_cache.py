@@ -116,7 +116,7 @@ class NoRemoteSyncSourceTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class HttpRemoteSyncSourceTest(unittest.TestCase):
-    """HttpRemoteSync.fetch_source delegates to getRetry; upload is a no-op."""
+    """HttpRemoteSync.fetch_source delegates to get_retry; upload is a no-op."""
 
     _REMOTE = "https://store.example.com/bits"
 
@@ -134,13 +134,13 @@ class HttpRemoteSyncSourceTest(unittest.TestCase):
     @patch("os.path.exists", return_value=True)
     def test_fetch_success(self, _exists, _makedirs):
         syncer = self._make_syncer()
-        syncer.getRetry = MagicMock(return_value=True)
+        syncer.get_retry = MagicMock(return_value=True)
 
         dest_dir = "/sw/SOURCES/cache/ab/abc123"
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, dest_dir)
 
-        syncer.getRetry.assert_called_once()
-        url_used = syncer.getRetry.call_args[0][0]
+        syncer.get_retry.assert_called_once()
+        url_used = syncer.get_retry.call_args[0][0]
         # URL must contain both the shard prefix and the full hash
         self.assertIn(TEST_URL_HASH[:2], url_used)
         self.assertIn(TEST_URL_HASH, url_used)
@@ -151,24 +151,24 @@ class HttpRemoteSyncSourceTest(unittest.TestCase):
     @patch("os.path.exists", return_value=False)
     def test_fetch_miss(self, _exists, _makedirs):
         syncer = self._make_syncer()
-        syncer.getRetry = MagicMock(return_value=None)
+        syncer.get_retry = MagicMock(return_value=None)
 
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
         self.assertFalse(result)
 
     def test_upload_is_noop(self):
-        """HTTP backend is read-only — upload_source must never call getRetry."""
+        """HTTP backend is read-only — upload_source must never call get_retry."""
         syncer = self._make_syncer()
-        syncer.getRetry = MagicMock()
+        syncer.get_retry = MagicMock()
         syncer.upload_source("/tmp/libfoo-1.2.tar.gz", TEST_URL_HASH, TEST_FILENAME)
-        syncer.getRetry.assert_not_called()
+        syncer.get_retry.assert_not_called()
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=False)
     def test_fetch_cleans_up_partial_file_on_failure(self, mock_exists, _makedirs):
         """A failed download must not leave a zero/partial file behind."""
         syncer = self._make_syncer()
-        syncer.getRetry = MagicMock(return_value=False)
+        syncer.get_retry = MagicMock(return_value=False)
 
         with patch("os.unlink") as mock_unlink:
             result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
@@ -581,21 +581,21 @@ class LocalSourceChecksumEntryTest(unittest.TestCase):
                 "append_path": OrderedDict(), "prepend_path": OrderedDict(), "sources": sources}
 
     def test_the_path_is_resolved_and_the_checksum_kept(self):
-        from bits.paths import resolveLocalPath
+        from bits.paths import resolve_local_path
         with tempfile.TemporaryDirectory() as cfg:
             open(os.path.join(cfg, "local.txt"), "w").close()
-            got = resolveLocalPath(cfg, "file://local.txt," + self.DIGEST)
+            got = resolve_local_path(cfg, "file://local.txt," + self.DIGEST)
             self.assertEqual(got, "file:/" + os.path.join(cfg, "local.txt") + "," + self.DIGEST)
 
     def test_the_hash_reads_the_file_not_the_checksum(self):
-        from bits.hashing import storeHashes
+        from bits.hashing import store_hashes
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "local.txt")
             with open(src, "w") as fh:
                 fh.write("content")
             plain, checked = self._spec(["file:/" + src]), self._spec(["file:/" + src + "," + self.DIGEST])
-            storeHashes("zlib", {"zlib": plain}, considerRelocation=False)
-            storeHashes("zlib", {"zlib": checked}, considerRelocation=False)
+            store_hashes("zlib", {"zlib": plain}, considerRelocation=False)
+            store_hashes("zlib", {"zlib": checked}, considerRelocation=False)
             self.assertEqual(plain["remote_revision_hash"], checked["remote_revision_hash"])
 
 
@@ -610,7 +610,7 @@ class FileContentHashTest(unittest.TestCase):
                 "append_path": OrderedDict(), "prepend_path": OrderedDict(), "pkgdir": tmp}
         spec.update(extra)
         with patch.object(hashing, "BUILD_EPOCH", 0):
-            hashing.storeHashes("zlib", {"zlib": spec}, considerRelocation=False)
+            hashing.store_hashes("zlib", {"zlib": spec}, considerRelocation=False)
         return spec["remote_revision_hash"]
 
     def _write(self, path, data):

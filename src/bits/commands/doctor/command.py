@@ -19,10 +19,10 @@ from bits.recipes.defaults import (
 from bits.errors import BitsError
 from bits.commands.doctor.checks import (
     CheckResult, FAIL, PASS, SKIP, WARN, _COLOUR, _RESET, _run_check_store_checks,
-    _run_runner_checks, checkPreferSystem, checkRequirements, prunePaths, systemInfo)
+    _run_runner_checks, check_prefer_system, check_requirements, prune_paths, system_info)
 from bits.log import banner, error, info, logger, warning
 from bits.recipes.packages import get_package_list
-from bits.paths import checkForFilename
+from bits.paths import check_for_filename
 
 
 def add_doctor_arguments(subparsers, ctx):
@@ -297,7 +297,7 @@ def bits_doctor(args, parser):
   if not exists(args.configDir):
     parser.error("Wrong path to alidist specified: %s" % args.configDir)
 
-  prunePaths(abspath(args.workDir))
+  prune_paths(abspath(args.workDir))
 
   if exists(expanduser("~/.rootlogon.C")):
     warning("You have a ~/.rootlogon.C — this might interfere with your "
@@ -344,21 +344,21 @@ def bits_doctor(args, parser):
 
     packages = []
     for p in args.packages:
-      recipe_path = checkForFilename({}, p.lower(), args.configDir)
+      recipe_path = check_for_filename({}, p.lower(), args.configDir)
       if not exists(recipe_path):
         error("Cannot find recipe %s for package %s.", recipe_path, p)
         exitcode = 1
         continue
       packages.append(p)
-    systemInfo()
+    system_info()
 
     specs = {}
-    defaultsReader = lambda: read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
-    (err_def, overrides, taps, _defaultsMeta) = parse_defaults(args.disable, defaultsReader, info)
+    defaults_reader = lambda: read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
+    (err_def, overrides, taps, _defaultsMeta) = parse_defaults(args.disable, defaults_reader, info)
     if err_def:
       raise BitsError(str(err_def))
 
-    def performValidateDefaults(spec):
+    def perform_validate_defaults(spec):
       (ok, msg, valid) = validate_defaults(spec, args.defaults)
       if not ok:
         error("%s", msg)
@@ -373,9 +373,9 @@ def bits_doctor(args, parser):
                        architecture            = args.architecture,
                        disable                 = args.disable,
                        defaults                = args.defaults,
-                       performPreferCheck      = lambda pkg, cmd: checkPreferSystem(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
-                       performRequirementCheck = lambda pkg, cmd: checkRequirements(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
-                       performValidateDefaults = performValidateDefaults,
+                       performPreferCheck      = lambda pkg, cmd: check_prefer_system(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
+                       performRequirementCheck = lambda pkg, cmd: check_requirements(pkg, cmd, homebrew_replacement, getstatusoutput_docker),
+                       perform_validate_defaults = perform_validate_defaults,
                        overrides               = overrides,
                        taps                    = taps,
                        log                     = info)

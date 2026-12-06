@@ -34,7 +34,7 @@ class FetchTarballNameTest(unittest.TestCase):
         return [{"name": n} for n in LISTED] if "/store/" in url else None
       got.append(url)
       return None
-    with patch.object(store, "getRetry", side_effect=get):
+    with patch.object(store, "get_retry", side_effect=get):
       store.fetch_tarball(dict(SPEC))
     self.assertEqual([u.rsplit("/", 1)[1] for u in got], [TARBALL])
 

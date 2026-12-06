@@ -21,9 +21,9 @@ import sys
 
 try:
   from bits.arch import (
-      detectArchComponents, arch_machine_token, arch_distro_token)
+      detect_arch_components, arch_machine_token, arch_distro_token)
 except Exception:                       # standalone / partial import fallback
-  detectArchComponents = None
+  detect_arch_components = None
   arch_machine_token = arch_distro_token = lambda s: None
 
 # Compatibility marks (state -> glyph); ASCII-safe fallbacks are easy to add.
@@ -130,7 +130,7 @@ def classify_platform(arch, host=None):
   token means the binaries were built for another OS/toolchain and want a
   matching container (the gcc15-in-alma9 lesson), not the bare host.
   """
-  host = host or (detectArchComponents() if detectArchComponents else {})
+  host = host or (detect_arch_components() if detect_arch_components else {})
   h_machine = _norm_machine(host.get("_machine") or host.get("machine"))
   h_os = _norm_os(host.get("os"))
   p_machine = _norm_machine(arch_machine_token(arch))

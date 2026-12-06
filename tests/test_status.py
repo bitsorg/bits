@@ -29,7 +29,7 @@ from bits.status import (
     _try_populate_refs,
 )
 from bits.commands.status import _emit_json, _emit_table
-from bits.hashing import storeHashes
+from bits.hashing import store_hashes
 from bits.build.run import add_initdotsh_hash_marker, prepare_hash_inputs
 from bits.build.config import BuildConfig
 
@@ -743,14 +743,14 @@ class TestDoStatus(unittest.TestCase):
              patch("bits.status.get_package_list", side_effect=get_packages), \
              patch("bits.commands.status.topological_sort", return_value=["defaults-release"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
-             patch("bits.status.prunePaths"), \
+             patch("bits.status.prune_paths"), \
              patch("bits.recipes.repo_provider.resolve_config_dir"), \
              patch("bits.recipes.repo_provider.load_always_on_providers", return_value={}), \
              patch("bits.recipes.repo_provider.fetch_repo_providers_iteratively", return_value={}), \
              patch("bits.build.run.store_hook"), \
              patch("bits.build.run.prepare_hash_inputs",
                    side_effect=lambda *a, **k: calls.append(k)), \
-             patch("bits.hashing.storeHashes"), \
+             patch("bits.hashing.store_hashes"), \
              patch("sys.stdout", new_callable=StringIO):
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
@@ -806,7 +806,7 @@ class TestDoStatus(unittest.TestCase):
              patch("bits.commands.status.topological_sort",
                    return_value=["defaults-release"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
-             patch("bits.status.prunePaths"), \
+             patch("bits.status.prune_paths"), \
              patch("bits.recipes.repo_provider.resolve_config_dir"), \
              patch("bits.recipes.repo_provider.load_always_on_providers", return_value={}), \
              patch("bits.recipes.repo_provider.fetch_repo_providers_iteratively",
@@ -838,14 +838,14 @@ class TestDoStatus(unittest.TestCase):
             "requires": [],
             "env": build_meta["env"],
         })
-        storeHashes("defaults-release", {"defaults-release": build_spec}, False)
+        store_hashes("defaults-release", {"defaults-release": build_spec}, False)
 
         self.assertEqual(status_hash, build_spec["remote_revision_hash"])
 
     @patch("bits.status.get_package_list")
     @patch("bits.status.parse_defaults")
     @patch("bits.status.read_defaults")
-    @patch("bits.hashing.storeHashes")
+    @patch("bits.hashing.store_hashes")
     @patch("bits.build.run.store_hook")
     def test_build_from_source_reported(self, mock_hook, mock_store_hashes,
                                         mock_read_defaults, mock_parse_defaults,
@@ -879,7 +879,7 @@ class TestDoStatus(unittest.TestCase):
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
             with patch("bits.commands.status.topological_sort", return_value=["mylib"]):
                 with patch("bits.status.compute_combined_arch", return_value=self.arch):
-                    with patch("bits.status.prunePaths"):
+                    with patch("bits.status.prune_paths"):
                         import argparse
                         parser = argparse.ArgumentParser()
                         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
@@ -950,11 +950,11 @@ class TestDoStatus(unittest.TestCase):
              patch("bits.status.parse_defaults",
                    return_value=(None, {}, {}, defaults_meta or {})), \
              patch("bits.status.read_defaults", return_value=None), \
-             patch("bits.hashing.storeHashes", side_effect=fake_store_hashes), \
+             patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
              patch("bits.build.run.store_hook"), \
              patch("bits.commands.status.topological_sort", return_value=["mylib"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
-             patch("bits.status.prunePaths"), \
+             patch("bits.status.prune_paths"), \
              patch.dict(os.environ), \
              patch("sys.stdout", new_callable=StringIO) as mock_out:
             for v in ("BITS_REMOTE_STORE", "REMOTE_STORE", "BITS_WRITE_STORE", "WRITE_STORE"):
@@ -967,7 +967,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.get_package_list")
     @patch("bits.status.parse_defaults")
     @patch("bits.status.read_defaults")
-    @patch("bits.hashing.storeHashes")
+    @patch("bits.hashing.store_hashes")
     @patch("bits.build.run.store_hook")
     def test_already_installed_reported(self, mock_hook, mock_store_hashes,
                                         mock_read_defaults, mock_parse_defaults,
@@ -1003,7 +1003,7 @@ class TestDoStatus(unittest.TestCase):
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
             with patch("bits.commands.status.topological_sort", return_value=["zlib"]):
                 with patch("bits.status.compute_combined_arch", return_value=self.arch):
-                    with patch("bits.status.prunePaths"):
+                    with patch("bits.status.prune_paths"):
                         import argparse
                         parser = argparse.ArgumentParser()
                         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
@@ -1014,7 +1014,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.get_package_list")
     @patch("bits.status.parse_defaults")
     @patch("bits.status.read_defaults")
-    @patch("bits.hashing.storeHashes")
+    @patch("bits.hashing.store_hashes")
     @patch("bits.build.run.store_hook")
     def test_docker_checks_and_fingerprint_as_in_build(self, mock_hook, mock_store_hashes,
                                                        mock_read_defaults, mock_parse_defaults,
@@ -1061,7 +1061,7 @@ class TestDoStatus(unittest.TestCase):
              patch("bits.commands.status.topological_sort", return_value=["GCC-Toolchain"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
              patch("bits.status.compute_own_hash_arch", return_value="neutral-arch"), \
-             patch("bits.status.prunePaths"):
+             patch("bits.status.prune_paths"):
             import argparse
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
@@ -1075,7 +1075,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.get_package_list")
     @patch("bits.status.parse_defaults")
     @patch("bits.status.read_defaults")
-    @patch("bits.hashing.storeHashes")
+    @patch("bits.hashing.store_hashes")
     @patch("bits.build.run.store_hook")
     def test_tarball_sources_win_over_git_as_in_build(self, mock_hook, mock_store_hashes,
                                                        mock_read_defaults, mock_parse_defaults,
@@ -1106,7 +1106,7 @@ class TestDoStatus(unittest.TestCase):
         with patch("sys.stdout", new_callable=StringIO), \
              patch("bits.commands.status.topological_sort", return_value=["syscalc"]), \
              patch("bits.status.compute_combined_arch", return_value=self.arch), \
-             patch("bits.status.prunePaths"), \
+             patch("bits.status.prune_paths"), \
              patch("bits.commands.status._fetch_refs_with_clone") as clone, \
              patch("bits.commands.status._try_populate_refs") as refs:
             import argparse
@@ -1121,7 +1121,7 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.get_package_list")
     @patch("bits.status.parse_defaults")
     @patch("bits.status.read_defaults")
-    @patch("bits.hashing.storeHashes")
+    @patch("bits.hashing.store_hashes")
     @patch("bits.build.run.store_hook")
     def test_json_output_structure(self, mock_hook, mock_store_hashes,
                                    mock_read_defaults, mock_parse_defaults,
@@ -1152,7 +1152,7 @@ class TestDoStatus(unittest.TestCase):
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
             with patch("bits.commands.status.topological_sort", return_value=["cmake"]):
                 with patch("bits.status.compute_combined_arch", return_value=self.arch):
-                    with patch("bits.status.prunePaths"):
+                    with patch("bits.status.prune_paths"):
                         import argparse
                         parser = argparse.ArgumentParser()
                         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
@@ -1167,12 +1167,12 @@ class TestDoStatus(unittest.TestCase):
     @patch("bits.status.get_package_list")
     @patch("bits.status.parse_defaults")
     @patch("bits.status.read_defaults")
-    @patch("bits.hashing.storeHashes")
+    @patch("bits.hashing.store_hashes")
     @patch("bits.build.run.store_hook")
     def test_hash_unknown_on_storeHashes_failure(self, mock_hook, mock_store_hashes,
                                                   mock_read_defaults, mock_parse_defaults,
                                                   mock_get_package_list):
-        """If storeHashes raises, the package is reported as hash_unknown."""
+        """If store_hashes raises, the package is reported as hash_unknown."""
         mock_parse_defaults.return_value = (None, {}, {}, {})
         mock_read_defaults.return_value = None
         spec = _make_spec(pkg="brokenlib", version="0.1")
@@ -1188,7 +1188,7 @@ class TestDoStatus(unittest.TestCase):
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
             with patch("bits.commands.status.topological_sort", return_value=["brokenlib"]):
                 with patch("bits.status.compute_combined_arch", return_value=self.arch):
-                    with patch("bits.status.prunePaths"):
+                    with patch("bits.status.prune_paths"):
                         with patch("bits.commands.status.warning"):
                             import argparse
                             parser = argparse.ArgumentParser()

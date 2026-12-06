@@ -9,7 +9,7 @@ layers above it can share these without an import cycle."""
 import os
 from os.path import basename, dirname, exists, isdir, isfile, join
 
-from bits.log import dieOnError, error
+from bits.log import die_on_error, error
 
 RECIPE_SUBDIR = "recipes"
 # Where this package is.
@@ -53,7 +53,7 @@ def recipe_files(repo, include_defaults=False, strict=False):
   return root
 
 
-def checkForFilename(taps, pkg, d, ext=".sh", *, nested=True):
+def check_for_filename(taps, pkg, d, ext=".sh", *, nested=True):
   if pkg in taps:
     return taps[pkg]
 
@@ -70,7 +70,7 @@ def checkForFilename(taps, pkg, d, ext=".sh", *, nested=True):
         return recipe
   return fallback
 
-def resolveLocalPath(configDir, s):
+def resolve_local_path(configDir, s):
   """
   Resolves a local path if it is a file://filename.
   If the path is not a file://filename, it returns the string `s` as is.
@@ -83,12 +83,12 @@ def resolveLocalPath(configDir, s):
   if s.startswith("file://"):
     from bits.checksum import parse_entry   # keep a ",algo:hex" checksum after the path
     url, checksum = parse_entry(s)
-    path = os.path.abspath(resolveFilename({}, url[len("file://"):], configDir, {}, ext="")[0])
+    path = os.path.abspath(resolve_filename({}, url[len("file://"):], configDir, {}, ext="")[0])
     return "file:/" + path + ("," + checksum if checksum else "")
   else:
     return s
 
-def getConfigPaths(configDir):
+def get_config_paths(configDir):
   """Return the ordered list of directories to search for recipe files.
 
   Each entry in the ``BITS_PATH`` environment variable is interpreted as:
@@ -112,12 +112,12 @@ def getConfigPaths(configDir):
         pkgDirs.append(d)
   return pkgDirs
 
-def resolveFilename(taps, pkg, configDir, generatedPackages, ext=".sh", required_by=None):
-  for d in getConfigPaths(configDir):
+def resolve_filename(taps, pkg, configDir, generatedPackages, ext=".sh", required_by=None):
+  for d in get_config_paths(configDir):
     if d in generatedPackages and pkg in generatedPackages[d]:
       meta = generatedPackages[d][pkg]
       return ("generate:{}@{}".format(pkg, meta["version"]), meta["pkgdir"])
-    filename = checkForFilename(taps, pkg, d, ext=ext)
+    filename = check_for_filename(taps, pkg, d, ext=ext)
     if exists(filename):
       return (filename, d)
   # Name the recipe(s) that pulled this dependency in (with their origin), so the
@@ -125,7 +125,7 @@ def resolveFilename(taps, pkg, configDir, generatedPackages, ext=".sh", required
   reqline = ""
   if required_by:
     reqline = "\nRequired by: " + ", ".join(sorted(required_by))
-  dieOnError(True,
+  die_on_error(True,
              "Package {pkg} not found on any loaded recipe path (searched "
              "BITS_PATH, primary config dir: {cfg}).{req}\n"
              "If {pkg} is provided by a repository that was not loaded, add "
@@ -136,14 +136,14 @@ def resolveFilename(taps, pkg, configDir, generatedPackages, ext=".sh", required
              "which a base recipe repository usually does not.".format(
                pkg=pkg, cfg=configDir, req=reqline))
 
-def resolveDefaultsFilename(defaults, configDir, failOnError=True):
+def resolve_defaults_filename(defaults, configDir, failOnError=True):
   """Return the path of ``defaults-<defaults>.sh`` searched across all config paths.
 
-  Uses :func:`getConfigPaths` to build the search list so that BITS_PATH
-  provider checkouts are honoured consistently with :func:`resolveFilename`.
+  Uses :func:`get_config_paths` to build the search list so that BITS_PATH
+  provider checkouts are honoured consistently with :func:`resolve_filename`.
   """
   filename = None
-  for d in getConfigPaths(configDir):
+  for d in get_config_paths(configDir):
     candidate = "{}/defaults-{}.sh".format(d, defaults)
     if exists(candidate):
       return candidate

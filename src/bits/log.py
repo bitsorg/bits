@@ -7,7 +7,7 @@ import re
 import time
 import datetime
 
-def dieOnError(err, msg) -> None:
+def die_on_error(err, msg) -> None:
   if err:
     error("%s", msg)
     sys.exit(1)

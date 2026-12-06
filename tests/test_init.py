@@ -13,7 +13,7 @@ from collections import OrderedDict
 from bits.commands.init import (
     bits_init,
     init_config,
-    parsePackagesDefinition,
+    parse_packages_definition,
     _explicit_rc_keys,
 )
 
@@ -44,10 +44,10 @@ class InitTestCase(unittest.TestCase):
         self.assertFalse(is_group_checkout(""))
 
     def test_packageDefinition(self) -> None:
-      self.assertEqual(parsePackagesDefinition("AliRoot@v5-08-16,AliPhysics@v5-08-16-01"),
+      self.assertEqual(parse_packages_definition("AliRoot@v5-08-16,AliPhysics@v5-08-16-01"),
                        [{'ver': 'v5-08-16', 'name': 'AliRoot'},
                         {'ver': 'v5-08-16-01', 'name': 'AliPhysics'}])
-      self.assertEqual(parsePackagesDefinition("AliRoot,AliPhysics@v5-08-16-01"),
+      self.assertEqual(parse_packages_definition("AliRoot,AliPhysics@v5-08-16-01"),
                        [{'ver': '', 'name': 'AliRoot'},
                         {'ver': 'v5-08-16-01', 'name': 'AliPhysics'}])
 

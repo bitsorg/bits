@@ -5,7 +5,7 @@ import argparse
 from bits.utilities import normalise_multiple_options
 from bits.recipes.defaults import read_defaults
 from bits.arch import (detect_host_arch, arch_distro_token, arch_machine_token,
-                               normalise_arch_key, detectArchComponents,
+                               normalise_arch_key, detect_arch_components,
                                apply_arch_template, qualified_arch)
 from bits.build.workarea import cleanup_git_log
 from bits import site
@@ -385,7 +385,7 @@ def parse_args():
   _sub_at = next((i for i, x in enumerate(rest) if x in subparsers.choices), None)
   _subcommand = rest[_sub_at] if _sub_at is not None else None
   _own_dry_run = _subcommand in ("prune", "compliance")
-  def optionOrder(item):
+  def option_order(item):
     # --debug/-d must come before any subcommand so the parent parser sees them.
     # --dry-run/-n is also a top-level flag (for build), BUT some subparsers
     # have their own (see _own_dry_run above).
@@ -397,7 +397,7 @@ def parse_args():
     if i == _sub_at and x in ["build", "init", "clean", "doctor", "deps"]:
       return 1   # the subcommand only: `--disable clean` keeps its value
     return 2
-  rest = [x for _i, x in sorted(enumerate(rest), key=optionOrder)]
+  rest = [x for _i, x in sorted(enumerate(rest), key=option_order)]
   sys.argv = [prog] + rest
   if "upgrade" in sys.argv[1:4]:        # its plan.csv may follow the options: put it first
     k = sys.argv.index("upgrade") + 1
@@ -426,7 +426,7 @@ def parse_args():
                             ("certifierToken", "--certifier-token", "BITS_CERTIFIER_TOKEN")):
     if getattr(parsed, dest, None):   # only the command line sets these
       warn_secret_option(option, env)
-  args = finaliseArgs(parsed, parser)
+  args = finalise_args(parsed, parser)
   # --search-path (CLI) seeds BITS_PATH, but never over an explicit $BITS_PATH
   # the user set in the environment.
   _sp = getattr(args, "searchPath", None)
@@ -436,7 +436,7 @@ def parse_args():
   return (args, parser)
 
 
-def matchValidArch(architecture):
+def match_valid_arch(architecture):
   # Recognise an architecture by content rather than by a fixed string layout,
   # so custom `architecture:` templates (ubuntu2510_x86_64, x86_64-ubuntu2510,
   # ...) build without --force-unknown-architecture. We still enforce the same
@@ -705,7 +705,7 @@ def _finalise_docker(args, parser):
     args.sandbox = "podman"
 
 
-def finaliseArgs(args, parser):
+def finalise_args(args, parser):
   # --defaults beside a platform -a, for commands that work on an install tree
   # (clean, prune, import, publish, certify, sign): the tree it builds into.
   if getattr(args, "archDefaults", None) and _architecture_given_on_cmdline(sys.argv):
@@ -820,7 +820,7 @@ def finaliseArgs(args, parser):
     tmpl = _defaults_architecture_template(args)
     if tmpl:
       try:
-        args.architecture = apply_arch_template(tmpl, detectArchComponents())
+        args.architecture = apply_arch_template(tmpl, detect_arch_components())
       except ValueError as exc:
         parser.error(str(exc))
 
@@ -829,7 +829,7 @@ def finaliseArgs(args, parser):
     parser.error("Cannot determine architecture. Please pass it explicitly.\n\n"
                  + ARCHITECTURE_TABLE)
 
-  if args.action == "build" and not args.forceUnknownArch and not matchValidArch(args.architecture):
+  if args.action == "build" and not args.forceUnknownArch and not match_valid_arch(args.architecture):
     parser.error("Unknown / unsupported architecture: {architecture}.\n\n{table}"
                  "Alternatively, you can use the `--force-unknown-architecture' option."
                  .format(table=ARCHITECTURE_TABLE, architecture=args.architecture))

@@ -14,7 +14,7 @@ from bits.cmd import credential_free_env, execute, getstatusoutput
 from bits.recipes.defaults import (
     incompatible_flavor_defaults, parse_defaults, read_defaults, validate_defaults)
 from bits.deps import deps_graph
-from bits.log import debug, dieOnError, error, info
+from bits.log import debug, die_on_error, error, info
 from bits.recipes.matchers import resolve_variables
 from bits.recipes.packages import get_package_list
 from bits.recipes.repo_provider import fetch_repo_providers_iteratively, load_always_on_providers
@@ -103,7 +103,7 @@ def _makefile_order(graph):
       remaining[user] -= 1
       if not remaining[user]:
         heappush(ready, user)
-  dieOnError(len(order) != len(graph), "Dependency cycle detected in Makefile export")
+  die_on_error(len(order) != len(graph), "Dependency cycle detected in Makefile export")
   return order
 
 
@@ -134,14 +134,14 @@ def bits_deps(args, parser):
   # Resolve all the package parsing boilerplate
   specs = {}
 
-  def defaultsReader():
+  def defaults_reader():
     # `bits deps` has no --flavour input, but still resolve `variables:` so any
     # gated entries (and the predefined arch vars) are materialised into a flat
     # map for the (?NAME) matchers rather than leaking raw {value, when} dicts.
     meta, body = read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
     meta["variables"] = resolve_variables(meta.get("variables"), {}, args.architecture, args.defaults)
     return meta, body
-  (err, overrides, taps, defaultsMeta) = parse_defaults(args.disable, defaultsReader, debug)
+  (err, overrides, taps, defaultsMeta) = parse_defaults(args.disable, defaults_reader, debug)
 
   # Repository-provider discovery — mirror the build path (bits_build). Without it,
   # packages provided by repository providers are not on BITS_PATH and resolution
@@ -178,7 +178,7 @@ def bits_deps(args, parser):
       **_prov)
   provider_dirs.update(always_on_dirs)
 
-  def performCheck(pkg, cmd):
+  def perform_check(pkg, cmd):
     return getstatusoutput(cmd, env=credential_free_env())   # recipe code: no tokens
 
   systemPackages, ownPackages, failed, validDefaults = \
@@ -190,9 +190,9 @@ def bits_deps(args, parser):
                      architecture            = args.architecture,
                      disable                 = args.disable,
                      defaults                = args.defaults,
-                     performPreferCheck      = performCheck,
-                     performRequirementCheck = performCheck,
-                     performValidateDefaults = lambda spec: validate_defaults(spec, args.defaults),
+                     performPreferCheck      = perform_check,
+                     performRequirementCheck = perform_check,
+                     perform_validate_defaults = lambda spec: validate_defaults(spec, args.defaults),
                      overrides               = overrides,
                      taps                    = taps,
                      log                     = debug,
@@ -200,7 +200,7 @@ def bits_deps(args, parser):
                      defaults_meta           = defaultsMeta)
 
   _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, defaultsMeta)
-  dieOnError(bool(_bad_defaults) or _missing_flavor,
+  die_on_error(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
              "Valid defaults:\n\n- " +
              "\n- ".join(sorted(validDefaults)))
@@ -276,7 +276,7 @@ def bits_deps(args, parser):
   try:
     execute(["dot", "-V"])
   except OSError:
-    dieOnError(True, "Could not find dot in PATH. Please install graphviz and add it to PATH.")
+    die_on_error(True, "Could not find dot in PATH. Please install graphviz and add it to PATH.")
   try:
     if args.neat:
       execute("tred {f} > {f}.0 && mv {f}.0 {f}".format(f=dot_path))

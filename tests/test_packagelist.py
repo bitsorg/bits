@@ -196,7 +196,7 @@ def getPackageListWithDefaults(packages, force_rebuild=(), satisfied=None, syste
         # Mock recipes just run "echo" or ":", so this is safe.
         performPreferCheck=perform_prefer_check_with_temp_dir,
         performRequirementCheck=perform_prefer_check_with_temp_dir,
-        performValidateDefaults=lambda spec: (True, "", ["release"]),
+        perform_validate_defaults=lambda spec: (True, "", ["release"]),
         overrides=dict({"defaults-release": {}}, **(overrides or {})),
         defaults_meta=defaults_meta,
         taps={},
@@ -422,7 +422,7 @@ class ChecksumStoreTestCase(unittest.TestCase):
                            disable=[], defaults=["release"],
                            performPreferCheck=lambda *_: (1, ""),
                            performRequirementCheck=lambda *_: (1, ""),
-                           performValidateDefaults=lambda spec: (True, "", ["release"]),
+                           perform_validate_defaults=lambda spec: (True, "", ["release"]),
                            overrides=dict({"defaults-release": {}}, **overrides), taps={},
                            log=lambda *_: None,
                            defaults_meta={"_defaults_dirs": {"release": "STACK_DIR"}})
@@ -456,7 +456,7 @@ class ChecksumsDirTestCase(ChecksumStoreTestCase):
                            disable=[], defaults=["release"],
                            performPreferCheck=lambda *_: (1, ""),
                            performRequirementCheck=lambda *_: (1, ""),
-                           performValidateDefaults=lambda spec: (True, "", ["release"]),
+                           perform_validate_defaults=lambda spec: (True, "", ["release"]),
                            overrides=dict({"defaults-release": {}}, **overrides), taps={},
                            log=lambda *_: None,
                            defaults_meta={"_override_dirs": {"pinned": "STACK_DIR"}})

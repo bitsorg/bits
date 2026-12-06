@@ -21,7 +21,7 @@ from bits.checksum import (
 from bits.cmd import BASH
 from bits.container_engine import engine as container_engine
 from bits.build.initdotsh import generate_initdotsh
-from bits.log import dieOnError
+from bits.log import die_on_error
 from bits.manifest import pip_recipe
 from bits.build.scheduling.memory import effective_jobs
 from bits.build.sandbox import container_without_network, without_network, wrap_build_command
@@ -251,10 +251,10 @@ def make_own_paths(paths, work_dir):
   through a symlink stops the build (a build may have made it, to have it mounted)."""
   real = realpath(work_dir)
   for p in paths:
-    dieOnError(os.path.normpath(p) != p or not p.startswith(join(work_dir, "")),
+    die_on_error(os.path.normpath(p) != p or not p.startswith(join(work_dir, "")),
                "%s is not a plain path in the work dir: a confined build mounts only "
                "its own directories" % p)
-    dieOnError(realpath(p) != join(real, os.path.relpath(p, work_dir)),
+    die_on_error(realpath(p) != join(real, os.path.relpath(p, work_dir)),
                "%s is reached through a symlink: a confined build mounts only the work "
                "dir's own directories; check what put the link there" % p)
   for p in paths:                    # none made unless all are its own
@@ -270,7 +270,7 @@ def shell_env(env, option=""):
 def hook_params_exports(package, params):
   """build.sh's exports of a recipe's hook_params, each value quoted: taken as written."""
   bad = [k for k in params if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(k))]
-  dieOnError(bad, "%s: hook_params %s: not a shell variable name" % (package, ", ".join(map(repr, bad))))
+  die_on_error(bad, "%s: hook_params %s: not a shell variable name" % (package, ", ".join(map(repr, bad))))
   return "\n  ".join("export %s=%s" % (k, quote(str(v))) for k, v in params.items())
 
 
@@ -289,7 +289,7 @@ def host_dirs_read_only(work_dir, container_work_dir, reference_sources):
     rel = os.path.relpath(d, work_dir)
     if rel == "." or rel.startswith(".."):
       continue                                   # a mirror elsewhere: /mirror, read-only
-    dieOnError(os.path.islink(d), "%s is a symlink: a build may have made it; remove it" % d)
+    die_on_error(os.path.islink(d), "%s is a symlink: a build may have made it; remove it" % d)
     if not d.endswith("/jobs"):
       call_ignoring_oserrors(os.makedirs, d, exist_ok=True)
     if os.path.isdir(d):
@@ -576,7 +576,7 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
                          parallel_sources=cfg.parallel_sources,
                          architecture=raw_architecture)
       except OSError as e:
-        dieOnError(True, "Failed to fetch sources for %s@%s: %s" % (
+        die_on_error(True, "Failed to fetch sources for %s@%s: %s" % (
           spec.get("package", "?"), spec.get("version", "?"), e))
 
   # Collect every processed spec for the post-build checksum phase.
@@ -610,7 +610,7 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
     try:
       _reuse_relocations_text = serialize_relocation_table(_reuse_relocations)
     except ValueError as exc:
-      dieOnError(True, str(exc))
+      die_on_error(True, str(exc))
   makedirs(scriptDir, exist_ok=True)
   _reuse_relocations_file = ""
   if _reuse_relocations_text:

@@ -15,7 +15,7 @@ from os.path import basename, isdir, islink, join
 
 # Internal
 from bits.scm.git import git
-from bits.log import debug, dieOnError, warning
+from bits.log import debug, die_on_error, warning
 
 # Backward-compatibility re-exports: yaml_load moved to bits.recipes.reader and
 # yaml_dump was restored there. External recipe generators (e.g. cms.bits) import
@@ -84,7 +84,7 @@ def topological_sort(specs):
           break
       if current in cycle:  # We found a cycle
         cycle = cycle[cycle.index(current):]  # Trim to just the cycle
-        dieOnError(True, "Dependency cycle detected: " + " -> ".join(cycle + [cycle[0]]))
+        die_on_error(True, "Dependency cycle detected: " + " -> ".join(cycle + [cycle[0]]))
       if current == start:  # We've gone full circle
         raise RuntimeError("Internal error: cycle detection failed")
     assert False, "Unreachable error: cycle detection failed"
@@ -323,12 +323,12 @@ def resolve_spec_data(spec, data, defaults, branch_basename="", branch_stream=""
       try:
         data = data % all_vars
       except KeyError as e:
-        dieOnError(True,
+        die_on_error(True,
           "Unknown variable %s referenced in recipe for '%s'.\n"
           "  Offending value: %r\n"
           "  Available variables: %s" % (
             e, package or "?", data, ", ".join(sorted(all_vars))))
-        return data  # guard for mocked dieOnError in tests
+        return data  # guard for mocked die_on_error in tests
     return data
 
   # Soft expansion — the recipe did NOT opt in and is only being expanded because
@@ -378,12 +378,12 @@ def resolve_tag(spec, default_vars=None):
       tag = tag % all_vars
     return tag
   except KeyError as e:
-    dieOnError(True,
+    die_on_error(True,
       "Unknown variable %s in tag field of recipe for '%s': %r\n"
       "  Available variables: %s" % (
         e, spec.get("package", "?"), spec.get("tag", ""),
         ", ".join(sorted(str(k) for k in all_vars))))
-    return spec.get("tag", "")  # guard for mocked dieOnError in tests
+    return spec.get("tag", "")  # guard for mocked die_on_error in tests
 
 
 def apply_version_from(spec, default_vars):
@@ -409,12 +409,12 @@ def apply_version_from(spec, default_vars):
     return False
   vars_ = default_vars or {}
   if vfrom not in vars_:
-    dieOnError(True,
+    die_on_error(True,
       "version_from: '%s' is not a variable in the active defaults profile for "
       "recipe '%s' (available: %s)" % (
         vfrom, spec.get("package", "?"),
         ", ".join(sorted(str(k) for k in vars_))))
-    return True  # guard for mocked dieOnError in tests
+    return True  # guard for mocked die_on_error in tests
   value = str(vars_[vfrom])
   spec["version"] = value
   if "source" not in spec and "sources" not in spec:
@@ -426,7 +426,7 @@ def apply_version_from(spec, default_vars):
 def normalise_multiple_options(option, sep=","):
   return [x for x in ",".join(option).split(sep) if x]
 
-def prunePaths(workDir):
+def prune_paths(workDir):
   for x in ["PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
     if x not in os.environ:
       continue
@@ -444,7 +444,7 @@ def prunePaths(workDir):
 # the per-recipe origin trace does not shell out to git once per package.
 _recipeSourceLabelCache = {}
 
-def recipeSourceLabel(pkgdir, provider_dirs=None):
+def recipe_source_label(pkgdir, provider_dirs=None):
   """Return a short ``<repository>@<commit>`` identity for the directory a recipe
   was resolved from, for origin tracing in the build log.
 
@@ -498,7 +498,7 @@ class Hasher:
     return new_hasher
 
 
-def readHashFile(fn):
+def read_hash_file(fn):
   try:
     with open(fn) as f:
       return f.read().strip("\n")
@@ -547,6 +547,6 @@ def own_install_dir(work_dir, path):
   """Stop unless *path* (made by _pkg_install_path) is a plain path under the work dir:
   no "", "." or ".." in what the architecture, family, name and version made of it."""
   rest = path[len(work_dir):] if path.startswith(join(work_dir, "")) else None
-  dieOnError(rest is None or any(c in ("", ".", "..") for c in rest.strip(os.sep).split(os.sep)),
+  die_on_error(rest is None or any(c in ("", ".", "..") for c in rest.strip(os.sep).split(os.sep)),
              "%s is not an install dir of its own under %s: check the architecture, "
              "package_family, name and version" % (path, work_dir))

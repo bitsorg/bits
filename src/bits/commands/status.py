@@ -237,9 +237,9 @@ def bits_status(args, parser) -> None:
       _apply_pip_build, _apply_source_mode, _pip_build, _source_mode,
       hash_local_changes, prepare_hash_inputs, store_hook)
   from bits.build.options import defaults_store_url
-  from bits.hashing import storeHashes
+  from bits.hashing import store_hashes
   from bits.build.config import BuildConfig
-  from bits.log import dieOnError
+  from bits.log import die_on_error
 
   source_root = getattr(args, "symlinkPackagesFrom", None)
   if source_root:
@@ -277,7 +277,7 @@ def bits_status(args, parser) -> None:
         - frozenset(args.noDevel)
     )
     devel_pkgs = frozenset(buildOrder) & devel_candidates
-    # Warn on case mismatches (mirroring build/run.py's dieOnError check)
+    # Warn on case mismatches (mirroring build/run.py's die_on_error check)
     upper_candidates = {d.upper() for d in devel_candidates}
     upper_pkgs = {p for p in buildOrder if p.upper() in upper_candidates}
     mismatched = upper_pkgs - devel_pkgs
@@ -410,7 +410,7 @@ def bits_status(args, parser) -> None:
         spec.setdefault("devel_hash", "")
 
     # Resolve exactly the hash inputs that bits_build prepares before
-    # storeHashes (the same function): tags/versions, templated sources and
+    # store_hashes (the same function): tags/versions, templated sources and
     # patches, variables, and recipe text. Hashing the raw recipe fields
     # makes status look under a different store key from the build.
     prepare_hash_inputs(
@@ -425,7 +425,7 @@ def bits_status(args, parser) -> None:
     )
     try:
       store_hook(p, specs, args.defaults[0])
-      storeHashes(p, specs, considerRelocation=consider_relocation)
+      store_hashes(p, specs, considerRelocation=consider_relocation)
       debug("Status hashes for %s: remote %s; local %s", p,
             spec.get("remote_revision_hash", "?"),
             spec.get("local_revision_hash", "?"))

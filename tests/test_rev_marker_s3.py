@@ -170,14 +170,14 @@ class HttpListStoreTarballsTestCase(unittest.TestCase):
     def _syncer(self, listing):
         s = sync.HttpRemoteSync.__new__(sync.HttpRemoteSync)
         s.remoteStore = "https://s3.cern.ch/swift/v1/bucket"
-        s.getRetry = MagicMock(return_value=listing)
+        s.get_retry = MagicMock(return_value=listing)
         return s
 
     def test_returns_names(self):
         s = self._syncer([{"name": "fftw-3.3.10-1.%s.tar.gz" % ARCH, "type": "file"}])
         self.assertEqual(s.list_store_tarballs(ARCH, "aa" * 20),
                          ["fftw-3.3.10-1.%s.tar.gz" % ARCH])
-        self.assertIn("TARS/%s/store/aa/" % ARCH, s.getRetry.call_args[0][0])
+        self.assertIn("TARS/%s/store/aa/" % ARCH, s.get_retry.call_args[0][0])
 
     def test_hostile_or_malformed_listing_is_survivable(self):
         for listing in (None, "not-a-list", 42, [None], ["bare-string"],
@@ -193,7 +193,7 @@ class HttpListStoreTarballsTestCase(unittest.TestCase):
 
     def test_getretry_errors_are_swallowed(self):
         s = self._syncer(None)
-        s.getRetry = MagicMock(side_effect=RuntimeError("boom"))
+        s.get_retry = MagicMock(side_effect=RuntimeError("boom"))
         self.assertEqual(s.list_store_tarballs(ARCH, "aa"), [])
 
 

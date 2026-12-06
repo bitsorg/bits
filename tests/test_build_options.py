@@ -1014,7 +1014,7 @@ class TestLoadDefaults(unittest.TestCase):
          mock.patch.object(build, "providers_and_defaults",
                            return_value=({"o": 2}, {"t": 2}, meta, ["/p"], ["/p"])) as provided, \
          mock.patch.object(build, "announce_providers") as announced, \
-         mock.patch.object(build, "getConfigPaths", return_value=["/recipes"]), \
+         mock.patch.object(build, "get_config_paths", return_value=["/recipes"]), \
          mock.patch.object(build, "info"), mock.patch("bits.log.error"):
       got = build.load_defaults(args, parser, ["ROOT"], "/w", "main")
     return got, parsed, provided, announced, args, parser

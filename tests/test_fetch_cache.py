@@ -228,7 +228,7 @@ class FetchCacheTest(unittest.TestCase):
         raise OSError("503")
 
       def upload_source(self, *a):
-        raise SystemExit(1)                    # as dieOnError does
+        raise SystemExit(1)                    # as die_on_error does
     self.store = Broken()
     self._build(spec(), {"a": b"1"})            # neither raises
 

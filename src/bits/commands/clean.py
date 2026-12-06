@@ -15,7 +15,7 @@ from bits.commands.shared_options import add_dry_run_help
 from bits.errors import BitsError
 
 
-def decideClean(workDir, architecture, aggressiveCleanup):
+def decide_clean(workDir, architecture, aggressiveCleanup):
   """Decide what to delete, without actually doing it.
 
   To clean up obsolete build directories:
@@ -85,7 +85,7 @@ def decideClean(workDir, architecture, aggressiveCleanup):
 
 def bits_clean(workDir, architecture, aggressiveCleanup, dryRun):
   """Delete what `bits clean` finds; BitsError if a directory could not be."""
-  toDelete = decideClean(workDir, architecture, aggressiveCleanup)
+  toDelete = decide_clean(workDir, architecture, aggressiveCleanup)
   if not toDelete:
     log.info("Nothing to delete.")
     return

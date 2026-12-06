@@ -722,12 +722,12 @@ class TestRunCheckStoreChecks(unittest.TestCase):
         self.assertIn("nothing", checks[0][2].lower())
 
     def test_calls_store_hashes_and_probe(self):
-        """Check that storeHashes is called and probe is invoked per target."""
+        """Check that store_hashes is called and probe is invoked per target."""
         def fake_store_hashes(pkg, specs, considerRelocation):
             specs[pkg]["remote_hashes"] = ["deadbeef01234567" * 2]
             specs[pkg]["local_hashes"]  = ["deadbeef01234567" * 2]
 
-        with patch("bits.hashing.storeHashes", side_effect=fake_store_hashes), \
+        with patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
              patch("bits.commands.doctor.checks._probe_tarball_in_store",
                    return_value=(PASS, "available")) as mock_probe:
             checks = _run_check_store_checks(
@@ -750,7 +750,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             specs_[pkg].setdefault("remote_hashes", [])
             specs_[pkg].setdefault("local_hashes",  [])
 
-        with patch("bits.hashing.storeHashes", side_effect=fake_store_hashes):
+        with patch("bits.hashing.store_hashes", side_effect=fake_store_hashes):
             checks = _run_check_store_checks(
                 self._args(), specs,
                 own={"Foo"}, always_built=set())
@@ -846,7 +846,7 @@ class TestRunCheckStoreChecks(unittest.TestCase):
              patch("bits.commands.doctor.command.read_defaults", return_value={}), \
              patch("bits.commands.doctor.command.validate_defaults",
                    return_value=(True, "", ["release"])), \
-             patch("bits.hashing.storeHashes", side_effect=fake_store_hashes), \
+             patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
              patch("urllib.request.urlopen",
                    side_effect=__import__("urllib.error", fromlist=["HTTPError"])
                    .HTTPError(None, 404, "Not Found", {}, None)), \

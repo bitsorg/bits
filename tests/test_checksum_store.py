@@ -321,7 +321,7 @@ class TestVerifyCommitPin(unittest.TestCase):
         """Pin is ignored in 'off' mode."""
         scm = self._scm("wrong_sha")
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits.build.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "off")
         mock_die.assert_not_called()
 
@@ -329,21 +329,21 @@ class TestVerifyCommitPin(unittest.TestCase):
         """No check when pin_commit is absent."""
         scm = self._scm(GOOD_SHA1)
         spec = {"package": "pkg"}
-        with patch("bits.build.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_not_called()
 
     def test_enforce_match_no_error(self):
         scm = self._scm(GOOD_SHA1)
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits.build.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_not_called()
 
     def test_enforce_mismatch_dies(self):
         scm = self._scm("0" * 40)
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits.build.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_called_once()
         self.assertTrue(mock_die.call_args[0][0])  # first arg is True (error condition)
@@ -351,7 +351,7 @@ class TestVerifyCommitPin(unittest.TestCase):
     def test_warn_mismatch_warns_not_dies(self):
         scm = self._scm("0" * 40)
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits.build.workarea.dieOnError") as mock_die, \
+        with patch("bits.build.workarea.die_on_error") as mock_die, \
              patch("bits.build.workarea.warning") as mock_warn:
             self._fn(scm, spec, "/src", "warn")
         mock_die.assert_not_called()
@@ -371,7 +371,7 @@ class TestVerifyCommitPin(unittest.TestCase):
         scm = MagicMock()
         scm.checked_out_commit_name.side_effect = RuntimeError("no git")
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits.build.workarea.dieOnError") as mock_die, \
+        with patch("bits.build.workarea.die_on_error") as mock_die, \
              patch("bits.build.workarea.warning"):
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_not_called()
@@ -380,7 +380,7 @@ class TestVerifyCommitPin(unittest.TestCase):
         """SHA comparison must be case-insensitive."""
         scm = self._scm(GOOD_SHA1.upper())
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1.lower()}
-        with patch("bits.build.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_not_called()
 
@@ -524,7 +524,7 @@ class TestVerifyCommitPinByTag(unittest.TestCase):
         from bits.build.workarea import _verify_commit_pin
         scm = MagicMock()
         scm.checked_out_commit_name.return_value = head
-        with patch("bits.build.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             _verify_commit_pin(scm, spec, "/src", mode)
         return mock_die
 

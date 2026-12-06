@@ -4,7 +4,7 @@
 # Assuming you are using the mock library to ... mock things
 from unittest.mock import patch, call
 
-from bits.commands.clean import decideClean, bits_clean
+from bits.commands.clean import decide_clean, bits_clean
 from bits.errors import BitsError
 
 import unittest
@@ -74,19 +74,19 @@ class CleanTestCase(unittest.TestCase):
         mock_path.islink.side_effect = lambda x : "latest" in x
         mock_glob.glob.side_effect = lambda x : GLOB_WITH_OBSOLETE_FILES[x]
         mock_os.readlink.side_effect = lambda x : READLINK_MOCKUP_DB[x]
-        toDelete = decideClean(workDir="sw", architecture="osx_x86-64", aggressiveCleanup=False)
+        toDelete = decide_clean(workDir="sw", architecture="osx_x86-64", aggressiveCleanup=False)
         mock_os.readlink.assert_called_with("sw/BUILD/b-latest")
         mock_path.islink.assert_called_with("sw/osx_x86-64/b/v4")
         mock_path.exists.assert_called_with("sw/osx_x86-64/b/v3")
         self.assertEqual(toDelete, ['sw/TMP', 'sw/INSTALLROOT', 'sw/BUILD/somethingtodelete',
                                     'sw/osx_x86-64/b/v1', 'sw/osx_x86-64/b/v3'])
-        toDelete = decideClean(workDir="sw", architecture="osx_x86-64", aggressiveCleanup=True)
+        toDelete = decide_clean(workDir="sw", architecture="osx_x86-64", aggressiveCleanup=True)
         self.assertEqual(toDelete, ['sw/TMP', 'sw/INSTALLROOT', 'sw/TARS/osx_x86-64/store',
                                     'sw/TARS/share/store',
                                     'sw/TARS/shared/store',
                                     'sw/SOURCES', 'sw/BUILD/somethingtodelete',
                                     'sw/osx_x86-64/b/v1', 'sw/osx_x86-64/b/v3'])
-        toDelete = decideClean(workDir="sw", architecture="slc7_x86-64", aggressiveCleanup=True)
+        toDelete = decide_clean(workDir="sw", architecture="slc7_x86-64", aggressiveCleanup=True)
         self.assertEqual(toDelete, ['sw/TMP', 'sw/INSTALLROOT', 'sw/TARS/slc7_x86-64/store',
                                     'sw/TARS/share/store',
                                     'sw/TARS/shared/store',

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits.build.run import create_version_link, storeHashes
+from bits.build.run import create_version_link, store_hashes
 from bits.store.sync import RsyncRemoteSync
 from bits.store.sync import HttpRemoteSync
 from bits.recipes.packages import get_package_list
@@ -21,7 +21,7 @@ class RevisionPolicyTest(unittest.TestCase):
             "defaults-release": "package: defaults-release\nversion: '1'\n---\n",
         }
         specs = {}
-        with patch("bits.recipes.packages.resolveFilename",
+        with patch("bits.recipes.packages.resolve_filename",
                    side_effect=lambda taps, pkg, cfg, gen: (pkg, "/recipes")), \
              patch("bits.recipes.packages.get_recipe_reader",
                    side_effect=lambda path, *a, **kw: lambda: recipes[path]), \
@@ -33,13 +33,13 @@ class RevisionPolicyTest(unittest.TestCase):
                 disable=[], defaults=["release"],
                 performPreferCheck=lambda *a: (1, ""),
                 performRequirementCheck=lambda *a: (0, ""),
-                performValidateDefaults=lambda *a: (True, "", None),
+                perform_validate_defaults=lambda *a: (True, "", None),
                 overrides=overrides or {}, taps={}, log=lambda *a: None,
                 defaults_meta=defaults or {},
             )
         for name in ("defaults-release", "app"):
             specs[name].update(commit_hash="0", is_devel_pkg=False)
-            storeHashes(name, specs, considerRelocation=False)
+            store_hashes(name, specs, considerRelocation=False)
             specs[name]["hash"] = specs[name]["remote_revision_hash"]
         return specs
 
@@ -54,7 +54,7 @@ class RevisionPolicyTest(unittest.TestCase):
                 self.assertNotEqual(spec["force_revision"], spec["local_revision_hash"])
             spec["revision"] = spec["force_revision"]
             self.assertEqual(ver_rev(spec), "1-" + spec["hash"])
-            storeHashes(name, hashed, considerRelocation=False)
+            store_hashes(name, hashed, considerRelocation=False)
             self.assertEqual(spec["force_revision"], spec["hash"])
         self.assertNotEqual(hashed["app"]["force_revision"],
                             hashed["defaults-release"]["force_revision"])
@@ -204,7 +204,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
         specs = {"u": {}, "h": {"revision_policy": "hash"},
                  "ok": {"revision_policy": "hash", "force_revision": ""}}
         with patch.object(build, "warning") as warn, \
-             patch.object(build, "dieOnError",
+             patch.object(build, "die_on_error",
                           side_effect=lambda cond, msg: (_ for _ in ()).throw(SystemExit(msg)) if cond else None):
             build.check_untracked_labels(specs, ["u", "h", "ok"])
         self.assertEqual([c.args[1] for c in warn.call_args_list], ["u", "h"])

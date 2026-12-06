@@ -10,7 +10,7 @@ layers (packages, repo_provider) import the few matcher entry points they need."
 import re
 from collections import OrderedDict
 
-from bits.log import debug, dieOnError
+from bits.log import debug, die_on_error
 from bits.arch import predefined_arch_vars
 
 def _parse_req_matcher(r):
@@ -231,9 +231,9 @@ def exported_flavours(variables, flavours):
   unexported = set()
   for name, entry in (variables or {}).items():
     if isinstance(entry, dict) and "export" in entry:
-      dieOnError(not isinstance(entry["export"], bool),
+      die_on_error(not isinstance(entry["export"], bool),
                  "variables: %s: export must be true or false, not %r" % (name, entry["export"]))
-      dieOnError("value" not in entry and "when" not in entry,
+      die_on_error("value" not in entry and "when" not in entry,
                  "variables: %s: export needs a value" % name)
       if entry["export"] is False:
         unexported.add(name)
@@ -285,7 +285,7 @@ def _parse_patch_entry(entry):
         kept.append(clause)
     matcher = "&&".join(kept).strip() or None
     if matcher and re.search(r"strip\s*=", matcher):
-      dieOnError(True, "Malformed 'strip=' in patch entry %r: use a standalone "
+      die_on_error(True, "Malformed 'strip=' in patch entry %r: use a standalone "
                        "'strip=N' or one &&-joined with gate clauses (not '||'), "
                        "with N a non-negative integer." % entry)
   return name.strip(), matcher, checksum, strip
@@ -316,7 +316,7 @@ def _collect_version_pins(arch, defaults, raw_requires, owner, version_pins, spe
   reduced to plain names).  Any ``name = version`` clause that is active for
   the current *arch*/*defaults* pair is registered in *version_pins*.
 
-  Raises a :exc:`SystemExit` (via :func:`dieOnError`) when:
+  Raises a :exc:`SystemExit` (via :func:`die_on_error`) when:
 
   * Two different packages pin the same dependency to **different** versions.
   * A version pin is declared for a dependency that was already resolved with
@@ -333,7 +333,7 @@ def _collect_version_pins(arch, defaults, raw_requires, owner, version_pins, spe
       continue
     if name in version_pins:
       if version_pins[name] != pin:
-        dieOnError(True,
+        die_on_error(True,
           "Conflicting version pin for '%s': '%s' (from an earlier spec) vs "
           "'%s' (from '%s'). Only one version pin per dependency is allowed."
           % (name, version_pins[name], pin, owner))
@@ -342,7 +342,7 @@ def _collect_version_pins(arch, defaults, raw_requires, owner, version_pins, spe
     if name in specs:
       actual = specs[name].get("version", "")
       if actual != pin:
-        dieOnError(True,
+        die_on_error(True,
           "Version pin '%s = %s' declared by '%s' cannot be applied: '%s' was "
           "already resolved with version '%s'. Move the pinning package earlier "
           "in the build list, or remove the conflicting pin."

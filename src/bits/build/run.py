@@ -6,7 +6,7 @@ from os import makedirs, rmdir
 from pathlib import Path
 from bits import __version__
 from bits.log import debug, info, banner, warning
-from bits.log import dieOnError
+from bits.log import die_on_error
 from bits.errors import BitsError
 from bits import paths
 from bits.build import pip_pins
@@ -16,7 +16,7 @@ from bits.recipes.repo_provider import (fetch_repo_providers_iteratively, load_a
                                         no_recipes_hint)
 from bits.cmd import execute, DockerRunner, install_wrapper_script
 from bits.cmd import credential_free_env
-from bits.utilities import prunePaths, symlink, call_ignoring_oserrors, topological_sort
+from bits.utilities import prune_paths, symlink, call_ignoring_oserrors, topological_sort
 from bits.utilities import resolve_store_path, ver_rev, tarball_name, is_virtual_package
 from bits.utilities import cli_environment
 from bits.utilities import _pkg_install_path, build_work_dir, _devel_suffix
@@ -24,12 +24,12 @@ from bits.arch import effective_arch, SHARED_ARCH, compute_combined_arch, comput
 from bits.recipes.defaults import parse_defaults, read_defaults
 from bits.recipes.matchers import resolve_variables, exported_flavours
 from bits.recipes.packages import get_package_list
-from bits.hashing import storeHashes
+from bits.hashing import store_hashes
 from bits.recipes.defaults import validate_defaults, incompatible_flavor_defaults
 from bits.utilities import Hasher
 from bits.utilities import resolve_tag, resolve_version, resolve_spec_data
 from bits.utilities import apply_version_from
-from bits.paths import resolveLocalPath, getConfigPaths
+from bits.paths import resolve_local_path, get_config_paths
 from bits.scm.git import Git, git
 from bits.scm.sl import Sapling
 from bits.scm import SCMError
@@ -47,7 +47,7 @@ from bits.build.options import (
 from bits.build.revision import create_version_link, pick_revision
 from bits.build.package import (
     make_own_paths, package_build_command, package_environment, prepare_build_script)
-from bits.utilities import readHashFile, remove_build_dirs
+from bits.utilities import read_hash_file, remove_build_dirs
 from bits.manifest import _record_package
 from bits.build.reuse import (
     find_reusable_tarball, requeue_skipped_dependencies, reuse_from_overlay,
@@ -140,7 +140,7 @@ def resolve_initdotsh_mode(args) -> bool:
 def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
                         branch_basename="", branch_stream="", devel=None,
                         devel_version=None, default_expand_recipe=False) -> None:
-  """Resolve what storeHashes() hashes for *spec*: tag and commit, version,
+  """Resolve what store_hashes() hashes for *spec*: tag and commit, version,
   sources, patches, variables and recipe text. `bits build` and `bits status`
   both use it, so that they compute the same package identity.
 
@@ -178,7 +178,7 @@ def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
     # tarball-only recipe kept the raw tag, which then leaked into commit_hash
     # and the SOURCES/<pkg>/<version>/<tag> path. No-op for literal tags.
     spec["tag"] = resolve_tag(spec, default_vars)
-    spec["sources"] = [resolveLocalPath(config_dir, s) for s in spec["sources"]]
+    spec["sources"] = [resolve_local_path(config_dir, s) for s in spec["sources"]]
     spec["commit_hash"] = spec["tag"]
   # Version may contain date params like tag, plus %(commit_hash)s,
   # %(short_hash)s and %(tag)s.
@@ -271,7 +271,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
   It must therefore not depend on state the main loop has not yet produced.
 
   In particular ``spec["hash"]`` is assigned per package inside the build loop
-  (``storeHashes`` / the revision counter), in topological order because a hash
+  (``store_hashes`` / the revision counter), in topological order because a hash
   folds in its dependencies' hashes. The prefetch pool, however, is submitted
   BEFORE that loop starts, so for any package not yet processed ``spec["hash"]``
   does not exist yet. Return quietly in that case instead of raising a swallowed
@@ -333,7 +333,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
     try:
       download(url, None, work_dir, checksum=src_checksum,
                enforce_mode="off", sync_helper=sync_helper)
-    except (Exception, SystemExit):  # dieOnError (bad URL) raises SystemExit
+    except (Exception, SystemExit):  # die_on_error (bad URL) raises SystemExit
       # Prefetch is best-effort: log the error but don't abort.
       debug("Prefetch: error downloading %s for %s (will retry at build time)",
             url, spec.get("package", "?"))
@@ -427,7 +427,7 @@ def update_git_repos(args, specs, buildOrder):
         requires_auth.add(futurePackage)
       except Exception as exc:
         progress.end("error", error=True)
-        dieOnError(True, "Error on fetching %r: %s. Aborting." %
+        die_on_error(True, "Error on fetching %r: %s. Aborting." %
                    (futurePackage, exc))
       else:
         debug("%r package updated: %d refs found", futurePackage,
@@ -580,7 +580,7 @@ def hash_local_changes(spec):
   try:
     err = execute(cmd, hash_output)
     debug("Command %s returned %d", cmd, err)
-    dieOnError(err, "Unable to detect source code changes.")
+    die_on_error(err, "Unable to detect source code changes.")
   except UntrackedChangesError:
     untrackedFilesDirectories = [directory]
     warning("You have untracked changes in %s, so bits cannot detect "
@@ -621,7 +621,7 @@ def _pip_build(defaults_meta, args=None):
   val = getattr(args, "pipBuild", None) or os.environ.get("BITS_PIP_BUILD", "").strip().lower()
   if not val:
     val = str(((defaults_meta or {}).get("system") or {}).get("pip_build") or "wheel").strip().lower()
-  dieOnError(val not in PIP_BUILDS, "pip_build %r: one of %s" % (val, ", ".join(PIP_BUILDS)))
+  die_on_error(val not in PIP_BUILDS, "pip_build %r: one of %s" % (val, ", ".join(PIP_BUILDS)))
   return val
 
 
@@ -981,7 +981,7 @@ class _BuildLoopCtx:
 
 def check_architecture(arch):
   """Stop unless *arch* (with what the defaults append) is a plain directory name."""
-  dieOnError(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", arch or "") or ".." in arch,
+  die_on_error(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", arch or "") or ".." in arch,
              "architecture %r is not a directory name (append_arch or architecture: in the "
              "defaults?)" % arch)
 
@@ -1019,7 +1019,7 @@ def compute_package_hashes(p, spec, specs, args, raw_architecture):
   debug("Calculating hash.")
   debug("develPkgs = %r", sorted(spec["package"] for spec in specs.values() if spec["is_devel_pkg"]))
   store_hook(p, specs, args.defaults[0])
-  storeHashes(p, specs, considerRelocation=(
+  store_hashes(p, specs, considerRelocation=(
     raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH
   ))
   debug("Hashes for recipe %s are %s (remote); %s (local)", p,
@@ -1074,7 +1074,7 @@ def link_devel_builds(spec, args, workDir, buildWorkDir, develPrefix):
   package, point the latest links at this build."""
   buildRoot = join(buildWorkDir, "BUILD", spec["hash"])
 
-  spec["old_devel_hash"] = readHashFile(join(
+  spec["old_devel_hash"] = read_hash_file(join(
     buildRoot, spec["package"], ".build_succeeded"))
 
   # Recreate symlinks to this development package builds.
@@ -1278,7 +1278,7 @@ def import_reuse_overlay(args, _cvmfs, workDir):
   args.reuseCvmfsBase = None
   if getattr(args, "symlinkPackagesFrom", None):
     args.symlinkPackagesFrom = os.path.abspath(os.path.expanduser(args.symlinkPackagesFrom))
-    dieOnError(not os.path.isdir(args.symlinkPackagesFrom),
+    die_on_error(not os.path.isdir(args.symlinkPackagesFrom),
                "--symlink-packages-from is not a directory: %s" %
                args.symlinkPackagesFrom)
     info("Symlink packages: %s (%s policy)", args.symlinkPackagesFrom,
@@ -1291,7 +1291,7 @@ def import_reuse_overlay(args, _cvmfs, workDir):
       # deployment convention (the same Modules/modulefiles<->Packages map the
       # BASE module uses).
       _install_base = args.reuseFrom.replace("Modules/modulefiles", "Packages")
-    dieOnError(not _install_base,
+    die_on_error(not _install_base,
                "--reuse-from needs the deployment's Packages root; declare "
                "install_dir / cvmfs_dir in the defaults system: layout, or point "
                "--reuse-from at a .../Modules/modulefiles tree.")
@@ -1453,7 +1453,7 @@ def locate_recipes(args, workDir):
       if bootstrapped:
         args.configDir = bootstrapped
 
-  dieOnError(not exists(args.configDir), no_recipes_hint(args.configDir))
+  die_on_error(not exists(args.configDir), no_recipes_hint(args.configDir))
 
   # A non-zero exit (detached HEAD, or not a git checkout) means no branch: git's
   # error text must never be taken for a branch name.
@@ -1510,7 +1510,7 @@ def identify_recipes(args, workDir):
     checked_out_commit_name = scm.checked_out_commit_name(directory=args.configDir)
   except SCMError:
     # Usually not a recipe repository at all (plain `bits` in an empty dir).
-    dieOnError(True, no_recipes_hint(args.configDir)
+    die_on_error(True, no_recipes_hint(args.configDir)
                if not glob(join(args.configDir, "defaults-*.sh"))
                else "Cannot find SCM directory in %s." % args.configDir)
   os.environ["BITS_DIST_HASH"] = checked_out_commit_name
@@ -1885,7 +1885,7 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
                      defaults                = args.defaults,
                      performPreferCheck      = perform_prefer_check_with_temp_dir,
                      performRequirementCheck = perform_prefer_check_with_temp_dir,
-                     performValidateDefaults = lambda spec: validate_defaults(spec, args.defaults),
+                     perform_validate_defaults = lambda spec: validate_defaults(spec, args.defaults),
                      overrides               = overrides,
                      taps                    = taps,
                      log                     = debug,
@@ -1909,10 +1909,10 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
       pass
 
   _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, defaultsMeta)
-  dieOnError(bool(_bad_defaults) or _missing_flavor,
+  die_on_error(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n"
              "Valid defaults:\n\n- %s" % ("::".join(args.defaults), "\n- ".join(sorted(validDefaults or []))))
-  dieOnError(failed,
+  die_on_error(failed,
              "The following packages are system requirements and could not be found:\n\n- %s\n\n"
              "Please run:\n\n\tbitsDoctor --defaults %s %s\n\nto get a full diagnosis." %
              ("\n- ".join(sorted(failed)), "::".join(args.defaults), " ".join(args.pkgname)))
@@ -1959,7 +1959,7 @@ def prepare_specs(args, cfg, defaultsMeta, specs, systemPackages, ownPackages, _
   _own_specs = [x for x in specs.values() if x.get("own_hash")]
   if _own_specs:
     _fp = getattr(args, "container_fingerprint", "")
-    dieOnError(bool(args.docker) and not _fp,
+    die_on_error(bool(args.docker) and not _fp,
                "own_hash package(s) %s need the container fingerprint, but the build "
                "image has no readable /opt/bits/container-fingerprint.hash. Use a "
                "bits-containers image, or build without --docker."
@@ -1991,7 +1991,7 @@ def find_devel_packages(args, buildOrder):
     develCandidatesUpper = {d.upper() for d in develCandidates}
     develPkgs = frozenset(buildOrder) & develCandidates
     develPkgsUpper = {p for p in buildOrder if p.upper() in develCandidatesUpper}
-    dieOnError(develPkgs != develPkgsUpper,
+    die_on_error(develPkgs != develPkgsUpper,
                "The following development packages have the wrong spelling: %s.\n"
                "Please check your local checkout and adapt to the correct one indicated." %
                ", ".join(develPkgsUpper - develPkgs))
@@ -2055,7 +2055,7 @@ def announce_build_order(args, specs, buildOrder, develPkgs):
 def warn_untracked_dependencies(specs):
   """Name the dependencies that are left out of the hash of what requires them, and
   check their labels."""
-  # Check before storeHashes can inject a hash as force_revision.
+  # Check before store_hashes can inject a hash as force_revision.
   untrackedTargets = sorted({d for s in specs.values()
                              for d in s.get("untracked_requires", ()) if d in specs})
   if untrackedTargets:
@@ -2123,7 +2123,7 @@ def resolve_hash_inputs(args, defaultsMeta, specs, buildOrder, branch_basename, 
     # spec["package"]), but there is no "source" key in its bits recipe,
     # so there shouldn't be any code for it! Presumably, a user has
     # mistakenly named a local directory after one of our packages.
-    dieOnError("source" not in spec and spec["is_devel_pkg"],
+    die_on_error("source" not in spec and spec["is_devel_pkg"],
                "Found a directory called {package} here, but we're not "
                "expecting any code for the package {package}. If this is a "
                "mistake, please rename the {package} directory or use the "
@@ -2163,7 +2163,7 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   a named defaults file exists nowhere. Returns the overrides, the taps, the defaults
   themselves, the provider directories, and whether dependency roots go on
   CMAKE_PREFIX_PATH."""
-  def defaultsReader():
+  def defaults_reader():
     meta, body = read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
     # Resolve the `variables:` block into a flat map. Entries may be gated
     # (`name: {value: V, when: MATCHER}`) on CLI flavours, the predefined
@@ -2198,8 +2198,8 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   # disables to this list in place, so the re-parse below must start clean.
   _cli_disable = list(args.disable)
   (err, overrides, taps, defaultsMeta) = parse_defaults(args.disable,
-                                        defaultsReader, debug, args.architecture, args.configDir)
-  dieOnError(err, err)
+                                        defaults_reader, debug, args.architecture, args.configDir)
+  die_on_error(err, err)
 
   # ── Repository-provider discovery (must precede the FULL defaults resolve) ──
   # The parse above only saw the config dir, so it captured `requires:` (enough to
@@ -2213,17 +2213,17 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   # cloned provider's own requires), so the config-dir seed only needs the
   # first hop and a single re-parse then covers the whole provider graph.
   overrides, taps, defaultsMeta, provider_dirs, _fetched_dirs = providers_and_defaults(
-    args, packages, workDir, defaultsReader, _cli_disable, overrides, taps, defaultsMeta)
+    args, packages, workDir, defaults_reader, _cli_disable, overrides, taps, defaultsMeta)
   announce_providers(_fetched_dirs)
   # A defaults name with no defaults-<name>.sh anywhere on the (now complete)
   # search path is a typo or a missing repository, not a flavour: say so, rather
   # than a misleading "not found"/"not compatible" later. 'release' is injected and optional.
   _missing_defaults = [d for d in defaultsMeta.get("_missing_defaults", []) if d != "release"]
-  dieOnError(bool(_missing_defaults),
+  die_on_error(bool(_missing_defaults),
              "No defaults-%s.sh found for --defaults %s. Searched:\n  %s\n"
              "Check the name, or add the repository that provides it."
              % ("/defaults-".join(_missing_defaults), "::".join(args.defaults),
-                "\n  ".join(getConfigPaths(args.configDir))))
+                "\n  ".join(get_config_paths(args.configDir))))
   # A defaults file may request the legacy (pre-modules) init.sh via
   # `system: legacy_initdotsh: true` (top-level key also honoured) — this is how
   # `--defaults alidist` makes bits reuse the alibuild-repo tarballs without any
@@ -2283,10 +2283,10 @@ def run_scheduled_builds(args, cfg, scheduler, monitoredDirs, workDir):
     banner("Resource tuning (recorded in %s):\n  %s",
            default_stats_path(workDir, args.architecture), _tuning["recommendation"])
   if scheduler.brokenJobs:
-    dieOnError(True, "Please fix the above errors.")
+    die_on_error(True, "Please fix the above errors.")
 
 
-def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable,
+def providers_and_defaults(args, packages, workDir, defaults_reader, _cli_disable,
                            overrides, taps, defaultsMeta, parse=parse_defaults):
   """Clone the repository providers and re-read the defaults until both settle
   (bits status uses this too, for the same defaults and hashes). Returns
@@ -2354,8 +2354,8 @@ def providers_and_defaults(args, packages, workDir, defaultsReader, _cli_disable
     # ones.
     args.disable = list(_cli_disable)
     (err, overrides, taps, defaultsMeta) = parse(args.disable,
-                                          defaultsReader, debug, args.architecture, args.configDir)
-    dieOnError(err, err)
+                                          defaults_reader, debug, args.architecture, args.configDir)
+    die_on_error(err, err)
     if _pin_sig == _prev_pin_sig:
       break
     _prev_pin_sig = _pin_sig
@@ -2393,7 +2393,7 @@ def bits_build(args, parser):
   specs = {}
   buildOrder = []
   workDir = abspath(args.workDir)
-  prunePaths(workDir)
+  prune_paths(workDir)
 
   # Pre-create the reuse-beacon hash set here (single-threaded) so the parallel
   # per-package finalisers only ever .add() to it — no lazy-init race.

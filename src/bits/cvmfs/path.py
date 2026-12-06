@@ -22,7 +22,7 @@ import sys
 
 import re
 
-from bits.log import debug, dieOnError
+from bits.log import debug, die_on_error
 from bits.utilities import git
 from bits.recipes.defaults import parse_defaults, read_defaults
 from bits.recipes.matchers import resolve_variables
@@ -45,7 +45,7 @@ def _expand(tmpl, subst):
 def bits_cvmfs_path(args, parser):
   """Resolve and print the CVMFS publish path for one package.
 
-  The path is printed to stdout. Aborts via dieOnError when
+  The path is printed to stdout. Aborts via die_on_error when
   the group declares no CVMFS prefix or a non-admin path is requested without
   a login.
   """
@@ -58,7 +58,7 @@ def bits_cvmfs_path(args, parser):
       args.configDir, args.defaults, parser.error, args.architecture)
   err, _overrides, _taps, defaults_meta = parse_defaults(
       args.disable, defaults_reader, debug, args.architecture, args.configDir)
-  dieOnError(err, err)
+  die_on_error(err, err)
   # Fold --set values into the variables exactly as the build does, so an
   # explicit --set release=LCG_110 reaches the {release} segment.
   defaults_meta = dict(defaults_meta or {})
@@ -68,7 +68,7 @@ def bits_cvmfs_path(args, parser):
 
   tmpls = resolve_cvmfs_templates(
       defaults_meta, getattr(args, "prefix", None) or None)
-  dieOnError(tmpls is None,
+  die_on_error(tmpls is None,
              "no CVMFS root: the loaded defaults declare no system.prefix and "
              "no --prefix fallback was given; cannot resolve a publish path")
 
@@ -77,7 +77,7 @@ def bits_cvmfs_path(args, parser):
   if args.admin:
     root = tmpls["prefix"].rstrip("/")
   else:
-    dieOnError(not args.login,
+    die_on_error(not args.login,
                "--login is required to resolve a non-admin (user) path")
     root = tmpls["user_prefix"].rstrip("/") + "/" + args.login
 
@@ -106,7 +106,7 @@ def bits_cvmfs_path(args, parser):
   try:
     tmpl = bake_variables(tmpl, defaults_meta.get("variables"))   # as the build
   except ValueError as exc:
-    dieOnError(True, str(exc))
+    die_on_error(True, str(exc))
 
   # {family} is per-package and unknown before the build, so it collapses to
   # empty — the templates use the trailing-slash form {family}{pkg}.
@@ -132,7 +132,7 @@ def bits_cvmfs_path(args, parser):
   # baked/collapsed above by the shared bake_release, exactly as the build does.)
   path = _expand(tmpl, subst)
   left = re.search(r"\{\w+\}", path)
-  dieOnError(bool(left), "unresolved %s in CVMFS path %s"
+  die_on_error(bool(left), "unresolved %s in CVMFS path %s"
              % (left.group(0) if left else "", path))
   print(path)
 

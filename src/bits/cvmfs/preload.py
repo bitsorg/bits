@@ -399,10 +399,10 @@ def main(argv=None):
     ap.error("--docker requires --docker-image IMAGE")
 
   def recipe_reader(pkg):
-    from bits.paths import checkForFilename
+    from bits.paths import check_for_filename
     from bits.log import debug
     from bits.recipes.reader import parse_recipe, FileReader
-    path = checkForFilename({}, pkg, a.config_dir)
+    path = check_for_filename({}, pkg, a.config_dir)
     if not os.path.isfile(path):
       return None
     try:

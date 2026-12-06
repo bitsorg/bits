@@ -36,7 +36,7 @@ from bits.scm.git import Git
 from bits.log import debug, info, warning, banner
 from bits.recipes.packages import get_package_list
 from bits.utilities import (
-    prunePaths, resolve_links_path, resolve_store_path, ver_rev, is_virtual_package)
+    prune_paths, resolve_links_path, resolve_store_path, ver_rev, is_virtual_package)
 from bits.recipes.defaults import parse_defaults, read_defaults, validate_defaults
 from bits.arch import compute_combined_arch, compute_own_hash_arch, effective_arch
 from bits.cmd import DockerRunner
@@ -50,7 +50,7 @@ from bits.build.workarea import update_reference_repo_spec
 
 # ── Inlined helpers (copied from the build to avoid the heavy import) ──────────────
 
-def _readHashFile(fn: str) -> str:
+def _read_hash_file(fn: str) -> str:
   """Read a .build-hash sentinel file; return "0" if absent."""
   try:
     with open(fn) as f:
@@ -213,7 +213,7 @@ def _is_already_installed(spec: dict, work_dir: str, architecture: str) -> bool:
   # CVMFS symlink → trust it
   if os.path.islink(hash_path) and os.path.isdir(hash_path):
     return True
-  return _readHashFile(hash_file) == spec.get("hash", "")
+  return _read_hash_file(hash_file) == spec.get("hash", "")
 
 
 def _classify(spec: dict, work_dir: str, architecture: str,
@@ -222,7 +222,7 @@ def _classify(spec: dict, work_dir: str, architecture: str,
   pkg = spec["package"]
 
   if spec.get("is_devel_pkg"):
-    old_devel_hash = _readHashFile(
+    old_devel_hash = _read_hash_file(
         join(work_dir, "BUILD", spec.get("hash", "X"),
              pkg, ".build_succeeded")
     )
@@ -297,13 +297,13 @@ def resolve_specs(args, parser):
       add_initdotsh_hash_marker, apply_defaults_legacy_initdotsh,
       providers_and_defaults, resolve_defaults_variables, resolve_initdotsh_mode)
   from bits.recipes.repo_provider import announce_providers
-  from bits.log import dieOnError
+  from bits.log import die_on_error
   from bits.scm.git import git
 
   packages = args.pkgname
   specs: dict = {}
   work_dir = abspath(args.workDir)
-  prunePaths(work_dir)
+  prune_paths(work_dir)
 
   from bits.recipes.repo_provider import resolve_config_dir
   resolve_config_dir(args)
@@ -333,7 +333,7 @@ def resolve_specs(args, parser):
   err, overrides, taps, defaults_meta = parse_defaults(
       args.disable, defaults_reader, debug, args.architecture, args.configDir
   )
-  dieOnError(err, err)
+  die_on_error(err, err)
   # The providers and the defaults they hold, exactly as bits build gets them.
   overrides, taps, defaults_meta, provider_dirs, fetched = providers_and_defaults(
       args, packages, work_dir, defaults_reader, _cli_disable, overrides, taps,
@@ -376,7 +376,7 @@ def resolve_specs(args, parser):
         defaults                = args.defaults,
         performPreferCheck      = _check,
         performRequirementCheck = _check,
-        performValidateDefaults = lambda spec: validate_defaults(spec, args.defaults),
+        perform_validate_defaults = lambda spec: validate_defaults(spec, args.defaults),
         overrides               = overrides,
         taps                    = taps,
         log                     = debug,

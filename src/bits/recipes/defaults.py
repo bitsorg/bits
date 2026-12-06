@@ -13,9 +13,9 @@ import sys
 from collections import OrderedDict
 from os.path import exists
 
-from bits.log import banner, debug, dieOnError, info
+from bits.log import banner, debug, die_on_error, info
 from bits.recipes.reader import get_recipe_reader, parse_recipe
-from bits.paths import getConfigPaths, resolveDefaultsFilename
+from bits.paths import get_config_paths, resolve_defaults_filename
 from bits.utilities import asList
 
 # Recipe keys that change what a package fetches (its sources, tag, patches).
@@ -167,7 +167,7 @@ def resolve_pkg_family(defaults_meta: dict, package_name: str) -> str:
 def _checked_family(family):
   """A family is a directory under the architecture: never one out of it."""
   family = str(family or "")
-  dieOnError(bool(family) and any(p in ("", ".", "..") for p in family.split("/")),
+  die_on_error(bool(family) and any(p in ("", ".", "..") for p in family.split("/")),
              "package_family: %r is not a directory name under the architecture" % family)
   return family
 
@@ -193,7 +193,7 @@ def read_defaults(configDir, defaults, error, architecture):
   if (meta.get("_append_arch_qualifiers") and not meta.get("_own_hash_drop_qualifiers")
       and not any(d in _BUILD_TYPES for d in defaults)
       and isinstance(defaults, list)
-      and resolveDefaultsFilename(DEFAULT_BUILD_TYPE, configDir, failOnError=False)):
+      and resolve_defaults_filename(DEFAULT_BUILD_TYPE, configDir, failOnError=False)):
     exempt = set(meta.get("_valid_defaults_exempt") or ()) - {"release"}
     at = len(defaults)
     while at > 0 and defaults[at - 1] in exempt:
@@ -225,8 +225,8 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
   # atlas::gcc15), then the search path (-c, then BITS_PATH).
   search = []
   group = [x for x in defaults if x != "release"][:1] or defaults[:1]
-  group = [resolveDefaultsFilename(x, configDir, failOnError=False) for x in group]
-  for d in [os.path.dirname(f) for f in group if f and exists(f)] + getConfigPaths(configDir):
+  group = [resolve_defaults_filename(x, configDir, failOnError=False) for x in group]
+  for d in [os.path.dirname(f) for f in group if f and exists(f)] + get_config_paths(configDir):
     if os.path.abspath(d) not in search:
       search.append(os.path.abspath(d))
   layout_rank = {}             # layout key -> most specific rank that set it
@@ -251,7 +251,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
     return merge_dicts(dict(meta, system=system), {"system": keep})
 
   for xdefaults in defaults:
-    xDefaults = resolveDefaultsFilename(xdefaults, configDir, failOnError=False)
+    xDefaults = resolve_defaults_filename(xdefaults, configDir, failOnError=False)
     xMeta = {}
     if xDefaults is None or not exists(xDefaults):
       # Not fatal here: this also runs before repository providers are loaded.
@@ -398,12 +398,12 @@ def as_dict(overrides_array):
 def parse_defaults(disable, defaultsGetter, log, architecture=None, configDir=None):
   defaultsMeta, defaultsBody = defaultsGetter()
   if architecture and configDir:
-    archDefaults = resolveDefaultsFilename(architecture, configDir, failOnError=False)
+    archDefaults = resolve_defaults_filename(architecture, configDir, failOnError=False)
     if archDefaults is not None and os.path.exists(archDefaults):
       defaultsArchMeta = {}
       err, defaultsArchMeta, archBody = parse_recipe(get_recipe_reader(archDefaults, configDir))
       if err:
-        dieOnError(err, err)   # was dieOnError(err, None, None): 3 args + a None message
+        die_on_error(err, err)   # was die_on_error(err, None, None): 3 args + a None message
       banner("Using defaults-%s file found in %s", architecture, configDir)
       debug("Architecture-specific defaults mentioned in: %s ", archDefaults)
       defaultsMeta = merge_dicts(defaultsMeta, defaultsArchMeta, skip_keys={"package"})

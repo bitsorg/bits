@@ -12,7 +12,7 @@ import time
 from collections import OrderedDict
 
 from bits.build.epoch import BUILD_EPOCH
-from bits.log import debug, dieOnError
+from bits.log import debug, die_on_error
 from bits.utilities import Hasher
 
 
@@ -41,7 +41,7 @@ _HASH_EXCLUDED_META_KEYS = frozenset({
 })
 
 # Source-selection keys are ALSO dropped from the recipe TEXT hash — not because
-# they are cosmetic, but because storeHashes already folds the RESOLVED source
+# they are cosmetic, but because store_hashes already folds the RESOLVED source
 # identity into the hash from the spec (every sources: URL, the git source + tag,
 # and commit_hash), AFTER _apply_source_mode has pruned to the selected form.
 # Hashing the raw text on top would double-count AND make merely DECLARING a git
@@ -139,7 +139,7 @@ def apply_local_hash_fallback(spec, write_store, reusable):
   return False
 
 
-def storeHashes(package, specs, considerRelocation):
+def store_hashes(package, specs, considerRelocation):
   """Calculate various hashes for package, and store them in specs[package].
 
   Assumes that all dependencies of the package already have a definitive hash.
@@ -382,18 +382,18 @@ def _store_consumer_hash(package, specs, considerRelocation):
   if "consumer_hash_as" not in spec:
     return
   pin = spec["consumer_hash_as"]
-  dieOnError(not (isinstance(pin, dict) and isinstance(pin.get("version"), str)
+  die_on_error(not (isinstance(pin, dict) and isinstance(pin.get("version"), str)
                   and isinstance(pin.get("tag"), str) and pin["version"] and pin["tag"]),
              "%s: consumer_hash_as needs a quoted version and tag" % package)
-  dieOnError("source" not in spec or "sources" in spec,
+  die_on_error("source" not in spec or "sources" in spec,
              "%s: consumer_hash_as needs a git source: and no sources:" % package)
   tag, refs = pin["tag"], spec.get("scm_refs") or {}
-  dieOnError(refs and "refs/tags/" + tag not in refs,
+  die_on_error(refs and "refs/tags/" + tag not in refs,
              "%s: consumer_hash_as tag %s is not a tag of the source" % (package, tag))
   if spec.get("is_devel_pkg"):
     return
   alias = {k: v for k, v in spec.items() if k not in ("consumer_hash_as", "force_rebuild",
     "remote_revision_hash", "local_revision_hash", "force_revision")}
   alias.update(version=pin["version"], tag=tag, commit_hash=tag)  # a tag is its own commit_hash
-  storeHashes(package, dict(specs, **{package: alias}), considerRelocation)
+  store_hashes(package, dict(specs, **{package: alias}), considerRelocation)
   spec["_consumer_hash"] = alias["remote_revision_hash"]

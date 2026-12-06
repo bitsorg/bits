@@ -147,7 +147,7 @@ class RoundsTest(unittest.TestCase):
     args = SimpleNamespace(defaults=["release"], architecture=ARCH)
     cfg = SimpleNamespace(require_signed_reuse=False, fetch_build_requires=False)
     with patch("bits.build.run.store_hook"), \
-         patch("bits.hashing.storeHashes", hashes), \
+         patch("bits.hashing.store_hashes", hashes), \
          patch.object(plan, "_overlay_predicate", lambda cfg: None):
       states, _, _ = plan.plan(["zlib", "curl"], specs, args, tmp.name, store, "slc9", cfg, None)
     self.assertEqual(states, {"zlib": plan.BUILD, "curl": plan.REMOTE})
@@ -164,7 +164,7 @@ class RoundsTest(unittest.TestCase):
     for run in (1, 2):
       del calls[:]
       with patch("bits.build.run.store_hook"), \
-           patch("bits.hashing.storeHashes", hashes), \
+           patch("bits.hashing.store_hashes", hashes), \
            patch.object(plan, "_overlay_predicate", lambda cfg: None):
         states, _, _ = plan.plan(["zlib", "curl"], specs, args, tmp.name, store, "slc9", cfg,
                                  lambda: trusted)

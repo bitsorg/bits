@@ -22,8 +22,8 @@ import yaml
 from bits.cmd import getoutput
 from bits.errors import BitsError, InvalidValue, ToolFailed
 from bits.scm.git import git
-from bits.log import dieOnError, warning
-from bits.paths import RECIPE_SUBDIR, checkForFilename, getConfigPaths, resolveFilename
+from bits.log import die_on_error, warning
+from bits.paths import RECIPE_SUBDIR, check_for_filename, get_config_paths, resolve_filename
 
 class SpecError(BitsError):
   pass
@@ -205,7 +205,7 @@ INCLUDE_RE = re.compile(
 MAX_INCLUDE_DEPTH = 32
 
 
-def resolveIncludes(body, recipe_url, repo_dir=None, _visited=None, _depth=0):
+def resolve_includes(body, recipe_url, repo_dir=None, _visited=None, _depth=0):
   """Splice ``#!include`` directives in a recipe *body* with the referenced file.
 
   This is a deliberately narrow, bits-owned preprocessor — NOT a full C
@@ -253,7 +253,7 @@ def resolveIncludes(body, recipe_url, repo_dir=None, _visited=None, _depth=0):
     except OSError as e:
       raise RuntimeError("#!include: cannot open %r referenced in %s: %s" % (rel, recipe_url or "?", e))
     # Recurse so an included file may itself include (cycle-guarded by _visited).
-    return resolveIncludes(content, path_abs, repo_dir, _visited + [path_abs], _depth + 1)
+    return resolve_includes(content, path_abs, repo_dir, _visited + [path_abs], _depth + 1)
 
   return INCLUDE_RE.sub(_splice, body)
 
@@ -270,7 +270,7 @@ def parse_recipe(reader, generatePackages=None, visited=None):
     # Splice any `#!include` directives in the body before anything else sees it,
     # so the included text is variable-expanded and hashed as if written inline.
     repo_dir = getattr(reader, "repo_dir", None)
-    recipe = resolveIncludes(recipe, getattr(reader, "url", "") or "", repo_dir)
+    recipe = resolve_includes(recipe, getattr(reader, "url", "") or "", repo_dir)
     # YAML forbids '%' as the first character of a plain (unquoted) scalar because
     # it is reserved for directives (e.g. %YAML, %TAG).  Recipe authors may want
     # to write  "- %(name)s-%(version)s.patch"  in patches: (and similar lists)
@@ -310,7 +310,7 @@ def parse_recipe(reader, generatePackages=None, visited=None):
         raise RuntimeError(f" Cyclic Dependency: {' -> '.join(list(visited) + [spec['from']])}")
       visited.append(spec["from"])
       parent_dir = os.path.join(repoDir, spec["from"])
-      base_filename, pkgdir = resolveFilename({}, filename, parent_dir, generatePackages or {})
+      base_filename, pkgdir = resolve_filename({}, filename, parent_dir, generatePackages or {})
       base_reader = get_recipe_reader(base_filename, repoDir, (generatePackages or {}).get(pkgdir, {}), pkgdir)
       err, base_spec, base_recipe = parse_recipe(base_reader, generatePackages, visited)
       spec, recipe_append = handle_merge_policy(spec, base_spec)
@@ -333,7 +333,7 @@ def parse_recipe(reader, generatePackages=None, visited=None):
 
 def get_generated_packages(configDir):
   all_pkgs = {}
-  pkgDirs = getConfigPaths(configDir)
+  pkgDirs = get_config_paths(configDir)
   def generated_in(directory, pkgdir):
     dir_pkgs = {}
     for packages_py in glob(join(escape(directory), "*", "packages.py")):
@@ -342,12 +342,12 @@ def get_generated_packages(configDir):
         pkg = __import__("packages")
       except (ImportError, SyntaxError) as e:
         sys.path.pop(0)
-        dieOnError(True, "Failed to import generated-packages script %r: %s" % (packages_py, e))
+        die_on_error(True, "Failed to import generated-packages script %r: %s" % (packages_py, e))
         continue
       try:
         pkg.getPackages(dir_pkgs, pkgdir)
       except Exception as e:
-        dieOnError(True, "Error running getPackages() in %r: %s" % (packages_py, e))
+        die_on_error(True, "Error running getPackages() in %r: %s" % (packages_py, e))
       sys.modules.pop("packages")
       sys.path.pop(0)
     return dir_pkgs
@@ -356,7 +356,7 @@ def get_generated_packages(configDir):
     dir_pkgs = generated_in(pkgdir, pkgdir)
     nested_pkgs = generated_in(join(pkgdir, RECIPE_SUBDIR), pkgdir)
     for name, meta in nested_pkgs.items():
-      if name not in dir_pkgs and not os.path.exists(checkForFilename({}, name, pkgdir, nested=False)):
+      if name not in dir_pkgs and not os.path.exists(check_for_filename({}, name, pkgdir, nested=False)):
         dir_pkgs[name] = meta
     all_pkgs[pkgdir] = dir_pkgs
   return all_pkgs

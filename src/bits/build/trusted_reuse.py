@@ -10,7 +10,7 @@ import urllib.parse
 
 from bits import site
 from bits.errors import Refused
-from bits.log import debug, dieOnError, warning
+from bits.log import debug, die_on_error, warning
 from bits.store.sync import store_urls
 import urllib.request
 import urllib.error
@@ -158,7 +158,7 @@ def load_trusted_reuse_index(sources, work_dir, accept_groups=None, guessed=None
             "so the build goes on: check that is this store's orchestrator.",
             orchestrated.describe(marker))
     through = []
-  dieOnError(sources and not verified and through,
+  die_on_error(sources and not verified and through,
              "Stopping: the build writes through bits-store, but no signed manifest could be "
              "read (%s), so nothing would be reused and the store's revision markers may be "
              "out of reach too (check the store's /MANIFESTS binding, the trust manifests "

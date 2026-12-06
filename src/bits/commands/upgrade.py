@@ -34,7 +34,7 @@ import yaml
 
 from bits.errors import BitsError
 from bits.log import banner, info, warning
-from bits.paths import RECIPE_SUBDIR, checkForFilename
+from bits.paths import RECIPE_SUBDIR, check_for_filename
 import glob
 
 TIMEOUT_S = 20
@@ -661,7 +661,7 @@ def _bring_in(path, config_dir, package, dry):
   searched first), with the patches and the checksum file it uses. Returns
   (the copy, [what was copied]); NeedsHand when a copy would replace a file."""
   src_dir = _cached_repo(path) or os.path.dirname(path)
-  dest = checkForFilename({}, os.path.basename(path)[:-3], config_dir)
+  dest = check_for_filename({}, os.path.basename(path)[:-3], config_dir)
   if not os.path.exists(dest):
     recipes = os.path.join(config_dir, RECIPE_SUBDIR)
     dest = os.path.join(recipes if os.path.isdir(recipes) else config_dir, os.path.basename(path))
@@ -688,7 +688,7 @@ def _bring_in(path, config_dir, package, dry):
 
 def _recipe_file(taps, spec):
   """The recipe file *spec* was read from (in its own directory), or None."""
-  path = checkForFilename(taps, spec["package"].lower(), spec.get("pkgdir") or "")
+  path = check_for_filename(taps, spec["package"].lower(), spec.get("pkgdir") or "")
   return path if os.path.isfile(path) and path.endswith(".sh") else None
 
 
@@ -707,7 +707,7 @@ def bits_upgrade(args, parser):
   split_plan(args, parser)
   want = wanted(args, parser)
   from bits.recipes.matchers import _matcher_active
-  from bits.paths import resolveDefaultsFilename
+  from bits.paths import resolve_defaults_filename
   from bits.status import resolve_specs
   from bits.utilities import resolve_spec_data
   sargs, sparser = _status_args(args)
@@ -760,7 +760,7 @@ def bits_upgrade(args, parser):
     pin = spec.get("pinned_by") or ""
     try:
       if pin.startswith("defaults:"):
-        path = resolveDefaultsFilename(pin.split(":", 1)[1], sargs.configDir, failOnError=False)
+        path = resolve_defaults_filename(pin.split(":", 1)[1], sargs.configDir, failOnError=False)
         if path and _cached_repo(path):
           raise NeedsHand("its profile is in a provider's cached checkout (%s): check that"
                           " repository out and build with it" % _origin(path, r["provider_dirs"]))

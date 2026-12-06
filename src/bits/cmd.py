@@ -13,7 +13,7 @@ from textwrap import dedent
 
 # Internal
 from bits.container_engine import engine
-from bits.log import debug, dieOnError, error
+from bits.log import debug, die_on_error, error
 
 def decode_with_fallback(data):
   """Try to decode DATA as utf-8; if that doesn't work, fall back to latin-1.
@@ -39,7 +39,7 @@ def getoutput(command, timeout=None):
     error("Process %r timed out; terminated", command)
     proc.terminate()
     stdout, stderr = proc.communicate()
-  dieOnError(proc.returncode, "Command %s failed with code %d: %s" %
+  die_on_error(proc.returncode, "Command %s failed with code %d: %s" %
              (command, proc.returncode, decode_with_fallback(stderr)))
   return decode_with_fallback(stdout)
 
@@ -185,7 +185,7 @@ def install_wrapper_script(name, work_dir):
     os.fchmod(scriptf.fileno(), 0o755)  # make the wrapper script executable
   # If $PATH is empty, this is bad, because we need to fall back to the "real"
   # executable that our script is wrapping.
-  dieOnError(not os.environ.get("PATH"),
+  die_on_error(not os.environ.get("PATH"),
              "$PATH is unset or empty. Cannot find any executables. Try "
              "rerunning this command inside a login shell (e.g. `bash -l`). "
              "If that doesn't work, run `export PATH` manually.")

@@ -16,7 +16,7 @@ from bits.scm.git import Git
 
 class ExtractSourceArchivesTest(unittest.TestCase):
     """A corrupt/wrong-format source archive must fail cleanly (SystemExit via
-    dieOnError), not crash the whole run with a CalledProcessError traceback."""
+    die_on_error), not crash the whole run with a CalledProcessError traceback."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -258,7 +258,7 @@ class ApplyPatchesTest(unittest.TestCase):
     @patch("bits.build.workarea.shutil.which", return_value=None)
     @patch("subprocess.run", side_effect=FileNotFoundError(2, "No such file or directory: 'patch'"))
     def test_no_patch_program_says_so(self, mock_run, mock_which):
-        with patch("bits.build.workarea.dieOnError", side_effect=SystemExit(1)) as die:
+        with patch("bits.build.workarea.die_on_error", side_effect=SystemExit(1)) as die:
             with self.assertRaises(SystemExit):
                 _apply_patches(self._spec(patches=["fix-a.patch"]), self.source_dir)
         self.assertIn("patch(1) is not installed on this host", die.call_args[0][1])
@@ -382,18 +382,18 @@ class ApplyPatchesTest(unittest.TestCase):
     # Failure path: no sentinel on error
     # ------------------------------------------------------------------
 
-    @patch("bits.build.workarea.dieOnError")
+    @patch("bits.build.workarea.die_on_error")
     @patch("subprocess.run",
            side_effect=subprocess.CalledProcessError(1, "patch"))
     def test_patch_failure_calls_dieOnError(self, mock_run, mock_die):
-        """A failing patch(1) call must invoke dieOnError with a descriptive message."""
+        """A failing patch(1) call must invoke die_on_error with a descriptive message."""
         _apply_patches(self._spec(patches=["fix-a.patch"]), self.source_dir)
         mock_die.assert_called_once()
         args = mock_die.call_args[0]
-        self.assertTrue(args[0], "dieOnError must be called with truthy error flag")
+        self.assertTrue(args[0], "die_on_error must be called with truthy error flag")
         self.assertIn("fix-a.patch", args[1], "error message must name the failing patch file")
 
-    @patch("bits.build.workarea.dieOnError")
+    @patch("bits.build.workarea.die_on_error")
     @patch("subprocess.run",
            side_effect=subprocess.CalledProcessError(1, "patch"))
     def test_no_sentinel_on_failure(self, mock_run, mock_die):

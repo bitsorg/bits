@@ -14,7 +14,7 @@ from shlex import quote
 from bits import __version__
 from bits.arch import detect_host_arch, effective_arch
 from bits.cmd import getstatusoutput
-from bits.log import dieOnError, info, warning
+from bits.log import die_on_error, info, warning
 from bits.utilities import _devel_suffix, _pkg_install_path, build_work_dir
 
 
@@ -403,4 +403,4 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
       except Exception:  # pylint: disable=broad-except
         pass
     return buildErrMsg.strip()
-  dieOnError(err, buildErrMsg.strip())
+  die_on_error(err, buildErrMsg.strip())

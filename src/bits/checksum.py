@@ -54,7 +54,7 @@ import os
 import re
 
 from bits.files import write_atomic
-from bits.log import debug, warning, dieOnError  # noqa: E402
+from bits.log import debug, warning, die_on_error  # noqa: E402
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -261,7 +261,7 @@ def check_file(path: str, filename: str, checksum_or_none, mode: str) -> None:
 
   if checksum_or_none is None:
     if mode == "enforce":
-      dieOnError(True,
+      die_on_error(True,
           "No checksum declared for %r. "
           "Add a checksum suffix to the recipe entry, e.g.:\n"
           "  - <url>,%s\n"
@@ -284,6 +284,6 @@ def check_file(path: str, filename: str, checksum_or_none, mode: str) -> None:
       % (filename, checksum_or_none, computed)
   )
   if mode == "enforce":
-    dieOnError(True, msg)
+    die_on_error(True, msg)
   else:
     warning(msg)

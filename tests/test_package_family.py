@@ -9,7 +9,7 @@ Covers:
   - spec["pkg_family"] set correctly by get_package_list()
   - _pkg_install_path(): path construction with and without family
   - generate_initdotsh(): init.sh paths use the dep's family segment
-  - storeHashes(): pkg_family is included in the hash
+  - store_hashes(): pkg_family is included in the hash
 """
 import os
 import sys
@@ -24,7 +24,7 @@ from bits.recipes.defaults import resolve_pkg_family
 from bits.recipes.packages import get_package_list
 from bits.recipes.reader import parse_recipe
 from bits.build.run import _pkg_install_path
-from bits.hashing import storeHashes
+from bits.hashing import store_hashes
 from bits.build.initdotsh import generate_initdotsh
 
 
@@ -231,7 +231,7 @@ class TestGetPackageListPkgFamily(unittest.TestCase):
             content = self.RECIPES.get(pkg, "package: {p}\nversion: v1\n---\n".format(p=pkg))
             return lambda: content
 
-        with patch("bits.recipes.packages.resolveFilename",
+        with patch("bits.recipes.packages.resolve_filename",
                    side_effect=fake_resolveFilename), \
              patch("bits.recipes.packages.get_recipe_reader",
                    side_effect=fake_getRecipeReader), \
@@ -252,7 +252,7 @@ class TestGetPackageListPkgFamily(unittest.TestCase):
                 defaults=["release"],
                 performPreferCheck=fake_prefer_check,
                 performRequirementCheck=fake_req_check,
-                performValidateDefaults=fake_validate,
+                perform_validate_defaults=fake_validate,
                 overrides={"defaults-release": {}},
                 taps={},
                 log=lambda *a, **k: None,
@@ -290,7 +290,7 @@ class TestGetPackageListPkgFamily(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# storeHashes — pkg_family must contribute to the hash
+# store_hashes — pkg_family must contribute to the hash
 # ---------------------------------------------------------------------------
 
 _DEFAULTS_RECIPE = """\
@@ -341,9 +341,9 @@ class TestPkgFamilyAffectsHash(unittest.TestCase):
             defaults["package"]: defaults,
             pkg["package"]: pkg,
         }
-        storeHashes("defaults-release", specs, considerRelocation=False)
+        store_hashes("defaults-release", specs, considerRelocation=False)
         defaults["hash"] = defaults["remote_revision_hash"]
-        storeHashes("mypkg", specs, considerRelocation=False)
+        store_hashes("mypkg", specs, considerRelocation=False)
         return pkg["remote_revision_hash"], pkg["local_revision_hash"]
 
     def test_no_family_vs_with_family_differ(self):

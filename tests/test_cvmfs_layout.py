@@ -106,7 +106,7 @@ class CvmfsTemplatesTest(unittest.TestCase):
         self.assertEqual(t["path"], "{prefix}/LEG/{pkg}")
 
     def test_template_without_prefix_aborts(self):
-        # Any template but no prefix -> misconfigured -> dieOnError (SystemExit).
+        # Any template but no prefix -> misconfigured -> die_on_error (SystemExit).
         with self.assertRaises(SystemExit):
             RT({"system": {"cvmfs_releases_template": "{prefix}/x"}})
 

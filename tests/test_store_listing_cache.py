@@ -103,7 +103,7 @@ class TestForeseenCoversTheCounter(unittest.TestCase):
     args = type("A", (), {"defaults": ["release"], "architecture": "x86_64-el9",
                           "dryRun": dry_run})()
     with patch.object(plan, "classify", return_value=(state, "aa", revision)), \
-         patch("bits.hashing.storeHashes"), \
+         patch("bits.hashing.store_hashes"), \
          patch("bits.build.run.store_hook"):
       return plan._foreseen(["fftw"], specs, args, "x86_64-el9", "/nonexistent", False)
 

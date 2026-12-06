@@ -2,7 +2,7 @@
 import unittest
 from collections import OrderedDict
 
-from bits.hashing import storeHashes
+from bits.hashing import store_hashes
 
 REFS = {"refs/tags/v0.0.35": "bca9f7e", "refs/tags/v0.0.36": "2b63992",
         "refs/heads/main": "2b63992"}
@@ -26,9 +26,9 @@ def _app_hash(tools, defaults="defaults_A"):
                      "commit_hash": "1.0", "scm_refs": {}, "pkg_family": "",
                      "is_devel_pkg": False, "env": OrderedDict(),
                      "requires": ["defaults-release", "tools"]}}
-    storeHashes("tools", specs, considerRelocation=False)
+    store_hashes("tools", specs, considerRelocation=False)
     tools["hash"] = tools["remote_revision_hash"]
-    storeHashes("app", specs, considerRelocation=False)
+    store_hashes("app", specs, considerRelocation=False)
     return specs["app"]["remote_revision_hash"]
 
 

@@ -10,7 +10,7 @@ import os.path as path
 from bits.cmd import credential_free_env, getstatusoutput
 from bits.errors import BitsError
 from bits.scm.git import git, Git
-from bits.log import banner, debug, dieOnError, error, info, warning
+from bits.log import banner, debug, die_on_error, error, info, warning
 from bits.recipes.defaults import parse_defaults, read_defaults, validate_defaults, incompatible_flavor_defaults
 from bits.recipes.packages import get_package_list
 from bits.build.workarea import update_reference_repo_spec
@@ -20,14 +20,14 @@ import copy
 import tempfile
 
 
-def parsePackagesDefinition(pkgname):
+def parse_packages_definition(pkgname):
   return [ dict(zip(["name","ver"], y.split("@")[0:2]))
            for y in [ x+"@" for x in list(filter(lambda y: y, pkgname.split(","))) ] ]
 
 
 def is_group_checkout(pkgname):
   """`bits init <group>.bits`: a recipe repository to check out, not a package."""
-  pkgs = parsePackagesDefinition(pkgname or "")
+  pkgs = parse_packages_definition(pkgname or "")
   return len(pkgs) == 1 and pkgs[0]["name"].endswith(".bits")
 
 
@@ -146,7 +146,7 @@ def init_config(args):
     val = getattr(args, attr, None)
     if val is None:
       continue
-    if isinstance(val, list):          # defaults is a list after finaliseArgs
+    if isinstance(val, list):          # defaults is a list after finalise_args
       val = "::".join(val)
     tokens[section] += [flag, str(val)]
 
@@ -238,7 +238,7 @@ def bits_init(args):
   if args.pkgname is None:
     raise ValueError("bits_init: args.pkgname must not be None")
 
-  pkgs = parsePackagesDefinition(args.pkgname) if args.pkgname else []
+  pkgs = parse_packages_definition(args.pkgname) if args.pkgname else []
 
   # ── `bits init <group>.bits` ────────────────────────────────────────────────
   # An argument named like a recipe repository (the `.bits` convention) is a
@@ -290,8 +290,8 @@ def bits_init(args):
   # Use standard functions supporting overrides and taps. Ignore all disables
   # and system packages as they are irrelevant in this context
   specs = {}
-  defaultsReader = lambda: read_defaults(args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture)
-  (err, overrides, taps, _defaultsMeta) = parse_defaults([], defaultsReader, debug)
+  defaults_reader = lambda: read_defaults(args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture)
+  (err, overrides, taps, _defaultsMeta) = parse_defaults([], defaults_reader, debug)
 
   # Native (provider) mode: make recipes in repository-providers reachable so a
   # package living in a *required* provider repo (e.g. ROOT in alidist.bits,
@@ -333,12 +333,12 @@ def bits_init(args):
                                          performPreferCheck=lambda pkg, cmd: getstatusoutput(
                                              ["bash", "-c", cmd], env=credential_free_env()),
                                          performRequirementCheck=lambda *x, **y: (0, ""),
-                                         performValidateDefaults=lambda spec : validate_defaults(spec, args.defaults),
+                                         perform_validate_defaults=lambda spec : validate_defaults(spec, args.defaults),
                                          overrides=overrides,
                                          taps=taps,
                                          log=debug)
   _bad_defaults, _missing_flavor = incompatible_flavor_defaults(validDefaults, args.defaults, _defaultsMeta)
-  dieOnError(bool(_bad_defaults) or _missing_flavor,
+  die_on_error(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
              "Valid defaults:\n\n- " +
              "\n- ".join(sorted(validDefaults)))
@@ -347,10 +347,10 @@ def bits_init(args):
     spec = specs.get(p["name"])
     spec["is_devel_pkg"] = False
     spec["scm"] = Git()
-    dieOnError(spec is None, "cannot find recipe for package %s" % p["name"])
+    die_on_error(spec is None, "cannot find recipe for package %s" % p["name"])
     dest = join(args.develPrefix, spec["package"])
     writeRepo = spec.get("write_repo", spec.get("source"))
-    dieOnError(not writeRepo, "package %s has no source field and cannot be developed" % spec["package"])
+    die_on_error(not writeRepo, "package %s has no source field and cannot be developed" % spec["package"])
     if path.exists(dest):
       warning("not cloning %s since it already exists", spec["package"])
       continue

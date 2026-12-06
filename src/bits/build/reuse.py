@@ -18,11 +18,11 @@ from bits.build.progress import package_info, package_label
 from bits.build.revision import _select_cached_tarball, create_version_link
 from bits.build.trusted_reuse import trusted_reuse_index
 from bits.checksum import checksum_file as compute_checksum_file
-from bits.log import debug, dieOnError, info, warning
+from bits.log import debug, die_on_error, info, warning
 from bits.manifest import _record_package
 from bits.utilities import (
     _file_id, _pkg_install_path, call_ignoring_oserrors, is_virtual_package, own_install_dir,
-    readHashFile, remove_build_dirs, resolve_links_path, resolve_store_path, symlink,
+    read_hash_file, remove_build_dirs, resolve_links_path, resolve_store_path, symlink,
     tarball_name, ver_rev)
 
 
@@ -33,7 +33,7 @@ def handle_already_installed(spec, args, workDir, buildWorkDir, syncHelper, hash
   if os.path.islink(hashPath) and os.path.isdir(hashPath):
     fileHash = spec["hash"]
   else:
-    fileHash = readHashFile(hashFile)
+    fileHash = read_hash_file(hashFile)
   if fileHash == spec["hash"] and not spec["is_devel_pkg"]:
     # If we get here, the installed package matches the selected hash. It is
     # already usable, so we can register its dependency closure and skip work.
@@ -184,7 +184,7 @@ def reuse_from_symlinks(p, spec, cfg, args, workDir):
         _record_package(args, spec, "already_installed", workDir)
       return True
   except (OSError, ValueError) as exc:
-    dieOnError(True, "Cannot symlink package %s: %s" % (p, exc))
+    die_on_error(True, "Cannot symlink package %s: %s" % (p, exc))
   return False
 
 
@@ -250,7 +250,7 @@ def use_installed_or_clear(spec, args, workDir, buildWorkDir, syncHelper):
   if os.path.islink(hashPath) and os.path.isdir(hashPath):
     fileHash = spec["hash"]
   else:
-    fileHash = readHashFile(hashFile)
+    fileHash = read_hash_file(hashFile)
   if fileHash != "0":
     debug("Mismatch between local area (%s) and the one which I should build (%s). Redoing.",
           fileHash, spec["hash"])

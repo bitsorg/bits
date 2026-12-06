@@ -19,7 +19,7 @@ def exceptionTask():
   raise Exception("foo")
 
 def systemExitTask():
-  # Mimics a build task that calls dieOnError(), which raises SystemExit.
+  # Mimics a build task that calls die_on_error(), which raises SystemExit.
   raise SystemExit(1)
 
 # Mimics workflow.
@@ -74,7 +74,7 @@ def test_resource_monitor():
   return
 
 def test_systemexit_task_does_not_hang():
-  """A task that raises SystemExit (e.g. via dieOnError) must be reported as a
+  """A task that raises SystemExit (e.g. via die_on_error) must be reported as a
   broken job and must NOT hang the scheduler.
 
   Regression test: previously the worker's ``except Exception`` did not catch

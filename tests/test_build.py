@@ -22,7 +22,7 @@ from bits.recipes.reader import parse_recipe
 from bits.build.run import (bits_build, build_one_package, _BuildLoopCtx, enter_target,
                                 latest_alias_note)
 from bits import plan
-from bits.hashing import storeHashes
+from bits.hashing import store_hashes
 from bits.build.initdotsh import generate_initdotsh
 
 # Determine architecture based on platform
@@ -315,14 +315,14 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits.paths.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("os.path.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("os.path.isfile", new=MagicMock(side_effect=dummy_isfile))
-    @patch("bits.build.run.dieOnError", new=MagicMock())
-    @patch("bits.build.failure.dieOnError", new=MagicMock())
+    @patch("bits.build.run.die_on_error", new=MagicMock())
+    @patch("bits.build.failure.die_on_error", new=MagicMock())
     @patch("bits.build.trusted_reuse.debug", new=MagicMock())
-    @patch("bits.build.options.dieOnError", new=MagicMock())
+    @patch("bits.build.options.die_on_error", new=MagicMock())
     @patch("bits.build.options.debug", new=MagicMock())
     @patch("bits.build.options.banner", new=MagicMock())
-    @patch("bits.recipes.packages.dieOnError", new=MagicMock())
-    @patch("bits.recipes.defaults.dieOnError", new=MagicMock())
+    @patch("bits.recipes.packages.die_on_error", new=MagicMock())
+    @patch("bits.recipes.defaults.die_on_error", new=MagicMock())
     @patch("bits.recipes.packages.warning")
     @patch("bits.build.run.read_defaults",
            new=MagicMock(return_value=(OrderedDict({"package": "defaults-release", "disable": []}), "")))
@@ -341,7 +341,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits.build.run.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits.build.package.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits.utilities.open", new=MagicMock(side_effect=dummy_open), create=True)
-    @patch("bits.utilities.dieOnError", new=MagicMock())
+    @patch("bits.utilities.die_on_error", new=MagicMock())
     @patch("codecs.open", new=MagicMock(side_effect=dummy_open))
     @patch("bits.build.run.shutil", new=MagicMock())
     # On macOS bits_build records <workDir>/<arch>/Brewfile (/sw is not writable on
@@ -354,7 +354,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits.build.reuse.shutil", new=MagicMock())
     @patch("bits.build.reuse.symlink", new=MagicMock(return_value=None))
     @patch("bits.build.reuse.debug", new=MagicMock())
-    @patch("bits.build.reuse.dieOnError", new=MagicMock())
+    @patch("bits.build.reuse.die_on_error", new=MagicMock())
     @patch("bits.build.revision.readlink", new=dummy_readlink)
     @patch("bits.utilities.readlink", new=dummy_readlink)
     @patch("bits.build.revision.symlink", new=MagicMock(return_value=None))
@@ -365,7 +365,7 @@ class BuildTestCase(unittest.TestCase):
     @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
     @patch("bits.build.run.basename", new=MagicMock(return_value="aliBuild"))
     @patch("bits.build.package.basename", new=MagicMock(return_value="aliBuild"))
-    @patch("bits.build.package.dieOnError", new=MagicMock())
+    @patch("bits.build.package.die_on_error", new=MagicMock())
     @patch("bits.build.run.install_wrapper_script", new=MagicMock())
     # Mock out the build manifest so it does not try to write real files into
     # the mock work directory (/sw/).  The manifest's _save() calls builtins
@@ -510,17 +510,17 @@ class BuildTestCase(unittest.TestCase):
         for spec in specs.values():
             spec["is_devel_pkg"] = False
 
-        storeHashes("defaults-release", specs, considerRelocation=False)
+        store_hashes("defaults-release", specs, considerRelocation=False)
         default["hash"] = default["remote_revision_hash"]
         self.assertEqual(default["hash"], TEST_DEFAULT_RELEASE_BUILD_HASH)
         self.assertEqual(default["remote_hashes"], [TEST_DEFAULT_RELEASE_BUILD_HASH])
 
-        storeHashes("zlib", specs, considerRelocation=False)
+        store_hashes("zlib", specs, considerRelocation=False)
         zlib["hash"] = zlib["local_revision_hash"]
         self.assertEqual(zlib["hash"], TEST_ZLIB_BUILD_HASH)
         self.assertEqual(zlib["local_hashes"], [TEST_ZLIB_BUILD_HASH])
 
-        storeHashes("ROOT", specs, considerRelocation=False)
+        store_hashes("ROOT", specs, considerRelocation=False)
         root["hash"] = root["local_revision_hash"]
         self.assertEqual(root["hash"], TEST_ROOT_BUILD_HASH)
         # Equivalent "commit hashes": "f7b336611753f1f4aaa94222b0d620748ae230c0"
@@ -528,7 +528,7 @@ class BuildTestCase(unittest.TestCase):
         self.assertEqual(len(root["local_hashes"]), 2)
         self.assertEqual(root["local_hashes"][0], TEST_ROOT_BUILD_HASH)
 
-        storeHashes("Extra", specs, considerRelocation=False)
+        store_hashes("Extra", specs, considerRelocation=False)
         extra["hash"] = extra["local_revision_hash"]
         self.assertEqual(extra["hash"], TEST_EXTRA_BUILD_HASH)
         # Equivalent "commit hashes": "v1", "v2", "ba22".
@@ -542,7 +542,7 @@ class BuildTestCase(unittest.TestCase):
         invalidate the consumer. deps_hash still reflects it (incremental signal).
         """
         def consumer_hashes(untracked, dep_hash):
-            # Fresh specs each call (storeHashes memoises onto the spec).
+            # Fresh specs each call (store_hashes memoises onto the spec).
             specs = {
                 "D": {"package": "D", "hash": dep_hash},
                 "E": {"package": "E", "hash": "eeee"},
@@ -551,7 +551,7 @@ class BuildTestCase(unittest.TestCase):
                       "requires": ["D", "E"],
                       "untracked_requires": ["D"] if untracked else []},
             }
-            storeHashes("C", specs, considerRelocation=False)
+            store_hashes("C", specs, considerRelocation=False)
             return specs["C"]["remote_revision_hash"], specs["C"]["deps_hash"]
 
         # Tracked: changing D's hash changes the consumer's identity hash.
@@ -584,7 +584,7 @@ class BuildTestCase(unittest.TestCase):
             if mode_on:
                 d.setdefault("env", OrderedDict())["BITS_INITDOTSH_FROM_MODULES"] = "1"
             specs = {d["package"]: d}
-            storeHashes("defaults-release", specs, considerRelocation=False)
+            store_hashes("defaults-release", specs, considerRelocation=False)
             return d["remote_revision_hash"]
 
         # Off: byte-identical to the pinned golden hash (no rebuild for anyone).
@@ -1026,8 +1026,8 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
 
         with patch("bits.build.run.store_hook"), \
              patch("bits.build.run.log_current_package"), \
-             patch("bits.build.run.readHashFile", side_effect=read_hash), \
-             patch("bits.build.reuse.readHashFile", side_effect=read_hash), \
+             patch("bits.build.run.read_hash_file", side_effect=read_hash), \
+             patch("bits.build.reuse.read_hash_file", side_effect=read_hash), \
              patch("bits.build.package.open", side_effect=stop_at_script, create=True):
             try:
                 result = build_one_package(spec["package"], ctx)

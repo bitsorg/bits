@@ -43,7 +43,7 @@ Reproducibility
 ---------------
 The commit hash of every provider whose recipes are used is stored in
 ``spec["recipe_provider"]`` / ``spec["recipe_provider_hash"]`` for each
-package whose recipe came from that provider.  ``storeHashes`` in
+package whose recipe came from that provider.  ``store_hashes`` in
 ``hashing.py`` folds the provider hash into the package's content-addressable
 build hash so that upgrading a provider triggers a rebuild of all packages
 sourced from it.
@@ -58,12 +58,12 @@ from contextlib import contextmanager
 from os.path import join, exists, abspath
 from typing import Optional
 
-from bits.log import debug, info, warning, banner, dieOnError
+from bits.log import debug, info, warning, banner, die_on_error
 from bits.scm.git import Git
 from bits.build.workarea import update_reference_repo_spec, logged_scm
 from bits.utilities import resolve_spec_data, symlink
 from bits.recipes.reader import get_generated_packages, get_recipe_reader, parse_recipe
-from bits.paths import checkForFilename, getConfigPaths, recipe_file_name, recipe_files
+from bits.paths import check_for_filename, get_config_paths, recipe_file_name, recipe_files
 from bits.recipes.matchers import _parse_req_matcher
 
 # Maximum provider-discovery iterations (guards against run-away recursion)
@@ -102,7 +102,7 @@ def _check_for_shadows(
   warning so that the operator can take corrective action via
   ``provider_policy``.
 
-  The primary config dir (always position 0 in ``getConfigPaths``) is *not*
+  The primary config dir (always position 0 in ``get_config_paths``) is *not*
   stored in ``BITS_PATH`` and is therefore not included in this scan.  It
   is searched first unconditionally and cannot be shadowed by any provider
   regardless of position.
@@ -153,7 +153,7 @@ def _add_to_bits_path(
   """Extend the in-process ``BITS_PATH`` with *directory*.
 
   The change is written to ``os.environ`` so that every subsequent call to
-  ``getConfigPaths`` (which reads ``BITS_PATH``) picks it up.
+  ``get_config_paths`` (which reads ``BITS_PATH``) picks it up.
 
   Position resolution (highest priority first)
   --------------------------------------------
@@ -253,14 +253,14 @@ def _try_read_spec(pkg_lower: str, config_dir: str, taps: dict):
   found on the current ``BITS_PATH`` (without terminating the process).
   """
   generated = get_generated_packages(config_dir)
-  for pkg_dir in getConfigPaths(config_dir):
+  for pkg_dir in get_config_paths(config_dir):
     gen_pkgs_for_dir = generated.get(pkg_dir, {})
     if pkg_lower in gen_pkgs_for_dir:
       meta = gen_pkgs_for_dir[pkg_lower]
       filename = "generate:{}@{}".format(pkg_lower, meta["version"])
       gen_pkgs = gen_pkgs_for_dir
     else:
-      filename = checkForFilename(taps, pkg_lower, pkg_dir)
+      filename = check_for_filename(taps, pkg_lower, pkg_dir)
       if not exists(filename):
         continue
       gen_pkgs = {}
@@ -299,7 +299,7 @@ def clone_or_update_provider(
   source = spec.get("source", "")
   tag = spec.get("tag", spec.get("version", "HEAD"))
 
-  dieOnError(not source,
+  die_on_error(not source,
              "Repository provider '%s' has no 'source' URL." % package)
 
   scm = Git()
@@ -339,14 +339,14 @@ def clone_or_update_provider(
     scm_refs, found = _resolve(source)      # the mirror may predate the tag
   commit_hash = found or tag  # fall-back: tag is already a raw commit hash
   # A name that is no branch, tag or commit would only fail later, at checkout.
-  dieOnError(commit_hash == tag and tag != "HEAD" and not _COMMIT_RE.match(tag),
+  die_on_error(commit_hash == tag and tag != "HEAD" and not _COMMIT_RE.match(tag),
              "Repository provider '%s': %s '%s' in %s." % (
                  package, "no branch or tag" if scm_refs else
                  "cannot list the branches and tags to find", tag, source))
   short_hash = commit_hash[:10] if len(commit_hash) > 10 else commit_hash
   # Safety: an empty hash would collapse checkout_dir to cache_root itself,
   # causing shutil.rmtree to wipe the entire package cache on the next step.
-  dieOnError(not short_hash,
+  die_on_error(not short_hash,
              "commit_hash resolved to empty string for provider '%s' tag '%s' — "
              "refusing to construct checkout_dir to prevent clobbering the "
              "package cache." % (package, tag))
@@ -359,7 +359,7 @@ def clone_or_update_provider(
   pin = str(spec.get("commit") or "").strip().lower()   # blank/None -> no pin
   if pin:
     got = str(commit_hash).lower()
-    dieOnError(len(pin) < 7 or not got.startswith(pin),
+    die_on_error(len(pin) < 7 or not got.startswith(pin),
                "Repository provider '%s' is pinned to commit '%s' but tag '%s' "
                "resolves to '%s' — refusing to build (the branch moved, or the "
                "pin is malformed). Update the `commit:` pin deliberately if this "
@@ -387,14 +387,14 @@ def clone_or_update_provider(
         scm.clone_source_cmd(source, checkout_dir, mirror_dir, usePartialClone=True),
         directory=".", check=False,
     )
-    dieOnError(err,
+    die_on_error(err,
                "Failed to clone repository provider '%s' from %s:\n%s"
                % (package, source, out))
 
     err, out = scm.exec(
         scm.checkout_cmd(tag), directory=checkout_dir, check=False,
     )
-    dieOnError(err,
+    die_on_error(err,
                "Failed to check out tag '%s' for provider '%s':\n%s"
                % (tag, package, out))
 
@@ -650,7 +650,7 @@ def resolve_config_dir(args):
     if args.configDir == _default and cwd_is_recipe_dir():
       debug("Recipe files detected in current directory; using '.' as config dir")
       args.configDir = "."
-  dieOnError(not exists(args.configDir), no_recipes_hint(args.configDir))
+  die_on_error(not exists(args.configDir), no_recipes_hint(args.configDir))
 
 
 # ── Local provider shadowing ────────────────────────────────────────────────
@@ -746,7 +746,7 @@ def bootstrap_default_config(args, work_dir: str) -> Optional[str]:
   chosen_sh = None
   chosen_label = None
   for name, label in candidates:
-    path = checkForFilename({}, name, providers_checkout)
+    path = check_for_filename({}, name, providers_checkout)
     if exists(path):
       chosen_sh = path
       chosen_label = label
@@ -842,7 +842,7 @@ def resolve_registry_repo(args, name: str, work_dir: str, quiet: bool = False):
     _warn("Could not fetch the provider registry from %s.", url)
     return None
 
-  sh = checkForFilename({}, name, providers_checkout)
+  sh = check_for_filename({}, name, providers_checkout)
   if not exists(sh):
     _warn("No '%s.sh' in the provider registry %s.", name, url)
     return None

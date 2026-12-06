@@ -6,7 +6,7 @@ from unittest import mock
 from unittest.mock import patch
 
 import bits.args
-from bits.args import parse_args, matchValidArch, _host_online_cpus
+from bits.args import parse_args, match_valid_arch, _host_online_cpus
 import sys
 import os
 import os.path
@@ -180,9 +180,9 @@ class ArgsTestCase(unittest.TestCase):
 
   def test_validArchitectures(self) -> None:
     for arch in VALID_ARCHS:
-      self.assertTrue(matchValidArch(arch))
+      self.assertTrue(match_valid_arch(arch))
     for arch in INVALID_ARCHS:
-      self.assertFalse(matchValidArch(arch))
+      self.assertFalse(match_valid_arch(arch))
 
 
 class CpusetInjectionTestCase(unittest.TestCase):

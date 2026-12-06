@@ -3,7 +3,7 @@
 
 """
 Tests for src/bits/recipes/repo_provider.py and the related changes to
-src/bits/utilities.py (getConfigPaths, get_package_list provider_dirs).
+src/bits/utilities.py (get_config_paths, get_package_list provider_dirs).
 
 All git/network operations are mocked so the tests run offline without any
 real repository.
@@ -31,7 +31,7 @@ from bits.recipes.repo_provider import (
     fetch_repo_providers_iteratively,
 )
 from bits.recipes.packages import get_package_list
-from bits.paths import getConfigPaths
+from bits.paths import get_config_paths
 
 
 # ── Recipe text helpers ─────────────────────────────────────────────────────
@@ -80,11 +80,11 @@ def _spec(package, provides=False, position="append",
 
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  1.  getConfigPaths – absolute-path support                             ║
+# ║  1.  get_config_paths – absolute-path support                             ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
 class TestGetConfigPaths(unittest.TestCase):
-    """getConfigPaths must pass absolute BITS_PATH entries through unchanged."""
+    """get_config_paths must pass absolute BITS_PATH entries through unchanged."""
 
     def setUp(self):
         self._orig = os.environ.get("BITS_PATH")
@@ -98,7 +98,7 @@ class TestGetConfigPaths(unittest.TestCase):
     @patch("bits.paths.exists", return_value=True)
     def test_relative_name_gets_bits_suffix(self, _exists):
         os.environ["BITS_PATH"] = "alice,common"
-        paths = getConfigPaths("/base")
+        paths = get_config_paths("/base")
         self.assertIn("/base/alice.bits", paths)
         self.assertIn("/base/common.bits", paths)
 
@@ -106,21 +106,21 @@ class TestGetConfigPaths(unittest.TestCase):
     def test_absolute_path_used_directly(self, _exists):
         """An absolute entry in BITS_PATH must not get .bits appended."""
         os.environ["BITS_PATH"] = "/abs/path/my-provider"
-        paths = getConfigPaths("/base")
+        paths = get_config_paths("/base")
         self.assertIn("/abs/path/my-provider", paths)
         self.assertNotIn("/base//abs/path/my-provider.bits", paths)
 
     @patch("bits.paths.exists", return_value=True)
     def test_mixed_relative_and_absolute(self, _exists):
         os.environ["BITS_PATH"] = "alice,/abs/provider,common"
-        paths = getConfigPaths("/base")
+        paths = get_config_paths("/base")
         self.assertIn("/base/alice.bits", paths)
         self.assertIn("/abs/provider", paths)
         self.assertIn("/base/common.bits", paths)
 
     def test_empty_bits_path_returns_only_configdir(self):
         os.environ.pop("BITS_PATH", None)
-        paths = getConfigPaths("/base")
+        paths = get_config_paths("/base")
         self.assertEqual(paths, ["/base"])
 
 
@@ -777,7 +777,7 @@ class TestGetPackageListProviderDirs(unittest.TestCase):
             defaults=["release"],
             performPreferCheck=lambda pkg, cmd: (0, ""),
             performRequirementCheck=lambda pkg, cmd: (0, ""),
-            performValidateDefaults=lambda spec: (True, "", ["release"]),
+            perform_validate_defaults=lambda spec: (True, "", ["release"]),
             overrides={"defaults-release": {}},
             taps={},
             log=lambda *_: None,
@@ -1104,7 +1104,7 @@ class TestBootstrapDefaultConfig(unittest.TestCase):
 
 
 # ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  7.  storeHashes – provider hash folded in                              ║
+# ║  7.  store_hashes – provider hash folded in                              ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
 class TestStoreHashesProviderHash(unittest.TestCase):
@@ -1112,7 +1112,7 @@ class TestStoreHashesProviderHash(unittest.TestCase):
     is hashed by its own inputs, so editing one recipe rebuilds only that package
     (+ dependents), never the whole provider repo."""
 
-    # Minimal spec factory for storeHashes
+    # Minimal spec factory for store_hashes
     @staticmethod
     def _make_spec(**overrides):
         spec = OrderedDict({
@@ -1129,10 +1129,10 @@ class TestStoreHashesProviderHash(unittest.TestCase):
         return spec
 
     def _call_store_hashes(self, spec):
-        from bits.hashing import storeHashes
+        from bits.hashing import store_hashes
         specs = {spec["package"]: spec, "defaults-release": self._make_spec(
             package="defaults-release", version="v1", requires=[])}
-        storeHashes(spec["package"], specs, considerRelocation=False)
+        store_hashes(spec["package"], specs, considerRelocation=False)
         return spec
 
     def test_same_recipe_different_provider_hash_gives_same_build_hash(self):

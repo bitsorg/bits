@@ -74,7 +74,7 @@ CheckResult = Tuple[str, str, str]  # (name, status, detail)
 
 # ── Existing helpers (unchanged) ───────────────────────────────────────────────
 
-def prunePaths(workDir) -> None:
+def prune_paths(workDir) -> None:
   for x in ["PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
     if x not in os.environ:
       continue
@@ -82,7 +82,7 @@ def prunePaths(workDir) -> None:
     os.environ[x] = re.sub(workDirEscaped, "", os.environ[x])
 
 
-def checkPreferSystem(spec, cmd, homebrew_replacement, getstatusoutput_docker):
+def check_prefer_system(spec, cmd, homebrew_replacement, getstatusoutput_docker):
   if cmd == "false":
     debug("Package %s can only be managed via bits.", spec["package"])
     return (1, "")
@@ -102,7 +102,7 @@ def checkPreferSystem(spec, cmd, homebrew_replacement, getstatusoutput_docker):
   return (err, "")
 
 
-def checkRequirements(spec, cmd, homebrew_replacement, getstatusoutput_docker):
+def check_requirements(spec, cmd, homebrew_replacement, getstatusoutput_docker):
   if cmd == "false":
     debug("Package %s is not a system requirement.", spec["package"])
     return (0, "")
@@ -124,7 +124,7 @@ def checkRequirements(spec, cmd, homebrew_replacement, getstatusoutput_docker):
   return (err, "")
 
 
-def systemInfo() -> None:
+def system_info() -> None:
   _, out = getstatusoutput("env")
   debug("Environment:\n%s", out)
   _, out = getstatusoutput("uname -a")
@@ -473,13 +473,13 @@ def _run_check_store_checks(args, specs: dict, own: set,
   """Probe the remote store for each package bits would build.
 
   Populates ``commit_hash`` (best-effort: tag string for tagged releases,
-  "0" for branch builds, as doctor does not fetch) then calls ``storeHashes``
+  "0" for branch builds, as doctor does not fetch) then calls ``store_hashes``
   in topological order before probing each target package.
 
   Returns ``[(name, status, detail), ...]``.
   """
   # Lazy import — bits.build.run is heavy (jinja2, analytics, slow init).
-  from bits.hashing import storeHashes as _storeHashes
+  from bits.hashing import store_hashes as _storeHashes
 
   store_url = (getattr(args, "remoteStore", "") or "").rstrip("/")
   arch      = getattr(args, "architecture", "")

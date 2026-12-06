@@ -19,7 +19,7 @@ import unittest
 import bits
 
 # sys.exit(), os._exit(), exit(), quit() and `raise SystemExit` per file: the
-# entry points (cli, errors, upload_cmd), dieOnError (log), and the exits that
+# entry points (cli, errors, upload_cmd), die_on_error (log), and the exits that
 # the other files keep on purpose.
 EXITS = {
   "cli.py": 8, "container_engine.py": 1, "errors.py": 2, "log.py": 1, "overlay/__init__.py": 1,

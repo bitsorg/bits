@@ -153,7 +153,7 @@ class Scheduler:
           result = item[0](*item[1:])
         except BaseException as e:
           # Catch BaseException (not just Exception) so that a task which
-          # raises SystemExit -- e.g. via dieOnError -- or any other
+          # raises SystemExit -- e.g. via die_on_error -- or any other
           # BaseException is turned into a job-failure *result* instead of
           # silently killing this worker thread.  A dead worker would leave
           # its job stuck in runningJobs forever and prevent the scheduler

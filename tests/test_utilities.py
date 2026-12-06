@@ -11,7 +11,7 @@ from bits.recipes.matchers import resolve_variables
 from bits.arch import detect_arch, predefined_arch_vars
 from bits.utilities import Hasher
 from bits.utilities import asList
-from bits.utilities import prunePaths
+from bits.utilities import prune_paths
 from bits.utilities import resolve_version, resolve_spec_data, resolve_tag
 from bits.utilities import apply_version_from
 from bits.utilities import topological_sort
@@ -412,7 +412,7 @@ class TestUtilities(unittest.TestCase):
                      resolve_variables(block, cli, linux, ["atlas"])["athena_release"])
     self.assertEqual({"release": "LCG_110"}, dict(exported_flavours(block, cli)))
     self.assertEqual(cli, dict(exported_flavours({"release": "main"}, cli)))
-    with patch("bits.recipes.matchers.dieOnError", side_effect=SystemExit):
+    with patch("bits.recipes.matchers.die_on_error", side_effect=SystemExit):
       with self.assertRaises(SystemExit):
         exported_flavours({"x": {"value": 1, "export": "no"}}, {})
 
@@ -504,7 +504,7 @@ class TestUtilities(unittest.TestCase):
       "ROOT_VERSION": "v1.0.0"
     }
     with patch.object(os, "environ", fake_env):
-      prunePaths("/sw")
+      prune_paths("/sw")
       self.assertTrue("ROOT_VERSION" not in fake_env)
       self.assertTrue(fake_env["PATH"] == "/usr/local/bin")
       self.assertTrue(fake_env["LD_LIBRARY_PATH"] == "")
@@ -512,7 +512,7 @@ class TestUtilities(unittest.TestCase):
       self.assertTrue(fake_env["BITS_VERSION"] == "v1.0.0")
 
     with patch.object(os, "environ", fake_env_copy):
-      prunePaths("/foo")
+      prune_paths("/foo")
       self.assertTrue("ROOT_VERSION" not in fake_env_copy)
       self.assertTrue(fake_env_copy["PATH"] == "/sw/bin:/usr/local/bin")
       self.assertTrue(fake_env_copy["LD_LIBRARY_PATH"] == "/sw/lib")
@@ -632,10 +632,10 @@ class TestResolveSpecDataVariables(unittest.TestCase):
         self.assertEqual(out, "bar")
 
     def test_strict_unknown_is_fatal(self):
-        with patch("bits.utilities.dieOnError") as die:
+        with patch("bits.utilities.die_on_error") as die:
             resolve_spec_data(self._spec(), "%(nope)s", ["release"], strict=True)
         self.assertTrue(die.called)
-        self.assertIs(die.call_args[0][0], True)  # dieOnError(True, ...)
+        self.assertIs(die.call_args[0][0], True)  # die_on_error(True, ...)
 
     def test_strict_indirect_double_percent_still_works(self):
         spec = self._spec({"v1": "foo", "foo_key": "bar"})
@@ -820,11 +820,11 @@ class ArchTemplateTest(unittest.TestCase):
                          normalise_arch_key("ubuntu2404_x86-64"))
 
     def test_matchValidArch_layouts(self):
-        from bits.args import matchValidArch
+        from bits.args import match_valid_arch
         for a in ("ubuntu2510_x86-64", "ubuntu2510_x86_64", "x86_64-ubuntu2510",
                   "slc9_aarch64", "osx_arm64"):
-            self.assertTrue(matchValidArch(a), a)
-        self.assertFalse(matchValidArch("garbage123"))
+            self.assertTrue(match_valid_arch(a), a)
+        self.assertFalse(match_valid_arch("garbage123"))
 
     def test_cmdline_detection(self):
         from bits.args import _architecture_given_on_cmdline as g
@@ -962,7 +962,7 @@ class TestResolveTag(unittest.TestCase):
 
     def test_unknown_variable_still_fatal(self):
         spec = {"package": "p", "tag": "%(nope)s"}
-        with patch("bits.utilities.dieOnError") as die:
+        with patch("bits.utilities.die_on_error") as die:
             resolve_tag(spec, {"release": "main"})
         die.assert_called_once()
         self.assertIn("nope", die.call_args[0][1])
@@ -1005,10 +1005,10 @@ class TestApplyVersionFrom(unittest.TestCase):
 
     def test_unknown_variable_is_fatal(self):
         spec = OrderedDict(package="lcg-view", version_from="bogus")
-        with patch("bits.utilities.dieOnError") as die:
+        with patch("bits.utilities.die_on_error") as die:
             apply_version_from(spec, {"release": "LCG_110"})
         self.assertTrue(die.called)
-        self.assertIs(die.call_args[0][0], True)  # dieOnError(True, ...)
+        self.assertIs(die.call_args[0][0], True)  # die_on_error(True, ...)
 
     def test_no_version_from_is_noop(self):
         # Regression guard: a recipe WITHOUT version_from is untouched, even with a

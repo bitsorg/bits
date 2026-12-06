@@ -363,7 +363,7 @@ def detect_host_arch():
     return detect_arch(hasOsRelease, osReleaseLines, ["unknown", "", ""], "", "")
 
 
-def detectArchComponents():
+def detect_arch_components():
   """Like detect_host_arch(), but returns the {os, machine, _machine} substitution
   dict (see arch_components) so a defaults `architecture:` template can be
   rendered against the locally detected platform."""

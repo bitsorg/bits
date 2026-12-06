@@ -203,7 +203,7 @@ class ListingsTest(unittest.TestCase):
     open(os.path.join(d, "zlib-1.3-1.%s.tar.gz" % ARCH), "w").close()
     specs = {"zlib": _spec(), "curl": _spec(package="curl", remote_hashes=["cc" + "0" * 38])}
     args = SimpleNamespace(defaults=["release"], architecture=ARCH)
-    with patch("bits.build.run.store_hook"), patch("bits.hashing.storeHashes"):
+    with patch("bits.build.run.store_hook"), patch("bits.hashing.store_hashes"):
       keys = plan._foreseen(["zlib", "curl"], specs, args, "slc9_x86-64", work, False)
     self.assertEqual(keys, [(ARCH, "cc" + "0" * 38)])
 
@@ -252,7 +252,7 @@ class PlanBuildTest(unittest.TestCase):
     args = types.SimpleNamespace(defaults=["release"], architecture=ARCH)
     cfg = types.SimpleNamespace(require_signed_reuse=False, reuse_overlay=None)
     store = types.SimpleNamespace(writeStore="b3://bucket")
-    with patch("bits.build.run.store_hook"), patch("bits.hashing.storeHashes"), \
+    with patch("bits.build.run.store_hook"), patch("bits.hashing.store_hashes"), \
          patch("bits.plan.banner"):
       rows = plan.plan_build(["a", "b"], specs, args, tempfile.mkdtemp(), store, "x86_64",
                              cfg, lambda: {})
@@ -365,22 +365,22 @@ class NeededTest(unittest.TestCase):
 
   def test_a_reused_package_hashes_as_planned_without_its_build_requires_built(self):
     import copy
-    from bits.hashing import storeHashes
+    from bits.hashing import store_hashes
     sp = lambda name, build=(): {"package": name, "version": "1", "recipe": name,
                                  "commit_hash": "0", "is_devel_pkg": False,
                                  "requires": list(build), "build_requires": list(build)}
     specs = {"cmake": sp("cmake"), "app": sp("app", ["cmake"])}
     planned = copy.deepcopy(specs)
     for p in ("cmake", "app"):
-      storeHashes(p, planned, considerRelocation=False)
+      store_hashes(p, planned, considerRelocation=False)
       planned[p]["hash"], planned[p]["revision"] = planned[p]["remote_revision_hash"], "1"
     plan.adopt(specs, planned, {"cmake"})       # the loop then starts at app
-    storeHashes("app", specs, considerRelocation=False)
+    store_hashes("app", specs, considerRelocation=False)
     self.assertEqual(specs["app"]["remote_hashes"], planned["app"]["remote_hashes"])
 
   def test_with_consumer_hash_as_too(self):
     import copy
-    from bits.hashing import storeHashes
+    from bits.hashing import store_hashes
     sp = lambda name, build=(), **more: dict({"package": name, "version": "2", "recipe": name,
                                               "commit_hash": "v2", "tag": "v2", "is_devel_pkg": False,
                                               "requires": list(build), "build_requires": list(build)}, **more)
@@ -389,11 +389,11 @@ class NeededTest(unittest.TestCase):
              "app": sp("app", ["tool"])}
     planned = copy.deepcopy(specs)
     for p in ("tool", "app"):
-      storeHashes(p, planned, considerRelocation=False)
+      store_hashes(p, planned, considerRelocation=False)
       planned[p]["hash"], planned[p]["revision"] = planned[p]["local_revision_hash"], "local1"
     self.assertNotEqual(planned["tool"]["_consumer_hash"], planned["tool"]["hash"])
     plan.adopt(specs, planned, {"tool"})        # tool is not needed: the loop starts at app
-    storeHashes("app", specs, considerRelocation=False)
+    store_hashes("app", specs, considerRelocation=False)
     self.assertEqual(specs["app"]["local_hashes"], planned["app"]["local_hashes"])
 
 if __name__ == "__main__":

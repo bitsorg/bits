@@ -123,12 +123,12 @@ def resolve_group_specs(args, parser):
       fetch_repo_providers_iteratively, load_always_on_providers)
   from bits.recipes.defaults import parse_defaults, read_defaults, validate_defaults
   from bits.recipes.packages import get_package_list
-  from bits.paths import getConfigPaths
+  from bits.paths import get_config_paths
   from bits.recipes.matchers import resolve_variables
 
   config_dir = os.path.abspath(args.configDir)
 
-  def defaultsReader():
+  def defaults_reader():
     meta, body = read_defaults(config_dir, args.defaults, parser.error,
                               args.architecture)
     meta["variables"] = resolve_variables(meta.get("variables"), {},
@@ -136,7 +136,7 @@ def resolve_group_specs(args, parser):
     return meta, body
 
   err, overrides, taps, defaultsMeta = parse_defaults(args.disable,
-                                                     defaultsReader, debug)
+                                                     defaults_reader, debug)
   if err:
     parser.error(err)
 
@@ -165,7 +165,7 @@ def resolve_group_specs(args, parser):
       **prov)
   provider_dirs.update(always_on)
 
-  def performCheck(pkg, cmd):
+  def perform_check(pkg, cmd):
     return getstatusoutput(cmd, env=credential_free_env())   # recipe code: no tokens
 
   specs = {}
@@ -178,9 +178,9 @@ def resolve_group_specs(args, parser):
       architecture            = args.architecture,
       disable                 = args.disable,
       defaults                = args.defaults,
-      performPreferCheck      = performCheck,
-      performRequirementCheck = performCheck,
-      performValidateDefaults = lambda spec: validate_defaults(spec, args.defaults),
+      performPreferCheck      = perform_check,
+      performRequirementCheck = perform_check,
+      perform_validate_defaults = lambda spec: validate_defaults(spec, args.defaults),
       overrides               = overrides,
       taps                    = taps,
       log                     = debug,
@@ -188,7 +188,7 @@ def resolve_group_specs(args, parser):
       defaults_meta           = defaultsMeta)
   if failed:
     warning("compliance: could not resolve: %s", ", ".join(sorted(failed)))
-  return specs, system_pkgs, getConfigPaths(config_dir)
+  return specs, system_pkgs, get_config_paths(config_dir)
 
 
 def scan_specs(specs):

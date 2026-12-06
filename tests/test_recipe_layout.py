@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from bits.commands.checksums import plan, recipes_in
 from bits.compliance.audit import scan_recipes
-from bits.paths import resolveDefaultsFilename, resolveFilename, resolveLocalPath
+from bits.paths import resolve_defaults_filename, resolve_filename, resolve_local_path
 from bits.recipes.reader import GitReader, get_generated_packages, get_recipe_reader, parse_recipe
 from bits.recipes.repo_provider import (
     _local_provider_dir, load_always_on_providers, resolve_registry_repo,
@@ -67,9 +67,9 @@ class TestRecipeLayout(unittest.TestCase):
             ('defaults-release', repo / 'defaults-release.sh', repo),
         ):
             with self.subTest(name=name):
-                self.assertEqual(resolveFilename({}, name, root, {}), (str(path), str(checkout)))
-        self.assertEqual(resolveDefaultsFilename('release', root), str(repo / 'defaults-release.sh'))
-        self.assertEqual(resolveLocalPath(root, 'file://extra.tar'), 'file:/' + str(repo / 'extra.tar'))
+                self.assertEqual(resolve_filename({}, name, root, {}), (str(path), str(checkout)))
+        self.assertEqual(resolve_defaults_filename('release', root), str(repo / 'defaults-release.sh'))
+        self.assertEqual(resolve_local_path(root, 'file://extra.tar'), 'file:/' + str(repo / 'extra.tar'))
         self.assertEqual(recipes_in(root), {
             'foo': str(repo / 'foo.sh'), 'root-only': str(repo / 'root-only.sh'),
             'nested-only': str(recipes / 'nested-only.sh'), 'pinned': str(repo / 'pinned' / 'latest'),
@@ -77,7 +77,7 @@ class TestRecipeLayout(unittest.TestCase):
         self.assertEqual(set(scan_recipes(root)['by_package']),
                          {'foo', 'root-only', 'nested-only', 'pinned', 'defaults-release'})
         (repo / 'foo.sh').unlink()
-        self.assertEqual(resolveFilename({}, 'foo', root, {}), (str(recipes / 'foo.sh'), root))
+        self.assertEqual(resolve_filename({}, 'foo', root, {}), (str(recipes / 'foo.sh'), root))
 
     def test_provider_discovery_uses_recipes_but_keeps_checkout_root(self):
         recipes = self.directory / 'recipes'
@@ -90,7 +90,7 @@ class TestRecipeLayout(unittest.TestCase):
         root = str(self.directory)
         self.assertEqual(_local_provider_dir(root, 'base.bits'), str(provider))
         self.assertEqual(load_always_on_providers(root, root, '', True), {str(provider): ('base.bits', 'local')})
-        self.assertEqual(resolveFilename({}, 'foo', root, {}), (str(provider / 'recipes' / 'foo.sh'), str(provider)))
+        self.assertEqual(resolve_filename({}, 'foo', root, {}), (str(provider / 'recipes' / 'foo.sh'), str(provider)))
         args = type('Args', (), {'bits_providers': 'https://example.invalid/repo'})()
         with patch('bits.recipes.repo_provider.clone_or_update_provider', return_value=(root, 'hash')):
             self.assertEqual(resolve_registry_repo(args, 'base.bits', root)['source'], 'example')
@@ -120,8 +120,8 @@ class TestRecipeLayout(unittest.TestCase):
         git('add', 'recipes/latest')
         git('commit', '-qm', 'Add a versioned legacy Recipes recipe')
         legacy = git('rev-parse', 'HEAD')
-        self.assertEqual(resolveFilename({}, 'foo', root, {}), (str(self.directory / 'foo.sh'), root))
-        self.assertEqual(resolveFilename({}, 'recipes', root, {}), (str(recipes / 'latest'), root))
+        self.assertEqual(resolve_filename({}, 'foo', root, {}), (str(self.directory / 'foo.sh'), root))
+        self.assertEqual(resolve_filename({}, 'recipes', root, {}), (str(recipes / 'latest'), root))
         (recipes / 'foo.sh').write_text(recipe('FromNested'))
         git('add', 'recipes/foo.sh')
         git('commit', '-qm', 'Mixed layout')
@@ -153,9 +153,9 @@ class TestRecipeLayout(unittest.TestCase):
         root_file.write_text(recipe('Root-File'))
         root = str(self.directory)
         generated = get_generated_packages(root)
-        self.assertEqual(resolveFilename({}, 'generated', root, generated), ('generate:generated@1', root))
-        self.assertEqual(resolveFilename({}, 'root-generated', root, generated), ('generate:root-generated@2', root))
-        self.assertEqual(resolveFilename({}, 'root-file', root, generated), (str(root_file), root))
+        self.assertEqual(resolve_filename({}, 'generated', root, generated), ('generate:generated@1', root))
+        self.assertEqual(resolve_filename({}, 'root-generated', root, generated), ('generate:root-generated@2', root))
+        self.assertEqual(resolve_filename({}, 'root-file', root, generated), (str(root_file), root))
         path = recipes / 'foo.sh'
         path.write_text(recipe('Foo') + '#!include <root.inc>\n#!include "local.inc"\n')
         (self.directory / 'root.inc').write_text('echo root')

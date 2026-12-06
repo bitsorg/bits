@@ -286,7 +286,7 @@ class TestCheckFile(unittest.TestCase):
             check_file(self.path, "foo.tar.gz", self.good, "enforce")
 
     def test_enforce_mismatch_dies(self):
-        with patch("bits.checksum.dieOnError") as mock_die:
+        with patch("bits.checksum.die_on_error") as mock_die:
             check_file(self.path, "foo.tar.gz", self.bad, "enforce")
         mock_die.assert_called_once()
         args = mock_die.call_args[0]
@@ -294,7 +294,7 @@ class TestCheckFile(unittest.TestCase):
         self.assertIn("MISMATCH", args[1])
 
     def test_enforce_no_declaration_dies(self):
-        with patch("bits.checksum.dieOnError") as mock_die:
+        with patch("bits.checksum.die_on_error") as mock_die:
             check_file(self.path, "foo.tar.gz", None, "enforce")
         mock_die.assert_called_once()
         args = mock_die.call_args[0]

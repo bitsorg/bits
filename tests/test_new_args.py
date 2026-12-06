@@ -182,7 +182,7 @@ class AutoResourcesFlagTest(unittest.TestCase):
         args = _parse(["build", "-a", _ARCH, "--builders", "8", "LCG"])
         self.assertIsNone(args.resources)
 
-    # finaliseArgs downgrades resourceMonitoring to False when psutil is not
+    # finalise_args downgrades resourceMonitoring to False when psutil is not
     # importable, so the "enabled" cases stub psutil into sys.modules to stay
     # deterministic on hosts that don't have it installed.
     def test_resource_monitoring_on_by_default_parallel(self):

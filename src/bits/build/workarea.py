@@ -17,7 +17,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
-from bits.log import dieOnError, debug, error, info, warning, ProgressPrint
+from bits.log import die_on_error, debug, error, info, warning, ProgressPrint
 from bits.build.progress import package_info, package_label
 from bits.build.download import download
 from bits.utilities import call_ignoring_oserrors, symlink, short_commit_hash, asList
@@ -42,7 +42,7 @@ def cleanup_git_log(referenceSources):
     os.unlink(os.path.join(referenceSources, FETCH_LOG_NAME))
   except OSError as exc:
     # Ignore errors when deleting a nonexistent file.
-    dieOnError(exc.errno != errno.ENOENT,
+    die_on_error(exc.errno != errno.ENOENT,
                "Could not delete stale git log: %s" % exc)
 
 
@@ -84,7 +84,7 @@ def logged_scm(scm, package, referenceSources,
   if err and not fatal:
     warning("%s", msg)
     return None
-  dieOnError(err, msg)
+  die_on_error(err, msg)
   debug("Done %s %s for repository for %s", scm.name.lower(), command[0], package)
   return output
 
@@ -359,7 +359,7 @@ def _verify_commit_pin(scm, spec, source_dir: str, enforce_mode: str) -> None:
   msg = ("Commit pin mismatch for %s: expected %s, got %s"
          % (package, pin[:10], actual[:10]))
   if enforce_mode == "enforce":
-    dieOnError(True, msg)
+    die_on_error(True, msg)
   else:
     warning("%s", msg)
 
@@ -566,7 +566,7 @@ def _assert_safe_archive_members(filepath):
     # ReadError/CompressionError: unsupported compression on this host (e.g.
     # .tar.zst, or a Python without _bz2/_lzma) — fall through to system tar,
     # whose own protections then apply; a genuinely corrupt archive fails the
-    # actual extraction with a clean dieOnError there.
+    # actual extraction with a clean die_on_error there.
     debug("cannot pre-scan %s with tarfile — relying on tar's own traversal "
           "protection", filepath)
 
@@ -727,7 +727,7 @@ def _apply_patches(spec, source_dir):
       if shutil.which("patch"):   # something else is missing: not ours to explain
         raise
       progress.end("failed", error=True)
-      dieOnError(True, "patch(1) is not installed on this host: cannot apply %s for %s. "
+      die_on_error(True, "patch(1) is not installed on this host: cannot apply %s for %s. "
                  "Install it and build again." % (patch_name, pkg_label))
     except subprocess.CalledProcessError as exc:
       patch_out = exc.output.decode(errors="replace") if exc.output else ""
@@ -742,12 +742,12 @@ def _apply_patches(spec, source_dir):
         except OSError:
           rejects += "\n--- %s --- (could not read)\n" % os.path.relpath(rej, source_dir)
       progress.end("failed", error=True)
-      dieOnError(True, "Patch %s failed to apply for %s.%s%s" % (
+      die_on_error(True, "Patch %s failed to apply for %s.%s%s" % (
         patch_name, spec.get("package", "?"),
         ("\n" + patch_out.strip()) if patch_out.strip() else "",
         rejects if rejects else "\n(no .rej files found — check patch format/strip level)",
       ))
-      return  # sentinel must not be written on failure (also guards mocked dieOnError in tests)
+      return  # sentinel must not be written on failure (also guards mocked die_on_error in tests)
 
   progress.end("done")
   # Record the patch-set fingerprint so a later build can detect a changed patch
@@ -859,7 +859,7 @@ def _extract_source_archives(source_dir, expected_names=None):
       # than crash the whole run with a traceback. The most common cause is a
       # download that returned an error/HTML page instead of the tarball (a
       # dead or mistyped source URL), or a truncated download.
-      dieOnError(True,
+      die_on_error(True,
                  "Failed to unpack source archive '%s' (%s). It is not a valid "
                  "archive -- the download may be corrupt or the source URL may "
                  "have returned an error page. Remove %s and re-run, and verify "
@@ -987,7 +987,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
     # an empty source directory and fail deep inside Configure/Make with a
     # confusing error unrelated to the real cause (pattern mismatch).
     if not active_sources:
-      dieOnError(True,
+      die_on_error(True,
         "No source URL matched architecture %r for %s@%s.\n"
         "  Defined source entries:\n%s" % (
           _arch, spec["package"], spec["version"],
@@ -1079,11 +1079,11 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
     # source_dir to collapse to a parent directory.
     _safe_work_dir = os.path.abspath(work_dir) + os.sep
     _safe_source_dir = os.path.abspath(source_dir)
-    dieOnError(not _safe_source_dir.startswith(_safe_work_dir),
+    die_on_error(not _safe_source_dir.startswith(_safe_work_dir),
                "source_dir '%s' is outside work_dir '%s' — refusing to remove "
                "it to prevent accidental data loss." % (source_dir, work_dir))
     # Safety: refuse to clone over an existing git repository.
-    dieOnError(os.path.exists(os.path.join(source_dir, ".git")),
+    die_on_error(os.path.exists(os.path.join(source_dir, ".git")),
                "source_dir '%s' already contains a .git repository; refusing to "
                "clone '%s' over it to prevent clobbering an existing checkout."
                % (source_dir, spec.get("source", "?")))

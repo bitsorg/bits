@@ -224,5 +224,5 @@ def save(spec, sync_helper, work_dir, name, arch, state, listing):
                              for p, s in sorted(files.items())]}, f, indent=1)
       _upload(sync, index, _index_key(name, spec, arch), INDEX, tmp)
     info("Fetch cache of %s %s: saved %d files", spec["package"], spec["version"], len(files))
-  except (Exception, SystemExit) as exc:   # upload_source may dieOnError
+  except (Exception, SystemExit) as exc:   # upload_source may die_on_error
     warning("Fetch cache of %s: could not save it (%s)", spec["package"], exc)

@@ -13,7 +13,7 @@ class SecretOptionsTest(unittest.TestCase):
     from bits import args
     with mock.patch("sys.argv", ["bits"] + argv), \
          mock.patch.object(log, "warning") as warning, \
-         mock.patch.object(args, "finaliseArgs", side_effect=SystemExit(0)), \
+         mock.patch.object(args, "finalise_args", side_effect=SystemExit(0)), \
          self.assertRaises(SystemExit):
       args.parse_args()
     return [c[0][1] for c in warning.call_args_list if "command line" in c[0][0]]

@@ -501,7 +501,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
             defaults              = ["release"],
             performPreferCheck    = lambda pkg, cmd: (1, ""),
             performRequirementCheck = lambda pkg, cmd: (1, ""),
-            performValidateDefaults = lambda spec: (True, "", ["release"]),
+            perform_validate_defaults = lambda spec: (True, "", ["release"]),
             overrides             = overrides or {"defaults-release": {}},
             taps                  = {},
             log                   = lambda *_: None,

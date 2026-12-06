@@ -40,7 +40,7 @@ class TmpNameTest(unittest.TestCase):
     def fetch():
       started = threading.Event()
       session = MagicMock(get=lambda *a, **kw: Response(started, go))
-      t = threading.Thread(target=lambda: results.append(store.getRetry("https://x/zlib.tar.gz", dest,
+      t = threading.Thread(target=lambda: results.append(store.get_retry("https://x/zlib.tar.gz", dest,
                                                                          session=session)))
       t.start()
       started.wait(5)

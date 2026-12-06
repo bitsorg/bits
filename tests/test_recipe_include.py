@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from bits.utilities import resolve_spec_data
-from bits.recipes.reader import resolveIncludes, parse_recipe
+from bits.recipes.reader import resolve_includes, parse_recipe
 
 
 class BufferReader:
@@ -40,7 +40,7 @@ class TestRecipeInclude(unittest.TestCase):
         self._write("scram-build.sh", "useCompiler=%(compiler)s\n")
         recipe_url = os.path.join(self.tmp, "cms.sh")
         body = 'echo start\n#!include "scram-build.sh"\necho end\n'
-        out = resolveIncludes(body, recipe_url)
+        out = resolve_includes(body, recipe_url)
         self.assertNotIn("#!include", out)
         self.assertEqual(out, "echo start\nuseCompiler=%(compiler)s\n\necho end\n")
 
@@ -48,14 +48,14 @@ class TestRecipeInclude(unittest.TestCase):
         self._write("cms.bits/scram-build.sh", "TOOLS=%(enable_tools)s\n")
         # Recipe lives in a different subdirectory; <...> must resolve under repo root.
         recipe_url = os.path.join(self.tmp, "other/cms.sh")
-        out = resolveIncludes('#!include <cms.bits/scram-build.sh>\n', recipe_url, repo_dir=self.tmp)
+        out = resolve_includes('#!include <cms.bits/scram-build.sh>\n', recipe_url, repo_dir=self.tmp)
         self.assertIn("TOOLS=%(enable_tools)s", out)
 
     def test_included_vars_expand_soft_and_shell_percent_survives(self):
         # The snippet carries a bits var AND bare shell `%` (bash subst, printf).
         self._write("snippet.sh", 'cc=%(compiler)s\ntrim=${name//-/_}\nprintf "%d\\n" "$n"\n')
         recipe_url = os.path.join(self.tmp, "pkg.sh")
-        spliced = resolveIncludes('#!include "snippet.sh"\n', recipe_url)
+        spliced = resolve_includes('#!include "snippet.sh"\n', recipe_url)
         # Soft expansion (the mode used when vars come from --defaults): known
         # %(var)s expand, bare shell % is left untouched.
         out = resolve_spec_data({"package": "pkg"}, spliced, ["release"],
@@ -68,10 +68,10 @@ class TestRecipeInclude(unittest.TestCase):
         p = self._write("snippet.sh", "VERSION=1\n")
         recipe_url = os.path.join(self.tmp, "pkg.sh")
         body = '#!include "snippet.sh"\n'
-        a = resolveIncludes(body, recipe_url)
+        a = resolve_includes(body, recipe_url)
         with open(p, "w") as f:
             f.write("VERSION=2\n")
-        b = resolveIncludes(body, recipe_url)
+        b = resolve_includes(body, recipe_url)
         # The resolved body differs → the consumer's recipe hash changes (the
         # "stale snippet doesn't rebuild" class of bug is avoided).
         self.assertNotEqual(a, b)
@@ -80,14 +80,14 @@ class TestRecipeInclude(unittest.TestCase):
         self._write("inner.sh", "INNER=1\n")
         self._write("outer.sh", 'OUTER=1\n#!include "inner.sh"\n')
         recipe_url = os.path.join(self.tmp, "pkg.sh")
-        out = resolveIncludes('#!include "outer.sh"\n', recipe_url)
+        out = resolve_includes('#!include "outer.sh"\n', recipe_url)
         self.assertIn("OUTER=1", out)
         self.assertIn("INNER=1", out)
 
     def test_missing_file_errors_clearly(self):
         recipe_url = os.path.join(self.tmp, "pkg.sh")
         with self.assertRaises(RuntimeError) as cm:
-            resolveIncludes('#!include "nope.sh"\n', recipe_url)
+            resolve_includes('#!include "nope.sh"\n', recipe_url)
         self.assertIn("cannot open", str(cm.exception))
 
     def test_cycle_detected(self):
@@ -95,26 +95,26 @@ class TestRecipeInclude(unittest.TestCase):
         self._write("b.sh", '#!include "a.sh"\n')
         recipe_url = os.path.join(self.tmp, "a.sh")
         with self.assertRaises(RuntimeError) as cm:
-            resolveIncludes('#!include "a.sh"\n', recipe_url)
+            resolve_includes('#!include "a.sh"\n', recipe_url)
         self.assertIn("cyclic", str(cm.exception))
 
     def test_path_traversal_rejected(self):
         os.makedirs(os.path.join(self.tmp, "sub"), exist_ok=True)
         recipe_url = os.path.join(self.tmp, "sub/pkg.sh")
         with self.assertRaises(RuntimeError) as cm:
-            resolveIncludes('#!include "../../etc/passwd"\n', recipe_url)
+            resolve_includes('#!include "../../etc/passwd"\n', recipe_url)
         self.assertIn("unsafe path", str(cm.exception))
 
     def test_absolute_path_rejected(self):
         recipe_url = os.path.join(self.tmp, "pkg.sh")
         with self.assertRaises(RuntimeError) as cm:
-            resolveIncludes('#!include "/etc/passwd"\n', recipe_url)
+            resolve_includes('#!include "/etc/passwd"\n', recipe_url)
         self.assertIn("unsafe path", str(cm.exception))
 
     def test_plain_shell_comments_left_untouched(self):
         # None of these are the strict `#!include <...>`/"..." directive form.
         body = '#!/bin/bash\n# include the headers below\n#includes are great\necho hi\n'
-        out = resolveIncludes(body, os.path.join(self.tmp, "pkg.sh"))
+        out = resolve_includes(body, os.path.join(self.tmp, "pkg.sh"))
         self.assertEqual(out, body)
 
     def test_literal_c_include_in_body_is_not_touched(self):
@@ -131,7 +131,7 @@ class TestRecipeInclude(unittest.TestCase):
             'EOF\n'
             '$CC test.c\n'
         )
-        out = resolveIncludes(body, os.path.join(self.tmp, "gcc-toolchain.sh"),
+        out = resolve_includes(body, os.path.join(self.tmp, "gcc-toolchain.sh"),
                               repo_dir=self.tmp)
         self.assertEqual(out, body)  # untouched — no attempt to splice <string.h>
 
@@ -141,7 +141,7 @@ class TestRecipeInclude(unittest.TestCase):
         self._write("flags.sh", "CFLAGS=-O2\n")
         recipe_url = os.path.join(self.tmp, "pkg.sh")
         body = '#!include "flags.sh"\ncat > t.c <<EOF\n#include <string.h>\nEOF\n'
-        out = resolveIncludes(body, recipe_url)
+        out = resolve_includes(body, recipe_url)
         self.assertIn("CFLAGS=-O2", out)        # bits directive spliced
         self.assertIn("#include <string.h>", out)  # C include preserved
         self.assertNotIn("#!include", out)

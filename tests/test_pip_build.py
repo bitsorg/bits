@@ -21,7 +21,7 @@ def _hash(recipe, mode):
           "is_devel_pkg": False, "requires": [], "env": OrderedDict(), "append_path": OrderedDict(),
           "prepend_path": OrderedDict()}
   build._apply_pip_build(spec, mode)
-  hashing.storeHashes("six", {"six": spec}, considerRelocation=False)
+  hashing.store_hashes("six", {"six": spec}, considerRelocation=False)
   return spec["remote_revision_hash"]
 
 
@@ -38,7 +38,7 @@ class PipBuildTest(unittest.TestCase):
     os.environ["BITS_PIP_BUILD"] = "all"                                 # one build, over the group
     self.assertEqual(build._pip_build(group), "all")
     self.assertEqual(build._pip_build(group, SimpleNamespace(pipBuild="wheel")), "wheel")   # --pip-build
-    with mock.patch.object(build, "dieOnError", side_effect=SystemExit) as die:
+    with mock.patch.object(build, "die_on_error", side_effect=SystemExit) as die:
       os.environ["BITS_PIP_BUILD"] = "sdist"
       with self.assertRaises(SystemExit):
         build._pip_build(None)

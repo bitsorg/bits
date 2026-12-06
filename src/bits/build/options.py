@@ -9,7 +9,7 @@ import time
 
 from bits.build import fetch_cache
 from bits.build.trusted_reuse import stores_trust_manifest_srcs, trust_arches
-from bits.log import banner, debug, dieOnError, warning
+from bits.log import banner, debug, die_on_error, warning
 import argparse
 import multiprocessing
 from bits.commands.shared_options import (
@@ -26,7 +26,7 @@ def defaults_store_url(defaults_meta):
     return "", False
   url = str(url).strip()
   writable = url.endswith("::rw")
-  dieOnError("::rw" in url and "," in url,
+  die_on_error("::rw" in url and "," in url,
              "system: remote_store: ::rw takes one store, not a list (%s)" % url)
   from bits.store.sync import normalise_store_url
   return normalise_store_url(url[:-4] if writable else url), writable
@@ -133,7 +133,7 @@ def resolve_reuse_policy(args, defaultsMeta, _reuse_from_policy):
   # Precedence: --reuse-policy > --reuse-from ::policy > defaults > strict.
   if getattr(args, "reusePolicy", None) is not None and _reuse_from_policy \
      and args.reusePolicy != _reuse_from_policy:
-    dieOnError(True,
+    die_on_error(True,
                "--reuse-policy %s conflicts with --reuse-from ...::%s; "
                "specify the policy once." % (args.reusePolicy, _reuse_from_policy))
   if getattr(args, "reusePolicy", None) is None:
@@ -145,13 +145,13 @@ def resolve_reuse_policy(args, defaultsMeta, _reuse_from_policy):
   # unverified deployed binaries) and must never reach a write store / publish
   # pipeline. Refuse early and clearly.
   if args.reusePolicy == "relaxed" and getattr(args, "writeStore", ""):
-    dieOnError(True,
+    die_on_error(True,
                "--reuse-policy relaxed produces loose-provenance artifacts that cannot be "
                "published. Drop --write-store, or rebuild with --reuse-policy strict.")
   if (getattr(args, "symlinkPackagesFrom", None)
       and getattr(args, "symlinkPolicy", "strict") == "relaxed"
       and getattr(args, "writeStore", "")):
-    dieOnError(True,
+    die_on_error(True,
                "--symlink-policy relaxed produces loose-provenance artifacts that cannot be "
                "published. Drop --write-store, or use --symlink-policy strict.")
 
@@ -206,7 +206,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
           args.cvmfsTemplates[_k] = _t if _k in ("prefix", "user_prefix") else \
             bake_variables(_t, defaultsMeta.get("variables"))
         except ValueError as exc:
-          dieOnError(True, "CVMFS %s template: %s" % (_k, exc))
+          die_on_error(True, "CVMFS %s template: %s" % (_k, exc))
     # The release (path form, "" on the main line): a release view needs one.
     args.cvmfsTemplates["release"] = _release_path
     if _day:   # a dated (nightly) path: cvmfs-publish tells it from the final destination
@@ -233,7 +233,7 @@ def resolve_run_options(args, defaultsMeta):
   if not args.dryRun:
     from bits.build.sandbox import refusal_at_start
     _why = refusal_at_start(args)
-    dieOnError(bool(_why), "sandbox: %s" % _why)
+    die_on_error(bool(_why), "sandbox: %s" % _why)
   # The cache of sources builds download themselves (issue #129), if any.
   args.fetchCache = fetch_cache.cache_name(system_option(defaultsMeta, "fetch_cache", None))
   # Tests of the top package (--run-tests, or run_tests: under system:). Not hashed.
@@ -337,7 +337,7 @@ def resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_ba
   except ValueError as exc:
     # Only the env default 'cvmfs' for recipes without a CVMFS layout is skipped;
     # an explicit --reuse-from, or a malformed default, still stops the build.
-    dieOnError(not (_reuse_env and _reuse_src == "cvmfs"), str(exc))
+    die_on_error(not (_reuse_env and _reuse_src == "cvmfs"), str(exc))
     warning("BITS_REUSE_FROM=%s not used: %s", os.environ.get("BITS_REUSE_FROM"), exc)
     args.reuseFrom, _reuse_from_policy = None, None
   # Nor does the env default reuse from a tree that is not there (nothing deployed

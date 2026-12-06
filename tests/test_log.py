@@ -4,20 +4,20 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits.log import dieOnError, ProgressPrint
+from bits.log import die_on_error, ProgressPrint
 
 
 class LogTestCase(unittest.TestCase):
     @patch("bits.log.error")
     @patch("bits.log.sys")
     def test_dieOnError(self, mock_sys, mock_error):
-        """Check dieOnError dies on error."""
-        dieOnError(True, "Message")
+        """Check die_on_error dies on error."""
+        die_on_error(True, "Message")
         mock_sys.exit.assert_called_once_with(1)
         mock_error.assert_called_once_with("%s", "Message")
         mock_sys.reset_mock()
         mock_error.reset_mock()
-        dieOnError(False, "Message")
+        die_on_error(False, "Message")
         mock_error.assert_not_called()
         mock_sys.exit.assert_not_called()
 

@@ -197,7 +197,7 @@ class TestComputePackageHashes(unittest.TestCase):
   def hashes(self, raw_architecture, **more):
     spec = a_spec(is_devel_pkg=False, remote_hashes=["r"], local_hashes=["l"], **more)
     args = some_args(defaults=["release"])
-    with mock.patch.object(build, "store_hook") as hook, mock.patch.object(build, "storeHashes") as store:
+    with mock.patch.object(build, "store_hook") as hook, mock.patch.object(build, "store_hashes") as store:
       build.compute_package_hashes("zlib", spec, {"zlib": spec}, args, raw_architecture)
     hook.assert_called_once_with("zlib", {"zlib": spec}, "release")
     return store.call_args
@@ -371,7 +371,7 @@ class TestReuseFromSymlinks(Settled):
          mock.patch("bits.build.reuse_symlinks.stage_reused_package", side_effect=stage,
                     return_value="/w/arch/zlib/1.3-7") as self.stage, \
          mock.patch("bits.build.reuse_symlinks.stage_hook_scripts", return_value=[]), \
-         mock.patch.object(build_reuse, "dieOnError") as self.die:
+         mock.patch.object(build_reuse, "die_on_error") as self.die:
       return build_reuse.reuse_from_symlinks("zlib", spec, a_cfg(symlink_policy="strict"), self.args, self.work), spec
 
   def test_a_package_not_in_the_deployment_goes_on(self):

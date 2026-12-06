@@ -15,7 +15,7 @@ from requests.exceptions import RequestException
 from urllib.parse import quote
 
 from bits.cmd import execute
-from bits.log import debug, info, error, warning, dieOnError, ProgressPrint
+from bits.log import debug, info, error, warning, die_on_error, ProgressPrint
 from bits.utilities import resolve_store_path, resolve_links_path, symlink, tarball_name, ver_rev
 from bits.arch import effective_arch
 from bits.store.rev_index import REVISION_TOKEN_PATTERN
@@ -405,7 +405,7 @@ def remote_from_url(read_url, write_url, architecture, work_dir, insecure=False,
   reads, writes = store_urls(read_url), store_urls(write_url)
   # A write store alone is also the read store (as with ::rw); otherwise it would
   # fall through to NoRemoteSync below and nothing would be uploaded.
-  dieOnError(any(w.startswith("cvmfs://") for w in writes),
+  die_on_error(any(w.startswith("cvmfs://") for w in writes),
              "Cannot use a cvmfs:// store as a --write-store: CVMFS is read-only.")
   reads = reads or list(writes)
   # For S3-backed stores, resolve + export the connection config before any S3
@@ -447,7 +447,7 @@ def _store_kind(url):
 
 
 def _no_cvmfs_read(url):
-  dieOnError(url.startswith("cvmfs://"),
+  die_on_error(url.startswith("cvmfs://"),
              "--remote-store cvmfs:// is no longer supported. --remote-store "
              "is the tarball store (s3://, b3://, rsync:, http). To reuse "
              "components already deployed on CVMFS, use "
@@ -483,7 +483,7 @@ def _writer_from_url(write_url, architecture, work_dir, insecure=False):
   if write_url.startswith("b3://"):
     return Boto3RemoteSync(write_url, write_url, architecture, work_dir)
   if write_url.startswith("cvmfs://"):
-    dieOnError(True, "Cannot use a cvmfs:// store as a --write-store: CVMFS is read-only.")
+    die_on_error(True, "Cannot use a cvmfs:// store as a --write-store: CVMFS is read-only.")
   return RsyncRemoteSync(write_url, write_url, architecture, work_dir)
 
 
@@ -817,7 +817,7 @@ class HttpRemoteSync(RemoteSync):
     warning("%s did not answer (first for %s): what it holds is built or fetched from "
             "upstream instead while it does not", self.remoteStore, what)
 
-  def getRetry(self, url, dest=None, returnResult=False, log=True, session=None, progress=debug,
+  def get_retry(self, url, dest=None, returnResult=False, log=True, session=None, progress=debug,
                failed=None):
     """The answer for *url*, or None when it is absent (404) or the store did not
     answer: then *url* is appended to the list *failed*, if given."""
@@ -923,7 +923,7 @@ class HttpRemoteSync(RemoteSync):
     the only line of defence, and must not raise on a malformed listing.)
     """
     try:
-      listing = self.getRetry("{}/{}/".format(
+      listing = self.get_retry("{}/{}/".format(
           self.remoteStore, resolve_store_path(arch, pkg_hash)), log=False)
     except Exception as exc:
       debug("store listing failed for %s/%s (%s)", arch, pkg_hash, exc)
@@ -968,7 +968,7 @@ class HttpRemoteSync(RemoteSync):
       # Find the first tarball that matches any possible hash and fetch it.
       for pkg_hash in spec["remote_hashes"]:
         store_path = resolve_store_path(arch, pkg_hash)
-        tarballs = self.getRetry("{}/{}/".format(self.remoteStore, store_path),
+        tarballs = self.get_retry("{}/{}/".format(self.remoteStore, store_path),
                                  session=session, failed=unanswered)
         if tarballs:
           # The listing is UNTRUSTED remote JSON and this name becomes a local
@@ -1002,7 +1002,7 @@ class HttpRemoteSync(RemoteSync):
                                  (spec["package"], spec["version"]), min_interval=5.0)
         progress("[0%%] Starting download of %s", use_tarball)  # initialise progress bar
         failed = []
-        self.getRetry("/".join((self.remoteStore, store_path, use_tarball)),
+        self.get_retry("/".join((self.remoteStore, store_path, use_tarball)),
                       destPath, session=session, progress=progress, failed=failed)
         progress.end("done")
         if failed:
@@ -1025,9 +1025,9 @@ class HttpRemoteSync(RemoteSync):
       # Fetch manifest file with initial symlinks. This file is updated
       # regularly; we use it to avoid many small network requests.
       # The .manifest index is an optional optimisation that bits' upload paths
-      # don't generate, so a missing one (getRetry -> None) is normal: fall back
+      # don't generate, so a missing one (get_retry -> None) is normal: fall back
       # to the per-symlink listing below.
-      manifest = self.getRetry("{}/{}.manifest".format(self.remoteStore, links_path),
+      manifest = self.get_retry("{}/{}.manifest".format(self.remoteStore, links_path),
                                returnResult=True, session=session) or b""
       symlinks = {
         linkname.decode("utf-8"): target.decode("utf-8")
@@ -1039,7 +1039,7 @@ class HttpRemoteSync(RemoteSync):
       # should always be relatively few of these, as the separate network
       # requests are a bit expensive.
       # A failed listing (None) means nothing to add, as an empty one.
-      for link in self.getRetry("{}/{}/".format(self.remoteStore, links_path),
+      for link in self.get_retry("{}/{}/".format(self.remoteStore, links_path),
                                 session=session) or []:
         linkname = link.get("name") if isinstance(link, dict) else None
         if not isinstance(linkname, str):
@@ -1054,7 +1054,7 @@ class HttpRemoteSync(RemoteSync):
           continue
         # This symlink isn't in the manifest yet, and we don't have it locally,
         # so download it individually.
-        target = self.getRetry("/".join((self.remoteStore, links_path, linkname)),
+        target = self.get_retry("/".join((self.remoteStore, links_path, linkname)),
                                returnResult=True, log=False, session=session)
         if target:
           symlinks[linkname] = target.decode("utf-8").rstrip("\r\n")
@@ -1084,12 +1084,12 @@ class HttpRemoteSync(RemoteSync):
     dest = os.path.join(dest_dir, filename)
     os.makedirs(dest_dir, exist_ok=True)
     unanswered = []
-    result = self.getRetry("{}/{}".format(self.remoteStore, remote_path),
+    result = self.get_retry("{}/{}".format(self.remoteStore, remote_path),
                            dest=dest, log=False, failed=unanswered)
     if unanswered:
       self._not_answered(filename)
     if not result and os.path.exists(dest):
-      # getRetry returned None/False but may have left a partial file.
+      # get_retry returned None/False but may have left a partial file.
       try:
         os.unlink(dest)
       except OSError:
@@ -1136,7 +1136,7 @@ class RsyncRemoteSync(RemoteSync):
                workDir=self.workdir,
                storePaths=" ".join(resolve_store_path(arch, pkg_hash)
                                    for pkg_hash in spec["remote_hashes"])))
-    dieOnError(err, "Unable to fetch tarball from specified store.")
+    die_on_error(err, "Unable to fetch tarball from specified store.")
 
   def fetch_symlinks(self, spec) -> None:
     links_path = resolve_links_path(effective_arch(spec, self.architecture), spec["package"])
@@ -1146,7 +1146,7 @@ class RsyncRemoteSync(RemoteSync):
       links_path=links_path,
       workdir=self.workdir,
     ))
-    dieOnError(err, "Unable to fetch symlinks from specified store.")
+    die_on_error(err, "Unable to fetch symlinks from specified store.")
 
   def _upload_script(self, spec) -> str:
     """Return the formatted rsync shell script for uploading *spec*'s artifacts."""
@@ -1181,7 +1181,7 @@ rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
     # is named "<pkg>-<version>.<arch>.tar.gz".  The content-addressed store
     # path (under TARS/<arch>/store/<h2>/<hash>/) is unaffected — that path
     # always uses the package hash, not the version-revision label.
-    dieOnError(execute(self._upload_script(spec)), "Unable to upload tarball.")
+    die_on_error(execute(self._upload_script(spec)), "Unable to upload tarball.")
 
   def upload_shell_command(self, spec):
     """Return an inline shell command that uploads *spec*'s tarball and symlinks.
@@ -1218,7 +1218,7 @@ rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
       remote=self.writeStore,
       path=remote_dir,
     ))
-    dieOnError(err, "Unable to upload source archive to store.")
+    die_on_error(err, "Unable to upload source archive to store.")
 
 
 class S3RemoteSync(RemoteSync):
@@ -1255,7 +1255,7 @@ class S3RemoteSync(RemoteSync):
       storePaths=" ".join(resolve_store_path(arch, pkg_hash)
                           for pkg_hash in spec["remote_hashes"]),
     ))
-    dieOnError(err, "Unable to fetch tarball from specified store.")
+    die_on_error(err, "Unable to fetch tarball from specified store.")
 
   def list_store_tarballs(self, arch, pkg_hash):
     """Basenames of the content objects stored under *pkg_hash* (s3cmd ls), so
@@ -1305,7 +1305,7 @@ class S3RemoteSync(RemoteSync):
       linksPath=resolve_links_path(effective_arch(spec, self.architecture), spec["package"]),
       workDir=self.workdir,
     ))
-    dieOnError(err, "Unable to fetch symlinks from specified store.")
+    die_on_error(err, "Unable to fetch symlinks from specified store.")
 
   def _upload_script(self, spec) -> str:
     arch = effective_arch(spec, self.architecture)
@@ -1373,7 +1373,7 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     # reason as in RsyncRemoteSync: the tarball filename and dist-symlink
     # directory must match what build_template.sh wrote to disk.  If
     # force_revision was set to "" the label has no revision suffix at all.
-    dieOnError(execute(self._upload_script(spec)), "Unable to upload tarball.")
+    die_on_error(execute(self._upload_script(spec)), "Unable to upload tarball.")
 
   def upload_shell_command(self, spec) -> "str | None":
     """Return an inline shell command that uploads this package's artifacts.
@@ -1409,7 +1409,7 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     s3cmd put -s -v --host s3.cern.ch --host-bucket {b}.s3.cern.ch \
           --skip-existing "{src}" "s3://{b}/{path}" 2>&1
     """.format(b=self.writeStore, src=local_path, path=remote_path))
-    dieOnError(err, "Unable to upload source archive to store.")
+    die_on_error(err, "Unable to upload source archive to store.")
 
 
 class Boto3RemoteSync(RemoteSync):
@@ -1589,7 +1589,7 @@ class Boto3RemoteSync(RemoteSync):
       debug("rev-index: could not write marker %s (%s)", key, exc)
     # A fixed label (#146) that already names another package is not uploaded.
     fixed = spec.get("force_revision") and not spec.get("_revision_policy_hash_injected")
-    dieOnError(bool(fixed and recorded) and recorded != spec["hash"],
+    die_on_error(bool(fixed and recorded) and recorded != spec["hash"],
                rev_index.fixed_label_taken(spec["package"], spec["version"], rev,
                                            recorded, spec["hash"]))
 

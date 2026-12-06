@@ -9,7 +9,7 @@ from os.path import abspath
 from shlex import quote
 
 from bits.arch import SHARED_ARCH, effective_arch
-from bits.log import dieOnError
+from bits.log import die_on_error
 from bits.utilities import (asList, pkg_to_shell_id, resolve_spec_data,
                                     topological_sort, ver_rev)
 
@@ -242,7 +242,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
 
     # First, output a sensible error message if types are wrong.
     for key in ("env", "append_path", "prepend_path"):
-      dieOnError(not isinstance(spec.get(key, {}), dict),
+      die_on_error(not isinstance(spec.get(key, {}), dict),
                  "Tag `{}' in {} should be a dict.".format(key, package))
 
     # Set "env" variables.

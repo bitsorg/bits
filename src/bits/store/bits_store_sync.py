@@ -31,7 +31,7 @@ import urllib3
 from bits.store import rev_index
 from bits.arch import effective_arch
 from bits.errors import BitsError
-from bits.log import debug, info, warning, dieOnError, ProgressPrint
+from bits.log import debug, info, warning, die_on_error, ProgressPrint
 from bits.store.rev_index import REVISION_TOKEN_PATTERN
 from bits.store.source_store import store_token
 from bits.store.sync import RemoteSync, binary_redistributable, writer_name
@@ -79,7 +79,7 @@ class BitsStoreSync(RemoteSync):
     self.verify = not insecure
     self.timeout = timeout
     self.token = self.write_token = store_token(self.base)   # reads may drop theirs
-    dieOnError(writable and not self.write_token,
+    die_on_error(writable and not self.write_token,
                "%s takes uploads with a store token only (bits login; over https)" % self.base)
     self._local = threading.local()      # a session per thread: the plan asks from 16
     self._lock = threading.Lock()
@@ -392,7 +392,7 @@ class BitsStoreSync(RemoteSync):
     if not self._upload("%s/%s" % (self.root, key), data=spec["hash"].encode()):
       recorded = self.read_rev_markers(spec["package"], spec["version"], arch).get(rev)
     fixed = spec.get("force_revision") and not spec.get("_revision_policy_hash_injected")
-    dieOnError(bool(fixed and recorded) and recorded != spec["hash"],
+    die_on_error(bool(fixed and recorded) and recorded != spec["hash"],
                rev_index.fixed_label_taken(spec["package"], spec["version"], rev, recorded, spec["hash"]))
 
   def _upload(self, url, path=None, data=None, name=None):

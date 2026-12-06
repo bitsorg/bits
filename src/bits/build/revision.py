@@ -11,7 +11,7 @@ from os.path import dirname, join
 
 from bits.arch import effective_arch
 from bits.build.trusted_reuse import trusted_reuse_records
-from bits.log import debug, dieOnError, warning
+from bits.log import debug, die_on_error, warning
 from bits.store.rev_index import REVISION_TOKEN_PATTERN
 from bits.utilities import (
     _pkg_install_path, call_ignoring_oserrors, resolve_links_path, resolve_store_path, symlink,
@@ -239,7 +239,7 @@ def check_fixed_label(spec, arch, sync_helper, write_store):
     return
   recorded = sync_helper.read_rev_markers(spec["package"], spec["version"], arch).get(rev)
   from bits.store.rev_index import fixed_label_taken
-  dieOnError(bool(recorded) and recorded not in spec["remote_hashes"],
+  die_on_error(bool(recorded) and recorded not in spec["remote_hashes"],
              fixed_label_taken(spec["package"], spec["version"], rev, recorded,
                                spec["remote_revision_hash"]))
 

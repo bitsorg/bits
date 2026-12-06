@@ -13,14 +13,14 @@ from collections import OrderedDict
 from shlex import quote
 
 from bits.store.checksum_store import load_for_spec, merge_into_spec
-from bits.log import banner, debug, dieOnError, warning
+from bits.log import banner, debug, die_on_error, warning
 from bits.manifest import sbom_tool
 from bits.recipes.matchers import (_collect_version_pins, _matcher_active,
                                    disabled_by_architecture_defaults,
                                    filter_by_architecture_defaults, filter_patches)
 from bits.recipes.reader import get_recipe_reader, parse_recipe, get_generated_packages
-from bits.paths import resolveFilename, getConfigPaths, checkForFilename
-from bits.utilities import recipeSourceLabel, resolve_version
+from bits.paths import resolve_filename, get_config_paths, check_for_filename
+from bits.utilities import recipe_source_label, resolve_version
 from bits.recipes.defaults import SOURCE_KEYS, resolve_pkg_family
 from urllib.parse import quote as pct
 
@@ -32,7 +32,7 @@ def shadowed_defaults_repo(pkg_filename, won_dir, search_dirs, defaults_dirs):
   if not defaults_dirs or won not in search_dirs:
     return None
   for later in search_dirs[search_dirs.index(won) + 1:]:
-    if later in defaults_dirs and os.path.exists(checkForFilename({}, pkg_filename, later)):
+    if later in defaults_dirs and os.path.exists(check_for_filename({}, pkg_filename, later)):
       return later
   return None
 
@@ -153,7 +153,7 @@ def _record_system(info, taken, query):
 
 def get_package_list(packages, specs, configDir, preferSystem, noSystem,
                    architecture, disable, defaults, performPreferCheck, performRequirementCheck,
-                   performValidateDefaults, overrides, taps, log, force_rebuild=(),
+                   perform_validate_defaults, overrides, taps, log, force_rebuild=(),
                    provider_dirs=None, defaults_meta=None, satisfied_requirements=None,
                    system_info=None):
   """Resolve the full set of packages required by *packages*.
@@ -174,7 +174,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       The name of the provider package whose checkout contains this recipe.
 
   ``spec["recipe_provider_hash"]``
-      The git commit hash of that provider checkout.  ``storeHashes`` folds
+      The git commit hash of that provider checkout.  ``store_hashes`` folds
       this value into the package's content-addressable build hash so that
       upgrading a provider triggers a rebuild of all packages sourced from it.
   """
@@ -203,7 +203,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
   # Repos that supply an active defaults file (e.g. ship.bits for defaults-ship)
   # usually carry that group's own versions of shared recipes: warn when one of
   # them is searched AFTER the repo a recipe was taken from (see below).
-  _search_dirs = [os.path.abspath(d) for d in getConfigPaths(configDir)]
+  _search_dirs = [os.path.abspath(d) for d in get_config_paths(configDir)]
   # The repo holding defaults-release (and usually the compiler/build-type axes)
   # is the shared base that group repos override on purpose: not a group repo.
   _ddirs = (defaults_meta or {}).get("_defaults_dirs") or {}
@@ -243,9 +243,9 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     # they will end up with the same hash. The defaults must be called
     # "defaults-release" for this to work, since the defaults are a dependency
     # and all dependencies' names go into a package's hash.
-    filename,pkgdir = resolveFilename(taps, pkg_filename, configDir, generatedPackages)
+    filename,pkgdir = resolve_filename(taps, pkg_filename, configDir, generatedPackages)
 
-    dieOnError(not filename, "Package {} not found in {}".format(p, configDir))
+    die_on_error(not filename, "Package {} not found in {}".format(p, configDir))
     assert(filename is not None)
 
     if p != "defaults-release" and pkg_filename not in taps and not filename.startswith("generate:"):
@@ -253,17 +253,17 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       if _later:
         warning("%s: using the recipe from %s; %s (which provides %s) also has one but is "
                 "searched later. Move it earlier in the repository order if its version "
-                "is the intended one.", p, recipeSourceLabel(pkgdir, provider_dirs),
-                recipeSourceLabel(_later, provider_dirs), ", ".join(_defaults_dirs[_later]))
+                "is the intended one.", p, recipe_source_label(pkgdir, provider_dirs),
+                recipe_source_label(_later, provider_dirs), ", ".join(_defaults_dirs[_later]))
 
     reader = get_recipe_reader(filename, configDir, generatedPackages[pkgdir], repo_dir=pkgdir)
     err, spec, recipe = parse_recipe(reader, generatedPackages)
-    dieOnError(err, err)
+    die_on_error(err, err)
     # Unless there was an error, both spec and recipe should be valid.
     # otherwise the error should have been caught above.
     assert(spec is not None)
     assert(recipe is not None)
-    dieOnError(spec["package"].lower() != pkg_filename,
+    die_on_error(spec["package"].lower() != pkg_filename,
                "{}.sh has different package field: {}".format(p, spec["package"]))
     spec["pkgdir"] = pkgdir
     # The recipe's own git identity: a legacy single-SHA checksum pin is only
@@ -275,13 +275,13 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     # the first thing to consult when a recipe resolves to an unexpected (e.g.
     # stale) version: if the commit here predates an upstream change, the source
     # checkout was out of date.
-    spec["recipe_source"] = recipeSourceLabel(pkgdir, provider_dirs)
+    spec["recipe_source"] = recipe_source_label(pkgdir, provider_dirs)
     recipe_sources[spec["package"]] = spec["recipe_source"]
     debug("Recipe '%s' resolved from %s  (dir: %s)",
           spec["package"], spec["recipe_source"], pkgdir)
 
     # Track which repository provider supplied this recipe so that
-    # storeHashes can fold the provider's commit hash into the build hash.
+    # store_hashes can fold the provider's commit hash into the build hash.
     if pkgdir in provider_dirs:
       prov_name, prov_hash = provider_dirs[pkgdir]
       spec["recipe_provider"] = prov_name
@@ -314,7 +314,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       spec.pop("requires", None)
       spec.pop("build_requires", None)
 
-    dieOnError(spec["package"] != p,
+    die_on_error(spec["package"] != p,
                "{} should be spelt {}.".format(p, spec["package"]))
 
     # If an override fully matches a package, we apply it. This means
@@ -351,10 +351,10 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       raw = defaults_meta.get("force_revision")
       if raw is not None:
         spec["force_revision"] = "" if raw == "" else str(raw)
-    dieOnError("/" in str(spec.get("force_revision") or ""),
+    die_on_error("/" in str(spec.get("force_revision") or ""),
                "%s: force_revision %r has a '/'" % (spec["package"], spec.get("force_revision")))
 
-    # Resolve hash labels only once storeHashes has computed package identity.
+    # Resolve hash labels only once store_hashes has computed package identity.
     if (defaults_meta or {}).get("revision_policy") == "hash":
       spec["revision_policy"] = "hash"
 
@@ -365,7 +365,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     try:
       systemREMatches = re.match(systemRE, architecture)
     except TypeError:
-      dieOnError(True, "Malformed entry prefer_system: {} in {}".format(systemRE, spec["package"]))
+      die_on_error(True, "Malformed entry prefer_system: {} in {}".format(systemRE, spec["package"]))
 
     noSystemList = []
     if noSystem == "*":
@@ -379,7 +379,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       key = spec["package"] + env
       if key not in trackingEnvCache:
         status, out = performPreferCheck(spec, trackingCode)
-        dieOnError(status, f"Error while executing track_env for {key}: {trackingCode} => {out}")
+        die_on_error(status, f"Error while executing track_env for {key}: {trackingCode} => {out}")
         trackingEnvCache[key] = out
       spec["track_env"][env] = trackingEnvCache[key]
 
@@ -453,7 +453,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
             warning(f"Could not find named replacement spec for {spec['package']}: {key}, "
                     "falling back to building the package ourselves.")
 
-    dieOnError(("system_requirement" in spec) and recipe.strip("\n\t "),
+    die_on_error(("system_requirement" in spec) and recipe.strip("\n\t "),
                "System requirements %s cannot have a recipe" % spec["package"])
     if re.match(spec.get("system_requirement", "(?!.*)"), architecture):
       cmd = spec.get("system_requirement_check", "false")
@@ -478,7 +478,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
 
     # Check whether the package is compatible with the specified defaults
     if validDefaults is not None:
-      (ok,msg,valid) = performValidateDefaults(spec)
+      (ok,msg,valid) = perform_validate_defaults(spec)
       if valid:
         validDefaults = [ v for v in validDefaults if v in valid ] if validDefaults else valid[:]
         if not validDefaults:
@@ -518,7 +518,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     spec["requires"] = [x for x in fn("requires") if x not in disable]
     spec["build_requires"] = [x for x in fn("build_requires") if x not in disable]
     # untracked_requires: real, runtime-linked dependencies that are deliberately
-    # NOT folded into this package's identity hash (see storeHashes), so editing
+    # NOT folded into this package's identity hash (see store_hashes), so editing
     # one does not invalidate/rebuild its consumers. They still take part in the
     # dependency graph, build ordering and environment via `requires`.
     spec["untracked_requires"] = [x for x in fn("untracked_requires") if x not in disable]
@@ -537,7 +537,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       if _dk:
         required_by.setdefault(_dk, set()).add(_req_label)
     # Check that version is a string
-    dieOnError(not isinstance(spec["version"], str),
+    die_on_error(not isinstance(spec["version"], str),
                "In recipe \"%s\": version must be a string" % p)
     spec["tag"] = spec.get("tag", spec["version"])
     # Apply any version pin registered for this package.  The pin is set by a
@@ -570,7 +570,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       spec["checksums_dir"] = _ovr_dir
     spec["version"] = spec["version"].replace("/", "_")
     # The version names a directory under the package's: never one out of it.
-    dieOnError(spec["version"] in ("", ".", ".."),
+    die_on_error(spec["version"] in ("", ".", ".."),
                "%s: version %r is not a directory name" % (spec["package"], spec["version"]))
     # Resolve version-/arch-/defaults-conditional patches now that the version is
     # final (after overrides + pins). filter_patches drops inactive entries and

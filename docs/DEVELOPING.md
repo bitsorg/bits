@@ -43,9 +43,9 @@ but are not enforced by CI.
 | `aliBuild` | Backward-compatible wrapper: sets the ALICE defaults and execs `bits` |
 | `src/bits/args.py` | Argument parsing for all sub-commands |
 | `src/bits/build/run.py` | Core build orchestration (~4 000 lines); `bits_build` |
-| `src/bits/hashing.py` | Build-hash computation (`storeHashes`) and the hash-excluded recipe keys |
+| `src/bits/hashing.py` | Build-hash computation (`store_hashes`) and the hash-excluded recipe keys |
 | `src/bits/recipes/` (`reader.py`, `packages.py`, `defaults.py`) | Recipe parsing (`parse_recipe`), dependency resolution (`get_package_list`), defaults loading and merging |
-| `src/bits/arch.py`, `recipes/matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`getConfigPaths`) |
+| `src/bits/arch.py`, `recipes/matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`get_config_paths`) |
 | `src/bits/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yaml_load` and `yaml_dump` of `recipes/reader.py` |
 | `src/bits/recipes/repo_provider.py` | Iterative repository-provider discovery and caching |
 | `src/bits/deps.py` | DOT/PDF dependency graph generation via Graphviz |
@@ -131,7 +131,7 @@ A selection of the main test files (`tests/` holds over 100):
 | `test_pkg_to_shell_id.py` | `pkg_to_shell_id` sanitisation (dots, dashes, `@`, `+`); `generate_initdotsh` export correctness for dot-in-package-name |
 | `test_provider_staleness.py` | Mirror always refreshed when cache exists; upstream tag advances detected; `fetch_repos=False` respected on first run |
 | `test_qualify_arch.py` | `compute_combined_arch`: legacy `qualify_arch` and new per-default `append_arch`; end-to-end through `effective_arch`, install path, and `init.sh` generation |
-| `test_repo_provider.py` | Repository provider: `getConfigPaths` absolute paths, `_add_to_bits_path`, `clone_or_update_provider` caching, iterative discovery, nested providers, provider commit recorded on specs but kept out of the build hash |
+| `test_repo_provider.py` | Repository provider: `get_config_paths` absolute paths, `_add_to_bits_path`, `clone_or_update_provider` caching, iterative discovery, nested providers, provider commit recorded on specs but kept out of the build hash |
 | `test_sync.py` | Remote store backends (requires `botocore` for S3 tests) |
 
 ### Guidelines for new tests

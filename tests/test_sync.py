@@ -628,10 +628,10 @@ class UnreachableStoreTestCase(unittest.TestCase):
         with patch("bits.store.sync.symlink"), patch("os.makedirs"), \
              patch("os.listdir", return_value=[]):
             syncer = sync.HttpRemoteSync("https://store.invalid", ARCHITECTURE, "/sw", False)
-            with patch.object(syncer, "getRetry", return_value=None):
+            with patch.object(syncer, "get_retry", return_value=None):
                 syncer.fetch_symlinks(GOOD_SPEC)                  # no TypeError
             listing = [{"name": "zlib-v1.3.1-1.%s.tar.gz" % ARCHITECTURE}, "junk"]
-            with patch.object(syncer, "getRetry", side_effect=[None, listing, None]):
+            with patch.object(syncer, "get_retry", side_effect=[None, listing, None]):
                 syncer.fetch_symlinks(GOOD_SPEC)                  # a link that fails to fetch
             sync.symlink.assert_not_called()
 

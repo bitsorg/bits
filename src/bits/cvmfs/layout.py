@@ -341,8 +341,8 @@ def swap_repository(path, repository):
   repository = str(repository).strip("/")
   if repository.startswith("cvmfs/"):
     repository = repository[len("cvmfs/"):]
-  from bits.log import dieOnError
-  dieOnError(not repository or "/" in repository,
+  from bits.log import die_on_error
+  die_on_error(not repository or "/" in repository,
              "cvmfs_repository must be a repository name such as "
              "test.cvmfs.io, got %r" % repository)
   return re.sub(r"^/cvmfs/[^/]+(?=/|$)", "/cvmfs/" + repository, path)
@@ -413,9 +413,9 @@ def resolve_cvmfs_templates(defaults_meta, injected_prefix=None):
   absolute template, so a wrapped group keeps its layout in another repository.
 
   Only a prefix is required; a group that sets any template but has no prefix at
-  all is misconfigured (dieOnError).
+  all is misconfigured (die_on_error).
   """
-  from bits.log import dieOnError
+  from bits.log import die_on_error
   system = (defaults_meta or {}).get("system", {}) or {}
 
   def opt(key):
@@ -439,7 +439,7 @@ def resolve_cvmfs_templates(defaults_meta, injected_prefix=None):
   rec = (recipe_prefix or "").rstrip("/")
   below = bool(inj and rec) and rec.startswith(inj + "/") and \
       ".." not in rec.split("/")
-  dieOnError(
+  die_on_error(
       bool(inj and rec) and rec != inj and not below,
       "CVMFS prefix mismatch: the defaults/recipe prefix %r is not the "
       "authoritative bits-console prefix %r (communities/<group>/ui-config.yaml: "
@@ -460,7 +460,7 @@ def resolve_cvmfs_templates(defaults_meta, injected_prefix=None):
   shr = swap(opt("cvmfs_shared_path_template"))
   usr = swap(opt("cvmfs_user_prefix"))
 
-  dieOnError(bool(rel or pkgs or mod or shr or usr) and not root,
+  die_on_error(bool(rel or pkgs or mod or shr or usr) and not root,
              "a CVMFS prefix is required for publishing (an injected/community "
              "prefix, or a local recipe system.prefix) but none is set")
   if not root:
