@@ -102,6 +102,21 @@ class TestStoreVerbs(unittest.TestCase):
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "True"), r.stderr)
 
+    def test_the_keys_file_defaults_to_the_one_in_home(self):
+        # configure() names the keys file as the script did: $BITS_AWS_KEYS_FILE, else the
+        # site's paths.s3_keys_file, else ~/.bits/s3keys with ~ as $HOME.
+        code = ("import os, sys; sys.path.insert(0, %r); from bits.store import command; "
+                "command.configure(); print(os.environ['BITS_AWS_KEYS_FILE'])"
+                % os.path.join(_ROOT, "src"))
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("BITS_", "AWS_"))}
+        env.update(HOME="/nonexistent/home", BITS_S3_STORE="https://s3.invalid/bucket",
+                   BITS_SITE_DIR=os.path.join(_ROOT, "tests"))
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        self.assertEqual(r.stdout.strip().splitlines()[-1:], ["/nonexistent/home/.bits/s3keys"], r.stderr)
+        env["BITS_AWS_KEYS_FILE"] = "/given/keys"
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        self.assertEqual(r.stdout.strip().splitlines()[-1:], ["/given/keys"], r.stderr)
+
     def test_verify_combines_orphans_and_stale_boms(self):
         r = _run(["verify", "--orphans", "--stale-boms"])
         self.assertIn("no S3 credentials", r.stderr)
