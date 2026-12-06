@@ -17,7 +17,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
-from bits.log import die_on_error, debug, error, info, warning, ProgressPrint
+from bits.log import die_on_error, debug, error, warning, ProgressPrint
 from bits.build.progress import package_info, package_label
 from bits.build.download import download
 from bits.utilities import call_ignoring_oserrors, symlink, short_commit_hash, asList

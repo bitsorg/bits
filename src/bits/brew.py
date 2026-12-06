@@ -48,7 +48,7 @@ Install with ``brew bundle --file <work-dir>/<arch>/Brewfile``.
 
 import os
 
-from bits.log import debug, error
+from bits.log import error
 from bits.paths import recipe_files
 from bits.recipes.reader import parse_recipe, FileReader
 import re

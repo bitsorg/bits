@@ -395,7 +395,6 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
 
   # bits-store as it is (the job's token); else the bucket with its own keys
   write_store = store_url if str(store_url).startswith("bits-store+") else _normalize_s3_store(store_url)
-  from bits.checksum import checksum_file
 
   from bits.utilities import tarball_name
 

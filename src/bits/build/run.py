@@ -77,7 +77,6 @@ import shlex
 import time
 import subprocess
 
-from jinja2.sandbox import SandboxedEnvironment
 from bits.monitoring import host as _bits_monitor
 from collections import OrderedDict as _OD, deque
 import atexit

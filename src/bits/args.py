@@ -5,7 +5,7 @@ import argparse
 from bits.utilities import normalise_multiple_options
 from bits.recipes.defaults import read_defaults
 from bits.arch import (detect_host_arch, arch_distro_token, arch_machine_token,
-                               normalise_arch_key, detect_arch_components,
+                               detect_arch_components,
                                apply_arch_template, qualified_arch)
 from bits.build.workarea import cleanup_git_log
 from bits import site

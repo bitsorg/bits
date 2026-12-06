@@ -5,7 +5,7 @@ try:
   from md5 import new as md5adder
 except ImportError:
   from hashlib import md5 as md5adder
-from os.path import abspath, join, exists, dirname, basename
+from os.path import abspath, join, exists, basename
 from glob import glob
 from os import rename, unlink
 import os
@@ -17,9 +17,8 @@ from urllib.error import URLError
 import base64
 import hashlib
 from time import time, sleep
-from types import SimpleNamespace
 from bits.errors import InvalidValue
-from bits.log import error, warning, debug, info
+from bits.log import warning, debug, info
 from bits.checksum import check_file
 from bits.files import write_atomic
 import json

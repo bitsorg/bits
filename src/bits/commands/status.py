@@ -241,7 +241,6 @@ def bits_status(args, parser) -> None:
   from bits.build.options import defaults_store_url
   from bits.hashing import store_hashes
   from bits.build.config import BuildConfig
-  from bits.log import die_on_error
 
   source_root = getattr(args, "symlinkPackagesFrom", None)
   if source_root:

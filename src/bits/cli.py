@@ -12,7 +12,6 @@ import os
 import shlex
 import sys
 import traceback
-from os.path import exists, expanduser
 
 
 def _missing_module(exc):

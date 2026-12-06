@@ -29,11 +29,11 @@ import os
 import re
 import tempfile
 from glob import glob
-from os.path import abspath, dirname, join
-from typing import Dict, Optional, Tuple
+from os.path import abspath, join
+from typing import Dict
 
 from bits.scm.git import Git
-from bits.log import debug, info, warning, banner
+from bits.log import debug, info, warning
 from bits.recipes.packages import get_package_list
 from bits.utilities import (
     prune_paths, resolve_links_path, resolve_store_path, ver_rev, is_virtual_package)

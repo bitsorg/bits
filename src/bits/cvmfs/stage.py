@@ -60,7 +60,6 @@ import re
 import sqlite3
 import tempfile
 import time
-import zlib
 import urllib.request
 
 try:  # reuse the existing primitives when running inside bits

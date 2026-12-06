@@ -18,8 +18,6 @@ Authorization (who may publish where) stays in the pipeline: it decides admin
 vs user and passes --admin/--login. This command only resolves paths.
 """
 
-import sys
-
 import re
 
 from bits.log import debug, die_on_error
