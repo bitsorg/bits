@@ -32,7 +32,7 @@ class RuntimeDirTest(unittest.TestCase):
     self.tmp = tempfile.mkdtemp()
     self.inst = os.path.join(self.tmp, "inst")
     os.makedirs(self.inst)
-    for f in ("bits", "bitsBuild", "bitsStore"):
+    for f in ("bits", "bitsBuild"):
       shutil.copy2(os.path.join(ROOT, f), self.inst)
     shutil.copytree(os.path.join(ROOT, "src"), os.path.join(self.inst, "src"),
                     ignore=shutil.ignore_patterns("__pycache__"))

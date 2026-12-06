@@ -51,7 +51,7 @@ bits  (Bash)
   │    └─ handled directly via modulecmd calls
   │
   ├─ stand-alone groups (store, cvmfs, use, overlay, preload)
-  │    └─ dispatched to bitsStore or a bits module, before any work-dir setup
+  │    └─ dispatched to a bits module, before any work-dir setup
   │
   └─ build sub-commands (build, clean, deps, doctor, init, publish, certify, sign, version …)
        └─ bitsBuild  (Python entry point)

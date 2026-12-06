@@ -40,7 +40,6 @@ but are not enforced by CI.
 |------|---------|
 | `bits` | Bash entry point; handles environment sub-commands, delegates build to `bitsBuild` |
 | `bitsBuild` | Python entry point; calls `main()` of `src/bits/cli.py`, which dispatches all build sub-commands |
-| `bitsStore` | `bits store` — S3 store inspection, verification, deletion, `gc`, `stats`, `upload` |
 | `aliBuild` | Backward-compatible wrapper: sets the ALICE defaults and execs `bits` |
 | `src/bits/args.py` | Argument parsing for all sub-commands |
 | `src/bits/build/run.py` | Core build orchestration (~4 000 lines); `doBuild` |

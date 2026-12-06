@@ -3,7 +3,7 @@
 store:
   read:                 # read store of build and doctor when none is given
   read_by_arch: {}      # architecture -> read store, before `read`
-  operations:           # store of certify, compliance, gc, store-stats, publish and bitsStore
+  operations:           # store of certify, compliance, gc, store-stats, publish and bits store
   s3_endpoint:          # endpoint of b3:// stores (unset: boto3's own default)
 containers:
   registry:             # --docker without --docker-image: <registry>/<machine>-<distro>[-cuda]:<tag>

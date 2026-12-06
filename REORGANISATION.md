@@ -431,7 +431,7 @@ statement are in that patch.
 | 9.3 | Comments: the blocks above 5 lines first, longest first, one module per patch, comments only. Then the long docstrings. A test keeps new blocks short |
 | 9.4 | Lint, one rule at a time, each green before the next: `F401`, `F841`, then naming, blind `except`, `print` |
 | 9.5 | Scripts: as few as possible beside `bits` (table below), one script per patch, each with a CHANGELOG line. `bitsDeps`, `bitsDoctor`, `pb` and `bitsModules` are removed; `aliBuild` and `bitsBuild` stay; `bitsStore` is step 9.6. No other repository, the Debian packaging or the documentation names a removed script. **Done** |
-| 9.6 | `bitsStore` (bash, 1,264 lines): one subcommand per patch moves to Python behind `bits store`; the script goes when the last one has moved |
+| 9.6 | `bitsStore` (bash, 1,272 lines, of which 1,190 were Python in a heredoc): the Python is `bits.store.command`, moved as it was; importing it reads nothing (`configure()`); it finds the keys file and the store itself; `bits store` runs it as the other commands run theirs; the script is removed. **Done** |
 | 9.7 | `bits` (bash, 1,295 lines): what is not environment set-up moves to Python, one subcommand per patch |
 
 Scripts today, and what happens to each (step 9.5):
@@ -443,7 +443,7 @@ Scripts today, and what happens to each (step 9.5):
 | `bitsBuild` | 15 lines: calls `main()` of `bits.cli` | `bits` (three calls), tox, tests, `bits-console` CI; `cms.bits` takes the directory of the running script, this one, as its `PYTHONPATH` | **stays** (decided 2026-12-06) |
 | `bitsModules` | Python, 24 lines | `bits` (two calls) | **Removed**: `bits` runs `bits.cvmfs.catalog` itself (its function `catalogList`) |
 | `bitsDeps`, `bitsDoctor`, `pb` | 10 to 16 lines each: run `bitsBuild` | no other repository | **Removed**; `bits deps`, `bits doctor`, `bits build` are the commands |
-| `bitsStore` | bash | `bits store`; one other repository mentions it | step 9.6 |
+| `bitsStore` | bash | `bits store` | **Removed**: `bits store` runs `bits.store.command` |
 
 Each removal also edits `script-files` in `pyproject.toml` and the Debian packaging,
 and is preceded by a search of the other repositories for the name.

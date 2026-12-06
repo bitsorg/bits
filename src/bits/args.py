@@ -326,7 +326,7 @@ def doParseArgs():
   certify_parser = add_certify_arguments(subparsers, ctx)
   sign_parser = add_sign_arguments(subparsers, ctx)
   # `gc` and `store-stats` moved into the `store` group: they are now
-  # `bits store gc` / `bits store stats`, handled by the bitsStore tool.
+  # `bits store gc` / `bits store stats`, handled by bits.store.command.
   compliance_parser = add_compliance_arguments(subparsers, ctx)
   status_parser = add_status_arguments(subparsers, ctx)
   verify_parser = add_verify_arguments(subparsers, ctx)
@@ -337,7 +337,7 @@ def doParseArgs():
 
   import_parser = add_import_arguments(subparsers, ctx)
 
-  # gc / store-stats options moved to the bitsStore tool
+  # gc / store-stats options moved to bits.store.command
   # (`bits store gc` / `bits store stats`).
 
   cvmfs_path_parser = add_cvmfs_path_arguments(subparsers, ctx)

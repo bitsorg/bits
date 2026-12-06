@@ -38,16 +38,17 @@ class StaleMarkersTest(unittest.TestCase):
     self.assertFalse(marker_selected("MANIFESTS/rev-index/el9/zlib/x/1.3-2"))
 
   def test_listed_in_help(self):
-    # bitsStore runs this Python, with bits' dependencies (not python3 from PATH)
+    # the module, with the test's Python: python3 on PATH may lack bits' dependencies
     env = dict(os.environ, BITS_AWS_KEYS_FILE=os.path.join(ROOT, "tests", "_no_such_s3keys"),
-               BITS_PYTHON=sys.executable)
+               PYTHONPATH=os.pathsep.join(filter(None, [os.path.join(ROOT, "src"),
+                                                        os.environ.get("PYTHONPATH")])))
+    store = [sys.executable, "-m", "bits.store.command"]
     for verb in ("ls", "rm"):
-      r = subprocess.run(["bash", os.path.join(ROOT, "bitsStore"), verb, "-h"],
-                         capture_output=True, text=True, env=env)
+      r = subprocess.run(store + [verb, "-h"], capture_output=True, text=True, env=env)
       self.assertEqual(r.returncode, 0, r.stderr)
       self.assertIn("--stale-rev-markers", r.stdout)
-    r = subprocess.run(["bash", os.path.join(ROOT, "bitsStore"), "rm", "--stale-rev-markers",
-                        "--before", "2026-01-01"], capture_output=True, text=True, env=env)
+    r = subprocess.run(store + ["rm", "--stale-rev-markers", "--before", "2026-01-01"],
+                       capture_output=True, text=True, env=env)
     self.assertIn("takes only --arch/--package/--version", r.stderr)
 
 

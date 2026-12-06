@@ -188,7 +188,7 @@ def _load_bitsstore():
 
 
 class TestBitsStoreStaleBoms(unittest.TestCase):
-    """The ls/rm --stale-boms flow of bitsStore, against a fake store."""
+    """The ls/rm --stale-boms flow of bits store, against a fake store."""
 
     @classmethod
     def setUpClass(cls):

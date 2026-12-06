@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""The `gc` and `stats` verbs folded into the bitsStore tool
+"""The `gc` and `stats` verbs of bits store
 (`bits store gc` / `bits store stats`). These exercise the argparse surface and
 prove the verbs are recognized past the default-`ls` logic and reach the
 S3-credential gate — no live S3 needed."""
@@ -12,18 +12,18 @@ import sys
 import unittest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_BITSSTORE = os.path.join(_ROOT, "bitsStore")
 
 
 def _run(args):
-    """Run bitsStore with a deterministic no-credentials environment."""
+    """Run bits store with a deterministic no-credentials environment."""
     env = dict(os.environ)
     env["BITS_AWS_KEYS_FILE"] = os.path.join(_ROOT, "tests", "_no_such_s3keys")
     env["BITS_S3_STORE"] = "https://s3.invalid/bucket"
-    env["BITS_PYTHON"] = sys.executable      # with bits' dependencies, not python3 from PATH
     for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
         env.pop(k, None)
-    return subprocess.run(["bash", _BITSSTORE] + args,
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [os.path.join(_ROOT, "src"), env.get("PYTHONPATH")]))
+    # the module, with the test's Python: python3 on PATH may lack bits' dependencies
+    return subprocess.run([sys.executable, "-m", "bits.store.command"] + args,
                           capture_output=True, text=True, env=env)
 
 

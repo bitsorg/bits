@@ -52,8 +52,8 @@ homepage = 'https://github.com/bitsorg/bits'
 
 [tool.setuptools]
 # Installed next to bits: aliBuild runs "$(dirname "$0")/bits", and bits runs
-# bitsBuild and bitsStore from its own directory.
-script-files = ["bits", "bitsBuild", "bitsStore", "aliBuild"]
+# bitsBuild from its own directory.
+script-files = ["bits", "bitsBuild", "aliBuild"]
 
 [tool.setuptools_scm]
 write_to = "src/bits/_version.py"

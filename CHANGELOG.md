@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** The script `bitsStore` is removed: `bits store` is the command (`bitsStore ls …` is `bits store ls …`), and it now runs the Python module `bits.store.command` as the other `bits` commands run theirs. The 1,190 lines of Python the script carried in a shell heredoc are that module, unchanged in what they do. `$BITS_PYTHON`, which only `bitsStore` read, is no longer read.
 - **[Change]** bits-console backend: `GET /healthz` says whether the backend found bits under the key `bits` (was `bits_helpers`, the package's old name).
 
 # 0.8.0 — 2026-12-02
