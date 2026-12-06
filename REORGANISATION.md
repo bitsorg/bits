@@ -398,11 +398,11 @@ package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit
 | 8.5j | — | `bits overlay lcg --entries FILE` and `--add NAME=DIR`: the `lcg-view` recipes of `atlas.bits` and `lhcb.bits` imported `bits_helpers.overlay.lcg` to write that file themselves. The overlay's messages go through the logger. **Done** |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout |
 | 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
-| 8.8 | Indentation to 2 spaces (D-2): one file per patch, whitespace only, right after a merge of `optimisation` so no fix is in flight for that file. `bits_helpers` first, then `console-backend/console_backend`. Test files are not converted |
+| 8.8 | Indentation to 2 spaces (D-2): one patch per package, whitespace only. `src/bits` (11 patches), then `console-backend` (3). Test files are not converted. **Done** |
 
 Proof for 8.8, per file: the syntax tree is the same before and after
-(`ast.dump` of both versions is equal), and the tests pass. Multi-line strings are
-checked by eye, since their content is data. `reuse_symlinks.py` is a covered file
+(`ast.dump` of both versions is equal, docstrings compared without their margin), and
+the tests pass. Multi-line strings that are not docstrings are data and are not touched. `reuse_symlinks.py` is a covered file
 with 4 spaces: its patch updates `COVERED_SHA256`. The conversion commits are listed
 in `.git-blame-ignore-revs` so `git blame` skips them. `AGENTS.md` and the comment in
 `pyproject.toml` already ask for 2 spaces; `ruff format` stays off.
