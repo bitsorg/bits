@@ -119,6 +119,7 @@ def _cgroup_available_mib() -> int:
       if raw == "max":
         continue                       # v2 unlimited
       limit = int(raw)
+
       # v1 reports ~PAGE_COUNTER_MAX when unlimited; anything absurdly
       # large (> 1 PiB) is a sentinel, not a real limit.
       if limit <= 0 or limit > (1 << 50):
@@ -156,6 +157,7 @@ def available_memory_mib() -> int:
   system = platform.system()
   try:
     host_avail = 0
+
     # Prefer psutil's vetted reading when the optional dependency is present:
     # it is more accurate than the per-OS heuristics below — notably on macOS,
     # where vm_stat's overlapping page buckets make an exact "available" hard.
@@ -191,6 +193,7 @@ def _available_linux() -> int:
       parts = line.split()
       if len(parts) >= 2:
         info[parts[0].rstrip(":")] = int(parts[1])
+
   # MemAvailable is present on Linux 3.14+; fall back to MemFree
   kib = info.get("MemAvailable") or info.get("MemFree", 0)
   return kib // 1024
@@ -307,6 +310,7 @@ def effective_jobs(requested: int, spec: dict, builders: int = 1,
   except (TypeError, ValueError):
     oversubscribe = 1.0
   oversubscribe = max(1.0, oversubscribe)
+
   # CPU/load budget: per-builder share, optionally oversubscribed, ceil'd so
   # the integer split does not waste the remainder. Clamped to `requested`
   # below so a lone build never exceeds one machine's worth of threads.

@@ -126,6 +126,7 @@ def create_provenance_info(package, specs, args):
 
   def dependency_list(key):
     deps = specs[package].get(key, ())
+
     # Recursive closures are sets. Stabilize serialization without changing
     # execution order or the declaration order of direct dependencies.
     if key in ("full_build_requires", "full_runtime_requires"):
@@ -140,6 +141,7 @@ def create_provenance_info(package, specs, args):
   from bits.provenance import (
     compute_build_id, compute_abi_tag, recipe_tools_ref,
   )
+
   # Contagious provenance: a build is "loose" when its closure decoupled a
   # dependency via untracked_requires — this package, or one below it, was hashed
   # as if that dependency never changed, so its identity no longer certifies its
@@ -216,6 +218,7 @@ def create_provenance_info(package, specs, args):
     },
     "dependency_graph": deps_graph(specs, package, runtime_only=True),
   }
+
   # A reused package keeps this run's record, and who built it: its tarball's own.
   if specs[package].get("cachedTarball"):
     from bits.provenance import tarball_meta
@@ -387,6 +390,7 @@ def package_environment(spec, specs, args, cfg, syncHelper, mainPackage, raw_arc
     buildEnvironment.append(("PATCH_COUNT", str(len(spec["patches"]))))
   else:
     buildEnvironment.append(("PATCH_COUNT", "0"))
+
   # Add resolved hooks as environment variables (POST_INSTALL -> POST_INSTALL_HOOKS)
   buildEnvironment.extend(hooks_env(spec.get("hook", {})))
 
@@ -423,6 +427,7 @@ def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _c
   # will perform the actual build. Otherwise build as usual using bash.
   if args.docker:
     _docker_platform = getattr(args, "dockerPlatform", None)
+
     # Tripwire: mount the shared SOURCES tree read-only so a recipe that mutates
     # its source in place (in-tree patching, codegen, in-tree downloads) fails
     # loudly with EROFS instead of silently poisoning the reused tree for the
@@ -440,10 +445,12 @@ def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _c
     _ro_sources = ("-v %s:%s/SOURCES:ro " % (quote(_src_dir), container_workDir)
                    if _ro_enabled and os.path.isdir(_src_dir)
                    else "")
+
     # What the host uses later (its git repositories, LOGS/, MANIFESTS/): read-only
     # too, or a recipe's hook, config or symlink there acts on the host.
     _ro_sources += host_dirs_read_only(abspath(args.workDir), container_workDir,
                                        getattr(args, "referenceSources", None))
+
     # Run as the host uid so files in the mounted workdir stay the user's. Rootless
     # podman cannot setresuid to the host uid (unmapped in its user namespace);
     # --userns=keep-id maps it and runs as it.
@@ -464,6 +471,7 @@ def package_build_command(spec, specs, args, cfg, buildEnvironment, _pkg_env, _c
     # gitlab-runner 19.1.x regression — otherwise orphans the container and the
     # build keeps running). Label only; no hash impact.
     _job_id = (os.environ.get("BITS_JOB_ID") or os.environ.get("CI_JOB_ID") or "").strip()
+
     # --confine-work-dir: made in run_build_command, when the build starts.
     spec["_own_paths"] = (own_paths(_pkg_env, abspath(args.workDir))
                           if getattr(args, "confineWorkDir", False) else None)
@@ -584,6 +592,7 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
   specs_for_checksum_phase.append(spec)
 
   family = spec.get("pkg_family", "")
+
   # ver_rev(spec) is used so that the SPECS directory name matches the actual
   # install path when force_revision is set (e.g. "" drops the revision suffix).
   scriptDir = join(workDir, "SPECS", effective_arch(spec, args.architecture),
@@ -592,6 +601,7 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
                    ver_rev(spec))
 
   init_workDir = container_workDir if args.docker else args.workDir
+
   # Reused deps are set up by sourcing their deployed init.sh from the CVMFS
   # Packages base (an absolute /cvmfs path, identical on host and in the
   # container once /cvmfs is mounted).
@@ -619,6 +629,7 @@ def prepare_build_script(p, spec, specs, args, cfg, defaultsMeta, syncHelper, wo
     _reuse_relocations_file = join(
         abspath(init_workDir), os.path.relpath(scriptDir, abspath(args.workDir)),
         _map_name)
+
   # Remember where the resource monitor will write this package's trace so we
   # can aggregate build stats once the run finishes (P3).
   if args.resourceMonitoring:

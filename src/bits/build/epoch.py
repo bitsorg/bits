@@ -34,6 +34,7 @@ COVERED = (
   "build/scripts/relocate-me.sh",
   "build/scripts/view-list.sh",
 )
+
 # Not covered, because it changes too often for a checksum: build/run.py, which
 # fills in the build script (the template parameters and buildEnvironment) and
 # the container settings. A change there that alters builds bumps BUILD_EPOCH
@@ -69,7 +70,8 @@ COVERED = (
 # reuse_symlinks.py is indented by 2 spaces, nothing else: builds are unchanged.
 # A comment in build_template.sh names the renamed function: builds are unchanged.
 # initdotsh.py calls die_on_error (was dieOnError); the init.sh it writes is unchanged.
-COVERED_SHA256 = "d84764524487c18acb9f615bede47de4b52b99c8d0654b9f1d4259a7cfb73680"
+# An empty line above comments in initdotsh.py and reuse_symlinks.py: builds are unchanged.
+COVERED_SHA256 = "9e50adb0fad42517386cde1dece9ed8a712eb1aee0279ee6db862543b9c0cbec"
 
 
 def covered_sha256(root=None):

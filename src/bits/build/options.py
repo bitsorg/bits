@@ -54,6 +54,7 @@ def resolve_trust_options(args, defaultsMeta):
     _tm = system_option(defaultsMeta, "trust_manifest", None)
     if _tm:
       args.trustManifest = str(_tm).strip()
+
   # Signed reuse is ON by default: reusing an untrusted remote store is unsafe.
   # Precedence: explicit CLI flag (--require-signed-reuse / --no-require-signed-reuse,
   # True/False) > system: require_signed_reuse > built-in default (True). When on
@@ -62,6 +63,7 @@ def resolve_trust_options(args, defaultsMeta):
   if getattr(args, "requireSignedReuse", None) is None:
     _rsr = system_option(defaultsMeta, "require_signed_reuse", None)
     args.requireSignedReuse = truthy(_rsr) if _rsr is not None else True
+
   # Disabling the gate while a remote store is configured means recalled
   # tarballs are unpacked AND their relocate-me.sh executed with NO
   # verification at all — anyone who can write (or MITM, with --insecure) the
@@ -77,6 +79,7 @@ def resolve_trust_options(args, defaultsMeta):
     _tg = system_option(defaultsMeta, "trust_groups", None)
     if _tg:
       args.trustGroups = str(_tg).strip()
+
   # If signed reuse is on but no manifest was given, derive it from the (http[s])
   # read store. The signed manifest is partitioned by architecture, so a node
   # fetches its own arch file plus the always-shared one:
@@ -141,6 +144,7 @@ def resolve_reuse_policy(args, defaultsMeta, _reuse_from_policy):
         or str(system_option(defaultsMeta, "reuse_policy", "strict")).strip().lower()
   if args.reusePolicy not in ("strict", "relaxed"):
     args.reusePolicy = "strict"
+
   # Publish guard: relaxed builds are loose-provenance (their closure includes
   # unverified deployed binaries) and must never reach a write store / publish
   # pipeline. Refuse early and clearly.
@@ -172,6 +176,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
       resolve_day, bake_day, bake_variables)
   args.cvmfsTemplates = resolve_cvmfs_templates(
       defaultsMeta, os.environ.get("BITS_CVMFS_PREFIX") or None)
+
   # {release} is a build-level constant — the release LABEL resolved from the same
   # inputs that pick the lcg.bits branch (explicit non-trunk release: → recipe
   # branch → "main"). Bake its PATH form into the recorded templates so the publish
@@ -181,6 +186,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
   # {family}/{pkg}/{tag}/{platform} stay as tokens (resolved per package).
   if args.cvmfsTemplates:
     _release_path = path_release(resolve_release(defaultsMeta, branch_basename))
+
     # {day} is a nightly deploy-path slot (layout-only: never hashed, never in the
     # store or manifest key). Resolve it only when a template actually uses it, so
     # non-nightly builds stay byte-identical. Frozen on args for the whole run.
@@ -200,6 +206,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
       if args.cvmfsTemplates.get(_k):
         _t = bake_release(args.cvmfsTemplates[_k], _release_path)
         _t = bake_day(_t, _day) if _day is not None else _t
+
         # Defaults variables as path slots, e.g. {root_release}; --set ones included.
         # Not in the prefixes: those are the authorization boundary.
         try:
@@ -207,6 +214,7 @@ def resolve_publish_templates(args, defaultsMeta, branch_basename):
             bake_variables(_t, defaultsMeta.get("variables"))
         except ValueError as exc:
           die_on_error(True, "CVMFS %s template: %s" % (_k, exc))
+
     # The release (path form, "" on the main line): a release view needs one.
     args.cvmfsTemplates["release"] = _release_path
     if _day:   # a dated (nightly) path: cvmfs-publish tells it from the final destination
@@ -228,14 +236,17 @@ def resolve_run_options(args, defaultsMeta):
     from bits.build.sandbox import default_mode
     args.sandbox = default_mode(os.environ.get("BITS_SANDBOX"), system_option(defaultsMeta, "sandbox", None),
                                 bool(getattr(args, "docker", False)))
+
   # A sandbox that cannot run, or a path its profile cannot hold: said now, not at
   # the first package built.
   if not args.dryRun:
     from bits.build.sandbox import refusal_at_start
     _why = refusal_at_start(args)
     die_on_error(bool(_why), "sandbox: %s" % _why)
+
   # The cache of sources builds download themselves (issue #129), if any.
   args.fetchCache = fetch_cache.cache_name(system_option(defaultsMeta, "fetch_cache", None))
+
   # Tests of the top package (--run-tests, or run_tests: under system:). Not hashed.
   if getattr(args, "runTests", None) is None:
     args.runTests = str(system_option(defaultsMeta, "run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
@@ -312,14 +323,17 @@ def resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_ba
   from bits.cvmfs.layout import (resolve_reuse_from, split_reuse_policy,
                                          reuse_module_path_from_templates,
                                          resolve_release, path_release, reuse_from_option)
+
   # $BITS_REUSE_FROM is the default of --reuse-from (see reuse_from_option).
   args.reuseFrom, _reuse_env = reuse_from_option(getattr(args, "reuseFrom", None))
+
   # Sugar: a trailing '::relaxed'/'::strict' on --reuse-from sets the reuse
   # policy alongside the source (reconciled with --reuse-policy below). An
   # explicit --reuse-policy wins over the suffix of the env default.
   _reuse_src, _reuse_from_policy = split_reuse_policy(getattr(args, "reuseFrom", None))
   if _reuse_env and getattr(args, "reusePolicy", None) is not None:
     _reuse_from_policy = None
+
   # --reuse-from cvmfs prefers the system: layout module_path; if that is not
   # declared, fall back to the group's cvmfs_modules_template (one declaration
   # drives both publish and reuse). Expanded with raw_architecture — the DEPLOYED
@@ -340,6 +354,7 @@ def resolve_reuse_source(args, defaultsMeta, _cvmfs, raw_architecture, branch_ba
     die_on_error(not (_reuse_env and _reuse_src == "cvmfs"), str(exc))
     warning("BITS_REUSE_FROM=%s not used: %s", os.environ.get("BITS_REUSE_FROM"), exc)
     args.reuseFrom, _reuse_from_policy = None, None
+
   # Nor does the env default reuse from a tree that is not there (nothing deployed
   # for this architecture, or a template bits cannot expand).
   if _reuse_env and args.reuseFrom and not os.path.isdir(args.reuseFrom):
@@ -353,6 +368,7 @@ def add_build_arguments(subparsers, ctx):
   """`bits build` — build a package."""
   build_parser = subparsers.add_parser("build", help="build a package",
                                        description="Build a package.")
+
   # Options for the build command
   build_parser.add_argument("pkgname", metavar="PACKAGE", nargs="+",
                             help="One of the packages in CONFIGDIR. May be specified multiple times.")
@@ -410,6 +426,7 @@ def add_build_arguments(subparsers, ctx):
                                   "builders are busy (absorbed by the OS scheduler / nice ladder). "
                                   "When unset, falls back to `build_oversubscribe:` in the active "
                                   "defaults, then 1.0 (no oversubscription)."))
+
   # The final (top-level) package builds alone — everything else is one of its
   # already-finished dependencies — so dividing its -j by --builders needlessly
   # starves the single largest compile of the run (e.g. ROOT getting -j7 of 32).
@@ -425,6 +442,7 @@ def add_build_arguments(subparsers, ctx):
   build_parser.add_argument("--no-unleash-final", dest="unleashFinal",
                             action="store_const", const=False,
                             help="Keep the final package on the per-builder -j share (disable unleashing).")
+
   # Critical-path scheduling for --builders: order ready jobs by the longest
   # (history-weighted) path to the final target, so the build's long pole starts
   # as early as its dependencies allow. ON by default; tri-state so the active
@@ -445,6 +463,7 @@ def add_build_arguments(subparsers, ctx):
                                   "but each recipe must apply its own patches (e.g. via the "
                                   "bits_apply_patches helper). Default: patches are auto-applied. "
                                   "A recipe can opt out individually with `auto_patch: false`."))
+
   # --build-nice / --no-build-nice as a pair of store_true/store_false on the
   # same dest (argparse.BooleanOptionalAction is only available on Python 3.9+).
   # OFF by default: the priority ladder (and its renice watchdog) is opt-in, so
@@ -492,6 +511,7 @@ def add_build_arguments(subparsers, ctx):
                                   "builds its current commit (the default). A mirror fetched within "
                                   "the last 8 hours is left alone unless a tag this build needs is "
                                   "not in it yet; $BITS_FETCH_TTL changes that window, 0 disables it."))
+
   # Opposite instructions about the same mirrors, so asking for both is an error
   # rather than a silent precedence. -u stays out of the group: it is the
   # default, and `-u --no-fetch-repos` has always been accepted.

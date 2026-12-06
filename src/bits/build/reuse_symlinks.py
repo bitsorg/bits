@@ -64,6 +64,7 @@ def find_symlink_package(spec, deployment_root, architecture, policy="strict"):
   base = Path(deployment_root).absolute() / arch
   parents = [base / family / package] if family else []
   parents.append(base / package)
+
   # Deployment roots represent published packages. Match their remote identity
   # only; the local hash has an extra local marker and is not a valid deployed
   # artifact identity for strict reuse.
@@ -137,6 +138,7 @@ def matching_local_install(spec, match, work_dir, architecture):
   if family:
     local /= family
   local = local / spec["package"] / label
+
   # A staged view is a real directory with a copied .build-hash, but its
   # private init.sh may need regeneration after bits changes its wrapper.
   if (local / ".bits-reuse-symlinks.json").exists():
@@ -277,10 +279,12 @@ def stage_reused_package(spec, install_base, work_dir, architecture,
     raise ValueError("--symlink-packages-from source and destination are the same: %s" % source)
 
   original = (source / "etc/profile.d/init.sh").read_text()
+
   # Longest first: the flat deployment and the local family layout may differ.
   replacements = {str(source): str(local_root),
                   str(base): str(runtime / arch)}
   replacements[str(base.parent)] = str(runtime)
+
   # Older init.sh files default WORK_DIR to their original build workdir.
   # Read the literal PKG_DIR without executing the deployment's shell code.
   pkginfo = source / "etc/profile.d/.bits-pkginfo"
@@ -290,6 +294,7 @@ def stage_reused_package(spec, install_base, work_dir, architecture,
         value = split(line[len("PKG_DIR="):])
         if len(value) == 1 and os.path.isabs(value[0]) and value[0] != "/":
           replacements.setdefault(value[0], str(runtime))
+
   # Consumers can inherit reference paths from linked .pc/.la files or
   # compiler wrappers. Carry these mappings to their post-install rewrite.
   # Include the physical root in case a tool resolves our source symlink.
@@ -298,6 +303,7 @@ def stage_reused_package(spec, install_base, work_dir, architecture,
   pattern = re.compile("|".join(
       re.escape(p) for p in sorted(replacements, key=len, reverse=True)))
   relocated = pattern.sub(lambda m: replacements[m.group()], original)
+
   # A shared or build-type-neutral package can still depend on packages under
   # the consumer's architecture. Its own init.sh uses a literal effective arch
   # for its ROOT, but its dependencies use BITS_ARCH_PREFIX. Keep that prefix
@@ -317,6 +323,7 @@ def stage_reused_package(spec, install_base, work_dir, architecture,
   identity = {"source": str(source.resolve()), "layout_version": 2,
               "init_sha256": hashlib.sha256(init.encode()).hexdigest()}
   marker = ".bits-reuse-symlinks.json"
+
   # Keep an already completed stage as-is. Earlier bits versions used the
   # package's effective arch ("share") in this wrapper; refresh only that
   # exact generated script, leaving modified private files untouched.
@@ -389,6 +396,7 @@ def stage_reused_package(spec, install_base, work_dir, architecture,
       if backup is not None:
         shutil.rmtree(backup)
       return str(destination)
+
     # Hooks run at the final location, as CMS REFERENCE_PACKAGE_POST does,
     # before the copied text files are relocated. Marked unfinished till then.
     (staged / marker).write_text(json.dumps(dict(identity, complete=False)) + "\n")

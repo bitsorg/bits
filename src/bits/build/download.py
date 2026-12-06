@@ -351,6 +351,7 @@ def download_git(source, dest, work_dir):
                "exportpath": exportpath})
   makedirs(exportpath)
   url = protocol + gitroot
+
   # Argument lists, no shell: the URL's parts are not commands, nor options.
   if any(str(x).startswith("-") for x in (url, args["branch"], args["tag"])):
     warning("Refusing git source %s: a part of it starts with '-'", source)
@@ -427,6 +428,7 @@ def parse_url(url, requestedKind=None, defaults={}, required=[]):
   parts = match.groups()
   protocol, deliveryProtocol, server, arguments = match.groups()
   arguments = arguments.strip("?")
+
   # In case of urls of the kind:
   # git+https://some.web.git.repository.net
   # we consider "https" the actual protocol and
@@ -480,6 +482,7 @@ def download_pip(source, dest, work_dir):
     if opt.startswith("pip="): pip=opt.split('=',1)[-1]
     elif opt.startswith("pip_options="):
       pip_optsT = opt[12:].replace("+", " ").replace("%20", " ").replace("%3D", "=")
+
       # hack here a alternative source location
       pip_opts = ''
       spSrc = pip_optsT.split()
@@ -511,6 +514,7 @@ def download_pip(source, dest, work_dir):
 
   if not '--no-deps' in pip_opts: pip_opts = '--no-deps ' + pip_opts
   if not '--no-cache-dir' in pip_opts: pip_opts = '--no-cache-dir ' + pip_opts
+
   # No shell, and pip= names pip itself: the URL's options are not commands.
   if not re.fullmatch(r"pip(3(\.[0-9]+)?)?", basename(pip)) or basename(pip) != pip and not os.path.isabs(pip):
     warning("Refusing pip source %s: pip=%s is not pip, pip3 or an absolute path to one", source, pip)
@@ -526,6 +530,7 @@ def download_pip(source, dest, work_dir):
     return False
   got = [f for f in os.listdir(dest) if "." in f and f != filename      # not download()'s own
          and not f.endswith((".downloading", ".tmp"))]
+
   # by name, not exists(): on macOS's case-insensitive disk Flask-… "exists" as flask-…
   if filename not in os.listdir(dest) and len(got) == 1:
     rename(join(dest, got[0]), join(dest, filename))      # as `mv *.* NAME` did
@@ -654,6 +659,7 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       raise e
 
   realFile = join(downloadDir, filename)
+
   # Cross-thread download de-duplication. Waiting alone is not enough: this
   # function itself must CREATE the sentinel while it downloads, or two
   # concurrent callers for the same URL (a prefetch worker plus a build-time
@@ -718,6 +724,7 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       if checksum and not verify_file(realFile, checksum):
         os.unlink(realFile)    # a copy failing its checksum is fetched anew next time
       raise
+
     # Archive to the write store when the file came from the upstream URL
     # (i.e. it was not already in the local cache or the remote store).
     # This ensures every new download is preserved for future builds.

@@ -145,6 +145,7 @@ def load_trusted_reuse_index(sources, work_dir, accept_groups=None, guessed=None
   if sources and len(absent) == len(sources):
     warning("--require-signed-reuse: no signed manifest found in the store (%s); "
             "no remote tarball will be reused.", ", ".join(absent))
+
   # Through bits-store, no manifest at all may be a /MANIFESTS binding pointing elsewhere:
   # its revision markers would be missed too. One that holds the orchestrator's marker is
   # right, and the architecture new: nothing certified for it yet.
@@ -345,6 +346,7 @@ def _list_store_manifest_srcs(store, prefix, endpoint, work_dir):
     from bits.build.download import download_urllib2
     dest = os.path.join(work_dir, "MANIFESTS", "trust")
     os.makedirs(dest, exist_ok=True)
+
     # Fresh name each call: download_urllib2 keeps a pre-existing file, so a fixed
     # name could read a stale listing; unique name always fetches anew.
     name = "_manifest_list.%d.%s.json" % (os.getpid(), os.urandom(4).hex())

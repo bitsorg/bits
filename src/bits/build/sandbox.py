@@ -111,6 +111,7 @@ def default_mode(env_value, defaults_value, docker_active: bool) -> str:
   on = value is True or str(value).strip().lower() in _TRUE
   if not (on and sys.platform == "darwin" and not docker_active):
     return "off"
+
   # Asked for by default, not on the command line: where it cannot run, the
   # build goes on unsandboxed, as with --sandbox=auto.
   refusal = None if sandbox_exec_available() else "sandbox-exec is not installed"
@@ -282,6 +283,7 @@ def package_write_paths(env: dict, workdir: str, build_workdir: str,
   if env.get("BUILD_FAMILY"):
     literals.append(os.path.join(w, os.path.dirname(pkgpath),
                                  "latest-" + env["BUILD_FAMILY"]))
+
   # Shared caches a compiler or a package manager writes to, and the module
   # files a package's post-relocate.sh may write outside its own tree.
   caches = [env.get("CCACHE_DIR") or os.environ.get("CCACHE_DIR") or "",
@@ -289,6 +291,7 @@ def package_write_paths(env: dict, workdir: str, build_workdir: str,
             env.get("MODULES_STAGING") or os.environ.get("MODULES_STAGING") or "",
             os.path.join(w, "MODULES")]
   subpaths += [c for c in caches if c] + [os.path.abspath(e) for e in extra]
+
   # Directories that may have to be created (mkdir -p) on the way to them.
   dirs = set()
   for top in {w, b}:
@@ -419,6 +422,7 @@ def make_sbpl_profile(allow_network: bool, builddir: str, write=None, path=None,
              for p in subpaths for d in _both(p)]
     rules += ["(allow file-write* (literal %s))" % _sbpl_quote(d)
               for p in literals for d in _both(p, literal=True)]
+
     # Creating a directory on the way, and touching its metadata, but not
     # writing into it: that needs one of the paths above.
     rules += ["(allow file-write-create file-write-mode file-write-owner file-write-times"
@@ -464,6 +468,7 @@ def failure_hint(build_command: str) -> str:
 
 def allows_network(spec: dict, opts) -> bool:
   """Whether the recipe's build may reach the network in a sandbox."""
+
   # Semantics: sandbox_network is "is the network *restriction* on?".
   #   on  -> restriction on  -> network BLOCKED (allow_network False)
   #   off -> restriction off -> network ALLOWED (allow_network True)
@@ -474,10 +479,12 @@ def allows_network(spec: dict, opts) -> bool:
   # pip-installing recipes flip the default once instead of annotating every
   # recipe.
   global_default = getattr(opts, "sandboxNetwork", "on") or "on"
+
   # The recipe may set it top-level or under `system:` (as defaults files do).
   recipe_system = spec.get("system") if isinstance(spec.get("system"), dict) else {}
   sandbox_network = spec.get("sandbox_network",
                              recipe_system.get("sandbox_network", global_default))
+
   # YAML's SafeLoader parses bare on/off/yes/no as booleans, so a recipe line
   # `sandbox_network: off` arrives here as Python False (not the string
   # "off"). Normalise both forms so quoted and unquoted recipes behave the

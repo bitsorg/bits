@@ -198,6 +198,7 @@ def save(spec, sync_helper, work_dir, name, arch, state, listing):
       warning("Fetch cache of %s %s: %d files the build downloaded are not in it (its list "
               "is written once per version and architecture): %s", spec["package"],
               spec["version"], len(extra), ", ".join(extra[:5]) + (", ..." if len(extra) > 5 else ""))
+
     # The list is the build's word: each file to upload must be its own and as listed.
     bad = [rel for rel, sha in sorted(files.items()) if current.get(rel) == sha
            and sha not in state.confirmed and not _listed_file(directory, rel, sha)]

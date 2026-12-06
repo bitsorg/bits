@@ -62,6 +62,7 @@ class Scheduler:
     self.resourceManager = None
     self.runningJobsCount = {"build": 0, "fetch": 0, "download": 0, "max_build": parallelThreads, "max_download": parallelDownloads}
     self.errors = {}
+
     # Critical-path scheduling: order ready jobs by the longest (history-weighted)
     # path to the sink, so the build's long pole starts as early as its
     # dependencies allow. Default on; reduces to graph depth with no history.
@@ -80,6 +81,7 @@ class Scheduler:
           self._defaultCost = float(_dt[0])
       except (AttributeError, TypeError, ValueError, KeyError):
         pass
+
     # Add a final job, which will depend on any spawned task so that we do not
     # terminate until we are completely done.
     self.finalJobDeps = []
@@ -106,6 +108,7 @@ class Scheduler:
         self.debug("critical-path scheduling unavailable, using default order (%r)" % (e,))
 
     self.__do_reschedule_parallel()
+
     # Wait until all the workers are done.
     while self.parallelThreads:
       try:
@@ -220,12 +223,14 @@ class Scheduler:
     reverse-order relaxation. Iterative to stay safe on large stacks.
     """
     jobs = self.jobs
+
     # Real dependency ids for a job. Most jobs store deps as a list of task-id
     # strings; the synthetic "final-job" sentinel stores its serial *spec* here
     # (methods and nested lists), so keep only string ids that name a job — that
     # also correctly excludes the sentinel sink from the weight graph.
     def _deps(tid):
       return [d for d in jobs[tid].get("deps", ()) if isinstance(d, str) and d in jobs]
+
     # Producers-first topological order over the dependency edges.
     order = []
     visited = set()
@@ -245,6 +250,7 @@ class Scheduler:
         for dep in _deps(tid):
           if dep not in visited:
             stack.append((dep, False))
+
     # weight[x] = cost(x) + max over consumers c of weight[c]. Initialise to the
     # job's own cost, then relax consumers -> producers in reverse topo order so
     # every consumer is final before its producers are updated.
@@ -265,6 +271,7 @@ class Scheduler:
 
   def __do_reschedule_parallel(self):
     parallelJobs = [j for j in self.pendingJobs if self.jobs[j]["scheduler"] == "parallel"]
+
     # First of all clean up the pending parallel jobs from all those
     # which have broken dependencies.
     for taskId in parallelJobs:
@@ -387,6 +394,7 @@ class Scheduler:
         return
       transition(taskId, self.pendingJobs, self.brokenJobs)
       self.errors[taskId] = "The following dependencies could not complete:\n%s" % "\n".join(brokenDeps)
+
       # Remember to do the scheduling again!
       self.notify_master(self.__reschedule_parallel)
       return
@@ -395,6 +403,7 @@ class Scheduler:
     if pendingDeps:
       self.resultsQueue.put((threading.current_thread(), [self.run_serial, taskId, deps] + list(commandSpec)))
       return
+
     # No broken dependencies and no pending ones. Run the job.
     if not (taskId in self.doneJobs):
       transition(taskId, self.pendingJobs, self.runningJobs)
@@ -405,6 +414,7 @@ class Scheduler:
         traceback.print_exc(file=s)
         result = s.getvalue()
       self.__update_job_status(taskId, result)
+
     # Remember to do the scheduling again!
     self.notify_master(self.__reschedule_parallel)
 

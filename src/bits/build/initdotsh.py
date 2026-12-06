@@ -53,6 +53,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
   text stays byte-identical to aliBuild's when the knob is not set.
   """
   spec = specs[package]
+
   # Allow users to override BITS_ARCH_PREFIX if they manually source
   # init.sh. This is useful for development off CVMFS, since we have a
   # slightly different directory hierarchy there.
@@ -62,6 +63,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
     '    WORK_DIR=%s' % abspath(workDir),
     'fi',
   ])
+
   # Generate the part which sources the environment for all the dependencies.
   # We guarantee that a dependency is always sourced before the parts
   # depending on it, but we do not guarantee anything for the order in which
@@ -78,6 +80,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
     """
     if dep_spec.get("architecture") == SHARED_ARCH:
       return f'"$WORK_DIR/{SHARED_ARCH}"'
+
     # own_hash packages (the toolchain) are installed, stored and deployed under
     # their build-type-NEUTRAL arch (effective_arch), not the consumer's build
     # arch, so $BITS_ARCH_PREFIX (the consumer arch) points at a tree that only
@@ -94,6 +97,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
     family = dep_spec.get("pkg_family", "")
     family_seg = (quote(family) + "/") if family else ""
     arch_prefix = _arch_prefix_expr(dep_spec)
+
     # ver_rev(dep_spec) is used instead of "{version}-{revision}" so that
     # dependencies whose revision was forced or dropped via force_revision in
     # defaults are sourced from the correct path in the generated init.sh.
@@ -110,6 +114,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
       package=quote(dep_spec["package"]),
       ver_rev=quote(ver_rev(dep_spec)),
     )
+
   # A dependency satisfied from a reused CVMFS release is set up by sourcing its
   # DEPLOYED init.sh from CVMFS — the same mechanism as a local dep, just from
   # the deployment. The deployed init.sh resolves paths via "$WORK_DIR/
@@ -152,6 +157,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
     # (which would look on CVMFS where a local-only build does not exist).
     _req_set = set(_reqs)
     _order = [d for d in topological_sort(specs) if d in _req_set]
+
     # The not-needed packages of this package's own dependencies only: its init.sh
     # must not depend on what else the build had.
     _closure, _todo = set(), list(spec.get("requires", ()))
@@ -173,6 +179,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
     if _not_needed:
       lines.append('for _bits_v in ${%s:-}; do unset "$_bits_v"; done; '
                    'unset %s _bits_v' % (_nn, _nn))
+
     # A reused CVMFS package may ship a pkg-config .pc whose baked `prefix=` does
     # not match its deployed location (publish-time relocation can misplace it),
     # breaking find_package via pkg-config for a consumer (e.g. xrootd → Davix).
@@ -260,6 +267,7 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
     # First convert all values to list, so that we can use .setdefault().insert() below.
     prepend_path = {key: [resolve_spec_data(spec, dir, "") for dir in asList(value)]
                     for key, value in spec.get("prepend_path", {}).items()}
+
     # By default we add the .../bin directory to PATH, .../lib to LD_LIBRARY_PATH
     # and .../lib*/pkgconfig to PKG_CONFIG_PATH.  Prepend to these paths, so that
     # our packages win against system ones.

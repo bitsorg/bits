@@ -73,6 +73,7 @@ def logged_scm(scm, package, referenceSources,
                     directory, err, (output or "").strip() or "(no output)"))
     except OSError as exc:
       error("Could not write error log from SCM command:", exc_info=exc)
+
   # Surface git's own message inline so the failure is diagnosable without
   # re-running at --debug (the full text is in fetch-log.txt). The captured
   # output already includes stderr (getstatusoutput merges it).
@@ -170,6 +171,7 @@ def _ref_in_mirror(scm, reference_repo, wanted_refs):
       return False
     if "refs/tags/" + wanted in refs:
       continue
+
     # A full commit id counts when its loose object is here. A packed one we
     # cannot see without reading the pack index, so it fetches.
     if re.fullmatch(r"[0-9a-f]{40}", wanted) and os.path.exists(
@@ -268,6 +270,7 @@ def update_reference_repo(referenceSources, p, spec,
   elif fetch and _needs_fetch(scm, referenceRepo, wanted_refs, fetch_window):
     ref_match_rule = asList(spec.get("ref_match_rule", ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"]))
     cmd = scm.fetch_cmd(spec["source"], *ref_match_rule)
+
     # A mirror that cannot be updated (offline, server down) still has what it
     # fetched before: use that, as --no-fetch-repos does, and say so.
     if logged_scm(scm, p, referenceSources, cmd, referenceRepo, allowGitPrompt,
@@ -417,6 +420,7 @@ def _resolve_source_entry(entry, architecture):
   split = _split_arch_prefix(entry)
   if split is not None:
     arch_pat, rest = split
+
     # Patterns may be either POSIX-extended regexes (e.g. "(?!osx)",
     # "slc[0-9].*") or simple glob wildcards (e.g. "*x86-64*linux*").
     # Try regex first; if the pattern is not valid regex, treat it as a
@@ -458,6 +462,7 @@ def active_source_entries(spec, architecture):
     if not include:
       debug("Skipping source %r: architecture %r does not match", s, architecture)
       continue
+
     # Recipes may write https://example.com/%(name)s-%(version)s.tar.gz
     try:
       resolved = resolved % fmt
@@ -509,6 +514,7 @@ def _archive_prefix_depth(archive_path):
 
     split_paths = [p.split("/") for p in file_paths]
     depth = 0
+
     # Stop one component before the end: the last component is the filename
     # and must never be counted as a common prefix level.  Without this guard,
     # a single-file archive (or any archive where all files share a full path)
@@ -608,6 +614,7 @@ def _patchset_fingerprint(spec, patches_dir):
   for patch_entry in patches:
     patch_name, _ = parse_entry(patch_entry)
     h.update(patch_name.encode("utf-8", "replace"))
+
     # A declared strip level is part of how the tree was patched; the -p1
     # default adds nothing, so trees patched with it keep their fingerprint.
     if str(strips.get(patch_name, 1)) != "1":
@@ -697,6 +704,7 @@ def _apply_patches(spec, source_dir):
   _patch_checksums = spec.get("patch_checksums") or {}
   pkg_label = "%s@%s" % (spec.get("package", "?"), spec.get("version", "?"))
   progress = ProgressPrint("Patching %s" % pkg_label)
+
   # Emit the header immediately so the package name is visible before any
   # output from patch(1) — important when a failure dumps verbose text.
   progress("Patching %s", pkg_label)
@@ -704,10 +712,12 @@ def _apply_patches(spec, source_dir):
   for patch_entry in spec["patches"]:
     patch_name, _ = parse_entry(patch_entry)
     patch_path = os.path.join(source_dir, patch_name)
+
     # Strip level: -p1 unless the recipe declared `strip=N` on the patch entry
     # (for patches authored with bare paths or the file.orig convention).
     strip = str(patch_strip.get(patch_name, 1))
     debug("Applying patch %s in %s (-p%s)", patch_name, source_dir, strip)
+
     # In non-debug mode suppress patch(1) stdout/stderr so it doesn't leak
     # into the progress display; capture it so we can include it in the error
     # message on failure.
@@ -731,6 +741,7 @@ def _apply_patches(spec, source_dir):
                  "Install it and build again." % (patch_name, pkg_label))
     except subprocess.CalledProcessError as exc:
       patch_out = exc.output.decode(errors="replace") if exc.output else ""
+
       # Collect any .rej files left behind by patch so the developer can see
       # exactly which hunks failed without having to dig into the build tree.
       rej_files = sorted(glob(os.path.join(source_dir, "**", "*.rej"), recursive=True))
@@ -750,6 +761,7 @@ def _apply_patches(spec, source_dir):
       return  # sentinel must not be written on failure (also guards mocked die_on_error in tests)
 
   progress.end("done")
+
   # Record the patch-set fingerprint so a later build can detect a changed patch
   # set and re-extract (see _wipe_source_if_patchset_changed).
   with open(sentinel, "w") as _sf:
@@ -806,6 +818,7 @@ def _extract_source_archives(source_dir, expected_names=None):
 
   if not found:
     return  # nothing to extract
+
   # The archives extracted before, unchanged since (size, mtime): nothing to read.
   stats = {entry: _file_stat(filepath) for entry, filepath in found}
   try:
@@ -814,6 +827,7 @@ def _extract_source_archives(source_dir, expected_names=None):
         return
   except (OSError, ValueError, AttributeError):
     pass
+
   # The strip depth of each archive, to compare with the one the sentinel records.
   archives = [(entry, filepath, _archive_prefix_depth(filepath)) for entry, filepath in found]
 
@@ -942,6 +956,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
     return 0
 
   source_parent_dir = os.path.join(work_dir, "SOURCES", spec["package"], spec["version"])
+
   # The build script expects SOURCEDIR to be named after the shortened commit
   # hash, not the full one.
   source_dir = os.path.join(source_parent_dir, short_commit_hash(spec))
@@ -976,6 +991,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
 
   if spec.get("sources"):
     _stage_patches()
+
     # Resolve arch-conditional / bash-evaluated source entries before
     # downloading.  ``architecture`` is passed in by the caller (build/run.py
     # knows raw_architecture); fall back to the env var for backwards
@@ -1022,6 +1038,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
             first_exc = exc
         if first_exc is not None:
           raise first_exc
+
     # Unpack any downloaded archives so the build script sees an unpacked
     # source tree at $SOURCEDIR rather than a bare archive file.
     # _extract_source_archives() detects stale sentinels (wrong strip depth
@@ -1043,6 +1060,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
   elif spec["is_devel_pkg"]:
     report_source("local directory " + spec["source"])
     shutil.rmtree(source_dir, ignore_errors=True)
+
     # In a container, we mount development packages' source dirs in /.
     # Outside a container, we have access to the source dir directly.
     symlink("/" + os.path.basename(spec["source"])
@@ -1050,16 +1068,19 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
             source_dir)
   elif os.path.isdir(source_dir) and _is_valid_source_checkout(source_dir, scm):
     report_source("local checkout {} (source: {}, ref: {})".format(source_dir, spec["source"], spec["tag"]))
+
     # Sources are a relative path or URL and the local repo already exists, so
     # checkout the right commit there.
     err = scm_exec(scm.checkout_cmd(spec["tag"]), source_dir, check=False)
     if err:
       report_source("{} (ref: {})".format(spec["source"], spec["tag"]))
+
       # If we can't find the tag, it might be new. Fetch tags and try again.
       tag_ref = "refs/tags/{0}:refs/tags/{0}".format(spec["tag"])
       scm_exec(scm.fetch_cmd(spec["source"], tag_ref), source_dir)
       scm_exec(scm.checkout_cmd(spec["tag"]), source_dir)
     _verify_commit_pin(scm, spec, source_dir, enforce_mode)
+
     # clean even without patches, otherwise files added by a dropped patch stay around
     scm_exec(scm.clean_cmd(), source_dir)
     _stage_patches()
@@ -1072,6 +1093,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
     if os.path.isdir(source_dir):
       warning("Source dir %s for %s is not a valid checkout (missing .git) — "
               "removing and re-cloning.", source_dir, spec["package"])
+
     # Sources are a relative path or URL and don't exist locally yet, so clone
     # and checkout the git repo from there.
     # Safety: verify source_dir is inside work_dir before any destructive
@@ -1082,6 +1104,7 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
     die_on_error(not _safe_source_dir.startswith(_safe_work_dir),
                "source_dir '%s' is outside work_dir '%s' — refusing to remove "
                "it to prevent accidental data loss." % (source_dir, work_dir))
+
     # Safety: refuse to clone over an existing git repository.
     die_on_error(os.path.exists(os.path.join(source_dir, ".git")),
                "source_dir '%s' already contains a .git repository; refusing to "

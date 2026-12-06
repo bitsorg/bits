@@ -152,6 +152,7 @@ def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
   source.
   """
   spec["commit_hash"] = "0"
+
   # version_from: <var> — take version (and, for a source-less package, tag +
   # commit_hash) directly from a named defaults variable. Runs before the tag
   # defaulting / source blocks so a synthetic package can be versioned by e.g.
@@ -164,6 +165,7 @@ def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
     # plus any variable from the defaults profile / the recipe (e.g. an
     # override of tag: "%(release)s" driven by variables: release:).
     spec["tag"] = resolve_tag(spec, default_vars)
+
     # First, we try to resolve the "tag" as a branch name, and use its tip as
     # the commit_hash. If it's not a branch, it must be a tag or a raw commit
     # hash, so we use it directly. A development package then takes its
@@ -180,6 +182,7 @@ def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
     spec["tag"] = resolve_tag(spec, default_vars)
     spec["sources"] = [resolve_local_path(config_dir, s) for s in spec["sources"]]
     spec["commit_hash"] = spec["tag"]
+
   # Version may contain date params like tag, plus %(commit_hash)s,
   # %(short_hash)s and %(tag)s.
   spec["version"] = resolve_version(spec, defaults, branch_basename, branch_stream)
@@ -187,6 +190,7 @@ def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
   spec.setdefault("variables", OrderedDict(spec.get("variables", {})))
   variables = spec["variables"]
   declared = bool(variables)   # the recipe's own, before the python_* ones
+
   # Python's own recipe gets them too (e.g. for its site-packages path), but
   # its body stays soft (below) as before: only a recipe that requires Python
   # has always been expanded strictly through them.
@@ -225,6 +229,7 @@ def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
     spec["sources"] = [resolve_spec_data(spec, src, defaults, branch_basename, branch_stream) for src in spec["sources"]]
   if "patches" in spec:
     spec["patches"] = [resolve_spec_data(spec, p, defaults, branch_basename, branch_stream) for p in spec["patches"]]
+
   # Variables defined in the active --defaults profile's `variables:` block are
   # available to every recipe body.  When a recipe does not itself opt into
   # expansion (no `variables:` / `expand_recipe: true`) we expand it in SOFT
@@ -309,6 +314,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
 
   if not sources:              # reused from the store: its sources are not needed
     return
+
   # --- Source archive prefetch ------------------------------------------------
   # Warms the download cache (SOURCES/cache) only, file:// sources aside; checkout_sources
   # copies from there. download() uses _acquire_download/_wait_for_sentinel internally, so
@@ -316,6 +322,7 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
   # resolved exactly as checkout_sources resolves them ((arch)url gates,
   # $(...) expressions), for the raw build architecture it uses.
   from bits.build.workarea import active_source_entries
+
   # Same source-upload gate as checkout_sources: prefetch may be the first
   # fetch of an upstream archive, and a redistribution-forbidden source must
   # not be archived to a (possibly world-readable) store from here either.
@@ -571,6 +578,7 @@ def hash_local_changes(spec):
     h("])")
   def hash_output(msg, args):
     lines = msg % args
+
     # `git status --porcelain` indicates untracked files using "??".
     # Lines from `git diff` never start with "??".
     if any(scm.check_untracked(line) for line in lines.split("\n")):
@@ -587,6 +595,7 @@ def hash_local_changes(spec):
             "whether it needs to rebuild the package. Therefore, the package "
             "is being rebuilt unconditionally. Please use 'git add' and/or "
             "'git commit' to track your changes in git.", directory)
+
     # If there are untracked changes, always rebuild (hopefully incrementally)
     # and let CMake figure out what needs to be rebuilt. Force a rebuild by
     # changing the hash to something basically random.
@@ -674,6 +683,7 @@ def run_build_command(scheduler, p, specs, args, build_command, cachedTarball, s
   if confined:
     make_own_paths(spec["_own_paths"], abspath(args.workDir))
     mark_build_dir(spec, args)
+
   # Reuse marker (shown even without --debug): "[from store]" when a remote store
   # is configured (tarball from the shared cache), "[cached]" for a local-only
   # tarball. Blank when the package is compiled.
@@ -687,6 +697,7 @@ def run_build_command(scheduler, p, specs, args, build_command, cachedTarball, s
   progress = BuildProgress(package_label(spec, version), stage,
                            emit=scheduler.log if args.builders > 1 else info,
                            interactive=args.builders == 1)
+
   # Report progress (no-op unless running under gitlab-runner): this package is
   # now starting. defaults-release is excluded to match the planned total.
   if spec["package"] != "defaults-release":
@@ -721,6 +732,7 @@ def run_build_command(scheduler, p, specs, args, build_command, cachedTarball, s
       elif getattr(args, "docker", False):
         from bits.build.scheduling.nice_ladder import cpu_shares_for_nice
         shares = cpu_shares_for_nice(nice_level)
+
         # Name the build container (unique per build) so the straggler watchdog
         # can later restore its cpu-shares via `docker update <name>`.
         cname = "bits-build-%s-%s" % (re.sub(r'[^a-zA-Z0-9_.-]', '-', p), os.urandom(4).hex())
@@ -753,6 +765,7 @@ def run_build_command(scheduler, p, specs, args, build_command, cachedTarball, s
       _recipe_ran.append(True)
     progress(fmt, *a)
   _bits_monitor.note_build(p, getattr(args, "architecture", ""), True)
+
   # A native build runs the recipe on this host: no tokens or keys, only what -e passes
   # (a container build gets nothing but its -e variables already).
   _env = None
@@ -796,6 +809,7 @@ def run_build_command(scheduler, p, specs, args, build_command, cachedTarball, s
   except BaseException:
     progress.end(error=True)
     raise
+
   # Built and synced: its build trees go now, not when a later run finds it installed
   # (its SOURCES stay: the post-build checksum phase reads them).
   remove_build_dirs(spec, args, workDir, build_work_dir(spec, args))
@@ -858,6 +872,7 @@ def _rebuild_reason(spec, sync_helper):
     return "licence: never stored"
   if sync_helper is None or isinstance(sync_helper, NoRemoteSync):
     return "no remote store"
+
   # (Absent, or the fetch failed: either way nothing came from the store.)
   return "not found in the store"
 
@@ -891,11 +906,13 @@ def final_sync(spec, specs, args, syncHelper):
     if stored and getattr(syncHelper, "writeStore", ""):  # the store has it: prune may drop the local copy
       from bits.cleanup import mark_in_store
       mark_in_store(args.workDir, effective_arch(spec, args.architecture), spec["hash"])
+
     # Log (info level) that a freshly built tarball was pushed to the write store.
     # Reused packages (cachedTarball) are already there and were marked
     # "[from store]" at build time, so they are skipped here.
     if stored and getattr(syncHelper, "writeStore", "") and not spec.get("cachedTarball"):
       package_info("%s: uploaded", package_label(spec))
+
     # Record the tarball's SHA-256 in the local integrity ledger so that
     # future recalls from the store can be verified against it.
     # Only active when --store-integrity is set (or store_integrity = true
@@ -921,6 +938,7 @@ def final_sync(spec, specs, args, syncHelper):
                         tarball_name(spec, _arch))
     try:
       os.remove(_tar)
+
       # Its checksum sidecar goes with it: left behind, it could describe a
       # later tarball of the same name.
       if os.path.exists(_tar + ".sha256"):
@@ -970,6 +988,7 @@ class _BuildLoopCtx:
   prefetch_executor: object; cmake_prefix_env: bool
   specs_for_checksum_phase: object; monitoredDirs: dict
   build_work_dir: str = ""
+
   # Issue #141: the plan's states, the packages it found not needed (build-only
   # dependencies of reused packages), the live build order (they go back into it
   # when such a package is built after all) and the full order they are sorted by.
@@ -1028,6 +1047,7 @@ def compute_package_hashes(p, spec, specs, args, raw_architecture):
 
 def warn_shared_with_arch_deps(spec, specs):
   """Warn when a package shared between architectures depends on one that is not."""
+
   # Warn if a package declares architecture: share but has arch-specific
   # deps — the shared label would be misleading in that case because its
   # hash (and therefore install path) will differ across platforms.
@@ -1053,6 +1073,7 @@ def schedule_package_build(p, spec, specs, args, cfg, scheduler, syncHelper, wor
     run_build_command(scheduler, p, specs, args, build_command, cachedTarball, scriptDir, workDir, syncHelper)
   else:
     build_deps = ["build:%s" % d for d in specs[p]["full_requires"] if d in buildTargets]
+
     # When the package must be built from source, register its checkout as a
     # scheduler "download" task (capped by --parallel-downloads) and make the
     # build wait on it.  The scheduler then compiles ready packages while
@@ -1080,15 +1101,18 @@ def link_devel_builds(spec, args, workDir, buildWorkDir, develPrefix):
   # Recreate symlinks to this development package builds.
   if spec["is_devel_pkg"]:
     debug("Creating symlinks to builds of devel package %s", spec["package"])
+
     # Ignore errors here, because the path we're linking to might not exist
     # (if this is the first run through the loop). On the second run
     # through, the path should have been created by the build process.
     call_ignoring_oserrors(symlink, spec["hash"], join(buildWorkDir, "BUILD", spec["package"] + "-latest"))
     if develPrefix:
       call_ignoring_oserrors(symlink, spec["hash"], join(buildWorkDir, "BUILD", spec["package"] + "-latest-" + develPrefix))
+
     # Last package built gets a "latest" mark.
     call_ignoring_oserrors(symlink, ver_rev(spec),
                            join(dirname(_pkg_install_path(workDir, effective_arch(spec, args.architecture), spec)), "latest"))
+
     # Latest package built for a given devel prefix gets a "latest-<family>" mark.
     if spec["build_family"]:
       call_ignoring_oserrors(symlink, ver_rev(spec),
@@ -1102,6 +1126,7 @@ def devel_package_unchanged(spec, args, workDir):
   # Check if this development package needs to be rebuilt.
   if spec["is_devel_pkg"]:
     debug("Checking if devel package %s needs rebuild", spec["package"])
+
     # The source is unchanged only if devel_hash+deps_hash still matches the
     # sentinel.  But the install directory is named after ver_rev(spec), and
     # the *revision* can change without a source change (e.g. the dependency
@@ -1167,6 +1192,7 @@ def build_one_package(p, ctx):
   spec.pop("revision", None)
 
   debug("Updating from tarballs")
+
   # If we arrived here it really means we have a tarball which was created
   # using the same recipe. We will use it as a cache for the build. This means
   # that while we will still perform the build process, rather than
@@ -1323,6 +1349,7 @@ def open_stores(args):
                                s3_secret_key=getattr(args, "s3SecretKey", None),
                                s3_region=getattr(args, "s3Region", None),
                                s3_addressing_style=getattr(args, "s3AddressingStyle", None))
+
   # Read-only stores that cannot be reached (an offline laptop): build without them
   # rather than retry every request. With a write store nothing changes.
   from bits.store.sync import drop_unreachable, NoRemoteSync
@@ -1358,6 +1385,7 @@ def report_build_done(args, specs, mainPackage, mainBuildFamily, raw_architectur
       except Exception:  # pylint: disable=broad-except
         # The line only decorates the summary, which stands without it.
         _install_root_line = ""
+
     # When --defaults qualified the architecture (qualify_arch), the install
     # tree lives under the combined arch string, but `bits enter` auto-detects
     # only the raw base arch -- so the suggested command must pass -a
@@ -1371,6 +1399,7 @@ def report_build_done(args, specs, mainPackage, mainBuildFamily, raw_architectur
           f"and defaults with `bits use --architecture {raw_architecture} --defaults {_chain}'.)")
     else:
       _arch_flag, _arch_note = "", ""
+
     # A --docker build targets the container's OS: prefer_system deps
     # (libxml2, ...) come from there, so `enter` must run inside a matching
     # container, not the host. Point at the enter command shown above.
@@ -1460,6 +1489,7 @@ def locate_recipes(args, workDir):
   _branch_err, value = git(("symbolic-ref", "-q", "HEAD"), directory=args.configDir, check=False)
   branch_basename = re.sub("refs/heads/", "", value) if _branch_err == 0 else ""
   branch_stream = re.sub("-patches$", "", branch_basename)
+
   # In case the basename and the stream are the same,
   # the stream becomes empty.
   if branch_stream == branch_basename:
@@ -1479,6 +1509,7 @@ def resolve_architecture(args, defaultsMeta):
   # used, for example, to detect macOS via ${ARCHITECTURE:0:3}).
   raw_architecture = args.architecture
   args.architecture = compute_combined_arch(defaultsMeta, args.defaults, raw_architecture)
+
   # own_hash packages (the toolchain) use a build-type-neutral arch so one compiler
   # build serves every build type; identical to args.architecture until a defaults
   # profile marks an append_arch own_hash_neutral (e.g. -opt/-dbg).
@@ -1530,6 +1561,7 @@ def prepare_environment(args, cfg, workDir):
   kept from an earlier build is installed first."""
   extra_env = {"BITS_CONFIG_DIR": "/pkgdist.bits" if args.docker else os.path.abspath(args.configDir)}
   extra_env.update(dict([e.partition('=')[::2] for e in args.environment]))
+
   # --brew lets prefer_system_check scripts run `brew install <formula>` when a
   # Homebrew-sourced system package is missing (macOS dev platform). The checks
   # run unsandboxed during resolution and read this from the environment; the
@@ -1588,6 +1620,7 @@ def announce_build(args, defaultsMeta):
   the bits version and branch, the recipes directory and the recipe search path."""
   if args.docker and getattr(args, "dockerImage", None):
     banner("Building in container:\n%s", args.dockerImage)
+
   # Make the release label and the bits build tool explicit up front — both are
   # otherwise only embedded in the raw argument line. The release is the resolved
   # {release} slot (an explicit "--set release=" wins); it drives the lcg.bits
@@ -1626,6 +1659,7 @@ def start_host_monitor(args, cfg, defaultsMeta):
   _mon_on = cfg.monitor
   if _mon_on is None:
     _sys_mon = system_option(defaultsMeta, "monitor", None)
+
     # Default ON when a metrics endpoint is configured (e.g. $METRICS_URL under
     # bits-console) so no CLI flag is needed — a plain `bits build` with
     # METRICS_URL set just works, and an older bits without --monitor is
@@ -1710,6 +1744,7 @@ def make_scheduler(args, cfg, buildOrder, workDir):
       scheduler.nice_ladder = NiceLadder(args.builders, step=getattr(args, "buildNiceStep", 5))
       info("Build nice-ladder enabled (--build-nice): %d slots, step %d (lead build at nice 0).",
            args.builders, getattr(args, "buildNiceStep", 5))
+
       # A build backed off by the ladder can become the last straggler and
       # crawl; a watchdog boosts the longest such build back to full speed, one
       # at a time.  Native builds are reniced toward 0; docker builds (each in
@@ -1775,12 +1810,15 @@ def compute_full_requires(specs, buildOrder):
       spec[full_key] = set()
       for dep in spec.get(key, ()):
         spec[full_key].add(dep)
+
         # Runtime deps of build deps should count as build deps.
         spec[full_key] |= specs[dep]["full_requires" if key == "build_requires" else full_key]
+
     # Propagate build deps of runtime deps, so that they are not added into
     # the generated modulefile by bits-generate-module.
     for dep in spec["runtime_requires"]:
       spec["full_build_requires"] |= specs[dep]["full_build_requires"]
+
     # If something requires or runtime_requires a package, then it's not a
     # pure build_requires only anymore, so we drop it from the list.
     spec["full_build_requires"] -= spec["full_runtime_requires"]
@@ -1801,6 +1839,7 @@ def record_brewfile(args, cfg, provider_dirs, workDir):
     _brewfile_existed = os.path.isfile(_brewfile)
     write_brewfile(_brewfile, _formulae, _taps, args.architecture)
     info("brew: recorded %d formulae to %s", len(_formulae), _brewfile)
+
     # First macOS run (no Brewfile, no --brew): system layer not provisioned.
     # Stop with a non-zero exit (CI must not read "built nothing" as success)
     # rather than failing later on a missing Homebrew library. --brew never
@@ -1813,6 +1852,7 @@ def record_brewfile(args, cfg, provider_dirs, workDir):
              "\tbrew bundle --file %s\n\n"
              "Or re-run with --brew to install them on demand during the build.",
              len(_formulae), _brewfile, _brewfile)
+
       # Exit 2, as before: CI tells "nothing was built yet" from a failed build.
       raise BitsError("build: stopped before building, the Homebrew packages are not installed",
                       exit_code=2)
@@ -1844,6 +1884,7 @@ def plan_what_to_build(args, cfg, specs, buildOrder, syncHelper, workDir, raw_ar
                family=specs[d].get("pkg_family", ""))
   except OSError as exc:
     debug("Could not mark the installed packages not needed as used: %s", exc)
+
   # Tell the progress reporter how many packages will be built, so it can post
   # a percentage to the GitLab commit status as each one starts (no-op unless
   # running under gitlab-runner). defaults-release is excluded, as in the plan.
@@ -1933,6 +1974,7 @@ def prepare_specs(args, cfg, defaultsMeta, specs, systemPackages, ownPackages, _
   # $SOURCEDIR and exports $PATCH0..$PATCH_COUNT, but the recipe applies them.
   _global_auto_patch = (bool(cfg.auto_patch)
                         and bool(defaultsMeta.get("auto_patch", True)))
+
   # The system-provided dependencies are about to leave the specs' requires;
   # the manifest keeps them for the SBOM dependency graph.
   if getattr(args, "manifest", None) is not None:
@@ -1966,6 +2008,7 @@ def prepare_specs(args, cfg, defaultsMeta, specs, systemPackages, ownPackages, _
                % ", ".join(sorted(x["package"] for x in _own_specs)))
     for _s in _own_specs:
       _s["container_fingerprint"] = _fp
+
       # Build-type-neutral store/deploy arch (effective_arch reads this), so the
       # one compiler build is shared across -opt/-dbg instead of forked per type.
       _s["_own_hash_arch"] = getattr(args, "architecture_own_hash", args.architecture)
@@ -2008,6 +2051,7 @@ def announce_build_order(args, specs, buildOrder, develPkgs):
       builtPackages = buildOrder[:-1]
     else:
       builtPackages = buildOrder
+
     # Expand %(version)s etc. in the tag for this display only. Per-spec tag
     # resolution (resolve_tag, further below) hasn't run yet here, so a templated
     # tag like "v%(version)s" would otherwise print raw. strict=False makes it
@@ -2026,6 +2070,7 @@ def announce_build_order(args, specs, buildOrder, develPkgs):
       #   - MyPkg/feature  [development package]
       def _build_row(pkg):
         label = "{}/{}".format(pkg, _display_ref(pkg))
+
         # noqa on next line: `develPkgs` is defined above in the enclosing scope
         # (2733/2737); ruff's F821 is a false positive confused by the later
         # `del develPkgs`, but this closure only runs before that del.
@@ -2119,6 +2164,7 @@ def resolve_hash_inputs(args, defaultsMeta, specs, buildOrder, branch_basename, 
   for p in buildOrder:
     spec = specs[p]
     develPackageBranch = ""
+
     # This is a development package (i.e. a local directory named like
     # spec["package"]), but there is no "source" key in its bits recipe,
     # so there shouldn't be any code for it! Presumably, a user has
@@ -2137,6 +2183,7 @@ def resolve_hash_inputs(args, defaultsMeta, specs, buildOrder, branch_basename, 
     # different or if there are extra changes on top.
     def _devel(spec):
       nonlocal develPackageBranch
+
       # Devel package: we get the commit hash from the checked source, not from remote.
       out = spec["scm"].checked_out_commit_name(directory=spec["source"])
       spec["commit_hash"] = out.strip()
@@ -2165,6 +2212,7 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   CMAKE_PREFIX_PATH."""
   def defaults_reader():
     meta, body = read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
+
     # Resolve the `variables:` block into a flat map. Entries may be gated
     # (`name: {value: V, when: MATCHER}`) on CLI flavours, the predefined
     # architecture variables (osx/linux/arm64/...), or earlier entries; the CLI
@@ -2172,6 +2220,7 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
     # (?NAME) conditional matchers that gate package requires and %(NAME)s recipe
     # templating. CLI flavours override a defaults entry of the same name.
     resolve_defaults_variables(meta, args, branch_basename)
+
     # init.sh-from-modules (the default) publishes a build-mode marker through the
     # defaults-release env. Routing it here is deliberate: the defaults env is
     # (a) folded into every package's hash, so the mode yields a distinct,
@@ -2183,6 +2232,7 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
     # stay reusable).
     add_initdotsh_hash_marker(meta, getattr(args, "initdotshFromModules", False))
     return meta, body
+
   # Deriving the dependency env from the dependencies' modulefiles is the default.
   # --legacy-initdotsh (CLI) or BITS_LEGACY_INITDOTSH=1 (the environment — the
   # aliBuild wrapper sets it) selects the legacy build-time init.sh, which injects
@@ -2194,6 +2244,7 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   # initdotshFromModules to True/False (None when absent), env is
   # BITS_LEGACY_INITDOTSH.
   _initdotsh_explicit = resolve_initdotsh_mode(args)
+
   # Preserve the CLI-supplied disables: parse_defaults appends the config-dir
   # disables to this list in place, so the re-parse below must start clean.
   _cli_disable = list(args.disable)
@@ -2215,6 +2266,7 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   overrides, taps, defaultsMeta, provider_dirs, _fetched_dirs = providers_and_defaults(
     args, packages, workDir, defaults_reader, _cli_disable, overrides, taps, defaultsMeta)
   announce_providers(_fetched_dirs)
+
   # A defaults name with no defaults-<name>.sh anywhere on the (now complete)
   # search path is a typo or a missing repository, not a flavour: say so, rather
   # than a misleading "not found"/"not compatible" later. 'release' is injected and optional.
@@ -2224,6 +2276,7 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
              "Check the name, or add the repository that provides it."
              % ("/defaults-".join(_missing_defaults), "::".join(args.defaults),
                 "\n  ".join(get_config_paths(args.configDir))))
+
   # A defaults file may request the legacy (pre-modules) init.sh via
   # `system: legacy_initdotsh: true` (top-level key also honoured) — this is how
   # `--defaults alidist` makes bits reuse the alibuild-repo tarballs without any
@@ -2231,6 +2284,7 @@ def load_defaults(args, parser, packages, workDir, branch_basename):
   if apply_defaults_legacy_initdotsh(args, defaultsMeta, _initdotsh_explicit):
     info("defaults request the legacy init.sh (system.legacy_initdotsh) — using "
          "pre-modules hashes so alidist tarballs stay reusable")
+
   # Legacy/alidist builds may opt in to exporting dependency roots on the
   # CMAKE_PREFIX_PATH environment variable in the generated init.sh (see
   # generate_initdotsh). The knob deliberately lives in the defaults `env:`
@@ -2258,6 +2312,7 @@ def run_scheduled_builds(args, cfg, scheduler, monitoredDirs, workDir):
     if getattr(scheduler, "renice_watchdog", None) is not None:
       scheduler.renice_watchdog.stop()
   _run_wall = time.monotonic() - _run_t0
+
   # Refresh the self-tuning resource-stats file from this run's monitor traces
   # so the next --builders invocation can schedule with up-to-date estimates (P3).
   # Also estimate CPU utilisation and, when there is headroom, record/print a
@@ -2273,9 +2328,11 @@ def run_scheduled_builds(args, cfg, scheduler, monitoredDirs, workDir):
       warning("Could not update build resource stats: %s", exc)
   for (action, error) in scheduler.errors.items():
     info("* The action \"{}\" was not completed successfully because {}".format(action, error))
+
   # Write a concise failure summary plus a combined full error log, and tell
   # the user where to find them and the individual per-package logs.
   report_failure_summary(workDir, scheduler, args.architecture)
+
   # End-of-run resource-tuning hint. Only on a clean build — the utilisation
   # numbers are meaningless for a partial/failed run. The full report is in
   # bits_build_stats.json under "tuning".
@@ -2304,6 +2361,7 @@ def providers_and_defaults(args, packages, workDir, defaults_reader, _cli_disabl
     defaults          = args.defaults,
     default_vars      = defaultsMeta.get("variables"),
   )
+
   # Discovery <-> defaults resolution is a FIXED POINT, not one pass. The override
   # that turns the `release` variable into an lcg.bits branch tag
   # (`overrides: lcg.bits: tag: "%(release)s"`) can itself live INSIDE a provider
@@ -2345,8 +2403,10 @@ def providers_and_defaults(args, packages, workDir, defaults_reader, _cli_disabl
     )
     _fetched_dirs = dict(provider_dirs)
     provider_dirs.update(always_on_dirs)
+
     # (provider, commit) pin set: order-independent and re-point-sensitive.
     _pin_sig = frozenset((_n, _h) for (_d, (_n, _h)) in provider_dirs.items())
+
     # Re-resolve the defaults chain now that the provider repos are on BITS_PATH,
     # so the full stacks base + compiler axis contribute their env / package_family
     # / overrides / append_arch / system. Reset disable to the original CLI set so
@@ -2373,12 +2433,14 @@ def resolve_defaults_variables(meta, args, branch_basename):
   exported = exported_flavours(meta.get("variables"), flavours)
   meta["variables"] = resolve_variables(
       meta.get("variables"), flavours, args.architecture, args.defaults)
+
   # The release: an explicit non-trunk release:, else the recipe branch, else
   # main; %(release)s then picks the lcg.bits branch, as the CVMFS {release} does.
   from bits.cvmfs.layout import (
       resolve_release as _resolve_release, _declared_release as _declared)
   if isinstance(meta.get("variables"), dict) and _declared(meta):
     meta["variables"]["release"] = _resolve_release(meta, branch_basename)
+
   # Flavours also go into the env (so the hash), not those of `export: false` variables.
   if exported:
     # An empty `env:` block parses to None, so setdefault would keep it None.
@@ -2417,6 +2479,7 @@ def bits_build(args, parser):
   # driven by --reuse-from (module overlay), not the remote/tarball store.
   from bits.cvmfs.layout import resolve_cvmfs_layout
   _cvmfs = resolve_cvmfs_layout(defaultsMeta, args.architecture)
+
   # Stash the resolved layout so create_provenance_info can record it in each
   # package's .meta.json — that way publish (targets) and the view client
   # (views_dir) read the three tree paths from the package metadata without
@@ -2535,6 +2598,7 @@ def bits_build(args, parser):
   # already cached, so that --print-checksums / --write-checksums (and the
   # equivalent defaults-profile fields) cover the full build closure.
   specs_for_checksum_phase = []
+
   # If we are building only the dependencies, the last package in
   # the build order can be considered done.
   if args.onlyDeps and len(buildOrder) > 1:

@@ -85,6 +85,7 @@ def _store_revision_records(spec, spec_arch, work_dir, sync_helper):
                                       resolve_store_path(spec_arch, pkg_hash)))
     except OSError:
       local = []
+
     # The local hash dir may exist but be EMPTY: _prefetch_package makes it before
     # downloading. Never let that suppress the remote lookup — an empty local
     # listing is "unknown", not "absent".
@@ -96,6 +97,7 @@ def _store_revision_records(spec, spec_arch, work_dir, sync_helper):
         warning("Store holds %s revisions %s for %s %s under one hash (%s); "
                 "using the lowest.", len(revs), ", ".join(map(str, revs)),
                 spec["package"], spec["version"], pkg_hash)
+
       # preference order: the first hash that exists is the one better_tarball
       # would pick anyway, so stop here.
       return [(str(revs[0]), pkg_hash)]
@@ -269,9 +271,11 @@ def better_tarball(spec, old, new):
   old_rev, old_hash, _ = old
   new_rev, new_hash, _ = new
   old_is_local, new_is_local = old_rev.startswith("local"), new_rev.startswith("local")
+
   # If one is local and one is remote, return the remote one.
   if old_is_local and not new_is_local: return new
   if new_is_local and not old_is_local: return old
+
   # Finally, return the one that appears in the list of hashes earlier.
   hashes = spec["local_hashes" if old_is_local else "remote_hashes"]
   return old if hashes.index(old_hash) < hashes.index(new_hash) else new
@@ -304,6 +308,7 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
         "this version coexist the convenience symlink will be silently "
         "overwritten.", spec["package"], spec["package"], spec["version"],
       )
+
     # Keep the remote hash for lookup and reuse. A policy-injected label can
     # fall back to the local hash after the remote reuse attempt below.
     spec["hash"] = spec["remote_revision_hash"]
@@ -362,6 +367,7 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
 
     candidate = None
     busyRevisions = set()
+
     # We can tell that the remote store is read-only if it has an empty or
     # no writeStore property. See below for explanation of why we need this.
     revisionPrefix = "" if getattr(syncHelper, "writeStore", "") else "local"
@@ -441,6 +447,7 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
         spec["revision"] = reserve_revision(spec, spec_arch, syncHelper, busyRevisions)
     else:
       spec["revision"] = revision
+
       # Remember what hash we're actually using.
       spec["local_revision_hash" if revision.startswith("local")
            else "remote_revision_hash"] = rev_hash
@@ -449,6 +456,7 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
       else:
         debug("Package %s with hash %s is already found in %s. Not building.",
               p, rev_hash, symlink_path)
+
         # Ignore errors here, because the path we're linking to might not
         # exist (if this is the first run through the loop). On the second run
         # through, the path should have been created by the build process.

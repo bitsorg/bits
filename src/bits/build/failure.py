@@ -153,6 +153,7 @@ def write_failure_summary(work_dir, scheduler, arch):
   if not fails and not cascaded:
     return (None, None)
   _ansi = re.compile(r"\033\[[0-9;]*m")
+
   # Per-architecture log directory: one shared work area may be used to build
   # different effective platforms, and these run-level logs are not otherwise
   # arch-scoped, so write them under LOGS/<arch>/ to avoid cross-platform
@@ -243,6 +244,7 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
   log_path = abspath(join(buildWorkDir, "BUILD", f"{spec['package']}-latest{devSuffix}", "log"))
   log_is_current = recipe_ran
   build_dir = f"{buildWorkDir}/BUILD/{spec['package']}-latest{devSuffix}/{spec['package']}"
+
   # Staging install prefix ($INSTALLROOT in the recipe): where the package's
   # files are installed before being tarred. Useful for inspecting a partial
   # install after a failure.
@@ -359,6 +361,7 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
 
     if detected_arch.startswith("osx"):
       xcode_info = getstatusoutput("xcodebuild -version")[1]
+
       # Combine XCode version lines into one
       xcode_lines = xcode_info.strip().split('\n')
       if len(xcode_lines) >= 2:
