@@ -3,8 +3,8 @@
 
 """The bits script and bits' own runtime/ (bits.bits installs, e.g. on CVMFS).
 
-Without runtime/ beside the scripts, python3 and modulecmd come from PATH as
-always; with it, bits runs runtime/bin/python3 and runtime/bin/modulecmd by path
+Without runtime/ beside the scripts, python3 is the one beside them (a pip
+install) or else the one on PATH, and modulecmd comes from PATH; with it, bits runs runtime/bin/python3 and runtime/bin/modulecmd by path
 and never the ones on PATH, ignoring the user's PYTHON* variables.
 """
 
@@ -86,6 +86,39 @@ class RuntimeDirTest(unittest.TestCase):
     self.assertIn("runtime/bin/modulecmd --version", log)
     self.assertIn("runtime/bin/python3 -E -s - --help", log)
     self.assertEqual(self._log(self.path_log), "")
+
+  def test_python_beside_the_scripts_is_used_and_not_path(self):
+    # A pip install: python3 is in the directory of the scripts, also when the
+    # virtual environment is not activated and PATH has another Python.
+    beside_log = os.path.join(self.tmp, "beside.log")
+    _shim(os.path.join(self.inst, "python3"), beside_log, sys.executable)
+    self.assertEqual(self._bits("use").returncode, 0)
+    self.assertEqual(self._bits("store", "--help").returncode, 0)
+    log = self._log(beside_log)
+    self.assertIn("inst/python3 -c", log)
+    self.assertIn("inst/python3 - --help", log)
+    self.assertEqual(self._log(self.path_log), "")
+
+  def test_a_directory_named_python3_is_not_taken_for_one(self):
+    os.makedirs(os.path.join(self.inst, "python3"))
+    self.assertEqual(self._bits("use").returncode, 0)
+    self.assertEqual(self._bits("store", "--help").returncode, 0)
+    self.assertIn("fakebin/python3 - --help", self._log(self.path_log))
+
+  def test_bits_names_python3_from_path_in_one_place(self):
+    with open(os.path.join(ROOT, "bits")) as f:
+      text = f.read()
+    self.assertNotIn(":-python3}", text)
+    self.assertEqual(text.count("BITS_NO_RUNTIME_PY=python3\n"), 1)
+
+  def test_the_runtime_comes_before_python_beside_the_scripts(self):
+    beside_log = os.path.join(self.tmp, "beside.log")
+    _shim(os.path.join(self.inst, "python3"), beside_log, sys.executable)
+    self._add_runtime()
+    self.assertEqual(self._bits("use").returncode, 0)
+    self.assertEqual(self._bits("store", "--help").returncode, 0)
+    self.assertIn("runtime/bin/python3 -E -s - --help", self._log(self.runtime_log))
+    self.assertEqual(self._log(beside_log), "")
 
   def test_with_runtime_the_users_pythonpath_is_ignored(self):
     # Inside an entered environment PYTHONPATH belongs to the stack's Python.

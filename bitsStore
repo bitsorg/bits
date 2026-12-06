@@ -58,8 +58,10 @@ SELFDIR="$(cd "$(dirname "$0")" && pwd)"
 PYDIR="$SELFDIR"
 [[ -d "$SELFDIR/src/bits" ]] && PYDIR="$SELFDIR/src"
 # $BITS_PYTHON when set, else bits' own runtime when this install brings one (see bits),
-# else python3 from PATH. The runtime ignores PYTHONPATH (-E -s): it gets BITSSTORE_SELF.
+# else python3 beside this script (pip's), else python3 from PATH.
+# The runtime ignores PYTHONPATH (-E -s): it gets BITSSTORE_SELF.
 BITS_PY=("${BITS_PYTHON:-python3}")
+[[ -z "${BITS_PYTHON:-}" && -f "$SELFDIR/python3" && -x "$SELFDIR/python3" ]] && BITS_PY=("$SELFDIR/python3")
 [[ -z "${BITS_PYTHON:-}" && -x "$SELFDIR/runtime/bin/python3" ]] && BITS_PY=("$SELFDIR/runtime/bin/python3" -E -s)
 
 S3KEYS="${BITS_AWS_KEYS_FILE:-}"
