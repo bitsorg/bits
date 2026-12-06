@@ -194,6 +194,7 @@ class TestRelocateDependencies(unittest.TestCase):
         self.assertIn("-L/cvmfs/r/atlas/%s/Packages/ROOT/6.36-1/lib %s/lib/libz.la" % (A, OWN),
                       _read(out, "lib/libAthena.la"))
         self.assertIn('PKG_DIR="%s"' % OWN, _read(out, "etc/profile.d/.bits-pkginfo"))
+        self.assertEqual(os.readlink(os.path.join(out, "bin", "link")), "tool")   # still a link
 
 
 if __name__ == "__main__":

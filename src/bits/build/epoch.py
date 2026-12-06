@@ -73,7 +73,8 @@ COVERED = (
 # An empty line above comments in initdotsh.py and reuse_symlinks.py: builds are unchanged.
 # initdotsh.py names asList as_list; the init.sh it writes is unchanged.
 # initdotsh.py names its parameter work_dir; the init.sh it writes is unchanged.
-COVERED_SHA256 = "d7e0b74cee811b55856b09542e12368935f0518c43d3abb4cd30849c23d80628"
+# relocate-me.sh skips a link listed in .bits-relocate, as publish does: tarballs are unchanged.
+COVERED_SHA256 = "066bb7366e2becb1d054f95e8e884f56445c0c449f86830c1d05fb78c802c8c9"
 
 
 def covered_sha256(root=None):
