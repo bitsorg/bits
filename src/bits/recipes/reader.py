@@ -36,6 +36,7 @@ def validate_spec(spec):
     raise SpecError("Not a YAML key / value.")
   if "package" not in spec:
     raise SpecError("Missing package field in header.")
+
   # A recipe may omit `version:` when it declares `version_from:` (the version is
   # taken from a named defaults variable at build time, see apply_version_from).
   # Seed a placeholder so every downstream spec["version"] read is safe; the real
@@ -48,6 +49,7 @@ def get_recipe_reader(url: str, dist=None, genPackages={}, repo_dir=None):
   m = re.search(r'^(dist|generate):(.*)@([^@]+)$', url)
   if m and m.group(1) == "generate":
     pkg, version = m.group(2), m.group(3)
+
     # search across all generated dirs
     if pkg in genPackages and genPackages[pkg]["version"] == version:
       return GeneratedPackage(genPackages[pkg])
@@ -75,6 +77,7 @@ class GeneratedPackage:
           raise ToolFailed("generated recipe %s: callable must return a string, got %s" %
                            (self.url, type(recipe).__name__))
         return recipe.strip()
+
       # Whatever a generator raises: its command is tried, or the failure is said
       # (ToolFailed is a RuntimeError, whose text parse_recipe reports as it is).
       except Exception as exc:
@@ -242,6 +245,7 @@ def resolve_includes(body, recipe_url, repo_dir=None, _visited=None, _depth=0):
     base = repo_dir if angle is not None else recipe_dir
     base_abs = os.path.abspath(base)
     path_abs = os.path.abspath(os.path.join(base_abs, rel))
+
     # Path safety: reject absolute references and any `..` escape outside base.
     if os.path.isabs(rel) or not (path_abs == base_abs or path_abs.startswith(base_abs + os.sep)):
       raise RuntimeError("#!include: unsafe path %r in %s" % (rel, recipe_url or "?"))
@@ -252,6 +256,7 @@ def resolve_includes(body, recipe_url, repo_dir=None, _visited=None, _depth=0):
         content = f.read()
     except OSError as e:
       raise RuntimeError("#!include: cannot open %r referenced in %s: %s" % (rel, recipe_url or "?", e))
+
     # Recurse so an included file may itself include (cycle-guarded by _visited).
     return resolve_includes(content, path_abs, repo_dir, _visited + [path_abs], _depth + 1)
 
@@ -267,10 +272,12 @@ def parse_recipe(reader, generatePackages=None, visited=None):
     if _m is None:
       raise RuntimeError("%s: recipe has no '---' front-matter terminator line" % (getattr(reader, "url", "") or "<recipe>"))
     header, recipe = d[:_m.start()], d[_m.end():]
+
     # Splice any `#!include` directives in the body before anything else sees it,
     # so the included text is variable-expanded and hashed as if written inline.
     repo_dir = getattr(reader, "repo_dir", None)
     recipe = resolve_includes(recipe, getattr(reader, "url", "") or "", repo_dir)
+
     # YAML forbids '%' as the first character of a plain (unquoted) scalar because
     # it is reserved for directives (e.g. %YAML, %TAG).  Recipe authors may want
     # to write  "- %(name)s-%(version)s.patch"  in patches: (and similar lists)
@@ -283,6 +290,7 @@ def parse_recipe(reader, generatePackages=None, visited=None):
       header,
       flags=re.MULTILINE,
     )
+
     # Free-text metadata (description, acknowledgment, license, url, homepage,
     # source_url) is prose that routinely contains ": ", parentheses or other
     # characters YAML forbids in an unquoted (plain) scalar — e.g.

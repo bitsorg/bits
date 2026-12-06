@@ -49,6 +49,7 @@ _ALGS = {"md5": ("MD5", "MD5", 32), "sha1": ("SHA-1", "SHA1", 40),
 _GITHUB = re.compile(r"(?:://|@)(?:www\.)?github\.com[/:]([^/]+)/([^/?#]+?)(?:\.git)?(?:[/?#]|$)")
 _URL = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s]")
 _SECRET_KEY = re.compile(r"token|secret|passw|signature|^sig$|key$|auth|credential", re.I)
+
 # SPDX 2.3 downloadLocation grammar (the specification's own pattern).
 _SPDX_URL = (r"(http://www\.|https://www\.|http://|https://|ssh://|git://|svn://|sftp://|ftp://)?"
              r"([\w\-.!~*'()%;:&=+$,]+@)?[a-z0-9]+([\-.][a-z0-9]+){0,100}\.[a-z]{2,5}"
@@ -326,6 +327,7 @@ def _props(c):
          ("bits:redistributable", e.get("redistributable")), ("bits:commit", _commit(e)),
          ("bits:pinned_by", e.get("pinned_by")),
          ("bits:sbom", "tool" if e.get("sbom") == "tool" else None)]
+
   # Further CPEs under the property name syft and grype read them from.
   out += [("syft:cpe23", x) for x in _references(e, "cpe:2.3:")[1:]]
   out += [("bits:build_requires", d) for d in e.get("build_requires") or []]
@@ -426,6 +428,7 @@ def to_spdx(manifest, build_id="unknown"):
       for r in re.findall(r"LicenseRef-[A-Za-z0-9.-]+", expr):
         extracted.setdefault(r, None)
       return expr
+
     # Not SPDX: keep the recipe's words as a declared LicenseRef-bits-*
     # (a prefix recipes do not use, so it never collides with theirs).
     slug = re.sub(r"[^A-Za-z0-9.-]+", "-", re.sub(r"^LicenseRef-", "", text)).strip("-.")

@@ -65,6 +65,7 @@ def _probe_locked():
     _state["url"] = "{}/projects/{}/statuses/{}".format(
         env["CI_API_V4_URL"], env["CI_PROJECT_ID"], env["CI_COMMIT_SHA"])
     headers = {"Content-Type": "application/json"}
+
     # Commit-status creation needs a token with 'api' scope and >= Developer
     # access (BITS_STATUS_TOKEN). The CI job token is rejected with 403, so
     # without BITS_STATUS_TOKEN progress reporting is effectively off.

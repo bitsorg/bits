@@ -202,6 +202,7 @@ def read_defaults(configDir, defaults, error, architecture):
     defaults.insert(at, DEFAULT_BUILD_TYPE)
     info("--defaults %s names no build type: building %s", before, "::".join(defaults))
     meta, body = _read_defaults_chain(configDir, defaults, error, architecture)
+
     # Implied, not asked for: a recipe's valid_defaults gate is not held against it.
     meta["_valid_defaults_exempt"] = list(meta.get("_valid_defaults_exempt") or []) + [
         DEFAULT_BUILD_TYPE]
@@ -219,6 +220,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
   override_dirs = {}           # override key -> dir of the (last) profile setting it
   version_profiles = {}        # override key -> the (last) profile setting its version
   layout_dirs = set()          # repositories whose cvmfs.yaml is merged already
+
   # A repository's cvmfs.yaml never overrides a key that a more specific
   # repository's file set, whatever the chain order: first the group's (the
   # repository of the first profile after `release`, e.g. atlas.bits for
@@ -266,22 +268,26 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
       if err:
         error(err)
         sys.exit(1)
+
       # Collect append_arch value before merging (merge_dicts would flatten it
       # into a single scalar and we need the ordered per-default list).
       if "append_arch" in xMeta:
         append_arch_qualifiers.append(xMeta["append_arch"])
+
         # `own_hash_neutral: true` marks a build-type (or otherwise
         # toolchain-irrelevant) append_arch; own_hash packages drop it from their
         # store/deploy arch so one compiler build serves every build type.
         if xMeta.get("own_hash_neutral"):
           own_hash_drop_qualifiers.append(xMeta["append_arch"])
       xMeta.pop("own_hash_neutral", None)  # profile marker, not merged metadata
+
       # A structural/overlay default (e.g. the 'alidist' variant) is not a
       # build flavor: packages must not gate their valid_defaults on it. Read
       # and strip the marker before the merge so it does not leak into the
       # merged metadata (see incompatible_flavor_defaults).
       if xMeta.pop("valid_defaults_exempt", False):
         valid_defaults_exempt.append(xdefaults)
+
       # Normalise this profile's overrides to dict-form *before* the chain merge
       # so that defaults chained as a::b::c deep-merge: the union of all entries,
       # last profile wins on a per-package key. Without this, merge_dicts sees a
@@ -292,6 +298,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
       # last wins).
       if "overrides" in xMeta:
         xMeta["overrides"] = as_dict(xMeta["overrides"])
+
         # Keyed as parse_defaults keys the merged overrides; only a profile that
         # changes what the package fetches claims it (the blocks deep-merge).
         for key, block in xMeta["overrides"].items():
@@ -299,6 +306,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
             override_dirs[override_key(key)] = defaults_dirs.get(xdefaults)
           if "version" in (block or {}):
             version_profiles[override_key(key)] = xdefaults
+
       # A repository's cvmfs.yaml (its CVMFS layout) counts as part of the
       # first profile taken from it, beneath that profile's own keys.
       d = defaults_dirs.get(xdefaults)
@@ -306,6 +314,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
         layout_dirs.add(d)
         defaultsMeta = _layout(d, defaultsMeta)
       defaultsMeta = merge_dicts(defaultsMeta, xMeta)
+
       # A profile's own layout keys always apply, and no less specific
       # repository's file overrides them later.
       for k in LAYOUT_KEYS:
@@ -324,6 +333,7 @@ def _read_defaults_chain(configDir, defaults, error, architecture):
   if "release" in defaults and "release" not in valid_defaults_exempt:
     valid_defaults_exempt.append("release")
   defaultsMeta["_valid_defaults_exempt"] = valid_defaults_exempt
+
   # The recipe directory's cvmfs.yaml, when no profile came from there: beneath
   # every profile.
   if os.path.abspath(configDir) not in layout_dirs:

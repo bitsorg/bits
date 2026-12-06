@@ -69,6 +69,7 @@ def main(argv=None):
     error("bits overlay: unknown format %r", fmt)
     _usage()
     return 2
+
   # A format's progress lines (info) are shown while it runs, whatever the level was.
   level = logger.level
   logger.setLevel(min(level or logging.INFO, logging.INFO))

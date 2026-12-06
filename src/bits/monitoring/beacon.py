@@ -31,6 +31,7 @@ def send_reuse_beacon(console_url, build_id, hashes, timeout=2.0,
   """
   if not console_url or not build_id or not hashes:
     return None
+
   # Only speak http(s): never let a misconfigured URL turn this into a
   # file://, ftp:// or other local/SSRF fetch via urlopen.
   if not str(console_url).lower().startswith(("http://", "https://")):

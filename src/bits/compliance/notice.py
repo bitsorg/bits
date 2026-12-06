@@ -120,6 +120,7 @@ def generate_source_offer(entries, store_url=None, build_id="unknown", archived=
   *archived*(store path) says whether the store has an archive: True, False, or
   None (cannot tell); one it does not have is named as such, not offered."""
   now = datetime.datetime.now(datetime.timezone.utc)
+
   # NOT now.replace(year=+N): that raises ValueError on Feb 29 (the target
   # year is never a leap year), and the best-effort wrappers would then
   # silently ship a release with NO compliance files at all.

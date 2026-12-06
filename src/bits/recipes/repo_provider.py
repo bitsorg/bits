@@ -338,12 +338,14 @@ def clone_or_update_provider(
   if not found and mirror_dir and tag != "HEAD" and not _COMMIT_RE.match(tag):
     scm_refs, found = _resolve(source)      # the mirror may predate the tag
   commit_hash = found or tag  # fall-back: tag is already a raw commit hash
+
   # A name that is no branch, tag or commit would only fail later, at checkout.
   die_on_error(commit_hash == tag and tag != "HEAD" and not _COMMIT_RE.match(tag),
              "Repository provider '%s': %s '%s' in %s." % (
                  package, "no branch or tag" if scm_refs else
                  "cannot list the branches and tags to find", tag, source))
   short_hash = commit_hash[:10] if len(commit_hash) > 10 else commit_hash
+
   # Safety: an empty hash would collapse checkout_dir to cache_root itself,
   # causing shutil.rmtree to wipe the entire package cache on the next step.
   die_on_error(not short_hash,
@@ -564,6 +566,7 @@ def load_always_on_providers(
     if not (spec.get("always_load") and spec.get("provides_repository")):
       continue
     pkg = spec["package"]
+
     # Skip if BITS_PROVIDERS already loaded a recipe with the reserved name so
     # we do not clone the same (or a conflicting) repository twice.
     if pkg == BITS_PROVIDERS_PACKAGE and bits_providers:
@@ -571,6 +574,7 @@ def load_always_on_providers(
             pkg)
       continue
     debug("Always-loading provider '%s' from config dir", pkg)
+
     # Same defaults `overrides: <provider>: {source, tag}` as the iterative path.
     _apply_provider_override(spec, pkg, overrides, defaults, default_vars)
     try:
@@ -794,6 +798,7 @@ def bootstrap_default_config(args, work_dir: str) -> Optional[str]:
     return None
 
   info("Bootstrap complete: using recipe repository at %s", checkout_dir)
+
   # The org-pointer recipe (e.g. alice.bits.sh) is itself a provider recipe, and
   # its own ``requires`` names sibling provider repositories the recipe repo
   # depends on (e.g. alidist.bits, which supplies the base recipes). Stash them so
@@ -908,15 +913,19 @@ def fetch_repo_providers_iteratively(
   # checkout_dir -> (pkg_name, commit_hash)
   provider_dirs: dict = {}
   policy = provider_policy or {}
+
   # package names already cloned (avoids re-cloning on every restart)
   cloned: set = set()
+
   # provider name -> tag it was actually cloned at, so we can warn when a
   # later reference asks for a *different* version of an already-loaded
   # provider (which is silently ignored — one version per provider per build).
   cloned_tag: dict = {}
   warned_version_conflicts: set = set()
+
   # packages we have successfully read (cache to avoid re-parsing)
   resolved: dict = {}
+
   # packages that couldn't be found on the most recent full walk
   not_found: set = set()
 
@@ -924,6 +933,7 @@ def fetch_repo_providers_iteratively(
     debug("Provider discovery: starting iteration %d", iteration + 1)
 
     found_new_provider = False
+
     # Packages to visit in this walk.  After a provider is cloned, we
     # also re-queue anything that was "not found" in previous walks
     # because it might now be reachable.
@@ -946,6 +956,7 @@ def fetch_repo_providers_iteratively(
         if spec is None:
           not_found.add(pkg)
           continue
+
         # Honour `overrides: <provider>: {source, tag}` from the active
         # defaults — this early path predates get_package_list's override
         # pass, so without this a provider fork/branch could not be
@@ -990,6 +1001,7 @@ def fetch_repo_providers_iteratively(
           list(spec.get("requires", []))
           + list(spec.get("build_requires", []))
       )
+
       # Warn if any dependency asks for a *specific* version of a provider
       # repository that is already loaded at a different one. A repository
       # provider is cloned once per build (deduped by name, at the tag from

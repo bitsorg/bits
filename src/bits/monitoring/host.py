@@ -71,6 +71,7 @@ class BuildMonitor:
     self.url = (url or "").rstrip("/")
     self.instance = instance or default_instance()
     self.interval = max(2.0, float(interval or 15.0))
+
     # du can be expensive, so the disk/sw sample runs at its own, slower
     # cadence (never more often than the load/memory sample).
     self.disk_interval = max(self.interval, float(disk_interval or 60.0))
@@ -88,6 +89,7 @@ class BuildMonitor:
   def start(self):
     if not self.url:
       return self
+
     # Two threads: a FAST one that pushes cheap host metrics every interval,
     # and a SLOW one that runs du(sw) + `docker stats` on its own cadence.
     # du over a large sw/ tree can take minutes, so it MUST NOT sit on the

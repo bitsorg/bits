@@ -88,6 +88,7 @@ def scan_recipes(recipes_dir):
     out["total"] += 1
     lic = meta.get("license", "")
     out["by_package"][pkg.lower()] = {"license": lic, "recipe": name}
+
     # defaults-* are config pseudo-packages and repository providers are
     # meta-recipes pointing at a recipe repo: never published, licence-free.
     if not lic and not pkg.startswith("defaults") \
@@ -206,6 +207,7 @@ def scan_specs(specs):
     out["total"] += 1
     lic = str(spec.get("license") or "")
     out["by_package"][pkg.lower()] = {"license": lic, "recipe": name}
+
     # defaults-* are config pseudo-packages; repository providers are
     # meta-recipes pointing at a recipe repo — neither is published.
     if not lic and not pkg.startswith("defaults") \
@@ -343,6 +345,7 @@ def _recipe_source_prefixes(recipes_dir, rec, restricted):
     if meta.get("source"):
       urls.append(meta["source"])
     from bits.checksum import parse_entry
+
     # %(name)s in a source URL is the package name at build time
     # (build/run.py uses spec["package"]); resolve it too so restricted packages
     # whose URLs template the name (qgraf, kkmcee, starlight, …) are cleaned.
@@ -505,6 +508,7 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
                           and s3_settings(bucket)["secret_key"]):
     error("--enforce needs S3 write credentials (a dry run does not)")
     return 1
+
   # Before touching anything: who signs this store's manifests.
   try:
     marker = orchestrated.read(s3, bucket)
@@ -564,6 +568,7 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
     own = re.compile(r"%s-%s(-[^/]+)?\.%s\.tar\.gz" % (
         re.escape(pkg), re.escape(str(e.get("version"))),
         re.escape(str(e.get("effective_architecture") or ""))))
+
     # A version may hold "-": foo's "bar-1.0" names foo-bar's tarball; refuse those.
     longer = [p + "-" for p in known if p.startswith(pkg.lower() + "-")]
     return all(own.fullmatch(n) and not n.lower().startswith(tuple(longer)) for n in names)
@@ -578,6 +583,7 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
                                                   Prefix="MANIFESTS/")
           for o in page.get("Contents", []) or []]
   affected_archs, removed, repo_prune = set(), 0, []
+
   # the ones consumers read
   signed_keys = [k for k in keys if k.count("/") == 1 and k.endswith(".json")
                  and k.split("/")[-1].startswith("common-manifest")]
@@ -588,6 +594,7 @@ def enforce_store(store_url, rec, recipes_dir, key_pem=None, dry_run=False,
           "would be removed" if dry_run else "removed")
     return 1
   found = set()                                  # restricted packages present
+
   # Every package name first (the recipes', the BOMs', the rev-index's); only the BOMs
   # with a restricted entry are kept for the loop below.
   known, boms = set(rec.get("by_package", {})), {}
@@ -824,6 +831,7 @@ def add_compliance_arguments(subparsers, ctx):
           "Exit 0 = clean, 1 = issues found, so it can gate CI."
       ),
   )
+
   # Options for the compliance subcommand
   compliance_parser.add_argument("packages", metavar="PACKAGE", nargs="*", default=[],
                                  help=("Audit the dependency closure of %(metavar)s (group mode): recipe "

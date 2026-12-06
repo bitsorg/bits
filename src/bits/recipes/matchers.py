@@ -214,6 +214,7 @@ def resolve_variables(variables, flavours, architecture, defaults):
     if isinstance(entry, dict) and "when" in entry:
       if _matcher_active(str(entry["when"]), architecture, defaults, resolved):
         resolved[name] = entry.get("value", True)
+
       # inactive -> leave undefined (falsy)
     elif isinstance(entry, dict) and "value" in entry:
       resolved[name] = entry["value"]
@@ -271,6 +272,7 @@ def _parse_patch_entry(entry):
   checksum = (sep + tail) if sep else ""
   name, csep, matcher = head.partition(":")
   matcher = matcher.strip() if csep else None
+
   # `strip=N` is an apply option (which patch -pN level), not a gate: pull it out
   # of the matcher (it defaults to -p1) so _matcher_active never sees it. Supports
   # a standalone `strip=N` or one &&-joined with real gate clauses.
@@ -328,6 +330,7 @@ def _collect_version_pins(arch, defaults, raw_requires, owner, version_pins, spe
     name, matcher, pin = _parse_req_matcher(r)
     if pin is None:
       continue
+
     # Check whether this entry is active for the current architecture/defaults.
     if not _matcher_active(matcher, arch, defaults, default_vars, version):
       continue
@@ -337,6 +340,7 @@ def _collect_version_pins(arch, defaults, raw_requires, owner, version_pins, spe
           "Conflicting version pin for '%s': '%s' (from an earlier spec) vs "
           "'%s' (from '%s'). Only one version pin per dependency is allowed."
           % (name, version_pins[name], pin, owner))
+
       # Same pin value from multiple packages — harmless, nothing to do.
       continue
     if name in specs:
@@ -347,6 +351,7 @@ def _collect_version_pins(arch, defaults, raw_requires, owner, version_pins, spe
           "already resolved with version '%s'. Move the pinning package earlier "
           "in the build list, or remove the conflicting pin."
           % (name, pin, owner, name, actual))
+
       # Already resolved with the same version — no action needed.
       continue
     version_pins[name] = pin

@@ -193,6 +193,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
   recipe_sources = {}   # package name -> "<repository>@<commit>" origin label
   required_by = {}      # dep name (bare, lowercased) -> set of "requirer (source)"
   _disable_set = set(disable)
+
   # version_pins accumulates ``name -> version`` entries declared via the
   # ``name = version`` syntax in any spec's requires / build_requires lists.
   # Pins are applied to the dependency spec just before it is stored in
@@ -200,10 +201,12 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
   # override.  Conflicts (two different pins for the same name, or a pin that
   # arrives after the dependency was already resolved) are fatal errors.
   _version_pins = {}
+
   # Repos that supply an active defaults file (e.g. ship.bits for defaults-ship)
   # usually carry that group's own versions of shared recipes: warn when one of
   # them is searched AFTER the repo a recipe was taken from (see below).
   _search_dirs = [os.path.abspath(d) for d in get_config_paths(configDir)]
+
   # The repo holding defaults-release (and usually the compiler/build-type axes)
   # is the shared base that group repos override on purpose: not a group repo.
   _ddirs = (defaults_meta or {}).get("_defaults_dirs") or {}
@@ -219,6 +222,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     p = packages.pop(0)
     if p in specs:
       continue
+
     # A package already known to be disabled (prefer_system or system_requirement
     # passed on a prior iteration) should not be re-processed.  Without this
     # guard the package is re-evaluated once per occurrence in the queue —
@@ -259,6 +263,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     reader = get_recipe_reader(filename, configDir, generatedPackages[pkgdir], repo_dir=pkgdir)
     err, spec, recipe = parse_recipe(reader, generatedPackages)
     die_on_error(err, err)
+
     # Unless there was an error, both spec and recipe should be valid.
     # otherwise the error should have been caught above.
     assert(spec is not None)
@@ -266,6 +271,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     die_on_error(spec["package"].lower() != pkg_filename,
                "{}.sh has different package field: {}".format(p, spec["package"]))
     spec["pkgdir"] = pkgdir
+
     # The recipe's own git identity: a legacy single-SHA checksum pin is only
     # valid for it (see the checksum-store merge below).
     _as_written = (spec.get("tag", spec.get("version")), spec.get("version"), spec.get("source"))
@@ -374,6 +380,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       noSystemList = noSystem.split(",")
     systemExcluded = (spec["package"] in noSystemList)
     allowSystemPackageUpload = spec.get("allow_system_package_upload", False)
+
     # Fill the track env with the actual result from executing the script.
     for env, trackingCode in spec.get("track_env", {}).items():
       key = spec["package"] + env
@@ -422,9 +429,11 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
             # We must keep the package name the same, since it is used to
             # specify dependencies.
             replacement["package"] = spec["package"]
+
             # The version is required for all specs. What we put there will
             # influence the package's hash, so allow the user to override it.
             replacement.setdefault("version", requested_version)
+
             # Carry over structural keys set on the original spec earlier in
             # get_package_list that build/run.py needs and that are NOT recomputed for
             # the replacement. pkgdir (the recipe directory, used for PKGDIR) is
@@ -435,11 +444,14 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
               if _carry in spec and _carry not in replacement:
                 replacement[_carry] = spec[_carry]
             recipeSpec, spec = spec, replacement
+
             # Allows generalising the version based on the actual key provided
             spec["version"] = spec["version"].replace("%(key)s", key)
+
             # We need the key to inject the version into the replacement recipe later.
             spec["key"] = key 
             recipe = replacement.get("recipe", "")
+
             # If there's an explicitly-specified recipe, we're still building
             # the package. If not, Bits will still "build" it, but it's
             # basically instantaneous, so report to the user that we're taking
@@ -491,6 +503,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     # Variables declared in the active --defaults profile(s) (`variables:` block)
     # gate "(?VAR)" conditional requires, e.g. "- cuda:(?cuda)".
     _default_vars = (defaults_meta or {}).get("variables")
+
     # The depending package's own version, so a requirement can be gated on it
     # via "name:version>=X" (matched in sort -V order). Use the recipe/defaults
     # value resolved so far (dependent-declared pins are applied later and do
@@ -511,12 +524,14 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     spec["disabled"] += [x for x in fn("build_requires")]
     spec["disabled"] += [x for x in fn("untracked_requires")]
     fn = lambda what: filter_by_architecture_defaults(architecture, defaults, spec.get(what, []), _default_vars, _own_version)
+
     # Before disabled (e.g. system-provided) packages are dropped: the build
     # manifest keeps the edges to system packages for the SBOM. Not hashed.
     spec["unfiltered_requires"] = {"runtime": list(fn("requires")) + list(fn("untracked_requires")),
                                    "build": list(fn("build_requires"))}
     spec["requires"] = [x for x in fn("requires") if x not in disable]
     spec["build_requires"] = [x for x in fn("build_requires") if x not in disable]
+
     # untracked_requires: real, runtime-linked dependencies that are deliberately
     # NOT folded into this package's identity hash (see store_hashes), so editing
     # one does not invalidate/rebuild its consumers. They still take part in the
@@ -526,6 +541,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       spec["build_requires"].append("defaults-release")
     spec["runtime_requires"] = spec["requires"]
     spec["requires"] = spec["runtime_requires"] + spec["build_requires"] + spec["untracked_requires"]
+
     # Reverse-dependency trace: remember who pulled in each dependency so a later
     # "package not found" can name the requiring recipe(s) and their origin
     # instead of only the missing name.  Keyed by the bare dep name (version /
@@ -536,10 +552,12 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       _dk = re.split(r"[:=]", _dep, maxsplit=1)[0].strip().lower()
       if _dk:
         required_by.setdefault(_dk, set()).add(_req_label)
+
     # Check that version is a string
     die_on_error(not isinstance(spec["version"], str),
                "In recipe \"%s\": version must be a string" % p)
     spec["tag"] = spec.get("tag", spec["version"])
+
     # Apply any version pin registered for this package.  The pin is set by a
     # dependent that declared "- depname = version" in its requires list.  We
     # apply it here — after recipe defaults and defaults-*.sh overrides — so
@@ -553,6 +571,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       spec["version"] = _pin
       spec["tag"] = _pin
       spec["pinned_by"] = "requires:" + _pin_owners.get(spec["package"], "?")
+
     # External checksum store: the recipe repo's checksums/<pkg>.checksum, with
     # those of the repos providing the active defaults profiles merged over it
     # (for the sources their overrides introduce). Loaded only now, after the
@@ -564,14 +583,17 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
       debug("%s: tag/version/source overridden, legacy commit pin %s not applied",
             spec["package"], _store["tag"][:10])
     merge_into_spec(spec, _store, legacy_pin=_legacy)
+
     # --write-checksums records what a profile's override introduced in that
     # profile's repository, as `bits checksums --defaults` does.
     if _ovr_dir:
       spec["checksums_dir"] = _ovr_dir
     spec["version"] = spec["version"].replace("/", "_")
+
     # The version names a directory under the package's: never one out of it.
     die_on_error(spec["version"] in ("", ".", ".."),
                "%s: version %r is not a directory name" % (spec["package"], spec["version"]))
+
     # Resolve version-/arch-/defaults-conditional patches now that the version is
     # final (after overrides + pins). filter_patches drops inactive entries and
     # strips the :matcher, so the hash, checkout copy, $PATCHn env and patch
@@ -583,6 +605,7 @@ def get_package_list(packages, specs, configDir, preferSystem, noSystem,
     spec["recipe"] = recipe.strip("\n")
     if spec["package"] in force_rebuild:
       spec["force_rebuild"] = True
+
     # Resolve optional package family (e.g. "cms", "lcg") from defaults metadata.
     # Falls back to "" when no package_family mapping is configured, preserving
     # the legacy install layout <arch>/<pkg>/<version>-<revision>.
