@@ -202,6 +202,7 @@ def _checkout_group_repo(args, group):
   (bits-providers) and clone the repository it points to into $CWD, so packages
   can then be developed beside it (`bits init -c <group> <PACKAGE>`)."""
   from bits.recipes.repo_provider import resolve_registry_repo
+
   # The registry is read in a scratch work dir: the work dir belongs inside the
   # checkout (cd <group>; bits build), not in $CWD.
   with tempfile.TemporaryDirectory(prefix="bits-init-") as scratch:
@@ -396,6 +397,7 @@ def add_init_arguments(subparsers, ctx):
   """`bits init` — initialise development packages."""
   init_parser = subparsers.add_parser("init", help="initialise local packages",
                                       description="Initialise development packages.")
+
   # Options for the init subcommand
   add_dry_run_help(init_parser, "Show what would be cloned or written, without doing it.")
   init_parser.add_argument("pkgname", nargs="?", default="", metavar="PACKAGE",

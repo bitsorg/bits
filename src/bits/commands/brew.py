@@ -21,6 +21,7 @@ def add_brew_arguments(subparsers, ctx):
                                                   "formulae the stack expects. Run 'brew bundle' against "
                                                   "it to install them, or build with --brew to install on "
                                                   "demand.")
+
   # Options for the brew subcommand
   ctx.architecture(brew_parser,
                    help=("Generate the Brewfile for the specified architecture. Only recipes whose "

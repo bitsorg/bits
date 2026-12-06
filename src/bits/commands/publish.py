@@ -48,6 +48,7 @@ def add_publish_arguments(subparsers, ctx):
           "service (--prepub-url) for ingestion into CVMFS."
       ),
   )
+
   # Options for the publish command
   add_dry_run_help(publish_parser, "Show what would be published, without submitting anything.")
   publish_parser.add_argument("package", metavar="PACKAGE", nargs="?", default=None,
@@ -75,6 +76,7 @@ def add_publish_arguments(subparsers, ctx):
   ctx.arch_defaults(publish_parser)
   publish_parser.add_argument("--scratch-dir", dest="scratchDir", default=None, metavar="DIR",
                               help="Directory for the temporary CVMFS working copy. Defaults to the work dir's TMP/.")
+
   # `bits publish PACKAGE` is CVMFS-only. The single-package S3-store
   # write moved to `bits store upload`; the bulk `--from-manifest` S3 upload below
   # is unchanged. `--to`/`--write-store` were removed with the single-package s3 path.
@@ -334,6 +336,7 @@ def bits_publish(args, parser):
 
   try:   # the working copy goes, whatever stops the publish
     from bits.cvmfs import publish as cvmfs_publish
+
     # ------------------------------------------------------------------
     # 3. Relocate the tarball's tree to the target, as cvmfs-publish does:
     #    its own script, run from the unpack dir; the content goes to the
@@ -346,6 +349,7 @@ def bits_publish(args, parser):
     os.makedirs(tree)
     copy_dir = cvmfs_publish.unpack_package(tar_gz, tree, pkg_id, package, version_dir)
     info("working copy: %s", copy_dir)
+
     # written at install, not packed: strict symlink reuse reads it on CVMFS
     shutil.copy2(join(installroot, ".build-hash"), join(copy_dir, ".build-hash"))
     relocate_script = join(copy_dir, "relocate-me.sh")
@@ -355,6 +359,7 @@ def bits_publish(args, parser):
     cvmfs_publish.refuse_old_relocation(relocate_script, pkg_id, cvmfs_target)
     info("Relocating to %s …", cvmfs_target)
     from bits.cmd import credential_free_env
+
     # the package's own script: none of the job's credentials (PREPUB_API_TOKEN)
     env = {**credential_free_env(), "INSTALL_BASE": cvmfs_target,
            "WORK_DIR": tree, "BITS_RELOCATE_STRIP_PP": "1"}
@@ -428,6 +433,7 @@ class _PrepubConfig:
     self.no_verify_tls = no_verify_tls
     self.poll_interval = poll_interval
     self.timeout = timeout
+
     # False (the default) signs each request; True sends the legacy bearer
     # for a server still running auth_mode=bearer.
     self.bearer_auth = bearer_auth

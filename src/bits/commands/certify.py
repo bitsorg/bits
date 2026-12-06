@@ -104,6 +104,7 @@ def bits_certify(args, parser):
   stores = store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)
   if not stores:
     parser.error(_NO_STORE)
+
   # Several stores: published to each, certified once, from the first (whose
   # orchestrator marker says who certifies), as the build manifest records it.
   marker = _orchestrator_marker(stores[0], abspath(args.workDir), architecture)
@@ -135,6 +136,7 @@ def bits_certify(args, parser):
     parser.error("certify: no build manifest (BOM) was published, so there is nothing to certify")
   build_id, bom, system = res
   system = system or {}
+
   # CLI > defaults `system:` for the certification target.
   args.certifyGroup = getattr(args, "certifyGroup", None) or system.get("certify_group")
   if passkey:

@@ -218,6 +218,7 @@ def bits_verify(args, parser) -> None:  # noqa: N802
 
   # ── Architecture check ────────────────────────────────────────────────────
   host_arch = detect_host_arch()
+
   # append_arch qualifiers extend the platform arch (x86_64-el9-gcc13, …dbg)
   arch_match = bool(host_arch) and arch.startswith(host_arch)
   arch_status = PASS if arch_match else FAIL
@@ -352,6 +353,7 @@ def add_verify_arguments(subparsers, ctx):
           "3 = manifest unreadable."
       ),
   )
+
   # Options for the verify subcommand
   verify_parser.add_argument(
       "--from-manifest", dest="fromManifest", required=True, metavar="FILE",

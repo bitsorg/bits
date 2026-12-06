@@ -29,6 +29,7 @@ def add_doctor_arguments(subparsers, ctx):
   """`bits doctor` — verify the status of your system."""
   doctor_parser = subparsers.add_parser("doctor", help="verify status of your system",
                                         description="Verify the status of your system.")
+
   # Options for the doctor subcommand
   doctor_parser.add_argument("packages", metavar="PACKAGE", nargs="*", default=[],
                              help=("Check whether all system requirements of %(metavar)s are satisfied. "

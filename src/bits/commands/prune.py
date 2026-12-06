@@ -37,6 +37,7 @@ def add_prune_arguments(subparsers, ctx):
           "Safe to run concurrently with active build jobs."
       ),
   )
+
   # Options for the cleanup subcommand
   ctx.work_dir(cleanup_parser,
                help="Persistent bits work directory to clean. Default: %(default)s.")

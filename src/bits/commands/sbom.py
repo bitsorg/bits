@@ -50,6 +50,7 @@ def bits_sbom(args, parser):  # noqa: N802
     warning("%s is a schema v%s manifest: no dependency edges, the SBOM lists "
             "components only (rebuild with this bits for the graph)",
             args.manifest, manifest.get("schema_version", "?"))
+
   # A published BOM names its release; a build manifest's id is recomputed.
   build_id = (args.buildId or manifest.get("build_id")
               or build_id_from_manifest(manifest) or "unknown")

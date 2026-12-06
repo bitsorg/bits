@@ -313,6 +313,7 @@ def plan(repo, recipe_dirs, profile_names, packages, arch):
       continue
     if name in own:
       add(pkg, patches_dir, base, "")
+
     # A profile's entries: what its overrides and variables add over the
     # release profile (for the release profile itself, over the recipe).
     for pname, defaults, variables, mode, chain, rel in views:

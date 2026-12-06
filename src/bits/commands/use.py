@@ -180,6 +180,7 @@ def write_section(section, tokens, path=None):
   the resolved write path (local ``.bitsuse`` or a ~/.bits/use record)."""
   if path is None:
     target = _write_path()
+
     # Seed from the currently ACTIVE profile (which may be a legacy .bitscmd
     # or a home record) so existing sections carry over to the new file
     # instead of being silently dropped on first write under the new name.
@@ -308,6 +309,7 @@ def _show():
 
 def main(argv=None):
   argv = list(sys.argv[1:] if argv is None else argv)
+
   # Wrapper hook: emit the profile-injected argv, NUL-separated, for the args
   # after '--'. `mapfile -t -d '' arr < <(bits_use --rewrite0 -- "$@")`.
   if argv and argv[0] == "--rewrite0":
@@ -317,14 +319,17 @@ def main(argv=None):
       n = len(out) - len(rest)
       path = _read_path() or PROFILE
       label = path if _is_home_path(path) else os.path.basename(path)
+
       # output: stdout carries the arguments for the launcher
       sys.stderr.write("using %s (+%d arg%s)\n" % (label, n, "" if n == 1 else "s"))
+
     # NUL-terminate EVERY token (trailing NUL included) so the wrapper's
     # `while read -d ''` loop captures the final token.
     sys.stdout.write("".join(t + "\0" for t in out))
     return 0
   if not argv:
     return _show()
+
   # Help anywhere is a request for help, never a value to save: a saved
   # --help would turn every later command into its help text.
   if argv[0] == "help" or any(t in ("-h", "--help") for t in argv):
@@ -335,6 +340,7 @@ def main(argv=None):
     ok = clear_section(sect)
     print(("cleared %s" % (sect or "all")) if ok else "nothing to clear")
     return 0
+
   # Optional leading section name (a bare word); otherwise default to common.
   if argv[0] and not argv[0].startswith("-"):
     section, rest = argv[0], argv[1:]

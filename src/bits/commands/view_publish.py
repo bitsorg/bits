@@ -94,6 +94,7 @@ def publish_view(args, parser):
   name = args.publishView
   architecture = args.architecture
   work_dir = os.path.abspath(args.workDir)
+
   # The view's symlinks must resolve where the packages finally live, so they
   # are collected from the deployed target, not the raw build area.
   store = getattr(args, "cvmfsTarget", None) or work_dir
@@ -112,6 +113,7 @@ def publish_view(args, parser):
     return
   result = build_published_view(roots, name, build_id, architecture, store,
                                 views_dir=views_dir)
+
   # Compliance obligations live at the release root: place NOTICE and the
   # GPL source offer in the published view, generated from this build's
   # manifest. Best-effort — never fails the view publish.

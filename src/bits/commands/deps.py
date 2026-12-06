@@ -24,6 +24,7 @@ def add_deps_arguments(subparsers, ctx):
   """`bits deps` — generate a dependency graph for a package."""
   deps_parser = subparsers.add_parser("deps", help="generate a dependency graph for a given package",
                                       description="Generate a dependency graph for a given package.")
+
   # Options for the deps subcommand
   deps_parser.add_argument("package", metavar="PACKAGE",
                            help="Calculate dependency tree for %(metavar)s.")
@@ -161,6 +162,7 @@ def bits_deps(args, parser):
       taps              = taps,
       provider_policy   = getattr(args, "provider_policy", {}) or {},
   )
+
   # Always-on providers first (e.g. bits-providers, which itself carries the
   # `lcg.bits` provider recipe): cloning them extends BITS_PATH so the iterative
   # walk below can then see and clone the providers they declare.

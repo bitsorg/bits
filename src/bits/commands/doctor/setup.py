@@ -27,6 +27,7 @@ _MODULES = [("yaml", "pyyaml"), ("requests", "requests"), ("distro", "distro"),
             ("jinja2", "jinja2")]
 _SIGNING_MODULES = [("cryptography", "cryptography")]   # signed reuse; optional
 _B3_MODULES = [("boto3", "boto3"), ("botocore", "botocore")]  # b3:// stores only
+
 # `stat -f -c %T` names of file systems rootless podman storage cannot live on.
 _NETWORK_FS = ("nfs", "afs", "cifs", "smb2", "ceph", "fuse", "fuseblk", "lustre", "gpfs")
 

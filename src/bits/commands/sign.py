@@ -26,6 +26,7 @@ def add_sign_arguments(subparsers, ctx):
           "run by the manifests-repo CI after `bits certify` opened the MR."
       ),
   )
+
   # Options for the certify subcommand
   certify_parser.add_argument("manifests", metavar="MANIFEST", nargs="+",
                               help=("BOM JSON files or directories to merge (a manifests repository's "
@@ -125,6 +126,7 @@ def _make_approval_check(args, parser):
              if g.strip()]
   cert_token = getattr(args, "certifierToken", None) or os.environ.get("BITS_CERTIFIER_TOKEN")
   api_url = os.environ.get("CI_API_V4_URL") or getattr(args, "apiUrl", None)
+
   # A name the caller authenticated (the manifests CI: the merged MR's author).
   # Not $GITLAB_USER_LOGIN: a pipeline variable overrides it, and every pipeline has it.
   certifier = getattr(args, "certifier", None)
@@ -132,6 +134,7 @@ def _make_approval_check(args, parser):
 
   def _needed(common):
     present = {(p.get("group") or "common") for p in common.get("packages", [])}
+
     # Scope: the groups changed in this MR when known, else every group
     # present. Overall-admin authority satisfies any group.
     return (set(changed) & present) if changed else present
@@ -148,6 +151,7 @@ def _make_approval_check(args, parser):
 
   def _check(common):
     needed = _needed(common)
+
     # Best: a pre-authenticated identity (GitLab already verified the PAT when
     # it created the pipeline; GITLAB_USER_LOGIN is that user). No API call.
     if certifier:
@@ -160,6 +164,7 @@ def _make_approval_check(args, parser):
       info("Certification authorised by GitLab user %s (pipeline initiator)",
            certifier)
       return [certifier]
+
     # Otherwise the initiator's own PAT identifies them (GET /user) — an
     # authenticated, unforgeable identity — and we require that person to be
     # an authorised admin for the group(s) being certified.
@@ -176,6 +181,7 @@ def _make_approval_check(args, parser):
                      "group(s): %s" % (user, ", ".join(unmet)))
       info("Certification authorised by GitLab user %s", user)
       return [user]
+
     # Fallback: read who approved the merge request via a read-only bot token.
     fg = _forge.forge_from_env()
     if fg is None:
@@ -243,6 +249,7 @@ def bits_sign(args, parser):
   only_archs = None
   if getattr(args, "architectures", None):
     only_archs = [a for a in args.architectures.split(",") if a.strip()]
+
   # Signer: --sign-via-proxy (the security-proxy, gate token), else --key.
   sign_proxy = None
   if getattr(args, "signViaProxy", False):

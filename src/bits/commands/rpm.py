@@ -330,6 +330,7 @@ def bits_rpm(args, parser):
   if args.rpmSignKey:
     signed = run(["rpmsign", "--define", "_gpg_name " + args.rpmSignKey, "--addsign"] + rpms,
                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+
     # output: what rpmsign said
     sys.stderr.write("".join(l for l in signed.stderr.splitlines(True) if "GPG_TTY" not in l))
   if args.rpmRepo:

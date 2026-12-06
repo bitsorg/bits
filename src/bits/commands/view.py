@@ -25,6 +25,7 @@ import time
 import argparse
 
 READY_STAMP = ".bits_view_ready"
+
 # Client-built views are cached here (distinct from the published `Views/` tree).
 CLIENT_CACHE_SUBDIR = ".bits-view-cache"
 
@@ -224,6 +225,7 @@ def main(argv=None):
   if not args.gc_only:
     sys.stdout.write(collapse_exports(dict(os.environ), args.work_dir,
                                       args.arch, args.shell))
+
   # GC only touches the client cache; published views are managed by publishing.
   prune_views(os.path.join(args.work_dir, CLIENT_CACHE_SUBDIR, args.arch),
               args.ttl_days)

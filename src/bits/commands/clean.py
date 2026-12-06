@@ -41,6 +41,7 @@ def decide_clean(workDir, architecture, aggressiveCleanup):
   architecture are considered for deletion.
   """
   symlinksBuild = [os.readlink(x) for x in glob.glob("%s/BUILD/*-latest*" % workDir)]
+
   # $WORK_DIR/TMP should always be cleaned up. This does not happen only
   # in the case we run out of space while unpacking. INSTALLROOT is similar,
   # though it is not cleaned up automatically in case of build errors.
@@ -55,6 +56,7 @@ def decide_clean(workDir, architecture, aggressiveCleanup):
   allBuildStuff = glob.glob("%s/BUILD/*" % workDir)
   toDelete += [x for x in allBuildStuff
                if not path.islink(x) and basename(x) not in symlinksBuild]
+
   # Packages may be installed directly under <arch>/<pkg>/ (legacy layout)
   # or under <arch>/<family>/<pkg>/ (grouped layout).  We use a two-level
   # wildcard so that both layouts are discovered by a single glob pair.
@@ -111,6 +113,7 @@ def add_clean_arguments(subparsers, ctx):
   """`bits clean` — clean up the build area."""
   clean_parser = subparsers.add_parser("clean", help="clean up build area",
                                        description="Clean up the build area.")
+
   # Options for clean subcommand
   add_dry_run_help(clean_parser, "List what would be deleted, without deleting it.")
   ctx.architecture(clean_parser,

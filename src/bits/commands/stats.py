@@ -146,6 +146,7 @@ def collect(work_dir, arch=""):
         m["cpu_seconds"] = tm["cpu_seconds"]
         m["peak_threads"] = tm["peak_threads"]
         m["mem_per_thread"] = tm["mem_per_thread"]
+
         # Trace peaks are at least as accurate as the aggregated ones.
         m["peak_rss"] = max(m["peak_rss"], tm["peak_rss"])
         m["peak_cpu"] = max(m["peak_cpu"], tm["peak_cpu"])
@@ -159,8 +160,10 @@ def collect(work_dir, arch=""):
 
 # A build is "heavy" enough to be worth flagging only past this wall time.
 HEAVY_TIME_S = 120
+
 # Below this average core usage a heavy build is considered under-threaded.
 UNDERTHREADED_CORES = 1.5
+
 # Peak RSS above this fraction of RAM is an OOM risk under --builders.
 OOM_RSS_FRACTION = 0.5
 
@@ -171,6 +174,7 @@ def flags(resources, metrics):
   found = []
   for m in metrics:
     pkg = m["package"]
+
     # Under-threaded heavy build (needs avg_cpu from a trace).
     if (m["avg_cpu"] is not None and m["time"] >= HEAVY_TIME_S
             and cores(m["avg_cpu"]) < UNDERTHREADED_CORES):
@@ -178,6 +182,7 @@ def flags(resources, metrics):
           "%s ran %s using only %.1f cores on average -- the recipe is "
           "likely not building in parallel. Add `${JOBS:+-j$JOBS}` to its "
           "make/cmake --build step." % (pkg, human_time(m["time"]), cores(m["avg_cpu"]))))
+
     # OOM risk under parallel builds.
     if ram and m["peak_rss"] > ram * OOM_RSS_FRACTION:
       mb = max(1, m["peak_rss"] // (1024 * 1024))

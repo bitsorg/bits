@@ -45,6 +45,7 @@ def add_status_arguments(subparsers, ctx):
           "e.g. with --no-fetch-repos)."
       ),
   )
+
   # Options for the status subcommand
   status_parser.add_argument(
       "pkgname", metavar="PACKAGE", nargs="+",
@@ -232,6 +233,7 @@ def _emit_json(rows: List[dict], architecture: str) -> None:
 
 def bits_status(args, parser) -> None:
   """Resolve the dependency tree and report the build state of each package."""
+
   # Deferred heavy imports (build/run.py pulls in jinja2, analytics, etc.)
   from bits.build.run import (
       _apply_pip_build, _apply_source_mode, _pip_build, _source_mode,
@@ -277,6 +279,7 @@ def bits_status(args, parser) -> None:
         - frozenset(args.noDevel)
     )
     devel_pkgs = frozenset(buildOrder) & devel_candidates
+
     # Warn on case mismatches (mirroring build/run.py's die_on_error check)
     upper_candidates = {d.upper() for d in devel_candidates}
     upper_pkgs = {p for p in buildOrder if p.upper() in upper_candidates}
@@ -298,6 +301,7 @@ def bits_status(args, parser) -> None:
     else:
       _apply_source_mode(spec, source_mode)
     _apply_pip_build(spec, pip_build)
+
     # Initialise SCM (Sapling or Git)
     use_sapling = False
     if "source" in spec:
@@ -326,6 +330,7 @@ def bits_status(args, parser) -> None:
   remote_store_url = (getattr(args, "remoteStore", "")
                       or os.environ.get("BITS_REMOTE_STORE")
                       or os.environ.get("REMOTE_STORE") or "")
+
   # As in build: without a store from the command line or environment, the
   # one the defaults name (system: remote_store, ::rw for a writable one).
   if not remote_store_url and not getattr(args, "no_remote_store", False):
