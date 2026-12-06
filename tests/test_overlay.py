@@ -25,6 +25,20 @@ class TestOverlayDispatch(unittest.TestCase):
         self.assertEqual(rc, 0)
         m.assert_called_once_with(["-a", "x"])
 
+    def test_progress_lines_show_while_a_format_runs_and_the_level_comes_back(self):
+        import logging
+        from bits.log import logger
+        seen = []
+        before = logger.level
+        self.addCleanup(logger.setLevel, before)
+        for level in (logging.NOTSET, logging.ERROR, logging.DEBUG):
+            logger.setLevel(level)
+            with patch("bits.overlay.lcg.main",
+                       side_effect=lambda argv: seen.append(logger.level) or 0):
+                self.assertEqual(overlay.main(["lcg"]), 0)
+            self.assertEqual(logger.level, level)
+        self.assertEqual(seen, [logging.INFO, logging.INFO, logging.DEBUG])
+
     def test_external_plugin_via_env(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "myfmt.py"), "w") as fh:

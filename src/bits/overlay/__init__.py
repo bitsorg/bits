@@ -15,9 +15,12 @@ works without modifying bits core. A plugin is any module exposing
 """
 import importlib
 import importlib.util
+import logging
 import os
 import pkgutil
 import sys
+
+from bits.log import error, logger
 
 
 def _builtin_formats():
@@ -63,10 +66,16 @@ def main(argv=None):
     fmt, rest = argv[0], argv[1:]
     mod = _load_format(fmt)
     if mod is None or not hasattr(mod, "main"):
-        sys.stderr.write("bits overlay: unknown format %r\n" % fmt)
+        error("bits overlay: unknown format %r", fmt)
         _usage()
         return 2
-    return mod.main(rest)
+    # A format's progress lines (info) are shown while it runs, whatever the level was.
+    level = logger.level
+    logger.setLevel(min(level or logging.INFO, logging.INFO))
+    try:
+        return mod.main(rest)
+    finally:
+        logger.setLevel(level)
 
 
 if __name__ == "__main__":

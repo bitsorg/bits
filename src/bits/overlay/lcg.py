@@ -38,6 +38,7 @@ import json
 import os
 import sys
 
+from bits.log import error, info, warning
 from bits.view import build_view, view_env
 
 DESCRIPTION = "LCG release view: LCG_externals manifest over the built closure (+ a merged view with setup.sh, --build-view)"
@@ -185,17 +186,17 @@ def main(argv=None):
     records, warnings, errors = collect(
         args.work_dir, args.architecture,
         closure_of(args.closure) if args.closure else None)
-    for warning in warnings:
-        sys.stderr.write("lcg-view: warning: %s\n" % warning)
+    for note in warnings:
+        warning("lcg-view: %s", note)
     if errors:
         for err in errors:
-            sys.stderr.write("lcg-view: error: %s\n" % err)
-        sys.stderr.write("lcg-view: refusing to write a partial view (%d unreadable "
-                         ".meta.json) — the closure would be incomplete.\n" % len(errors))
+            error("lcg-view: %s", err)
+        error("lcg-view: refusing to write a partial view (%d unreadable "
+              ".meta.json) — the closure would be incomplete.", len(errors))
         return 1
     if not records:
-        sys.stderr.write("lcg-view: no installed packages with .meta.json under %s/%s\n"
-                         % (args.work_dir, args.architecture))
+        error("lcg-view: no installed packages with .meta.json under %s/%s",
+              args.work_dir, args.architecture)
         return 1
 
     lines = []
@@ -203,7 +204,7 @@ def main(argv=None):
         for name, (install_dir, meta) in records.items():
             lines.append(manifest_line(name, os.path.abspath(install_dir), meta))
     except ValueError as exc:
-        sys.stderr.write("lcg-view: error: %s\n" % exc)
+        error("lcg-view: %s", exc)
         return 1
     lines.sort()
 
@@ -219,11 +220,10 @@ def main(argv=None):
                       "# Kept present so find_package(LCG) keeps LCG_FOUND true.\n"
                       % args.platform)
     except OSError as exc:
-        sys.stderr.write("lcg-view: error: could not write the view under %s: %s\n"
-                         % (dest, exc))
+        error("lcg-view: could not write the view under %s: %s", dest, exc)
         return 1
 
-    sys.stderr.write("lcg-view: wrote %d packages to %s\n" % (len(lines), externals))
+    info("lcg-view: wrote %d packages to %s", len(lines), externals)
 
     if args.build_view:
         rc = _build_view_and_setup(records, args.build_view, args.lib_path_var)
@@ -246,12 +246,10 @@ def _build_view_and_setup(records, view_dir, lib_path_var):
     try:
         res = build_view(roots, view_dir)
     except OSError as exc:
-        sys.stderr.write("lcg-view: error: could not build the view under %s: %s\n"
-                         % (view_dir, exc))
+        error("lcg-view: could not build the view under %s: %s", view_dir, exc)
         return 1
     for path, winner, loser in res.get("conflicts", []):
-        sys.stderr.write("lcg-view: view conflict on %s: kept %s, dropped %s\n"
-                         % (path, winner, loser))
+        warning("lcg-view: view conflict on %s: kept %s, dropped %s", path, winner, loser)
     # Detect the Python site-packages minor version from the merged tree.
     python_mm = None
     for _libdir in ("lib", "lib64"):
@@ -276,8 +274,7 @@ def _build_view_and_setup(records, view_dir, lib_path_var):
         body.append("export %s=%s${%s:+:$%s}" % (var, _sh_squote(env[var]), var, var))
     _atomic_write(setup, "\n".join(body) + "\n")
     os.chmod(setup, 0o755)
-    sys.stderr.write("lcg-view: built view (%d links) + setup.sh at %s\n"
-                     % (len(res.get("linked", [])), view_dir))
+    info("lcg-view: built view (%d links) + setup.sh at %s", len(res.get("linked", [])), view_dir)
     return 0
 
 

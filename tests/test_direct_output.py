@@ -28,12 +28,9 @@ STDOUT = {
 }
 # print(file=sys.stderr) and sys.stderr.write() per file: the logger itself, the
 # entry points whose stderr a parent process reads, and tool output passed on.
-# overlay/ was not counted before the package had sub-packages: its `lcg-view:`
-# lines are messages and should use the logger.
 STDERR = {
   "commands/rpm.py": 2, "commands/use.py": 1, "cvmfs/catalog.py": 3, "cvmfs/publish.py": 1,
-  "cvmfs/stage_cmd.py": 18, "errors.py": 1, "log.py": 6, "overlay/__init__.py": 1,
-  "overlay/lcg.py": 10, "store/upload_cmd.py": 3,
+  "cvmfs/stage_cmd.py": 18, "errors.py": 1, "log.py": 6, "store/upload_cmd.py": 3,
 }
 
 
