@@ -76,24 +76,24 @@ _KEY_VALUE = r"([\w.-]+)([\"']?\s*[=:]\s*)"
 
 
 def _option_names_secret(run):
-    return _OPTION_KEYWORD.search(run, run.find("--") + 2) is not None
+  return _OPTION_KEYWORD.search(run, run.find("--") + 2) is not None
 
 
 def _keyed(run, key, value, names_secret):
-    """A function of a text: it with the *value* after each *key* (group 1: a whole
-    run of *run* characters, group 2: up to the value) that *names_secret* replaced.
-    The value is matched only then: a key's value is the next key's text (linear)."""
-    starting, here, value = re.compile(r"(?<!%s)%s" % (run, key)), re.compile(key), re.compile(value)
+  """A function of a text: it with the *value* after each *key* (group 1: a whole
+  run of *run* characters, group 2: up to the value) that *names_secret* replaced.
+  The value is matched only then: a key's value is the next key's text (linear)."""
+  starting, here, value = re.compile(r"(?<!%s)%s" % (run, key)), re.compile(key), re.compile(value)
 
-    def sub(text):
-        out, pos = [], 0
-        while (m := (pos and here.match(text, pos)) or starting.search(text, pos)):
-            v = value.match(text, m.end()) if names_secret(m.group(1)) else None
-            out += [text[pos:m.end()], "<redacted>"] if v else [text[pos:m.end()]]
-            pos = v.end() if v else m.end()
-        out.append(text[pos:])
-        return "".join(out)
-    return sub
+  def sub(text):
+    out, pos = [], 0
+    while (m := (pos and here.match(text, pos)) or starting.search(text, pos)):
+      v = value.match(text, m.end()) if names_secret(m.group(1)) else None
+      out += [text[pos:m.end()], "<redacted>"] if v else [text[pos:m.end()]]
+      pos = v.end() if v else m.end()
+    out.append(text[pos:])
+    return "".join(out)
+  return sub
 
 
 _redact_options = _keyed(r"[\w-]", _OPTION, r"\S+", _option_names_secret)
@@ -101,16 +101,16 @@ _redact_key_values = _keyed(r"[\w.-]", _KEY_VALUE, _VALUE, _KEYWORD.search)
 
 
 def _without_private_keys(text):
-    """*text* with each private key, from its BEGIN line to its END line, replaced."""
-    out, pos = [], 0
-    while (begin := _PEM_BEGIN.search(text, pos)):
-        end = _PEM_END.search(text, begin.end())
-        if end is None:
-            break
-        out += [text[pos:begin.start()], "<redacted-private-key>"]
-        pos = end.end()
-    out.append(text[pos:])
-    return "".join(out)
+  """*text* with each private key, from its BEGIN line to its END line, replaced."""
+  out, pos = [], 0
+  while (begin := _PEM_BEGIN.search(text, pos)):
+    end = _PEM_END.search(text, begin.end())
+    if end is None:
+      break
+    out += [text[pos:begin.start()], "<redacted-private-key>"]
+    pos = end.end()
+  out.append(text[pos:])
+  return "".join(out)
 
 
 _PEM_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
@@ -118,36 +118,36 @@ _PEM_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
 
 
 def redacted_tail(raw, cut=False):
-    """A log's tail as lines, cleaned and redacted as a whole (a secret across a
-    line break is still found), without a private key the tail cut in two: its end
-    at the start, or from its start at the end. *cut*: the tail began mid-line, whose
-    rest (perhaps a secret without its name) is left out."""
-    raw = raw or b""
-    if cut:
-        raw = raw[raw.find(b"\n") + 1:] if b"\n" in raw else b""
-    lines = redact("\n".join(clean(raw))).split("\n")
-    for i, ln in enumerate(lines):
-        if _PEM_BEGIN.search(ln):
-            break
-        if _PEM_END.search(ln):
-            lines = lines[i + 1:]
-            break
-    for i in range(len(lines) - 1, -1, -1):
-        if _PEM_END.search(lines[i]):
-            break
-        if _PEM_BEGIN.search(lines[i]):
-            lines = lines[:i] + ["[a private key, left out]"]
-            break
-    return lines
+  """A log's tail as lines, cleaned and redacted as a whole (a secret across a
+  line break is still found), without a private key the tail cut in two: its end
+  at the start, or from its start at the end. *cut*: the tail began mid-line, whose
+  rest (perhaps a secret without its name) is left out."""
+  raw = raw or b""
+  if cut:
+    raw = raw[raw.find(b"\n") + 1:] if b"\n" in raw else b""
+  lines = redact("\n".join(clean(raw))).split("\n")
+  for i, ln in enumerate(lines):
+    if _PEM_BEGIN.search(ln):
+      break
+    if _PEM_END.search(ln):
+      lines = lines[i + 1:]
+      break
+  for i in range(len(lines) - 1, -1, -1):
+    if _PEM_END.search(lines[i]):
+      break
+    if _PEM_BEGIN.search(lines[i]):
+      lines = lines[:i] + ["[a private key, left out]"]
+      break
+  return lines
 
 
 def redact(text):
-    """The text with credentials replaced: tokens of the known forms, auth
-    headers, URL user:password, key=value secrets, private keys."""
-    text = _without_private_keys(text)
-    for rx, repl in _SECRETS:
-        text = rx.sub(repl, text)
-    return _redact_key_values(_redact_options(text))
+  """The text with credentials replaced: tokens of the known forms, auth
+  headers, URL user:password, key=value secrets, private keys."""
+  text = _without_private_keys(text)
+  for rx, repl in _SECRETS:
+    text = rx.sub(repl, text)
+  return _redact_key_values(_redact_options(text))
 
 
 # --- parsing logs ---------------------------------------------------------------
@@ -170,47 +170,47 @@ _BLOCK_END = re.compile(r"^\s*(Environment:|Development Packages:|Next Steps|BUI
 
 
 def clean(raw):
-    """Log bytes as text lines: ANSI colours, GitLab section markers and progress
-    redraws (carriage returns) taken out."""
-    text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else raw
-    text = _SECTION.sub("", _ANSI.sub("", text))
-    return [_LEVEL.sub("", line.rstrip("\r").rsplit("\r", 1)[-1]) for line in text.split("\n")]
+  """Log bytes as text lines: ANSI colours, GitLab section markers and progress
+  redraws (carriage returns) taken out."""
+  text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else raw
+  text = _SECTION.sub("", _ANSI.sub("", text))
+  return [_LEVEL.sub("", line.rstrip("\r").rsplit("\r", 1)[-1]) for line in text.split("\n")]
 
 
 def parse(lines, before=40):
-    """[(package, version, excerpt, bits_version)] for each BUILD FAILED block in
-    the log lines; [] when there is none. The excerpt is bits' own "Error
-    excerpt" (to its next heading), else the lines just before the block."""
-    found = {}
-    for i, line in enumerate(lines):
-        m = _FAILED.search(line)
-        if not m:
-            continue
-        block, in_excerpt, bits_version = [], False, ""
-        for nxt in lines[i + 1:i + 400]:
-            if _FAILED.search(nxt):
-                break
-            v = _BITS_VERSION.match(nxt)
-            if v:
-                bits_version = v.group(1)
-            if nxt.strip().startswith("Error excerpt:"):
-                in_excerpt = True
-                continue
-            if in_excerpt and _BLOCK_END.match(nxt):
-                in_excerpt = False
-            if in_excerpt:
-                block.append(nxt)
-        excerpt = "\n".join(block).strip("\n") \
-            or "\n".join(lines[max(0, i - before):i]).strip("\n")
-        # A package reported twice (the run summary repeats it): the last one wins.
-        found[m.group(1)] = (m.group(1), m.group(2), excerpt, bits_version)
-    return list(found.values())
+  """[(package, version, excerpt, bits_version)] for each BUILD FAILED block in
+  the log lines; [] when there is none. The excerpt is bits' own "Error
+  excerpt" (to its next heading), else the lines just before the block."""
+  found = {}
+  for i, line in enumerate(lines):
+    m = _FAILED.search(line)
+    if not m:
+      continue
+    block, in_excerpt, bits_version = [], False, ""
+    for nxt in lines[i + 1:i + 400]:
+      if _FAILED.search(nxt):
+        break
+      v = _BITS_VERSION.match(nxt)
+      if v:
+        bits_version = v.group(1)
+      if nxt.strip().startswith("Error excerpt:"):
+        in_excerpt = True
+        continue
+      if in_excerpt and _BLOCK_END.match(nxt):
+        in_excerpt = False
+      if in_excerpt:
+        block.append(nxt)
+    excerpt = "\n".join(block).strip("\n") \
+        or "\n".join(lines[max(0, i - before):i]).strip("\n")
+    # A package reported twice (the run summary repeats it): the last one wins.
+    found[m.group(1)] = (m.group(1), m.group(2), excerpt, bits_version)
+  return list(found.values())
 
 
 def last_lines(lines, n=40):
-    """The job's last lines, without GitLab runner's own trailer."""
-    keep = [ln for ln in lines if ln.strip() and not _RUNNER.match(ln.strip())]
-    return "\n".join(keep[-n:])
+  """The job's last lines, without GitLab runner's own trailer."""
+  keep = [ln for ln in lines if ln.strip() and not _RUNNER.match(ln.strip())]
+  return "\n".join(keep[-n:])
 
 
 # --- fingerprints ---------------------------------------------------------------
@@ -232,43 +232,43 @@ _TAIL_HEAD = re.compile(r"^\s*Last \d+ lines of log")
 
 
 def normalize(line):
-    for rx, repl in _NORMALIZE:
-        line = rx.sub(repl, line)
-    return line.strip()
+  for rx, repl in _NORMALIZE:
+    line = rx.sub(repl, line)
+  return line.strip()
 
 
 def key_lines(excerpt, n=5):
-    """The lines a failure is recognised by: bits' matched error lines when the
-    excerpt has them (the tail varies from run to run), else its last lines;
-    normalised, consecutive repeats dropped, the last *n*."""
-    lines = excerpt.splitlines()
-    matched, in_matched = [], False
-    for ln in lines:
-        if _MATCHED_HEAD.match(ln):
-            in_matched = True
-            continue
-        if _TAIL_HEAD.match(ln):
-            in_matched = False
-            continue
-        if in_matched:
-            matched.append(ln)
-    # The real error lines first: with make -j, "make[N]: *** ... Error N" lines
-    # would otherwise push them out of the last n.
-    errs = [ln for ln in matched if re.search(r"(?i)error|undefined reference|fatal|traceback", ln)
-            and not re.search(r"make(\[\d+\])?: \*\*\*", ln)]
-    use = errs or matched or [ln for ln in lines if ln.strip()][-n:]
-    out = []
-    for ln in use:
-        k = normalize(ln)
-        if k and (not out or out[-1] != k):
-            out.append(k)
-    return out[-n:]
+  """The lines a failure is recognised by: bits' matched error lines when the
+  excerpt has them (the tail varies from run to run), else its last lines;
+  normalised, consecutive repeats dropped, the last *n*."""
+  lines = excerpt.splitlines()
+  matched, in_matched = [], False
+  for ln in lines:
+    if _MATCHED_HEAD.match(ln):
+      in_matched = True
+      continue
+    if _TAIL_HEAD.match(ln):
+      in_matched = False
+      continue
+    if in_matched:
+      matched.append(ln)
+  # The real error lines first: with make -j, "make[N]: *** ... Error N" lines
+  # would otherwise push them out of the last n.
+  errs = [ln for ln in matched if re.search(r"(?i)error|undefined reference|fatal|traceback", ln)
+          and not re.search(r"make(\[\d+\])?: \*\*\*", ln)]
+  use = errs or matched or [ln for ln in lines if ln.strip()][-n:]
+  out = []
+  for ln in use:
+    k = normalize(ln)
+    if k and (not out or out[-1] != k):
+      out.append(k)
+  return out[-n:]
 
 
 def fingerprint(package, excerpt, reason=""):
-    keys = key_lines(excerpt) or ["reason:" + (reason or "unknown")]
-    body = "\n".join([package or "-"] + keys)
-    return hashlib.sha256(body.encode()).hexdigest()[:16], keys
+  keys = key_lines(excerpt) or ["reason:" + (reason or "unknown")]
+  body = "\n".join([package or "-"] + keys)
+  return hashlib.sha256(body.encode()).hexdigest()[:16], keys
 
 
 # --- signatures -----------------------------------------------------------------
@@ -308,86 +308,86 @@ FIRST_SEEDS = 4
 
 
 def seed_signatures(conn):
-    """The seeds a database has not had yet (an admin can retire them; retired, they stay
-    so), then the issues they name. Returns how many were added."""
-    had = reconcile._kv_get(conn, "signatures.seeded") or "0"
-    had = FIRST_SEEDS if had == "1" else int(had)
-    new = SEEDS[had:]
-    with db.transaction(conn):
-        for pattern, cause, action, safe in new:
-            conn.execute("INSERT INTO signatures (pattern, cause, action, safe_to_retry, state,"
-                         " proposed_by, accepted_by, created_ms) VALUES (?,?,?,?, 'active',"
-                         " 'seed', 'seed', ?)", (pattern, cause, action, safe, db.now_ms()))
-        reconcile._kv_set(conn, "signatures.seeded", str(len(SEEDS)))
-    if new and had:
-        rematch(conn)
-    return len(new)
+  """The seeds a database has not had yet (an admin can retire them; retired, they stay
+  so), then the issues they name. Returns how many were added."""
+  had = reconcile._kv_get(conn, "signatures.seeded") or "0"
+  had = FIRST_SEEDS if had == "1" else int(had)
+  new = SEEDS[had:]
+  with db.transaction(conn):
+    for pattern, cause, action, safe in new:
+      conn.execute("INSERT INTO signatures (pattern, cause, action, safe_to_retry, state,"
+                   " proposed_by, accepted_by, created_ms) VALUES (?,?,?,?, 'active',"
+                   " 'seed', 'seed', ?)", (pattern, cause, action, safe, db.now_ms()))
+    reconcile._kv_set(conn, "signatures.seeded", str(len(SEEDS)))
+  if new and had:
+    rematch(conn)
+  return len(new)
 
 
 def _compiled(conn):
-    out = []
-    for s in conn.execute("SELECT * FROM signatures WHERE state = 'active' ORDER BY id"):
-        try:
-            out.append((s["id"], re.compile(s["pattern"])))
-        except re.error as exc:
-            log.warning("signature %s does not compile: %s", s["id"], exc)
-    return out
+  out = []
+  for s in conn.execute("SELECT * FROM signatures WHERE state = 'active' ORDER BY id"):
+    try:
+      out.append((s["id"], re.compile(s["pattern"])))
+    except re.error as exc:
+      log.warning("signature %s does not compile: %s", s["id"], exc)
+  return out
 
 
 def match(signatures, excerpt, reason):
-    """The id of the first active signature that matches, or None."""
-    text = "%s\nreason:%s" % (excerpt, reason or "")
-    for sid, rx in signatures:
-        if rx.search(text):
-            return sid
-    return None
+  """The id of the first active signature that matches, or None."""
+  text = "%s\nreason:%s" % (excerpt, reason or "")
+  for sid, rx in signatures:
+    if rx.search(text):
+      return sid
+  return None
 
 
 # --- recording ------------------------------------------------------------------
 
 def _record(conn, row, job, failure, signatures, issue_source="build"):
-    """Insert one failure and fold it into its issue; returns (issue_id, new)."""
-    package, version, excerpt, bits_version, source = failure
-    reason = job.get("failure_reason") or ""
-    excerpt = redact(excerpt)[-MAX_EXCERPT:]
-    fp, keys = fingerprint(package, excerpt, reason)
-    when = job.get("finished_at") or row["finished_at"] or row["updated_at"] or ""
-    with db.transaction(conn):
-        if conn.execute("SELECT 1 FROM failures WHERE job_id = ? AND package = ?",
-                        (job["id"], package)).fetchone():
-            return None, False
-        issue = conn.execute("SELECT * FROM issues WHERE fingerprint = ?", (fp,)).fetchone()
-        new = issue is None
-        if new:
-            title = keys[0] if keys else ("reason: " + (reason or "unknown"))
-            cur = conn.execute(
-                "INSERT INTO issues (fingerprint, package, title, excerpt, first_seen, last_seen,"
-                " count, communities, platforms, signature_id, created_ms, source)"
-                " VALUES (?,?,?,?,?,?,0,'[]','[]',?,?,?)",
-                (fp, package, title[:300], excerpt, when, when,
-                 match(signatures, excerpt, reason), db.now_ms(), issue_source))
-            issue = conn.execute("SELECT * FROM issues WHERE id = ?", (cur.lastrowid,)).fetchone()
-        comms = sorted(set(json.loads(issue["communities"])) | ({row["community"]} - {""}))
-        plats = sorted(set(json.loads(issue["platforms"])) | ({row["platform"]} - {""}))
-        conn.execute("UPDATE issues SET count = count + 1, communities = ?, platforms = ?,"
-                     " first_seen = min(first_seen, ?), last_seen = max(last_seen, ?)"
-                     " WHERE id = ?", (json.dumps(comms), json.dumps(plats), when, when,
-                                       issue["id"]))
-        conn.execute(
-            "INSERT INTO failures (job_id, pipeline_id, package, version, community, platform,"
-            " job_name, failure_reason, runner, bits_version, excerpt, source, log_url, failed_at,"
-            " fingerprint, issue_id, recorded_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (job["id"], row["id"], package, version, row["community"], row["platform"],
-             job.get("name") or "", reason, job.get("runner") or "", bits_version, excerpt,
-             source, job.get("web_url") or "", when, fp, issue["id"], db.now_ms()))
-        if new:
-            events.append(conn, "issue.opened", "issue:%d" % issue["id"], events.WORKER,
-                          {"issue": issue["id"], "package": package, "community": row["community"],
-                           "title": issue["title"], "signature": issue["signature_id"]})
-        events.append(conn, "failure.recorded", "pipeline:%d" % row["id"], events.WORKER,
-                      {"pipeline": row["id"], "job": job["id"], "package": package,
-                       "community": row["community"], "issue": issue["id"], "source": source})
-    return issue["id"], new
+  """Insert one failure and fold it into its issue; returns (issue_id, new)."""
+  package, version, excerpt, bits_version, source = failure
+  reason = job.get("failure_reason") or ""
+  excerpt = redact(excerpt)[-MAX_EXCERPT:]
+  fp, keys = fingerprint(package, excerpt, reason)
+  when = job.get("finished_at") or row["finished_at"] or row["updated_at"] or ""
+  with db.transaction(conn):
+    if conn.execute("SELECT 1 FROM failures WHERE job_id = ? AND package = ?",
+                    (job["id"], package)).fetchone():
+      return None, False
+    issue = conn.execute("SELECT * FROM issues WHERE fingerprint = ?", (fp,)).fetchone()
+    new = issue is None
+    if new:
+      title = keys[0] if keys else ("reason: " + (reason or "unknown"))
+      cur = conn.execute(
+          "INSERT INTO issues (fingerprint, package, title, excerpt, first_seen, last_seen,"
+          " count, communities, platforms, signature_id, created_ms, source)"
+          " VALUES (?,?,?,?,?,?,0,'[]','[]',?,?,?)",
+          (fp, package, title[:300], excerpt, when, when,
+           match(signatures, excerpt, reason), db.now_ms(), issue_source))
+      issue = conn.execute("SELECT * FROM issues WHERE id = ?", (cur.lastrowid,)).fetchone()
+    comms = sorted(set(json.loads(issue["communities"])) | ({row["community"]} - {""}))
+    plats = sorted(set(json.loads(issue["platforms"])) | ({row["platform"]} - {""}))
+    conn.execute("UPDATE issues SET count = count + 1, communities = ?, platforms = ?,"
+                 " first_seen = min(first_seen, ?), last_seen = max(last_seen, ?)"
+                 " WHERE id = ?", (json.dumps(comms), json.dumps(plats), when, when,
+                                   issue["id"]))
+    conn.execute(
+        "INSERT INTO failures (job_id, pipeline_id, package, version, community, platform,"
+        " job_name, failure_reason, runner, bits_version, excerpt, source, log_url, failed_at,"
+        " fingerprint, issue_id, recorded_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (job["id"], row["id"], package, version, row["community"], row["platform"],
+         job.get("name") or "", reason, job.get("runner") or "", bits_version, excerpt,
+         source, job.get("web_url") or "", when, fp, issue["id"], db.now_ms()))
+    if new:
+      events.append(conn, "issue.opened", "issue:%d" % issue["id"], events.WORKER,
+                    {"issue": issue["id"], "package": package, "community": row["community"],
+                     "title": issue["title"], "signature": issue["signature_id"]})
+    events.append(conn, "failure.recorded", "pipeline:%d" % row["id"], events.WORKER,
+                  {"pipeline": row["id"], "job": job["id"], "package": package,
+                   "community": row["community"], "issue": issue["id"], "source": source})
+  return issue["id"], new
 
 
 # --- certification ---------------------------------------------------------------
@@ -395,304 +395,304 @@ CERTIFIED_SET = "certified-set"          # the package of a failure that is no o
 
 
 def certify_job_id(key):
-    """The job of a certification failure, which no CI job had: negative, from *key*,
-    so one failure is recorded once."""
-    return -int(hashlib.sha256(key.encode()).hexdigest()[:13], 16)
+  """The job of a certification failure, which no CI job had: negative, from *key*,
+  so one failure is recorded once."""
+  return -int(hashlib.sha256(key.encode()).hexdigest()[:13], 16)
 
 
 def record_certification(conn, key, pipeline, package, excerpt, reason, platform="", community="",
                          when_ms=None):
-    """A certification failure (*reason* certify:<what>) at *when_ms* as a failure of its
-    build's pipeline, or of pipeline 0 (package certified-set: no one build's), once per
-    *key*. Its issue's source is 'certify'; *community*: one of pipeline 0's. Returns
-    (issue_id, new), (None, False) when recorded already."""
-    pid = int(pipeline or 0)
-    p = conn.execute("SELECT * FROM pipelines WHERE id = ?", (pid,)).fetchone()
-    if p is None or not pid:                     # no build of ours to name
-        pid, package = 0, CERTIFIED_SET
-        p = conn.execute("SELECT * FROM pipelines WHERE id = 0").fetchone()
-    package = package or (p["package"] if pid else "") or "certification"
-    if conn.execute("SELECT 1 FROM failures WHERE job_id = ? AND package = ?",
-                    (certify_job_id(key), package)).fetchone():
-        return None, False                       # (no write lock, no signatures compiled)
-    at = datetime.datetime.fromtimestamp((when_ms or db.now_ms()) / 1000, tz=datetime.timezone.utc)
-    when = at.strftime("%Y-%m-%dT%H:%M:%SZ")
-    row = {"id": pid, "community": (p["community"] if pid else community or "").lower(),
-           "platform": platform or p["platform"], "finished_at": when, "updated_at": when}
-    job = {"id": certify_job_id(key), "name": "certify", "failure_reason": reason,
-           "finished_at": when, "web_url": p["web_url"]}
-    return _record(conn, row, job, (package, p["version"] if pid else "", excerpt, "", "certify"),
-                   _compiled(conn), "certify")
+  """A certification failure (*reason* certify:<what>) at *when_ms* as a failure of its
+  build's pipeline, or of pipeline 0 (package certified-set: no one build's), once per
+  *key*. Its issue's source is 'certify'; *community*: one of pipeline 0's. Returns
+  (issue_id, new), (None, False) when recorded already."""
+  pid = int(pipeline or 0)
+  p = conn.execute("SELECT * FROM pipelines WHERE id = ?", (pid,)).fetchone()
+  if p is None or not pid:                     # no build of ours to name
+    pid, package = 0, CERTIFIED_SET
+    p = conn.execute("SELECT * FROM pipelines WHERE id = 0").fetchone()
+  package = package or (p["package"] if pid else "") or "certification"
+  if conn.execute("SELECT 1 FROM failures WHERE job_id = ? AND package = ?",
+                  (certify_job_id(key), package)).fetchone():
+    return None, False                       # (no write lock, no signatures compiled)
+  at = datetime.datetime.fromtimestamp((when_ms or db.now_ms()) / 1000, tz=datetime.timezone.utc)
+  when = at.strftime("%Y-%m-%dT%H:%M:%SZ")
+  row = {"id": pid, "community": (p["community"] if pid else community or "").lower(),
+         "platform": platform or p["platform"], "finished_at": when, "updated_at": when}
+  job = {"id": certify_job_id(key), "name": "certify", "failure_reason": reason,
+         "finished_at": when, "web_url": p["web_url"]}
+  return _record(conn, row, job, (package, p["version"] if pid else "", excerpt, "", "certify"),
+                 _compiled(conn), "certify")
 
 
 def shown_excerpt(f, reasons):
-    """A failure's excerpt as its reader may see it: a certification's text only for an
-    overall admin (*reasons*), as /ops/certify gives it (it can hold internal errors)."""
-    if reasons or f["source"] != "certify":
-        return f["excerpt"]
-    return "%s: the reason is shown to overall admins" % f["failure_reason"]
+  """A failure's excerpt as its reader may see it: a certification's text only for an
+  overall admin (*reasons*), as /ops/certify gives it (it can hold internal errors)."""
+  if reasons or f["source"] != "certify":
+    return f["excerpt"]
+  return "%s: the reason is shown to overall admins" % f["failure_reason"]
 
 
 def _failures_of(reader, row, job):
-    """[(package, version, excerpt, bits_version, source)] for one failed job."""
-    raw = reader.job_log_tail(job["id"], LOG_TAIL) or b""
-    lines = clean(raw)
-    source = "log"
-    found = parse(lines)
-    truncated = any(_TRUNCATED in ln for ln in lines[-50:])
-    if not found and (truncated or job.get("stage") == "build"):
-        try:
-            art = reader.job_artifact_tail(job["id"], ARTIFACT, LOG_TAIL)
-        except Exception as exc:          # the log is still something
-            log.warning("artifact %s of job %s: %s", ARTIFACT, job["id"], exc)
-            art = None
-        if art:
-            alines = clean(art)
-            afound = parse(alines)
-            if afound or truncated:
-                lines, found, source = alines, afound, "artifact"
-    if found:
-        return [(pkg, ver, ex, bv, source) for pkg, ver, ex, bv in found]
-    has_text = any(ln.strip() for ln in lines)
-    return [(row["package"], row["version"], last_lines(lines), "", source if has_text else "none")]
+  """[(package, version, excerpt, bits_version, source)] for one failed job."""
+  raw = reader.job_log_tail(job["id"], LOG_TAIL) or b""
+  lines = clean(raw)
+  source = "log"
+  found = parse(lines)
+  truncated = any(_TRUNCATED in ln for ln in lines[-50:])
+  if not found and (truncated or job.get("stage") == "build"):
+    try:
+      art = reader.job_artifact_tail(job["id"], ARTIFACT, LOG_TAIL)
+    except Exception as exc:          # the log is still something
+      log.warning("artifact %s of job %s: %s", ARTIFACT, job["id"], exc)
+      art = None
+    if art:
+      alines = clean(art)
+      afound = parse(alines)
+      if afound or truncated:
+        lines, found, source = alines, afound, "artifact"
+  if found:
+    return [(pkg, ver, ex, bv, source) for pkg, ver, ex, bv in found]
+  has_text = any(ln.strip() for ln in lines)
+  return [(row["package"], row["version"], last_lines(lines), "", source if has_text else "none")]
 
 
 def collect(conn, reader, budget=COLLECT_PER_PASS):
-    """Record the failures of failed build pipelines not collected yet. Returns
-    how many were recorded. One pipeline whose logs cannot be read is tried
-    again after RETRY_MS and does not hold up the others."""
-    now = db.now_ms()
-    rows = conn.execute(
-        "SELECT * FROM pipelines WHERE is_build = 1 AND outcome = 'failed' AND"
-        " (collected_ms = 0 OR (collected_ms < 0 AND -collected_ms <= ?))"
-        " ORDER BY id DESC LIMIT ?", (now - RETRY_MS, budget)).fetchall()
-    signatures = _compiled(conn)
-    recorded = 0
-    for row in rows:
-        jobs = json.loads(row["jobs"] or "[]")
-        latest = {}
-        for j in jobs:
-            k = (j.get("stage"), j.get("name"))
-            if k not in latest or j.get("id", 0) > latest[k].get("id", 0):
-                latest[k] = j
-        failed = [j for j in latest.values()
-                  if j.get("status") == "failed" and not j.get("allow_failure")]
-        if not failed:
-            # Failed with no failed job to read (deleted, stale, canceled by
-            # GitLab): one record for the pipeline itself.
-            failed = [{"id": -row["id"], "name": "(pipeline)", "stage": "",
-                       "failure_reason": "pipeline:%s" % (row["gl_status"] or "unknown"),
-                       "web_url": row["web_url"], "_no_log": True}]
-        try:
-            for job in failed:
-                if conn.execute("SELECT 1 FROM failures WHERE job_id = ?",
-                                (job["id"],)).fetchone():
-                    continue
-                found = ([(row["package"], row["version"], "", "", "none")]
-                         if job.get("_no_log") else _failures_of(reader, row, job))
-                for f in found:
-                    issue_id, _new = _record(conn, row, job, f, signatures)
-                    recorded += issue_id is not None
-            mark = db.now_ms()
-        except Exception as exc:
-            # Tried again every RETRY_MS, for a day after the pipeline settled.
-            gave_up = row["checked_ms"] and row["checked_ms"] < now - GIVE_UP_MS
-            log.warning("failures of pipeline %s: %s%s", row["id"], exc,
-                        " (giving up)" if gave_up else "")
-            mark = db.now_ms() if gave_up else -db.now_ms()
-        with db.transaction(conn):
-            # Not over a reset reconcile made meanwhile (a job failed later): collected again.
-            conn.execute("UPDATE pipelines SET collected_ms = ? WHERE id = ? AND collected_ms = ?",
-                         (mark, row["id"], row["collected_ms"]))
-    return recorded
+  """Record the failures of failed build pipelines not collected yet. Returns
+  how many were recorded. One pipeline whose logs cannot be read is tried
+  again after RETRY_MS and does not hold up the others."""
+  now = db.now_ms()
+  rows = conn.execute(
+      "SELECT * FROM pipelines WHERE is_build = 1 AND outcome = 'failed' AND"
+      " (collected_ms = 0 OR (collected_ms < 0 AND -collected_ms <= ?))"
+      " ORDER BY id DESC LIMIT ?", (now - RETRY_MS, budget)).fetchall()
+  signatures = _compiled(conn)
+  recorded = 0
+  for row in rows:
+    jobs = json.loads(row["jobs"] or "[]")
+    latest = {}
+    for j in jobs:
+      k = (j.get("stage"), j.get("name"))
+      if k not in latest or j.get("id", 0) > latest[k].get("id", 0):
+        latest[k] = j
+    failed = [j for j in latest.values()
+              if j.get("status") == "failed" and not j.get("allow_failure")]
+    if not failed:
+      # Failed with no failed job to read (deleted, stale, canceled by
+      # GitLab): one record for the pipeline itself.
+      failed = [{"id": -row["id"], "name": "(pipeline)", "stage": "",
+                 "failure_reason": "pipeline:%s" % (row["gl_status"] or "unknown"),
+                 "web_url": row["web_url"], "_no_log": True}]
+    try:
+      for job in failed:
+        if conn.execute("SELECT 1 FROM failures WHERE job_id = ?",
+                        (job["id"],)).fetchone():
+          continue
+        found = ([(row["package"], row["version"], "", "", "none")]
+                 if job.get("_no_log") else _failures_of(reader, row, job))
+        for f in found:
+          issue_id, _new = _record(conn, row, job, f, signatures)
+          recorded += issue_id is not None
+      mark = db.now_ms()
+    except Exception as exc:
+      # Tried again every RETRY_MS, for a day after the pipeline settled.
+      gave_up = row["checked_ms"] and row["checked_ms"] < now - GIVE_UP_MS
+      log.warning("failures of pipeline %s: %s%s", row["id"], exc,
+                  " (giving up)" if gave_up else "")
+      mark = db.now_ms() if gave_up else -db.now_ms()
+    with db.transaction(conn):
+      # Not over a reset reconcile made meanwhile (a job failed later): collected again.
+      conn.execute("UPDATE pipelines SET collected_ms = ? WHERE id = ? AND collected_ms = ?",
+                   (mark, row["id"], row["collected_ms"]))
+  return recorded
 
 
 def rematch(conn):
-    """Give issues without a cause the first active signature that matches one
-    of their failures (after signatures change). Returns how many were named."""
-    signatures = _compiled(conn)
-    named = 0
-    for issue in conn.execute("SELECT id FROM issues WHERE signature_id IS NULL").fetchall():
-        for f in conn.execute(  # a build issue's last failures, a store issue's last problems
-                "SELECT * FROM (SELECT excerpt, failure_reason FROM failures WHERE issue_id = ?"
-                " ORDER BY id DESC LIMIT 5) UNION ALL SELECT * FROM (SELECT message, 'store:' || kind"
-                " FROM store_problems WHERE issue_id = ? ORDER BY id DESC LIMIT 5)",
-                (issue["id"], issue["id"])).fetchall():
-            sid = match(signatures, f["excerpt"], f["failure_reason"])
-            if sid:
-                with db.transaction(conn):
-                    conn.execute("UPDATE issues SET signature_id = ? WHERE id = ?",
-                                 (sid, issue["id"]))
-                named += 1
-                break
-    return named
+  """Give issues without a cause the first active signature that matches one
+  of their failures (after signatures change). Returns how many were named."""
+  signatures = _compiled(conn)
+  named = 0
+  for issue in conn.execute("SELECT id FROM issues WHERE signature_id IS NULL").fetchall():
+    for f in conn.execute(  # a build issue's last failures, a store issue's last problems
+            "SELECT * FROM (SELECT excerpt, failure_reason FROM failures WHERE issue_id = ?"
+            " ORDER BY id DESC LIMIT 5) UNION ALL SELECT * FROM (SELECT message, 'store:' || kind"
+            " FROM store_problems WHERE issue_id = ? ORDER BY id DESC LIMIT 5)",
+            (issue["id"], issue["id"])).fetchall():
+      sid = match(signatures, f["excerpt"], f["failure_reason"])
+      if sid:
+        with db.transaction(conn):
+          conn.execute("UPDATE issues SET signature_id = ? WHERE id = ?",
+                       (sid, issue["id"]))
+        named += 1
+        break
+  return named
 
 
 # --- backfill -------------------------------------------------------------------
 
 def backfill(conn, reader, days, lookback_days=7.0, budget=BACKFILL_PER_PASS):
-    """Record a page of older failed pipelines (newest first), until *days* back
-    or GitLab has no more. They are then settled and collected like any other.
-    Returns how many were read; 0 when done or off."""
-    if not days:
-        return 0
-    if reconcile._kv_get(conn, "backfill.done") == "1":
-        if days <= float(reconcile._kv_get(conn, "backfill.days", "0") or 0):
-            return 0
-        with db.transaction(conn):        # asked for more: carry on from where it stopped
-            reconcile._kv_set(conn, "backfill.done", "0")
-    floor = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
-    start = reconcile._kv_get(conn, "backfill.before")
-    if start is None:                   # where discovery started: it has everything newer
-        start = reconcile._iso(datetime.datetime.now(datetime.timezone.utc)
-                               - datetime.timedelta(days=lookback_days))
-    before = reconcile._when(start)
-    page = int(reconcile._kv_get(conn, "backfill.page", "1") or 1)
-    got = reader.list_pipelines_before(reconcile._iso(before), page=page, per_page=budget)
-    for p in got:
-        if p.get("source") in reconcile.BUILD_SOURCES:
-            reconcile.record_pipeline(conn, reader, p)
-    oldest = min((reconcile._when(p.get("updated_at")) for p in got
-                  if reconcile._when(p.get("updated_at"))), default=None)
-    with db.transaction(conn):
-        if len(got) < budget or (oldest is not None and oldest < floor):
-            reconcile._kv_set(conn, "backfill.done", "1")
-            reconcile._kv_set(conn, "backfill.days", str(days))
-            events.append(conn, "backfill.done", "worker", events.WORKER,
-                          {"days": days, "before": reconcile._iso(before)})
-        elif oldest is not None:
-            nxt = oldest + datetime.timedelta(seconds=1)
-            if nxt < before:
-                reconcile._kv_set(conn, "backfill.before", reconcile._iso(nxt))
-                reconcile._kv_set(conn, "backfill.page", "1")
-            else:                       # a page of one second: the next page of it
-                reconcile._kv_set(conn, "backfill.before", reconcile._iso(before))
-                reconcile._kv_set(conn, "backfill.page", str(page + 1))
-    return len(got)
+  """Record a page of older failed pipelines (newest first), until *days* back
+  or GitLab has no more. They are then settled and collected like any other.
+  Returns how many were read; 0 when done or off."""
+  if not days:
+    return 0
+  if reconcile._kv_get(conn, "backfill.done") == "1":
+    if days <= float(reconcile._kv_get(conn, "backfill.days", "0") or 0):
+      return 0
+    with db.transaction(conn):        # asked for more: carry on from where it stopped
+      reconcile._kv_set(conn, "backfill.done", "0")
+  floor = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+  start = reconcile._kv_get(conn, "backfill.before")
+  if start is None:                   # where discovery started: it has everything newer
+    start = reconcile._iso(datetime.datetime.now(datetime.timezone.utc)
+                           - datetime.timedelta(days=lookback_days))
+  before = reconcile._when(start)
+  page = int(reconcile._kv_get(conn, "backfill.page", "1") or 1)
+  got = reader.list_pipelines_before(reconcile._iso(before), page=page, per_page=budget)
+  for p in got:
+    if p.get("source") in reconcile.BUILD_SOURCES:
+      reconcile.record_pipeline(conn, reader, p)
+  oldest = min((reconcile._when(p.get("updated_at")) for p in got
+                if reconcile._when(p.get("updated_at"))), default=None)
+  with db.transaction(conn):
+    if len(got) < budget or (oldest is not None and oldest < floor):
+      reconcile._kv_set(conn, "backfill.done", "1")
+      reconcile._kv_set(conn, "backfill.days", str(days))
+      events.append(conn, "backfill.done", "worker", events.WORKER,
+                    {"days": days, "before": reconcile._iso(before)})
+    elif oldest is not None:
+      nxt = oldest + datetime.timedelta(seconds=1)
+      if nxt < before:
+        reconcile._kv_set(conn, "backfill.before", reconcile._iso(nxt))
+        reconcile._kv_set(conn, "backfill.page", "1")
+      else:                       # a page of one second: the next page of it
+        reconcile._kv_set(conn, "backfill.before", reconcile._iso(before))
+        reconcile._kv_set(conn, "backfill.page", str(page + 1))
+  return len(got)
 
 
 # --- reads for the API ----------------------------------------------------------
 
 def _issue_public(r, sig=None):
-    out = {"issue": r["id"], "source": r["source"], "package": r["package"], "title": r["title"],
-           "excerpt": r["excerpt"], "first_seen": r["first_seen"], "last_seen": r["last_seen"],
-           "count": r["count"], "communities": json.loads(r["communities"]),
-           "platforms": json.loads(r["platforms"]), "status": r["status"]}
-    out["signature"] = ({"id": sig["id"], "cause": sig["cause"], "action": sig["action"],
-                         "safe_to_retry": bool(sig["safe_to_retry"])} if sig else None)
-    return out
+  out = {"issue": r["id"], "source": r["source"], "package": r["package"], "title": r["title"],
+         "excerpt": r["excerpt"], "first_seen": r["first_seen"], "last_seen": r["last_seen"],
+         "count": r["count"], "communities": json.loads(r["communities"]),
+         "platforms": json.loads(r["platforms"]), "status": r["status"]}
+  out["signature"] = ({"id": sig["id"], "cause": sig["cause"], "action": sig["action"],
+                       "safe_to_retry": bool(sig["safe_to_retry"])} if sig else None)
+  return out
 
 
 def _failure_public(f):
-    return {"failure": f["id"], "job": f["job_id"], "pipeline": f["pipeline_id"],
-            "package": f["package"], "version": f["version"], "community": f["community"],
-            "platform": f["platform"], "job_name": f["job_name"],
-            "failure_reason": f["failure_reason"], "runner": f["runner"],
-            "bits_version": f["bits_version"], "source": f["source"], "log_url": f["log_url"],
-            "failed_at": f["failed_at"], "issue": f["issue_id"]}
+  return {"failure": f["id"], "job": f["job_id"], "pipeline": f["pipeline_id"],
+          "package": f["package"], "version": f["version"], "community": f["community"],
+          "platform": f["platform"], "job_name": f["job_name"],
+          "failure_reason": f["failure_reason"], "runner": f["runner"],
+          "bits_version": f["bits_version"], "source": f["source"], "log_url": f["log_url"],
+          "failed_at": f["failed_at"], "issue": f["issue_id"]}
 
 
 def _sig(conn, sid):
-    return conn.execute("SELECT * FROM signatures WHERE id = ?", (sid,)).fetchone() if sid else None
+  return conn.execute("SELECT * FROM signatures WHERE id = ?", (sid,)).fetchone() if sid else None
 
 
 def _in(communities, column):
-    names = sorted(communities)
-    return " AND %s IN (%s)" % (column, ",".join("?" * len(names))), names
+  names = sorted(communities)
+  return " AND %s IN (%s)" % (column, ",".join("?" * len(names))), names
 
 
 def _scoped(conn, out, issue_id, communities, reasons=False):
-    """An issue as a community admin sees it: counts, where, and the excerpt
-    from their own communities' failures only (see shown_excerpt)."""
-    clause, names = _in(communities, "community")
-    occ = conn.execute("SELECT * FROM failures WHERE issue_id = ?%s ORDER BY id DESC" % clause,
-                       [issue_id] + names).fetchall()
-    if not occ:
-        return None
-    when = [f["failed_at"] for f in occ if f["failed_at"]]
-    excerpt = shown_excerpt(occ[0], reasons)
-    keys = key_lines(excerpt)
-    out.update(count=len(occ), excerpt=excerpt,
-               communities=sorted({f["community"] for f in occ} - {""}),
-               platforms=sorted({f["platform"] for f in occ} - {""}),
-               first_seen=min(when) if when else out["first_seen"],
-               last_seen=max(when) if when else out["last_seen"],
-               title=(keys[0] if keys else out["title"])[:300])
-    return occ
+  """An issue as a community admin sees it: counts, where, and the excerpt
+  from their own communities' failures only (see shown_excerpt)."""
+  clause, names = _in(communities, "community")
+  occ = conn.execute("SELECT * FROM failures WHERE issue_id = ?%s ORDER BY id DESC" % clause,
+                     [issue_id] + names).fetchall()
+  if not occ:
+    return None
+  when = [f["failed_at"] for f in occ if f["failed_at"]]
+  excerpt = shown_excerpt(occ[0], reasons)
+  keys = key_lines(excerpt)
+  out.update(count=len(occ), excerpt=excerpt,
+             communities=sorted({f["community"] for f in occ} - {""}),
+             platforms=sorted({f["platform"] for f in occ} - {""}),
+             first_seen=min(when) if when else out["first_seen"],
+             last_seen=max(when) if when else out["last_seen"],
+             title=(keys[0] if keys else out["title"])[:300])
+  return occ
 
 
 def list_issues(conn, communities=None, package=None, limit=100, reasons=None):
-    """Issues seen in the given communities (None = all), last seen first. For a
-    scoped caller every field is from their communities' failures only."""
-    q, args = "SELECT * FROM issues i WHERE 1=1", []
-    if communities is not None:
-        if not communities:
-            return []
-        clause, names = _in(communities, "f.community")
-        q += " AND EXISTS (SELECT 1 FROM failures f WHERE f.issue_id = i.id%s)" % clause
-        args.extend(names)
-    if package:
-        q += " AND package = ?"
-        args.append(package)
-    q += " ORDER BY last_seen DESC, id DESC LIMIT ?"
-    args.append(max(1, min(int(limit), 500)))
-    out = []
-    for r in conn.execute(q, args).fetchall():
-        d = _issue_public(r, _sig(conn, r["signature_id"]))
-        if communities is not None and _scoped(conn, d, r["id"], communities, reasons) is None:
-            continue
-        out.append(d)
-    return out
+  """Issues seen in the given communities (None = all), last seen first. For a
+  scoped caller every field is from their communities' failures only."""
+  q, args = "SELECT * FROM issues i WHERE 1=1", []
+  if communities is not None:
+    if not communities:
+      return []
+    clause, names = _in(communities, "f.community")
+    q += " AND EXISTS (SELECT 1 FROM failures f WHERE f.issue_id = i.id%s)" % clause
+    args.extend(names)
+  if package:
+    q += " AND package = ?"
+    args.append(package)
+  q += " ORDER BY last_seen DESC, id DESC LIMIT ?"
+  args.append(max(1, min(int(limit), 500)))
+  out = []
+  for r in conn.execute(q, args).fetchall():
+    d = _issue_public(r, _sig(conn, r["signature_id"]))
+    if communities is not None and _scoped(conn, d, r["id"], communities, reasons) is None:
+      continue
+    out.append(d)
+  return out
 
 
 def get_issue(conn, issue_id, communities=None, limit=50, reasons=None):
-    r = conn.execute("SELECT * FROM issues WHERE id = ?", (int(issue_id),)).fetchone()
-    if r is None:
-        return None
-    out = _issue_public(r, _sig(conn, r["signature_id"]))
-    if communities is not None:
-        if not communities:
-            return None
-        occ = _scoped(conn, out, r["id"], communities, reasons)
-        if occ is None:
-            return None
-        occ = occ[:int(limit)]
-    else:
-        occ = conn.execute("SELECT * FROM failures WHERE issue_id = ? ORDER BY id DESC LIMIT ?",
-                           (r["id"], int(limit))).fetchall()
-    out["failures"] = [_failure_public(f) for f in occ]
-    if r["source"] == "store":   # overall callers only: no community has its failures
-        out["problems"] = [{k: p[k] for k in ("level", "kind", "subject", "message", "count")}
-                           | {"first_seen": p["first_ms"], "last_seen": p["last_ms"]}
-                           for p in conn.execute("SELECT * FROM store_problems WHERE issue_id = ?"
-                                                 " ORDER BY last_ms DESC LIMIT ?", (r["id"], int(limit)))]
-    return out
+  r = conn.execute("SELECT * FROM issues WHERE id = ?", (int(issue_id),)).fetchone()
+  if r is None:
+    return None
+  out = _issue_public(r, _sig(conn, r["signature_id"]))
+  if communities is not None:
+    if not communities:
+      return None
+    occ = _scoped(conn, out, r["id"], communities, reasons)
+    if occ is None:
+      return None
+    occ = occ[:int(limit)]
+  else:
+    occ = conn.execute("SELECT * FROM failures WHERE issue_id = ? ORDER BY id DESC LIMIT ?",
+                       (r["id"], int(limit))).fetchall()
+  out["failures"] = [_failure_public(f) for f in occ]
+  if r["source"] == "store":   # overall callers only: no community has its failures
+    out["problems"] = [{k: p[k] for k in ("level", "kind", "subject", "message", "count")}
+                       | {"first_seen": p["first_ms"], "last_seen": p["last_ms"]}
+                       for p in conn.execute("SELECT * FROM store_problems WHERE issue_id = ?"
+                                             " ORDER BY last_ms DESC LIMIT ?", (r["id"], int(limit)))]
+  return out
 
 
 def list_failures(conn, communities=None, pipeline=None, limit=100, reasons=None):
-    q, args = "SELECT * FROM failures WHERE 1=1", []
-    if communities is not None:
-        if not communities:
-            return []
-        clause, names = _in(communities, "community")
-        q += clause
-        args.extend(names)
-    if pipeline is not None:
-        q += " AND pipeline_id = ?"
-        args.append(int(pipeline))
-    q += " ORDER BY id DESC LIMIT ?"
-    args.append(max(1, min(int(limit), 500)))
-    out = []
-    for f in conn.execute(q, args):
-        d = _failure_public(f)
-        d["excerpt"] = shown_excerpt(f, communities is None if reasons is None else reasons)
-        out.append(d)
-    return out
+  q, args = "SELECT * FROM failures WHERE 1=1", []
+  if communities is not None:
+    if not communities:
+      return []
+    clause, names = _in(communities, "community")
+    q += clause
+    args.extend(names)
+  if pipeline is not None:
+    q += " AND pipeline_id = ?"
+    args.append(int(pipeline))
+  q += " ORDER BY id DESC LIMIT ?"
+  args.append(max(1, min(int(limit), 500)))
+  out = []
+  for f in conn.execute(q, args):
+    d = _failure_public(f)
+    d["excerpt"] = shown_excerpt(f, communities is None if reasons is None else reasons)
+    out.append(d)
+  return out
 
 
 def list_signatures(conn):
-    return [{"id": s["id"], "pattern": s["pattern"], "cause": s["cause"], "action": s["action"],
-             "safe_to_retry": bool(s["safe_to_retry"]), "state": s["state"],
-             "proposed_by": s["proposed_by"], "accepted_by": s["accepted_by"],
-             "version": s["version"]}
-            for s in conn.execute("SELECT * FROM signatures ORDER BY id")]
+  return [{"id": s["id"], "pattern": s["pattern"], "cause": s["cause"], "action": s["action"],
+           "safe_to_retry": bool(s["safe_to_retry"]), "state": s["state"],
+           "proposed_by": s["proposed_by"], "accepted_by": s["accepted_by"],
+           "version": s["version"]}
+          for s in conn.execute("SELECT * FROM signatures ORDER BY id")]

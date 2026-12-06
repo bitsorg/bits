@@ -799,146 +799,146 @@ SCHEMA_VERSION = len(MIGRATIONS)
 
 
 class SchemaError(Exception):
-    pass
+  pass
 
 
 class LockedError(Exception):
-    """Another worker holds the database lock."""
+  """Another worker holds the database lock."""
 
 
 def now_ms():
-    return int(time.time() * 1000)
+  return int(time.time() * 1000)
 
 
 def connect(path, create=True, busy_ms=10000):
-    """A connection with the settings both processes rely on. Autocommit mode:
-    writes happen only inside `transaction()`. With create=False a missing file
-    is an error instead of a new empty database."""
-    if create:
-        conn = sqlite3.connect(path, timeout=10, isolation_level=None)
-    else:
-        conn = sqlite3.connect("file:%s?mode=rw" % quote(path), uri=True,
-                               timeout=10, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA busy_timeout=%d" % int(busy_ms))
-    return conn
+  """A connection with the settings both processes rely on. Autocommit mode:
+  writes happen only inside `transaction()`. With create=False a missing file
+  is an error instead of a new empty database."""
+  if create:
+    conn = sqlite3.connect(path, timeout=10, isolation_level=None)
+  else:
+    conn = sqlite3.connect("file:%s?mode=rw" % quote(path), uri=True,
+                           timeout=10, isolation_level=None)
+  conn.row_factory = sqlite3.Row
+  conn.execute("PRAGMA journal_mode=WAL")
+  conn.execute("PRAGMA synchronous=NORMAL")
+  conn.execute("PRAGMA foreign_keys=ON")
+  conn.execute("PRAGMA busy_timeout=%d" % int(busy_ms))
+  return conn
 
 
 @contextlib.contextmanager
 def transaction(conn):
-    """BEGIN IMMEDIATE: take the write lock up front, so two writers serialise
-    instead of one failing mid-transaction, and the event chain reads a stable
-    last hash."""
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        yield conn
-        conn.execute("COMMIT")
-    except BaseException:
-        # SQLite may already have rolled back (disk full, I/O error); never let
-        # a second error hide the first, nor leave the write lock held.
-        if conn.in_transaction:
-            try:
-                conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-        raise
+  """BEGIN IMMEDIATE: take the write lock up front, so two writers serialise
+  instead of one failing mid-transaction, and the event chain reads a stable
+  last hash."""
+  conn.execute("BEGIN IMMEDIATE")
+  try:
+    yield conn
+    conn.execute("COMMIT")
+  except BaseException:
+    # SQLite may already have rolled back (disk full, I/O error); never let
+    # a second error hide the first, nor leave the write lock held.
+    if conn.in_transaction:
+      try:
+        conn.execute("ROLLBACK")
+      except sqlite3.Error:
+        pass
+    raise
 
 
 def version(conn):
-    return conn.execute("PRAGMA user_version").fetchone()[0]
+  return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
 def migrate(conn):
-    """Apply every migration newer than the database. Worker only."""
-    have = version(conn)
-    if have > SCHEMA_VERSION:
-        raise SchemaError("database schema %d is newer than this code (%d)"
-                          % (have, SCHEMA_VERSION))
-    for n in range(have, SCHEMA_VERSION):
-        with transaction(conn):
-            for stmt in MIGRATIONS[n]:
-                conn.execute(stmt)
-            conn.execute("PRAGMA user_version=%d" % (n + 1))
-    return SCHEMA_VERSION
+  """Apply every migration newer than the database. Worker only."""
+  have = version(conn)
+  if have > SCHEMA_VERSION:
+    raise SchemaError("database schema %d is newer than this code (%d)"
+                      % (have, SCHEMA_VERSION))
+  for n in range(have, SCHEMA_VERSION):
+    with transaction(conn):
+      for stmt in MIGRATIONS[n]:
+        conn.execute(stmt)
+      conn.execute("PRAGMA user_version=%d" % (n + 1))
+  return SCHEMA_VERSION
 
 
 def check(conn):
-    """For the API: the schema must be one this code knows, and present."""
-    have = version(conn)
-    if have > SCHEMA_VERSION:
-        raise SchemaError("database schema %d is newer than this code (%d)"
-                          % (have, SCHEMA_VERSION))
-    if have < SCHEMA_VERSION:
-        raise SchemaError("database schema %d is older than this code (%d): the "
-                          "worker has not migrated it yet" % (have, SCHEMA_VERSION))
+  """For the API: the schema must be one this code knows, and present."""
+  have = version(conn)
+  if have > SCHEMA_VERSION:
+    raise SchemaError("database schema %d is newer than this code (%d)"
+                      % (have, SCHEMA_VERSION))
+  if have < SCHEMA_VERSION:
+    raise SchemaError("database schema %d is older than this code (%d): the "
+                      "worker has not migrated it yet" % (have, SCHEMA_VERSION))
 
 
 def open_checked(path, busy_ms=10000):
-    """For the API: an existing database the worker has migrated."""
-    try:
-        conn = connect(path, create=False, busy_ms=busy_ms)
-    except sqlite3.OperationalError as e:
-        raise SchemaError("cannot open %s (%s): has the worker started?" % (path, e))
-    try:
-        check(conn)
-    except Exception:
-        conn.close()
-        raise
-    return conn
+  """For the API: an existing database the worker has migrated."""
+  try:
+    conn = connect(path, create=False, busy_ms=busy_ms)
+  except sqlite3.OperationalError as e:
+    raise SchemaError("cannot open %s (%s): has the worker started?" % (path, e))
+  try:
+    check(conn)
+  except Exception:
+    conn.close()
+    raise
+  return conn
 
 
 def private_dir(directory, ours=False):
-    """*directory* 0700: the database and its copies hold the set's BOMs and the approvals
-    the certifier relies on. Created so; an existing one is changed only when *ours* (no
-    other use), else a warning."""
-    created = not os.path.isdir(directory)
-    os.makedirs(directory, mode=0o700, exist_ok=True)
-    mode = os.stat(directory).st_mode & 0o777
-    if mode & 0o077 and (created or ours):
-        try:
-            os.chmod(directory, 0o700)
-            return
-        except OSError as e:
-            log.warning("%s is mode %o and cannot be made 0700: %s", directory, mode, e)
-    elif mode & 0o077:
-        log.warning("%s is mode %o: make it 0700 (chmod 700 %s)", directory, mode, directory)
+  """*directory* 0700: the database and its copies hold the set's BOMs and the approvals
+  the certifier relies on. Created so; an existing one is changed only when *ours* (no
+  other use), else a warning."""
+  created = not os.path.isdir(directory)
+  os.makedirs(directory, mode=0o700, exist_ok=True)
+  mode = os.stat(directory).st_mode & 0o777
+  if mode & 0o077 and (created or ours):
+    try:
+      os.chmod(directory, 0o700)
+      return
+    except OSError as e:
+      log.warning("%s is mode %o and cannot be made 0700: %s", directory, mode, e)
+  elif mode & 0o077:
+    log.warning("%s is mode %o: make it 0700 (chmod 700 %s)", directory, mode, directory)
 
 
 def backup(conn, directory, keep=7, now=None):
-    """Copy the database to *directory*/orch-<YYYYMMDD>.db once a day (SQLite's
-    online backup: consistent while in use), keeping the newest *keep*. Returns
-    the file written, or None when today's copy exists."""
-    day = time.strftime("%Y%m%d", time.gmtime(now or time.time()))
-    target = os.path.join(directory, "orch-%s.db" % day)
-    if os.path.exists(target):
-        return None
-    private_dir(directory, ours=True)     # BITS_ORCH_BACKUP_DIR: the copies' alone
-    tmp = target + ".part"
-    dst = sqlite3.connect(tmp)
-    try:
-        conn.backup(dst)
-    finally:
-        dst.close()
-    os.replace(tmp, target)
-    old = sorted(f for f in os.listdir(directory) if f.startswith("orch-") and f.endswith(".db"))
-    for f in old[:-keep] if keep > 0 else []:
-        os.remove(os.path.join(directory, f))
-    return target
+  """Copy the database to *directory*/orch-<YYYYMMDD>.db once a day (SQLite's
+  online backup: consistent while in use), keeping the newest *keep*. Returns
+  the file written, or None when today's copy exists."""
+  day = time.strftime("%Y%m%d", time.gmtime(now or time.time()))
+  target = os.path.join(directory, "orch-%s.db" % day)
+  if os.path.exists(target):
+    return None
+  private_dir(directory, ours=True)     # BITS_ORCH_BACKUP_DIR: the copies' alone
+  tmp = target + ".part"
+  dst = sqlite3.connect(tmp)
+  try:
+    conn.backup(dst)
+  finally:
+    dst.close()
+  os.replace(tmp, target)
+  old = sorted(f for f in os.listdir(directory) if f.startswith("orch-") and f.endswith(".db"))
+  for f in old[:-keep] if keep > 0 else []:
+    os.remove(os.path.join(directory, f))
+  return target
 
 
 @contextlib.contextmanager
 def worker_lock(path):
-    """Exclusive, non-blocking lock beside the database: a second worker exits
-    instead of running the same steps twice. Released when the process dies."""
-    fd = os.open(path + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+  """Exclusive, non-blocking lock beside the database: a second worker exits
+  instead of running the same steps twice. Released when the process dies."""
+  fd = os.open(path + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+  try:
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise LockedError("another worker holds %s.lock" % path)
-        yield
-    finally:
-        os.close(fd)
+      fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+      raise LockedError("another worker holds %s.lock" % path)
+    yield
+  finally:
+    os.close(fd)
