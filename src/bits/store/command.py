@@ -29,8 +29,11 @@ _WORKDIR = "sw"
 def configure():
   """Read the S3 settings, the store and the work dir, as bits build reads them."""
   global STORE, NOW, _WORKDIR
+  if not os.environ.get("BITS_AWS_KEYS_FILE"):   # a missing file is not fatal: --help needs no S3
+    os.environ["BITS_AWS_KEYS_FILE"] = os.path.expanduser(
+      str(site.get("paths.s3_keys_file") or "~/.bits/s3keys"))
   resolve_and_export_s3_config()
-  STORE = os.environ.get("BITSSTORE_STORE") or str(site.get("store.operations") or "")
+  STORE = os.environ.get("BITS_S3_STORE") or str(site.get("store.operations") or "")
   if not STORE and not set(sys.argv[1:]) & {"-h", "--help"}:
     sys.exit("bits store: no store: set $BITS_S3_STORE, or store.operations in a site "
              "configuration file (see bits doctor)")

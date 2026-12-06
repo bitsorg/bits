@@ -45,8 +45,7 @@
 # selectors now only match LEGACY pointer objects left by older builds and
 # are retained for one-time migration cleanup (`bits store rm --links …`).
 #
-# Credentials: $BITS_AWS_KEYS_FILE, else the site's paths.s3_keys_file.
-# Store:       $BITS_S3_STORE, else the site's store.operations.
+# Credentials and store: read by the module (bits.store.command.configure).
 set -euo pipefail
 
 PROG=$(basename "$0")
@@ -64,17 +63,6 @@ BITS_PY=("${BITS_PYTHON:-python3}")
 [[ -z "${BITS_PYTHON:-}" && -f "$SELFDIR/python3" && -x "$SELFDIR/python3" ]] && BITS_PY=("$SELFDIR/python3")
 [[ -z "${BITS_PYTHON:-}" && -x "$SELFDIR/runtime/bin/python3" ]] && BITS_PY=("$SELFDIR/runtime/bin/python3" -E -s)
 
-S3KEYS="${BITS_AWS_KEYS_FILE:-}"
-if [[ -z "$S3KEYS" ]]; then
-  S3KEYS=$(BITSSTORE_SELF="$PYDIR" "${BITS_PY[@]}" -c 'import os, sys; sys.path.insert(0, os.environ["BITSSTORE_SELF"]); from bits import site; site.main(["paths.s3_keys_file"])')
-  S3KEYS="${S3KEYS:-~/.bits/s3keys}"
-  S3KEYS="${S3KEYS/#\~/$HOME}"
-fi
-
-# The Python side reads the creds file as bits build does ([bucket NAME] sections
-# included); a missing file is not fatal (--help needs no S3).
-export BITS_AWS_KEYS_FILE="$S3KEYS"
-
-BITSSTORE_STORE="${BITS_S3_STORE:-}" BITSSTORE_SELF="$PYDIR" \
+BITSSTORE_SELF="$PYDIR" \
   PYTHONPATH="${PYDIR}${PYTHONPATH:+:$PYTHONPATH}" \
   exec "${BITS_PY[@]}" -c 'import os, sys, runpy; sys.path.insert(0, os.environ["BITSSTORE_SELF"]); runpy.run_module("bits.store.command", run_name="__main__")' "$@"
