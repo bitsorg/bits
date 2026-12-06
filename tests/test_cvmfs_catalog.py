@@ -13,8 +13,8 @@ from unittest import mock
 from bits.cvmfs.catalog import (
     FastPathUnavailable,
     fetch_and_decompress,
-    kFlagDir,
-    kFlagFile,
+    FLAG_DIR,
+    FLAG_FILE,
     list_from_catalog_db,
     main,
     parse_catalog_counters,
@@ -40,14 +40,14 @@ def _make_catalog(rows):
 #   x/ROOT, x/ROOT/v6.40 (dir), x/ROOT/v6.40/etc/modulefiles/ROOT (file),
 #   x/Boost, x/Boost/1.90 (dir)
 ROWS = [
-    ("x",            0, 0, 999, 999, kFlagDir),   # catalog root (parent absent)
-    ("ROOT",         1, 0, 0, 0, kFlagDir),       # depth 1
-    ("v6.40",        2, 0, 1, 0, kFlagDir),       # depth 2 dir
-    ("etc",          3, 0, 2, 0, kFlagDir),
-    ("modulefiles",  4, 0, 3, 0, kFlagDir),
-    ("ROOT",         5, 0, 4, 0, kFlagFile),      # the modulefile
-    ("Boost",        6, 0, 0, 0, kFlagDir),       # depth 1
-    ("1.90",         7, 0, 6, 0, kFlagDir),       # depth 2 dir
+    ("x",            0, 0, 999, 999, FLAG_DIR),   # catalog root (parent absent)
+    ("ROOT",         1, 0, 0, 0, FLAG_DIR),       # depth 1
+    ("v6.40",        2, 0, 1, 0, FLAG_DIR),       # depth 2 dir
+    ("etc",          3, 0, 2, 0, FLAG_DIR),
+    ("modulefiles",  4, 0, 3, 0, FLAG_DIR),
+    ("ROOT",         5, 0, 4, 0, FLAG_FILE),      # the modulefile
+    ("Boost",        6, 0, 0, 0, FLAG_DIR),       # depth 1
+    ("1.90",         7, 0, 6, 0, FLAG_DIR),       # depth 2 dir
 ]
 
 
@@ -72,7 +72,7 @@ class CatalogReconstructionTest(unittest.TestCase):
         finally:
             os.unlink(db)
         depth2 = sorted(rel for rel, flags in entries
-                        if (flags & kFlagDir) and rel.count("/") == 1)
+                        if (flags & FLAG_DIR) and rel.count("/") == 1)
         self.assertEqual(depth2, ["Boost/1.90", "ROOT/v6.40"])
 
     def test_modulefiles_filter(self):
@@ -81,7 +81,7 @@ class CatalogReconstructionTest(unittest.TestCase):
             entries = list_from_catalog_db(db)
         finally:
             os.unlink(db)
-        files = sorted(rel for rel, flags in entries if flags & kFlagFile)
+        files = sorted(rel for rel, flags in entries if flags & FLAG_FILE)
         self.assertEqual(files, ["ROOT/v6.40/etc/modulefiles/ROOT"])
 
     def test_bad_schema_raises_fastpath_unavailable(self):

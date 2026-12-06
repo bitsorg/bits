@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from bits.log import die_on_error, debug, error, warning, ProgressPrint
 from bits.build.progress import package_info, package_label
 from bits.build.download import download
-from bits.utilities import call_ignoring_oserrors, symlink, short_commit_hash, asList
+from bits.utilities import call_ignoring_oserrors, symlink, short_commit_hash, as_list
 from bits.checksum import parse_entry, check_file as check_file_checksum, checksum_file
 import fnmatch
 import tarfile
@@ -268,7 +268,7 @@ def update_reference_repo(referenceSources, p, spec,
     logged_scm(scm, p, referenceSources, cmd, ".", allowGitPrompt)
     _record_fetch(referenceRepo)      # just cloned: no reason to fetch it again
   elif fetch and _needs_fetch(scm, referenceRepo, wanted_refs, fetch_window):
-    ref_match_rule = asList(spec.get("ref_match_rule", ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"]))
+    ref_match_rule = as_list(spec.get("ref_match_rule", ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"]))
     cmd = scm.fetch_cmd(spec["source"], *ref_match_rule)
 
     # A mirror that cannot be updated (offline, server down) still has what it

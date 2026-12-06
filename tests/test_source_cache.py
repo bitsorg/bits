@@ -459,7 +459,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
             mock_helper = MagicMock()
             mock_helper.fetch_source_from.return_value = False  # remote store miss
 
-            with patch.dict("bits.build.download.downloadHandlers",
+            with patch.dict("bits.build.download.DOWNLOAD_HANDLERS",
                             {"https": self._fake_download_handler(TEST_FILENAME)}):
                 download(TEST_URL, os.path.join(tmp, "dest"), tmp,
                          sync_helper=mock_helper)
@@ -495,7 +495,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
             mock_helper = MagicMock()
             mock_helper.fetch_source_from.side_effect = tracking_fetch
 
-            with patch.dict("bits.build.download.downloadHandlers",
+            with patch.dict("bits.build.download.DOWNLOAD_HANDLERS",
                             {"https": tracking_upstream}):
                 download(TEST_URL, os.path.join(tmp, "dest"), tmp,
                          sync_helper=mock_helper)

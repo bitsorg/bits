@@ -10,7 +10,7 @@ from shlex import quote
 
 from bits.arch import SHARED_ARCH, effective_arch
 from bits.log import die_on_error
-from bits.utilities import (asList, pkg_to_shell_id, resolve_spec_data,
+from bits.utilities import (as_list, pkg_to_shell_id, resolve_spec_data,
                                     topological_sort, ver_rev)
 
 def _prerequisites_first(reqs, specs):
@@ -261,11 +261,11 @@ def generate_initdotsh(package, specs, architecture, workDir="sw", post_build=Fa
     # Append paths to variables, if requested using append_path.
     # Again, only put values in double quotes so that they can refer to other variables.
     lines.extend('export {key}="${key}:{value}"'
-                 .format(key=key, value=":".join(asList(value)))
+                 .format(key=key, value=":".join(as_list(value)))
                  for key, value in spec.get("append_path", {}).items())
 
     # First convert all values to list, so that we can use .setdefault().insert() below.
-    prepend_path = {key: [resolve_spec_data(spec, dir, "") for dir in asList(value)]
+    prepend_path = {key: [resolve_spec_data(spec, dir, "") for dir in as_list(value)]
                     for key, value in spec.get("prepend_path", {}).items()}
 
     # By default we add the .../bin directory to PATH, .../lib to LD_LIBRARY_PATH

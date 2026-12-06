@@ -10,7 +10,7 @@ from bits.recipes.matchers import filter_by_architecture_defaults, disabled_by_a
 from bits.recipes.matchers import resolve_variables
 from bits.arch import detect_arch, predefined_arch_vars
 from bits.utilities import Hasher
-from bits.utilities import asList
+from bits.utilities import as_list
 from bits.utilities import prune_paths
 from bits.utilities import resolve_version, resolve_spec_data, resolve_tag
 from bits.utilities import apply_version_from
@@ -289,9 +289,9 @@ class TestUtilities(unittest.TestCase):
     self.assertNotEqual(h1.hexdigest(), h2.hexdigest())
 
   def test_asList(self) -> None:
-    self.assertEqual(asList("a"), ["a"])
-    self.assertEqual(asList(["a"]), ["a"])
-    self.assertEqual(asList(None), [None])
+    self.assertEqual(as_list("a"), ["a"])
+    self.assertEqual(as_list(["a"]), ["a"])
+    self.assertEqual(as_list(None), [None])
 
   def test_filterByArchitecture(self) -> None:
     self.assertEqual(["AliRoot"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot"])))

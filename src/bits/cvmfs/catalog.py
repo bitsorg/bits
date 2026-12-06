@@ -45,10 +45,10 @@ import urllib.request
 import zlib
 import subprocess
 
-# Catalog entry flags (cvmfs/cvmfs/catalog_sql.h).
-kFlagDir = 1
-kFlagFile = 4
-kFlagLink = 8
+# Catalog entry flags (SqlDirent::kFlag*, cvmfs/cvmfs/catalog_sql.h).
+FLAG_DIR = 1
+FLAG_FILE = 4
+FLAG_LINK = 8
 
 
 class FastPathUnavailable(Exception):
@@ -279,10 +279,10 @@ def main(argv=None):
 
   if args.depth2_dirs:
     out = [os.path.join(args.path, rel) for rel, flags in entries
-           if (flags & kFlagDir) and rel.count("/") == 1]
+           if (flags & FLAG_DIR) and rel.count("/") == 1]
   else:
     out = [rel for rel, flags in entries
-           if (flags & kFlagFile) or (flags & kFlagLink)]
+           if (flags & FLAG_FILE) or (flags & FLAG_LINK)]
   out.sort()
   if args.regex:
     rx = re.compile(args.regex, re.IGNORECASE)

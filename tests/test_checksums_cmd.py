@@ -268,7 +268,7 @@ class TestHashSource(unittest.TestCase):
         def fetch(source, dest_dir, work_dir):   # stands in for the https download
             with open(os.path.join(dest_dir, "x-1.tar.gz"), "wb") as fh:
                 fh.write(b"abc")
-        with patch.dict("bits.build.download.downloadHandlers", {"https": fetch}):
+        with patch.dict("bits.build.download.DOWNLOAD_HANDLERS", {"https": fetch}):
             got = cc.hash_source("https://example.com/x-1.tar.gz", os.path.join(tmp, "sw"), None)
         self.assertEqual(got, "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         self.assertTrue(os.path.isdir(os.path.join(tmp, "sw", "SOURCES", "cache")))

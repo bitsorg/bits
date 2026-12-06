@@ -28,7 +28,7 @@ class NoShellTest(unittest.TestCase):
       with open(os.path.join(dest_dir, name), "w") as f:
         f.write("data")
     dest = os.path.join(self.work, "SOURCES", "pkg", "1", "x")
-    with patch.dict(dl.downloadHandlers, {"https": fetch}):
+    with patch.dict(dl.DOWNLOAD_HANDLERS, {"https": fetch}):
       dl.download("https://example.org/" + name, dest, self.work)
     self.assertFalse(os.path.exists(os.path.join(self.work, "pwned")))
     with open(os.path.join(dest, name)) as f:
@@ -112,7 +112,7 @@ class NoShellTest(unittest.TestCase):
     def fetch(source, dest_dir, work_dir):
       with open(os.path.join(dest_dir, "y.tar.gz"), "w") as f:
         f.write("y")
-    with patch.dict(dl.downloadHandlers, {"https": fetch}), \
+    with patch.dict(dl.DOWNLOAD_HANDLERS, {"https": fetch}), \
          patch("shutil.copy", side_effect=OSError("No space left on device")), \
          self.assertRaisesRegex(OSError, "Could not copy source .*No space"):
       dl.download("https://example.org/y.tar.gz", os.path.join(self.work, "src"), self.work)
@@ -126,7 +126,7 @@ class NoShellTest(unittest.TestCase):
       with open(os.path.join(dest_dir, "x.tar.gz"), "w") as f:
         f.write("truncated" if len(calls) == 1 else "good")
     good = "sha256:" + hashlib.sha256(b"good").hexdigest()
-    with patch.dict(dl.downloadHandlers, {"https": fetch}):
+    with patch.dict(dl.DOWNLOAD_HANDLERS, {"https": fetch}):
       with self.assertRaises(SystemExit):
         dl.download("https://example.org/x.tar.gz", None, self.work, checksum=good, enforce_mode="enforce")
       dl.download("https://example.org/x.tar.gz", None, self.work, checksum=good, enforce_mode="enforce")

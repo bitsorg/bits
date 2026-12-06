@@ -109,8 +109,8 @@ def _wait_for_sentinel(path, timeout=600.0, poll=0.25):
       break
     sleep(poll)
 
-urlRe = re.compile(r".*:.*/.*")
-urlAuthRe = re.compile(r'^(http(s|)://)([^:]+:[^@]+)@(.+)$')
+URL_RE = re.compile(r".*:.*/.*")
+URL_AUTH_RE = re.compile(r'^(http(s|)://)([^:]+:[^@]+)@(.+)$')
 
 
 class MalformedUrl(InvalidValue):
@@ -166,7 +166,7 @@ def download_urllib2(source, destDir, work_dir, dest_filename=None):
   try:
     dest = "/".join([destDir.rstrip("/"), dest_filename if dest_filename else basename(source)])
     headers={"Cache-Control": "no-cache"}
-    m = urlAuthRe.match(source)
+    m = URL_AUTH_RE.match(source)
     if m:
       source = m.group(1)+m.group(4)
       headers['Authorization'] = "Basic %s" % base64.b64encode(m.group(3).encode()).decode()
@@ -247,7 +247,7 @@ def fetch_current(url, dest_dir, name, work_dir=None):
   fetched in full (fetch_fresh). Raises OSError when the fetch fails; an older
   copy is then never returned.
   """
-  if not url.startswith(("http://", "https://")) or urlAuthRe.match(url):
+  if not url.startswith(("http://", "https://")) or URL_AUTH_RE.match(url):
     return fetch_fresh(url, dest_dir, name, work_dir)
   os.makedirs(dest_dir, exist_ok=True)
   path, kept = join(dest_dir, name), join(dest_dir, name + ".etag")
@@ -540,7 +540,7 @@ def download_file(source, dest, work_dir):
   shutil.copy(path, dest)
   return
 
-downloadHandlers = {
+DOWNLOAD_HANDLERS = {
     "http": download_urllib2,
     "https": download_urllib2,
     "ftp": download_urllib2,
@@ -639,13 +639,13 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
   if not urlTypeRe.match(source):
     raise MalformedUrl(source)
   protocol = match.group(1)
-  if protocol not in downloadHandlers:
+  if protocol not in DOWNLOAD_HANDLERS:
     from bits.log import die_on_error
     die_on_error(True,
       "Unsupported protocol %r in source URL.\n"
       "  Supported protocols: %s\n"
-      "  URL: %s" % (protocol, ", ".join(sorted(downloadHandlers)), source))
-  downloadHandler = downloadHandlers[protocol]
+      "  URL: %s" % (protocol, ", ".join(sorted(DOWNLOAD_HANDLERS)), source))
+  downloadHandler = DOWNLOAD_HANDLERS[protocol]
   filename = source.rsplit("/", 1)[1]
   downloadDir = join(cacheDir, url_checksum[0:2], url_checksum)
   try:

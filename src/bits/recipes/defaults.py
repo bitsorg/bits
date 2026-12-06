@@ -16,7 +16,7 @@ from os.path import exists
 from bits.log import banner, debug, die_on_error, info
 from bits.recipes.reader import get_recipe_reader, parse_recipe
 from bits.paths import get_config_paths, resolve_defaults_filename
-from bits.utilities import asList
+from bits.utilities import as_list
 
 # Recipe keys that change what a package fetches (its sources, tag, patches).
 SOURCE_KEYS = frozenset({"version", "tag", "source", "sources", "patches"})
@@ -32,11 +32,11 @@ def override_key(key):
 def validate_defaults(finalPkgSpec, defaults):
   if "valid_defaults" not in finalPkgSpec:
     return (True, "", [])
-  validDefaults = asList(finalPkgSpec["valid_defaults"])
+  validDefaults = as_list(finalPkgSpec["valid_defaults"])
   nonStringDefaults = [x for x in validDefaults if not isinstance(x, str)]
   if nonStringDefaults:
     return (False, "valid_defaults needs to be a string or a list of strings. Found %s." % nonStringDefaults, [])
-  defaultsList = asList(defaults)
+  defaultsList = as_list(defaults)
   invalidDefaults = [d for d in defaultsList if d not in validDefaults]
   if not invalidDefaults:
     return (True, "", validDefaults)
@@ -429,7 +429,7 @@ def parse_defaults(disable, defaultsGetter, log, architecture=None, configDir=No
   # could disable alien for O2. For this reason we need to parse their
   # metadata early and extract the override and disable data.
 
-  defaultsDisable = asList(defaultsMeta.get("disable", []))
+  defaultsDisable = as_list(defaultsMeta.get("disable", []))
 
   for x in defaultsDisable:
     log("Package %s has been disabled by current default.", x)

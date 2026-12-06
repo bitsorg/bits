@@ -71,7 +71,8 @@ COVERED = (
 # A comment in build_template.sh names the renamed function: builds are unchanged.
 # initdotsh.py calls die_on_error (was dieOnError); the init.sh it writes is unchanged.
 # An empty line above comments in initdotsh.py and reuse_symlinks.py: builds are unchanged.
-COVERED_SHA256 = "9e50adb0fad42517386cde1dece9ed8a712eb1aee0279ee6db862543b9c0cbec"
+# initdotsh.py names asList as_list; the init.sh it writes is unchanged.
+COVERED_SHA256 = "2edc67b877bd133aaeb792112e8736f6edbb51e5ab5279260afe5192117c4844"
 
 
 def covered_sha256(root=None):

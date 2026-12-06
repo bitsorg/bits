@@ -206,7 +206,7 @@ class SourceProgressTest(unittest.TestCase):
             Path(directory, "demo-1.tar.gz").write_bytes(b"source archive")
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.dict("bits.build.download.downloadHandlers", {"https": fetch}):
+             patch.dict("bits.build.download.DOWNLOAD_HANDLERS", {"https": fetch}):
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
             self.assertEqual(messages[:2], ["b3://cache (source: {})".format(url), url])

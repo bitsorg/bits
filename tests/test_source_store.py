@@ -283,7 +283,7 @@ class SourceSyncTest(unittest.TestCase):
     self.store.fetch.return_value = False
     upstream = MagicMock(side_effect=lambda src, d, w: Path(d, FILE).write_bytes(DATA))
     with tempfile.TemporaryDirectory() as tmp, \
-         patch.dict("bits.build.download.downloadHandlers", {"https": upstream}):
+         patch.dict("bits.build.download.DOWNLOAD_HANDLERS", {"https": upstream}):
       download(SRC, None, tmp, sync_helper=sync.source_sync_for({"redistributable": "none"}, None))
     self.assertIsNone(self.store.fetch.call_args[0][3])
     upstream.assert_called_once()
@@ -296,7 +296,7 @@ class SourceSyncTest(unittest.TestCase):
     self.store.fetch.side_effect = fetch
     upstream = MagicMock()
     with tempfile.TemporaryDirectory() as tmp, \
-         patch.dict("bits.build.download.downloadHandlers", {"https": upstream}):
+         patch.dict("bits.build.download.DOWNLOAD_HANDLERS", {"https": upstream}):
       path = download(SRC, None, tmp, sync_helper=sync.source_sync_for({"redistributable": "all"}, None))
       with open(path, "rb") as f:
         self.assertEqual(f.read(), DATA)

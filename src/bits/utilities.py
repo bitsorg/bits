@@ -44,7 +44,7 @@ def symlink(link_target, link_name):
   os.symlink(link_target, link_name)
 
 
-asList = lambda x: x if isinstance(x, list) else [x]
+as_list = lambda x: x if isinstance(x, list) else [x]
 
 
 def topological_sort(specs):
@@ -251,7 +251,7 @@ def short_commit_hash(spec):
 # Date fields available for tag/version substitution; zero-padded where needed.
 # NOTE: captured once at module import time — they do not update during the run.
 now = datetime.now()
-nowKwds = {
+NOW_KWARGS = {
   "year":  str(now.year),
   "month": str(now.month).zfill(2),
   "day":   str(now.day).zfill(2),
@@ -299,7 +299,7 @@ def resolve_spec_data(spec, data, defaults, branch_basename="", branch_stream=""
     "platform_machine": platform.machine(),
     "sys_platform": sys.platform,
     "os_name": os.name,
-    **nowKwds,
+    **NOW_KWARGS,
   }
   # default_vars come from the active --defaults profile's `variables:` block and
   # are shared across recipes.  Apply them BEFORE the recipe's own `variables:`
@@ -365,7 +365,7 @@ def resolve_tag(spec, default_vars=None):
   though the very same expansion worked in every other field. Precedence
   mirrors resolve_spec_data: profile-wide first, then recipe-local.
   """
-  all_vars = {**nowKwds, **spec,
+  all_vars = {**NOW_KWARGS, **spec,
               **(default_vars or {}),
               **(spec.get("variables") or {})}
   try:
@@ -441,7 +441,7 @@ def prune_paths(workDir):
 
 # Cache of "<repository>@<commit>" identity labels keyed by recipe directory so
 # the per-recipe origin trace does not shell out to git once per package.
-_recipeSourceLabelCache = {}
+_recipe_source_label_cache = {}
 
 def recipe_source_label(pkgdir, provider_dirs=None):
   """Return a short ``<repository>@<commit>`` identity for the directory a recipe
@@ -453,8 +453,8 @@ def recipe_source_label(pkgdir, provider_dirs=None):
   directory.  Never raises — degrades to the bare directory basename when the
   source is not a git checkout (e.g. a generated-package directory).
   """
-  if pkgdir in _recipeSourceLabelCache:
-    return _recipeSourceLabelCache[pkgdir]
+  if pkgdir in _recipe_source_label_cache:
+    return _recipe_source_label_cache[pkgdir]
   name = basename(pkgdir.rstrip("/")) or pkgdir
   commit = ""
   if provider_dirs and pkgdir in provider_dirs:
@@ -470,7 +470,7 @@ def recipe_source_label(pkgdir, provider_dirs=None):
       # The commit only decorates the label: without git it is left out.
       commit = ""
   label = "{}@{}".format(name, commit) if commit else name
-  _recipeSourceLabelCache[pkgdir] = label
+  _recipe_source_label_cache[pkgdir] = label
   return label
 
 
