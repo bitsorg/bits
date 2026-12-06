@@ -49,38 +49,38 @@ NO_BODY = "-"
 
 
 def fields_digest(fields: Mapping[str, str]) -> str:
-    """Digest of the non-payload form fields.
+  """Digest of the non-payload form fields.
 
-    The encoding is length-prefixed — ``"<len(k)>:<k>=<len(v)>:<v>\\n"`` per
-    field, sorted by key — so no combination of separators inside a key or
-    value can make two different field sets produce the same digest.
-    Canonicalisation ambiguity is the classic way request-signing schemes get
-    broken, and these values legitimately contain ``=``, ``:``, spaces and
-    occasionally newlines.
+  The encoding is length-prefixed — ``"<len(k)>:<k>=<len(v)>:<v>\\n"`` per
+  field, sorted by key — so no combination of separators inside a key or
+  value can make two different field sets produce the same digest.
+  Canonicalisation ambiguity is the classic way request-signing schemes get
+  broken, and these values legitimately contain ``=``, ``:``, spaces and
+  occasionally newlines.
 
-    Lengths are BYTE counts. Go's ``len()`` on a string counts bytes while
-    Python's ``len()`` on a ``str`` counts code points, so a value like
-    "héllo" would be prefixed 6 on one side and 5 on the other and every
-    request would fail with an unexplainable 401. Everything below therefore
-    works in bytes.
-    """
-    h = hashlib.sha256()
-    for key in sorted(fields):
-        key_bytes = key.encode("utf-8", "surrogateescape")
-        value_bytes = fields[key].encode("utf-8", "surrogateescape")
-        h.update(b"%d:%s=%d:%s\n" % (len(key_bytes), key_bytes,
-                                     len(value_bytes), value_bytes))
-    return h.hexdigest()
+  Lengths are BYTE counts. Go's ``len()`` on a string counts bytes while
+  Python's ``len()`` on a ``str`` counts code points, so a value like
+  "héllo" would be prefixed 6 on one side and 5 on the other and every
+  request would fail with an unexplainable 401. Everything below therefore
+  works in bytes.
+  """
+  h = hashlib.sha256()
+  for key in sorted(fields):
+    key_bytes = key.encode("utf-8", "surrogateescape")
+    value_bytes = fields[key].encode("utf-8", "surrogateescape")
+    h.update(b"%d:%s=%d:%s\n" % (len(key_bytes), key_bytes,
+                                 len(value_bytes), value_bytes))
+  return h.hexdigest()
 
 
 def canonical(method: str, uri: str, fd: str, bh: str, ts: int, nonce: str) -> str:
-    """Build the string that is MAC'd.
+  """Build the string that is MAC'd.
 
-    ``uri`` must be the full request URI INCLUDING any query string, never
-    just the path: a handler that reads a query parameter would otherwise
-    honour one appended to a captured request while the MAC still verified.
-    """
-    return "\n".join([CANONICAL_PREFIX, method.upper(), uri, fd, bh, str(ts), nonce])
+  ``uri`` must be the full request URI INCLUDING any query string, never
+  just the path: a handler that reads a query parameter would otherwise
+  honour one appended to a captured request while the MAC still verified.
+  """
+  return "\n".join([CANONICAL_PREFIX, method.upper(), uri, fd, bh, str(ts), nonce])
 
 
 def sign(
@@ -91,24 +91,24 @@ def sign(
     body_hash: str = NO_BODY,
     key_id: str = KEY_ID,
 ) -> str:
-    """Return the ``X-Bits-Auth`` header value for one request.
+  """Return the ``X-Bits-Auth`` header value for one request.
 
-    A signature covers a single request, so it cannot be attached to a
-    ``requests.Session`` the way a bearer token can — each call site signs its
-    own request.
-    """
-    if not secret:
-        raise ValueError("httpsig.sign: no secret supplied")
-    fd = fields_digest(fields or {})
-    ts = int(time.time())
-    nonce = secrets.token_hex(16)
-    mac = hmac.new(
-        secret.encode("utf-8", "surrogateescape"),
-        canonical(method, uri, fd, body_hash or NO_BODY, ts, nonce).encode(
-            "utf-8", "surrogateescape"),
-        hashlib.sha256,
-    ).hexdigest()
-    return (f"{SCHEME} key_id={key_id} ts={ts} nonce={nonce} "
-            f"fd={fd} bh={body_hash or NO_BODY} mac={mac}")
+  A signature covers a single request, so it cannot be attached to a
+  ``requests.Session`` the way a bearer token can — each call site signs its
+  own request.
+  """
+  if not secret:
+    raise ValueError("httpsig.sign: no secret supplied")
+  fd = fields_digest(fields or {})
+  ts = int(time.time())
+  nonce = secrets.token_hex(16)
+  mac = hmac.new(
+      secret.encode("utf-8", "surrogateescape"),
+      canonical(method, uri, fd, body_hash or NO_BODY, ts, nonce).encode(
+          "utf-8", "surrogateescape"),
+      hashlib.sha256,
+  ).hexdigest()
+  return (f"{SCHEME} key_id={key_id} ts={ts} nonce={nonce} "
+          f"fd={fd} bh={body_hash or NO_BODY} mac={mac}")
 
 
