@@ -174,6 +174,7 @@ def _make_session(no_verify_tls: bool = False, signed: bool = True) -> requests.
     session.mount("https://", HTTPAdapter(max_retries=Retry(total=0)))
     session.mount("http://",  HTTPAdapter(max_retries=Retry(total=0)))
     return session
+
   # Bearer: the credential is a constant header, so a verbatim replay is a
   # valid request and urllib3 can do the retrying.
   retry = Retry(

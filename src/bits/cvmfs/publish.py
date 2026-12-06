@@ -185,6 +185,7 @@ def resolve_pkg_path(pkgroot, repo, pkg, vdir, ver, rev, platform, install_dir,
     with open(os.path.join(pkgroot, ".meta.json")) as fh:
       tm = (json.load(fh).get("cvmfs_templates") or {})
   meta_root = tm.get("prefix") or None
+
   # Template selection is ARCH-DRIVEN, exactly as the CI loop: a shared (noarch)
   # package uses the shared template (falling back to path); everything else
   # uses the path template. Selecting shared unconditionally would resolve a
@@ -193,6 +194,7 @@ def resolve_pkg_path(pkgroot, repo, pkg, vdir, ver, rev, platform, install_dir,
     # Noarch packages carry effective_architecture "share" (SHARED_ARCH);
     # "shared" is still accepted (it is the certify/BOM bucket name).
     noarch = arch in (SHARED_ARCH, "shared")
+
     # A packages template is the tree's own home; the releases template
     # ("path") is then only the release view (kind="view").
     tree = tm.get("packages") or tm.get("path")
@@ -206,6 +208,7 @@ def resolve_pkg_path(pkgroot, repo, pkg, vdir, ver, rev, platform, install_dir,
     key = None
   if not key:
     return None
+
   # {prefix} resolves to the caller-supplied root; when absent, fall back to
   # the package's own declared prefix (the admin case, IS_ADMIN=1 — a user
   # publish supplies user_prefix/<login> explicitly).
@@ -267,6 +270,7 @@ def submit_staged(prepub_url, token, repo, path, staging_prefix, catalog_hash,
                                 fields=signed_fields, bearer_auth=bearer_auth,
                                 no_verify_tls=no_verify_tls)
     return session.post(url, files=fields, headers=headers, timeout=300)
+
   # no tar is sent: any network error may be repeated
   resp = _submit(post, _pp._SUBMIT_ATTEMPTS if identity_path and not bearer_auth else 1,
                  requests.RequestException)
@@ -373,6 +377,7 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
   instead. Returns the job id."""
   url = "%s/api/v1/jobs" % prepub_url.rstrip("/")
   session = _pp._make_session(no_verify_tls, signed=not bearer_auth)
+
   # Refuse here what prepub would refuse: it cuts an oversized upload off
   # mid-stream, which reaches us only as a bare connection reset.
   size = os.path.getsize(tar_file)
@@ -382,6 +387,7 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
                     " (max_tar_size_gib on the prepub node)"
                     % (_human(size), _human(limit)))
   tar_sha256 = file_hexdigest(tar_file)
+
   # The signed set MUST equal the fields prepub parses, or the digest differs
   # and the publish 401s (reads as auth failure). tar itself is not signed —
   # its sha256 is, and prepub re-hashes the upload to bind them.
@@ -397,10 +403,12 @@ def submit_ingest(prepub_url, token, repo, path, tar_file, build_id="",
     signed_fields["prewarm"] = "true"
   if tar_encoding:
     signed_fields["tar_encoding"] = tar_encoding
+
   # identity_path: prepub re-checks it just before committing and finishes a
   # job whose content appeared meanwhile (a rerun queued behind the original).
   identity = _identity_fields(identity_path, identity_hash, replace)
   signed_fields.update(identity)
+
   # body_hash BINDS the tar to the signature: prepub re-hashes the uploaded
   # tar and the MAC only matches if the same digest was signed. Signing
   # tar_sha256 as a field is NOT enough — the httpsig body-hash component is
@@ -592,9 +600,11 @@ def relocate_dependencies(pkgroot, targets):
     return []
   pkg_dir, _pp = _pkginfo(pkgroot)
   olds = sorted(targets, key=len, reverse=True)
+
   # A path ends where a version could not go on: 1.0-1 is not 1.0-10.
   rx = re.compile(b"(?:" + b"|".join(re.escape(o.encode()) for o in olds)
                   + rb")(?![\w.+~-])")
+
   # Left for relocate-me.sh: the package's own staging dir. Anything else
   # (BUILD/, SOURCES/, a package not in the closure) would land in the package.
   left = re.compile(re.escape(pkg_dir.encode()) + b"/(?!INSTALLROOT/)")
@@ -895,6 +905,7 @@ def module_links(ctx, specs):
   if ctx["submit"]:
     st = published_states(ctx, [link for link, _t, _h in cands])
     cands = [c for c in cands if not (st[c[0]] and st[c[0]].get("exists"))]
+
     # published before: ask whether the package has a modulefile
     st = published_states(ctx, [t for _l, t, has in cands if has is None])
     cands = [(l, t, bool(st[t] and st[t].get("exists")) if has is None else has)
@@ -1253,6 +1264,7 @@ def view_environment(ctx, specs, view_path, top_level):
         by[pkg], ctx, "etc/modulefiles/%s" % pkg))
 
   exclude = set(ctx["templates"].get("view_exclude") or [])
+
   # Beside what a view links, a package root holds only its own metadata.
   own = ("etc", "relocate-me.sh")
 
@@ -1293,6 +1305,7 @@ def write_view_setup(staging, published_at, env=None):
     return tuple(int(x) for x in mm.split(".") if x.isdigit()), mm
   sites = glob.glob(os.path.join(staging, "lib*", "python*", "site-packages"))
   python_mm = max(map(_ver, sites))[1] if sites else None
+
   # Each variable's entries in order, INHERITED where its value from before goes:
   # the modules' as they set them, then the view's own that they did not add.
   paths = {var: list(entries) for var, entries in (env or {}).get("paths", {}).items()}
@@ -1335,11 +1348,13 @@ def write_view_setup(staging, published_at, env=None):
   for var in sorted(sets):
     sh.append('export %s="%s"' % (var, shell(sets[var])))
     csh.append('setenv %s "%s"' % (var, shell(sets[var])))
+
   # Man pages only while MANPATH is set: unset, man derives its search path
   # from PATH (the view's bin -> share/man), and setting it would hide the
   # system's own pages.
   if os.path.isdir(os.path.join(staging, "share", "man")):
     sh.append('if [ -n "${MANPATH:-}" ]; then export MANPATH="$_v/share/man:$MANPATH"; fi')
+
     # Multi-line: csh expands ${MANPATH} on a one-line if even when unset.
     csh.append('if ($?MANPATH) then\n  setenv MANPATH "$_v/share/man:${MANPATH}"\nendif')
   sh.append("unset _s _v" + (" _b" if uses_base else ""))
@@ -1465,6 +1480,7 @@ class SignedIndex(dict):
 INSTALLED_UNSIGNED = ("installed or packed by an earlier build on this host, and no signed "
                       "manifest lists it: not published to the final destination. Certify that "
                       "build, or remove its install tree and tarball and build again")
+
 # This refusal's exit status: the CI waits for the build's signature, then publishes again.
 INSTALLED_UNSIGNED_EXIT = 4
 
@@ -1635,6 +1651,7 @@ def publish_one(spec, ctx):
   skip_pkg = False   # the tree is there: publish only its missing modulefile
   replace = False    # another build's tree is there: replace it
   publish_once = bool((ctx.get("templates") or {}).get("packages"))
+
   # The package carries its modulefile (etc/modulefiles/<pkg>); with a fixed
   # modules directory it gets a link there, one job for the whole build
   # (module_links), instead of a copy published as a commit of its own.
@@ -1721,12 +1738,15 @@ def publish_one(spec, ctx):
                 "dependencies: %s", pkg, vdir, len(stray),
                 " ".join(stray[:5]) + (" ..." if len(stray) > 5 else ""))
       from bits.cmd import credential_free_env
+
       # the package's own scripts: none of the job's credentials (PREPUB_API_TOKEN)
       env = dict(credential_free_env(), INSTALL_BASE=own,
                  WORK_DIR=work_dir, BITS_RELOCATE_STRIP_PP="1")
+
       # Views (lcg-view) place the packages they reference with these.
       if ctx.get("templates"):
         env["BITS_CVMFS_TEMPLATES"] = json.dumps(ctx["templates"])
+
       # Run it exactly as the CI does: cwd=work_dir, script named RELATIVE
       # to it (the CI passes ${_pkgpath}/relocate-me.sh), so $0 matches.
       _before = _files_under(work_dir)
@@ -1736,6 +1756,7 @@ def publish_one(spec, ctx):
         for f in fns:
           if f.endswith(".unrelocated"):
             os.remove(os.path.join(dp, f))
+
       # Fail loud, never silent: publish only tars `pkgroot`, so any file
       # post-relocate.sh created OUTSIDE the package's own tree would be
       # dropped and never reach CVMFS. Detect it and stop. (Giving such
@@ -1755,6 +1776,7 @@ def publish_one(spec, ctx):
 
     relativise_symlinks(pkgroot)
     sanitize(pkgroot)
+
     # The tree's content, for a dry run's FINGERPRINT line only: a read of it all.
     _fp = None if ctx.get("submit", True) else tree_fingerprint(pkgroot)
     mtime = _publish_mtime(spec, ctx)   # the time its published files get
@@ -1795,6 +1817,7 @@ def publish_one(spec, ctx):
       if mod_path:
         _mfd, mod_tar = tempfile.mkstemp(suffix=".tar", dir=ctx.get("tmp_dir") or None)
         os.close(_mfd)
+
         # The modulefile must be published under the VERSION name (the
         # environment-modules 'name/version' convention), so it lands at
         # <modules_path>/<vdir>, e.g. Modules/modulefiles/ROOT/v6-36-10-alice2-2
@@ -1872,6 +1895,7 @@ def stage_tar(repo, tar_path, path, job_id, stratum0_url,
         env=env, capture_output=True, text=True)
   p = _run([])
   first_err = p.stderr or ""
+
   # Republish: retry with --replace ONLY when the prepare failed because the
   # path is ALREADY PUBLISHED. cvmfs-stage's add-only attempt confirms that
   # against the repository ("It IS in the repository") — an in-tar duplicate
@@ -1940,6 +1964,7 @@ def main(argv=None, token=None):
   ap.add_argument("--platform", default=os.environ.get("PLATFORM", ""))
   ap.add_argument("--install-dir", default=os.environ.get("CVMFS_INSTALL_DIR", ""))
   ap.add_argument("--user", default="")
+
   # Outside CI: one of its own, so two manual runs never share a staging prefix.
   ap.add_argument("--job-id-base", default=os.environ.get("CI_JOB_ID")
                   or "local-" + uuid.uuid4().hex[:12])
@@ -2014,6 +2039,7 @@ def main(argv=None, token=None):
     from bits.log import warn_secret_option
     warn_secret_option("--token", "PREPUB_API_TOKEN")
   a.token = a.token or token or os.environ.get("PREPUB_API_TOKEN", "")   # *token*: a caller's
+
   # prepub refuses these combinations with a 400; say so before any upload.
   if a.object_list and not (a.publish_path in INGEST_PATHS and a.direct_s3):
     ap.error("--object-list requires --publish-path ingest or ingest-batch, and --direct-s3")
@@ -2047,6 +2073,7 @@ def main(argv=None, token=None):
     ap.error("--manifest and --repo are required")
   if a.dry_run:
     a.workers = 1   # dry-run is single-package verification — keep it serial
+
                     # so publish_one's FINGERPRINT print cannot interleave.
   # The stats-db / prepare-lock only exist on the staged path (cvmfs-stage);
   # ingest POSTs the tar and does no local prepare, so N>1 needs nothing extra.
@@ -2059,6 +2086,7 @@ def main(argv=None, token=None):
   with open(a.manifest) as fh:
     _man = json.load(fh)
   pkgs = _man.get("packages") or []
+
   # The publishing build's layout places the whole closure (reused packages
   # included); a manifest without it falls back to each package's .meta.json.
   templates = _man.get("cvmfs_templates") or None
@@ -2101,6 +2129,7 @@ def main(argv=None, token=None):
     # virtual / repository-loader packages produce nothing for CVMFS
     if is_virtual_package(s):
       return False
+
     # binaries not redistributable (redistributable: sources|none, legacy
     # false, unknown -> fail closed): never in public CVMFS. Same gate as
     # the store uploads.
@@ -2121,12 +2150,14 @@ def main(argv=None, token=None):
 
   if a.release_view and a.one:
     ap.error("--release-view publishes a whole release; it cannot be combined with --one")
+
   # The release: its links and its merged view are independent of each other
   # (the view links into the packages, not through the links), each made when
   # the build has its template.
   rel_links = rel_view = False
   if a.release_view:
     tm = templates or {}
+
     # A build of the toolchain (own_hash) alone is no release of this arch:
     # its top-level packages live under another one (noarch ones may).
     tops = [s for s in pkgs if s.get("package") in (_man.get("requested_packages") or [])]
@@ -2186,6 +2217,7 @@ def main(argv=None, token=None):
     # first, so it does not land on the tail and gate the window.
     from concurrent.futures import ThreadPoolExecutor, as_completed
     ordered = order_biggest_first(publishable, ctx["tars_root"], a.arch)
+
     # Cross-check: print the biggest-first order with sizes (to stderr, so it
     # does not disturb the PUBLISHED stdout the CI parses). If the size source
     # is degenerate this shows as manifest order with equal sizes.
@@ -2239,6 +2271,7 @@ def main(argv=None, token=None):
     if aliases:
       label = "aliases@%s" % pkgs_root
       jid, err = publish_links(ctx, pkgs_root, aliases, label)
+
       # err, not jid, decides: a dry run publishes with an empty job id.
       _emit(["PUBLISHED %s %s" % (jid, label)] if err is None else
             ["FAILED %d package alias(es) in %s: %s" % (len(aliases), pkgs_root, err)])
@@ -2349,6 +2382,7 @@ def _publish_merged_view(ctx, specs, emit, top_level=None, force=False):
       warning("%s", "[publish] merged view: setup.sh does not set what the "
                     "modules do: %s" % why)
     write_view_setup(staging, "/cvmfs/%s/%s" % (ctx["repo"], view_path), env)
+
     # The one top-level module setup.sh stands in for, when it does.
     top = next((sp for sp in specs if sp["package"] in top_level), None) \
         if not problems and len(top_level) == 1 else None
@@ -2358,12 +2392,14 @@ def _publish_merged_view(ctx, specs, emit, top_level=None, force=False):
         fh.write("# setup.sh sets what loading %s/%s sets\n"
                  % (top["package"], _vdir(top)))
       os.chmod(marker, 0o644)
+
     # The view's identity: what prepub compares to decide to replace it.
     # Modes are hashed, so they must not depend on the publisher's umask.
     for dp, dns, _fns in os.walk(staging):
       for d in dns:
         os.chmod(os.path.join(dp, d), 0o755)
     recorded = sorted((_view_member(m, ctx) for m in specs), key=lambda m: m["package"])
+
     # The members are part of it: a package that links nothing is still one.
     fp = hashlib.sha256((tree_fingerprint(staging) + json.dumps(
         recorded, sort_keys=True)).encode()).hexdigest()
@@ -2390,6 +2426,7 @@ def _publish_merged_view(ctx, specs, emit, top_level=None, force=False):
                  "setup": {"modules": not problems, "problems": problems[:50]}},
                 f, indent=1)
     os.chmod(os.path.join(staging, ".meta.json"), 0o644)
+
     # No .cvmfscatalog here: both publish paths ingest with create-catalog-on-
     # root (-c / -C true), which adds the marker itself; a second one fails.
     fd, tar = tempfile.mkstemp(suffix=".tar", dir=ctx["tmp_dir"])

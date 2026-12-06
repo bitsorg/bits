@@ -117,9 +117,11 @@ def reuse_module_path_from_templates(defaults_meta, architecture, injected_prefi
   templates = resolve_cvmfs_templates(defaults_meta, injected_prefix)
   if not templates or not templates.get("modules"):
     return None
+
   # Drop the trailing "/{token}" run (the per-package leaf, e.g. /{pkg} or
   # /{pkg}/{tag}) to get the fixed base the modulefiles live under.
   base = re.sub(r"(?:/\{[^}]*\})+$", "", bake_release(templates["modules"], release))
+
   # {arch} is the build-qualified arch (e.g. x86_64-el9-gcc14-opt).
   return (base.replace("{prefix}", templates["prefix"])
               .replace("{platform}", architecture)
@@ -146,6 +148,7 @@ def resolve_cvmfs_layout(defaults_meta, architecture):
 
   subst = {"architecture": architecture}
   cvmfs_dir = _render(cvmfs_dir or "", subst)
+
   # Sensible defaults for each independent tree when only cvmfs_dir (or a
   # subset) was given. Packages/modules are arch-scoped; shared (noarch)
   # packages and views are NOT — they live in one place regardless of the
@@ -433,6 +436,7 @@ def resolve_cvmfs_templates(defaults_meta, injected_prefix=None):
   # part of every declared path, keeping the group's own layout under it.
   swap = lambda v: swap_repository(v, opt("cvmfs_repository"))
   recipe_prefix = swap(opt("prefix") or opt("cvmfs_prefix"))
+
   # The declared prefix may equal the injected one or sit below it (a narrower
   # tree is still inside the authorized one); anything else is refused.
   inj = (injected_prefix or "").rstrip("/")
@@ -446,12 +450,15 @@ def resolve_cvmfs_templates(defaults_meta, injected_prefix=None):
       "cvmfs_prefix) or a path below it. Reconcile the two — a build will not "
       "publish while they differ." % (recipe_prefix, injected_prefix))
   root = recipe_prefix if below else ((injected_prefix or None) or recipe_prefix)
+
   # cvmfs_releases_template is the current name; cvmfs_path_template is the
   # legacy alias, still accepted.
   rel = swap(opt("cvmfs_releases_template") or opt("cvmfs_path_template"))
+
   # Optional: the packages' own home. With it, the releases template is only
   # the release view (symlinks), created by `bits cvmfs publish --release-view`.
   pkgs = swap(opt("cvmfs_packages_template"))
+
   # Optional: the release's merged view (one per release and arch, e.g.
   # {prefix}/views/{release}/{arch}), created together with the release view.
   views = swap(opt("cvmfs_views_template"))

@@ -59,6 +59,7 @@ def bits_cvmfs_path(args, parser):
   err, _overrides, _taps, defaults_meta = parse_defaults(
       args.disable, defaults_reader, debug, args.architecture, args.configDir)
   die_on_error(err, err)
+
   # Fold --set values into the variables exactly as the build does, so an
   # explicit --set release=LCG_110 reaches the {release} segment.
   defaults_meta = dict(defaults_meta or {})
@@ -100,6 +101,7 @@ def bits_cvmfs_path(args, parser):
   _branch_basename = re.sub("refs/heads/", "", _value) if _err == 0 else ""
   tmpl = bake_release(
       tmpl, path_release(resolve_release(defaults_meta, _branch_basename)))
+
   # {day} baked identically to the build so the reserved path matches the
   # published one (see layout.resolve_day for the auto-weekday / --day rule).
   tmpl = bake_day(tmpl, resolve_day(defaults_meta, getattr(args, "day", None)))
@@ -126,6 +128,7 @@ def bits_cvmfs_path(args, parser):
       "user":        args.login or "",
       "family":      (_fam + "/") if _fam else "",
   }
+
   # Expand the remaining tokens literally — do NOT normalise/collapse slashes:
   # the publish pipeline expands the same .meta.json template literally, so the
   # reserve path this produces must match it byte-for-byte. ({release} is already
@@ -139,6 +142,7 @@ def bits_cvmfs_path(args, parser):
 
 def add_cvmfs_path_arguments(subparsers, ctx):
   """`bits cvmfs-path` — resolve a package's CVMFS publish path."""
+
   # ── cvmfs-path ────────────────────────────────────────────────────────────
   # Resolve a package's CVMFS publish path from the group's templates
   # (defaults-release.sh) without building. Used by the publish pipeline's

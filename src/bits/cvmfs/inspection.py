@@ -264,6 +264,7 @@ def _cmd_show(a):
   ver = ver or None
   if a.arch:
     return _show_one(a, a.arch, pkg, ver)
+
   # No --arch: don't silently pick the first platform — show the package on
   # every platform that has it, so provenance across the tree is visible.
   hits = []
@@ -274,6 +275,7 @@ def _cmd_show(a):
   if not hits:
     print("%s%s not found on any platform under %s"
           % (pkg, "/" + ver if ver else "", a.cvmfs)); return 1
+
   # JSON keeps one stable shape for no-arch — always the per-platform list,
   # regardless of hit count. Text shows full detail when there's a single hit.
   if not a.json and len(hits) == 1:

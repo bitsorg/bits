@@ -26,6 +26,7 @@ INHERITED = None  # where a path variable's value from before goes
 
 # Set by modulecmd or bits for themselves, not by the software.
 _IGNORED_SETENV = ("BITS_VIEW",)
+
 # What setup.sh / setup.csh can write without quoting.
 _SAFE_VALUE = re.compile(r"^[\w@./:+,=%-]*$")
 
@@ -41,6 +42,7 @@ _IF_LOADED = re.compile(
 _IF_DIR = re.compile(
     r"^if\s+\{\s*\[\s*file\s+isdirectory\s+(%s)\s*\]\s*\}\s*"
     r"\{\s*(prepend-path|append-path)\s+(\w+)\s+(%s)\s*\}$" % (_WORD, _WORD))
+
 # ModuleRecipe's man pages: setup.sh adds the view's itself, on the same condition.
 _IF_MANPATH = re.compile(r"^if\s+\{\[info exists ::env\(MANPATH\)\].*prepend-path MANPATH \S+\s*\}$")
 _REF = re.compile(r"\$::env\((\w+)\)|\$env\((\w+)\)|\$\{(\w+)\}|\$(\w+)")

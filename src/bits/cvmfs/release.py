@@ -89,6 +89,7 @@ def find_boms(s3, bucket, pipeline=None, build_id=None):
       raise ReleaseError("name the build with --pipeline or --build-id")
     listed = [k for k in list_keys(s3, bucket, "MANIFESTS/%s/" % build_id)
               if k.endswith(".json")]
+
     # A pipeline's files only when it is named: anyone's job may name its own here.
     keys = [k for k in listed if leaf_pipeline(k) in (None, pipeline and str(pipeline))]
     others = sorted({leaf_pipeline(k) for k in listed} - {None, pipeline and str(pipeline)})
@@ -243,6 +244,7 @@ def main(argv=None):
   ap.add_argument("--build-id", dest="bom_build_id",
                   help="the build id (MANIFESTS/<build-id>/ in the store); with "
                        "--pipeline, that pipeline's build of that id")
+
   # The layout options are publish's too: the check for what is already on
   # CVMFS must place packages exactly as publish will.
   for opt, env in (("--tmpl-prefix", None), ("--prefix-fallback", "CVMFS_PREFIX_FALLBACK"),

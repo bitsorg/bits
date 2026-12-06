@@ -32,6 +32,7 @@ import subprocess
 # Module subcommands that declare a runtime dependency (the cascade that
 # produces the "Loading requirement:" output).
 _DEP_DIRECTIVES = ("prereq", "prereq-all", "depends-on")
+
 # Tcl/module lines that carry no environment and are not dependencies.
 _IGNORED = ("module-whatis", "conflict", "conflicts", "module-version",
             "module-alias", "set", "set-function", "puts", "if", "}")
@@ -371,6 +372,7 @@ def import_trusted_release(module_root, install_base, arch, out_root, label="reu
             "overlay_path": None}
   build_id = dep_build_id or compute_corpus_build_id(corpus, label)
   written = write_overlay(corpus, build_id, arch, out_root, package_hashes=hashes)
+
   # Return the overlay path so callers need not reconstruct <out_root>/<id>/<arch>.
   return {"build_id": build_id, "written": written, "dangling": dangling,
           "overlay_path": os.path.join(out_root, build_id, arch)}
@@ -395,6 +397,7 @@ def overlay_reuse_module(overlay_path, package, want_hash=None, want_version=Non
   for name in sorted(os.listdir(pkg_dir)):
     if name.startswith("."):        # skip the hidden .<verrev>.meta.json
       continue
+
     # Relaxed only: never reuse a different version. <verrev> is
     # "<version>-<revision>", so require the wanted version (revision free).
     # Strict skips this — its hash match already pins the version.
@@ -627,12 +630,14 @@ def write_overlay(corpus, build_id, arch, out_root, alias=None,
     remapped["deps"] = [_remap_id(d, alias.to_bits) for d in entry.get("deps", [])]
     name, _, ver = bits_id.partition("/")
     vfile = ver or "default"
+
     # Refuse a module id whose name/version would write outside the overlay
     # (path traversal); the names come from foreign modulefiles / a manifest.
     if not (safe_relpath(name) and safe_relpath(vfile)):
       continue
     dest = os.path.join(arch_root, name)
     os.makedirs(dest, exist_ok=True)
+
     # A trusted-harvest entry carries the deployment's own modulefile,
     # already re-anchored (entry["rendered"]); a foreign one is regenerated
     # from its parsed ops. One writer, two sources.
