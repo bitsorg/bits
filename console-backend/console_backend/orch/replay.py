@@ -40,6 +40,7 @@ import os
 import shutil
 
 from . import certified, db, shadow
+import yaml
 
 log = logging.getLogger("bits_orchestrator.replay")
 MODE = "replay"
@@ -118,7 +119,6 @@ def community_config(console, pipeline):
     raise Missing("no reader for the build project (its ui-config.yaml)")
   cfg = {}
   if pipeline["sha"]:
-    import yaml
     raw = console.file_raw("communities/%s/ui-config.yaml" % community, pipeline["sha"],
                            max_bytes=_UI_MAX)
     if raw is not None:

@@ -14,6 +14,8 @@ in a later increment — this module is the single place that touches it.
 from urllib.parse import quote
 
 import requests
+from urllib.parse import urljoin, urlsplit
+import time as _time
 
 
 class ForgeError(Exception):
@@ -238,7 +240,6 @@ class GitLabForge:
       if r.status_code not in (301, 302, 303, 307, 308) or not r.headers.get("Location"):
         return r
       r.close()
-      from urllib.parse import urljoin, urlsplit
       nxt = urljoin(url, r.headers["Location"])
       # The token only to the API's own scheme and host (the credentials
       # proxy rewrites its upstream's redirects to itself).
@@ -253,7 +254,6 @@ class GitLabForge:
     Asks for just the end (Range); a server that sends the whole body is read
     streamed, at most *max_total* bytes or *max_seconds*, past which the end
     is out of reach and the answer is None."""
-    import time as _time
     r = self._stream(path, {"Range": "bytes=-%d" % max_bytes})
     with r:
       if r.status_code in (404, 416):
@@ -276,7 +276,6 @@ class GitLabForge:
   def job_log_head(self, job_id, max_bytes=64 << 10, max_seconds=30):
     """The start of a job's log, at most *max_bytes* (what came in *max_seconds*);
     None when it has none."""
-    import time as _time
     r = self._stream("/jobs/%s/trace" % job_id, {"Range": "bytes=0-%d" % (max_bytes - 1)})
     with r:
       if r.status_code in (404, 416):

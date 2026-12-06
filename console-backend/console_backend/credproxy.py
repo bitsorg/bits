@@ -32,6 +32,7 @@ import time
 from urllib.parse import urlsplit
 
 from . import signproxy
+from urllib.parse import quote
 
 # Short: asking the agent socket is a local round trip, and a restarted proxy
 # (new port, new gate tokens) is then followed within seconds.
@@ -141,7 +142,6 @@ def segment(settings, value):
   it forwards it. Unchanged without the proxy."""
   if not proxied(settings):
     return value
-  from urllib.parse import quote
   return quote(str(value), safe="")
 
 

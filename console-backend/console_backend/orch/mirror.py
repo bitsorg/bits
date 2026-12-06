@@ -17,6 +17,7 @@ import json
 import logging
 
 from . import certified, db, events
+import datetime
 
 log = logging.getLogger("bits_orchestrator.mirror")
 MARKER = "MANIFESTS/orchestrator.json"
@@ -94,7 +95,6 @@ def write_marker(conn, settings, store, writer, issuer, prefix):
   bits clients then leave signing to the orchestrator."""
   since = _kv(conn, "owns_set.since")
   if since is None:
-    import datetime
     since = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     with db.transaction(conn):
       _set_kv(conn, "owns_set.since", since)

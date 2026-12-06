@@ -36,6 +36,7 @@ import re
 import time
 
 from . import db, events, vuln_triage
+import requests
 
 log = logging.getLogger("bits_orchestrator.sbom_scan")
 
@@ -62,14 +63,12 @@ class Busy(Exception):
 
 
 def _get(url):
-  import requests
   r = requests.get(url, timeout=TIMEOUT_S)
   r.raise_for_status()
   return r.json()
 
 
 def _post(url, body):
-  import requests
   r = requests.post(url, data=body, timeout=TIMEOUT_S,
                     headers={"Content-Type": "application/json"})
   if r.status_code == 503:

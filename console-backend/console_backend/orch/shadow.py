@@ -45,6 +45,7 @@ import time
 import zipfile
 
 from . import db, events
+import datetime
 
 log = logging.getLogger("bits_orchestrator.shadow")
 _SHA = re.compile(r"[0-9a-f]{7,64}")
@@ -405,7 +406,6 @@ def discover(conn, reader, settings, now_ms=None):
 def _ms(iso):
   if not iso:
     return None
-  import datetime
   try:
     return int(datetime.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp() * 1000)
   except ValueError:

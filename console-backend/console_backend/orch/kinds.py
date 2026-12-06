@@ -9,6 +9,7 @@ import threading
 
 from .. import credproxy, forge_ops
 from . import actions
+import tempfile
 
 _PIPELINE = {
     "type": "object",
@@ -99,7 +100,6 @@ class Deps:
     with self._store_lock:
       key = ("keys", self.settings.orch_s3_endpoint, url)
       if key not in Deps._stores:
-        import tempfile
         from bits.store.sync import remote_from_url
         # Read only: no write store ("", not None, which the S3 backend cannot take).
         r = remote_from_url(url, "", "", tempfile.gettempdir())

@@ -31,6 +31,7 @@ import time
 import urllib.parse
 
 from . import db
+import requests
 
 log = logging.getLogger("bits_orchestrator.chat_docs")
 
@@ -171,7 +172,6 @@ class _HostDown(Exception):
 def _get(session, url, etag="", headers=None, limit=MAX_FILE):
   """(status, body bytes, response headers) of a conditional GET without redirects
   (a private file redirects to a sign-in page); at most *limit* bytes."""
-  import requests
   h = dict(headers or {})
   if etag:
     h["If-None-Match"] = etag
@@ -377,7 +377,6 @@ def refresh(conn, sources, session=None, every_s=3600, now=None, token="", githu
   Files and repositories no longer listed leave the
   index. Errors are reported (RuntimeError) after the rest is done, and the next
   pass is then in RETRY_S, which reads again only what failed."""
-  import requests
   from . import reconcile
   ensure(conn)
   fixed_now = now

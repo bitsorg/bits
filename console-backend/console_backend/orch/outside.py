@@ -49,6 +49,8 @@ import sys
 import requests
 
 from . import db, events
+from urllib.parse import urlparse
+import hashlib
 
 log = logging.getLogger("bits_orchestrator.outside")
 
@@ -76,7 +78,6 @@ def _token(value):
 def _local_http(url):
   """http to localhost, or to a single-label host name: a compose service on
   an internal network (audit-log on this host), never one across the network."""
-  from urllib.parse import urlparse
   u = urlparse(url)
   host = u.hostname or ""
   return u.scheme == "http" and (host in ("localhost", "127.0.0.1") or (host and "." not in host))
@@ -305,7 +306,6 @@ def _well_formed(o):
 def _bodies(missing, mirror):
   """The bytes of the *missing* BOMs ({sha256: path}) from *mirror*, a checkout
   of the bits-manifests mirror (manifests/<path>), each checked by its sha256."""
-  import hashlib
   got = {}
   for sha, path in missing.items():
     try:

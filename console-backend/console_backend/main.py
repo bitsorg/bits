@@ -63,6 +63,7 @@ app = FastAPI(title="bits-console backend", version="0.1.0")
 from .orch import api as orch_api   # noqa: E402  (the orchestrator's routes)
 from .orch import chat as orch_chat  # noqa: E402  (the help chat's)
 from .orch import reconcile as orch_reconcile  # noqa: E402
+from urllib.parse import urlparse  # noqa: E402
 app.include_router(orch_api.router)
 app.include_router(orch_chat.router)
 
@@ -559,7 +560,6 @@ def _return_allowed(url):
   origins — never an attacker-supplied URL (open-redirect / token exfiltration)."""
   if not url:
     return False
-  from urllib.parse import urlparse
   try:
     p = urlparse(url)
   except Exception:

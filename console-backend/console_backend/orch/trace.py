@@ -19,6 +19,7 @@ import time
 from datetime import datetime
 
 from . import db
+import requests
 
 log = logging.getLogger("bits_orchestrator.trace")
 
@@ -29,7 +30,6 @@ TIMEOUT_S = 10
 
 
 def _get(url):
-  import requests
   r = requests.get(url, timeout=TIMEOUT_S)
   if r.status_code == 404:
     return None
@@ -57,7 +57,6 @@ def _due(conn, prepub, builds, now):
 
 def _unreachable(exc):
   """The prepub itself cannot be reached (not one build's bad answer)."""
-  import requests
   if isinstance(exc, (requests.HTTPError, ValueError)):   # an answer, if a bad one
     return False
   return isinstance(exc, (requests.RequestException, OSError))
