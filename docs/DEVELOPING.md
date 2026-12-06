@@ -79,7 +79,7 @@ but are not enforced by CI.
 | `src/bits/log.py` | Logging and progress output |
 | `src/bits/cmd.py` | Subprocess execution helpers; `DockerRunner` |
 | `src/bits/build/scheduling/resource_manager.py` | Resource-aware build scheduling |
-| `templates/` | Example Jinja2 templates for the templating plugin (`bits build … --plugin templating < template`); the generated build script itself comes from `src/bits/build/scripts/build_template.sh` |
+| `src/bits/templates/` | Example Jinja2 templates for the templating plugin (`bits build … --plugin templating < template`); the generated build script itself comes from `src/bits/build/scripts/build_template.sh` |
 | `tests/` | Full test suite |
 | `docs/` | MkDocs documentation source |
 

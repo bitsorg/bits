@@ -59,7 +59,7 @@ script-files = ["bits", "bitsBuild", "aliBuild"]
 write_to = "src/bits/_version.py"
 
 [tool.setuptools.package-data]
-bits = ['build/scripts/*.sh', 'etc/keys/*', 'etc/keys/restricted/*', 'etc/site.d/*']
+bits = ['build/scripts/*.sh', 'etc/keys/*', 'etc/keys/restricted/*', 'etc/site.d/*', 'templates/*.jnj']
 
 [tool.setuptools.packages.find]
 where = ["src"]

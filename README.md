@@ -172,7 +172,7 @@ repository-level `LICENSE`/`COPYRIGHT` instead:
 - the `bits-recipe-tools` recipe snippets (sourced and hashed by bits); and
 - the `bits` build harness sourced into per-package builds or copied into
   tarballs (`src/bits/build/scripts/build_template.sh`, `tar_template.sh`,
-  `relocate-me.sh`) and the Jinja scaffolding templates (`templates/*.jnj`).
+  `relocate-me.sh`) and the Jinja scaffolding templates (`src/bits/templates/*.jnj`).
 
 The recipe repositories (`lcg.bits`, `common.bits`, `stacks.bits`) and the
 `bits-providers` data repository are likewise covered by their repository-level
