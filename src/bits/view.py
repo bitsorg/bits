@@ -27,6 +27,14 @@ or publish path is separate.
 import json
 import os
 
+# The colon-separated path variables a view collapses onto itself. Only these:
+# a single-valued one (ROOTSYS, <PKG>_ROOT) locates files of its own package
+# that the view does not merge, and is left as it is.
+COLLAPSE_VARS = (
+    "PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "CMAKE_PREFIX_PATH",
+    "PKG_CONFIG_PATH", "PYTHONPATH", "ROOT_INCLUDE_PATH", "CPATH",
+)
+
 CATALOG_FILE = ".cvmfscatalog"
 
 

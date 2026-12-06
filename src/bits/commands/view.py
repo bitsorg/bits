@@ -20,23 +20,11 @@ import os
 import shutil
 import sys
 
-from bits.view import build_view, find_published_view, layout_views_dir
+from bits.view import COLLAPSE_VARS, build_view, find_published_view, layout_views_dir
 
 READY_STAMP = ".bits_view_ready"
 # Client-built views are cached here (distinct from the published `Views/` tree).
 CLIENT_CACHE_SUBDIR = ".bits-view-cache"
-
-# The additive, colon-separated path variables a view collapses. Each entry that
-# lives under a loaded package prefix is remapped onto the merged view and
-# deduplicated; entries outside any prefix (system dirs) are kept in place. These
-# are *only* the list-valued vars — single-valued setenvs like ROOTSYS,
-# <PKG>_ROOT and <PKG>_INCLUDE_DIR are deliberately left untouched, because
-# software uses them to locate package-relative files (e.g. $ROOTSYS/etc) that
-# the view does not merge.
-COLLAPSE_VARS = (
-    "PATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "CMAKE_PREFIX_PATH",
-    "PKG_CONFIG_PATH", "PYTHONPATH", "ROOT_INCLUDE_PATH", "CPATH",
-)
 
 
 def collect_roots(env):

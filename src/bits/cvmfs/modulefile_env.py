@@ -18,7 +18,7 @@ the modulecmd path.
 import posixpath
 import re
 
-from bits.commands.view import COLLAPSE_VARS
+from bits.view import COLLAPSE_VARS
 
 BASE = "@B@"     # $::env(BASEDIR): the packages directory of the tree
 VIEW = "@V@"     # the merged view
