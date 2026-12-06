@@ -201,7 +201,7 @@ See: [16. Command-Line Reference](REFERENCE.md#16-command-line-reference).
 
 Also asked as: *We're not at CERN. How do I stop bits using CERN's stores and console?*
 
-CERN's values live in the site file `10-CERN.yaml`, in the `site.d/` shipped beside the `bits` script. bits reads one site directory: copy the shipped `site.d/` to `/etc/bits/site.d/` without `10-CERN.yaml` and add a file of your own, e.g. `10-mylab.yaml` with `store:` (`read`, `operations`, `s3_endpoint`) and `console:` (`backend_url`) keys. A host or a person can override single keys in a later file of that directory (`50-...` or `90-...`), and `bits doctor` lists the files in effect.
+CERN's values live in the site file `10-CERN.yaml`, in the `site.d/` shipped in bits' package (`src/bits/etc/site.d/`). bits reads one site directory: copy the shipped `site.d/` to `/etc/bits/site.d/` without `10-CERN.yaml` and add a file of your own, e.g. `10-mylab.yaml` with `store:` (`read`, `operations`, `s3_endpoint`) and `console:` (`backend_url`) keys. A host or a person can override single keys in a later file of that directory (`50-...` or `90-...`), and `bits doctor` lists the files in effect.
 
 See: [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [Site configuration](REFERENCE.md#site-configuration).
 

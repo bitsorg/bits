@@ -3667,9 +3667,9 @@ To use bits outside CERN, with your own binary stores and bits-console instead o
 1. `$BITS_SITE_DIR`, when set;
 2. `~/.bits/site.d/` (a person);
 3. `/etc/bits/site.d/` (a host, a runner);
-4. `site.d/` beside the `bits` script: `00-bits.yaml` (site-neutral) and `10-CERN.yaml` (CERN).
+4. bits' own, `src/bits/etc/site.d/` in its package (a pip install too): `00-bits.yaml` (site-neutral) and `10-CERN.yaml` (CERN).
 
-`$BITS_SITE_DIR`, when set, must be a directory; otherwise the first of the others that exists is read. Its files are not merged with those of another directory. So a directory of your own must be complete: start from a copy of the `site.d/` shipped with bits, drop `10-CERN.yaml` and add your file. A pip-installed bits ships no `site.d/`; give it one with `$BITS_SITE_DIR`. The files of the directory are merged in name order, the last winning: mappings key by key, other values replaced whole, `null` removing a value. Suggested ranges: `00`–`09` bits, `10`–`49` organisation, `50`–`89` host or runner, `90`–`99` personal. The command line, the environment and the community's `system:` defaults come before all of them. `bits doctor` lists the files in effect and where the main values come from; a file that does not parse stops bits.
+`$BITS_SITE_DIR`, when set, must be a directory; otherwise the first of the others that exists is read. Its files are not merged with those of another directory. So a directory of your own must be complete: start from a copy of the `site.d/` shipped with bits, drop `10-CERN.yaml` and add your file. The files of the directory are merged in name order, the last winning: mappings key by key, other values replaced whole, `null` removing a value. Suggested ranges: `00`–`09` bits, `10`–`49` organisation, `50`–`89` host or runner, `90`–`99` personal. The command line, the environment and the community's `system:` defaults come before all of them. `bits doctor` lists the files in effect and where the main values come from; a file that does not parse stops bits.
 
 | Key | Use |
 |-----|-----|

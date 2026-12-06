@@ -66,7 +66,7 @@ class SiteTest(unittest.TestCase):
 class ShippedTest(unittest.TestCase):
   def test_shipped_files_keep_the_previous_built_in_values(self):
     saved = site.DIRECTORY
-    site.DIRECTORY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "site.d")
+    site.DIRECTORY = site.SHIPPED_DIR
     site.reset()
     self.addCleanup(setattr, site, "DIRECTORY", saved)
     self.addCleanup(site.reset)
@@ -98,10 +98,10 @@ class CascadeTest(unittest.TestCase):
     env.start()
     self.addCleanup(env.stop)
     os.environ.pop("BITS_SITE_DIR", None)
-    # A tree as bits ships it: the script, and site.d beside it.
-    self.shipped = os.path.join(self.tmp, "site.d")
-    open(os.path.join(self.tmp, "bits"), "w").close()
-    tree = unittest.mock.patch.object(site, "bits_dir", return_value=self.tmp)
+    # bits' own, as its package ships it.
+    self.shipped = os.path.join(self.tmp, "etc", "site.d")
+    os.makedirs(self.shipped)
+    tree = unittest.mock.patch.object(site, "SHIPPED_DIR", self.shipped)
     tree.start()
     self.addCleanup(tree.stop)
 
@@ -155,20 +155,22 @@ class CascadeTest(unittest.TestCase):
     os.environ["BITS_SITE_DIR"] = self.dirs["var"]
     self.assertEqual(site.directory(), self.dirs["var"])
 
-  def test_a_copy_of_the_package_without_the_bits_script_reads_no_neighbour(self):
-    os.remove(os.path.join(self.tmp, "bits"))
-    os.makedirs(self.shipped)
-    self.assertIsNone(site.directory())
-    self.assertEqual(site.files(), [])
+  def test_a_package_without_its_site_d_reads_none_not_a_neighbour_s(self):
+    os.rmdir(self.shipped)
+    neighbour = os.path.join(self.tmp, "site.d")      # beside the package: site-packages, installed
+    os.makedirs(neighbour)
+    open(os.path.join(self.tmp, "bits"), "w").close()
+    with unittest.mock.patch("bits.paths.bits_dir", return_value=self.tmp), \
+         unittest.mock.patch.object(site, "bits_dir", return_value=self.tmp, create=True):
+      self.assertIsNone(site.directory())
+      self.assertEqual(site.files(), [])
 
 
-class CheckoutTest(unittest.TestCase):
-  def test_a_checkout_finds_the_site_d_beside_its_bits_script(self):
-    from bits.paths import bits_dir
-    if not os.path.isfile(os.path.join(bits_dir(), "bits")):
-      self.skipTest("the tests run against an installed copy")
+class PackageTest(unittest.TestCase):
+  def test_bits_finds_the_site_d_of_its_package(self):
+    from bits.paths import PACKAGE_DIR
     with unittest.mock.patch.dict(os.environ, {"BITS_SITE_ISOLATED": "1", "BITS_SITE_DIR": ""}):
-      self.assertEqual(site.directory(), os.path.join(bits_dir(), "site.d"))
+      self.assertEqual(site.directory(), os.path.join(PACKAGE_DIR, "etc", "site.d"))
       self.assertTrue(os.path.isfile(os.path.join(site.directory(), "00-bits.yaml")))
 
 

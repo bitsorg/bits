@@ -426,7 +426,7 @@ A setting is taken from the first of these that gives it:
 
 The exception is `$BITS_PATH`, which, when set, overrides `--search-path`.
 
-The CERN stores, images and console URL are in the site file `10-CERN.yaml`, shipped with bits next to `00-bits.yaml` in the `site.d/` beside the `bits` script. bits reads one site directory: `$BITS_SITE_DIR` when set, else the first that exists of `~/.bits/site.d/` (yours), `/etc/bits/site.d/` (a host or runner) and that shipped `site.d/`; its files are merged by name, the last winning. So:
+The CERN stores, images and console URL are in the site file `10-CERN.yaml`, shipped with bits next to `00-bits.yaml` in its package's `src/bits/etc/site.d/` (a pip install has it too). bits reads one site directory: `$BITS_SITE_DIR` when set, else the first that exists of `~/.bits/site.d/` (yours), `/etc/bits/site.d/` (a host or runner) and that shipped `site.d/`; its files are merged by name, the last winning. So:
 
 - **At CERN** there is nothing to do.
 - **Elsewhere**, make `/etc/bits/site.d/` (or `~/.bits/site.d/`) from a copy of the shipped `site.d/` without `10-CERN.yaml`, and add a file of your own:

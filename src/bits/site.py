@@ -4,8 +4,8 @@
 (stores, container images, providers, ...).
 
 One directory is read, the first of: $BITS_SITE_DIR, ~/.bits/site.d,
-/etc/bits/site.d and the site.d beside the `bits` script, which holds bits' own
-defaults and CERN's. Its files NN-<name>.yaml are merged in name order, the last
+/etc/bits/site.d and the package's etc/site.d, which holds bits' own defaults
+and CERN's. Its files NN-<name>.yaml are merged in name order, the last
 one winning: mappings merge key by key; any other value replaces; null removes.
 The command line, the environment and the community's defaults (system:) still
 come first.
@@ -16,18 +16,19 @@ import re
 import sys
 from os.path import expanduser, isabs, isdir, isfile, join
 
-from bits.paths import bits_dir
+from bits.paths import ETC_DIR
 import yaml
 
 USER_DIR = "~/.bits/site.d"
 SYSTEM_DIR = "/etc/bits/site.d"
+SHIPPED_DIR = join(ETC_DIR, "site.d")
 DIRECTORY = None       # the directory to read instead (tests)
 _NAME = re.compile(r"^\d\d-[^/]+\.yaml$")
 _loaded = None
 
 
 def directory():
-  """The one directory read, or None: a pip-installed bits ships none."""
+  """The one directory read, or None (a package without its etc/site.d)."""
   if DIRECTORY is not None:
     return DIRECTORY
   named = os.environ.get("BITS_SITE_DIR")
@@ -43,10 +44,8 @@ def directory():
       if isabs(d) and isdir(d):
         return d
 
-  # What bits ships, beside the `bits` script of a checkout or a deployed tree.
-  # A bare copy of the package has no script there and trusts no neighbour.
-  root = bits_dir()
-  return join(root, "site.d") if isfile(join(root, "bits")) else None
+  # What bits ships, in its package: a checkout, a deployed tree and a pip install alike.
+  return SHIPPED_DIR if isdir(SHIPPED_DIR) else None
 
 
 def files():

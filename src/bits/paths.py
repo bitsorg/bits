@@ -19,8 +19,8 @@ PACKAGE_DIR = dirname(os.path.realpath(__file__))
 # The shell scripts of a build: the template and what it runs or installs.
 SCRIPTS_DIR = join(PACKAGE_DIR, "build", "scripts")
 
-# What bits ships to read: the trusted keys. In the package, so a pip install has them
-# and nothing beside it is taken for bits' own.
+# What bits ships to read: the trusted keys and the site configuration. In the package,
+# so a pip install has them and nothing beside it is taken for bits' own.
 ETC_DIR = join(PACKAGE_DIR, "etc")
 
 

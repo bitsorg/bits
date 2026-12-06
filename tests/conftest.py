@@ -13,7 +13,7 @@ os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [_SRC, os.environ.get("P
 
 os.environ["BITS_SITE_ISOLATED"] = "1"
 # bits' own site.d, also when the tests run against an installed copy.
-os.environ["BITS_SITE_DIR"] = os.path.join(os.path.dirname(_SRC), "site.d")
+os.environ["BITS_SITE_DIR"] = os.path.join(_SRC, "bits", "etc", "site.d")
 # ... and no git mirror or sources store: CERN's (store.git, store.sources) are never
 # asked from the tests.
 os.environ["BITS_GIT_MIRROR"] = ""
