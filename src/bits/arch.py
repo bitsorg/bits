@@ -40,22 +40,22 @@ _BITS_ARCH_TO_DOCKER_PLATFORM = {
 
 
 def docker_platform_for_arch(bits_arch: str):
-    """Return the Docker ``--platform`` value for a bits architecture string.
+  """Return the Docker ``--platform`` value for a bits architecture string.
 
-    Examples::
+  Examples::
 
-        docker_platform_for_arch("slc9_aarch64")  -> "linux/arm64"
-        docker_platform_for_arch("slc9_x86-64")   -> "linux/amd64"
-        docker_platform_for_arch("osx_arm64")      -> "linux/arm64"
-        docker_platform_for_arch("unknown")        -> None
+      docker_platform_for_arch("slc9_aarch64")  -> "linux/arm64"
+      docker_platform_for_arch("slc9_x86-64")   -> "linux/amd64"
+      docker_platform_for_arch("osx_arm64")      -> "linux/arm64"
+      docker_platform_for_arch("unknown")        -> None
 
-    Returns ``None`` when the architecture substring is not recognised, which
-    lets callers decide whether to fall back to the Docker daemon default.
-    """
-    for key, plat in _BITS_ARCH_TO_DOCKER_PLATFORM.items():
-        if key in bits_arch:
-            return plat
-    return None
+  Returns ``None`` when the architecture substring is not recognised, which
+  lets callers decide whether to fall back to the Docker daemon default.
+  """
+  for key, plat in _BITS_ARCH_TO_DOCKER_PLATFORM.items():
+    if key in bits_arch:
+      return plat
+  return None
 
 
 def effective_arch(spec: dict, build_arch: str) -> str:

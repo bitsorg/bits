@@ -225,16 +225,16 @@ def _devel_suffix(spec, args):
 
 
 def is_virtual_package(spec):
-    """True for packages that carry no publishable binary artifact and so must
-    never be uploaded to the store, published to CVMFS, or recalled from the
-    store: repository loaders (``provides_repository``) and the synthetic
-    ``defaults-release`` config collector. They are built/used locally only.
+  """True for packages that carry no publishable binary artifact and so must
+  never be uploaded to the store, published to CVMFS, or recalled from the
+  store: repository loaders (``provides_repository``) and the synthetic
+  ``defaults-release`` config collector. They are built/used locally only.
 
-    One predicate for all three store paths (upload, reuse, CVMFS publish) so
-    they cannot drift — defaults-release used to be excluded from CVMFS publish
-    but not from the S3 upload/reuse gate, which leaked it into the store.
-    """
-    return bool(spec.get("provides_repository")) or spec.get("package") == "defaults-release"
+  One predicate for all three store paths (upload, reuse, CVMFS publish) so
+  they cannot drift — defaults-release used to be excluded from CVMFS publish
+  but not from the S3 upload/reuse gate, which leaked it into the store.
+  """
+  return bool(spec.get("provides_repository")) or spec.get("package") == "defaults-release"
 
 
 def short_commit_hash(spec):
@@ -349,7 +349,7 @@ def resolve_spec_data(spec, data, defaults, branch_basename="", branch_stream=""
   return data
 
 def resolve_version(spec, defaults, branch_basename, branch_stream):
-    return resolve_spec_data(spec, spec["version"], defaults, branch_basename, branch_stream)
+  return resolve_spec_data(spec, spec["version"], defaults, branch_basename, branch_stream)
 
 def resolve_tag(spec, default_vars=None):
   """Expand the tag, replacing the following keywords:

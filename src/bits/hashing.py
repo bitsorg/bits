@@ -292,7 +292,7 @@ def storeHashes(package, specs, considerRelocation):
   _patch_strip = spec.get("patch_strip") or {}
   for _pn in sorted(_patch_strip):
     h_all("patch_strip:%s=%s" % (_pn, _patch_strip[_pn]))
-  
+
   if not package.startswith("defaults-"):
     for hook_name in sorted(spec.get("hook", {})):
       if hook_name == "SYMLINK_STAGE":   # runs on reuse only: no part of the build

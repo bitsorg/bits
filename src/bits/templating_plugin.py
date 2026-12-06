@@ -15,7 +15,7 @@ from jinja2.sandbox import SandboxedEnvironment
 
 
 def build_plugin(specs, args, build_order) -> None:
-    """Read a user-provided template from stdin and render it."""
-    print(SandboxedEnvironment(autoescape=False)
-          .from_string(sys.stdin.read())
-          .render(specs=specs, args=args, build_order=build_order))
+  """Read a user-provided template from stdin and render it."""
+  print(SandboxedEnvironment(autoescape=False)
+        .from_string(sys.stdin.read())
+        .render(specs=specs, args=args, build_order=build_order))
