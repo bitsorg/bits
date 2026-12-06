@@ -13,6 +13,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -68,7 +69,7 @@ class CvmfsModulesTest(unittest.TestCase):
     self.tmp = os.path.realpath(tempfile.mkdtemp())   # macOS: /var -> /private/var
     self.inst = os.path.join(self.tmp, "inst")
     os.makedirs(self.inst)
-    for f in ("bits", "bitsBuild", "bitsModules"):
+    for f in ("bits", "bitsBuild"):
       shutil.copy2(os.path.join(ROOT, f), self.inst)
     shutil.copytree(os.path.join(ROOT, "src"), os.path.join(self.inst, "src"),
                     ignore=shutil.ignore_patterns("__pycache__"))
@@ -130,15 +131,20 @@ class CvmfsModulesTest(unittest.TestCase):
     self.assertEqual(r.stdout.split(), ["B/2-1", "E/5-1"])
 
   def test_catalog_listing_only_on_request(self):
-    # bitsModules (the catalog listing) runs only with BITS_CATALOG_LISTING=1.
-    mark = os.path.join(self.tmp, "bitsModules-ran")
-    with open(os.path.join(self.inst, "bitsModules"), "w") as f:
-      f.write("#!/bin/sh\ntouch %s\nexit 3\n" % mark)
-    os.chmod(os.path.join(self.inst, "bitsModules"), 0o755)
-    self.assertEqual(self._bits("q").stdout.split(), ["A/1-1", "B/2-1", "E/5-1", "gcc/14-1"])
+    # The catalog listing (bits.cvmfs.catalog) runs only with BITS_CATALOG_LISTING=1.
+    # A python3 first on PATH marks that it was asked for and answers "not available".
+    mark = os.path.join(self.tmp, "catalog-listing-ran")
+    fake = os.path.join(self.tmp, "fakebin")
+    os.makedirs(fake)
+    with open(os.path.join(fake, "python3"), "w") as f:
+      f.write('#!/bin/sh\ncase "$*" in *bits.cvmfs.catalog*) touch %s; exit 3;; esac\n'
+              'exec %s "$@"\n' % (mark, sys.executable))
+    os.chmod(os.path.join(fake, "python3"), 0o755)
+    path = fake + ":" + self.env["PATH"]
+    self.assertEqual(self._bits("q", PATH=path).stdout.split(),
+                     ["A/1-1", "B/2-1", "E/5-1", "gcc/14-1"])
     self.assertFalse(os.path.exists(mark))
-    self.assertEqual(self._bits("q", BITS_CATALOG_LISTING="1",
-                                PATH=self.inst + ":" + self.env["PATH"]).stdout.split(),
+    self.assertEqual(self._bits("q", BITS_CATALOG_LISTING="1", PATH=path).stdout.split(),
                      ["A/1-1", "B/2-1", "E/5-1", "gcc/14-1"])
     self.assertTrue(os.path.exists(mark))
 

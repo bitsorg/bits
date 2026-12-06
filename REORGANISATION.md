@@ -428,9 +428,9 @@ Scripts today, and what happens to each (step 9.5):
 |---|---|---|---|
 | `bits` | bash entry point | everyone | stays |
 | `aliBuild` | bash, 45 lines: ALICE's names and defaults, then `bits` | ALICE; three other repositories mention it | stays |
-| `bitsBuild` | the Python dispatcher, 260 lines | `bits` (two calls), tests, docs | is `bits_helpers/cli.py` since step 6.5 and only calls its `main()`; `bits` then runs `python3 -m bits_helpers.cli`, and the script is removed |
-| `bitsModules` | Python, 24 lines | `bits` (two calls) | becomes a function of `cli.py`; removed |
-| `bitsDeps`, `bitsDoctor`, `pb` | 10 to 16 lines each: run `bitsBuild` | no other repository | removed; `bits deps`, `bits doctor`, `bits build` are the commands |
+| `bitsBuild` | 15 lines: calls `main()` of `bits.cli` | `bits` (three calls), tox, tests, `bits-console` CI; `cms.bits` takes the directory of the running script, this one, as its `PYTHONPATH` | **stays** (decided 2026-12-06) |
+| `bitsModules` | Python, 24 lines | `bits` (two calls) | **Removed**: `bits` runs `bits.cvmfs.catalog` itself (its function `catalogList`) |
+| `bitsDeps`, `bitsDoctor`, `pb` | 10 to 16 lines each: run `bitsBuild` | no other repository | **Removed**; `bits deps`, `bits doctor`, `bits build` are the commands |
 | `bitsStore` | bash | `bits store`; one other repository mentions it | step 9.6 |
 
 Each removal also edits `script-files` in `pyproject.toml` and the Debian packaging,

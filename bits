@@ -239,18 +239,12 @@ function _listPkgVersions() {
   # package_family.
   #
   # With BITS_CATALOG_LISTING=1 and the tree on CVMFS, first ask its serving
-  # catalog via the bitsModules helper (one HTTP fetch + a local SQLite query);
-  # it exits non-zero (fall-back contract) when its single-dedicated-catalog
-  # convention does not hold. Off by default: a warm `find` is faster than the
-  # helper's Python start (see catalogListing).
-  local dir="$1" real bm
+  # catalog (catalogList); that fails when the tree is not one catalog of its
+  # own. Off by default: a warm `find` is faster (see catalogListing).
+  local dir="$1" real
   real=$(readlink -f "$dir" 2> /dev/null || echo "$dir")
-  if catalogListing && [[ "$real" == /cvmfs/* ]]; then
-    if [[ -n "$BITS_PY" ]]; then bm="${BITSDIR}/bitsModules"
-    else bm=$(command -v bitsModules 2> /dev/null || echo "${BITSDIR}/bitsModules"); fi
-    if [[ -x "$bm" ]] && ${BITS_PY:+"$BITS_PY" -E -s} "$bm" "$dir" --depth2-dirs 2> /dev/null; then
-      return 0
-    fi
+  if catalogListing && [[ "$real" == /cvmfs/* ]] && catalogList "$dir" --depth2-dirs 2> /dev/null; then
+    return 0
   fi
   local P V
   find "$dir" -maxdepth 2 -mindepth 2 2> /dev/null | while IFS= read -r P; do
@@ -508,11 +502,16 @@ function cvmfsTrees() {
   return 0
 }
 
+function catalogList() {
+  # List a CVMFS tree from its serving catalog: one fetch and a local query
+  # (bits.cvmfs.catalog). Exit 0: listed. Exit 3: not available, walk the tree.
+  BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-python3}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.cvmfs.catalog import main; run(main)' "$@"
+}
+
 function catalogListing() {
-  # Whether to try the bitsModules catalog listing (BITS_CATALOG_LISTING=1).
-  # Kept for later (e.g. selecting modules in SQL), but off: a directory walk
-  # over a warm CVMFS cache takes milliseconds, the helper a Python start, and
-  # it needs one catalog rooted at the tree with none nested below it.
+  # Whether to try the catalog listing, catalogList (BITS_CATALOG_LISTING=1).
+  # Off: a walk over a warm CVMFS cache takes milliseconds, the listing a Python
+  # start, and it needs one catalog rooted at the tree with none nested below.
   [[ "${BITS_CATALOG_LISTING:-}" == 1 ]]
 }
 
@@ -520,14 +519,11 @@ function listCvmfsModules() {
   # Emit <pkg>/<version> for every modulefile in the CVMFS module trees (no
   # BASE), with find, or first the serving catalog (catalogListing), and in
   # their archives with --archive.
-  local t i bm=
+  local t i
   (( ${#CVMFS_TREES[@]} )) || return 0
-  if ! catalogListing; then :
-  elif [[ -n "$BITS_PY" ]]; then bm="${BITSDIR}/bitsModules"
-  else bm=$(command -v bitsModules 2> /dev/null || echo "${BITSDIR}/bitsModules"); fi
   for ((i = 0; i < ${#CVMFS_TREES[@]}; i++)); do
     t=${CVMFS_TREES[i]}
-    { [[ -n "$bm" && -x "$bm" ]] && ${BITS_PY:+"$BITS_PY" -E -s} "$bm" "$t" 2> /dev/null; } ||
+    { catalogListing && catalogList "$t" 2> /dev/null; } ||
       ( cd "$t" && find . -mindepth 2 -maxdepth 2 \( -type f -o -type l \) | sed -e 's|^\./||' )
     t=${CVMFS_ARCHIVES[i]}
     [[ -z "$t" ]] || ( cd "$t" && find . -mindepth 2 -maxdepth 2 \( -type f -o -type l \) | sed -e 's|^\./||' )

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** The script `bitsModules` is removed: `bits` reads a CVMFS tree's listing from its catalog itself (`BITS_CATALOG_LISTING=1`, as before). A `bitsModules` found on `PATH` is no longer used.
 - **[Change]** The script `pb` is removed: it only ran `bitsBuild` with the same arguments; `bits` is the command to use.
 - **[Change]** The script `bitsDoctor` is removed: it only ran `bits doctor`, which is the command to use.
 - **[Change]** The script `bitsDeps` is removed: it only ran `bits deps`, which is the command to use.

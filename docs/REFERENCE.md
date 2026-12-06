@@ -2055,8 +2055,8 @@ bits avail         # raw modulecmd avail output
 directory walk: once the CVMFS client has the tree's catalogs in its cache, that
 takes milliseconds. The first time it downloads them, one per nested catalog, so a
 modules directory should be a single catalog. With `BITS_CATALOG_LISTING=1` they
-first try the `bitsModules` helper, which reads the listing from the tree's CVMFS
-catalog in one HTTP fetch; it applies only when the tree is the root of its own
+first read the listing from the tree's CVMFS catalog in one HTTP fetch
+(`bits.cvmfs.catalog`); it applies only when the tree is the root of its own
 catalog with no nested catalogs below it, and otherwise bits walks the directory,
 with the same result.
 
