@@ -396,21 +396,21 @@ def doDoctor(args, parser):
   if alwaysBuilt:
     banner("The following packages will be built by bits because\n"
            " usage of a system version of it is not allowed or supported, by policy:\n\n- %s",
-           " \n- ".join(alwaysBuilt))
+           " \n- ".join(sorted(alwaysBuilt)))
   if fromSystem:
     banner("The following packages will be picked up from the system:\n\n- %s\n\n"
            "If this is not what you want, you have to uninstall / unload them.",
-           "\n- ".join(fromSystem))
+           "\n- ".join(sorted(fromSystem)))
   if own:
     banner("The following packages will be built by bits because they couldn't be picked up from the system:\n\n"
            "- %s\n\n"
            "This is not a real issue, but it might take longer the first time you invoke bits.\n"
            "Look at the error messages above to get hints on what packages you need to install separately.",
-           "\n- ".join(own))
+           "\n- ".join(sorted(own)))
   if failed:
     banner("The following packages are system dependencies and could not be found:\n\n- %s\n\n"
            "Look at the error messages above to get hints on what packages you need to install separately.",
-           "\n- ".join(failed))
+           "\n- ".join(sorted(failed)))
     exitcode = 1
   _bad_defaults, _missing_flavor = incompatibleFlavorDefaults(validDefaults, args.defaults, _defaultsMeta)
   if _bad_defaults or _missing_flavor:

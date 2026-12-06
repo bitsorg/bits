@@ -859,5 +859,37 @@ class TestRunCheckStoreChecks(unittest.TestCase):
         self.assertIn("packages", report)
 
 
+    def test_the_packages_are_listed_in_the_same_order_every_time(self):
+        class Backwards(set):
+            """A set that hands its names out last first, whatever the hash seed."""
+            def __iter__(self):
+                return iter(sorted(set.__iter__(self), reverse=True))
+
+        def fake_gpl(**kw):
+            for pkg in ("zlib", "ROOT", "boost"):
+                kw["specs"][pkg] = {"package": pkg, "version": "1", "revision": "1",
+                                    "tag": "v1", "recipe": "", "requires": []}
+            return (Backwards(), Backwards({"zlib", "ROOT", "boost"}), Backwards(), None)
+
+        args = Namespace(
+            packages=["ROOT"], architecture="slc9_x86-64", docker=False, dockerImage=None,
+            docker_extra_args=[], debug=False, preferSystem=[], noSystem="*", disable=[],
+            defaults=["release"], environment=[], runner=False, checkStore=False,
+            remoteStore="", insecure=False, json_output=False,
+            workDir=tempfile.gettempdir(), configDir="/tmp")
+        with patch("bits.commands.doctor.command.exists", return_value=True), \
+             patch("bits.commands.doctor.command.getPackageList", side_effect=fake_gpl), \
+             patch("bits.commands.doctor.command.parseDefaults",
+                   return_value=(None, {}, [], {})), \
+             patch("bits.commands.doctor.command.readDefaults", return_value={}), \
+             patch("bits.commands.doctor.command.validateDefaults",
+                   return_value=(True, "", ["release"])), \
+             patch("bits.commands.doctor.command.banner") as banner:
+            with _Ends():
+                doDoctor(args, MagicMock())
+        said = "\n".join(c.args[0] % c.args[1:] for c in banner.call_args_list)
+        self.assertIn("- ROOT\n- boost\n- zlib", said)
+
+
 if __name__ == "__main__":
     unittest.main()
