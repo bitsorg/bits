@@ -189,12 +189,12 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
     def _mock_scm(self, commit="abcdef1234567890"):
         """Return a Git mock that behaves just enough for clone_or_update_provider."""
         scm = MagicMock()
-        scm.listRefsCmd.return_value = ["ls-remote", "--heads", "--tags", "origin"]
-        scm.parseRefs.return_value = {
+        scm.list_refs_cmd.return_value = ["ls-remote", "--heads", "--tags", "origin"]
+        scm.parse_refs.return_value = {
             "refs/tags/v1": commit,
         }
-        scm.cloneSourceCmd.return_value = ["clone", "-n", "url", "dest"]
-        scm.checkoutCmd.return_value = ["checkout", "v1"]
+        scm.clone_source_cmd.return_value = ["clone", "-n", "url", "dest"]
+        scm.checkout_cmd.return_value = ["checkout", "v1"]
         # exec() succeeds
         scm.exec.return_value = (0, "")
         return scm
@@ -208,7 +208,7 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         scm = self._mock_scm(commit)
         MockGit.return_value = scm
         mock_logged_scm.return_value = "abcdef1234567890\trefs/tags/v1"
-        scm.parseRefs.return_value = {"refs/tags/v1": commit}
+        scm.parse_refs.return_value = {"refs/tags/v1": commit}
 
         spec = self._spec()
         checkout_dir, got_hash = clone_or_update_provider(
@@ -226,7 +226,7 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
 
         # Git clone must have been called exactly once
         scm.exec.assert_any_call(
-            scm.cloneSourceCmd.return_value,
+            scm.clone_source_cmd.return_value,
             directory=".", check=False,
         )
 
@@ -283,7 +283,7 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
     @patch("bits.recipes.repo_provider.Git")
     def test_unknown_tag_dies_before_cloning(self, MockGit, mock_logged_scm, mock_update_ref):
         scm = self._mock_scm()
-        scm.parseRefs.return_value = {"refs/heads/LCG_110": "41623d8010d5631143882c13"}
+        scm.parse_refs.return_value = {"refs/heads/LCG_110": "41623d8010d5631143882c13"}
         MockGit.return_value = scm
         spec = self._spec()
         spec["tag"] = "LCG_110b"
@@ -300,8 +300,8 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
     @patch("bits.recipes.repo_provider.Git")
     def test_tag_newer_than_the_mirror_is_found_upstream(self, MockGit, mock_logged_scm, _ref):
         scm = self._mock_scm()
-        scm.listRefsCmd.side_effect = lambda repo: ["ls-remote", repo]
-        scm.parseRefs.side_effect = lambda out: out
+        scm.list_refs_cmd.side_effect = lambda repo: ["ls-remote", repo]
+        scm.parse_refs.side_effect = lambda out: out
         spec = self._spec()
         spec["tag"] = "v2"
         refs = {"/mirror": {"refs/tags/v1": "1111111111aa"},
@@ -328,7 +328,7 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
     @patch("bits.recipes.repo_provider.Git")
     def test_commit_as_tag_still_clones(self, MockGit, mock_logged_scm, mock_update_ref):
         scm = self._mock_scm()
-        scm.parseRefs.return_value = {"refs/heads/main": "43badb4296a8cd324a90"}
+        scm.parse_refs.return_value = {"refs/heads/main": "43badb4296a8cd324a90"}
         MockGit.return_value = scm
         spec = self._spec()
         spec["tag"] = "deadbeef1234"
@@ -402,7 +402,7 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         scm = self._mock_scm(commit)
         MockGit.return_value = scm
         mock_logged_scm.return_value = "abcdef1234567890\trefs/tags/v1"
-        scm.parseRefs.return_value = {"refs/tags/v1": commit}
+        scm.parse_refs.return_value = {"refs/tags/v1": commit}
 
         spec = self._spec()
         # Pre-populate the cache with a marker
@@ -433,7 +433,7 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         scm = self._mock_scm(commit)
         MockGit.return_value = scm
         mock_logged_scm.return_value = deadbeef = "%s\trefs/tags/v1" % commit
-        scm.parseRefs.return_value = {"refs/tags/v1": commit}
+        scm.parse_refs.return_value = {"refs/tags/v1": commit}
 
         spec = self._spec("zlib-recipes")
         checkout_dir, _ = clone_or_update_provider(

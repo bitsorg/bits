@@ -170,13 +170,13 @@ class TestTryPopulateRefs(unittest.TestCase):
         self.assertEqual(spec["scm_refs"], {})
 
     def test_existing_mirror_populated_via_git(self):
-        """When a mirror exists, refs are read from it via listRefsCmd."""
+        """When a mirror exists, refs are read from it via list_refs_cmd."""
         spec = _make_spec()
         fake_refs = {"refs/heads/main": "abc123", "refs/tags/v1.0": "def456"}
         scm_mock = MagicMock()
         scm_mock.exec.return_value = (0, "abc123 refs/heads/main\ndef456 refs/tags/v1.0\n")
-        scm_mock.listRefsCmd.return_value = ["git", "ls-remote", "."]
-        scm_mock.parseRefs.return_value = fake_refs
+        scm_mock.list_refs_cmd.return_value = ["git", "ls-remote", "."]
+        scm_mock.parse_refs.return_value = fake_refs
         spec["scm"] = scm_mock
         with tempfile.TemporaryDirectory() as tmpdir:
             mirror = os.path.join(tmpdir, "mylib")
@@ -189,7 +189,7 @@ class TestTryPopulateRefs(unittest.TestCase):
         spec = _make_spec()
         scm_mock = MagicMock()
         scm_mock.exec.side_effect = RuntimeError("git exploded")
-        scm_mock.listRefsCmd.return_value = ["git", "ls-remote", "."]
+        scm_mock.list_refs_cmd.return_value = ["git", "ls-remote", "."]
         spec["scm"] = scm_mock
         with tempfile.TemporaryDirectory() as tmpdir:
             mirror = os.path.join(tmpdir, "mylib")

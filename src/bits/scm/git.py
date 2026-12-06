@@ -29,10 +29,10 @@ def clone_speedup_options():
 class Git(SCM):
   name = "Git"
 
-  def checkedOutCommitName(self, directory):
+  def checked_out_commit_name(self, directory):
     return git(("rev-parse", "HEAD"), directory)
 
-  def branchOrRef(self, directory):
+  def branch_or_ref(self, directory):
     out = git(("rev-parse", "--abbrev-ref", "HEAD"), directory=directory)
     if out == "HEAD":
       out = git(("rev-parse", "HEAD"), directory)[:10]
@@ -41,22 +41,22 @@ class Git(SCM):
   def exec(self, *args, **kwargs):
     return git(*args, **kwargs)
 
-  def parseRefs(self, output):
+  def parse_refs(self, output):
     return {
       git_ref: git_hash for git_hash, sep, git_ref
       in (line.partition("\t") for line in output.splitlines()) if sep
     }
 
-  def listRefsCmd(self, repository):
+  def list_refs_cmd(self, repository):
     return ["ls-remote", "--heads", "--tags", repository]
 
-  def cloneReferenceCmd(self, spec, referenceRepo, usePartialClone):
+  def clone_reference_cmd(self, spec, referenceRepo, usePartialClone):
     cmd = ["clone", "--bare", spec, referenceRepo]
     if usePartialClone:
       cmd.extend(clone_speedup_options())
     return cmd
 
-  def cloneSourceCmd(self, source, destination, referenceRepo, usePartialClone):
+  def clone_source_cmd(self, source, destination, referenceRepo, usePartialClone):
     cmd = ["clone", "-n", source, destination]
     if referenceRepo:
       # If we're building inside a Docker container, we can't refer to the
@@ -68,22 +68,22 @@ class Git(SCM):
       cmd.extend(clone_speedup_options())
     return cmd
 
-  def checkoutCmd(self, tag):
+  def checkout_cmd(self, tag):
     return ["checkout", "-f", tag]
 
-  def cleanCmd(self):
+  def clean_cmd(self):
     return ["clean", "-fdxq"]
 
-  def fetchCmd(self, remote, *refs):
+  def fetch_cmd(self, remote, *refs):
     return ["fetch", "-f", "--prune"] + clone_speedup_options() + [remote, *refs]
 
-  def setWriteUrlCmd(self, url):
+  def set_write_url_cmd(self, url):
     return ["remote", "set-url", "--push", "origin", url]
 
-  def diffCmd(self, directory):
+  def diff_cmd(self, directory):
     return "cd %s && git diff HEAD && git status --porcelain" % directory
 
-  def checkUntracked(self, line):
+  def check_untracked(self, line):
     return line.startswith("?? ")
 
 

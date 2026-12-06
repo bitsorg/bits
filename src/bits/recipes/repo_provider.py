@@ -326,8 +326,8 @@ def clone_or_update_provider(
   # ── 2. Resolve tag → commit hash ────────────────────────────────────
   def _resolve(repo):
     try:
-      refs = scm.parseRefs(logged_scm(scm, package, reference_sources,
-                                      scm.listRefsCmd(repo), ".",
+      refs = scm.parse_refs(logged_scm(scm, package, reference_sources,
+                                      scm.list_refs_cmd(repo), ".",
                                       prompt=False, logOutput=False))
     except SystemExit:
       refs = {}
@@ -384,7 +384,7 @@ def clone_or_update_provider(
     shutil.rmtree(checkout_dir, ignore_errors=True)
 
     err, out = scm.exec(
-        scm.cloneSourceCmd(source, checkout_dir, mirror_dir, usePartialClone=True),
+        scm.clone_source_cmd(source, checkout_dir, mirror_dir, usePartialClone=True),
         directory=".", check=False,
     )
     dieOnError(err,
@@ -392,7 +392,7 @@ def clone_or_update_provider(
                % (package, source, out))
 
     err, out = scm.exec(
-        scm.checkoutCmd(tag), directory=checkout_dir, check=False,
+        scm.checkout_cmd(tag), directory=checkout_dir, check=False,
     )
     dieOnError(err,
                "Failed to check out tag '%s' for provider '%s':\n%s"

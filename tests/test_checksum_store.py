@@ -314,7 +314,7 @@ class TestVerifyCommitPin(unittest.TestCase):
 
     def _scm(self, sha):
         m = MagicMock()
-        m.checkedOutCommitName.return_value = sha
+        m.checked_out_commit_name.return_value = sha
         return m
 
     def test_off_mode_no_check(self):
@@ -369,7 +369,7 @@ class TestVerifyCommitPin(unittest.TestCase):
 
     def test_scm_exception_warns_no_die(self):
         scm = MagicMock()
-        scm.checkedOutCommitName.side_effect = RuntimeError("no git")
+        scm.checked_out_commit_name.side_effect = RuntimeError("no git")
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
         with patch("bits.build.workarea.dieOnError") as mock_die, \
              patch("bits.build.workarea.warning"):
@@ -523,7 +523,7 @@ class TestVerifyCommitPinByTag(unittest.TestCase):
     def _run(self, spec, head, mode="enforce"):
         from bits.build.workarea import _verify_commit_pin
         scm = MagicMock()
-        scm.checkedOutCommitName.return_value = head
+        scm.checked_out_commit_name.return_value = head
         with patch("bits.build.workarea.dieOnError") as mock_die:
             _verify_commit_pin(scm, spec, "/src", mode)
         return mock_die

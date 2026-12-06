@@ -403,9 +403,9 @@ def update_git_repos(args, specs, buildOrder):
 
     # Retrieve git heads
     output = logged_scm(specs[package]["scm"], package, args.referenceSources,
-                        specs[package]["scm"].listRefsCmd(specs[package].get("reference", specs[package]["source"])),
+                        specs[package]["scm"].list_refs_cmd(specs[package].get("reference", specs[package]["source"])),
                         ".", prompt=git_prompt, logOutput=False)
-    specs[package]["scm_refs"] = specs[package]["scm"].parseRefs(output)
+    specs[package]["scm_refs"] = specs[package]["scm"].parse_refs(output)
 
   progress = ProgressPrint("Updating repositories")
   requires_auth = set()
@@ -573,10 +573,10 @@ def hash_local_changes(spec):
     lines = msg % args
     # `git status --porcelain` indicates untracked files using "??".
     # Lines from `git diff` never start with "??".
-    if any(scm.checkUntracked(line) for line in lines.split("\n")):
+    if any(scm.check_untracked(line) for line in lines.split("\n")):
       raise UntrackedChangesError()
     h(lines)
-  cmd = scm.diffCmd(directory)
+  cmd = scm.diff_cmd(directory)
   try:
     err = execute(cmd, hash_output)
     debug("Command %s returned %d", cmd, err)
@@ -1507,13 +1507,13 @@ def identify_recipes(args, workDir):
   else:
     scm = Git()
   try:
-    checkedOutCommitName = scm.checkedOutCommitName(directory=args.configDir)
+    checked_out_commit_name = scm.checked_out_commit_name(directory=args.configDir)
   except SCMError:
     # Usually not a recipe repository at all (plain `bits` in an empty dir).
     dieOnError(True, no_recipes_hint(args.configDir)
                if not glob(join(args.configDir, "defaults-*.sh"))
                else "Cannot find SCM directory in %s." % args.configDir)
-  os.environ["BITS_DIST_HASH"] = checkedOutCommitName
+  os.environ["BITS_DIST_HASH"] = checked_out_commit_name
 
   debug("Building for architecture %s", args.architecture)
   debug("Number of parallel builds: %d", args.jobs)
@@ -2138,12 +2138,12 @@ def resolve_hash_inputs(args, defaultsMeta, specs, buildOrder, branch_basename, 
     def _devel(spec):
       nonlocal develPackageBranch
       # Devel package: we get the commit hash from the checked source, not from remote.
-      out = spec["scm"].checkedOutCommitName(directory=spec["source"])
+      out = spec["scm"].checked_out_commit_name(directory=spec["source"])
       spec["commit_hash"] = out.strip()
       local_hash, untracked = hash_local_changes(spec)
       untrackedFilesDirectories.extend(untracked)
       spec["devel_hash"] = spec["commit_hash"] + local_hash
-      out = spec["scm"].branchOrRef(directory=spec["source"])
+      out = spec["scm"].branch_or_ref(directory=spec["source"])
       develPackageBranch = out.replace("/", "-")
       spec["tag"] = args.develPrefix if "develPrefix" in args else develPackageBranch
       spec["commit_hash"] = "0"

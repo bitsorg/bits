@@ -383,12 +383,12 @@ def bits_status(args, parser) -> None:
       try:
         scm = spec["scm"]
         out = scm.exec(
-            scm.listRefsCmd(spec["source"]),
+            scm.list_refs_cmd(spec["source"]),
             directory=".",
             check=False,
             prompt=False,
         )[1]
-        spec["scm_refs"] = scm.parseRefs(out)
+        spec["scm_refs"] = scm.parse_refs(out)
       except Exception as exc:
         debug("%s: its refs could not be listed: %s", spec["package"], exc)
         spec.setdefault("scm_refs", {})
@@ -398,11 +398,11 @@ def bits_status(args, parser) -> None:
     # Devel package: compute devel_hash from local changes
     def devel(spec):
       try:
-        out = spec["scm"].checkedOutCommitName(directory=spec["source"])
+        out = spec["scm"].checked_out_commit_name(directory=spec["source"])
         spec["commit_hash"] = out.strip()
         local_hash, _ = hash_local_changes(spec)
         spec["devel_hash"] = spec["commit_hash"] + local_hash
-        out = spec["scm"].branchOrRef(directory=spec["source"])
+        out = spec["scm"].branch_or_ref(directory=spec["source"])
         spec["tag"] = out.replace("/", "-")
         spec["commit_hash"] = "0"
       except Exception as exc:

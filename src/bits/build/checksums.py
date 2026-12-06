@@ -148,7 +148,7 @@ def _write_checksums_for_spec(spec, work_dir, architecture=""):
   if spec.get("source") and tag and scm is not None and spec.get("commit_hash") == tag:
     src_dir = join(work_dir, "SOURCES", pkgname, spec.get("version", ""), short_commit_hash(spec))
     try:
-      new["commits"][tag] = scm.checkedOutCommitName(src_dir).strip().lower()
+      new["commits"][tag] = scm.checked_out_commit_name(src_dir).strip().lower()
     except Exception as exc:  # noqa: BLE001
       warning("--write-checksums: could not read HEAD for %s: %s", pkgname, exc)
 

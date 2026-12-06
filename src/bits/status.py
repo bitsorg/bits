@@ -122,12 +122,12 @@ def _try_populate_refs(spec: dict, reference_sources: str, package: str) -> None
   scm = spec.get("scm", Git())
   try:
     output = scm.exec(
-        scm.listRefsCmd(reference_repo),
+        scm.list_refs_cmd(reference_repo),
         directory=".",
         check=False,
         prompt=False,
     )[1]
-    spec["scm_refs"] = scm.parseRefs(output)
+    spec["scm_refs"] = scm.parse_refs(output)
   except Exception as exc:
     debug("%s: its refs could not be listed: %s", package, exc)
     spec.setdefault("scm_refs", {})
@@ -146,12 +146,12 @@ def _fetch_refs_with_clone(spec: dict, reference_sources: str,
     ref_repo = spec.get("reference", "")
     if ref_repo and os.path.isdir(ref_repo):
       output = scm.exec(
-          scm.listRefsCmd(ref_repo),
+          scm.list_refs_cmd(ref_repo),
           directory=".",
           check=False,
           prompt=False,
       )[1]
-      spec["scm_refs"] = scm.parseRefs(output)
+      spec["scm_refs"] = scm.parse_refs(output)
     else:
       spec.setdefault("scm_refs", {})
   except SystemExit:

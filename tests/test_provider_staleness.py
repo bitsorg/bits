@@ -38,10 +38,10 @@ def _provider_spec(pkg="my-provider", tag="v1"):
 
 def _mock_scm(commit="abcdef1234567890"):
     scm = MagicMock()
-    scm.listRefsCmd.return_value = ["ls-remote", "origin"]
-    scm.parseRefs.return_value = {"refs/tags/v1": commit}
-    scm.cloneSourceCmd.return_value = ["git", "clone", "url", "dest"]
-    scm.checkoutCmd.return_value = ["git", "checkout", "v1"]
+    scm.list_refs_cmd.return_value = ["ls-remote", "origin"]
+    scm.parse_refs.return_value = {"refs/tags/v1": commit}
+    scm.clone_source_cmd.return_value = ["git", "clone", "url", "dest"]
+    scm.checkout_cmd.return_value = ["git", "checkout", "v1"]
     scm.exec.return_value = (0, "")
     return scm
 
@@ -85,7 +85,7 @@ class TestProviderStalenessCheck(unittest.TestCase):
         scm = _mock_scm(commit)
         MockGit.return_value = scm
         mock_logged_scm.return_value = "%s\trefs/tags/v1" % commit
-        scm.parseRefs.return_value = {"refs/tags/v1": commit}
+        scm.parse_refs.return_value = {"refs/tags/v1": commit}
 
         spec = _provider_spec()
         self._pre_populate_cache(spec["package"], commit)
@@ -113,7 +113,7 @@ class TestProviderStalenessCheck(unittest.TestCase):
         scm = _mock_scm(commit)
         MockGit.return_value = scm
         mock_logged_scm.return_value = "%s\trefs/tags/v1" % commit
-        scm.parseRefs.return_value = {"refs/tags/v1": commit}
+        scm.parse_refs.return_value = {"refs/tags/v1": commit}
 
         # No pre-populated cache — 'latest' symlink does not exist
         spec = _provider_spec()
@@ -138,7 +138,7 @@ class TestProviderStalenessCheck(unittest.TestCase):
         scm = _mock_scm(commit)
         MockGit.return_value = scm
         mock_logged_scm.return_value = "%s\trefs/tags/v1" % commit
-        scm.parseRefs.return_value = {"refs/tags/v1": commit}
+        scm.parse_refs.return_value = {"refs/tags/v1": commit}
 
         spec = _provider_spec()
         clone_or_update_provider(spec, self.work_dir, self.ref_dir,
@@ -162,7 +162,7 @@ class TestProviderStalenessCheck(unittest.TestCase):
         scm = _mock_scm(new_commit)
         MockGit.return_value = scm
         mock_logged_scm.return_value = "%s\trefs/tags/v1" % new_commit
-        scm.parseRefs.return_value = {"refs/tags/v1": new_commit}
+        scm.parse_refs.return_value = {"refs/tags/v1": new_commit}
 
         spec = _provider_spec()
         # Cache has the OLD commit; upstream now reports the NEW commit
@@ -173,7 +173,7 @@ class TestProviderStalenessCheck(unittest.TestCase):
 
         # A fresh clone must have been executed
         scm.exec.assert_any_call(
-            scm.cloneSourceCmd.return_value,
+            scm.clone_source_cmd.return_value,
             directory=".", check=False,
         )
         # The returned hash must be the new one
@@ -194,7 +194,7 @@ class TestProviderStalenessCheck(unittest.TestCase):
         scm = _mock_scm(commit)
         MockGit.return_value = scm
         mock_logged_scm.return_value = "%s\trefs/tags/v1" % commit
-        scm.parseRefs.return_value = {"refs/tags/v1": commit}
+        scm.parse_refs.return_value = {"refs/tags/v1": commit}
 
         spec = _provider_spec()
         self._pre_populate_cache(spec["package"], commit)

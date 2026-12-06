@@ -380,7 +380,7 @@ class TestBuildWriteChecksums(unittest.TestCase):
         from unittest.mock import MagicMock
         from bits.build.checksums import _write_checksums_for_spec
         scm = MagicMock()
-        scm.checkedOutCommitName.return_value = SHA
+        scm.checked_out_commit_name.return_value = SHA
         base = {"package": "p", "version": "1", "pkgdir": self.pkgdir, "commit_hash": "v1",
                 "tag": "v1", "sources": ["(osx.*)" + URL + "mac.tar.gz", "((?!osx).*)" + self.url],
                 "patches": ["fix.patch"]}
@@ -464,7 +464,7 @@ class TestSmallerPoints(unittest.TestCase):
         from bits.build.checksums import _write_checksums_for_spec
         repo = os.path.join(self.tmp, "r")
         scm = MagicMock()
-        scm.checkedOutCommitName.return_value = "b" * 40
+        scm.checked_out_commit_name.return_value = "b" * 40
         spec = {"package": "g", "version": "v1", "tag": "v1", "commit_hash": "v1", "pkgdir": repo,
                 "source": "https://example.com/g.git", "scm": scm, "pin_commit": "a" * 40}
         with patch("bits.build.checksums.warning") as warn:

@@ -11,29 +11,29 @@ class SCMError(BitsError):
 
 
 class SCM:
-  def checkedOutCommitName(self, directory):
+  def checked_out_commit_name(self, directory):
     raise NotImplementedError
-  def branchOrRef(self, directory):
+  def branch_or_ref(self, directory):
     raise NotImplementedError
-  def listRefsCmd(self, repository):
+  def list_refs_cmd(self, repository):
     raise NotImplementedError
-  def parseRefs(self, output):
+  def parse_refs(self, output):
     raise NotImplementedError
   def exec(self, *args, **kwargs):
     raise NotImplementedError
-  def checkoutCmd(self, tag):
+  def checkout_cmd(self, tag):
     raise NotImplementedError
-  def cleanCmd(self):
+  def clean_cmd(self):
     raise NotImplementedError
-  def fetchCmd(self, remote, *refs):
+  def fetch_cmd(self, remote, *refs):
     raise NotImplementedError
-  def cloneReferenceCmd(self, spec, referenceRepo, usePartialClone):
+  def clone_reference_cmd(self, spec, referenceRepo, usePartialClone):
     raise NotImplementedError
-  def cloneSourceCmd(self, source, destination, referenceRepo, usePartialClone):
+  def clone_source_cmd(self, source, destination, referenceRepo, usePartialClone):
     raise NotImplementedError
-  def setWriteUrlCmd(self, url):
+  def set_write_url_cmd(self, url):
     raise NotImplementedError
-  def diffCmd(self, directory):
+  def diff_cmd(self, directory):
     raise NotImplementedError
-  def checkUntracked(self, line):
+  def check_untracked(self, line):
     raise NotImplementedError

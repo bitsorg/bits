@@ -262,12 +262,12 @@ def update_reference_repo(referenceSources, p, spec,
     call_ignoring_oserrors(shutil.rmtree, referenceRepo, ignore_errors=True)
 
   if not repo_valid:
-    cmd = scm.cloneReferenceCmd(spec["source"], referenceRepo, usePartialClone)
+    cmd = scm.clone_reference_cmd(spec["source"], referenceRepo, usePartialClone)
     logged_scm(scm, p, referenceSources, cmd, ".", allowGitPrompt)
     _record_fetch(referenceRepo)      # just cloned: no reason to fetch it again
   elif fetch and _needs_fetch(scm, referenceRepo, wanted_refs, fetch_window):
     ref_match_rule = asList(spec.get("ref_match_rule", ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"]))
-    cmd = scm.fetchCmd(spec["source"], *ref_match_rule)
+    cmd = scm.fetch_cmd(spec["source"], *ref_match_rule)
     # A mirror that cannot be updated (offline, server down) still has what it
     # fetched before: use that, as --no-fetch-repos does, and say so.
     if logged_scm(scm, p, referenceSources, cmd, referenceRepo, allowGitPrompt,
@@ -337,7 +337,7 @@ def _verify_commit_pin(scm, spec, source_dir: str, enforce_mode: str) -> None:
 
   if enforce_mode == "print":
     try:
-      actual = scm.checkedOutCommitName(source_dir).strip()
+      actual = scm.checked_out_commit_name(source_dir).strip()
       print("  %s (git): commit:%s" % (package, actual))
     except Exception:  # noqa: BLE001
       pass
@@ -347,7 +347,7 @@ def _verify_commit_pin(scm, spec, source_dir: str, enforce_mode: str) -> None:
     return
 
   try:
-    actual = scm.checkedOutCommitName(source_dir).strip().lower()
+    actual = scm.checked_out_commit_name(source_dir).strip().lower()
   except Exception as exc:  # noqa: BLE001
     warning("Could not read HEAD for %s: %s", package, exc)
     return
@@ -1052,16 +1052,16 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
     report_source("local checkout {} (source: {}, ref: {})".format(source_dir, spec["source"], spec["tag"]))
     # Sources are a relative path or URL and the local repo already exists, so
     # checkout the right commit there.
-    err = scm_exec(scm.checkoutCmd(spec["tag"]), source_dir, check=False)
+    err = scm_exec(scm.checkout_cmd(spec["tag"]), source_dir, check=False)
     if err:
       report_source("{} (ref: {})".format(spec["source"], spec["tag"]))
       # If we can't find the tag, it might be new. Fetch tags and try again.
       tag_ref = "refs/tags/{0}:refs/tags/{0}".format(spec["tag"])
-      scm_exec(scm.fetchCmd(spec["source"], tag_ref), source_dir)
-      scm_exec(scm.checkoutCmd(spec["tag"]), source_dir)
+      scm_exec(scm.fetch_cmd(spec["source"], tag_ref), source_dir)
+      scm_exec(scm.checkout_cmd(spec["tag"]), source_dir)
     _verify_commit_pin(scm, spec, source_dir, enforce_mode)
     # clean even without patches, otherwise files added by a dropped patch stay around
-    scm_exec(scm.cleanCmd(), source_dir)
+    scm_exec(scm.clean_cmd(), source_dir)
     _stage_patches()
     _apply_patches(spec, source_dir)
   else:
@@ -1089,10 +1089,10 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
                % (source_dir, spec.get("source", "?")))
     report_source("{} (ref: {})".format(spec["source"], spec["tag"]))
     shutil.rmtree(source_dir, ignore_errors=True)
-    scm_exec(scm.cloneSourceCmd(spec["source"], source_dir, spec.get("reference"),
+    scm_exec(scm.clone_source_cmd(spec["source"], source_dir, spec.get("reference"),
                                 usePartialClone=True))
-    scm_exec(scm.setWriteUrlCmd(spec.get("write_repo", spec["source"])), source_dir)
-    scm_exec(scm.checkoutCmd(spec["tag"]), source_dir)
+    scm_exec(scm.set_write_url_cmd(spec.get("write_repo", spec["source"])), source_dir)
+    scm_exec(scm.checkout_cmd(spec["tag"]), source_dir)
     _verify_commit_pin(scm, spec, source_dir, enforce_mode)
     _stage_patches()
     _apply_patches(spec, source_dir)

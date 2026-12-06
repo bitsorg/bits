@@ -19,10 +19,10 @@ SL_COMMAND_TIMEOUT_SEC = 120
 class Sapling(SCM):
   name = "Sapling"
 
-  def checkedOutCommitName(self, directory):
+  def checked_out_commit_name(self, directory):
     return sapling(("whereami", ), directory)
 
-  def branchOrRef(self, directory):
+  def branch_or_ref(self, directory):
     # Format is * branch     ref or nothing
     err, output = getstatusoutput("""\
     set -e +x
@@ -43,22 +43,22 @@ class Sapling(SCM):
   def exec(self, *args, **kwargs):
     return sapling(*args, **kwargs)
 
-  def parseRefs(self, output):
+  def parse_refs(self, output):
     return {
       sl_ref: sl_hash for sl_ref, sep, sl_hash
       in (line.partition("\t") for line in output.splitlines()) if sep
     }
 
-  def listRefsCmd(self, repository):
+  def list_refs_cmd(self, repository):
     return ["bookmark", "--list", "--remote", "-R", repository]
 
-  def cleanCmd(self):
+  def clean_cmd(self):
     return ["clean", "--ignored"]
 
-  def diffCmd(self, directory):
+  def diff_cmd(self, directory):
     return "cd %s && sl diff && sl status" % directory
 
-  def checkUntracked(self, line):
+  def check_untracked(self, line):
     return line.startswith("? ")
 
 

@@ -30,10 +30,10 @@ def _git(*args, cwd):
 class _Scm:
   name = "Git"
 
-  def fetchCmd(self, remote, *refs):
+  def fetch_cmd(self, remote, *refs):
     return ["fetch", "-f", remote, *refs]
 
-  def cloneReferenceCmd(self, spec, repo, partial):
+  def clone_reference_cmd(self, spec, repo, partial):
     return ["clone", "--bare", spec, repo]
 
 

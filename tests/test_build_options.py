@@ -497,7 +497,7 @@ class TestIdentifyRecipes(unittest.TestCase):
     args = Namespace(configDir=self.dir, architecture="a", jobs=1)
     with mock.patch.object(build, "Git", return_value=scm), \
          mock.patch.object(build, "Sapling", return_value=mock.Mock(
-             **{"checkedOutCommitName.return_value": "sapling-commit"})), \
+             **{"checked_out_commit_name.return_value": "sapling-commit"})), \
          mock.patch.object(build, "install_wrapper_script") as wrapper, \
          mock.patch("shutil.which", return_value=sl_on_path), \
          mock.patch.dict("os.environ", {}, clear=False), mock.patch("bits.log.error"):
@@ -505,19 +505,19 @@ class TestIdentifyRecipes(unittest.TestCase):
       return sapling, os.environ["BITS_DIST_HASH"], wrapper
 
   def test_the_commit_is_recorded_and_the_git_wrapper_installed(self):
-    git = mock.Mock(**{"checkedOutCommitName.return_value": "0123abc"})
+    git = mock.Mock(**{"checked_out_commit_name.return_value": "0123abc"})
     sapling, commit, wrapper = self.identify(git)
     self.assertEqual((sapling, commit), (False, "0123abc"))
     wrapper.assert_called_once_with("git", "/w")
 
   def test_a_sapling_checkout_is_read_with_sapling_when_it_is_installed(self):
     os.mkdir(os.path.join(self.dir, ".sl"))
-    git = mock.Mock(**{"checkedOutCommitName.return_value": "git-commit"})
+    git = mock.Mock(**{"checked_out_commit_name.return_value": "git-commit"})
     self.assertEqual(self.identify(git, "/usr/bin/sl")[:2], (True, "sapling-commit"))
     self.assertEqual(self.identify(git)[:2], (True, "git-commit"))     # sl not installed
 
   def test_a_directory_that_is_no_checkout_stops_the_build(self):
-    git = mock.Mock(**{"checkedOutCommitName.side_effect": build.SCMError("no repository")})
+    git = mock.Mock(**{"checked_out_commit_name.side_effect": build.SCMError("no repository")})
     with self.assertRaises(SystemExit):
       self.identify(git)
 
@@ -960,8 +960,8 @@ class TestSetSources(InDirectory):
 
 class TestResolveHashInputs(unittest.TestCase):
   def spec(self, devel, **more):
-    scm = mock.Mock(**{"checkedOutCommitName.return_value": "c0ffee\n",
-                       "branchOrRef.return_value": "feature/x"})
+    scm = mock.Mock(**{"checked_out_commit_name.return_value": "c0ffee\n",
+                       "branch_or_ref.return_value": "feature/x"})
     return dict(dict(source="/src", scm_refs={}, is_devel_pkg=devel, scm=scm), **more)
 
   def resolve(self, specs, order, **given):
