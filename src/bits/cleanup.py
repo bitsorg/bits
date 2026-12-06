@@ -105,6 +105,7 @@ def touch_sentinel(work_dir: str, architecture: str, package: str, version: str,
         fcntl.flock(fh, fcntl.LOCK_UN)
       except BlockingIOError:
         _record_in_use(work_dir, _split_sentinel(path)[1])   # a cleanup may only be checking
+
         # Cleanup is about to evict this package — log and carry on.
         # The build will fail shortly with a "not found" error, which
         # is the correct outcome when a package has been evicted.
@@ -263,6 +264,7 @@ def _list_sentinels(work_dir: str, architecture: str) -> List[_SentinelEntry]:
         mtime = os.path.getmtime(spath)
       except OSError:
         continue
+
       # Read the size the build recorded in the sentinel. Do NOT walk the
       # install tree here: sizes are only needed for packages we actually
       # evict, so we defer that to _resolve_size on the eviction path.
@@ -572,11 +574,13 @@ def _try_evict(entry: _SentinelEntry, dry_run: bool, assume_stored: bool = False
       shutil.rmtree(entry.pkg_dir, ignore_errors=True)
     for t in tars:                       # the store has it; the local copy goes too
       shutil.rmtree(t, ignore_errors=True)
+
     # Remove sentinel; ignore errors (e.g. raced with another cleanup).
     try:
       os.unlink(entry.sentinel_path)
     except OSError:
       pass
+
     # Clean up empty parent directories.
     d, top = dirname(entry.sentinel_path), join(_work_dir_of(entry), ".packages")
     while d != top and d.startswith(top + os.sep):

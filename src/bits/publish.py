@@ -41,6 +41,7 @@ def _find_installroot(work_dir, architecture, package, version=None):
   Raises ``BitsError`` when nothing is found, ``Refused`` for a name that leaves it.
   """
   base = join(abspath(work_dir), architecture)
+
   # FIX: normalise the joined path and verify it stays inside `base`.
   # A package name like '../../etc' would otherwise make pkg_base point
   # outside the work directory, allowing arbitrary directory traversal.
@@ -104,6 +105,7 @@ def _publish_s3(package, version, architecture, work_dir, write_store, parser, d
   if not e or not e.get("hash"):
     parser.error("no built manifest entry for %s%s in %s — build it first"
                  % (package, (" " + version) if version else "", work_dir))
+
   # redistributable: sources|none (QGRAF, CPC, vendor EULAs …): the binary must
   # not land in a potentially world-readable store — uploading IS redistribution.
   # Skip it, matching the build-time and bulk-publish upload gates (fail closed).
@@ -156,6 +158,7 @@ def _normalize_s3_store(url):
   if not m:
     return url
   host, bucket = m.group(1), m.group(2)
+
   # This bucket's endpoint (sync.s3_settings), so stores on other hosts keep theirs.
   key = "BITS_S3_%s_" % re.sub(r"[^A-Za-z0-9]", "_", bucket).upper()
   os.environ.setdefault(key + "ENDPOINT_URL", "https://%s" % host)
@@ -198,6 +201,7 @@ def _bom_documents(published, manifest_doc, architecture, build_id):
   """``(packages, [(effective_arch, BOM)])`` for the *published* ``(entry,
   store tarball)`` pairs: the minimal BOM entries, and one BOM per architecture."""
   from bits.checksum import checksum_file
+
   # completed_at is kept per package so every hash carries "when built".
   # license/redistributable are the compliance metadata: the BOM (and
   # the signed manifest merged from it) must know what may be laid
@@ -215,6 +219,7 @@ def _bom_documents(published, manifest_doc, architecture, build_id):
   except Exception:
     # getpass raises different errors on different Python versions.
     _user = "unknown"
+
   # A BOM is per-platform: partition the entries by their effective
   # architecture ("shared" — noarch — is just another platform) and
   # emit one BOM per architecture, with the architecture in the file
@@ -231,6 +236,7 @@ def _bom_documents(published, manifest_doc, architecture, build_id):
                           .strftime("%Y-%m-%dT%H:%M:%SZ"),
       "architecture": architecture,
   }
+
   # The CI pipeline that produced this build — the id the console's passkey
   # pre-approval is keyed on. The certify job reads it from this BOM to
   # consume that pre-approval when it signs. Absent for a local publish.
@@ -241,6 +247,7 @@ def _bom_documents(published, manifest_doc, architecture, build_id):
   pipeline_id = os.environ.get("CI_PIPELINE_ID", "").strip()
   if pipeline_id:
     provenance["source_pipeline_id"] = pipeline_id
+
   # The build's CVMFS layout (release name, package paths) and what it
   # was asked to build: a release is made from these later, from the
   # BOM alone, without the build's work directory.
@@ -379,11 +386,13 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     entries = manifest_doc.get("packages", [])
   except Exception as exc:
     parser.error("could not read manifest %s: %s" % (man, exc))
+
   # The build's own architecture, not the publishing host's: it is what the
   # BOMs record and the fallback for entries without an effective one.
   architecture = manifest_doc.get("architecture") or architecture
   if not entries:
     parser.error("no packages listed in manifest %s" % man)
+
   # bits-store as it is (the job's token); else the bucket with its own keys
   write_store = store_url if str(store_url).startswith("bits-store+") else _normalize_s3_store(store_url)
   from bits.checksum import checksum_file
@@ -444,11 +453,13 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     if not h or h in done:
       continue
     done.add(h)
+
     # defaults-* are config pseudo-packages: not reusable artifacts, and their
     # content/metadata can leak environment specifics. Never publish them.
     if pkg.startswith("defaults"):
       debug("skip config package %s", pkg)
       continue
+
     # redistributable: sources|none — the binary must not be uploaded to
     # the (possibly world-readable) store, and consequently never enters
     # the BOM either: what is not in the store cannot be certified or
@@ -462,6 +473,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
       continue
     arch = e.get("effective_architecture") or architecture
     tar = _store_tarball(arch, e)
+
     # Only packages with a content-addressed store tarball can be uploaded.
     if not tar:
       warning("  skip %s %s — no local store tarball", pkg, h[:12])
@@ -510,6 +522,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
           error("  FAILED %s (%s): %s", _spec["package"], _spec["hash"][:12], exc)
           failed.append(_spec["package"])
           continue
+
         # The upload path records the sha256 of the object actually in
         # the store (kept-as-found or freshly uploaded). It overrides
         # whatever the build manifest recorded: the store object is
@@ -543,6 +556,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
     w = next(iter(writers.values()), None)
     if _object_writer(w):
       from bits.provenance import build_id_from_manifest
+
       # Canonical, deterministic build_id (same id the build itself used):
       # <label>-<digest> over the full package set. Two hosts building the
       # same release agree on it, so it names the release in the bucket.
@@ -551,6 +565,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
       leaf = _pre + _run_leaf()          # a pipeline's files are named for it
       packages, docs = _bom_documents(published, manifest_doc, architecture, build_id)
       bom = []                    # [(effective_arch, bom_dict), ...]
+
       # bits-store keeps what it has: a retry of this pipeline takes the BOMs its
       # record names, if they describe this build; it cannot write others.
       _create_only = getattr(w, "create_only", False)
@@ -571,6 +586,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
           banner("Using the BOM this pipeline already published for %s", build_id)
           return build_id, _kept, _system_from_manifest(manifest_doc)
       _stem = leaf[:-len(".json")]
+
       # One temp dir for ALL per-arch BOMs, removed when done (the
       # previous mkdtemp-per-arch was never cleaned up and leaked one
       # directory per architecture per publish). A BOM upload failure is
@@ -584,6 +600,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
           tmp = os.path.join(_bomdir, arch_leaf)
           with open(tmp, "w") as fh:
             _json.dump(doc, fh, indent=1)
+
           # Folder per release (identify the build) + unique leaf per
           # run (concurrent publishes never clobber each other).
           key = "MANIFESTS/%s/%s" % (build_id, arch_leaf)
@@ -609,6 +626,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
                         "uploaded BOMs of this run remain and are harmless: "
                         "certification is scoped per architecture and a re-run "
                         "supersedes them)" % _bom_failed)
+
       # NOTICE + LICENSE-SOURCE-OFFER.txt (+ SBOMs) next to the release's BOMs:
       # attribution and the GPL source offer are discharged mechanically
       # from the FULL manifest entries (which carry license,
@@ -631,6 +649,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
                                               store_url=store_url, manifest=_sbom_manifest,
                                               put=(lambda k, b: _put_object(w, k, b)),
                                               prefix=_pre, archived=_archived(w))
+
       # Found again by the pipeline that made it: bits cvmfs release --pipeline.
       # One file per build (a pipeline may build several platforms), outside
       # MANIFESTS/ so the tools that read every BOM there do not see it.
@@ -647,6 +666,7 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
             if bom is None:
               error("pipeline %s recorded build %s first, with BOMs that are not "
                     "this build's or could not be read (%s)", _pipeline_id, build_id, _index)
+
               # sys.exit, not a BitsError: the handler below would turn
               # that into a warning and the publish would pass.
               sys.exit(1)

@@ -59,6 +59,7 @@ def secret_free_env():
 # and a value that is a URL with credentials (CI_REPOSITORY_URL holds the job token).
 _CREDENTIAL = re.compile(r"TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|JWT|_KEY$|AUTH_CONFIG", re.I)
 _URL_USERINFO = re.compile(r"://[^/@\s]+@")
+
 # What lends one without holding it: agents, askpass helpers, tickets, proxies. Those with
 # a default path (Kerberos, the grid proxy, kubeconfig) stay readable there: a sandbox's job.
 _LENDS = re.compile(r"^(SSH_AUTH_SOCK|SSH_AGENT_PID|GPG_AGENT_INFO|GIT_ASKPASS|SSH_ASKPASS|"
@@ -84,6 +85,7 @@ def getstatusoutput(command, timeout=None, cwd=None, env=None):
     proc.terminate()
     merged_output, _ = proc.communicate()
   merged_output = decode_with_fallback(merged_output)
+
   # Strip a single trailing newline, if one exists, to match the behaviour of
   # subprocess.getstatusoutput.
   if merged_output.endswith("\n"):
@@ -172,6 +174,7 @@ def install_wrapper_script(name, work_dir):
   except OSError as exc:
     if exc.errno != errno.EEXIST:  # directory already exists — that's fine
       raise
+
   # Create a wrapper script that cleans up the environment, so we don't see the
   # OpenSSL built by Bits
   with open(os.path.join(script_dir, name), "w") as scriptf:
@@ -183,6 +186,7 @@ def install_wrapper_script(name, work_dir):
          "$(which -a "$(basename "$0")" | grep -Fxv "$0" | head -1)" "$@"
     """))
     os.fchmod(scriptf.fileno(), 0o755)  # make the wrapper script executable
+
   # If $PATH is empty, this is bad, because we need to fall back to the "real"
   # executable that our script is wrapping.
   die_on_error(not os.environ.get("PATH"),

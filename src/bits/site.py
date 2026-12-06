@@ -35,12 +35,14 @@ def directory():
     if not isdir(named):      # a mistyped name must not mean "no configuration"
       sys.exit("bits: site configuration: $BITS_SITE_DIR is not a directory: %s" % named)
     return named
+
   # BITS_SITE_ISOLATED: not this user's or this host's (tests, reproducible runs).
   if os.environ.get("BITS_SITE_ISOLATED", "").strip().lower() not in ("1", "true", "yes", "on"):
     # isabs: with no home to expand to, "~/…" would be read under the current directory.
     for d in (expanduser(USER_DIR), SYSTEM_DIR):
       if isabs(d) and isdir(d):
         return d
+
   # What bits ships, beside the `bits` script of a checkout or a deployed tree.
   # A bare copy of the package has no script there and trusts no neighbour.
   root = bits_dir()

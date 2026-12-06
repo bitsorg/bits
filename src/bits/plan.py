@@ -116,6 +116,7 @@ def _local(spec, eff, work_dir, write_store):
       if rev is not None:
         state = INSTALLED if _installed(spec, work_dir, eff, rev, h) else LOCAL_TARBALL
         return state, h, rev
+
       # No tarball in TARS, but the package may already be installed: the build
       # recognises an existing install before it looks for a tarball (issue #157),
       # so the plan must too, or a pruned tarball spuriously plans a rebuild.
@@ -156,6 +157,7 @@ def classify(spec, arch, work_dir, sync_helper, can_list, write_store, trusted,
   here = _local(spec, eff, work_dir, write_store)
   if here:
     return here
+
   # A remote tarball the signed manifest does not vouch for is discarded by
   # the build, which then builds as if the store had none (the hash-policy
   # fallback below included).
@@ -247,6 +249,7 @@ def adopt(specs, planned, packages):
   found = {p: (planned[p]["hash"], planned[p]["revision"]) for p in packages}
   for p, (h, rev) in found.items():
     specs[p].update(hash=h, revision=rev, not_needed=True)
+
     # consumer_hash_as: dependants fold this, not the hash. Without it the loop
     # hashes them differently from the plan and rebuilds what is installed.
     if "_consumer_hash" in planned[p]:
@@ -440,6 +443,7 @@ def _foreseen(build_order, specs, args, raw_architecture, work_dir, write_store,
       # --dry-run never runs the counter, and a plain revision is read off the
       # local object name: neither asks the store (build_revision._store_revision_records).
       continue
+
     # A localN reuse is the case that does ask: _revs ignores local names, so
     # the counter lists every remote hash of a package already here.
     eff = effective_arch(spec, args.architecture)
@@ -461,6 +465,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
   from bits.arch import SHARED_ARCH
   write_store = bool(getattr(sync_helper, "writeStore", ""))
   from bits.store.sync import NoRemoteSync
+
   # None: there is no store, so nothing to check.
   can_list = None if isinstance(sync_helper, NoRemoteSync) else store_can_list(sync_helper)
   trusted = trusted_index_fn() if (cfg.require_signed_reuse and can_list) else None
@@ -481,6 +486,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
       # connection each; let it reuse what is listed in parallel here.
       if not write_store:
         sync_helper._planListings = lister.live
+
       # A package not in the store is built with its local hash, which changes
       # the hashes of all that need it: listed in the next round, not one by one.
       what = "Checking the remote store"

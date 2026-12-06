@@ -78,6 +78,7 @@ def _merge(src, dest, view_dir, owner, result, relative, link):
       _merge(os.path.join(src, child), os.path.join(dest, child),
              view_dir, owner, result, relative, link)
     return
+
   # Regular file, or any symlink (including a symlinked directory): link it
   # wholesale. First writer wins; later collisions are reported, not applied.
   relkey = os.path.relpath(dest, view_dir)
@@ -180,6 +181,7 @@ def build_published_view(roots, name, build_id, architecture, store_root,
   """
   dirname = published_view_dirname(name, build_id)
   view_dir = os.path.join(store_root, views_dir, dirname, architecture)
+
   # Rebuild cleanly: a leftover view from a previous publish would otherwise make
   # build_view skip every pre-existing file as a conflict, yielding a stale view.
   if os.path.isdir(view_dir):

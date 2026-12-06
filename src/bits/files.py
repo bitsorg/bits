@@ -14,12 +14,14 @@ def write_atomic(path, data, mode=None):
   # Part of the name only: a long file name must not make the temporary one too long.
   tmp = os.path.join(os.path.dirname(path) or ".",
                      ".%s.%d.%s.tmp" % (os.path.basename(path)[:40], os.getpid(), os.urandom(4).hex()))
+
   # O_EXCL: the name is ours alone. With a mode, private from the first instant.
   fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666 if mode is None else 0o600)
   try:
     with os.fdopen(fd, "w" if isinstance(data, str) else "wb") as fh:
       fh.write(data)
       fh.flush()
+
       # After the data: a write by a non-root user clears setuid and setgid.
       if mode is not None and stat.S_IMODE(os.fstat(fh.fileno()).st_mode) != mode:
         os.fchmod(fh.fileno(), mode)

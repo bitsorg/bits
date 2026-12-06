@@ -117,6 +117,7 @@ def _try_populate_refs(spec: dict, reference_sources: str, package: str) -> None
   if not os.path.isdir(reference_repo):
     spec.setdefault("scm_refs", {})
     return
+
   # Use the same path the full build would use as a reference repo.
   spec["reference"] = reference_repo
   scm = spec.get("scm", Git())
@@ -182,6 +183,7 @@ def _scan_local_tars(spec: dict, work_dir: str, architecture: str) -> bool:
     if not os.path.isfile(full):
       continue   # dangling symlink
     real = os.readlink(full)
+
     # Extract the hash from the store path:
     # ../../{arch}/store/{hash[:2]}/{hash}/{tarball}
     match = re.match(
@@ -210,6 +212,7 @@ def _is_already_installed(spec: dict, work_dir: str, architecture: str) -> bool:
   """Return True if the package's install path already has the expected hash."""
   hash_path = _pkg_install_path_local(work_dir, effective_arch(spec, architecture), spec)
   hash_file = hash_path + "/.build-hash"
+
   # CVMFS symlink → trust it
   if os.path.islink(hash_path) and os.path.isdir(hash_path):
     return True
@@ -246,6 +249,7 @@ def _classify(spec: dict, work_dir: str, architecture: str,
     return ALREADY_INSTALLED
   if _scan_local_tars(spec, work_dir, architecture):
     return FROM_STORE
+
   # Remote store probe (opt-in). List the store where possible (one request per
   # hash); only stores that cannot list fall back to downloading the tarball.
   if sync_helper is not None:
@@ -334,6 +338,7 @@ def resolve_specs(args, parser):
       args.disable, defaults_reader, debug, args.architecture, args.configDir
   )
   die_on_error(err, err)
+
   # The providers and the defaults they hold, exactly as bits build gets them.
   overrides, taps, defaults_meta, provider_dirs, fetched = providers_and_defaults(
       args, packages, work_dir, defaults_reader, _cli_disable, overrides, taps,
@@ -383,6 +388,7 @@ def resolve_specs(args, parser):
         provider_dirs           = provider_dirs,
         defaults_meta           = defaults_meta,
     )
+
     # As build: from the container, or from this host when it is a bits image.
     rc, out = run("cat /opt/bits/container-fingerprint.hash 2>/dev/null || true")
     fingerprint = out.strip() if rc == 0 else ""

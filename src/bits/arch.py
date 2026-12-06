@@ -71,6 +71,7 @@ def effective_arch(spec: dict, build_arch: str) -> str:
   """
   if spec.get("architecture") == SHARED_ARCH:
     return SHARED_ARCH
+
   # own_hash packages (the toolchain) carry a build-type-neutral arch on the spec
   # (set once at build setup), so one compiler build is shared across -opt/-dbg/…
   # instead of forking the store per build type. See compute_own_hash_arch.
@@ -238,6 +239,7 @@ def arch_components(hasOsRelease, osReleaseLines, platformTuple, platformSystem,
   else:
     distribution, version, flavour = platformTuple
     distribution = distribution.lower()
+
     # If platform.dist does not return something sensible,
     # let's try with /etc/os-release
     if distribution not in ["ubuntu", "red hat enterprise linux", "redhat", "centos", "almalinux", "rocky linux"] and hasOsRelease:

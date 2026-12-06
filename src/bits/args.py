@@ -264,6 +264,7 @@ def add_version_arguments(subparsers, ctx):
 
 def parse_args():
   detectedArch = detect_host_arch()
+
   # Each command's options are defined next to the command. Imported here, when
   # the parser is built: args.py itself does not depend on the command modules.
   from bits.commands.brew import add_brew_arguments
@@ -325,6 +326,7 @@ def parse_args():
   add_rpm_arguments(subparsers, ctx)
   certify_parser = add_certify_arguments(subparsers, ctx)
   sign_parser = add_sign_arguments(subparsers, ctx)
+
   # `gc` and `store-stats` moved into the `store` group: they are now
   # `bits store gc` / `bits store stats`, handled by bits.store.command.
   compliance_parser = add_compliance_arguments(subparsers, ctx)
@@ -355,6 +357,7 @@ def parse_args():
     for _sp in subparsers.choices.values():
       if _sp not in _org_parsers and any(_a.dest == "organisation" for _a in _sp._actions):
         _sp.set_defaults(organisation=_org_env)
+
   # BITS_PATH is seeded by --search-path (applied after parsing) or an explicit
   # $BITS_PATH; the explicit env var always wins.
   _explicit_bits_path = bool(os.environ.get("BITS_PATH"))
@@ -362,6 +365,7 @@ def parse_args():
   # Make sure old option ordering behavior is actually still working
   prog = sys.argv[0]
   rest = _apply_deprecated_aliases(sys.argv[1:])
+
   # A bare --parallel/--builders (no following integer) means "auto": insert the
   # count so the nargs='?' optional never swallows the PACKAGE positional (argparse
   # would otherwise read 'ROOT' in `build --parallel ROOT` as the worker count).
@@ -373,6 +377,7 @@ def parse_args():
       if _nxt is None or not _nxt.lstrip("+-").isdigit():
         _norm.append(str(BUILDERS_AUTO))
   rest = _norm
+
   # Subcommands that define their OWN --dry-run/-n: hoisting the flag before
   # the subcommand would let the parent parser consume it, and the subparser's
   # default (False) would then overwrite it — silently turning a dry run into
@@ -427,6 +432,7 @@ def parse_args():
     if getattr(parsed, dest, None):   # only the command line sets these
       warn_secret_option(option, env)
   args = finalise_args(parsed, parser)
+
   # --search-path (CLI) seeds BITS_PATH, but never over an explicit $BITS_PATH
   # the user set in the environment.
   _sp = getattr(args, "searchPath", None)
@@ -453,6 +459,7 @@ def match_valid_arch(architecture):
     return machine in ("x86-64", "ppc64", "ppc64le", "aarch64")
   if family in ("ubuntu", "ubt", "osx", "fedora"):
     return machine in ("x86-64", "arm64")
+
   # Other recognised distros (alma, centos, rocky, rhel, el, debian): accept the
   # common server CPUs.
   return machine in ("x86-64", "arm64", "aarch64", "ppc64", "ppc64le")
@@ -489,6 +496,7 @@ def _architecture_given_on_cmdline(argv):
     opt = tok.split("=", 1)[0]
     if opt == "-a" or (opt.startswith("--arch") and "--architecture".startswith(opt)):
       return True
+
     # bundled short form: -aVALUE (but not a long option)
     if len(tok) > 2 and tok[0] == "-" and tok[1] == "a" and not tok.startswith("--"):
       return True
@@ -596,6 +604,7 @@ def _finalise_docker(args, parser):
   if not any(a in ("--network", "--net") or a.startswith(("--network=", "--net="))
              for a in args.docker_extra_args):   # one given here is the one used
     args.docker_extra_args.append("--network=host")
+
   # Pin the build container to the full set of online host CPUs so that
   # make -j sees the real core count rather than the cgroup
   # quota inherited from the GitLab runner process.
@@ -608,6 +617,7 @@ def _finalise_docker(args, parser):
   # (build/run.py also runs such containers with --userns=keep-id, not --user.)
   args.rootless_podman = bool(args.docker) and _is_rootless_podman()
   _ctrls = _rootless_podman_controllers() if args.rootless_podman else None
+
   # Podman labels containers for SELinux (docker-ce does not), which blocks
   # the bind-mounted home-dir workdir/configdir; :z relabelling is too slow on
   # SOURCES and impossible on /cvmfs, so turn labelling off instead.
@@ -735,6 +745,7 @@ def finalise_args(args, parser):
     args.force_rebuild = normalise_multiple_options(args.force_rebuild)
     args.flavours      = _parse_flavours(getattr(args, "flavours", None))
     args.referenceSources = args.referenceSources.replace("%(workDir)s", args.workDir)
+
     # Repository-provider configuration, mirroring the general path below:
     # `bits status` reports what `bits build` WOULD do, so it must resolve
     # recipes through the same provider repositories — without this it
@@ -799,6 +810,7 @@ def finalise_args(args, parser):
       parser.error("--from-manifest: cannot read manifest: %s" % _exc)
     if not isinstance(_manifest_data, dict):
       parser.error("--from-manifest: %s is not a build manifest (not a JSON object)" % from_manifest)
+
     # If no packages were given on the command line, fill them in from the
     # manifest so the user can just say: bits build --from-manifest FILE
     if not getattr(args, "pkgname", None):
@@ -806,6 +818,7 @@ def finalise_args(args, parser):
       args.pkgname = [p for p in _req if isinstance(p, str)] if isinstance(_req, list) else []
       if not args.pkgname:
         parser.error("--from-manifest: manifest has no 'requested_packages'")
+
     # Keep the loaded manifest on args (currently only requested_packages is used).
     args.fromManifestData = _manifest_data
 
@@ -843,6 +856,7 @@ def finalise_args(args, parser):
 
   if args.action in ["build", "init"]:
     args.referenceSources = args.referenceSources.replace("%(workDir)s", args.workDir)
+
     # Do this cleanup as early as possible to avoid false positives due to
     # stale git logs from previous invocations.
     cleanup_git_log(args.referenceSources)

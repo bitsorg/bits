@@ -20,6 +20,7 @@ class BitsError(Exception):
     super().__init__(message)
     self.message = message
     self.hint = hint
+
     # 0 would read as success, and the shell keeps only the low 8 bits.
     if exit_code is not None and 1 <= exit_code <= 255:
       self.exit_code = exit_code

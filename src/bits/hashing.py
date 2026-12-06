@@ -69,6 +69,7 @@ def normalize_recipe_for_hash(recipe):
   if not isinstance(recipe, str):
     return recipe
   lines = recipe.split("\n")
+
   # Header ends at the first column-0 "---" (an indented "---" is block-scalar
   # data, not the separator). With NO separator the string has no front-matter
   # (it is a bare shell body, as some callers/tests pass), so treat it all as body
@@ -78,6 +79,7 @@ def normalize_recipe_for_hash(recipe):
   body = lines[boundary:] if boundary is not None else lines
 
   out = []
+
   # --- YAML front-matter: drop comments/blanks + metadata-only keys and their
   #     indented continuation lines.
   skipping_meta_block = False
@@ -164,6 +166,7 @@ def store_hashes(package, specs, considerRelocation):
 
   for key in ("recipe", "version", "package"):
     val = spec.get(key, "none")
+
     # Hash the recipe with full-line comments / blank lines removed so that
     # documentation-only edits do not change the hash and force a rebuild.
     if key == "recipe":
@@ -183,6 +186,7 @@ def store_hashes(package, specs, considerRelocation):
   # set, so the hashes from before it existed stay the same at 0.
   if BUILD_EPOCH:
     h_all("build_epoch:%d" % BUILD_EPOCH)
+
   # A pip package built from source (system.pip_build, --pip-build): only when set,
   # so wheel builds keep their hashes.
   if spec.get("pip_build"):
@@ -203,6 +207,7 @@ def store_hashes(package, specs, considerRelocation):
   except KeyError:
     # If it's not a tag, assume it's an actual commit hash.
     real_commit_hash = spec["commit_hash"]
+
   # Get any other git tags that refer to the same commit. We do not consider
   # branches, as their heads move, and that will cause problems.
   debug("Real commit hash is %s, storing alternative", real_commit_hash)
@@ -286,6 +291,7 @@ def store_hashes(package, specs, considerRelocation):
       with open(os.path.join(spec["pkgdir"], "patches", patch), "rb") as ref:
         for chunk in iter(lambda: ref.read(1 << 20), b""):
           h_all(chunk)
+
   # A declared non-default patch strip level changes how a patch is applied
   # (which files), so fold it into the identity. Only when set, so recipes that
   # do not use it keep byte-identical hashes (no mass rebuild).
@@ -311,6 +317,7 @@ def store_hashes(package, specs, considerRelocation):
   if spec.get("own_hash"):
     h_all("container-fingerprint:" + (spec.get("container_fingerprint") or "none"))
   untracked = set(spec.get("untracked_requires", ()))
+
   # own_hash: a recipe whose output is invariant to the ambient (community) defaults
   # excludes the merged defaults-release from its IDENTITY hash, so the same tag/
   # sources hash identically across communities and the S3 cache is reused. The
@@ -331,6 +338,7 @@ def store_hashes(package, specs, considerRelocation):
       # up via an incremental rebuild.
       dh(hash_and_devel_hash)
       continue
+
     # If this package is a dev package, and it depends on another dev pkg, then
     # this package's hash shouldn't change if the other dev package was
     # changed, so that we can just rebuild this one incrementally.
@@ -338,6 +346,7 @@ def store_hashes(package, specs, considerRelocation):
       h_all(specs[dep]["_consumer_hash"])
     else:
       h_all(specs[dep]["hash"] if spec["is_devel_pkg"] else hash_and_devel_hash)
+
     # The deps_hash should always change, however, so we actually rebuild the
     # dependent package (even if incrementally).
     dh(hash_and_devel_hash)
@@ -355,12 +364,14 @@ def store_hashes(package, specs, considerRelocation):
 
   spec["deps_hash"] = dh.hexdigest()
   spec["remote_revision_hash"] = h_default.hexdigest()
+
   # Store hypothetical hashes of this spec if we were building it using other
   # tags that refer to the same commit that we're actually building. These are
   # later used when fetching from the remote store. The "primary" hash should
   # be the first in the list, so it's checked first by the remote stores.
   spec["remote_hashes"] = [spec["remote_revision_hash"]] + \
     list({h.hexdigest() for _, _, h in h_alternatives} - {spec["remote_revision_hash"]})
+
   # The local hash must differ from the remote hash to avoid conflicts where
   # the remote has a package with the same hash as an existing local revision.
   # defaults-release is never uploaded or recalled. Keep its dependency

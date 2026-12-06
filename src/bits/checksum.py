@@ -163,6 +163,7 @@ def file_hexdigest(path: str, algorithm: str = "sha256") -> str:
         "Unsupported checksum algorithm %r.  "
         "Supported: %s" % (algorithm, ", ".join(sorted(SUPPORTED_ALGORITHMS)))
     )
+
   # usedforsecurity=False suppresses the FIPS rejection of SHA-1/MD5 on
   # systems that block those algorithms for security use (Python ≥ 3.9).
   # Fall back gracefully on Python 3.8 and earlier.
@@ -209,8 +210,10 @@ def enforcement_mode(spec: dict, args, defaults_meta: dict = None) -> str:
   if getattr(args, "printChecksums",   False): return "print"
   if getattr(args, "enforceChecksums", False): return "enforce"
   if getattr(args, "checkChecksums",   False): return "warn"
+
   # Per-package opt-in in the recipe.
   if spec.get("enforce_checksums"):            return "enforce"
+
   # Defaults profile base policy — read when defaults are loaded, applied here.
   if defaults_meta:
     mode = defaults_meta.get("checksum_mode", "off")
@@ -268,6 +271,7 @@ def check_file(path: str, filename: str, checksum_or_none, mode: str) -> None:
           "Or record the checksums of the whole recipe repository with "
           "`bits checksums --write`."
           % (filename, checksum_file(path)))
+
     # warn mode: silently ignore missing declarations
     return
 

@@ -12,8 +12,10 @@ from os.path import basename, dirname, exists, isdir, isfile, join
 from bits.log import die_on_error, error
 
 RECIPE_SUBDIR = "recipes"
+
 # Where this package is.
 PACKAGE_DIR = dirname(os.path.realpath(__file__))
+
 # The shell scripts of a build: the template and what it runs or installs.
 SCRIPTS_DIR = join(PACKAGE_DIR, "build", "scripts")
 
@@ -120,6 +122,7 @@ def resolve_filename(taps, pkg, configDir, generatedPackages, ext=".sh", require
     filename = check_for_filename(taps, pkg, d, ext=ext)
     if exists(filename):
       return (filename, d)
+
   # Name the recipe(s) that pulled this dependency in (with their origin), so the
   # operator sees WHO required a missing package, not just that it is missing.
   reqline = ""

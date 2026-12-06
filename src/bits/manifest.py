@@ -421,6 +421,7 @@ class BuildManifest:
 
   SCHEMA_VERSION = 4
   _LATEST_SYMLINK = "bits-manifest-latest.json"
+
   # A package is written at most this often (s): each write is the whole manifest.
   _SAVE_EVERY = 5.0
 
@@ -437,10 +438,12 @@ class BuildManifest:
   ):
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     self._work_dir = work_dir
+
     # All manifest files live under $WORK_DIR/MANIFESTS/ so they don't
     # clutter the top-level work directory.
     self._manifest_dir = os.path.join(work_dir, "MANIFESTS")
     os.makedirs(self._manifest_dir, exist_ok=True)
+
     # Sanitise the target name so it is always safe as a filename component
     # (package names are typically alphanumeric + hyphens, but guard anyway).
     _safe_target = re.sub(r"[^A-Za-z0-9_.+-]", "_", target) if target else ""
@@ -450,6 +453,7 @@ class BuildManifest:
         else "bits-manifest-{}".format(timestamp)
     )
     self._path = _new_file(self._manifest_dir, _stem)
+
     # Disk-write coordination: _save serialises a snapshot under _lock,
     # _write_pending performs the I/O under _io_lock with a monotonic
     # sequence so racing writers converge on the newest snapshot.
@@ -458,6 +462,7 @@ class BuildManifest:
     self._pending = None
     self._saved_at, self._dirty = 0.0, False
     self._io_lock = threading.Lock()
+
     # Serialises concurrent add_package()/_save() calls from --builders
     # worker threads so they neither corrupt _data nor race os.replace().
     self._lock = threading.Lock()

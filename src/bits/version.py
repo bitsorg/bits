@@ -45,6 +45,7 @@ def _from_git():
     tag, n, commit = "", 0, desc
   if dirty:
     desc += "-dirty"
+
   # The plain tag when built exactly from it, else the describe string.
   version = tag if (tag and n == 0 and not dirty) else desc
   return {"version": version, "tag": tag, "distance": n, "commit": commit,
@@ -67,6 +68,7 @@ def _from_package():
     return {"version": m.group("tag") if n == 0 else version, "tag": m.group("tag"),
             "distance": n, "commit": m.group("commit"), "date": "", "dirty": False,
             "source": "package"}
+
   # setuptools_scm form: 0.6.dev199+g648dfe8[.d20261002]
   m = re.search(r"\+g([0-9a-f]+)", version)
   d = re.search(r"\.d([0-9]{4})([0-9]{2})([0-9]{2})$", version)
