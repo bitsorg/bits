@@ -92,6 +92,16 @@ class TestStoreVerbs(unittest.TestCase):
         self.assertIn("--deep only applies", r.stderr)
 
 
+    def test_importing_the_module_reads_nothing(self):
+        # No store is configured: main() says so, an import must not.
+        code = ("import os, sys; sys.path.insert(0, %r); before = dict(os.environ); "
+                "import bits.store.command as c; print(c.STORE == '' and dict(os.environ) == before)"
+                % os.path.join(_ROOT, "src"))
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("BITS_S3", "BITSSTORE", "AWS_"))}
+        env["BITS_SITE_DIR"] = os.path.join(_ROOT, "tests")      # a directory without site files
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "True"), r.stderr)
+
     def test_verify_combines_orphans_and_stale_boms(self):
         r = _run(["verify", "--orphans", "--stale-boms"])
         self.assertIn("no S3 credentials", r.stderr)

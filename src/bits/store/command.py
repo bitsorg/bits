@@ -9,7 +9,6 @@ import argparse, datetime, fnmatch, hashlib, json, os, sys, tempfile
 from bits.errors import quiet_interrupt, run
 from bits.publish import _normalize_s3_store
 from bits.store.sync import remote_from_url, resolve_and_export_s3_config
-resolve_and_export_s3_config()      # the keys file and environment, as bits build reads them
 from bits.utilities import resolve_store_path, resolve_links_path
 from bits.store import stale_boms
 from bits.trust import orchestrated
@@ -19,16 +18,26 @@ except Exception:
   trust = None
 
 from bits import site
-STORE = os.environ.get("BITSSTORE_STORE") or str(site.get("store.operations") or "")
-if not STORE and not set(sys.argv[1:]) & {"-h", "--help"}:
-  sys.exit("bits store: no store: set $BITS_S3_STORE, or store.operations in a site "
-           "configuration file (see bits doctor)")
+
 PROG = "bits store"
-NOW = datetime.datetime.now(datetime.timezone.utc)
-# Default bits work dir (S3 client + default MANIFESTS) for the gc/stats verbs;
-# mirrors bits.args without importing that heavy module on every call.
-_WORKDIR = (os.environ.get("BITS_WORK_DIR") or os.environ.get("ALICE_WORK_DIR")
-            or site.get("paths.work_dir") or "sw")
+# Set by configure(), which main() calls first: importing this module reads nothing.
+STORE = ""
+NOW = None
+_WORKDIR = "sw"
+
+
+def configure():
+  """Read the S3 settings, the store and the work dir, as bits build reads them."""
+  global STORE, NOW, _WORKDIR
+  resolve_and_export_s3_config()
+  STORE = os.environ.get("BITSSTORE_STORE") or str(site.get("store.operations") or "")
+  if not STORE and not set(sys.argv[1:]) & {"-h", "--help"}:
+    sys.exit("bits store: no store: set $BITS_S3_STORE, or store.operations in a site "
+             "configuration file (see bits doctor)")
+  NOW = datetime.datetime.now(datetime.timezone.utc)
+  # The default work dir of the gc, stats and upload verbs, as bits.args has it.
+  _WORKDIR = (os.environ.get("BITS_WORK_DIR") or os.environ.get("ALICE_WORK_DIR")
+              or site.get("paths.work_dir") or "sw")
 
 
 # ── S3 helpers ────────────────────────────────────────────────────────────────
@@ -886,6 +895,7 @@ def add_selection(p):
 
 
 def main():
+  configure()
   ap = argparse.ArgumentParser(prog=PROG, description="Inspect, verify and clean the bits S3 store.")
   sub = ap.add_subparsers(dest="verb")
   for verb in ("ls", "rm"):

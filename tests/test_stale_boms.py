@@ -4,8 +4,8 @@
 
 import io
 import json
+import datetime
 import os
-import runpy
 import shutil
 import tempfile
 import unittest
@@ -180,9 +180,11 @@ class TestLoadLocalBoms(unittest.TestCase):
 
 
 def _load_bitsstore():
-    """The module of `bits store`, run afresh as a namespace."""
-    with patch.dict(os.environ, {"BITSSTORE_STORE": "https://s3.invalid/bucket"}):
-        return runpy.run_module("bits.store.command", run_name="bitsstore_under_test")
+    """The names of the `bits store` module, with a store and a time set as configure() would."""
+    from bits.store import command
+    command.STORE = "https://s3.invalid/bucket"
+    command.NOW = datetime.datetime.now(datetime.timezone.utc)
+    return vars(command)
 
 
 class TestBitsStoreStaleBoms(unittest.TestCase):
