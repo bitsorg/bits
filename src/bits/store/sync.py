@@ -141,14 +141,18 @@ class SourceStoreSync:
 
   def __init__(self, inner, store):
     self._inner, self._store = inner, store
-    self.remoteStore = store.base       # the store asked first, for progress lines
+    # every store asked for a source, in order, for progress lines
+    self.remoteStore = ",".join(str(s) for s in (store.base, getattr(inner, "remoteStore", "")) if s)
 
   def __getattr__(self, name):
     return getattr(self._inner, name)
 
   def fetch_source_from(self, url_checksum, filename, dest_dir, source):
-    return (self._store.fetch(url_checksum, filename, dest_dir, source)
-            or self._inner.fetch_source_from(url_checksum, filename, dest_dir, source))
+    """The store the archive came from, or what the wrapped helper returns."""
+    if self._store.fetch(url_checksum, filename, dest_dir, source):
+      return self._store.base
+    found = self._inner.fetch_source_from(url_checksum, filename, dest_dir, source)
+    return (getattr(self._inner, "remoteStore", "") or True) if found is True else found
 
 
 def source_sync_for(spec, sync_helper):
@@ -500,7 +504,8 @@ class RemoteSync:
     return None
 
   def fetch_source_from(self, url_checksum, filename, dest_dir, source):
-    """fetch_source, knowing the archive's *source* URL (None: not to be told)."""
+    """fetch_source, knowing the archive's *source* URL (None: not to be told).
+    True, or the name of the store that had it, when fetched."""
     return self.fetch_source(url_checksum, filename, dest_dir)
 
   def list_store_tarballs(self, *args, **kwargs):
@@ -606,7 +611,7 @@ class MultiRemoteSync(RemoteSync):
     for r in self.readers:
       try:
         if r.fetch_source(*args, **kwargs):
-          return True
+          return getattr(r, "remoteStore", "") or True    # which store had it
       except Exception as exc:   # pylint: disable=broad-except
         debug("Store %s: source not fetched (%s)", getattr(r, "remoteStore", r), exc)
     return False

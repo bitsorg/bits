@@ -209,9 +209,10 @@ class SourceProgressTest(unittest.TestCase):
              patch.dict("bits.build.download.downloadHandlers", {"https": fetch}):
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
-            self.assertEqual(messages[:2], ["b3://cache (source: {})".format(url), url])
-            self.assertTrue(messages[2].startswith("local cache " + tmp))
-            self.assertTrue(messages[2].endswith("(source: {})".format(url)))
+            self.assertEqual(messages[0], "{} (not found in store b3://cache)".format(url))
+            self.assertEqual(len(messages), 2)
+            self.assertTrue(messages[1].startswith("local cache " + tmp))
+            self.assertTrue(messages[1].endswith("(source: {})".format(url)))
 
     def test_store_hit_does_not_report_upstream_download(self):
         url = "https://example.com/demo-1.tar.gz"
@@ -223,7 +224,62 @@ class SourceProgressTest(unittest.TestCase):
         helper = Namespace(remoteStore="https://cache.example.com", fetch_source_from=fetch)
         with tempfile.TemporaryDirectory() as tmp:
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
-        self.assertEqual(messages, ["https://cache.example.com (source: {})".format(url)])
+        self.assertEqual(messages, ["store https://cache.example.com (source: {})".format(url)])
+
+    def test_store_line_names_the_store_that_had_the_archive(self):
+        from bits.store.sync import SourceStoreSync
+        url = "https://example.com/demo-1.tar.gz"
+
+        def fetch(url_hash, filename, directory, source):
+            Path(directory, filename).write_bytes(b"cached source archive")
+            return True
+
+        def upstream(source, directory, work_dir):
+            Path(directory, "demo-1.tar.gz").write_bytes(b"source archive")
+
+        missing = Namespace(base="https://sources.example.com", fetch=lambda *args: False)
+        having = Namespace(base="https://sources.example.com", fetch=fetch)
+        no_copy = Namespace(remoteStore="cache", fetch_source_from=lambda *args: False,
+                            upload_source=lambda *args: None)
+        for sources_store, inner, want in (
+                (having, no_copy, "store https://sources.example.com (source: {})".format(url)),
+                (missing, Namespace(remoteStore="cache", fetch_source_from=fetch),
+                 "store cache (source: {})".format(url)),
+                (missing, no_copy,
+                 "{} (not found in stores https://sources.example.com, cache)".format(url))):
+            messages = []
+            with tempfile.TemporaryDirectory() as tmp, \
+                 patch.dict("bits.build.download.downloadHandlers", {"https": upstream}):
+                download(url, None, tmp, sync_helper=SourceStoreSync(inner, sources_store),
+                         progress=messages.append)
+            self.assertEqual(messages, [want])
+
+    def test_archive_without_a_store_reports_its_url(self):
+        url = "https://example.com/demo-1.tar.gz"
+        messages = []
+
+        def fetch(source, directory, work_dir):
+            Path(directory, "demo-1.tar.gz").write_bytes(b"source archive")
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict("bits.build.download.downloadHandlers", {"https": fetch}):
+            download(url, None, tmp, progress=messages.append)
+        self.assertEqual(messages, [url])
+
+    def test_prefetch_reports_where_it_fetched_an_archive(self):
+        spec = {"package": "demo", "version": "1", "hash": "ab12", "is_devel_pkg": True,
+                "sources": ["https://example.com/demo-1.tar.gz"], "_build_progress": (3, 16)}
+
+        def fetch(url, dest, work_dir, **kwargs):
+            kwargs["progress"]("store cache (source: {})".format(url))
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("bits.build.download.download", side_effect=fetch), \
+             patch("bits.store.sync.source_sync_for", side_effect=lambda s, h: h), \
+             patch("bits.build.run.package_info") as log:
+            build._prefetch_package(spec, None, tmp, "slc9_x86-64")
+        log.assert_called_once_with("%s: Fetching sources from %s", "[3/16] demo@1",
+                                    "store cache (source: https://example.com/demo-1.tar.gz)")
 
     def test_git_checkout_reports_package_url_and_ref(self):
         from bits.scm.git import Git

@@ -63,7 +63,7 @@ class MultiRemoteSyncTest(unittest.TestCase):
     self.readers[1].fetch_tarball.assert_called_once_with(other)
     self.readers[0].fetch_source.return_value = False
     self.readers[1].fetch_source.return_value = True
-    self.assertTrue(self.multi.fetch_source("c", "f", "/d"))
+    self.assertEqual(self.multi.fetch_source("c", "f", "/d"), "pr")     # the store that had it
     self.readers[0].list_store_tarballs.return_value = []
     self.readers[1].list_store_tarballs.return_value = ["x"]
     self.assertEqual(self.multi.list_store_tarballs(ARCH, "aa"), ["x"])

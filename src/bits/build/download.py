@@ -599,8 +599,9 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
 
         Pass ``None`` (the default) to preserve the previous behaviour.
     progress:
-        Optional callback receiving the source location before retrieval,
-        including local-cache and remote-store attempts.
+        Optional callback receiving where the source is retrieved from: the
+        local cache, the remote store once it has the file, or the upstream URL
+        (naming the store that did not have it).
     """
     noCmssdtCache = True if 'no-cmssdt-cache=1' in source else False
     isCmsdistGenerated = True if 'cmdist-generated=1' in source else False
@@ -692,16 +693,21 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
             # Before hitting the upstream URL, check whether the remote store
             # already has an archived copy of this source.  This makes rebuilds
             # resilient to upstream URL disappearance.
+            store = getattr(sync_helper, "remoteStore", "") if sync_helper is not None else ""
             if sync_helper is not None:
                 debug("Trying remote store for source file: %s", filename)
-                if progress and getattr(sync_helper, "remoteStore", ""):
-                    progress("{} (source: {})".format(sync_helper.remoteStore, source))
-                sync_helper.fetch_source_from(url_checksum, filename, downloadDir, keyed_url)
+                found = sync_helper.fetch_source_from(url_checksum, filename, downloadDir, keyed_url)
+                # Reported once the store has answered, naming the store that had the file.
+                where = found if isinstance(found, str) else store
+                if progress and exists(realFile):
+                    progress("store {} (source: {})".format(where or "(unnamed)", source))
 
             if not exists(realFile):
                 debug("Trying to fetch source file: %s", source)
                 if progress:
-                    progress(source)
+                    stores = store.split(",")
+                    progress("{} (not found in store{} {})".format(
+                        source, "s" if len(stores) > 1 else "", ", ".join(stores)) if store else source)
                 downloadHandler(source, downloadDir, work_dir)
                 fetched_from_upstream = True
     finally:

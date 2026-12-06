@@ -160,12 +160,16 @@ update source mirrors          ← refresh the reference mirror of each source r
 ```
 
 The console shows each package's position in the selected plan and its current
-stage. Source fetching includes the URL or repository and ref, or the local cache
-or remote store being used. Configuration, compilation, and installation are
-reported separately. For example:
+stage. Source fetching names where the sources come from: the URL or repository
+and ref, the local cache, or the store that had the archive. An archive
+downloaded from its URL after no store had it names the stores asked. An archive
+prefetched in the background is reported when it is fetched, and again as the
+local cache when the package checks it out. Configuration, compilation, and
+installation are reported separately. For example:
 
 ```text
-[3/16] Python@3.13.11: Fetching sources from https://www.python.org/ftp/python/3.13.11/Python-3.13.11.tar.xz
+[2/16] zlib@1.3.1: Fetching sources from store https://s3.cern.ch/swift/v1/bits-repo (source: https://zlib.net/zlib-1.3.1.tar.gz)
+[3/16] Python@3.13.11: Fetching sources from https://www.python.org/ftp/python/3.13.11/Python-3.13.11.tar.xz (not found in store https://s3.cern.ch/swift/v1/bits-repo)
 [3/16] Python@3.13.11: Configuring
 [3/16] Python@3.13.11: Compiling
 [3/16] Python@3.13.11: Installing
