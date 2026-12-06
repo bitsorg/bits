@@ -22,6 +22,7 @@ from bits.recipes.reader import getRecipeReader, parseRecipe, getGeneratedPackag
 from bits.paths import resolveFilename, getConfigPaths, checkForFilename
 from bits.utilities import recipeSourceLabel, resolve_version
 from bits.recipes.defaults import SOURCE_KEYS, resolve_pkg_family
+from urllib.parse import quote as pct
 
 def shadowed_defaults_repo(pkg_filename, won_dir, search_dirs, defaults_dirs):
   """Return the first repo dir after *won_dir* in *search_dirs* that supplies an
@@ -83,7 +84,6 @@ def _query_names(spec):
 
 def _purl(found, os_line):
   """(version, purl) of a package the query found, as syft writes them."""
-  from urllib.parse import quote as pct
   kind, name, epoch, version, release, arch, source = found
   q = {"arch": arch}
   if os_line and os_line.group(2):

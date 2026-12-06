@@ -23,6 +23,7 @@ import time
 
 from bits.errors import BitsError, Refused
 from bits.log import debug
+from bits import site
 
 MARKER = "MANIFESTS/orchestrator.json"
 
@@ -139,7 +140,6 @@ REFUSED = "the console no longer knows this terminal's session (it expired, or t
 def console_url(explicit=None, system=None):
   """bits-console's URL: *explicit* (--console), $BITS_CONSOLE_URL, the
   defaults' ``system: console_url:``, then the site's ``console.backend_url``."""
-  from bits import site
   return (explicit or os.environ.get("BITS_CONSOLE_URL") or (system or {}).get("console_url")
           or site.get("console.backend_url"))
 

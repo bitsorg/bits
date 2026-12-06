@@ -29,6 +29,7 @@ from bits.trust import signatures as trust
 from bits.errors import BitsError
 from bits.files import write_atomic
 from bits.log import debug, warning
+import hashlib
 
 SCHEMA_VERSION = 1
 COMMON_MANIFEST_KIND = "common-manifest"
@@ -751,7 +752,6 @@ def s3_probe(s3, bucket, default_arch, cache=None):
   objects are immutable, so an object whose key, ETag and size are unchanged
   has the bytes it had; only new objects are streamed and hashed.
   """
-  import hashlib
   from bits.utilities import resolve_store_path
 
   def probe(arch, h, tarball=None):

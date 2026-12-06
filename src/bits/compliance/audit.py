@@ -32,6 +32,10 @@ from bits.paths import recipe_files
 from bits import site
 import argparse
 from bits.commands.shared_options import _RetiredAction
+import hashlib
+import shutil
+import tempfile
+import time
 
 # Front-matter keys read from each recipe. Values may be quoted (the header
 # auto-quoting writes them back quoted); strip one level of quotes.
@@ -398,10 +402,6 @@ def _resign_without(s3, bucket, keys, restricted, key_pem, dry_run, check=False,
   *check*: the dry run's checks only, said only when one fails (before anything is deleted).
   *checked*: {key: sha256} the check fills in and the signing reads: a manifest changed
   in between (a certification meanwhile) is waited for while it does not verify."""
-  import hashlib
-  import shutil
-  import tempfile
-  import time
   from bits.trust import certify
   from bits.trust import signatures as trust
   signer = certify._LocalSigner(key_pem)

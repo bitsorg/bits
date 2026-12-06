@@ -18,6 +18,7 @@ import os
 import time
 
 from bits.log import debug
+import urllib.request
 
 SCHEMA_VERSION = 2          # v1 had arch/other/totals; v2 adds "manifests"
 UNCERTIFIED = "(uncertified)"
@@ -236,7 +237,6 @@ def _load_common_manifests(trust_manifest):
   with trust.verify_bytes directly."""
   if not trust_manifest:
     return []
-  import urllib.request
   from bits.trust import signatures as trust
   trusted = trust.load_trusted_keys()
 

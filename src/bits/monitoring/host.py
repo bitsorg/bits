@@ -35,6 +35,7 @@ import threading
 import time
 
 from bits.log import info, warning
+from bits.monitoring import commit_status as progress
 
 _MONITOR = None  # process-wide singleton (a build run has one host monitor)
 FAIL_LOG_INTERVAL = 600.0  # seconds between repeated push-failure lines
@@ -229,7 +230,6 @@ class BuildMonitor:
     backend: packages planned and started, the last started (its value: its number),
     and once the build is done, bits_build_packages_ended."""
     pipeline = os.environ.get("CI_PIPELINE_ID", "").strip()
-    from bits.monitoring import commit_status as progress
     started, total, package, ended = progress.current()
     if not pipeline or not total:
       return []

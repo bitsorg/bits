@@ -26,6 +26,7 @@ counter wiring live in sync.py / build/run.py respectively.
 """
 
 import re
+import datetime
 
 REV_INDEX_ROOT = "MANIFESTS/rev-index"
 
@@ -77,7 +78,6 @@ def stale_markers(markers, stored_names, days, now):
   are older than *days* and name no stored tarball: no ``<pkg>-<ver-rev>.<arch>.tar.gz``
   in *stored_names*, the content objects' basenames. A build that claimed a revision
   and then failed; the age spares one still building."""
-  import datetime
   cutoff = now - datetime.timedelta(days=days)
   out = {}
   for key, size, last_modified in markers:

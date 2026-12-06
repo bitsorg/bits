@@ -20,6 +20,12 @@ from bits.utilities import resolve_store_path, resolve_links_path, symlink, tarb
 from bits.arch import effective_arch
 from bits.store.rev_index import REVISION_TOKEN_PATTERN
 from bits import site
+import posixpath
+from bits.store import rev_index, source_store
+from urllib.parse import unquote
+import stat
+import subprocess
+import hashlib
 
 
 # S3 endpoint of b3:// stores when neither CLI nor env gives one: the site's
@@ -80,7 +86,6 @@ def safe_link_pair(name, target):
 
   Returns the normalised ``../../``-prefixed target, or None to refuse.
   """
-  import posixpath
   if not name or name in (".", "..") or "/" in name or "\\" in name:
     return None
   t = str(target)
@@ -157,7 +162,6 @@ def source_sync_for(spec, sync_helper):
   when *spec* forbids source redistribution; then the site's restricted sources
   store is asked first, and may fetch (it keeps them private). None passes through
   without a store."""
-  from bits.store import source_store
   store = source_store.configured()
   if store is not None:
     sync_helper = SourceStoreSync(sync_helper or NoRemoteSync(), store)
@@ -182,7 +186,6 @@ _SHA256_META = "sha256"
 def writer_name(value):
   """Who uploaded a stored object, from bits-store's URL-escaped subject (metadata
   bits-by, header Bits-Object-By): printable, bounded; None when not given."""
-  from urllib.parse import unquote
   name = "".join(c for c in unquote(str(value or ""))[:128] if c.isprintable() and c not in "\r\n")
   return name or None
 
@@ -209,7 +212,6 @@ def _load_aws_keys_file(path, bucket=None):
   addressing_style (empty if the file or section is absent). Warns — but does
   not fail — when the file is group/other readable, since it holds a secret.
   """
-  import stat
   out = {}
   if not path or not os.path.isfile(path):
     return out
@@ -1258,7 +1260,6 @@ class S3RemoteSync(RemoteSync):
   def list_store_tarballs(self, arch, pkg_hash):
     """Basenames of the content objects stored under *pkg_hash* (s3cmd ls), so
     bits build --dry-run and bits status see the store. Best-effort: [] on any error."""
-    import subprocess
     url = "s3://%s/%s/" % (self.remoteStore.rstrip("/"), resolve_store_path(arch, pkg_hash))
     try:
       out = subprocess.run(["s3cmd", "ls", "-s", "--host", "s3.cern.ch", "--host-bucket",
@@ -1517,7 +1518,6 @@ class Boto3RemoteSync(RemoteSync):
     sha = recorded_sha256(head)
     if sha:
       return sha
-    import hashlib
     digest = hashlib.sha256()
     try:
       body = self.s3.get_object(Bucket=self.writeStore, Key=key)["Body"]
@@ -1575,7 +1575,6 @@ class Boto3RemoteSync(RemoteSync):
     rev = str(spec.get("revision", "") or "")
     if not rev or rev.startswith("local"):
       return
-    from bits.store import rev_index
     key = rev_index.marker_key(effective_arch(spec, self.architecture),
                                spec["package"], spec["version"], rev)
     recorded = None
@@ -1597,7 +1596,6 @@ class Boto3RemoteSync(RemoteSync):
   def claim_rev_marker(self, package, version, revision, arch, pkg_hash):
     if not self.writeStore:
       return None
-    from bits.store import rev_index
     key = rev_index.marker_key(arch, package, version, revision)
     existed = self._s3_key_exists(key)
     if not existed:
@@ -1645,7 +1643,6 @@ class Boto3RemoteSync(RemoteSync):
     Best-effort: returns {} on any error, because the common manifest is the
     primary revision source and the markers only supplement uncertified rebuilds.
     """
-    from bits.store import rev_index
     prefix = rev_index.marker_prefix(arch, package, version)
     out = {}
     try:

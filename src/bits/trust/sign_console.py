@@ -20,6 +20,8 @@ import urllib.request
 from bits.trust import signatures as trust
 from bits.errors import BitsError, Refused
 from bits.log import warning
+import getpass
+import socket
 
 _TIMEOUT = 30
 # TLS context for backend calls. None = the system default (verifies). Set by each
@@ -197,8 +199,6 @@ def preapprove_via_console(backend, build_id, groups, boms, timeout=600,
   for *groups*; show the approve link as a QR code plus the code to type there, and
   wait for a human passkey approval on another device. Returns the approver, or
   "" when the build was already pre-approved. Raises Refused on refusal, BitsError on a timeout."""
-  import getpass
-  import socket
   base = backend.rstrip("/")
   _check_console_url(base, insecure)
   _set_tls(cafile, insecure)

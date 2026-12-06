@@ -18,6 +18,10 @@ import re
 
 from bits.log import debug, warning
 from bits import site
+import requests
+import stat
+from urllib.parse import quote
+import time
 
 
 def load_admin_policy(source) -> dict:
@@ -182,7 +186,6 @@ class GitLabForge(Forge):
     return cls(api, pid, None, token, commit_sha=sha, branch=env.get("CI_COMMIT_BRANCH"))
 
   def _get(self, path):
-    import requests
     resp = requests.get("%s/projects/%s/%s" % (self.api_url, self.project_id, path),
                         headers={"PRIVATE-TOKEN": self.token}, timeout=self.timeout)
     _gl_ok(resp)
@@ -233,7 +236,6 @@ def gitlab_identify(api_url, token, timeout=15):
   certification (the model bits-console already uses). Returns the username, or
   None if the token is invalid/unusable.
   """
-  import requests
   try:
     resp = requests.get("%s/user" % api_url.rstrip("/"),
                         headers={"PRIVATE-TOKEN": token}, timeout=timeout)
@@ -266,7 +268,6 @@ def resolve_gitlab_token(explicit=None):
                             or DEFAULT_GITLAB_TOKEN_FILE)
   if not os.path.isfile(path):
     return None
-  import stat
   try:
     if os.stat(path).st_mode & (stat.S_IRWXG | stat.S_IRWXO):
       warning("%s is group/other-readable but holds a GitLab token; run "
@@ -289,8 +290,6 @@ def gitlab_create_pipeline(api_url, token, project, ref="main", variables=None,
   GitLab records the PAT owner as the pipeline's user, so CI sees them in
   ``GITLAB_USER_LOGIN`` — that is the authenticated certifier identity.
   """
-  import requests
-  from urllib.parse import quote
   payload = {"ref": ref}
   if variables:
     payload["variables"] = [{"key": k, "value": str(v)} for k, v in variables.items()]
@@ -338,12 +337,9 @@ def gitlab_group_members(api_url, token, group_ref, timeout=15, inherited=True) 
   subgroup resolves to only its own members and a root group does not absorb a
   parent's. Raises on API/auth failure so the caller can decide.
   """
-  import requests
-  from urllib.parse import quote
   base = "%s/groups/%s/%s" % (api_url.rstrip("/"),
                               quote(str(group_ref), safe=""),
                               "members/all" if inherited else "members")
-  import time
   today = time.strftime("%Y-%m-%d", time.gmtime())
   members, listed, page = set(), 0, 1
   while True:
@@ -375,8 +371,6 @@ def gitlab_subgroups(api_url, token, group_ref, timeout=15) -> list:
   community's admins. ``all_available``: without it GitLab lists only subgroups
   the token itself belongs to, so a token from another group saw none.
   Raises on API/auth failure (caller decides)."""
-  import requests
-  from urllib.parse import quote
   base = "%s/groups/%s/subgroups" % (api_url.rstrip("/"),
                                      quote(str(group_ref), safe=""))
   out, page = [], 1

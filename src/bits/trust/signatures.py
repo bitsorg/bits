@@ -33,6 +33,7 @@ from bits.errors import InvalidValue, Refused, ToolFailed
 from bits.files import write_atomic
 from bits.log import debug
 from bits.paths import bits_dir
+import datetime
 
 _ALG = "ed25519"
 
@@ -349,7 +350,6 @@ def is_expired(manifest_data, now=None) -> bool:
   raw = (manifest_data or {}).get("expires") if isinstance(manifest_data, dict) else None
   if not raw:
     return False
-  import datetime
   now = now if now is not None else datetime.datetime.now(datetime.timezone.utc)
   try:
     exp = datetime.datetime.strptime(raw, "%Y-%m-%dT%H:%M:%SZ").replace(
