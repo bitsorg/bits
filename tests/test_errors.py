@@ -3,8 +3,10 @@
 
 """bits.errors: the exit codes, and what report() logs."""
 
+import importlib
 import os
 import pickle
+import re
 import shlex
 import signal
 import subprocess
@@ -111,11 +113,14 @@ class TestQuietInterrupt(unittest.TestCase):
     with open(os.path.join(root, "bitsBuild")) as f:
       self.assertIn("from bits.cli import main", f.read())
     with open(os.path.join(root, "bits")) as f:
-      one_liners = [line for line in f if "-c 'import os,sys" in line]
-    self.assertTrue(one_liners)
-    for line in one_liners:
-      self.assertIn("quiet_interrupt(); from bits.", line)
-      self.assertRegex(line, r"import (\w+); run\(\1\)'")      # a BitsError is reported
+      text = f.read()
+    one_liners = [line for line in text.splitlines() if "-c 'import os,sys" in line]
+    self.assertEqual(len(one_liners), 1)                   # bitsPython, for every entry point
+    self.assertIn("quiet_interrupt(); run(getattr(import_module(mod), fn))", one_liners[0])
+    calls = re.findall(r"bitsPython (bits[\w.]*) (\w+)", text)
+    self.assertTrue(calls)
+    for module, function in calls:                         # each one names a real entry point
+      self.assertTrue(callable(getattr(importlib.import_module(module), function)), (module, function))
     with open(os.path.join(root, "src/bits/store/command.py")) as f:
       self.assertIn("run(main)", f.read())
 
@@ -179,16 +184,16 @@ class TestKnownFailures(unittest.TestCase):
       errors.run(main)
 
   def test_one_escaping_the_catalog_listing_is_a_line_not_a_traceback(self):
-    # The line of the `bits` script that lists a CVMFS tree, with a failing main.
+    # The python one-liner of the `bits` script, run as for a CVMFS tree listing with a failing main.
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, "bits")) as f:
-      (line,) = [l for l in f if "from bits.cvmfs.catalog import main" in l]
+      (line,) = [l for l in f if "-c 'import os,sys" in l]
     one_liner = line.split(" -c '", 1)[1].rsplit("'", 1)[0]
     script = ("import bits.cvmfs.catalog as catalog\n"
               "from bits.errors import Refused\n"
               "def fail(): raise Refused('not a catalog I may read')\n"
               "catalog.main = fail\n" + one_liner + "\n")
-    p = subprocess.run([sys.executable, "-c", script, "/cvmfs/x"], stdout=subprocess.PIPE,
+    p = subprocess.run([sys.executable, "-c", script, "bits.cvmfs.catalog", "main", "/cvmfs/x"], stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE, universal_newlines=True)
     self.assertEqual((p.returncode, p.stderr), (1, "ERROR: not a catalog I may read\n"))
 

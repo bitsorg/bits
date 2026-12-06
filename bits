@@ -4,6 +4,7 @@
 
 
 BITSDIR="$(dirname "$0")"
+
 # Where the Python package is: under src/ in a checkout, beside bits when installed.
 BITS_PYDIR="$BITSDIR"
 [[ -d "$BITSDIR/src/bits" ]] && BITS_PYDIR="$BITSDIR/src"
@@ -20,6 +21,12 @@ BITS_PY=
 [[ -x "$BITSDIR/runtime/bin/python3" ]] && BITS_PY="$BITSDIR/runtime/bin/python3"
 BITS_NO_RUNTIME_PY=python3
 [[ -f "$BITSDIR/python3" && -x "$BITSDIR/python3" ]] && BITS_NO_RUNTIME_PY="$BITSDIR/python3"
+
+function bitsPython() {
+  # bitsPython MODULE FUNCTION [ARGS]: run bits.MODULE.FUNCTION in bits' Python. It
+  # replaces the shell; call it as ( bitsPython … ) when the script must go on.
+  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from importlib import import_module; from bits.errors import quiet_interrupt, run; mod, fn = sys.argv[1:3]; del sys.argv[1:3]; quiet_interrupt(); run(getattr(import_module(mod), fn))' "$@"
+}
 
 function printHelp() {
   # The commands, by group. Every command gives its own help with --help.
@@ -125,7 +132,7 @@ function bitsUseProfile() {
 if bitsUseProfile; then
   _bits_prof=()
   while IFS= read -r -d '' _bits_t; do _bits_prof+=("$_bits_t"); done \
-    < <(BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.commands.use import main; run(main)' --rewrite0 -- "$@")
+    < <(bitsPython bits.commands.use main --rewrite0 -- "$@")
   [[ ${#_bits_prof[@]} -gt 0 ]] && set -- "${_bits_prof[@]}"
   unset _bits_prof _bits_t
 fi
@@ -138,7 +145,7 @@ ARGV=("$@"); ARGC=$#   # ARGC must be a plain integer, not an array
 # deployed tests (strace, optionally --docker) and writes .cvmfsbundle-* into one
 # tar. Self-contained; needs no work dir. Uses the raw ARGV, unmangled.
 if [[ "${ARGV[0]:-}" == "preload" ]]; then
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.cvmfs.preload import main; run(main)' "${ARGV[@]:1}"
+  bitsPython bits.cvmfs.preload main "${ARGV[@]:1}"
 fi
 
 # `bits overlay <format> …` — emit a consumable overlay of the built closure in a
@@ -146,14 +153,14 @@ fi
 # $BITS_OVERLAY_PLUGINS). Self-contained like preload; dispatched before the
 # build/defaults arg setup. Generic verb — nothing CERN-specific in the core CLI.
 if [[ "${ARGV[0]:-}" == "overlay" ]]; then
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.overlay import main; run(main)' "${ARGV[@]:1}"
+  bitsPython bits.overlay main "${ARGV[@]:1}"
 fi
 
 # `bits lcg-view …` — DEPRECATED alias for `bits overlay lcg` (same arguments).
 # Kept so any straggler still calling it works; new recipes use `bits overlay lcg`.
 if [[ "${ARGV[0]:-}" == "lcg-view" ]]; then
   echo "bits: 'lcg-view' is deprecated; use 'bits overlay lcg'." >&2
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.overlay.lcg import main; run(main)' "${ARGV[@]:1}"
+  bitsPython bits.overlay.lcg main "${ARGV[@]:1}"
 fi
 
 # Optional phase timing for diagnosing slow load/enter: set BITS_TIMING=1 to
@@ -252,6 +259,7 @@ function _listPkgVersions() {
   local P V
   find "$dir" -maxdepth 2 -mindepth 2 2> /dev/null | while IFS= read -r P; do
     echo "$P"
+
     # package_family: <arch>/<family>/<pkg>/<version>, one level deeper. The
     # <pkg> directory of a family holds versions, and no etc/.
     if [[ -d "$P" && ! -L "$P" && ! -e "$P/etc" ]]; then
@@ -277,6 +285,7 @@ function collectModules() {
     printf "${EY}WARNING: not updating modulefiles${EZ}\n" >&2
     return 0
   fi
+
   # Guard against empty variables before any rm to prevent accidental deletion
   # of paths like /MODULES/ if WORK_DIR or ARCHITECTURE is unset.
   [[ -n "$WORK_DIR" && -n "$ARCHITECTURE" ]] || \
@@ -292,6 +301,7 @@ setenv BASEDIR \$base_path
 set osname [uname sysname]
 set osarchitecture [uname machine]
 EOF
+
   # Fast skip: the per-package stat/copy walk below is O(N) and, on a slow
   # filesystem, dominates load/enter (seconds). If nothing in the install tree
   # has changed since the last successful sync, the cache is already current —
@@ -302,6 +312,7 @@ EOF
      [[ -z "$(find "$iroot" -maxdepth 2 -newer "$stamp" 2> /dev/null | head -1)" ]]; then
     return 0
   fi
+
   # Incremental sync: copy a modulefile into the cache only when it is missing
   # or newer than the cached copy, then drop cache entries whose source has
   # vanished. After a build with no module changes this copies nothing.
@@ -340,6 +351,7 @@ EOF
     awk 'NR == FNR { s[$0]; next } !($0 in s) && $0 !~ /^BASE\// { print }' <(printf '%s' "$seen") - |
     while IFS= read -r DESTREL; do rm -f "$mroot/$DESTREL"; done
   rmdir "$mroot"/*/ 2> /dev/null || true
+
   # Stamp the sync so the next call can fast-skip when nothing changed.
   : > "$stamp" 2> /dev/null || true
 }
@@ -497,6 +509,7 @@ function cvmfsTrees() {
   for a in "${cands[@]}"; do
     t=${1//"{arch}"/"$a"}
     [[ -d "$t" ]] || continue
+
     # Physical, as BASE/1.0 resolves its BASEDIR (file normalize): the same
     # paths whether BASE is loaded in the same run or was loaded before.
     t=$(cd "$t" && pwd -P)
@@ -508,7 +521,7 @@ function cvmfsTrees() {
 function catalogList() {
   # List a CVMFS tree from its serving catalog: one fetch and a local query
   # (bits.cvmfs.catalog). Exit 0: listed. Exit 3: not available, walk the tree.
-  BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.cvmfs.catalog import main; run(main)' "$@"
+  ( bitsPython bits.cvmfs.catalog main "$@" )
 }
 
 function catalogListing() {
@@ -729,7 +742,7 @@ esac
 # The leading "store" is dropped; what follows is passed on as it is.
 if [[ "${1:-}" == "store" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store.command import main; run(main)' "$@"
+  bitsPython bits.store.command main "$@"
 fi
 
 # `bits use …` → save/show/clear a per-directory arg profile (./.bitsuse, or a
@@ -738,25 +751,25 @@ fi
 # before work-dir/module setup: it only touches the profile.
 if [[ "${1:-}" == "use" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.commands.use import main; run(main)' "$@"
+  bitsPython bits.commands.use main "$@"
 fi
 
 # `bits trace FILE`: its package, and from the console backend who built,
 # published and approved it. No work dir: it reads CVMFS and the backend.
 if [[ "${1:-}" == "trace" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.commands.trace import main; run(main)' "$@"
+  bitsPython bits.commands.trace main "$@"
 fi
 
 # `bits login [--group G]`: a console session (~/.bits/console-session) and G's
 # bits-store token (~/.bits/token); `bits logout` ends the session. Backend only.
 if [[ "${1:-}" == "login" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store.login import main; run(main)' "$@"
+  bitsPython bits.store.login main "$@"
 fi
 if [[ "${1:-}" == "logout" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.store.login import logout_main; run(logout_main)' "$@"
+  bitsPython bits.store.login logout_main "$@"
 fi
 
 # `bits cvmfs {platforms,show,summary,stage,publish} …` → the CVMFS group.
@@ -766,7 +779,7 @@ fi
 # S3, not the local install tree.
 if [[ "${1:-}" == "cvmfs" ]]; then
   shift
-  BITS_SELF="${BITS_PYDIR}" exec "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.cvmfs.inspection import main; run(main)' "$@"
+  bitsPython bits.cvmfs.inspection main "$@"
 fi
 
 for arg in "$@"
@@ -911,6 +924,7 @@ if [[ -z "$WORK_DIR" ]]; then
     [[ -d "$WORK_DIR" ]] && break || WORK_DIR=
   done
 fi
+
 # The CVMFS module trees of a community: with $BITS_CVMFS_PREFIX (which the
 # CVMFS entry point sets; empty turns them off), <prefix>/<arch>/Modules/modulefiles;
 # else, with a cvmfs.yaml in the recipe repository (here, or beside the work
@@ -937,11 +951,13 @@ else
     _tree=${_tree:-"{prefix}/{platform}/Modules/modulefiles/{pkg}"}
     _tree=${_tree//"{prefix}"/"${_p%/}"}; _tree=${_tree//"{platform}"/"{arch}"}
     _d=${_tree%"/{pkg}"}
+
     # The install dir in place of the arch (alice.bits: el9-x86_64, as on
     # /cvmfs/alice.cern.ch): the one published with the arch's CPU and OS.
     if [[ "$_d" != *"{arch}"* && "$_d" == *"{install_dir}"* ]]; then
       _d=${_d//"{install_dir}"/"{arch}"}; CVMFS_SLOT=install_dir
     fi
+
     # Usable: a prefix, and <dir>/{pkg}, <dir> absolute with {arch} once, its only slot.
     _r=${_d//"{arch}"/}
     if [[ -z "$_p" || "$_tree" != *"/{pkg}" || "$_d" != /* || "$_r" == "$_d" || "$_r" == *"{"* ||
@@ -952,6 +968,7 @@ else
     fi
   fi
 fi
+
 # The environment commands work on a community's CVMFS modules alone (e.g. in a
 # grid job): then no work dir is needed.
 NO_WORK_DIR=
@@ -966,10 +983,12 @@ else
   [[ ! -d "$WORK_DIR" ]] && { usageError "work dir $WORK_DIR cannot be accessed"; false; }
   WORK_DIR=$(cd "$WORK_DIR"; pwd)
 fi
+
 # Remember whether the architecture was given explicitly (-a); if so, respect it
 # verbatim and never second-guess it below.
 _bt_mark startup            # script start → here (configBits, option/work-dir parsing)
 _ARCH_GIVEN=; [[ -n "$ARCHITECTURE" ]] && _ARCH_GIVEN=1
+
 # Architecture autodetection (when -a not given), without Python where it can:
 # the installed architectures (their MODULES/<arch>, else <arch> in the work
 # dir); of several, the one for this host's CPU and OS (hostMatches); with none,
@@ -1000,6 +1019,7 @@ if [[ -z "$_ARCH_GIVEN" ]]; then
                 ${BITS_PY:+"$BITS_PY" -E -s} "$BITSDIR/bitsBuild" architecture 2> /dev/null || true)"
       for _a in "${_present[@]}"; do [[ "$_a" == "$_host" ]] && { ARCHITECTURE="$_a"; break; }; done
     fi
+
     # No host match (or the host-arch probe momentarily failed → empty $_host):
     # do not blindly pick the newest tree — prefer an arch whose module tree
     # actually holds the requested package, so a failed probe cannot send
@@ -1035,6 +1055,7 @@ if [[ -z "$_ARCH_GIVEN" ]]; then
     [[ -z "$ARCHITECTURE" ]] && ARCHITECTURE="$(${BITS_PY:+"$BITS_PY" -E -s} "$BITSDIR/bitsBuild" architecture 2> /dev/null || true)"
   fi
 fi
+
 # --defaults with a platform as -a (x86_64-el9 with gcc14::opt): the installed or
 # published tree it builds into (x86_64-el9-gcc14-opt), see qualifiedArch.
 if [[ -n "$DEFAULTS" && -n "$_ARCH_GIVEN" ]]; then
@@ -1079,6 +1100,7 @@ MODULEPATH=$(echo "$MODULEPATH" | sed -e 's/::*/:/g; s/^://; s/:$//')
 
 if [[ -n "$_tree" ]]; then
   cvmfsTrees "$_tree" "$ARCHITECTURE"
+
   # cvmfs.yaml, no -a, and nothing for the local arch: the one for this host.
   if [[ -n "$_layout" && -z "$_ARCH_GIVEN" && ${#CVMFS_TREES[@]} == 0 ]]; then
     _a=$(hostCvmfsArch "$_tree")
@@ -1091,6 +1113,7 @@ if [[ -n "$_tree" ]]; then
     [[ -z "$_p" ]] || printf "${EY}NOTE: no CVMFS module tree %s%s for %s; published: %s. Choose one: bits -a <%s> %s${EZ}\n" \
       "$_d" "${_layout:+ ($_layout)}" "$_a" "$_p" "$_s" "$ACTION" >&2
   fi
+
   # bits q: the other build type of this arch, if published, is only noted.
   if [[ -z "$CVMFS_SLOT" && ( "$ACTION" == q || "$ACTION" == query ) && -n "$CVMFS_ARCH" ]]; then
     _b=${CVMFS_ARCH%-opt}; _b=${_b%-dbg}; _o=$_b-dbg; [[ "$CVMFS_ARCH" != *-dbg ]] || _o=$_b-opt
@@ -1098,6 +1121,7 @@ if [[ -n "$_tree" ]]; then
     [[ ! -d "$_od" ]] ||
       printf "${EY}NOTE: also published: %s (bits -a %s %s)${EZ}\n" "$_o" "$_o" "$ACTION" >&2
   fi
+
   # Retired modulefiles, as alienv --archive finds them: Modules/archive beside
   # Modules/modulefiles. With --archive (and for unload, which finds a module
   # where it was loaded from).
@@ -1111,6 +1135,7 @@ if [[ -n "$_tree" ]]; then
 fi
 unset _a _b _d _o _od _r _p _s _tree _layout
 IGNORE_ERR="Unable to locate a modulefile for 'Toolchain/"
+
 # -q (which unsets VERBOSE) silences environment-modules' "Loading <pkg>" /
 # "Loading requirement:" progress lines so setenv/printenv/load/enter output can
 # be captured/parsed cleanly. Honoured by environment-modules >= 4.
@@ -1128,7 +1153,7 @@ IGNORE_ERR="Unable to locate a modulefile for 'Toolchain/"
 # env var, so the collapse reads the *real* module PYTHONPATH and never echoes the
 # bits source directory back into the user's environment.
 _bitsView() {
-  BITS_SELF="${BITS_PYDIR}" "${BITS_PY:-$BITS_NO_RUNTIME_PY}" ${BITS_PY:+-E -s} -c 'import os,sys; sys.path.insert(0, os.environ.get("BITS_SELF","")); from bits.errors import quiet_interrupt, run; quiet_interrupt(); from bits.commands.view import main; run(main)' "$@"
+  ( bitsPython bits.commands.view main "$@" )
 }
 applyView() {
   [[ $VIEWOPT == 1 ]] || return 0
@@ -1172,6 +1197,7 @@ case "$ACTION" in
     _bt_mark modulecmd
     [[ $UNAME == Darwin ]] && eval $(stripDyld)
     detectShell
+
     # A `view: true` package advertises BITS_VIEW in its modulefile; entering it
     # auto-enables --view (collapse PATH/LD_LIBRARY_PATH onto the merged view). Any
     # loaded module with the marker triggers it — fine while view packages are
@@ -1235,6 +1261,7 @@ case "$ACTION" in
       exit 0
     fi
     printGroups "$ACTION"
+
     # --view: emit the view-collapsed path overrides AFTER the module setup so they
     # win on eval. printenv/load only print (they don't load in-process), so the
     # closure is loaded in a subshell to compute the collapse; output is rendered
@@ -1276,6 +1303,7 @@ case "$ACTION" in
     else
       _fmt=( cat )
     fi
+
     # List straight from the install tree (no MODULES rebuild, no modulecmd).
     { listAvailableModules; listCvmfsModules; } | LC_ALL=C sort -u | "${SEARCH_CMD[@]}" | "${_fmt[@]}"
     exit ${PIPESTATUS[2]}  # SEARCH grep
