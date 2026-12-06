@@ -248,7 +248,6 @@ class TestSharedDepWarning(unittest.TestCase):
 
     def test_arch_pkg_no_warning_even_with_arch_deps(self):
         """The warning logic only fires for shared packages."""
-        dep = _spec("mylib")
         main = _spec("myapp", requires=["mylib"])
         # Non-shared package → warning check should never trigger
         self.assertEqual(main.get("architecture"), None)

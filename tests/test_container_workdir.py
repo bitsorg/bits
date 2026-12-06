@@ -99,6 +99,9 @@ class RegexEscapeTest(unittest.TestCase):
         # A dot in the path must not match arbitrary characters.
         wd = "/data/sw.v2"
         tb = wd + "/TARS/x86_64-el9/pkg/pkg-1.0.tar.gz"
+        _, adjusted_ok = _compute_container_paths(
+            wd, tb, docker=True, container_use_workdir=False)
+        self.assertEqual(adjusted_ok, "/container/bits/sw/TARS/x86_64-el9/pkg/pkg-1.0.tar.gz")
         # A path that starts with /data/swXv2 must NOT be rewritten.
         tb_wrong = "/data/swXv2/TARS/x86_64-el9/pkg/pkg-1.0.tar.gz"
         _, adjusted = _compute_container_paths(

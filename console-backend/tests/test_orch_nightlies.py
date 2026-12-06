@@ -448,8 +448,8 @@ class ResultsTest(_Nights):
 
 class VariantsTest(_Nights):
     def test_a_night_builds_every_cell_with_its_variant_first(self):
-        s = self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9", "aarch64-el9"], defaults="dev3",
-                           variants=["gcc15::opt", "clang::opt"])
+        self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9", "aarch64-el9"], defaults="dev3",
+                       variants=["gcc15::opt", "clang::opt"])
         nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1))
         runs = [(r["platform"], r["variant"], r["state"]) for r in self.conn.execute(
             "SELECT * FROM schedule_runs ORDER BY platform, variant")]

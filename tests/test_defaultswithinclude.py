@@ -28,7 +28,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
 
     def test_basic_include(self):
         # Include one YAML file inside a defaults file
-        included = self._write("included.yaml", """
+        self._write("included.yaml", """
             b: 2
             """)
         main = r"""
@@ -47,10 +47,10 @@ class TestYamlLoadIncludes(unittest.TestCase):
 
     def test_nested_includes(self):
         # Include a yaml file that itself includes another yaml file in a defaults file
-        deep = self._write("deep.yaml", """
+        self._write("deep.yaml", """
             x: 42
             """)
-        inner = self._write("inner.yaml", r"""
+        self._write("inner.yaml", r"""
             nested: !include deep.yaml
             """)
         main = self._write("main.yaml", r"""
@@ -92,7 +92,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
         self.assertEqual(data["child"]["v"], 99)
 
     def test_order_preservation(self):
-        included = self._write("included.yaml", r"""
+        self._write("included.yaml", r"""
             x: 1
             y: 2
             """)

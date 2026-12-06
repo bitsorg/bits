@@ -284,7 +284,7 @@ class TestManifestInit(unittest.TestCase):
         real_replace = os.replace
         with patch("bits.manifest.os.replace") as mock_replace:
             mock_replace.side_effect = real_replace
-            m = _make_manifest(self.tmp)
+            _make_manifest(self.tmp)
             self.assertTrue(mock_replace.called)
 
 
@@ -702,7 +702,7 @@ class TestLatestSymlink(unittest.TestCase):
         """If two BuildManifest objects are created in the same dir (rare but
         possible in tests), the symlink should point to the most recently
         written one."""
-        m1 = _make_manifest(self.tmp)
+        _make_manifest(self.tmp)
         import time; time.sleep(0.01)  # ensure distinct timestamps
         m2 = _make_manifest(self.tmp)
         latest = os.path.join(m2.manifest_dir, BuildManifest._LATEST_SYMLINK)

@@ -320,7 +320,7 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
         _make_provider_sh(self.config_dir, BITS_PROVIDERS_PACKAGE,
                           "https://github.com/org/different-recipes.git")
 
-        result = load_always_on_providers(
+        load_always_on_providers(
             config_dir        = self.config_dir,
             work_dir          = self.work_dir,
             reference_sources = self.ref_dir,

@@ -778,7 +778,6 @@ class TestRunCheckStoreChecks(unittest.TestCase):
 
     def test_doDoctor_check_store_exits_0(self):
         """--check-store mode always exits 0 regardless of store results."""
-        checks = [("ROOT", FAIL, "not in store — will build from source")]
         args = Namespace(
             packages=["ROOT"],
             architecture="slc9_x86-64",

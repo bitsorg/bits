@@ -654,7 +654,7 @@ class TestPublishOneLayout(unittest.TestCase):
              mock.patch.object(cp, "published_state", lambda c, p: {"exists": False}), \
              mock.patch.object(cp, "_publish_tar",
                                lambda c, p, *a, **k: paths.append(p) or "J"):
-            jobs = cp.publish_one(spec2, pctx)
+            cp.publish_one(spec2, pctx)
         self.assertEqual(paths, ["g/tc/GCC/14-1"])   # the toolchain arch: its own tree
         self.assertTrue(spec2["_modulefile"])
         # An already published tree (same hash) is skipped whole.

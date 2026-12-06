@@ -431,7 +431,7 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
         commit = "deadbeef12345678"
         scm = self._mock_scm(commit)
         MockGit.return_value = scm
-        mock_logged_scm.return_value = deadbeef = "%s\trefs/tags/v1" % commit
+        mock_logged_scm.return_value = "%s\trefs/tags/v1" % commit
         scm.parse_refs.return_value = {"refs/tags/v1": commit}
 
         spec = self._spec("zlib-recipes")

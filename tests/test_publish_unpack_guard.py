@@ -42,7 +42,7 @@ class UnpackGuardTest(unittest.TestCase):
   def test_a_climbing_member_is_refused(self):
     for member in ("../escaped", "tc/GCC/14-1/../../../../escaped", "/tmp/escaped-abs"):
       with self.assertRaisesRegex(Refused, "absolute or climbing member paths"):
-        t = self.publish(((member, b"x"),))
+        self.publish(((member, b"x"),))
       self.assertFalse(os.path.exists("/tmp/escaped-abs"))
 
   @unittest.skipUnless(cp.gnu_tar(), "publish packs with GNU tar --hard-dereference (not bsdtar)")

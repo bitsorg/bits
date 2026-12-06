@@ -169,7 +169,7 @@ class HttpRemoteSyncSourceTest(unittest.TestCase):
         syncer = self._make_syncer()
         syncer.get_retry = MagicMock(return_value=False)
 
-        with patch("os.unlink") as mock_unlink:
+        with patch("os.unlink"):
             result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
         self.assertFalse(result)
 
