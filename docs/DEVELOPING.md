@@ -54,6 +54,7 @@ but are not enforced by CI.
 | `src/bits/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yamlLoad`/`yamlDump` for external generators |
 | `src/bits/recipes/repo_provider.py` | Iterative repository-provider discovery and caching |
 | `src/bits/deps.py` | DOT/PDF dependency graph generation via Graphviz |
+| `bits_helpers/` (repository root) | The one name recipe repositories may import: `bits_helpers.utilities` with `yamlLoad` and `yamlDump` (the generators of `cms.bits`). The package itself is `bits`, in `src/` |
 | `src/bits/commands/` | One module per command: `bits NAME` is `commands/NAME.py`; `shared_options.py` holds the options several commands share. The commands of `cvmfs/` and `compliance/` are in those packages |
 | `src/bits/commands/init.py` | `bits init` — writable development checkouts |
 | `src/bits/commands/doctor/` (`command.py`, `checks.py`, `setup.py`) | `bits doctor` — system-requirements checking |
