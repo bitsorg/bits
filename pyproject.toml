@@ -82,9 +82,17 @@ extend-exclude = ["console-backend/console_backend/vendor"]
 [tool.ruff.lint]
 # Real-bug rules: syntax errors (E9), bad comparisons/asserts (F63), misplaced
 # statements (F7), undefined names (F82), unused imports (F401) and unused local
-# variables (F841). More rules are added one at a time, each after the tree is
-# clean (naming, blind except, print).
+# variables (F841), and naming that is settled (N802, N812, N814, N815, N816).
+# More rules are added one at a time, each after the tree is clean.
 # WARNING: do NOT run `ruff check --fix` blindly on this tree: F401 strips
 # import-for-side-effect probes (e.g. `import psutil` in args.py), which carry
 # an explicit `# noqa: F401`.
-select = ["E9", "F63", "F7", "F82", "F401", "F841"]
+select = ["E9", "F63", "F7", "F82", "F401", "F841",
+          "N802", "N812", "N814", "N815", "N816"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests keep their own style: test names mirror what they test, short module aliases.
+"tests/**" = ["N"]
+"console-backend/tests/**" = ["N"]
+# bits_helpers keeps yamlLoad and yamlDump, which cms.bits imports.
+"bits_helpers/**" = ["N812"]
