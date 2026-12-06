@@ -27,69 +27,69 @@ WHOLE = {"p95_seconds": "histogram_quantile(0.95, sum by (le) (increase(bits_sto
 
 
 class Unreachable(Exception):
-    """VictoriaMetrics did not answer as it does."""
+  """VictoriaMetrics did not answer as it does."""
 
 
 def _ask(session, base, path, params, timeout):
-    try:
-        r = session.get("%s/api/v1/%s" % (base.rstrip("/"), path), params=params, timeout=timeout,
-                        allow_redirects=False)
-        body = r.json()
-    except (requests.RequestException, ValueError) as exc:
-        raise Unreachable("VictoriaMetrics: %s" % type(exc).__name__) from None
-    if r.status_code != 200 or not isinstance(body, dict) or body.get("status") != "success":
-        raise Unreachable("VictoriaMetrics answered %d" % r.status_code)
-    result = (body.get("data") or {}).get("result")
-    if not isinstance(result, list):
-        raise Unreachable("VictoriaMetrics answered without a result")
-    return result
+  try:
+    r = session.get("%s/api/v1/%s" % (base.rstrip("/"), path), params=params, timeout=timeout,
+                    allow_redirects=False)
+    body = r.json()
+  except (requests.RequestException, ValueError) as exc:
+    raise Unreachable("VictoriaMetrics: %s" % type(exc).__name__) from None
+  if r.status_code != 200 or not isinstance(body, dict) or body.get("status") != "success":
+    raise Unreachable("VictoriaMetrics answered %d" % r.status_code)
+  result = (body.get("data") or {}).get("result")
+  if not isinstance(result, list):
+    raise Unreachable("VictoriaMetrics answered without a result")
+  return result
 
 
 def _number(v):
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return x if math.isfinite(x) else None
+  try:
+    x = float(v)
+  except (TypeError, ValueError):
+    return None
+  return x if math.isfinite(x) else None
 
 
 def _series(result, labels, points):
-    """{label value (joined by '/'): [value per point, None where missing]}."""
-    at = {t: i for i, t in enumerate(points)}
-    out = {}
-    for s in result:
-        metric, values = s.get("metric") or {}, s.get("values") or []
-        row = out.setdefault("/".join(str(metric.get(k, "")) for k in labels) or "all", [None] * len(points))
-        for t, v in values:
-            i = at.get(int(_number(t) or -1))
-            if i is not None:
-                row[i] = _number(v)
-    return out
+  """{label value (joined by '/'): [value per point, None where missing]}."""
+  at = {t: i for i, t in enumerate(points)}
+  out = {}
+  for s in result:
+    metric, values = s.get("metric") or {}, s.get("values") or []
+    row = out.setdefault("/".join(str(metric.get(k, "")) for k in labels) or "all", [None] * len(points))
+    for t, v in values:
+      i = at.get(int(_number(t) or -1))
+      if i is not None:
+        row[i] = _number(v)
+  return out
 
 
 def series(base, window, now=None, timeout=(5, 30)):
-    """The Store page's history over *window* (a WINDOWS key) up to now (the minute):
-    the points' times, the levels at each, what each bucket ending at a point added
-    (the first point's bucket is before the window), and the window's p95 latency
-    and answered share. ValueError for another window."""
-    if window not in WINDOWS:
-        raise ValueError("window: one of %s" % ", ".join(WINDOWS))
-    length, step = WINDOWS[window]
-    end = int(now if now is not None else time.time()) // 60 * 60
-    start = end - length
-    points = list(range(start, end + 1, step))
-    out = {"window": window, "step": step, "points": points}
-    with requests.Session() as s:
-        s.trust_env = False                     # an internal address: no proxy from the environment
-        rng = lambda q: _ask(s, base, "query_range", {"query": q, "start": start, "end": end, "step": step}, timeout)
-        try:
-            for name, (q, labels) in LEVELS.items():
-                out[name] = _series(rng(q), labels, points)
-            for name, (q, labels) in BUCKETS.items():
-                out[name] = _series(rng(q.format(step=step)), labels, points)
-            for name, q in WHOLE.items():
-                r = _ask(s, base, "query", {"query": q.format(window=length), "time": end}, timeout)
-                out[name] = _number(r[0]["value"][1]) if r else None
-        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
-            raise Unreachable("VictoriaMetrics answered in another shape: %s" % type(exc).__name__) from None
-    return out
+  """The Store page's history over *window* (a WINDOWS key) up to now (the minute):
+  the points' times, the levels at each, what each bucket ending at a point added
+  (the first point's bucket is before the window), and the window's p95 latency
+  and answered share. ValueError for another window."""
+  if window not in WINDOWS:
+    raise ValueError("window: one of %s" % ", ".join(WINDOWS))
+  length, step = WINDOWS[window]
+  end = int(now if now is not None else time.time()) // 60 * 60
+  start = end - length
+  points = list(range(start, end + 1, step))
+  out = {"window": window, "step": step, "points": points}
+  with requests.Session() as s:
+    s.trust_env = False                     # an internal address: no proxy from the environment
+    rng = lambda q: _ask(s, base, "query_range", {"query": q, "start": start, "end": end, "step": step}, timeout)
+    try:
+      for name, (q, labels) in LEVELS.items():
+        out[name] = _series(rng(q), labels, points)
+      for name, (q, labels) in BUCKETS.items():
+        out[name] = _series(rng(q.format(step=step)), labels, points)
+      for name, q in WHOLE.items():
+        r = _ask(s, base, "query", {"query": q.format(window=length), "time": end}, timeout)
+        out[name] = _number(r[0]["value"][1]) if r else None
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+      raise Unreachable("VictoriaMetrics answered in another shape: %s" % type(exc).__name__) from None
+  return out

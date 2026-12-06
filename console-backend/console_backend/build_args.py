@@ -28,7 +28,7 @@ _DAY = re.compile(_SEGMENT)
 
 
 def _one_of(*words):
-    return re.compile("|".join(map(re.escape, words)))
+  return re.compile("|".join(map(re.escape, words)))
 
 
 # Each option, as bits names it in full (argparse would take any abbreviation of
@@ -61,49 +61,49 @@ _OPTIONAL_VALUE = {"--builders": _INT, "--parallel": _INT, "--no-system": _LIST}
 
 
 def problem(words, image=None):
-    """Why the `bits build` arguments *words* may not be a console build's, or None.
-    With *image* (the build's platform's, "" for none): in its container, --docker
-    --docker-image *image*, or, without one, on the host."""
-    i, named = 0, set()
-    while i < len(words):
-        w = words[i]
-        name, eq, value = w.partition("=") if w.startswith("--") else (w, "", "")
-        if name not in OPTIONS:
-            return ("%r is not an option a console build may give" % w[:100]) if w.startswith("-") \
-                else ("%r is not the value of an option" % w[:100])
-        named.add(name)
-        shape = OPTIONS[name]
-        if shape is FLAG:
-            if eq:
-                return "%s takes no value" % name
-        elif shape == OPTIONAL:
-            if not eq and i + 1 < len(words) and not words[i + 1].startswith("-"):
-                i, value, eq = i + 1, words[i + 1], "="
-            if eq and not _OPTIONAL_VALUE[name].fullmatch(value):
-                return "%s: %r is not a value it takes" % (name, value[:100])
-        else:
-            if not eq:
-                if i + 1 >= len(words) or words[i + 1].startswith("-"):
-                    return "%s needs a value" % name
-                i, value = i + 1, words[i + 1]
-            if not shape.fullmatch(value):
-                return "%s: %r is not a value it takes" % (name, value[:100])
-            if name == "--docker-image" and image is not None and value != image:
-                return "--docker-image: only the platform's image (%s)" % (image or "none")
-        i += 1
-    if image and not {"--docker", "--docker-image"} <= named:
-        return "the build runs in its platform's image: --docker --docker-image %s" % image
-    if image == "" and "--docker" in named:
-        return "--docker: the platform has no image"
-    return None
+  """Why the `bits build` arguments *words* may not be a console build's, or None.
+  With *image* (the build's platform's, "" for none): in its container, --docker
+  --docker-image *image*, or, without one, on the host."""
+  i, named = 0, set()
+  while i < len(words):
+    w = words[i]
+    name, eq, value = w.partition("=") if w.startswith("--") else (w, "", "")
+    if name not in OPTIONS:
+      return ("%r is not an option a console build may give" % w[:100]) if w.startswith("-") \
+          else ("%r is not the value of an option" % w[:100])
+    named.add(name)
+    shape = OPTIONS[name]
+    if shape is FLAG:
+      if eq:
+        return "%s takes no value" % name
+    elif shape == OPTIONAL:
+      if not eq and i + 1 < len(words) and not words[i + 1].startswith("-"):
+        i, value, eq = i + 1, words[i + 1], "="
+      if eq and not _OPTIONAL_VALUE[name].fullmatch(value):
+        return "%s: %r is not a value it takes" % (name, value[:100])
+    else:
+      if not eq:
+        if i + 1 >= len(words) or words[i + 1].startswith("-"):
+          return "%s needs a value" % name
+        i, value = i + 1, words[i + 1]
+      if not shape.fullmatch(value):
+        return "%s: %r is not a value it takes" % (name, value[:100])
+      if name == "--docker-image" and image is not None and value != image:
+        return "--docker-image: only the platform's image (%s)" % (image or "none")
+    i += 1
+  if image and not {"--docker", "--docker-image"} <= named:
+    return "the build runs in its platform's image: --docker --docker-image %s" % image
+  if image == "" and "--docker" in named:
+    return "--docker: the platform has no image"
+  return None
 
 
 if __name__ == "__main__":
-    # check-build-args.py [--image IMAGE] -- WORD...: the reason on stderr, status 1
-    argv, image = sys.argv[1:], None
-    if argv[:1] == ["--image"]:
-        image, argv = argv[1], argv[2:]
-    why = problem(argv[1:] if argv[:1] == ["--"] else argv, image)
-    if why:
-        print("BITS_BUILD_ARGS: %s" % why, file=sys.stderr)
-    sys.exit(1 if why else 0)
+  # check-build-args.py [--image IMAGE] -- WORD...: the reason on stderr, status 1
+  argv, image = sys.argv[1:], None
+  if argv[:1] == ["--image"]:
+    image, argv = argv[1], argv[2:]
+  why = problem(argv[1:] if argv[:1] == ["--"] else argv, image)
+  if why:
+    print("BITS_BUILD_ARGS: %s" % why, file=sys.stderr)
+  sys.exit(1 if why else 0)

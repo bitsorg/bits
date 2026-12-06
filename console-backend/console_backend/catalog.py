@@ -41,91 +41,91 @@ _SEGMENT = re.compile(r"[A-Za-z0-9._~:@+-]+")
 
 
 class CatalogCache:
-    def __init__(self, token="", owners=(), ttl=300, timeout=10,
-                 max_entries=2048, max_bytes=32 * 1024 * 1024, github=None):
-        # github: () -> (api_url, Authorization value or ""), e.g. through the
-        # credentials proxy (credproxy.github); else straight, with *token*.
-        self._github = github or (lambda: (_GITHUB, "Bearer " + token if token else ""))
-        self._owners = {o.lower() for o in owners}
-        self._ttl = int(ttl)
-        self._timeout = timeout
-        self._max = max_entries
-        self._max_bytes = max_bytes
-        self._lock = threading.Lock()
-        self._store = {}   # full-path(+query) -> {etag, body(bytes), ctype, ts}
-        if not github and not token:
-            _log.warning("catalog proxy has no GitHub token: upstream reads are "
-                         "unauthenticated (shared 60/hr). Set BITS_GITHUB_TOKEN "
-                         "(public-read) to raise the limit to 5000/hr.")
+  def __init__(self, token="", owners=(), ttl=300, timeout=10,
+               max_entries=2048, max_bytes=32 * 1024 * 1024, github=None):
+    # github: () -> (api_url, Authorization value or ""), e.g. through the
+    # credentials proxy (credproxy.github); else straight, with *token*.
+    self._github = github or (lambda: (_GITHUB, "Bearer " + token if token else ""))
+    self._owners = {o.lower() for o in owners}
+    self._ttl = int(ttl)
+    self._timeout = timeout
+    self._max = max_entries
+    self._max_bytes = max_bytes
+    self._lock = threading.Lock()
+    self._store = {}   # full-path(+query) -> {etag, body(bytes), ctype, ts}
+    if not github and not token:
+      _log.warning("catalog proxy has no GitHub token: upstream reads are "
+                   "unauthenticated (shared 60/hr). Set BITS_GITHUB_TOKEN "
+                   "(public-read) to raise the limit to 5000/hr.")
 
-    def allowed(self, path):
-        """`path` is the path portion (query stripped). Locked to the console's read
-        shapes; rejects traversal; then, if an owner allowlist is set, the owner too."""
-        if not _SHAPES.match(path) or not all(
-                _SEGMENT.fullmatch(seg) and seg not in (".", "..") for seg in path.split("/")[1:]):
-            return False
-        owner = path.split("/")[2].lower()
-        return (not self._owners) or (owner in self._owners)
+  def allowed(self, path):
+    """`path` is the path portion (query stripped). Locked to the console's read
+    shapes; rejects traversal; then, if an owner allowlist is set, the owner too."""
+    if not _SHAPES.match(path) or not all(
+            _SEGMENT.fullmatch(seg) and seg not in (".", "..") for seg in path.split("/")[1:]):
+      return False
+    owner = path.split("/")[2].lower()
+    return (not self._owners) or (owner in self._owners)
 
-    def _headers(self, etag=None, authorization=""):
-        h = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-        if authorization:
-            h["Authorization"] = authorization
-        if etag:
-            h["If-None-Match"] = etag
-        return h
+  def _headers(self, etag=None, authorization=""):
+    h = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if authorization:
+      h["Authorization"] = authorization
+    if etag:
+      h["If-None-Match"] = etag
+    return h
 
-    def _read_capped(self, r):
-        """Stream the body but stop past the cap so a huge/abusive response can't
-        blow up memory. Returns bytes, or None if it exceeds max_bytes."""
-        total, chunks = 0, []
-        for ch in r.iter_content(65536):
-            total += len(ch)
-            if total > self._max_bytes:
-                return None
-            chunks.append(ch)
-        return b"".join(chunks)
+  def _read_capped(self, r):
+    """Stream the body but stop past the cap so a huge/abusive response can't
+    blow up memory. Returns bytes, or None if it exceeds max_bytes."""
+    total, chunks = 0, []
+    for ch in r.iter_content(65536):
+      total += len(ch)
+      if total > self._max_bytes:
+        return None
+      chunks.append(ch)
+    return b"".join(chunks)
 
-    def fetch(self, full):
-        """full = path + optional '?query'. Returns (status, body_bytes, content_type).
-        Serves fresh-from-cache within TTL (refreshing recency); else conditionally
-        revalidates; serves stale on any upstream error or rate-limit so browsing
-        never hard-fails. Never follows redirects; caps the body size."""
-        now = time.time()
+  def fetch(self, full):
+    """full = path + optional '?query'. Returns (status, body_bytes, content_type).
+    Serves fresh-from-cache within TTL (refreshing recency); else conditionally
+    revalidates; serves stale on any upstream error or rate-limit so browsing
+    never hard-fails. Never follows redirects; caps the body size."""
+    now = time.time()
+    with self._lock:
+      ent = self._store.get(full)
+      if ent and now - ent["ts"] < self._ttl:
+        ent["ts"] = now                       # LRU: recency on hit
+        return 200, ent["body"], ent["ctype"]
+    try:
+      api, authorization = self._github()
+      r = requests.get(api + full, headers=self._headers(ent.get("etag") if ent else None, authorization),
+                       timeout=self._timeout, allow_redirects=False, stream=True)
+    except OSError:  # a network error, or the credentials proxy is down
+      if ent:
+        return 200, ent["body"], ent["ctype"]   # stale on network error
+      return 502, b'{"message":"catalog: GitHub cannot be reached now"}', "application/json"
+    try:
+      code = r.status_code
+      if code == 304 and ent:
         with self._lock:
-            ent = self._store.get(full)
-            if ent and now - ent["ts"] < self._ttl:
-                ent["ts"] = now                       # LRU: recency on hit
-                return 200, ent["body"], ent["ctype"]
-        try:
-            api, authorization = self._github()
-            r = requests.get(api + full, headers=self._headers(ent.get("etag") if ent else None, authorization),
-                             timeout=self._timeout, allow_redirects=False, stream=True)
-        except OSError:  # a network error, or the credentials proxy is down
-            if ent:
-                return 200, ent["body"], ent["ctype"]   # stale on network error
-            return 502, b'{"message":"catalog: GitHub cannot be reached now"}', "application/json"
-        try:
-            code = r.status_code
-            if code == 304 and ent:
-                with self._lock:
-                    ent["ts"] = now                      # revalidated: free refresh
-                return 200, ent["body"], ent["ctype"]
-            body = self._read_capped(r)
-            if body is None:                             # oversized upstream body
-                if ent:
-                    return 200, ent["body"], ent["ctype"]
-                return 502, b'{"message":"catalog: upstream response too large"}', "application/json"
-            ctype = r.headers.get("Content-Type", "application/json")
-            if code == 200:
-                entry = {"etag": r.headers.get("ETag"), "body": body, "ctype": ctype, "ts": now}
-                with self._lock:
-                    if full not in self._store and len(self._store) >= self._max:
-                        self._store.pop(min(self._store, key=lambda k: self._store[k]["ts"]), None)
-                    self._store[full] = entry
-                return 200, body, ctype
-            if ent:
-                return 200, ent["body"], ent["ctype"]    # stale on 403/5xx/rate-limit
-            return code, body, ctype
-        finally:
-            r.close()
+          ent["ts"] = now                      # revalidated: free refresh
+        return 200, ent["body"], ent["ctype"]
+      body = self._read_capped(r)
+      if body is None:                             # oversized upstream body
+        if ent:
+          return 200, ent["body"], ent["ctype"]
+        return 502, b'{"message":"catalog: upstream response too large"}', "application/json"
+      ctype = r.headers.get("Content-Type", "application/json")
+      if code == 200:
+        entry = {"etag": r.headers.get("ETag"), "body": body, "ctype": ctype, "ts": now}
+        with self._lock:
+          if full not in self._store and len(self._store) >= self._max:
+            self._store.pop(min(self._store, key=lambda k: self._store[k]["ts"]), None)
+          self._store[full] = entry
+        return 200, body, ctype
+      if ent:
+        return 200, ent["body"], ent["ctype"]    # stale on 403/5xx/rate-limit
+      return code, body, ctype
+    finally:
+      r.close()

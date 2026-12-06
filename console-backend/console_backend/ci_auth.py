@@ -16,29 +16,29 @@ _JWKS_CLIENTS = {}   # jwks_url -> PyJWKClient (module-level so its key cache pe
 
 
 def _jwks_client(url):
-    client = _JWKS_CLIENTS.get(url)
-    if client is None:
-        client = PyJWKClient(url, cache_keys=True)
-        _JWKS_CLIENTS[url] = client
-    return client
+  client = _JWKS_CLIENTS.get(url)
+  if client is None:
+    client = PyJWKClient(url, cache_keys=True)
+    _JWKS_CLIENTS[url] = client
+  return client
 
 
 def verify_ci_token(token: str, settings, signing_key=None, audience=None) -> dict:
-    """Verify a GitLab CI ID token and return its claims, or raise. Enforces
-    RS256, issuer, audience and the presence of exp/iat/aud/iss/sub. *audience*
-    (else BITS_OIDC_CI_AUDIENCE) is the service's own, so a token minted for one
-    service is never accepted by another."""
-    if audience is None:
-        audience = settings.oidc_ci_audience
-    if not (settings.oidc_issuer and audience
-            and (signing_key or settings.jwks_url)):
-        raise ValueError("CI token verification is not configured")
-    key = signing_key
-    if key is None:
-        if not settings.jwks_url.startswith("https://"):
-            raise ValueError("jwks_url must be https")   # no cleartext key fetch
-        key = _jwks_client(settings.jwks_url).get_signing_key_from_jwt(token).key
-    return jwt.decode(
-        token, key=key, algorithms=["RS256"],
-        audience=audience, issuer=settings.oidc_issuer,
-        options={"require": ["exp", "iat", "aud", "iss", "sub"]})
+  """Verify a GitLab CI ID token and return its claims, or raise. Enforces
+  RS256, issuer, audience and the presence of exp/iat/aud/iss/sub. *audience*
+  (else BITS_OIDC_CI_AUDIENCE) is the service's own, so a token minted for one
+  service is never accepted by another."""
+  if audience is None:
+    audience = settings.oidc_ci_audience
+  if not (settings.oidc_issuer and audience
+          and (signing_key or settings.jwks_url)):
+    raise ValueError("CI token verification is not configured")
+  key = signing_key
+  if key is None:
+    if not settings.jwks_url.startswith("https://"):
+      raise ValueError("jwks_url must be https")   # no cleartext key fetch
+    key = _jwks_client(settings.jwks_url).get_signing_key_from_jwt(token).key
+  return jwt.decode(
+      token, key=key, algorithms=["RS256"],
+      audience=audience, issuer=settings.oidc_issuer,
+      options={"require": ["exp", "iat", "aud", "iss", "sub"]})

@@ -14,6 +14,6 @@ _log = logging.getLogger("bits_console_backend.audit")
 
 
 def record(event: str, **fields):
-    fields["event"] = event
-    fields["ts"] = time.time()
-    _log.info(json.dumps(fields, sort_keys=True))
+  fields["event"] = event
+  fields["ts"] = time.time()
+  _log.info(json.dumps(fields, sort_keys=True))
