@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** `bits cvmfs publish --require-signed-installed`: refusing a package that an earlier run installed or packed on the host and no signed manifest lists exits with status 4 (was 1), so the CI tells it from other failures and can wait for the build's signature.
 - **[Fix]** A pip-installed bits in a virtual environment that is not activated: `bits store`, `use`, `cvmfs`, `overlay` and `preload` ended with "No module named 'bits'", because they ran the `python3` on PATH. `bits` and `bitsStore` now run the `python3` beside them when there is one.
 - **[Fix]** A pip-installed bits has `bits store`: the script `bitsStore`, which `bits store` runs, was not installed with it ("bitsStore: No such file or directory").
 - **[Improvement]** Generated recipes can provide an in-process `generate` callable, with a visible warning and legacy `command` fallback on failure. Existing command-only generators are unchanged; generated text differences can rehash the generator's packages once.

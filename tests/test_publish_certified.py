@@ -315,9 +315,10 @@ class CertifiedTest(unittest.TestCase):
            mock.patch.object(cp, "publish_one", lambda spec, ctx: sent.append(spec["package"]) or []), \
            mock.patch("sys.stderr"):
         if refused:
-          with self.assertRaisesRegex(Refused, r"\] B@14: installed or packed"):
+          with self.assertRaisesRegex(Refused, r"\] B@14: installed or packed") as e:
             cp.main(argv)
           self.assertEqual(sent, [])                                     # not A either
+          self.assertEqual(e.exception.exit_code, 4)                     # the CI waits on this one
         else:
           self.assertEqual(cp.main(argv), 0)                             # a nightly's dated path
           self.assertEqual(sent, ["A", "B", "C"])

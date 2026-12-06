@@ -1481,6 +1481,8 @@ class SignedIndex(dict):
 INSTALLED_UNSIGNED = ("installed or packed by an earlier build on this host, and no signed "
                       "manifest lists it: not published to the final destination. Certify that "
                       "build, or remove its install tree and tarball and build again")
+# This refusal's exit status: the CI waits for the build's signature, then publishes again.
+INSTALLED_UNSIGNED_EXIT = 4
 
 
 def _installed_unsigned(spec, ctx):
@@ -2134,7 +2136,8 @@ def main(argv=None, token=None):
              if _installed_unsigned(s, ctx)       # with a tarball to send (an overlay's: none)
              and os.path.isfile(tar_path(s, ctx["tars_root"], ctx["arch"]))]
   if refused:   # before anything is sent: no release with some of its packages
-    raise Refused("[publish] %s: %s" % (", ".join(refused), INSTALLED_UNSIGNED))
+    raise Refused("[publish] %s: %s" % (", ".join(refused), INSTALLED_UNSIGNED),
+                  exit_code=INSTALLED_UNSIGNED_EXIT)
 
   if a.release_view and a.one:
     ap.error("--release-view publishes a whole release; it cannot be combined with --one")
