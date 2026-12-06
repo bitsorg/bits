@@ -141,9 +141,9 @@ jobs:
         continue-on-error: true
 
   # Lint with ruff (issue #59). CHECK-ONLY: the ruleset is configured in
-  # pyproject.toml [tool.ruff.lint] to the real-bug subset (E9/F63/F7/F82) and unused
-  # imports (F401), so this is green today and gates new code against syntax
-  # errors, undefined names, bad comparisons and unused imports. It does NOT run `ruff format` (a separate
+  # pyproject.toml [tool.ruff.lint] to the real-bug subset (E9/F63/F7/F82), unused imports
+  # (F401) and unused variables (F841), so this is green today and gates new code
+  # against syntax errors, undefined names, bad comparisons and unused names. It does NOT run `ruff format` (a separate
   # flag-day) and does NOT `--fix`.
   lint:
     name: lint (ruff)

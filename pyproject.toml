@@ -81,9 +81,10 @@ extend-exclude = ["console-backend/console_backend/vendor"]
 
 [tool.ruff.lint]
 # Real-bug rules: syntax errors (E9), bad comparisons/asserts (F63), misplaced
-# statements (F7), undefined names (F82), and unused imports (F401). More rules
-# are added one at a time, each after the tree is clean (F841, naming, ...).
+# statements (F7), undefined names (F82), unused imports (F401) and unused local
+# variables (F841). More rules are added one at a time, each after the tree is
+# clean (naming, blind except, print).
 # WARNING: do NOT run `ruff check --fix` blindly on this tree: F401 strips
 # import-for-side-effect probes (e.g. `import psutil` in args.py), which carry
 # an explicit `# noqa: F401`.
-select = ["E9", "F63", "F7", "F82", "F401"]
+select = ["E9", "F63", "F7", "F82", "F401", "F841"]
