@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** `bits build` progress: the first line of a package being compiled reads `Starting build` (`Starting build container` with `--docker`), not `Building`, whose `done` came before configuring and compiling and read as the build having finished.
 - **[Fix]** `relocate-me.sh` skips a symbolic link listed in a package's `.bits-relocate` (a tarball built before links were left out of it), as `bits cvmfs publish` already did: on macOS, `sed` refused to edit it and the relocation stopped; on Linux the link was replaced by a relocated copy of its target.
 - **[Change]** The example Jinja templates of the templating plugin are in the package, `src/bits/templates/` (were `templates/`), so a pip install has them too.
 - **[Change]** bits' own site configuration (`00-bits.yaml`, `10-CERN.yaml`) is in the package, `src/bits/etc/site.d/` (was `site.d/` beside the `bits` script). A pip-installed bits now reads it too, CERN's values included, where it read none; elsewhere, give it a site directory of your own (`/etc/bits/site.d/`, `~/.bits/site.d/` or `$BITS_SITE_DIR`), read instead, as before. A file added by hand to a checkout's old `site.d/` is no longer read.
