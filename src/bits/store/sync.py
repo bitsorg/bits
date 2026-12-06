@@ -287,6 +287,37 @@ def s3_settings(bucket):
           or os.environ.get("S3_ADDRESSING_STYLE")}
 
 
+def s3_client(settings, anonymous=False, **config):
+  """A boto3 S3 client for one bucket's *settings* (s3_settings). *config* are
+  botocore Config options (timeouts, pool size); *anonymous* signs nothing.
+  A signed client without credentials raises KeyError("credentials")."""
+  import boto3
+  from botocore.config import Config
+  if settings["addressing_style"]:
+    config["s3"] = {"addressing_style": settings["addressing_style"]}
+  kwargs = {"endpoint_url": settings["endpoint"]}
+  if anonymous:
+    from botocore import UNSIGNED
+    config["signature_version"] = UNSIGNED
+  elif not (settings["access_key"] and settings["secret_key"]):
+    raise KeyError("credentials")
+  else:
+    kwargs.update(aws_access_key_id=settings["access_key"],
+                  aws_secret_access_key=settings["secret_key"])
+    # Temporary (STS) credentials, e.g. from the keys file, carry a session token.
+    if settings["session_token"]:
+      kwargs["aws_session_token"] = settings["session_token"]
+  if settings["region"]:
+    kwargs["region_name"] = settings["region"]
+  try:
+    # No checksum the server did not ask for: some S3 servers reject them.
+    kwargs["config"] = Config(request_checksum_calculation="WHEN_REQUIRED",
+                              response_checksum_validation="WHEN_REQUIRED", **config)
+  except TypeError:
+    kwargs["config"] = Config(**config)     # boto3 before 1.36 has no such options
+  return boto3.client("s3", **kwargs)
+
+
 def resolve_and_export_s3_config(endpoint=None, access_key=None, secret_key=None,
                                  region=None, addressing_style=None):
   """Resolve the S3 connection settings and export them to the environment.
@@ -1410,50 +1441,19 @@ class Boto3RemoteSync(RemoteSync):
     # Import boto3 here, so that if we don't use this remote store, we don't
     # have to install it in the first place.
     try:
-      import boto3
-      from botocore.config import Config
+      import boto3   # noqa: F401
     except ImportError:
       error("boto3 must be installed to use %s", Boto3RemoteSync)
       sys.exit(1)
 
     # This bucket's connection (s3_settings: its own, else the run's that
-    # resolve_and_export_s3_config set); region and addressing style support
-    # non-CERN buckets (MinIO usually needs addressing_style='path').
+    # resolve_and_export_s3_config set).
     bucket = self.remoteStore or self.writeStore
     settings = s3_settings(bucket)
-    endpoint, region = settings["endpoint"], settings["region"]
-    addressing_style = settings["addressing_style"]
-    config_kwargs = {"s3": {"addressing_style": addressing_style}} if addressing_style else {}
     try:
-      try:
-        config = Config(
-          request_checksum_calculation='WHEN_REQUIRED',
-          response_checksum_validation='WHEN_REQUIRED',
-          # Room for bits publish's concurrent package checks (BITS_PUBLISH_JOBS,
-          # 8) and the up to 10 transfer threads of each upload, without
-          # pool-full warnings.
-          max_pool_connections=100,
-          **config_kwargs,
-        )
-      except TypeError:
-        # Older boto3 versions don't support the checksum parameters (<1.36.0);
-        # still honour the addressing style if one was requested.
-        config = Config(max_pool_connections=100, **config_kwargs)
-      if not (settings["access_key"] and settings["secret_key"]):
-        raise KeyError("credentials")
-      client_kwargs = {
-        "endpoint_url": endpoint,
-        "aws_access_key_id": settings["access_key"],
-        "aws_secret_access_key": settings["secret_key"],
-      }
-      # Temporary/STS credentials (e.g. from ~/.bits/s3keys) carry a session token.
-      if settings["session_token"]:
-        client_kwargs["aws_session_token"] = settings["session_token"]
-      if region:
-        client_kwargs["region_name"] = region
-      if config:
-        client_kwargs["config"] = config
-      self.s3 = boto3.client("s3", **client_kwargs)
+      # A pool for bits publish's concurrent package checks (BITS_PUBLISH_JOBS, 8)
+      # and the up to 10 transfer threads of each upload, without pool-full warnings.
+      self.s3 = s3_client(settings, max_pool_connections=100)
     except KeyError:
       key = re.sub(r"[^A-Za-z0-9]", "_", bucket).upper()
       error("no S3 credentials for bucket %s: set BITS_S3_%s_ACCESS_KEY_ID and "

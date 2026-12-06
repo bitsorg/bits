@@ -240,29 +240,19 @@ def _s3_client(store_url):
     runnable from anywhere, and anonymous access working at all is itself one
     of the findings (it means the bucket is world-readable).
     """
-    import boto3
-    from botocore import UNSIGNED
-    from botocore.client import Config
     from bits.publish import _normalize_s3_store
-    from bits.store.sync import resolve_and_export_s3_config, s3_settings
+    from bits.store.sync import resolve_and_export_s3_config, s3_client, s3_settings
     store = _normalize_s3_store(store_url)
     bucket = store.split("://", 1)[-1].strip("/")
     resolve_and_export_s3_config()
     settings = s3_settings(bucket)          # this bucket's, else the run's
-    endpoint = settings["endpoint"] or os.environ.get(
+    settings["endpoint"] = settings["endpoint"] or os.environ.get(
         "BITS_S3_ENDPOINT_URL") or site.get("store.s3_endpoint")
-    style = settings["addressing_style"] or "path"
-    keys = {}
-    if settings["access_key"] and settings["secret_key"]:
-        cfg = Config(s3={"addressing_style": style})
-        keys = {"aws_access_key_id": settings["access_key"],
-                "aws_secret_access_key": settings["secret_key"]}
-        if settings["session_token"]:
-            keys["aws_session_token"] = settings["session_token"]
-    else:
+    settings["addressing_style"] = settings["addressing_style"] or "path"
+    anonymous = not (settings["access_key"] and settings["secret_key"])
+    if anonymous:
         info("no S3 credentials found — auditing anonymously")
-        cfg = Config(signature_version=UNSIGNED, s3={"addressing_style": style})
-    return boto3.client("s3", endpoint_url=endpoint, config=cfg, **keys), bucket, endpoint
+    return s3_client(settings, anonymous=anonymous), bucket, settings["endpoint"]
 
 
 def _json_objects(s3, bucket, keys, what):

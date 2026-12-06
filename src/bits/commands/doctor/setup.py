@@ -183,27 +183,9 @@ def check_s3cmd_store(url):
   return PASS, "%s: s3cmd and ~/.s3cfg present" % url
 
 
-def _s3_client(settings):
-  """boto3 client for one bucket's *settings* (sync.s3_settings), as
-  Boto3RemoteSync makes it, with short timeouts."""
-  import boto3
-  from botocore.config import Config
-  style = settings["addressing_style"]
-  config = Config(connect_timeout=10, read_timeout=10, retries={"max_attempts": 1},
-                  **({"s3": {"addressing_style": style}} if style else {}))
-  kwargs = {"endpoint_url": settings["endpoint"], "config": config,
-            "aws_access_key_id": settings["access_key"],
-            "aws_secret_access_key": settings["secret_key"]}
-  if settings["session_token"]:
-    kwargs["aws_session_token"] = settings["session_token"]
-  if settings["region"]:
-    kwargs["region_name"] = settings["region"]
-  return boto3.client("s3", **kwargs)
-
-
 def check_s3_store(url, args, label):
   """Credentials and bucket access for a b3:// (boto3) store."""
-  from bits.store.sync import resolve_and_export_s3_config, s3_settings
+  from bits.store.sync import resolve_and_export_s3_config, s3_client, s3_settings
   resolve_and_export_s3_config(getattr(args, "s3Endpoint", None),
                                getattr(args, "s3AccessKey", None),
                                getattr(args, "s3SecretKey", None),
@@ -220,7 +202,9 @@ def check_s3_store(url, args, label):
   if importlib.util.find_spec("boto3") is None:
     return FAIL, "%s: boto3 missing; %s" % (url, _pip_hint(["boto3"]))
   try:
-    _s3_client(settings).head_bucket(Bucket=bucket)
+    # Short timeouts and a single retry: this is a check, not a transfer.
+    s3_client(settings, connect_timeout=10, read_timeout=10,
+              retries={"max_attempts": 1}).head_bucket(Bucket=bucket)
   except Exception as exc:   # botocore ClientError, endpoint or network errors
     return FAIL, "%s: bucket not accessible with these credentials (%s)" % (url, exc)
   return PASS, "%s: credentials found, bucket accessible (%s)" % (url, label)
