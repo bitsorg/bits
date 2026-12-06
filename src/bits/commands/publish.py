@@ -32,6 +32,9 @@ from bits.log import banner, debug, info
 from bits.publish import (
     _NO_STORE, _find_installroot, _load_manifest_spec, _publish_from_manifest)
 from bits.utilities import resolve_store_path
+import glob as _glob
+import json as _json
+from bits.cvmfs import publish as cvmfs_publish
 
 
 def add_publish_arguments(subparsers, ctx):
@@ -149,8 +152,6 @@ def _pkg_id(package, version_dir, architecture):
 
 def _recorded_sha256(work_dir, package, pkg_hash):
   """The tarball_sha256 the newest build manifest records for *package* of *pkg_hash*."""
-  import glob as _glob
-  import json as _json
   def mtime(f):
     try:
       return os.path.getmtime(f)
@@ -188,7 +189,6 @@ def _package_tarball(args, work_dir, installroot, package, version_dir, fetch_di
   if not fetch:
     return local if os.path.isfile(local) else None
   from bits.args import DEFAULT_S3_STORE
-  from bits.cvmfs import publish as cvmfs_publish
   from bits.store.sync import store_urls
   stores = [u.split("::")[0] for u in
             store_urls(getattr(args, "publishStore", None) or DEFAULT_S3_STORE)]

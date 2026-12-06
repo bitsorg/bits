@@ -35,6 +35,7 @@ import yaml
 from bits.errors import BitsError
 from bits.log import banner, info, warning
 from bits.paths import RECIPE_SUBDIR, checkForFilename
+import glob
 
 TIMEOUT_S = 20
 
@@ -553,7 +554,6 @@ PLAN_GLOB = "upgrade-plan-*.csv"     # the name bits-console gives its CSV expor
 
 def newest_plan(directory="."):
   """The newest CSV export of bits-console's plan in *directory*, or None."""
-  import glob
   found = glob.glob(os.path.join(directory, PLAN_GLOB))
   return max(found, key=os.path.getmtime) if found else None
 

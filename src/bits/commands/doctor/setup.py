@@ -19,6 +19,7 @@ import sys
 from bits.commands.doctor.checks import (
   PASS, FAIL, WARN, SKIP, _check_compiler, check_read_store,
   _check_disk_space, _check_host_tool, _check_store)
+from bits import site
 
 # (import name, pip name). yaml/requests/jinja2 are imported at startup, so bits
 # cannot even reach doctor without them; listed for completeness.
@@ -72,7 +73,6 @@ def check_qrcode():
 
 def check_site():
   """The site configuration files in effect, and where the main values come from."""
-  from bits import site
   found = site.files()
   if not found:
     return WARN, "no site configuration files in %s" % (site.directory() or "any site.d")

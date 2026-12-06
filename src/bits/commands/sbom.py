@@ -6,6 +6,8 @@
 import json
 
 from bits.compliance.sbom import FILES, has_dependency_graph, render
+import os
+import sys
 
 
 def add_sbom_arguments(subparsers, ctx):
@@ -35,8 +37,6 @@ def add_sbom_arguments(subparsers, ctx):
 
 def doSbom(args, parser):  # noqa: N802
   """`bits sbom MANIFEST [--format …] [-o DIR]`: write the SBOM file(s)."""
-  import os
-  import sys
   from bits.log import info, warning
   from bits.provenance import build_id_from_manifest
   try:

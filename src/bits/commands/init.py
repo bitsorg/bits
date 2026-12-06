@@ -15,6 +15,9 @@ from bits.recipes.defaults import parseDefaults, readDefaults, validateDefaults,
 from bits.recipes.packages import getPackageList
 from bits.build.workarea import updateReferenceRepoSpec
 from bits.commands.shared_options import add_dry_run_help
+from bits.commands import use as bits_use
+import copy
+import tempfile
 
 
 def parsePackagesDefinition(pkgname):
@@ -90,7 +93,6 @@ _INIT_ENV_ONLY = {"organisation": ("BITS_COMMUNITY",    "organisation"),
 
 def _saved(section):
   """The active profile's *section* tokens ([] without one)."""
-  from bits.commands import use as bits_use
   path = bits_use._read_path()
   return bits_use.read_all(path).get(section, []) if path else []
 
@@ -120,7 +122,6 @@ def doInitConfig(args):
   those the user is pointed at ``$BITS_COMMUNITY`` / ``$BITS_PROVIDERS``. With --dry-run the
   resulting profile is printed without writing.
   """
-  from bits.commands import use as bits_use
 
   explicit = getattr(args, "_init_explicit", set())
   rc_keys  = _explicit_rc_keys(explicit)
@@ -200,8 +201,6 @@ def _checkout_group_repo(args, group):
   """`bits init <group>.bits`: resolve *group* in the provider registry
   (bits-providers) and clone the repository it points to into $CWD, so packages
   can then be developed beside it (`bits init -c <group> <PACKAGE>`)."""
-  import copy
-  import tempfile
   from bits.recipes.repo_provider import resolve_registry_repo
   # The registry is read in a scratch work dir: the work dir belongs inside the
   # checkout (cd <group>; bits build), not in $CWD.

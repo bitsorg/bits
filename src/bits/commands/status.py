@@ -25,6 +25,7 @@ from bits.status import (
     LOCAL_CHECKOUT, LOCAL_CHECKOUT_UNCHANGED, SYMLINK_FROM_DEPLOYMENT, _ANSI, _RESET,
     _STATE_LABEL, _classify, _fetch_refs_with_clone, _try_populate_refs, resolve_specs)
 from bits.utilities import topological_sort
+import concurrent.futures
 
 
 def add_status_arguments(subparsers, ctx):
@@ -366,7 +367,6 @@ def doStatus(args, parser) -> None:
   # (--no-fetch-repos) read what they have.
   fetch_repos = getattr(args, "fetchRepos", True)
   if fetch_repos:
-    import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
       list(pool.map(lambda p: _fetch_refs_with_clone(specs[p], reference_sources, p),
                     [p for p in buildOrder

@@ -21,6 +21,8 @@ import shutil
 import sys
 
 from bits.view import COLLAPSE_VARS, build_view, find_published_view, layout_views_dir
+import time
+import argparse
 
 READY_STAMP = ".bits_view_ready"
 # Client-built views are cached here (distinct from the published `Views/` tree).
@@ -95,8 +97,6 @@ def prune_views(cache_root, ttl_days, now=None):
   ready-stamp is skipped (it may be mid-build). ``ttl_days <= 0`` disables GC.
   Returns the list of removed view names. Best-effort: errors are ignored.
   """
-  import shutil
-  import time
   if not ttl_days or ttl_days <= 0:
     return []
   cutoff = (now if now is not None else time.time()) - ttl_days * 86400.0
@@ -204,7 +204,6 @@ DEFAULT_TTL_DAYS = 7
 
 
 def main(argv=None):
-  import argparse
   ap = argparse.ArgumentParser(
       description="Emit shell that collapses the current loaded module "
                   "environment's path variables onto a cached merged view, and "

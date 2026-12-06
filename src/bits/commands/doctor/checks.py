@@ -51,6 +51,9 @@ from bits.cmd import getstatusoutput
 from bits.log import debug, error, success, warning
 from bits.utilities import resolve_store_path, tarball_name
 from bits.arch import effective_arch
+import urllib.request
+import urllib.error
+import ssl
 
 # ── Status constants ───────────────────────────────────────────────────────────
 PASS = "PASS"
@@ -362,11 +365,8 @@ def _check_store(url: str, insecure: bool = False) -> Tuple[str, str]:
     return SKIP, "no remote store configured"
 
   if url.startswith("https://") or url.startswith("http://"):
-    import urllib.request
-    import urllib.error
     ctx = None
     if insecure:
-      import ssl
       ctx = ssl.create_default_context()
       ctx.check_hostname = False
       ctx.verify_mode = ssl.CERT_NONE
@@ -439,9 +439,6 @@ def _probe_tarball_in_store(spec: dict, arch: str, store_url: str,
     store_path = "%s/%s" % (resolve_store_path(pkg_arch, h), tarball)
 
     if store_url.startswith("http"):
-      import urllib.request
-      import urllib.error
-      import ssl
       url = "%s/%s" % (store_url.rstrip("/"), store_path)
       ctx = None
       if insecure:
@@ -549,14 +546,10 @@ def _check_prepub_health(url: str, insecure: bool = False) -> Tuple[str, str]:
   A WARN means the endpoint was reachable but returned an unexpected status.
   A FAIL means the endpoint was not reachable (connection refused, DNS, etc.).
   """
-  import json
-  import urllib.error
-  import urllib.request
 
   health_url = url.rstrip("/") + "/api/v1/health"
   ctx = None
   if insecure:
-    import ssl
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode    = ssl.CERT_NONE
