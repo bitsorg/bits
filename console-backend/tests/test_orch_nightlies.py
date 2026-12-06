@@ -93,6 +93,18 @@ class VariablesTest(unittest.TestCase):
         v = _vars(nl.variables(self.s, "x86_64-el9", self.cfg, None, "2026-10-29"))
         self.assertNotIn("PREPUB_PUBLISH_PATH", v)             # the build job's defaults
 
+    def test_a_schedule_can_let_its_publishes_replace(self):
+        s = dict(self.s, replace_on_conflict="true")
+        v = _vars(nl.variables(s, "x86_64-el9", self.cfg, None, "2026-10-29"))
+        self.assertEqual(v["PREPUB_REPLACE_ON_CONFLICT"], "true")
+        # "false" overrides a community default of on, so it must be SENT, not dropped.
+        s = dict(self.s, replace_on_conflict="false")
+        v = _vars(nl.variables(s, "x86_64-el9", self.cfg, None, "2026-10-29"))
+        self.assertEqual(v["PREPUB_REPLACE_ON_CONFLICT"], "false")
+        # Unset leaves the community's default: the variable is not sent at all.
+        v = _vars(nl.variables(self.s, "x86_64-el9", self.cfg, None, "2026-10-29"))
+        self.assertNotIn("PREPUB_REPLACE_ON_CONFLICT", v)
+
     def test_the_communitys_defaults_overlay_comes_last_as_in_the_console(self):
         cfg = dict(self.cfg, community=dict(self.cfg["community"], defaults_overlay="testbed"))
         v = _vars(nl.variables(self.s, "x86_64-el9", cfg, None, "2026-10-29"))

@@ -155,6 +155,7 @@ def variables(s, platform, cfg, certifier, night="", variant="", final=False):
        ("CVMFS_RELEASE_VIEW", "true" if s["cvmfs"] and s.get("release_view") else ""),
        ("CERTIFY", "true" if certifier else ""), ("BITS_CERTIFIER", certifier or ""),
        ("PREPUB_PUBLISH_PATH", s.get("publish_path") or ""), ("PREPUB_DIRECT_S3", s.get("direct_s3") or ""),
+       ("PREPUB_REPLACE_ON_CONFLICT", s.get("replace_on_conflict") or ""),
        ("NIGHTLY_SUFFIX", PUBLISH_SUFFIX if final else SUFFIX)]
   return [{"key": k, "value": x} for k, x in v if x]
 

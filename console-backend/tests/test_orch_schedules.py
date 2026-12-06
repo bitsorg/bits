@@ -75,9 +75,21 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(sch.content_sha256(s), sch.content_sha256(sch.check(_p(), "lcg")))   # not in the hash
         for bad in ({"publish_path": "prepub"}, {"publish_path": 1}, {"direct_s3": "yes"},
                     {"publish_path": False}, {"direct_s3": 0}, {"direct_s3": []},
-                    {"publish_path": "staged", "direct_s3": True}):
+                    {"publish_path": "staged", "direct_s3": True},
+                    {"replace_on_conflict": "yes"}, {"replace_on_conflict": 1},
+                    {"replace_on_conflict": "TRUE"}, {"replace_on_conflict": []},
+                    {"publish_path": "staged", "replace_on_conflict": True}):
             with self.assertRaises(sch.Invalid, msg=bad):
                 sch.check(_p(**bad), "lcg")
+
+    def test_replacing_counts_in_the_hash_only_when_it_is_on(self):
+        plain = sch.content_sha256(sch.check(_p(), "lcg"))
+        self.assertEqual(sch.check(_p(), "lcg")["replace_on_conflict"], "")
+        # ON may overwrite another build's published package: an approver must see it.
+        self.assertNotEqual(plain, sch.content_sha256(sch.check(_p(replace_on_conflict=True), "lcg")))
+        # Explicitly OFF only hardens the slot, so it must not cost it its approval.
+        off = sch.check(_p(replace_on_conflict="false"), "lcg")
+        self.assertEqual((off["replace_on_conflict"], sch.content_sha256(off)), ("false", plain))
 
     def test_what_is_refused(self):
         for bad in ({"package": "ROOT; rm"}, {"platforms": []}, {"platforms": ["a", "a"]},

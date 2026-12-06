@@ -202,6 +202,16 @@ def check(p, community):
   if d3 == "true" and s["publish_path"] == "staged":
     raise Invalid("direct_s3: only on the ingest paths (ingest, ingest-batch)")
   s["direct_s3"] = d3
+  # Whether this schedule's publishes may REPLACE a package another build put at
+  # the same path with a different hash. Needed by a rotating nightly layout,
+  # whose {day} path is rebuilt every week. "" leaves the community's default.
+  roc = "" if p.get("replace_on_conflict") is None else p["replace_on_conflict"]
+  roc = ("true" if roc else "false") if isinstance(roc, bool) else roc
+  if roc not in ("", "true", "false"):
+    raise Invalid("replace_on_conflict: true, false, or empty for the community's default")
+  if roc == "true" and s["publish_path"] == "staged":
+    raise Invalid("replace_on_conflict: only on the ingest paths (ingest, ingest-batch)")
+  s["replace_on_conflict"] = roc
   groups = p.get("certify_groups") or [s["community"]]
   if not isinstance(groups, list) or not 0 < len(groups) <= 8 or not all(
           isinstance(g, str) and _GROUP.fullmatch(g) for g in groups):
@@ -218,12 +228,18 @@ _CONTENT = ("community", "package", "version", "defaults", "extra_repos", "set",
 def content_sha256(s):
   """What is built and where it goes, not when (days, time, the watch list), whether
   (enabled) or by which route (publish_path, direct_s3). Variants, publishing to the
-  final destination and the release view count only when set: a schedule without
-  keeps its hash."""
+  final destination, the release view and replacing count only when set: a schedule
+  without keeps its hash. Replacing is in because it may overwrite another build's
+  published package, which an approver should see; only ON counts, so hardening a
+  slot never costs it its approval."""
   content = {k: s[k] for k in _CONTENT}
   for k in ("variants", "publish", "release_view"):   # only when set: older schedules keep their hash
     if s.get(k):
       content[k] = s[k]
+  # Replacing counts only when ON: the capability moves the hash (so an approver
+  # sees it), turning it explicitly OFF does not cost the slot its approval.
+  if s.get("replace_on_conflict") == "true":
+    content["replace_on_conflict"] = "true"
   text = json.dumps(content, sort_keys=True, separators=(",", ":"))
   return hashlib.sha256(text.encode()).hexdigest()
 
@@ -331,14 +347,15 @@ def _store(conn, s, sid=None):
   cols = ("community", "community_dir", "name", "package", "version", "defaults", "extra_repos", "set_vars",
           "platforms", "rebuild", "debug", "jobs", "extra_build_args", "days", "time", "certify",
           "cvmfs", "certify_groups", "enabled", "variants", "watch", "content_sha256",
-          "publish_path", "direct_s3", "nightly", "on_commit", "publish", "publish_days",
-          "publish_time", "release_view", "head", "head_by")
+          "publish_path", "direct_s3", "replace_on_conflict", "nightly", "on_commit",
+          "publish", "publish_days", "publish_time", "release_view", "head", "head_by")
   vals = (s["community"], s["community_dir"], s["name"], s["package"], s["version"], s["defaults"], s["extra_repos"],
           json.dumps(s["set"]), json.dumps(s["platforms"]), int(s["rebuild"]), int(s["debug"]),
           s["jobs"], s["extra_build_args"], s["days"], s["time"], int(s["certify"]),
           int(s["cvmfs"]), json.dumps(s["certify_groups"]), int(s["enabled"]),
           json.dumps(s["variants"]), s["watch"], content_sha256(s),
-          s["publish_path"], s["direct_s3"], int(s["nightly"]), s["on_commit"], int(s["publish"]),
+          s["publish_path"], s["direct_s3"], s["replace_on_conflict"],
+          int(s["nightly"]), s["on_commit"], int(s["publish"]),
           s["publish_days"], s["publish_time"], int(s["release_view"]), int(s["head"]),
           s.get("head_by", ""))
   return cols, vals

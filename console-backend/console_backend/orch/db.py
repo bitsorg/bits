@@ -793,6 +793,12 @@ MIGRATIONS = [
         " AND COALESCE(json_extract(e.payload, '$.before.head'), 0) = 0"
         " ORDER BY e.seq DESC LIMIT 1), '') WHERE head = 1",
     ],
+    # 40: a schedule may let its publishes replace a package another build put at
+    # the same path (schedules.py). Empty leaves the community's replace_on_conflict;
+    # unlike direct_s3 that key is the only one, there is no _enabled gate.
+    [
+        "ALTER TABLE schedules ADD COLUMN replace_on_conflict TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
