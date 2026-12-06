@@ -810,15 +810,17 @@ def now_ms():
   return int(time.time() * 1000)
 
 
-def connect(path, create=True, busy_ms=10000):
+def connect(path, create=True, busy_ms=10000, threads=False):
   """A connection with the settings both processes rely on. Autocommit mode:
   writes happen only inside `transaction()`. With create=False a missing file
-  is an error instead of a new empty database."""
+  is an error instead of a new empty database. *threads*: usable from other
+  threads, which the caller then serialises."""
   if create:
-    conn = sqlite3.connect(path, timeout=10, isolation_level=None)
+    conn = sqlite3.connect(path, timeout=10, isolation_level=None,
+                           check_same_thread=not threads)
   else:
     conn = sqlite3.connect("file:%s?mode=rw" % quote(path), uri=True,
-                           timeout=10, isolation_level=None)
+                           timeout=10, isolation_level=None, check_same_thread=not threads)
   conn.row_factory = sqlite3.Row
   conn.execute("PRAGMA journal_mode=WAL")
   conn.execute("PRAGMA synchronous=NORMAL")

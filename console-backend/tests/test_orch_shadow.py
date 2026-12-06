@@ -474,6 +474,34 @@ class ProbeCacheTest(_Base):
                                 "tarball": "p-1-1.el9.tar.gz", "tarball_sha256": sha}]}
         self.assertEqual(certify.validate_against_store(common, probe), ([], []))
 
+    def test_the_certifiers_store_check_runs_on_several_threads(self):
+        # NEGATIVE CONTROL: with DigestCache instead of SharedDigestCache, sqlite refuses the threads.
+        import hashlib
+        import threading
+        from console_backend.orch import certifier
+        objs = {"TARS/el9/store/%s/h%dabc/p%d-1-1.el9.tar.gz" % (("h%d" % i)[:2], i, i): b"bytes %d" % i
+                for i in range(20)}
+        s3, seen = FakeS3(objs), set()
+        get = s3.get_object
+        s3.get_object = lambda **kw: seen.add(threading.get_ident()) or get(**kw)
+        probe = certifier._store_probe(self.conn, self.settings, (s3, "b"))
+        self.assertEqual(probe.jobs, certify.PROBE_JOBS)
+        common = {"packages": [{"package": "p%d" % i, "hash": "h%dabc" % i,
+                                "effective_architecture": "el9", "tarball": "p%d-1-1.el9.tar.gz" % i,
+                                "tarball_sha256": "sha256:" + hashlib.sha256(b"bytes %d" % i).hexdigest()}
+                               for i in range(20)]}
+        self.assertEqual(certify.validate_against_store(common, probe), ([], []))
+        self.assertNotIn(threading.get_ident(), seen)                  # not in this thread
+        n = self.conn.execute("SELECT COUNT(*) FROM store_digests").fetchone()[0]
+        self.assertEqual(n, 20)                                        # remembered for the next run
+        s3.gets.clear()
+        self.assertEqual(certify.validate_against_store(common, probe), ([], []))
+        self.assertEqual(s3.gets, [])
+        import sqlite3
+        probe.close()                                                  # its own connection
+        with self.assertRaises(sqlite3.ProgrammingError):
+            probe("el9", "h1abc", "p1-1-1.el9.tar.gz")
+
 
 class RedirectTest(unittest.TestCase):
     def test_a_redirect_is_followed_without_the_token(self):

@@ -559,7 +559,7 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
       "SELECT build_id, arch, path FROM certified WHERE added_version <= ? AND"
       " (removed_version IS NULL OR removed_version > ?)", (version, version))}
   policy = replay.key_policy(Refused)
-  tmp = tempfile.mkdtemp(prefix="certify-")
+  tmp, own = tempfile.mkdtemp(prefix="certify-"), probe is None
   try:
     root = certified.materialize(conn, version, os.path.join(tmp, "set"), sorted(boms))
     in_set, set_files = {}, {}
@@ -591,9 +591,7 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
       if not in_set[arch]:
         set_files[arch] = (path, text.encode())
     if probe is None:
-      s3, bucket = store
-      probe = certify.s3_probe(s3, bucket, settings.orch_default_arch,
-                               cache=shadow.DigestCache(conn))
+      probe = _store_probe(conn, settings, store)
     try:
       results = certify.build_by_arch(root, probe=probe, only_archs=sorted(boms),
                                       valid_days=_valid_days(settings))
@@ -603,6 +601,8 @@ def compute(conn, settings, console, store, pid, bid, approver, probe=None, key_
       raise Refused(str(e)[:1000])
   finally:
     shutil.rmtree(tmp, ignore_errors=True)
+    if own and probe is not None:
+      probe.close()
   if key_id is None:
     from .. import signproxy
     key_id = signproxy.call(settings, trust.proxy_pubkey)[0]
@@ -650,6 +650,17 @@ def _newer_in_place(conn, settings, store, row):
                    (db.now_ms(), row["id"]))
     raise actions.Defer("a newer %s manifest is in place: made again" % row["arch"], 0)
   return newer
+
+
+def _store_probe(conn, settings, store):
+  """The store check of what is signed, on certify.PROBE_JOBS threads: it hashes each
+  tarball not hashed before, and one at a time a full build took minutes."""
+  from bits.trust import certify
+  s3, bucket = store
+  cache = shadow.SharedDigestCache(conn)
+  probe = certify.s3_probe(s3, bucket, settings.orch_default_arch, cache=cache)
+  probe.jobs, probe.close = certify.PROBE_JOBS, cache.conn.close
+  return probe
 
 
 def _sign_and_write(conn, settings, store, row, sign=None, writer=None):
@@ -1003,13 +1014,11 @@ def compute_withdrawal(conn, settings, store, arch, version, probe=None, key_id=
                    (version,)).fetchone()
   if r is None:
     raise Refused("set version %d is not recorded" % version)
-  tmp = tempfile.mkdtemp(prefix="withdraw-")
+  tmp, own = tempfile.mkdtemp(prefix="withdraw-"), probe is None
   try:
     root = certified.materialize(conn, version, os.path.join(tmp, "set"), [arch])
     if probe is None:
-      s3, bucket = store
-      probe = certify.s3_probe(s3, bucket, settings.orch_default_arch,
-                               cache=shadow.DigestCache(conn))
+      probe = _store_probe(conn, settings, store)
     try:
       results = dict(certify.build_by_arch(
           root, probe=probe, only_archs=[arch],
@@ -1020,6 +1029,8 @@ def compute_withdrawal(conn, settings, store, arch, version, probe=None, key_id=
       raise Refused(str(e)[:1000])
   finally:
     shutil.rmtree(tmp, ignore_errors=True)
+    if own and probe is not None:
+      probe.close()
   if key_id is None:
     from .. import signproxy
     key_id = signproxy.call(settings, trust.proxy_pubkey)[0]

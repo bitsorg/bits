@@ -340,6 +340,24 @@ class DigestCache:
           (key, etag, int(size), sha256, db.now_ms()))
 
 
+class SharedDigestCache(DigestCache):
+  """DigestCache for a probe run on several threads: a connection of its own to
+  *conn*'s database, used under a lock."""
+
+  def __init__(self, conn):
+    path = conn.execute("PRAGMA database_list").fetchone()["file"]
+    super().__init__(db.connect(path, create=False, threads=True))
+    self.lock = threading.Lock()
+
+  def get(self, key, etag, size):
+    with self.lock:
+      return super().get(key, etag, size)
+
+  def put(self, key, etag, size, sha256):
+    with self.lock:
+      super().put(key, etag, size, sha256)
+
+
 # --- the steps ------------------------------------------------------------------
 
 def _subject(pid):

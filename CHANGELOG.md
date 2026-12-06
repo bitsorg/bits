@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** Orchestrator: signing checks a build's tarballs in the store on 8 threads (`certify.PROBE_JOBS`), each with the digest cache: one at a time, a build of about 1000 packages took 5 to 10 minutes to sign, most of it hashing tarballs not hashed before.
 - **[Feature]** Orchestrator: a build job reads its own pipeline's signing state (`GET /ops/ci/certify?pipeline=`, its CI ID token): each build's certification state, per architecture, and whether a pre-approval is in force, without reasons, since every community's admins read job logs. bits-console's publish step waits on it for the signature.
 - **[Change]** `bits cvmfs publish --require-signed-installed`: refusing a package that an earlier run installed or packed on the host and no signed manifest lists exits with status 4 (was 1), so the CI tells it from other failures and can wait for the build's signature.
 - **[Fix]** A pip-installed bits in a virtual environment that is not activated: `bits store`, `use`, `cvmfs`, `overlay` and `preload` ended with "No module named 'bits'", because they ran the `python3` on PATH. `bits` and `bitsStore` now run the `python3` beside them when there is one.
