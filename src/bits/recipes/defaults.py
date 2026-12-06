@@ -14,6 +14,7 @@ from collections import OrderedDict
 from os.path import exists
 
 from bits.log import banner, debug, die_on_error, info
+from bits.recipes.matchers import resolve_variables
 from bits.recipes.reader import get_recipe_reader, parse_recipe
 from bits.paths import get_config_paths, resolve_defaults_filename
 from bits.utilities import as_list
@@ -208,6 +209,15 @@ def read_defaults(config_dir, defaults, error, architecture):
         DEFAULT_BUILD_TYPE]
   return meta, body
 
+
+
+def read_defaults_with_variables(config_dir, defaults, error, architecture, flavours=None):
+  """read_defaults, with the `variables:` resolved (gated entries, the predefined
+  architecture variables, *flavours*): what a command that does not build needs
+  for the (?NAME) matchers and for generated packages."""
+  meta, body = read_defaults(config_dir, defaults, error, architecture)
+  meta["variables"] = resolve_variables(meta.get("variables"), flavours or {}, architecture, defaults)
+  return meta, body
 
 def _read_defaults_chain(config_dir, defaults, error, architecture):
   defaults_meta = {}

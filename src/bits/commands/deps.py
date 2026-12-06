@@ -12,10 +12,9 @@ from tempfile import NamedTemporaryFile
 from bits.commands.shared_options import _WarnAliasAction, _add_container_engine
 from bits.cmd import credential_free_env, execute, getstatusoutput
 from bits.recipes.defaults import (
-    incompatible_flavor_defaults, parse_defaults, read_defaults, validate_defaults)
+    incompatible_flavor_defaults, parse_defaults, read_defaults_with_variables, validate_defaults)
 from bits.deps import deps_graph
 from bits.log import debug, die_on_error, error, info
-from bits.recipes.matchers import resolve_variables
 from bits.recipes.packages import get_package_list
 from bits.recipes.repo_provider import fetch_repo_providers_iteratively, load_always_on_providers
 
@@ -139,9 +138,7 @@ def bits_deps(args, parser):
     # `bits deps` has no --flavour input, but still resolve `variables:` so any
     # gated entries (and the predefined arch vars) are materialised into a flat
     # map for the (?NAME) matchers rather than leaking raw {value, when} dicts.
-    meta, body = read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
-    meta["variables"] = resolve_variables(meta.get("variables"), {}, args.architecture, args.defaults)
-    return meta, body
+    return read_defaults_with_variables(args.configDir, args.defaults, parser.error, args.architecture)
   (err, overrides, taps, defaults_meta) = parse_defaults(args.disable, defaults_reader, debug)
 
   # Repository-provider discovery — mirror the build path (bits_build). Without it,

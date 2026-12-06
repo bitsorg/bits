@@ -122,19 +122,15 @@ def resolve_group_specs(args, parser):
   from bits.cmd import credential_free_env, getstatusoutput
   from bits.recipes.repo_provider import (
       fetch_repo_providers_iteratively, load_always_on_providers)
-  from bits.recipes.defaults import parse_defaults, read_defaults, validate_defaults
+  from bits.recipes.defaults import parse_defaults, read_defaults_with_variables, validate_defaults
   from bits.recipes.packages import get_package_list
   from bits.paths import get_config_paths
-  from bits.recipes.matchers import resolve_variables
 
   config_dir = os.path.abspath(args.configDir)
 
   def defaults_reader():
-    meta, body = read_defaults(config_dir, args.defaults, parser.error,
-                              args.architecture)
-    meta["variables"] = resolve_variables(meta.get("variables"), {},
-                                          args.architecture, args.defaults)
-    return meta, body
+    return read_defaults_with_variables(config_dir, args.defaults, parser.error,
+                                        args.architecture)
 
   err, overrides, taps, defaults_meta = parse_defaults(args.disable,
                                                      defaults_reader, debug)
