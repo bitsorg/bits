@@ -145,12 +145,10 @@ def resolve_defaults_filename(defaults, configDir, failOnError=True):
   Uses :func:`get_config_paths` to build the search list so that BITS_PATH
   provider checkouts are honoured consistently with :func:`resolve_filename`.
   """
-  filename = None
   for d in get_config_paths(configDir):
     candidate = "{}/defaults-{}.sh".format(d, defaults)
     if exists(candidate):
       return candidate
-    filename = candidate  # keep last candidate for the error message
 
   if failOnError:
     error("Default `%s' does not exist.\n" % (defaults or "<no defaults specified>"))

@@ -269,7 +269,7 @@ def package_write_paths(env: dict, workdir: str, build_workdir: str,
   *env* is the package's build environment (``PKGHASH``, ``PKGNAME``, …, as
   build_template.sh gets it); *extra* are --sandbox-allow-write paths.
   """
-  h, name = env["PKGHASH"], env["PKGNAME"]
+  name = env["PKGNAME"]
   pkgpath = _pkgpath(env)
   w, b = workdir, build_workdir
   own = package_own_paths(env, w, b)

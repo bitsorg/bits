@@ -424,7 +424,6 @@ def parse_url(url, requestedKind=None, defaults={}, required=[]):
   match = re.match("([^+:]*)([^:]*)://([^?]*)(.*)", url)
   if not match:
     raise MalformedUrl(url)
-  parts = match.groups()
   protocol, deliveryProtocol, server, arguments = match.groups()
   arguments = arguments.strip("?")
 
@@ -603,8 +602,6 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       Optional callback receiving the source location before retrieval,
       including local-cache and remote-store attempts.
   """
-  noCmssdtCache = True if 'no-cmssdt-cache=1' in source else False
-  isCmsdistGenerated = True if 'cmdist-generated=1' in source else False
   source = fix_url(source)
   if source.startswith("file:/"):
     return _copy_local_source(source, dest, checksum, enforce_mode)

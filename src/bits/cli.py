@@ -209,6 +209,6 @@ def main():
             "with --debug for the failing step (a malformed defaults or recipe "
             "file is a common cause).", e.code)
     raise
-  except Exception as e:
+  except Exception:
     traceback.print_exc()
     sys.exit(1)

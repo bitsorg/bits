@@ -319,30 +319,30 @@ def parse_args():
   cleanup_parser = add_prune_arguments(subparsers, ctx)
   deps_parser = add_deps_arguments(subparsers, ctx)
   doctor_parser = add_doctor_arguments(subparsers, ctx)
-  brew_parser = add_brew_arguments(subparsers, ctx)
+  add_brew_arguments(subparsers, ctx)
   init_parser = add_init_arguments(subparsers, ctx)
-  version_parser = add_version_arguments(subparsers, ctx)
-  publish_parser = add_publish_arguments(subparsers, ctx)
+  add_version_arguments(subparsers, ctx)
+  add_publish_arguments(subparsers, ctx)
   add_rpm_arguments(subparsers, ctx)
-  certify_parser = add_certify_arguments(subparsers, ctx)
-  sign_parser = add_sign_arguments(subparsers, ctx)
+  add_certify_arguments(subparsers, ctx)
+  add_sign_arguments(subparsers, ctx)
 
   # `gc` and `store-stats` moved into the `store` group: they are now
   # `bits store gc` / `bits store stats`, handled by bits.store.command.
-  compliance_parser = add_compliance_arguments(subparsers, ctx)
+  add_compliance_arguments(subparsers, ctx)
   status_parser = add_status_arguments(subparsers, ctx)
   verify_parser = add_verify_arguments(subparsers, ctx)
   add_sbom_arguments(subparsers, ctx)
   add_checksums_arguments(subparsers, ctx)
   add_upgrade_arguments(subparsers, ctx)
-  stats_parser = add_stats_arguments(subparsers, ctx)
+  add_stats_arguments(subparsers, ctx)
 
-  import_parser = add_import_arguments(subparsers, ctx)
+  add_import_arguments(subparsers, ctx)
 
   # gc / store-stats options moved to bits.store.command
   # (`bits store gc` / `bits store stats`).
 
-  cvmfs_path_parser = add_cvmfs_path_arguments(subparsers, ctx)
+  add_cvmfs_path_arguments(subparsers, ctx)
 
   # $BITS_COMMUNITY (the aliBuild wrapper exports it; $BITS_ORGANISATION, its
   # former name, still works) selects the registry/provider "home" so build/etc.

@@ -409,7 +409,7 @@ class Scheduler:
       transition(taskId, self.pendingJobs, self.runningJobs)
       try:
         result = commandSpec[0](*commandSpec[1:])
-      except Exception as e:
+      except Exception:
         s = StringIO()
         traceback.print_exc(file=s)
         result = s.getvalue()

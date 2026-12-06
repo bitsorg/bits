@@ -353,8 +353,6 @@ def pick_revision(p, spec, args, workDir, syncHelper, mainPackage, develPackageB
     spec["build_family"] = "{}-{}".format(possibleDevelPrefix, "_".join(args.defaults))
   else:
     spec["build_family"] = "_".join(args.defaults)
-  if spec["package"] == mainPackage:
-    mainBuildFamily = spec["build_family"]
 
   if "force_revision" not in spec:
     # Normal revision-counter path: scan existing symlinks to find a reusable

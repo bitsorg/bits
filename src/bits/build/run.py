@@ -2516,7 +2516,7 @@ def bits_build(args, parser):
 
   syncHelper = open_stores(args)
 
-  has_sapling = identify_recipes(args, workDir)
+  identify_recipes(args, workDir)
 
   extra_env = prepare_environment(args, cfg, workDir)
 

@@ -251,7 +251,7 @@ def bits_status(args, parser) -> None:
   symlink_cfg = BuildConfig.from_args(args)
 
   r = resolve_specs(args, parser)
-  specs, packages, work_dir, failed = r["specs"], r["packages"], r["work_dir"], r["failed"]
+  specs, work_dir, failed = r["specs"], r["work_dir"], r["failed"]
   branch_basename, branch_stream = r["branch_basename"], r["branch_stream"]
   raw_architecture, defaults_meta = r["raw_architecture"], r["defaults_meta"]
 
