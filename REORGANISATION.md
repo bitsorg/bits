@@ -397,8 +397,20 @@ package and the `__init__.py` stays empty (`trust/signatures`, `compliance/audit
 | 8.5i | — | One place makes a boto3 client: `store.sync.s3_client(settings, anonymous, **config)`. The store backend, `bits doctor` and `bits compliance` built their own; they pass only what differs (pool, timeouts, anonymous). `bits compliance` now honours a bucket's region, and all three set the checksum options. **Done** |
 | 8.5j | — | `bits overlay lcg --entries FILE` and `--add NAME=DIR`: the `lcg-view` recipes of `atlas.bits` and `lhcb.bits` imported `bits_helpers.overlay.lcg` to write that file themselves. The overlay's messages go through the logger. **Done** |
 | 8.6 | `pyproject.toml` finds the new packages and still packages the `.sh` files; an installed copy is tested, not only the checkout. A wheel was built and installed: every tracked file of the package is in it, the tests pass against it, a build gives the same hash. `bitsStore` was not installed, so `bits store` failed there: now in `script-files`. The commands `bits` starts with `python3 -c` (store, use, cvmfs, overlay, preload) took `python3` from PATH, so a virtual environment that is not activated did not find the package: `bits` and `bitsStore` run the `python3` beside them when there is one (not pipx, whose scripts are links). **Done** |
-| 8.7 | Imports inside functions: moved to the top, or kept with a one-line reason |
+| 8.7 | Imports inside functions: 185 of 650 moved to the top (`src/bits` 168, `console-backend` 17): the standard library, `requests`, `yaml`, and in `src/bits` our own modules imported as modules. The rest stay, by the rules below. **Done** |
 | 8.8 | Indentation to 2 spaces (D-2): one patch per package, whitespace only. `src/bits` (11 patches), then `console-backend` (3). Test files are not converted. **Done** |
+
+What stays inside a function after 8.7, and why (the rule is in `AGENTS.md`), 465 imports:
+a name imported from another module of ours (257): the tests replace such a name where it
+is defined, and a value (`TOKEN_FILE`, `PACKAGE_DIR`) is read when used, not at start;
+`console-backend`'s imports of its own modules (45) and of `bits` (32), loaded where used;
+an import inside `try` (45); `bits.trust` (27): it needs `cryptography`, whose absence is
+reported, not fatal; the command modules in `args.py` (23), imported when the parser is
+built; `boto3`, `botocore`, `psutil`, `qrcode`, `setuptools_scm`, `distro`, `uvicorn` (23),
+loaded on use; a standard-library name the tests replace in its module (7); the profiler
+in `cli.py` (3); `pwd` (2); one marked lazy by its comment. Moving the 257 names needs 61
+patch targets in 28 test files retargeted and each remaining failure understood; the tools
+for that are `scripts/bits/reorg-hoist-*.py` in the workspace.
 
 Proof for 8.8, per file: the syntax tree is the same before and after
 (`ast.dump` of both versions is equal, docstrings compared without their margin), and
