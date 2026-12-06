@@ -764,7 +764,6 @@ class TestCertifyEndToEnd(unittest.TestCase):
 
     def test_the_orchestrator_marker_is_read_through_the_store(self):
         from unittest import mock
-        from bits.build import run as build
         from bits.trust import orchestrated
         with mock.patch("bits.trust.orchestrated.for_store", return_value={"issuer": "o"}) as fs:
             self.assertEqual(build_trust._orchestrator_marker("bits-store+https://s/store::rw", self.tmp),

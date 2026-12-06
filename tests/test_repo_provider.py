@@ -16,7 +16,7 @@ import unittest
 from collections import OrderedDict
 from textwrap import dedent
 from unittest import mock
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 import bits.recipes.repo_provider as rp
 from bits.recipes.repo_provider import (
@@ -24,7 +24,6 @@ from bits.recipes.repo_provider import (
     REPOS_CACHE_SUBDIR,
     _add_to_bits_path,
     _provider_cache_root,
-    _try_read_spec,
     bootstrap_default_config,
     clone_or_update_provider,
     cwd_is_recipe_dir,

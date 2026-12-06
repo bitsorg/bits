@@ -15,7 +15,6 @@ Covers the Part 1 feature described in REFERENCE.md §25:
 
 import os
 import os.path
-import sys
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
@@ -28,7 +27,7 @@ try:
 except ImportError:
     _HAVE_BOTOCORE = False
 from bits.store.sync import _source_remote_path
-from bits.build.download import download, get_url_checksum, fix_url
+from bits.build.download import download, get_url_checksum
 
 
 # ---------------------------------------------------------------------------

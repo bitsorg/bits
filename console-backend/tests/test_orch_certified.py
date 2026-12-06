@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The orchestrator's M5: the certified set."""
 
-import io
 import json
 import os
 import shutil
@@ -16,7 +15,7 @@ from console_backend import config, main
 from console_backend.orch import certified, db, events, shadow
 from bearer_sessions import BearerSessions
 
-from test_orch_shadow import FakeManifests, FakeS3, _Base, _bom
+from test_orch_shadow import FakeS3, _Base, _bom
 
 
 def _write_tree(root, files):

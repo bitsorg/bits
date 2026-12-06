@@ -21,14 +21,13 @@ from bits.commands.doctor.checks import (
     _check_cvmfs_repo,
     _check_disk_space,
     _check_host_tool,
-    _check_podman,
     _check_qemu_binfmt,
     _check_store,
     _probe_tarball_in_store,
     _run_check_store_checks,
     _run_runner_checks,
 )
-from bits.commands.doctor.command import _emit_check_store_json, _emit_check_store_text, bits_doctor
+from bits.commands.doctor.command import _emit_check_store_json, bits_doctor
 
 # ── Recipe stubs (unchanged) ───────────────────────────────────────────────────
 
@@ -353,7 +352,6 @@ class TestCheckStore(unittest.TestCase):
         self.assertEqual(status, SKIP)
 
     def test_pass_https_ok(self):
-        import urllib.request
         mock_resp = MagicMock()
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
@@ -780,7 +778,6 @@ class TestRunCheckStoreChecks(unittest.TestCase):
 
     def test_doDoctor_check_store_exits_0(self):
         """--check-store mode always exits 0 regardless of store results."""
-        from io import StringIO
         checks = [("ROOT", FAIL, "not in store — will build from source")]
         args = Namespace(
             packages=["ROOT"],
@@ -806,7 +803,6 @@ class TestRunCheckStoreChecks(unittest.TestCase):
     def test_doDoctor_check_store_full_flow(self):
         """End-to-end: --check-store with mocked get_package_list and probe."""
         import io
-        from io import StringIO
 
         fake_specs = {
             "ROOT": {"package": "ROOT", "version": "6.32.00", "revision": "1",

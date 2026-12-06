@@ -11,12 +11,8 @@ Each test class corresponds to one reported finding:
 """
 
 import os
-import sys
 import tempfile
-import types
 import unittest
-from argparse import Namespace
-from unittest.mock import MagicMock, patch
 
 # ===========================================================================
 # F3 — make_sbpl_profile rejects builddir with '"'

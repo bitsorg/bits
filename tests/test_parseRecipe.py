@@ -2,13 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import unittest
-import platform
 from unittest.mock import ANY, patch
 from bits.recipes.defaults import parse_defaults
 from bits.recipes.reader import parse_recipe, get_recipe_reader
 from bits.recipes.reader import FileReader, GitReader, GeneratedPackage
 from bits.recipes.defaults import validate_defaults, incompatible_flavor_defaults
-from bits.recipes.reader import SpecError
 from bits.errors import BitsError
 from collections import OrderedDict
 

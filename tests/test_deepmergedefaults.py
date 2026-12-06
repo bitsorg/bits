@@ -2,8 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import unittest
-import yaml
-import bits.utilities
 from bits.recipes.defaults import merge_dicts
 
 class DeepMergeTest(unittest.TestCase):

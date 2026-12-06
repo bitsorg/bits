@@ -42,8 +42,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from collections import OrderedDict
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import patch
 
 # ── path setup ────────────────────────────────────────────────────────────────
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -487,7 +486,6 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
     def _call_getPackageList(self, packages, overrides=None, architecture="slc7_x86-64"):
         """Thin wrapper around get_package_list using the test config dir."""
         from bits.recipes.packages import get_package_list
-        from bits.cmd import getstatusoutput
 
         specs = {}
         result = get_package_list(

@@ -946,7 +946,6 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         self.assertEqual((rc, sent), (0, []))
 
     def test_modulefiles_linked_in_one_job(self):
-        import tarfile
         from unittest import mock
         import bits.cvmfs.publish as cp
 
@@ -1154,7 +1153,6 @@ class TestPackagesAndReleaseView(unittest.TestCase):
         self.assertEqual(cp._spec_path(noarch, ctx, "modules"), "g/el9-gcc15-opt/Modules/ROOT")
 
     def test_replace_on_conflict_overrides_a_different_build(self):
-        import subprocess
         from bits.cvmfs.publish import gnu_tar
         if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")

@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import call, patch, MagicMock  # In Python 3, mock is built-in
+from unittest.mock import patch, MagicMock  # In Python 3, mock is built-in
 from collections import OrderedDict
 
 from bits.build.workarea import update_reference_repo_spec, _apply_patches, _extract_source_archives

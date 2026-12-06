@@ -253,7 +253,6 @@ class TestLocalizeManifest(unittest.TestCase):
         """The stale-cache case: a build node's MANIFESTS/trust holds an old,
         still valid copy; the store cannot be read. Nothing is trusted from it."""
         from unittest.mock import patch
-        from bits.build import run as build
         url = "https://s3.example/MANIFESTS/common-manifest-x86_64-el9.json"
         d = os.path.join(self.tmp, "MANIFESTS", "trust")
         os.makedirs(d)

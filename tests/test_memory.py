@@ -8,7 +8,6 @@ All OS-level calls (open /proc/meminfo, subprocess) are mocked so the
 suite runs identically on Linux, macOS, and inside restricted sandboxes.
 """
 
-import platform
 import unittest
 from textwrap import dedent
 from unittest.mock import MagicMock, mock_open, patch

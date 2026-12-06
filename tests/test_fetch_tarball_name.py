@@ -3,7 +3,6 @@
 """fetch_tarball downloads the object named as the package's tarball, not whatever
 the store lists first under the hash (HTTP and boto3 backends)."""
 
-import os
 import shutil
 import tempfile
 import unittest

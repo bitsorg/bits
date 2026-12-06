@@ -19,7 +19,6 @@ the cached tarball path. These tests verify that:
 """
 import re
 import unittest
-from argparse import Namespace
 
 
 # ---------------------------------------------------------------------------

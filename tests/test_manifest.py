@@ -22,12 +22,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 # Ensure the repo root is on sys.path.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits.manifest import BuildManifest, _git_remote_url, _now_iso
+from bits.manifest import BuildManifest, _git_remote_url
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

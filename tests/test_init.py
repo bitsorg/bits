@@ -6,7 +6,7 @@ import os
 import os.path as path
 import tempfile
 import unittest
-from unittest.mock import call, patch, MagicMock  # In Python 3, mock is built-in
+from unittest.mock import call, patch  # In Python 3, mock is built-in
 from io import StringIO
 from collections import OrderedDict
 

@@ -6,10 +6,9 @@ gated by the caller's identity + admin rights for the TARGET community."""
 import unittest
 from unittest.mock import patch
 
-import requests
 from fastapi.testclient import TestClient
 
-from console_backend import config, forge_ops, main
+from console_backend import config, main
 from bearer_sessions import BearerSessions
 
 

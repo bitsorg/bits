@@ -20,7 +20,6 @@ from unittest.mock import patch
 # Ensure the repo root is on sys.path so we can import bits directly.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits.store import integrity as si
 from bits.errors import Refused
 from bits.store.integrity import (
     LEDGER_SUBDIR,

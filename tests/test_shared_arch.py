@@ -11,7 +11,6 @@ Covers:
 """
 
 import unittest
-from unittest.mock import patch
 
 from bits.arch import effective_arch, SHARED_ARCH
 from bits.build.run import _pkg_install_path

@@ -21,7 +21,7 @@ import tempfile
 import time
 import unittest
 from argparse import Namespace
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 from bits.cleanup import (
     _leftovers,

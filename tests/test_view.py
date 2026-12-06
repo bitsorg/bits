@@ -8,10 +8,8 @@ import os
 import tempfile
 import unittest
 
-from bits.view import (build_view, view_env, DEFAULT_SUBDIRS,
-                               collect_build_id_roots, build_published_view,
-                               find_published_view, published_view_dirname,
-                               CATALOG_FILE)
+from bits.view import (build_view, view_env, collect_build_id_roots, build_published_view,
+                       find_published_view, published_view_dirname, CATALOG_FILE)
 
 
 def _pkg(prefix, files):

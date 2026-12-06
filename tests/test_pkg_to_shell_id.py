@@ -73,7 +73,6 @@ class TestPkgToShellId(unittest.TestCase):
     # ── Result is always a valid shell identifier ──────────────────────────
 
     def test_result_contains_only_valid_chars(self):
-        import re
         for name in ["common.bits", "my-pkg.v2", "c++", "a@b", "x.y.z"]:
             result = pkg_to_shell_id(name)
             self.assertRegex(result, r'^[A-Z0-9_]+$',

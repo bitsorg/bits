@@ -163,7 +163,7 @@ class CanaryTest(CertifierBase):
         self.assertEqual(self.compared()["el9"]["ci_certification"], 5)
 
     def test_the_builds_listing_carries_the_workers_certification(self):
-        from console_backend.orch import api, reconcile
+        from console_backend.orch import api
         self.approve()
         self.certify()
         self.ci_output(self.mine(), "aaaa000")

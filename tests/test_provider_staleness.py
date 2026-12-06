@@ -13,7 +13,7 @@ import shutil
 import tempfile
 import unittest
 from collections import OrderedDict
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 from bits.recipes.repo_provider import (
     _provider_cache_root,

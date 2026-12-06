@@ -12,7 +12,6 @@ admin/user root selection, with no recipe checkout required.
 import io
 import os
 import sys
-import types
 import unittest
 from contextlib import redirect_stdout
 

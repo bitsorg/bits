@@ -470,7 +470,6 @@ class TestUtilities(unittest.TestCase):
 
   def test_collect_version_pins_already_resolved_same_version(self) -> None:
     """A pin for an already-resolved dep at the same version is silently accepted."""
-    from collections import OrderedDict
     specs = {"root": {"version": "6.24.02"}}
     pins = {}
     _collect_version_pins("slc8_x86-64", "release",

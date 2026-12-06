@@ -16,12 +16,10 @@ Covers:
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
-import textwrap
 import unittest
 from collections import OrderedDict
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import patch
 
 # ── import helpers ────────────────────────────────────────────────────────────
 

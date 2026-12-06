@@ -5,8 +5,6 @@ import os
 import tempfile
 
 import unittest
-import yaml
-import bits.utilities
 from bits.recipes.defaults import merge_dicts
 from bits.recipes.reader import yaml_load
 

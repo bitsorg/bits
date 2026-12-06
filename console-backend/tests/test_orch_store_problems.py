@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """bits-store's problems as issues (store_problems.py), read with an admin token."""
 
-import base64
 import os
 import shutil
 import tempfile

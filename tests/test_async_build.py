@@ -11,14 +11,12 @@ Covers:
 
 from pathlib import Path
 import os
-import re
 import shutil
 import sys
 import tempfile
 import threading
 import unittest
 from argparse import Namespace
-from collections import OrderedDict
 from unittest.mock import MagicMock, patch
 
 # ---------------------------------------------------------------------------
@@ -200,7 +198,6 @@ class NewCLIFlagsTest(unittest.TestCase):
     @patch("bits.args.commands")
     def test_defaults(self, mock_commands):
         """All three new flags must have the documented defaults."""
-        import shlex
         from unittest.mock import patch as _patch
         mock_commands.getstatusoutput.return_value = (0, "/usr/local/bin/docker")
 

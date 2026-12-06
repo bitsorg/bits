@@ -9,16 +9,14 @@ All filesystem and network operations are mocked so the suite runs offline.
 """
 
 import hashlib
-import io
 import os
 import shutil
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, call, mock_open, patch
+from unittest.mock import patch
 
 from bits.checksum import (
-    SUPPORTED_ALGORITHMS,
     check_file,
     checksum_file,
     file_hexdigest,

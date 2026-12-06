@@ -11,12 +11,11 @@ from pathlib import Path
 import os
 import shlex
 import shutil
-import sys
 import tempfile
 import types
 import subprocess
 import unittest
-from unittest.mock import patch, mock_open, MagicMock
+from unittest.mock import patch, MagicMock
 
 from bits.build import sandbox
 from bits.build.sandbox import (
