@@ -180,5 +180,130 @@ class TestLcgEntriesAndAdd(unittest.TestCase):
                          ["ROOT;;14;%s;" % self.gcc])
 
 
+class TestLcgInfo(unittest.TestCase):
+    """lcg.info: what the stack holds, where, and the commits that built it."""
+    ARCH = "x86_64-el9-gcc14-opt"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.wd = tmp.name
+        self.root = os.path.join(self.wd, self.ARCH, "ROOT", "6.36-2")
+        self.boost = os.path.join(self.wd, self.ARCH, "Boost", "1.89-1")
+        self._meta(self.root, {"name": "ROOT", "version": "6.36", "revision": "2", "hash": "abc"},
+                   [{"name": "Boost", "version": "1.89"}])
+        self._meta(self.boost, {"name": "Boost", "version": "1.89", "revision": "1", "hash": "def"})
+        self.out = os.path.join(self.wd, "out")
+        self.info = os.path.join(self.out, "LCG_110", "lcg_%s.info" % self.ARCH)
+        self.manifest = {
+            "bits_version": "c0dc820", "config_commit": "5ac5", "architecture": self.ARCH,
+            "providers": [{"name": "lcg.bits", "commit": "01b6d4a", "checkout_dir": "/x",
+                           "remote_url": "https://gitlab.cern.ch/sft/lcg.bits.git"}],
+            "packages": [
+                {"package": "ROOT", "hash": "abc", "outcome": "built_from_source",
+                 "completed_at": "2026-12-06T23:41:07Z"},
+                {"package": "Boost", "hash": "old", "outcome": "built_from_source",
+                 "completed_at": "2026-11-01T10:00:00Z"}]}
+
+    def _meta(self, d, package, deps=None):
+        os.makedirs(d)
+        with open(os.path.join(d, ".meta.json"), "w") as fh:
+            json.dump({"package": package, "bits_version": "c0dc820",
+                       "dependencies": {"direct": {"runtime": deps or []}}}, fh)
+
+    def _write_manifest(self, path=None):
+        path = path or os.path.join(self.wd, "MANIFESTS", "bits-manifest-latest.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            json.dump(self.manifest, fh)
+        return path
+
+    def run_lcg(self, *extra):
+        from bits.overlay.lcg import main
+        with patch("builtins.print"):
+            return main(["-a", self.ARCH, "-w", self.wd, "--platform", self.ARCH,
+                         "--version-number", "110", "--out", self.out, "--lcginfo"]
+                        + list(extra))
+
+    def read_info(self, path=None):
+        with open(path or self.info) as fh:
+            return json.load(fh)
+
+    def test_info_lists_every_package_and_the_commits_that_built_them(self):
+        self._write_manifest()
+        self.assertEqual(self.run_lcg(), 0)
+        info = self.read_info()
+        self.assertEqual((info["release"], info["platform"], info["architecture"]),
+                         ("LCG_110", self.ARCH, self.ARCH))
+        self.assertEqual((info["bits_version"], info["config_commit"]), ("c0dc820", "5ac5"))
+        self.assertEqual(info["providers"], [
+            {"name": "lcg.bits", "commit": "01b6d4a",
+             "remote_url": "https://gitlab.cern.ch/sft/lcg.bits.git"}])
+        self.assertTrue(info["created_at"])
+        boost, root = info["packages"]
+        self.assertEqual(root, {
+            "name": "ROOT", "version": "6.36", "revision": "2", "hash": "abc",
+            "dir": self.root, "deps": ["Boost-1.89"], "bits_version": "c0dc820",
+            "outcome": "built_from_source", "completed_at": "2026-12-06T23:41:07Z"})
+        # The manifest has another build of Boost: its date is not this one's.
+        self.assertEqual((boost["name"], boost["dir"], boost["hash"]), ("Boost", self.boost, "def"))
+        self.assertNotIn("completed_at", boost)
+
+    def test_info_has_the_same_packages_as_the_externals_file(self):
+        self._write_manifest()
+        self.assertEqual(self.run_lcg(), 0)
+        with open(os.path.join(self.out, "LCG_110", "LCG_externals_%s.txt" % self.ARCH)) as fh:
+            lines = fh.read().splitlines()
+        self.assertEqual(["%s;%s;%s;%s" % (p["name"], p["hash"], p["version"], p["dir"])
+                          for p in self.read_info()["packages"]],
+                         [l.rsplit(";", 1)[0] for l in lines])
+
+    def test_manifest_option_picks_the_build_manifest(self):
+        path = self._write_manifest(os.path.join(self.wd, "elsewhere.json"))
+        self.assertEqual(self.run_lcg("--manifest", path), 0)
+        self.assertEqual(self.read_info()["providers"][0]["commit"], "01b6d4a")
+
+    def test_without_a_manifest_the_commits_are_missing_and_it_says_so(self):
+        with self.assertLogs("bits", "WARNING") as logs:
+            self.assertEqual(self.run_lcg(), 0)
+        self.assertIn("no build manifest", " ".join(logs.output))
+        info = self.read_info()
+        self.assertEqual((info["config_commit"], info["providers"]), (None, []))
+        self.assertEqual([p["name"] for p in info["packages"]], ["Boost", "ROOT"])
+
+    def test_a_manifest_of_another_architecture_is_not_used(self):
+        self.manifest["architecture"] = "aarch64-el9-gcc14-opt"
+        self._write_manifest()
+        with self.assertLogs("bits", "WARNING") as logs:
+            self.assertEqual(self.run_lcg(), 0)
+        self.assertIn("aarch64-el9-gcc14-opt", " ".join(logs.output))
+        self.assertEqual(self.read_info()["providers"], [])
+
+    def test_a_missing_manifest_option_writes_nothing(self):
+        with self.assertLogs("bits", "ERROR"):
+            self.assertEqual(self.run_lcg("--manifest", os.path.join(self.wd, "no.json")), 1)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_build_view_puts_lcg_info_next_to_setup_sh(self):
+        self._write_manifest()
+        view = os.path.join(self.out, "view")
+        self.assertEqual(self.run_lcg("--build-view", view), 0)
+        self.assertTrue(os.path.isfile(os.path.join(view, "setup.sh")))
+        self.assertEqual(self.read_info(os.path.join(view, "lcg.info")), self.read_info())
+
+    def test_without_lcginfo_writes_no_info_file(self):
+        # A plain overlay (no --lcginfo) writes the externals file only — no
+        # lcg.info in the tree, and the build manifest is not read.
+        from bits.overlay.lcg import main
+        self._write_manifest()
+        with patch("builtins.print"):
+            rc = main(["-a", self.ARCH, "-w", self.wd, "--platform", self.ARCH,
+                       "--version-number", "110", "--out", self.out])
+        self.assertEqual(rc, 0)
+        self.assertTrue(os.path.isfile(os.path.join(
+            self.out, "LCG_110", "LCG_externals_%s.txt" % self.ARCH)))
+        self.assertFalse(os.path.exists(self.info))
+
+
 if __name__ == "__main__":
     unittest.main()

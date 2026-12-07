@@ -12,6 +12,12 @@ direct runtime deps + the recorded CVMFS templates), then writes under ``<out>``
 
     LCG_<num><postfix>/LCG_externals_<platform>.txt
     LCG_<num><postfix>/LCG_generators_<platform>.txt
+    LCG_<num><postfix>/lcg_<platform>.info
+
+``lcg_<platform>.info`` (JSON, written with ``--lcginfo``, also as ``lcg.info`` next to the view's
+``setup.sh``) lists every package with its version, revision, hash, install dir
+and deps, and, from the build manifest, the bits, config and provider (lcg.bits)
+commits the stack was built from.
 
 Each externals line is ``name;hash;version;dir;deps``. AtlasLCG (LCGConfig.cmake)
 uses fields 0-3 (name/id/version/dir) and sets ``<NAME>_LCGROOT`` from ``dir``.
@@ -37,6 +43,7 @@ import glob
 import json
 import os
 import sys
+import time
 
 from bits.log import error, info, warning
 from bits.view import build_view, view_env
@@ -131,15 +138,14 @@ def manifest_line(name, dir_path, meta):
       raise ValueError(
           "package %r: %s %r contains ';' or a newline — cannot encode it "
           "into the manifest" % (name, label, value))
+  return "%s;%s;%s;%s;%s" % (name, pkg_hash, version, dir_path, ",".join(_runtime_deps(meta)))
+
+
+def _runtime_deps(meta):
+  """Direct runtime deps as ``name-version`` (``name`` without a version)."""
   runtime = (meta.get("dependencies") or {}).get("direct", {}).get("runtime") or []
-  dep_tokens = []
-  for dep in runtime:
-    dep_name = dep.get("name")
-    if not dep_name:
-      continue
-    dep_ver = dep.get("version")
-    dep_tokens.append("%s-%s" % (dep_name, dep_ver) if dep_ver else dep_name)
-  return "%s;%s;%s;%s;%s" % (name, pkg_hash, version, dir_path, ",".join(dep_tokens))
+  return ["%s-%s" % (d["name"], d["version"]) if d.get("version") else d["name"]
+          for d in runtime if d.get("name")]
 
 
 def entries_of(records, arch):
@@ -158,6 +164,48 @@ def entries_of(records, arch):
         "arch": pkg.get("effective_architecture") or arch,
         "templates": meta.get("cvmfs_templates") or {}})
   return entries
+
+
+def load_build_manifest(path, arch):
+  """``(manifest, why_not)``: the build manifest at *path*, or None and why it is
+  not used. Raises OSError/ValueError when it cannot be read."""
+  if not os.path.exists(path):
+    return None, "no build manifest at %s" % path
+  manifest = _load_meta(path)
+  if not isinstance(manifest, dict):
+    raise ValueError("not a bits build manifest")
+  if manifest.get("architecture") not in (None, arch):
+    return None, "the build manifest %s is for %s, not %s" % (
+        path, manifest["architecture"], arch)
+  return manifest, None
+
+
+def info_of(records, manifest, release, platform, arch):
+  """lcg.info: the packages of LCG_externals with their revision and the bits
+  that built each, and the bits, config and provider commits of the build."""
+  manifest = manifest or {}
+  # Only the manifest record of this very build (same hash) dates a package.
+  done = {(p.get("package"), p.get("hash")): p for p in manifest.get("packages") or []}
+  packages = []
+  for name, (install_dir, meta) in sorted(records.items()):
+    pkg = meta["package"]
+    entry = {"name": name, "version": pkg["version"],
+             "revision": str(pkg.get("revision") or ""), "hash": pkg.get("hash", ""),
+             "dir": os.path.abspath(install_dir), "deps": _runtime_deps(meta),
+             "bits_version": meta.get("bits_version")}
+    record = done.get((pkg["name"], pkg.get("hash", ""))) or {}
+    entry.update((k, record[k]) for k in ("outcome", "completed_at") if k in record)
+    packages.append(entry)
+  return {
+      "schema_version": 1, "release": release, "platform": platform,
+      "architecture": arch,
+      "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+      "bits_version": manifest.get("bits_version"),
+      "config_commit": manifest.get("config_commit"),
+      "providers": [{"name": p.get("name"), "commit": p.get("commit"),
+                     "remote_url": p.get("remote_url")}
+                    for p in manifest.get("providers") or []],
+      "packages": packages}
 
 
 def _atomic_write(path, text):
@@ -205,6 +253,15 @@ def main(argv=None):
                            "line, version, revision, family, architecture and CVMFS "
                            "templates, for a recipe that rewrites the manifest "
                            "when the packages are published.")
+  parser.add_argument("--manifest", default="", metavar="FILE",
+                      help="Build manifest to take the bits, config and provider "
+                           "commits of lcg.info from (default: "
+                           "<work-dir>/MANIFESTS/bits-manifest-latest.json, if any). "
+                           "Implies --lcginfo.")
+  parser.add_argument("--lcginfo", action="store_true",
+                      help="Also write lcg_<platform>.info (and lcg.info in "
+                           "--build-view): JSON with the stack content and the "
+                           "build commits. Off by default; --manifest implies it.")
   parser.add_argument("--lib-path-var", dest="lib_path_var", default="LD_LIBRARY_PATH",
                       help="Loader path variable for the view setup.sh "
                            "(DYLD_LIBRARY_PATH on macOS). Default: %(default)s.")
@@ -240,6 +297,7 @@ def main(argv=None):
       error("lcg-view: cannot read the .meta.json of %s: %s", name, exc)
       return 1
 
+  release = "LCG_%s%s" % (args.version_number, args.postfix)
   lines = []
   try:
     for name, (install_dir, meta) in records.items():
@@ -250,7 +308,24 @@ def main(argv=None):
     return 1
   lines.sort()
 
-  release = "LCG_%s%s" % (args.version_number, args.postfix)
+  # lcg.info is opt-in (--lcginfo, or implied by --manifest): a plain overlay
+  # leaves no extra file in the view tree and reads no build manifest.
+  info_text = None
+  if args.lcginfo or args.manifest:
+    manifest_path = args.manifest or os.path.join(
+        args.work_dir, "MANIFESTS", "bits-manifest-latest.json")
+    try:
+      if args.manifest and not os.path.exists(manifest_path):
+        raise OSError("no such file")
+      manifest, why_not = load_build_manifest(manifest_path, args.architecture)
+    except (OSError, ValueError) as exc:
+      error("lcg-view: cannot read the build manifest %s: %s", manifest_path, exc)
+      return 1
+    if why_not:
+      warning("lcg-view: %s: lcg.info will not have the bits and provider commits", why_not)
+    info_text = json.dumps(info_of(records, manifest, release, args.platform,
+                                   args.architecture), indent=1) + "\n"
+
   dest = os.path.join(args.out, release)
   externals = os.path.join(dest, "LCG_externals_%s.txt" % args.platform)
   generators = os.path.join(dest, "LCG_generators_%s.txt" % args.platform)
@@ -261,6 +336,8 @@ def main(argv=None):
                   "# Generators are emitted into LCG_externals_%s.txt for now.\n"
                   "# Kept present so find_package(LCG) keeps LCG_FOUND true.\n"
                   % args.platform)
+    if info_text is not None:
+      _atomic_write(os.path.join(dest, "lcg_%s.info" % args.platform), info_text)
   except OSError as exc:
     error("lcg-view: could not write the view under %s: %s", dest, exc)
     return 1
@@ -279,6 +356,12 @@ def main(argv=None):
     rc = _build_view_and_setup(records, args.build_view, args.lib_path_var)
     if rc:
       return rc
+    if info_text is not None:
+      try:
+        _atomic_write(os.path.join(args.build_view, "lcg.info"), info_text)
+      except OSError as exc:
+        error("lcg-view: could not write lcg.info under %s: %s", args.build_view, exc)
+        return 1
 
   print(externals)
   return 0
