@@ -1089,6 +1089,18 @@ What is removed after a successful build:
 | `--no-auto-cleanup` | Keep the build directories after a successful build. |
 | `--aggressive-cleanup` | Delete as much build data as possible when cleaning up. |
 
+#### bits build: reporting to CDash
+
+At the end of the run, successful or not, submit the build to a CDash project, as lcgcmake's `ctest_submit` does. Off unless `--cdash` is given:
+
+| Option | Description |
+|--------|-------------|
+| `--cdash URL` | The project's `submit.php`, e.g. `https://cdash.cern.ch/submit.php?project=Bits` (use `https://`: a redirect from `http://` is not followed). |
+| `--cdash-group GROUP` | The CDash group (ctest's `TRACK`). Default: `Experimental`. |
+| `--cdash-build-name NAME` | The build's name on CDash. Default: `PACKAGES-DEFAULTS-ARCH`, e.g. `ROOT-release-x86_64-el9`. The site is the host name. |
+
+Each package that failed is a build error with its log excerpt and the path of its log, and its log (the last 16 MiB) is an uploaded file, `<package>-<version>-build.log`; a run that stopped before any package failed has one error saying how it stopped. The build manifest is a note. Anyone who can see the project can read these logs. A submission that fails is a warning: it does not change the build's exit code. Ctrl-C and `--dry-run` submit nothing.
+
 #### bits build: binary stores, uploads and downloads
 
 Reuse pre-built tarballs from a binary store, upload what you build to your own bucket, and how downloads run:

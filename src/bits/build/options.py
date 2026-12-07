@@ -874,6 +874,22 @@ def add_build_arguments(subparsers, ctx):
            "commit SHA for source: + tag: packages. Independent of the mode flags "
            "above; overrides write_checksums in the active defaults profile.")
 
+  build_cdash = build_parser.add_argument_group(
+      title="Report to CDash",
+      description="Submit the build's result to a CDash project at the end of the run, "
+                  "as lcgcmake's ctest_submit does. Off unless --cdash is given.")
+  build_cdash.add_argument(
+      "--cdash", dest="cdash", metavar="URL", default=None,
+      help="The project's submit.php, e.g. https://cdash.cern.ch/submit.php?project=Bits. "
+           "Each failed package is a build error with its log excerpt and its log uploaded; "
+           "the build manifest is a note. A failed submission is only a warning.")
+  build_cdash.add_argument(
+      "--cdash-group", dest="cdashGroup", metavar="GROUP", default="Experimental",
+      help="The CDash group (ctest's TRACK). Default: %(default)s.")
+  build_cdash.add_argument(
+      "--cdash-build-name", dest="cdashBuildName", metavar="NAME", default=None,
+      help="The build's name on CDash. Default: PACKAGES-DEFAULTS-ARCH.")
+
   # Store-integrity flag
   build_parser.add_argument(
       "--store-integrity", dest="storeIntegrity", action="store_true", default=False,
