@@ -573,6 +573,17 @@ class DualRemoteSyncTestCase(unittest.TestCase):
         self.assertEqual(helper.s3.get_paginator.return_value.paginate.call_args.kwargs["Prefix"],
                          "WEEKLY/" + path + "/")
 
+    def test_b3_read_prefix_on_fetch_source(self):
+        # A source archive is fetched from under the read prefix too (issue #156 review).
+        import tempfile
+        helper = sync.Boto3RemoteSync("b3://bucket/WEEKLY", "", ARCHITECTURE, "/work")
+        helper.s3 = MagicMock()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(helper.fetch_source("abc", "libfoo-1.tar.gz", tmp))
+        self.assertEqual(helper.s3.download_file.call_args.kwargs["Bucket"], "bucket")
+        self.assertEqual(helper.s3.download_file.call_args.kwargs["Key"],
+                         "WEEKLY/SOURCES/cache/ab/abc/libfoo-1.tar.gz")
+
     def test_cern_s3_path_style_url_uses_swift(self):
         self.assertEqual(sync.normalise_store_url("https://s3.cern.ch/bkt"),
                          "https://s3.cern.ch/swift/v1/bkt")

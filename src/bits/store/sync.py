@@ -1441,6 +1441,12 @@ class Boto3RemoteSync(RemoteSync):
     self._writers = {}               # key -> who uploaded it (bits-store's bits-by)
     self._s3_init()
 
+  # A b3:// URL may carry a key prefix: b3://<bucket>/<channel> stores objects
+  # under <channel>/. The intended layout (issue #155) reads from the bucket
+  # root (--remote-store b3://<bucket>) and writes to a channel
+  # (--write-store b3://<bucket>/<channel>) to stay within a bucket-count quota;
+  # so a revision marker written under the write prefix is deliberately not seen
+  # by a read of the root, where the canonical history lives.
   @staticmethod
   def _bucket_prefix(url):
     bucket, _, prefix = re.sub("^b3://", "", url).partition("/")
