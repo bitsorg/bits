@@ -913,9 +913,9 @@ def final_sync(spec, specs, args, sync_helper):
       from bits.cleanup import mark_in_store
       mark_in_store(args.workDir, effective_arch(spec, args.architecture), spec["hash"])
 
-    # Log (info level) that a freshly built tarball was pushed to the write store.
-    # Reused packages (cachedTarball) are already there and were marked
-    # "[from store]" at build time, so they are skipped here.
+    # Log a freshly built tarball as uploaded. A recalled one (cachedTarball), shown
+    # "[from store]", is not logged, though the upload above copies it to a write
+    # store that lacks it (a read and a write store apart, e.g. b3://bucket/PREFIX).
     if stored and getattr(sync_helper, "write_store", "") and not spec.get("cachedTarball"):
       package_info("%s: uploaded", package_label(spec))
 
