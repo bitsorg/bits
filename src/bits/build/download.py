@@ -691,16 +691,21 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       # Before hitting the upstream URL, check whether the remote store
       # already has an archived copy of this source.  This makes rebuilds
       # resilient to upstream URL disappearance.
+      store = getattr(sync_helper, "remote_store", "") if sync_helper is not None else ""
       if sync_helper is not None:
         debug("Trying remote store for source file: %s", filename)
-        if progress and getattr(sync_helper, "remote_store", ""):
-          progress("{} (source: {})".format(sync_helper.remote_store, source))
-        sync_helper.fetch_source_from(url_checksum, filename, download_dir, keyed_url)
+        found = sync_helper.fetch_source_from(url_checksum, filename, download_dir, keyed_url)
+        # Reported once the store has answered, naming the store that had the file.
+        where = found if isinstance(found, str) else store
+        if progress and exists(real_file):
+          progress("store {} (source: {})".format(where or "(unnamed)", source))
 
       if not exists(real_file):
         debug("Trying to fetch source file: %s", source)
         if progress:
-          progress(source)
+          stores = store.split(",")
+          progress("{} (not found in store{} {})".format(
+              source, "s" if len(stores) > 1 else "", ", ".join(stores)) if store else source)
         download_handler(source, download_dir, work_dir)
         fetched_from_upstream = True
   finally:
