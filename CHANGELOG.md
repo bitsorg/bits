@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** CI checks bits' shell scripts with ShellCheck (`tools/shellcheck.sh`, errors only), the build template included: a change that leaves one unparsable fails the pull request, not a build.
 - **[Improvement]** `bits build` progress: the first line of a package being compiled reads `Starting build` (`Starting build container` with `--docker`), not `Building`, whose `done` came before configuring and compiling and read as the build having finished.
 - **[Fix]** `relocate-me.sh` skips a symbolic link listed in a package's `.bits-relocate` (a tarball built before links were left out of it), as `bits cvmfs publish` already did: on macOS, `sed` refused to edit it and the relocation stopped; on Linux the link was replaced by a relocated copy of its target.
 - **[Change]** The example Jinja templates of the templating plugin are in the package, `src/bits/templates/` (were `templates/`), so a pip install has them too.

@@ -162,6 +162,19 @@ jobs:
       - name: Run ruff
         run: ruff check .
 
+  shellcheck:
+    name: lint (shellcheck)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ShellCheck
+        run: command -v shellcheck || sudo apt-get install -y shellcheck
+
+      - name: Run ShellCheck
+        run: shellcheck --version && tools/shellcheck.sh -f gcc
+
   check-readme:
     name: Check README
     runs-on: ubuntu-latest

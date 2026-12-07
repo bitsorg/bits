@@ -32,6 +32,10 @@ Do not run `ruff format` or `ruff check --fix` on the tree: the hand-aligned
 import-availability probes. `.flake8` and `.pylintrc` are still in the repository
 but are not enforced by CI.
 
+CI also checks the shell scripts (`build_template.sh`, the relocation scripts,
+the `bits` wrapper) with ShellCheck, failing on errors only. Run the same check
+with `tools/shellcheck.sh`; `tools/shellcheck.sh -S warning` shows the warnings too.
+
 ---
 
 ## Key source files
