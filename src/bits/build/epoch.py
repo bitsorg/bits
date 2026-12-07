@@ -74,7 +74,8 @@ COVERED = (
 # initdotsh.py names asList as_list; the init.sh it writes is unchanged.
 # initdotsh.py names its parameter work_dir; the init.sh it writes is unchanged.
 # relocate-me.sh skips a link listed in .bits-relocate, as publish does: tarballs are unchanged.
-COVERED_SHA256 = "066bb7366e2becb1d054f95e8e884f56445c0c449f86830c1d05fb78c802c8c9"
+# build_template.sh braces ${PKGHASH} in a grep pattern (ShellCheck SC1087): the same string, unchanged.
+COVERED_SHA256 = "13795965b9e0ecd625e60c9a5dd8f1ea0d44d1f599f0f99a6a919f9541843088"
 
 
 def covered_sha256(root=None):
