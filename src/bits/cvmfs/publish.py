@@ -199,6 +199,8 @@ def resolve_pkg_path(pkgroot, repo, pkg, vdir, ver, rev, platform, install_dir,
     # ("path") is then only the release view (kind="view").
     tree = tm.get("packages") or tm.get("path")
     key = (tm.get("shared") or tree) if noarch else tree
+    if pkg in (tm.get("nightly_packages") or ()):
+      key = tm.get("nightly_path") or key   # its own slot (system: nightly:)
   elif kind == "view":
     # Only a group with both templates has a release view.
     key = tm.get("path") if tm.get("packages") and tm.get("path") != tm["packages"] else None
@@ -896,7 +898,7 @@ def module_links(ctx, specs):
   cands = []
   for s_ in specs:
     mod = _spec_path(s_, ctx, "modules")
-    if not mod:
+    if not mod or nightly_package(s_["package"], ctx):
       continue
     rev = s_.get("revision", "")
     link = "%s/%s" % (mod, s_.get("version", "") + ("-" + rev if rev else ""))
@@ -960,6 +962,12 @@ def _list_tree(entries):
       tree[d] = ("dir", "")
       d = os.path.dirname(d)
   return tree
+
+
+def nightly_package(pkg, ctx):
+  """Whether *pkg* has its own rotating slot (system: nightly:): it gets no modulefile,
+  whose baked <version>-<revision> would name a directory that is not there."""
+  return pkg in ((ctx.get("templates") or {}).get("nightly_packages") or ())
 
 
 def _vdir(spec):
@@ -1286,6 +1294,24 @@ def view_environment(ctx, specs, view_path, top_level):
   problems = ["the release's %s is not in it" % t for t in top if t not in by]
   ops, more = mfe.release_ops([t for t in top if t in by], members, read, is_dir)
   paths, sets, rest = mfe.setup_env(ops, members, in_view)
+
+  # A nightly package is in its own slot, not at the <version>-<revision> its modulefile names.
+  moved = {}
+  for n, sp in by.items():
+    if nightly_package(n, ctx):
+      where = package_path(sp, ctx)
+      moved["%s/%s/%s" % (mfe.BASE, n, members[n])] = (
+          mfe.BASE + where[len(pkgs_root):] if where.startswith(pkgs_root + "/")
+          else "/cvmfs/%s/%s" % (ctx["repo"], where))
+
+  def to_slot(value):
+    for old, new in moved.items():
+      if value == old or value.startswith(old + "/"):
+        return new + value[len(old):]
+    return value
+  if moved:
+    paths = {v: [to_slot(e) if e else e for e in es] for v, es in paths.items()}
+    sets = {v: to_slot(x) for v, x in sets.items()}
   base = (os.path.relpath(pkgs_root, view_path), "/cvmfs/%s/%s" % (ctx["repo"], pkgs_root))
   return {"paths": paths, "sets": sets, "base": base}, problems + more + rest
 
@@ -1657,13 +1683,14 @@ def publish_one(spec, ctx):
   # (module_links), instead of a copy published as a commit of its own.
   link_modules = publish_once and bool(
       (ctx.get("templates") or {}).get("modules") and fixed_dir(ctx, "modules"))
+  nightly = nightly_package(pkg, ctx)
   if ctx.get("templates") and ctx.get("submit", True):
     path = package_path(spec, ctx)
     state = published_state(ctx, path) if path else None
     if state and state.get("exists"):
       if state.get("hash") and state["hash"] == spec.get("hash"):
-        if link_modules:
-          raise AlreadyPublished(path)   # its link: module_links
+        if link_modules or nightly:
+          raise AlreadyPublished(path)   # its link: module_links; a nightly has none
         mod = _spec_path(spec, ctx, "modules")
         mstate = published_state(ctx, "%s/%s" % (mod, vdir)) if mod else None
         if mstate is None or mstate.get("exists"):
@@ -1804,7 +1831,10 @@ def publish_one(spec, ctx):
     # without a fixed modules directory, which module_links fills instead.
     modfile = os.path.join(pkgroot, "etc", "modulefiles", pkg)
     spec["_modulefile"] = os.path.isfile(modfile)   # for module_links
-    if spec["_modulefile"] and not link_modules:
+    if spec["_modulefile"] and nightly:
+      _say("[publish] %s@%s: a nightly package: no modulefile; its view's setup.sh sets "
+           "its environment" % (pkg, vdir))
+    elif spec["_modulefile"] and not link_modules:
       mod_path = resolve_pkg_path(
           pkgroot, ctx["repo"], pkg, vdir, ver, rev, ctx.get("platform", ""),
           ctx.get("install_dir", ""), commit, ctx.get("user", ""), family,
@@ -2457,7 +2487,10 @@ def view_pointer(spec, ctx):
   """Where the modules directory points from a release's top-level module to
   its view: <modules dir>/<pkg>/.<ver-rev>.view, a link to the view's
   setup_marker (a file, not a modulefile, so modulecmd passes it over). A view
-  replaced by another release's has no such marker: the link then dangles."""
+  replaced by another release's has no such marker: the link then dangles.
+  None for a nightly package: it has no module, and a pointer a night would pile up."""
+  if nightly_package(spec["package"], ctx):
+    return None
   mod = _spec_path(spec, ctx, "modules")
   return mod and "%s/.%s.view" % (mod, _vdir(spec))
 

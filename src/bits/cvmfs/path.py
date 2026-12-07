@@ -27,7 +27,7 @@ from bits.recipes.matchers import resolve_variables
 from bits.arch import compute_combined_arch
 from bits.cvmfs.layout import (
     resolve_cvmfs_templates, resolve_release, path_release, bake_release,
-    resolve_day, bake_day, bake_variables)
+    resolve_day, bake_day, bake_variables, nightly_slot_gap)
 
 
 # The placeholder set the publish pipeline's _expand_tmpl understands. {commit}
@@ -86,6 +86,12 @@ def bits_cvmfs_path(args, parser):
           "modules":  tmpls["modules"],
           "shared":   tmpls["shared"]}[kind]
 
+  # A package of system: nightly: has its own slot for its tree, as the publish places it.
+  tree_kind = "packages" if tmpls.get("packages") else "releases"
+  nightly = kind == tree_kind and (args.package or "") in (tmpls.get("nightly_packages") or ())
+  if nightly:
+    tmpl = tmpls["nightly_path"]
+
   # {release} is resolved exactly as the build does, so the reserved namespace
   # matches the published path. It is derived from the same inputs: an explicit
   # non-trunk release: in the defaults, else the recipe dir's branch name, else
@@ -97,12 +103,16 @@ def bits_cvmfs_path(args, parser):
   _err, _value = git(("symbolic-ref", "-q", "HEAD"),
                      directory=args.configDir, check=False)
   _branch_basename = re.sub("refs/heads/", "", _value) if _err == 0 else ""
-  tmpl = bake_release(
-      tmpl, path_release(resolve_release(defaults_meta, _branch_basename)))
+  _release = path_release(resolve_release(defaults_meta, _branch_basename))
+  _day = resolve_day(defaults_meta, getattr(args, "day", None))
+  _gap = nightly and nightly_slot_gap(tmpl, _release, _day)
+  die_on_error(bool(_gap), "system: nightly: path names %s, but it has no value: pass "
+               "--set release=... and --day ..." % _gap)
+  tmpl = bake_release(tmpl, _release)
 
   # {day} baked identically to the build so the reserved path matches the
   # published one (see layout.resolve_day for the auto-weekday / --day rule).
-  tmpl = bake_day(tmpl, resolve_day(defaults_meta, getattr(args, "day", None)))
+  tmpl = bake_day(tmpl, _day)
   try:
     tmpl = bake_variables(tmpl, defaults_meta.get("variables"))   # as the build
   except ValueError as exc:

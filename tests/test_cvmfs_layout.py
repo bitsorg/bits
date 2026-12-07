@@ -553,5 +553,21 @@ class LayoutFileTest(unittest.TestCase):
             read_defaults(self.dir, ["release"], lambda *_: None, "slc9_x86-64")
 
 
+class NightlyTemplatesTest(unittest.TestCase):
+    """system: nightly: the listed packages' own path, recorded with the templates."""
+
+    def test_both_or_neither(self):
+        sysm = {"prefix": "/cvmfs/g", "cvmfs_packages_template": "{prefix}/{pkg}/{tag}"}
+        out = RT({"system": dict(sysm, nightly={"packages": ["ROOT"],
+                                                "path": "{prefix}/{pkg}/{version}-{day}"})})
+        self.assertEqual((out["nightly_path"], out["nightly_packages"]),
+                         ("{prefix}/{pkg}/{version}-{day}", ["ROOT"]))
+        self.assertNotIn("nightly_path", RT({"system": sysm}))
+        for bad in ({"packages": ["ROOT"]}, {"path": "{prefix}/x"}, ["ROOT"],
+                    {"packages": "ROOT", "path": "{prefix}/x"}):
+            with self.assertRaises(SystemExit):
+                RT({"system": dict(sysm, nightly=bad)})
+
+
 if __name__ == "__main__":
     unittest.main()

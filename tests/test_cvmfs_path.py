@@ -133,6 +133,23 @@ class CvmfsPathHandlerTest(unittest.TestCase):
         self.assertEqual(self._run(admin=True),
                          "/cvmfs/g/GENIE/R-3_06_02/x86_64-el9")
 
+    def test_a_nightly_package_has_its_own_slot(self):
+        CP.parse_defaults = lambda *a, **k: ("", {}, {}, {
+            "variables": {"release": "main"},
+            "system": {"prefix": "/cvmfs/g",
+                       "cvmfs_packages_template": "{prefix}/{platform}/Packages/{pkg}/{tag}",
+                       "nightly": {"packages": ["ROOT"],
+                                   "path": "{prefix}/{platform}/Packages/{pkg}/{version}-{release}-{day}"}}})
+        run = lambda **kw: self._run(admin=True, kind=None, day="Mon", flavours={"release": "dev"}, **kw)
+        self.assertEqual(run(package="ROOT", version="master"),
+                         "/cvmfs/g/x86_64-el9/Packages/ROOT/master-dev-Mon")
+        self.assertEqual(run(), "/cvmfs/g/x86_64-el9/Packages/GENIE/R-3_06_02")
+        with self.assertRaises(SystemExit):   # no release: master--Mon
+            self._run(admin=True, kind=None, day="Mon", package="ROOT", version="master")
+        with self.assertRaises(SystemExit):   # no day: master-dev-
+            self._run(admin=True, kind=None, day="", flavours={"release": "dev"},
+                      package="ROOT", version="master")
+
     def test_prefix_fallback_when_recipe_has_none(self):
         # Recipe declares no prefix; --prefix supplies it, templates default.
         CP.parse_defaults = lambda *a, **k: ("", {}, {}, {"system": {}})

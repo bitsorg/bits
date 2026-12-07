@@ -494,4 +494,24 @@ def resolve_cvmfs_templates(defaults_meta, injected_prefix=None):
     out["views"] = views
     if view_exclude:
       out["view_exclude"] = sorted(str(p) for p in view_exclude)
+
+  # system: nightly: packages (each its own slot, e.g. {version}-{release}-{day}) and their path.
+  nightly = opt("nightly") or {}
+  die_on_error(not isinstance(nightly, dict), "system: nightly: must be a mapping")
+  n_pkgs, n_path = nightly.get("packages") or [], swap(nightly.get("path"))
+  die_on_error(not isinstance(n_pkgs, list), "system: nightly: packages must be a list")
+  die_on_error(bool(n_pkgs) != bool(n_path),
+               "system: nightly: needs both packages and path")
+  if n_path:
+    out["nightly_path"] = n_path
+    out["nightly_packages"] = sorted(str(p) for p in n_pkgs)
   return out
+
+
+def nightly_slot_gap(template, release, day):
+  """The slot token *template* names that has no value ("{release}", "{day}"), or "":
+  the path would read master--Mon (or master-dev-), and builds would share a slot."""
+  for token, value in (("{release}", release), ("{day}", day)):
+    if template and token in template and not value:
+      return token
+  return ""

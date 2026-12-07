@@ -216,6 +216,17 @@ class TestResolvePublishTemplates(unittest.TestCase):
     self.assertEqual(self.templates(meta, "main")["release"], "")
     self.assertEqual(self.templates(meta, "main")["prefix"], "/cvmfs/sw.example.org/x")
 
+  def test_a_nightly_path_is_baked_and_needs_a_release(self):
+    meta = {"system": {"prefix": "/cvmfs/r/x", "day": "Mon", "variables": {},
+                       "cvmfs_packages_template": "{prefix}/{arch}/Packages/{pkg}/{tag}",
+                       "nightly": {"packages": ["ROOT"],
+                                   "path": "{prefix}/{arch}/Packages/{pkg}/{version}-{release}-{day}"}}}
+    tm = self.templates(meta, "dev")
+    self.assertEqual(tm["nightly_path"], "{prefix}/{arch}/Packages/{pkg}/{version}-dev-Mon")
+    self.assertEqual(tm["packages"], "{prefix}/{arch}/Packages/{pkg}/{tag}")
+    with mock.patch("bits.log.error"), self.assertRaises(SystemExit):
+      self.templates(meta, "main")      # master--Mon
+
 
 class TestResolveReuseSource(unittest.TestCase):
   LAYOUT = {"module_path": "/cvmfs/r/Modules/modulefiles", "install_path": "/cvmfs/r/Packages"}

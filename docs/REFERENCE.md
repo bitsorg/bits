@@ -2443,6 +2443,26 @@ never part of the store path or manifest key. A reserved build (`bits cvmfs-path
 then the build) should pass the same `--day` to both, so the two agree across a
 UTC midnight.
 
+A nightly can give the packages it rebuilds every night slots of their own, so they
+rotate rather than pile up as `<version>-<revision>`:
+
+```yaml
+system:
+  nightly:
+    packages: [ROOT]
+    path: "{prefix}/{arch}/Packages/{pkg}/{version}-{release}-{day}"
+```
+
+Only the listed packages go to `path` (e.g. `Packages/ROOT/master-dev-Mon`); the
+rest of the build keeps the packages template. `{release}` and `{day}` are filled as
+in the other templates, and a `path` that names `{release}` needs one (`--set
+release=...`); `bits cvmfs-path` gives the same path. Such a package gets no
+modulefile (its baked `<version>-<revision>` would name a directory that is not
+there): the view's `setup.sh` sets its environment, pointing at its slot. Publishing
+into a slot that holds last week's build needs `--replace-on-conflict` (bits-console:
+the schedule's *Replace a package at the same path*). A group with a release view
+(`cvmfs_releases_template`) still gets a release link per revision for it.
+
 When a `cvmfs_packages_template` is set, each package upload carries its target
 path and build hash, so cvmfs-prepub
 completes a rerun queued behind the original without publishing it twice, and

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** `system: nightly:` (`packages`, `path`): the listed packages of a nightly get a path of their own, e.g. `Packages/ROOT/{version}-{release}-{day}`, so they rotate weekly instead of adding a `master-<n>` every night; the rest of the build keeps the packages template, and `bits cvmfs-path` agrees. A `path` naming `{release}` needs one. Such a package gets no modulefile (its baked `<version>-<revision>` names no directory); the view's `setup.sh` points its environment at the slot.
 - **[Improvement]** `bits build` progress: the first line of a package being compiled reads `Starting build` (`Starting build container` with `--docker`), not `Building`, whose `done` came before configuring and compiling and read as the build having finished.
 - **[Fix]** `relocate-me.sh` skips a symbolic link listed in a package's `.bits-relocate` (a tarball built before links were left out of it), as `bits cvmfs publish` already did: on macOS, `sed` refused to edit it and the relocation stopped; on Linux the link was replaced by a relocated copy of its target.
 - **[Change]** The example Jinja templates of the templating plugin are in the package, `src/bits/templates/` (were `templates/`), so a pip install has them too.

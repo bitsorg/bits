@@ -663,6 +663,43 @@ class TestPublishOneLayout(unittest.TestCase):
             with self.assertRaises(cp.AlreadyPublished):
                 cp.publish_one(dict(spec, hash="H"), pctx)
 
+    def test_a_nightly_package_gets_its_slot_and_no_modulefile(self):
+        import subprocess
+        from bits.cvmfs.publish import gnu_tar
+        if not gnu_tar():
+            self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
+        from unittest import mock
+        import bits.cvmfs.publish as cp
+        t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
+        src = os.path.join(t, "src"); root = os.path.join(src, "el9", "ROOT", "master-20")
+        os.makedirs(os.path.join(root, "etc", "modulefiles"))
+        with open(os.path.join(root, "etc", "modulefiles", "ROOT"), "w") as fh:
+            fh.write("#%Module1.0\n")
+        with open(os.path.join(root, ".meta.json"), "w") as fh:
+            fh.write("{}")
+        tar = os.path.join(t, "ROOT-master-20.el9.tar.gz")
+        subprocess.run(["tar", "-czf", tar, "-C", src, "el9"], check=True)
+        tm = {"prefix": "/cvmfs/r", "path": "{prefix}/{pkg}/{tag}",
+              "modules": "{prefix}/Modules/{pkg}",
+              "nightly_path": "{prefix}/{pkg}/{version}-dev-Mon", "nightly_packages": ["ROOT"]}
+        ctx = {"repo": "r", "tars_root": t, "arch": "el9", "tmpl_prefix": "", "templates": tm,
+               "prefix_fallback": "/cvmfs/r", "tmp_dir": t}
+        spec = {"package": "ROOT", "version": "master", "revision": "20",
+                "tarball_sha256": checksum_file(tar)}
+        paths = []
+        with mock.patch.object(cp, "tar_path", lambda s, r, a: tar), \
+             mock.patch.object(cp, "published_state", lambda c, p: {"exists": False}), \
+             mock.patch.object(cp, "_publish_tar", lambda c, p, *a, **k: paths.append(p) or "J"), \
+             mock.patch("sys.stderr"):
+            cp.publish_one(spec, ctx)
+        self.assertEqual(paths, ["ROOT/master-dev-Mon"])   # no modulefile job
+        paths.clear()
+        with mock.patch.object(cp, "tar_path", lambda s, r, a: tar), \
+             mock.patch.object(cp, "published_state", lambda c, p: {"exists": False}), \
+             mock.patch.object(cp, "_publish_tar", lambda c, p, *a, **k: paths.append(p) or "J"):
+            cp.publish_one(spec, dict(ctx, templates=dict(tm, nightly_packages=["X"])))
+        self.assertEqual(paths, ["ROOT/master-20", "Modules/ROOT"])   # not listed: as before
+
     def test_published_files_carry_the_build_time(self):
         # The store tarball's file times are zero (reproducible); the published
         # tree and modulefile get the time the build recorded the package.
@@ -1793,6 +1830,38 @@ setenv ZLIB_ROOT $PKG_ROOT
         csh = Path(os.path.join(view, "setup.csh")).read_text()
         self.assertIn('set _b = "/cvmfs/r/g/el9-gcc15-opt"', csh)
         self.assertIn('setenv ROOTSYS "$_b/ROOT/6.36-2"', csh)
+
+    def test_a_nightly_package_is_in_its_slot_and_the_views_setup_finds_it(self):
+        import subprocess
+        import bits.cvmfs.publish as cp
+        tm = dict(self.TM, views="{prefix}/views/LCG_110/{arch}",
+                  nightly_path="{prefix}/{arch}/{family}{pkg}/{version}-dev-Mon",
+                  nightly_packages=["ROOT"])
+        ctx = self._ctx(templates=tm)
+        specs = self._release(ctx)
+        zlib, root = specs
+        self.assertEqual(cp.package_path(root, ctx), "g/el9-gcc15-opt/ROOT/6.36-dev-Mon")
+        self.assertEqual(cp.package_path(zlib, ctx), "g/el9-gcc15-opt/zlib/1.3-1")
+        _root, links = cp.module_links(dict(ctx, submit=False),
+                                       [dict(s, _modulefile=True) for s in specs])
+        self.assertEqual([l for l, _t in links], ["g/el9-gcc15-opt/Modules/zlib/1.3-1"])
+        self.assertIsNone(cp.view_pointer(root, ctx))           # nor a pointer to the view
+        self.assertTrue(cp.view_pointer(zlib, ctx))
+        vp = "g/views/LCG_110/el9-gcc15-opt"
+        env, problems = cp.view_environment(ctx, specs, vp, ["ROOT"])
+        self.assertEqual(problems, [])
+        repo = os.path.realpath(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, repo, True)
+        view = os.path.join(repo, vp)
+        cp.merged_view(ctx, specs, view, vp)
+        for spec in specs:
+            os.makedirs(os.path.join(repo, cp.package_path(spec, ctx), "bin"))
+        cp.write_view_setup(view, "/cvmfs/r/" + vp, env)
+        out = subprocess.run(["bash", "-c", 'cd / && . "%s/setup.sh" && '
+                              'echo "$ROOTSYS|$ZLIB_ROOT|$ROOT_PLUGIN_PATH"' % view],
+                             capture_output=True, text=True).stdout.strip()
+        pkgs = os.path.join(repo, "g/el9-gcc15-opt")
+        self.assertEqual(out.split("|"), [pkgs + "/ROOT/6.36-dev-Mon", pkgs + "/zlib/1.3-1",
+                                          pkgs + "/ROOT/6.36-dev-Mon/etc/plugins"])
 
     def test_view_setup_guards_follow_links_as_the_file_system(self):
         import bits.cvmfs.publish as cp

@@ -173,7 +173,7 @@ def resolve_publish_templates(args, defaults_meta, branch_basename):
   # recipe prefix is only a local-dev fallback. The recipe still owns the LAYOUT.
   from bits.cvmfs.layout import (
       resolve_cvmfs_templates, resolve_release, path_release, bake_release,
-      resolve_day, bake_day, bake_variables)
+      resolve_day, bake_day, bake_variables, nightly_slot_gap)
   args.cvmfsTemplates = resolve_cvmfs_templates(
       defaults_meta, os.environ.get("BITS_CVMFS_PREFIX") or None)
 
@@ -186,11 +186,11 @@ def resolve_publish_templates(args, defaults_meta, branch_basename):
   # {family}/{pkg}/{tag}/{platform} stay as tokens (resolved per package).
   if args.cvmfsTemplates:
     _release_path = path_release(resolve_release(defaults_meta, branch_basename))
-
     # {day} is a nightly deploy-path slot (layout-only: never hashed, never in the
     # store or manifest key). Resolve it only when a template actually uses it, so
     # non-nightly builds stay byte-identical. Frozen on args for the whole run.
-    _tmpl_keys = ("path", "packages", "views", "modules", "shared", "prefix", "user_prefix")
+    _tmpl_keys = ("path", "packages", "views", "modules", "shared", "prefix", "user_prefix",
+                  "nightly_path")
     _has_day = any("{day}" in (args.cvmfsTemplates.get(_k) or "") for _k in _tmpl_keys)
     _day_override = getattr(args, "day", None)
     _day = resolve_day(defaults_meta, _day_override) if _has_day else None
@@ -202,6 +202,9 @@ def resolve_publish_templates(args, defaults_meta, branch_basename):
         warning("{day} path slot auto-filled to %r (UTC weekday). For a reserved "
                 "build (bits cvmfs-path then build) pass --day explicitly so the "
                 "reserve and publish agree across a UTC midnight.", _day)
+    _gap = nightly_slot_gap(args.cvmfsTemplates.get("nightly_path"), _release_path, _day)
+    die_on_error(bool(_gap), "system: nightly: path names %s, but it has no value: pass "
+                 "--set release=... and --day ..." % _gap)
     for _k in _tmpl_keys:
       if args.cvmfsTemplates.get(_k):
         _t = bake_release(args.cvmfsTemplates[_k], _release_path)
