@@ -953,6 +953,19 @@ class AfterRecipeTest(unittest.TestCase):
         self.assertEqual(matched[1], "    CMake Error at a.cmake:9 (message):")
         self.assertEqual(matched[2:], ["      reason %d" % i for i in range(CMAKE_MESSAGE_LINES)])
 
+    def test_errors_without_an_error_colon_are_matched(self):
+        from bits.build.failure import _ERROR_PATTERNS
+        for line in ["FAILED: src/foo.o",
+                     "Segmentation fault (core dumped)",
+                     "error[E0425]: cannot find value `x` in this scope",
+                     "tar: x: Cannot write: No space left on device",
+                     "python3: foo.c:12: main: Assertion `x > 0' failed."]:
+            self.assertTrue(_ERROR_PATTERNS.search(line), line)
+        for line in ["-- Performing Test HAVE_FOO - Failed",
+                     "[12/900] Building CXX object src/failed_jobs.cc.o",
+                     "100% tests passed, 0 tests failed out of 12"]:
+            self.assertFalse(_ERROR_PATTERNS.search(line), line)
+
     def test_a_cut_at_a_line_start_keeps_that_line(self):
         from bits.build.failure import _log_tail
         with tempfile.NamedTemporaryFile("wb", suffix=".log") as log:

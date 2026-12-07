@@ -40,7 +40,12 @@ _ERROR_PATTERNS = re.compile(
     r"recipe for target|"
     r"Could NOT find|"                # cmake find_package failure reason
     r"missing: |"                     # cmake "(missing: VAR ...)" detail
-    r"Configuring incomplete"         # cmake configure summary
+    r"Configuring incomplete|"        # cmake configure summary
+    r"^(?-i:FAILED): |"               # ninja: the target that failed
+    r"error\[E[0-9]+\]|"              # rustc
+    r"Segmentation fault|"
+    r"No space left on device|"
+    r"Assertion .* failed"            # C assert()
     r")"
 )
 
