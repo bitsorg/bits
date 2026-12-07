@@ -2248,10 +2248,20 @@ and `LCG_generators_<platform>.txt` under `--out` (all packages go into the exte
 file; the generators file is a placeholder, written because AtlasLCG requires both). `bits overlay` with no format
 lists the available formats.
 
+It also writes `LCG_<num><postfix>/lcg_<platform>.info`, and with `--build-view` the same
+file as `lcg.info` next to the view's `setup.sh`. It is JSON and says what the stack holds
+and how it was built, without running bits: the `release`, `platform`, `architecture` and
+`created_at`; the `bits_version`, `config_commit` and `providers` (each `name`, `commit`,
+`remote_url`, e.g. lcg.bits) of the build; and per package its `name`, `version`,
+`revision`, `hash`, install `dir`, runtime `deps` and the `bits_version` that built it,
+plus `outcome` and `completed_at` when the build manifest has this build of it. The build
+commits come from the build manifest (`--manifest`); without one, or with one of another
+architecture, they are empty and a warning says so.
+
 ```bash
 bits overlay lcg -a ARCH --platform PLATFORM --version-number N \
                  [--postfix P] [--out DIR] [--build-view DIR] [-w DIR] [--closure META]
-                 [--add NAME=DIR]... [--entries FILE]
+                 [--add NAME=DIR]... [--entries FILE] [--manifest FILE]
 ```
 
 | Option | Description |
@@ -2265,6 +2275,7 @@ bits overlay lcg -a ARCH --platform PLATFORM --version-number N \
 | `--closure META` | List only the packages of the dependency closure in META, a `.meta.json` (the view package passes its own), at their versions; without it every package of the arch subtree is listed. |
 | `--add NAME=DIR` | Also take the package installed in DIR, which the scan does not cover (for instance a toolchain under another architecture); it replaces a scanned package of that name, and `--closure` does not filter it. Repeatable. |
 | `--entries FILE` | Also write FILE, a JSON list with one record per listed package: its `name`, manifest `line`, `pkg`, `version`, `revision`, `tag`, `family`, `arch` and its own CVMFS `templates`. A recipe uses it to rewrite the manifest when the packages are published. |
+| `--manifest FILE` | Build manifest to take the build commits of `lcg.info` from (default: `<work-dir>/MANIFESTS/bits-manifest-latest.json`, if it exists). A FILE that cannot be read is an error. |
 | `--build-view DIR` | Also build the merged symlink view of the closure in DIR, with a `setup.sh` that collapses `PATH`/`LD_LIBRARY_PATH`/… onto it (no lcgcmake `create_lcg_view` needed). |
 | `--lib-path-var VAR` | Loader path variable for that `setup.sh` (default `LD_LIBRARY_PATH`; use `DYLD_LIBRARY_PATH` on macOS). |
 

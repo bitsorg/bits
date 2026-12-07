@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** `bits overlay lcg` also writes `lcg_<platform>.info` next to `LCG_externals_<platform>.txt` (and `lcg.info` next to the view's `setup.sh` with `--build-view`): JSON with every package's version, revision, hash, install directory and dependencies, and the bits, config and provider (lcg.bits) commits of the build, from the build manifest (`--manifest`, default the work dir's latest). An installed stack says how it was built.
 - **[Improvement]** `bits build` progress: the first line of a package being compiled reads `Starting build` (`Starting build container` with `--docker`), not `Building`, whose `done` came before configuring and compiling and read as the build having finished.
 - **[Fix]** `relocate-me.sh` skips a symbolic link listed in a package's `.bits-relocate` (a tarball built before links were left out of it), as `bits cvmfs publish` already did: on macOS, `sed` refused to edit it and the relocation stopped; on Linux the link was replaced by a relocated copy of its target.
 - **[Change]** The example Jinja templates of the templating plugin are in the package, `src/bits/templates/` (were `templates/`), so a pip install has them too.

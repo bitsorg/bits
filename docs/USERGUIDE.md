@@ -753,7 +753,7 @@ Git tags are pinned to their commit; branches are reported as moving and never p
 
 ### Produce an LCG release view
 
-`bits overlay lcg` writes an lcgcmake-style LCG release over a built closure: `LCG_<num><postfix>/LCG_externals_<platform>.txt` (plus an `LCG_generators_<platform>.txt` placeholder) under `--out`. With `--build-view DIR` it also builds a merged symlink-farm view in DIR, with a `setup.sh` that puts the view on `PATH`, `LD_LIBRARY_PATH` and friends:
+`bits overlay lcg` writes an lcgcmake-style LCG release over a built closure: `LCG_<num><postfix>/LCG_externals_<platform>.txt` (plus an `LCG_generators_<platform>.txt` placeholder) under `--out`, and `lcg_<platform>.info`, which lists every package with its version, hash and install directory and the bits and lcg.bits commits of the build. With `--build-view DIR` it also builds a merged symlink-farm view in DIR, with a `setup.sh` that puts the view on `PATH`, `LD_LIBRARY_PATH` and friends, and the same `lcg.info` next to it:
 
 ```bash
 bits overlay lcg -a x86_64-el9-gcc15 --platform x86_64-el9-gcc15-opt \
