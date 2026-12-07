@@ -428,11 +428,15 @@ class _CreateOnlyWriter(_StoreWriter):
     def get_key(self, key):
         return self.s3.objects.get(key)
 
-    def put_key(self, key, data):
+    def put_key(self, key, data, expire_days=None):
         if key in self.s3.objects:
             return False
         self.s3.objects[key] = data
+        if expire_days:
+            self.expire[key] = expire_days
         return True
+
+    expire = None                                     # key -> expire_days, set by a test
 
 
 class TestPublishOnceAndConcurrently(unittest.TestCase):
@@ -560,6 +564,28 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
         self.assertLess(len(w.tarballs), 4)                           # not all twelve
         self.assertEqual([k for k in self.s3.objects if k.startswith("MANIFESTS/")], [])
 
+    def test_a_nightlys_build_and_bom_expire(self):
+        """system: nightly: expire_after: its packages and the BOMs listing them expire."""
+        self.manifest["cvmfs_templates"] = {"nightly_packages": ["P3"], "nightly_expire_days": 8}
+        with open(self.man_path, "w") as fh:
+            json.dump(self.manifest, fh)
+        w = _CreateOnlyWriter(self.s3)
+        w.expire, seen = {}, []
+        upload = w.upload_symlinks_and_tarball
+        w.upload_symlinks_and_tarball = lambda spec: (seen.append(spec), upload(spec))
+        self._publish(w)
+        self.assertEqual({s["package"]: s.get("store_expire_days") for s in seen if s["package"] in ("P2", "P3")},
+                         {"P2": None, "P3": 8})
+        boms = [k for k in self.s3.objects if k.startswith("MANIFESTS/") and k.endswith(ARCH + ".json")]
+        self.assertTrue(boms)
+        self.assertEqual(w.expire, {k: 8 for k in boms})            # the BOMs, not the record
+
+    def test_without_nightly_nothing_expires(self):
+        w = _CreateOnlyWriter(self.s3)
+        w.expire = {}
+        self._publish(w)
+        self.assertEqual(w.expire, {})
+
     def test_a_pipelines_bom_is_named_for_it(self):
         self._publish(_StoreWriter(self.s3))                      # the bucket, with its keys
         self.assertTrue(self._boms())
@@ -597,7 +623,7 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
 
     def test_through_bits_store_a_bom_name_taken_fails_the_publish(self):
         w = _CreateOnlyWriter(self.s3)
-        w.put_key = lambda key, data: False                        # bits-store keeps another
+        w.put_key = lambda key, data, expire_days=None: False      # bits-store keeps another
         with self.assertRaisesRegex(BitsError, "BOM upload failed for architecture"):
             self._publish(w)
 

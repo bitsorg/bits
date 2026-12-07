@@ -421,6 +421,24 @@ class BitsStoreWriteTest(StandIn):
     self.assertTrue(self.writer().writestore_has_tarball(spec))
     self.assertFalse(self.store().writestore_has_tarball(spec))     # not a write store
 
+  def test_a_nightlys_build_expires_not_its_marker(self):
+    self.writer().upload_symlinks_and_tarball(self.built(store_expire_days=8))
+    bodies = {up["path"]: up["body"] for up in Store.staged.values()}
+    self.assertEqual(bodies["/store/%s/%s" % (ARCH, H1)].get("expire_days"), 8)
+    self.assertNotIn("expire_days", bodies["/" + self.marker()])
+    self.writer().put_key("MANIFESTS/x/bom.json", b"{}", expire_days=8)
+    self.writer().put_key("MANIFESTS/x/other.json", b"{}")
+    bodies = {up["path"]: up["body"] for up in Store.staged.values()}
+    self.assertEqual(bodies["/MANIFESTS/x/bom.json"].get("expire_days"), 8)
+    self.assertNotIn("expire_days", bodies["/MANIFESTS/x/other.json"])
+
+  def test_an_old_store_refusing_the_expiry_is_named(self):
+    with patch.object(BitsStoreSync, "_ask", return_value=MagicMock(status_code=400, content=b"{}", text="{\"error\": \"bad-request\"}")):
+      with self.assertRaisesRegex(StoreWriteError, "bad-request.*expire_days"):
+        self.writer().put_key("MANIFESTS/x/bom.json", b"{}", expire_days=8)
+      with self.assertRaisesRegex(StoreWriteError, "HTTP 400"):
+        self.writer().put_key("MANIFESTS/x/bom.json", b"{}")
+
   def test_writes_keep_the_token_reads_dropped(self):
     w = self.writer()
     w.token = None                                    # as when a read was refused

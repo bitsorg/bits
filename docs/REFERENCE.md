@@ -2463,6 +2463,7 @@ system:
   nightly:
     packages: [ROOT]
     path: "{prefix}/{arch}/Packages/{pkg}/{version}-{release}-{day}"
+    expire_after: 8d       # optional: the store deletes their builds 8 days later
 ```
 
 Only the listed packages go to `path` (e.g. `Packages/ROOT/master-dev-Mon`); the
@@ -2474,6 +2475,13 @@ there): the view's `setup.sh` sets its environment, pointing at its slot. Publis
 into a slot that holds last week's build needs `--replace-on-conflict` (bits-console:
 the schedule's *Replace a package at the same path*). A group with a release view
 (`cvmfs_releases_template`) still gets a release link per revision for it.
+
+With `expire_after` (`1d` to `366d`), uploading to bits-store asks it to delete those
+packages' builds, and the BOMs that list one, that many days later (bits-store with
+`expire` on). A build a common manifest lists stays, and one a later build reused stays
+while that build's BOM does. Their dependencies and revision markers stay. Only uploads
+to bits-store carry the expiry; other stores ignore `expire_after`. A bits-store older than 2026-12-07 refuses such an upload: update
+it first.
 
 When a `cvmfs_packages_template` is set, each package upload carries its target
 path and build hash, so cvmfs-prepub

@@ -747,6 +747,22 @@ class MarkInStoreTest(unittest.TestCase):
         helper.upload_symlinks_and_tarball.assert_called_once()
         return os.path.exists(os.path.join(d, ".in-store"))
 
+    def test_a_nightly_package_is_uploaded_to_expire(self):
+        from bits.build import run as build
+        wd = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, wd, True)
+        templates = {"nightly_packages": ["ROOT"], "nightly_expire_days": 8}
+        for pkg, days in (("ROOT", 8), ("zlib", None)):
+            spec = {"package": pkg, "version": "1", "revision": "1", "hash": "ab" + "c" * 38,
+                    "requires": [], "full_requires": [], "full_runtime_requires": []}
+            args = Namespace(workDir=wd, architecture=ARCH, manifest=None, aggressiveCleanup=False,
+                             storeIntegrity=False, cvmfsTemplates=templates)
+            helper = MagicMock(write_store="")
+            with patch.object(build, "create_dist_links"), patch.object(build, "package_info"), \
+                 patch("bits.cleanup.touch_sentinel"):
+                build.final_sync(spec, {pkg: spec}, args, helper)
+            self.assertEqual(helper.upload_symlinks_and_tarball.call_args[0][0].get("store_expire_days"), days)
+
     def test_the_sentinel_stands_beside_the_install_tree(self):
         # A shared family package's sentinel: share/externals/A/1-1, not <build arch>/A/1-1.
         # NEGATIVE CONTROL: pass args.architecture and no family and this fails.

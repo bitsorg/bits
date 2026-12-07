@@ -904,6 +904,8 @@ def final_sync(spec, specs, args, sync_helper):
       package_info("%s: not uploaded (redistributable: %s)", package_label(spec),
                    spec.get("redistributable"))
   elif not spec["revision"].startswith("local") and not is_virtual_package(spec):
+    from bits.cvmfs.layout import set_store_expiry
+    set_store_expiry(spec, getattr(args, "cvmfsTemplates", None))
     stored = sync_helper.upload_symlinks_and_tarball(spec) is not False   # False: kept here
     if stored and getattr(sync_helper, "write_store", ""):  # the store has it: prune may drop the local copy
       from bits.cleanup import mark_in_store

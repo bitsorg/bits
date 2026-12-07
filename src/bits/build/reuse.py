@@ -121,6 +121,8 @@ def handle_already_installed(spec, args, work_dir, build_workdir, sync_helper, h
         # store hiccup (expired creds / transient network) must NOT fail an
         # otherwise-complete package, unlike a freshly built one in final_sync.
         try:
+          from bits.cvmfs.layout import set_store_expiry
+          set_store_expiry(spec, getattr(args, "cvmfsTemplates", None))
           sync_helper.upload_symlinks_and_tarball(spec)
           package_info("%s: uploaded from local cache", package_label(spec))
         except Exception as exc:

@@ -505,7 +505,26 @@ def resolve_cvmfs_templates(defaults_meta, injected_prefix=None):
   if n_path:
     out["nightly_path"] = n_path
     out["nightly_packages"] = sorted(str(p) for p in n_pkgs)
+  if "expire_after" in nightly:
+    days = re.fullmatch(r"([1-9][0-9]*)d", str(nightly["expire_after"]))
+    die_on_error(not days or int(days.group(1)) > 366 or not n_pkgs,
+                 "system: nightly: expire_after is a number of days, 1d to 366d, with packages")
+    out["nightly_expire_days"] = int(days.group(1))
   return out
+
+
+def nightly_expire_days(package, templates):
+  """The days the store keeps *package*'s uploads (system: nightly: expire_after),
+  None when it keeps them."""
+  t = templates or {}
+  return t.get("nightly_expire_days") if package in (t.get("nightly_packages") or ()) else None
+
+
+def set_store_expiry(spec, templates):
+  """Mark a nightly package's *spec* for upload with its expiry (store_expire_days)."""
+  days = nightly_expire_days(spec["package"], templates)
+  if days:
+    spec["store_expire_days"] = days
 
 
 def nightly_slot_gap(template, release, day):

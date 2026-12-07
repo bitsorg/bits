@@ -62,7 +62,8 @@ fields as additive and key off ``schema_version``.
       "system_packages":   [str],       # taken from the system, not built (v4+)
       "system_package_info": {name: {"version": str, "references": [str], "sbom": "tool"?}},
                                         # their versions, when their checks said (v4+)
-      "cvmfs_templates":   {str: str},  # this build's CVMFS layout (optional);
+      "cvmfs_templates":   {str: str},  # this build's CVMFS layout (optional; nightly_packages
+                                        # a list, nightly_expire_days a number);
                                         # bits cvmfs publish uses it for all packages
       "providers":         [ProviderEntry],
       "packages":          [PackageEntry]

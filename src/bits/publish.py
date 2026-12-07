@@ -397,6 +397,8 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
   write_store = store_url if str(store_url).startswith("bits-store+") else _normalize_s3_store(store_url)
 
   from bits.utilities import tarball_name
+  from bits.cvmfs.layout import nightly_expire_days, set_store_expiry
+  templates = manifest_doc.get("cvmfs_templates") if manifest_doc else None
 
   def _store_tarball(arch, entry):
     """The local store tarball for *entry*, chosen by NAME — not by glob order.
@@ -485,8 +487,9 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
       continue
     if arch not in writers:
       writers[arch] = remote_from_url(write_store, write_store, arch, work_dir)
-    jobs.append((n, e, arch, tar, {"package": pkg, "version": e.get("version"),
-                                   "revision": e.get("revision"), "hash": h}))
+    job_spec = {"package": pkg, "version": e.get("version"), "revision": e.get("revision"), "hash": h}
+    set_store_expiry(job_spec, templates)
+    jobs.append((n, e, arch, tar, job_spec))
 
   if jobs and reuse_pipeline_bom:
     from bits.provenance import build_id_from_manifest
@@ -607,8 +610,11 @@ def _publish_from_manifest(architecture, work_dir, store_url, parser, manifest=N
             if not _create_only:
               w.s3.upload_file(tmp, w.write_store, key)
             else:
+              # a nightly's BOM goes with its build: nothing left to trace
+              days = max([nightly_expire_days(p.get("package"), templates) or 0
+                          for p in doc["packages"]] or [0])
               with open(tmp, "rb") as _fh:
-                if not w.put_key(key, _fh.read()):
+                if not w.put_key(key, _fh.read(), expire_days=days or None):
                   raise RuntimeError("%s is there already" % key)
             info("Manifest (minimal BOM, %d pkgs, %s, build_id=%s) -> %s/%s",
                  len(doc["packages"]), _arch, build_id, w.write_store, key)

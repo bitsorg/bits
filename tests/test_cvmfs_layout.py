@@ -568,6 +568,21 @@ class NightlyTemplatesTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 RT({"system": dict(sysm, nightly=bad)})
 
+    def test_expire_after(self):
+        from bits.cvmfs.layout import nightly_expire_days
+        sysm = {"prefix": "/cvmfs/g", "cvmfs_packages_template": "{prefix}/{pkg}/{tag}"}
+        nightly = {"packages": ["ROOT"], "path": "{prefix}/{pkg}/{version}-{day}"}
+        out = RT({"system": dict(sysm, nightly=dict(nightly, expire_after="8d"))})
+        self.assertEqual(out["nightly_expire_days"], 8)
+        self.assertEqual((nightly_expire_days("ROOT", out), nightly_expire_days("zlib", out)), (8, None))
+        self.assertIsNone(nightly_expire_days("ROOT", RT({"system": dict(sysm, nightly=nightly)})))
+        self.assertIsNone(nightly_expire_days("ROOT", None))
+        for bad in ("8", "0d", "367d", "8h", 8, "-1d", 0, None, False, ""):
+            with self.assertRaises(SystemExit):
+                RT({"system": dict(sysm, nightly=dict(nightly, expire_after=bad))})
+        with self.assertRaises(SystemExit):                       # with packages only
+            RT({"system": dict(sysm, nightly={"expire_after": "8d"})})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -330,9 +330,9 @@ class BitsStoreSync(RemoteSync):
         debug("%s: %s", key, exc)
     raise StoreWriteError("%s: the store did not answer" % url)
 
-  def put_key(self, key, data):
+  def put_key(self, key, data, expire_days=None):
     """*data* as the object *key*: True when written, False when the name is taken."""
-    return self._upload("%s/%s" % (self.root, key), data=data) is not None
+    return self._upload("%s/%s" % (self.root, key), data=data, expire_days=expire_days) is not None
 
   def _area(self, spec):
     """Where *spec*'s build goes: the store, or /restricted when it may not be redistributed."""
@@ -360,7 +360,7 @@ class BitsStoreSync(RemoteSync):
     try:
       self.write_rev_marker(spec, arch)     # refused for a restricted build: kept here, as below
       sha = None if self._find_in(base, "HEAD", arch, spec["hash"], write=True)[0] else \
-          self._upload(url, path, name=name)
+          self._upload(url, path, name=name, expire_days=spec.get("store_expire_days"))
     except StoreWriteError as exc:
       if base != self.restricted:
         raise
@@ -396,9 +396,10 @@ class BitsStoreSync(RemoteSync):
     die_on_error(bool(fixed and recorded) and recorded != spec["hash"],
                rev_index.fixed_label_taken(spec["package"], spec["version"], rev, recorded, spec["hash"]))
 
-  def _upload(self, url, path=None, data=None, name=None):
+  def _upload(self, url, path=None, data=None, name=None, expire_days=None):
     """*path*'s bytes (or *data*) to *url* through bits-store: their "sha256:<hex>"
-    once stored, None when the name or hash holds a file already."""
+    once stored, None when the name or hash holds a file already. With *expire_days*
+    the store deletes it that many days later (a nightly's)."""
     size = len(data) if data is not None else os.path.getsize(path)
     parts = size > ONE_PUT
     sha, md5, part_md5 = _checksums(path, data, PART if parts else 0)
@@ -406,9 +407,14 @@ class BitsStoreSync(RemoteSync):
     start.update({"part_size": PART, "part_md5": part_md5} if parts else {"md5": md5})
     if name:
       start["name"] = name
+    if expire_days:
+      start["expire_days"] = int(expire_days)
     r = self._ask("POST", url + "?uploads", body=start)
     if r is not None and r.status_code == 409:
       return None
+    if expire_days and r is not None and r.status_code == 400:
+      raise StoreWriteError("%s: HTTP 400 %s (with expire_days, from system: nightly: expire_after, "
+                            "which a bits-store older than 2026-12-07 refuses)" % (url, r.text[:200]))
     answer = _json(r, 201, url)
     puts = answer.get("parts") or [answer]
 

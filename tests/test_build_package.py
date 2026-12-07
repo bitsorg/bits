@@ -466,6 +466,20 @@ class TestInstalled(Settled):
     self.assertIs(build_reuse.use_installed_or_clear(spec, self.args, self.work, self.work, self.store), True)
     self.assertTrue(os.path.isdir(path))
 
+  def test_a_nightly_package_uploaded_from_here_expires(self):
+    spec = self.spec()
+    path = self.installed(spec, self.HASH)
+    self.args.cvmfsTemplates = {"nightly_packages": [spec["package"]], "nightly_expire_days": 8}
+    store = mock.Mock(write_store="bits-store+https://s/store", writestore_has_tarball=mock.Mock(return_value=False))
+    tar = os.path.join(self.work, build_reuse.resolve_store_path("arch", self.HASH),
+                       build_reuse.tarball_name(spec, "arch"))
+    os.makedirs(os.path.dirname(tar))
+    open(tar, "w").close()
+    with mock.patch("bits.store.sync.may_upload", return_value=True), \
+         mock.patch.object(build_reuse, "effective_arch", return_value="arch"):
+      build_reuse.handle_already_installed(spec, self.args, self.work, self.work, store, path)
+    self.assertEqual(store.upload_symlinks_and_tarball.call_args[0][0].get("store_expire_days"), 8)
+
   def test_another_hash_is_not_it_and_is_removed(self):
     spec = self.spec()
     path = self.installed(spec, "f" * 40)
