@@ -111,6 +111,40 @@ class CDashTest(unittest.TestCase):
     self.assertIn("Project does not exist", str(warning.call_args))
     self.assertEqual(len(self.server.puts), 1)      # stops at the first refused part
 
+  def test_a_stop_after_a_package_failure_keeps_both(self):
+    # A real error that stops bits after a package failed is not lost.
+    cdash.note_failure("ROOT", "6.32.0", None, "boom")
+    cdash.submit(self.args(), 1796550000, ValueError("disk full"))
+    texts = [e.findtext("Text") for e in ET.fromstring(self.parts()["Build.xml"][1]).findall("Build/Error")]
+    self.assertEqual(texts, ["BUILD FAILED: ROOT@6.32.0", "bits build stopped: ValueError: disk full"])
+
+  def test_a_plain_failure_exit_adds_no_extra_error(self):
+    # SystemExit(1) is just the failure's exit code, not a second reason.
+    cdash.note_failure("ROOT", "6.32.0", None, "boom")
+    cdash.submit(self.args(), 1796550000, SystemExit(1))
+    texts = [e.findtext("Text") for e in ET.fromstring(self.parts()["Build.xml"][1]).findall("Build/Error")]
+    self.assertEqual(texts, ["BUILD FAILED: ROOT@6.32.0"])
+
+  def test_the_total_upload_is_capped(self):
+    for i, n in enumerate((40, 40)):
+      p = os.path.join(self.work, "log%d" % i)
+      with open(p, "wb") as fh:
+        fh.write(b"y" * n)
+      cdash.note_failure("pkg%d" % i, "1.0", p, "e")
+    with patch.object(cdash, "UPLOAD_TOTAL", 50), patch.object(cdash, "warning") as warning:
+      cdash.submit(self.args(), 1796550000, SystemExit(1))
+    files = ET.fromstring(self.parts()["Upload.xml"][1]).findall("Upload/File")
+    self.assertEqual([f.get("filename") for f in files], ["pkg0-1.0-build.log"])  # the second is over the cap
+    self.assertIn("not uploaded", str(warning.call_args))
+
+  def test_the_warning_hides_the_url_query(self):
+    self.server.reply = b"<cdash><status>ERROR</status><message>no</message></cdash>"
+    url = "http://127.0.0.1:%d/submit.php?project=Bits&token=SECRET" % self.server.server_port
+    with patch.object(cdash, "warning") as warning:
+      cdash.submit(self.args(cdash=url), 1796550000)
+    self.assertNotIn("SECRET", str(warning.call_args))
+    self.assertNotIn("token", str(warning.call_args))
+
 
 if __name__ == "__main__":
   unittest.main()

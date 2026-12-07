@@ -375,7 +375,7 @@ bits build --cdash 'https://cdash.cern.ch/submit.php?project=Bits' \
            --cdash-group dev4 --cdash-build-name "ROOT-dev4-$ARCH" ROOT
 ```
 
-Nothing is submitted without `--cdash`. See [bits build: reporting to CDash](REFERENCE.md#bits-build-reporting-to-cdash).
+Nothing is submitted without `--cdash`. Each failed package's log (its last 16 MiB) is uploaded in full, so anyone who can see the project can read it — do not point `--cdash` at a public project for builds whose logs may carry secrets. See [bits build: reporting to CDash](REFERENCE.md#bits-build-reporting-to-cdash).
 
 ## Disk space and deployments
 

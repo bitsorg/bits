@@ -23,9 +23,11 @@ from bits import __version__
 from bits.log import info, warning
 
 ATTEMPTS = 3
-RETRY_DELAY = 10     # seconds between attempts
-TIMEOUT = 120        # seconds per request
-LOG_BYTES = 16 << 20  # what is uploaded of a failed package's log, from its end
+RETRY_DELAY = 5       # seconds between attempts
+TIMEOUT = 30         # seconds per request
+TIME_BUDGET = 120    # seconds for the whole submission: a CDash outage cannot hold bits
+LOG_BYTES = 16 << 20    # what is uploaded of a failed package's log, from its end
+UPLOAD_TOTAL = 64 << 20  # cap on the combined uploaded logs, so many failures do not OOM
 
 _lock = threading.Lock()
 _failures = []       # (package, version, log path or None, excerpt), in the order they failed
@@ -68,7 +70,7 @@ def build_xml(site, build_name, stamp, command, started, ended, failures, stop_r
              (excerpt + "\n" if excerpt else "")
              + ("See also\n  %s\n" % log if log else "No log: the build stopped before its recipe started.\n"))
             for p, v, log, excerpt in failures]
-  if stop_reason and not failures:
+  if stop_reason:
     errors.append((stop_reason, ""))
   out = [_site_open(site, build_name, stamp, full=True), "\t<Build>\n",
          "\t\t<StartDateTime>%s</StartDateTime>\n" % _date(started),
@@ -117,21 +119,41 @@ def _log_end(path):
     return f.read()
 
 
-def put(url, site, build_name, stamp, part, body):
+def _redact(url):
+  """*url* without its query, so a token in submit.php?... stays out of the logs.
+  Never raises and never falls back to the raw URL: this runs inside a log call on
+  the build's never-fail path, and the query is exactly what must not leak."""
+  try:
+    p = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path, "", ""))
+  except Exception:  # pylint: disable=broad-except
+    return "the CDash URL"
+
+
+def put(url, site, build_name, stamp, part, body, deadline=None):
   """PUT one part (Build, Notes, …) to CDash's submit.php at *url*, as ctest does.
-  Raises RuntimeError with what went wrong after ATTEMPTS tries."""
+  Raises RuntimeError after ATTEMPTS tries, or once *deadline* (a time.monotonic()
+  value) has passed, so an outage cannot hold the build past the time budget."""
   query = urllib.parse.urlencode({
     "FileName": "%s___%s___%s___XML___%s.xml" % (site, build_name, stamp, part),
     "build": build_name, "site": site, "stamp": stamp,
-    "MD5": hashlib.md5(body).hexdigest()})
+    "MD5": hashlib.md5(body, usedforsecurity=False).hexdigest()})
   req = urllib.request.Request(url + ("&" if "?" in url else "?") + query, data=body,
                                method="PUT", headers={"Content-Type": "text/xml"})
   why = ""
   for attempt in range(ATTEMPTS):
+    remaining = None if deadline is None else deadline - time.monotonic()
+    if remaining is not None and remaining <= 0:
+      why = why or "the submission time budget ran out"
+      break
     if attempt:
-      time.sleep(RETRY_DELAY)
+      time.sleep(min(RETRY_DELAY, remaining) if remaining is not None else RETRY_DELAY)
+      remaining = None if deadline is None else deadline - time.monotonic()
+      if remaining is not None and remaining <= 0:
+        why = why or "the submission time budget ran out"
+        break
     try:
-      with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+      with urllib.request.urlopen(req, timeout=TIMEOUT if remaining is None else min(TIMEOUT, remaining)) as resp:
         reply = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
       why = "HTTP %d %s" % (exc.code, exc.reason)
@@ -174,25 +196,42 @@ def submit(args, started, error=None):
     ended = time.time()
     with _lock:
       failures = list(_failures)
-    parts = [("Build", build_xml(site, build_name, stamp, command, started, ended, failures,
-                                 _stop_reason(error) if error is not None else None))]
+    if error is None:
+      stop = None
+    elif isinstance(error, SystemExit):
+      # The normal exit on a package failure is not a separate reason; a stop
+      # before any package failed still needs saying.
+      stop = None if failures else _stop_reason(error)
+    else:
+      stop = _stop_reason(error)   # a real exception: keep it even when packages also failed
+    parts = [("Build", build_xml(site, build_name, stamp, command, started, ended, failures, stop))]
     manifest = getattr(args, "manifest", None)
     if manifest is not None and os.path.isfile(manifest.path):
       with open(manifest.path, encoding="utf-8", errors="replace") as f:
         parts.append(("Notes", notes_xml(site, build_name, stamp, [(manifest.path, f.read())], ended)))
-    files = []
+    files, total, omitted = [], 0, 0
     for p, v, log, _ in failures:
       if not log:
         continue
       try:
-        files.append((_log_name(p, v), _log_end(log)))
+        data = _log_end(log)
       except OSError as exc:
         warning("CDash: not uploading the log of %s: %s", p, exc)
+        continue
+      if total + len(data) > UPLOAD_TOTAL:
+        omitted += 1
+        continue
+      total += len(data)
+      files.append((_log_name(p, v), data))
+    if omitted:
+      warning("CDash: %d failed package log(s) not uploaded (over the %d MiB total cap)",
+              omitted, UPLOAD_TOTAL >> 20)
     if files:
       parts.append(("Upload", upload_xml(site, build_name, stamp, files, ended)))
     parts.append(("Done", done_xml(ended)))
+    deadline = time.monotonic() + TIME_BUDGET
     for part, body in parts:
-      put(url, site, build_name, stamp, part, body)
-    info("CDash: submitted build %s (site %s, group %s) to %s", build_name, site, group, url)
+      put(url, site, build_name, stamp, part, body, deadline=deadline)
+    info("CDash: submitted build %s (site %s, group %s) to %s", build_name, site, group, _redact(url))
   except Exception as exc:  # pylint: disable=broad-except  # a report never fails the build
-    warning("CDash: could not submit the build to %s: %s", url, exc)
+    warning("CDash: could not submit the build to %s: %s", _redact(url), exc)

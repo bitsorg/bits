@@ -58,6 +58,5 @@ class FailureReportTest(unittest.TestCase):
     self.assertEqual(note.call_args[0][:3], ("zlib", "v1.3.1", None))   # no recipe ran: no log
 
 
-
 if __name__ == "__main__":
   unittest.main()

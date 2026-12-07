@@ -34,7 +34,7 @@ BROAD = {
   "build/reuse_symlinks.py": 3, "build/revision.py": 2, "build/run.py": 18, "build/sandbox.py": 1,
   "build/scheduling/memory.py": 5, "build/scheduling/nice_ladder.py": 3,
   "build/scheduling/scheduler.py": 3, "build/stats.py": 1, "build/test_results.py": 1,
-  "build/trusted_reuse.py": 5, "build/workarea.py": 4, "cdash.py": 1, "cleanup.py": 2, "cli.py": 2,
+  "build/trusted_reuse.py": 5, "build/workarea.py": 4, "cdash.py": 2, "cleanup.py": 2, "cli.py": 2,
   "commands/checksums.py": 1, "commands/deps.py": 1, "commands/doctor/checks.py": 5,
   "commands/doctor/setup.py": 1, "commands/init.py": 1, "commands/sign.py": 1,
   "commands/status.py": 4, "commands/upgrade.py": 2, "commands/verify.py": 1,
