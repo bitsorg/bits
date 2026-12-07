@@ -920,6 +920,39 @@ class AfterRecipeTest(unittest.TestCase):
             self.assertLessEqual(sum(len(ln) for ln in lines), 1000)    # its end only
             self.assertTrue(all(call.args[1] == "rb" for call in opened.call_args_list))
 
+    def test_a_cmake_error_keeps_its_message(self):
+        from bits.build.failure import _extract_error_excerpt
+        with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
+            log.write("-- Found Python3\n"
+                      "  an indented line before any error\n"
+                      "CMake Error at cmake/modules/SearchInstalledSoftware.cmake:1149 (message):\n"
+                      "  Without builtin_jsroot option http and webgui components are not working\n"
+                      "  (second line of the message)\n"
+                      "Call Stack (most recent call first):\n"
+                      "  CMakeLists.txt:313 (include)\n"
+                      "\n"
+                      "-- Configuring incomplete, errors occurred!\n")
+            log.flush()
+            excerpt = _extract_error_excerpt(log.name).splitlines()
+        matched = excerpt[:excerpt.index("  Last 9 lines of log:")]
+        self.assertEqual(matched, [
+            "  Matched error lines (last 4):",
+            "    CMake Error at cmake/modules/SearchInstalledSoftware.cmake:1149 (message):",
+            "      Without builtin_jsroot option http and webgui components are not working",
+            "      (second line of the message)",
+            "    -- Configuring incomplete, errors occurred!"])
+
+    def test_a_long_cmake_message_keeps_the_error_line(self):
+        from bits.build.failure import CMAKE_MESSAGE_LINES, _extract_error_excerpt
+        with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
+            log.write("CMake Error at a.cmake:9 (message):\n"
+                      + "".join("  reason %d\n" % i for i in range(40)) + "\n")
+            log.flush()
+            excerpt = _extract_error_excerpt(log.name).splitlines()
+        matched = excerpt[:excerpt.index("  Last 12 lines of log:")]
+        self.assertEqual(matched[1], "    CMake Error at a.cmake:9 (message):")
+        self.assertEqual(matched[2:], ["      reason %d" % i for i in range(CMAKE_MESSAGE_LINES)])
+
     def test_a_cut_at_a_line_start_keeps_that_line(self):
         from bits.build.failure import _log_tail
         with tempfile.NamedTemporaryFile("wb", suffix=".log") as log:
