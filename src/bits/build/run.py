@@ -340,8 +340,8 @@ def _prefetch_package(spec, sync_helper, work_dir, build_arch, source_arch=None,
     try:
       download(url, None, work_dir, checksum=src_checksum,
                enforce_mode="off", sync_helper=sync_helper,
-               progress=lambda where: package_info("%s: Fetching sources from %s",
-                                                    package_label(spec), where))
+               progress=lambda where: debug("%s: prefetched sources from %s",
+                                            package_label(spec), where))
     except (Exception, SystemExit):  # die_on_error (bad URL) raises SystemExit
       # Prefetch is best-effort: log the error but don't abort.
       debug("Prefetch: error downloading %s for %s (will retry at build time)",

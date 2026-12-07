@@ -266,7 +266,22 @@ class SourceProgressTest(unittest.TestCase):
             download(url, None, tmp, progress=messages.append)
         self.assertEqual(messages, [url])
 
-    def test_prefetch_reports_where_it_fetched_an_archive(self):
+    def test_an_unnamed_hit_from_a_chain_is_not_named_as_all_the_stores(self):
+        # NEGATIVE CONTROL: a helper that says only True, with a multi-store chain,
+        # must not have every store named as the one that had the archive.
+        url = "https://example.com/demo-1.tar.gz"
+        messages = []
+
+        def fetch(url_hash, filename, directory, source):
+            Path(directory, filename).write_bytes(b"cached source archive")
+            return True
+
+        helper = Namespace(remote_store="a,b", fetch_source_from=fetch)
+        with tempfile.TemporaryDirectory() as tmp:
+            download(url, None, tmp, sync_helper=helper, progress=messages.append)
+        self.assertEqual(messages, ["store (unnamed) (source: {})".format(url)])
+
+    def test_prefetch_logs_where_it_fetched_at_debug_not_as_fetching_sources(self):
         spec = {"package": "demo", "version": "1", "hash": "ab12", "is_devel_pkg": True,
                 "sources": ["https://example.com/demo-1.tar.gz"], "_build_progress": (3, 16)}
 
@@ -276,10 +291,12 @@ class SourceProgressTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
              patch("bits.build.download.download", side_effect=fetch), \
              patch("bits.store.sync.source_sync_for", side_effect=lambda s, h: h), \
-             patch("bits.build.run.package_info") as log:
+             patch("bits.build.run.package_info") as info_log, \
+             patch("bits.build.run.debug") as debug_log:
             build._prefetch_package(spec, None, tmp, "slc9_x86-64")
-        log.assert_called_once_with("%s: Fetching sources from %s", "[3/16] demo@1",
-                                    "store cache (source: https://example.com/demo-1.tar.gz)")
+        debug_log.assert_any_call("%s: prefetched sources from %s", "[3/16] demo@1",
+                                  "store cache (source: https://example.com/demo-1.tar.gz)")
+        self.assertFalse(any("Fetching sources" in str(c) for c in info_log.call_args_list))
 
     def test_git_checkout_reports_package_url_and_ref(self):
         from bits.scm.git import Git

@@ -162,9 +162,9 @@ The console shows each package's position in the selected plan and its current
 stage. Source fetching names where the sources come from: the URL or repository
 and ref, the local cache, or the store that had the archive. An archive
 downloaded from its URL after no store had it names the stores asked. An archive
-prefetched in the background is reported when it is fetched, and again as the
-local cache when the package checks it out. Configuration, compilation, and
-installation are reported separately. For example:
+prefetched in the background is reported as the local cache when the package
+checks it out (its prefetch is logged at `--debug`). Configuration, compilation,
+and installation are reported separately. For example:
 
 ```text
 [2/16] zlib@1.3.1: Fetching sources from store https://s3.cern.ch/swift/v1/bits-repo (source: https://zlib.net/zlib-1.3.1.tar.gz)

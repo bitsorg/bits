@@ -695,8 +695,9 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       if sync_helper is not None:
         debug("Trying remote store for source file: %s", filename)
         found = sync_helper.fetch_source_from(url_checksum, filename, download_dir, keyed_url)
-        # Reported once the store has answered, naming the store that had the file.
-        where = found if isinstance(found, str) else store
+        # found is the store that had it, or True when the helper did not say which;
+        # on True, name a single store but never the whole chain (issue #161 review).
+        where = found if isinstance(found, str) else ("" if "," in store else store)
         if progress and exists(real_file):
           progress("store {} (source: {})".format(where or "(unnamed)", source))
 

@@ -645,6 +645,8 @@ class MultiRemoteSync(RemoteSync):
               spec.get("package"), exc)
 
   def fetch_source(self, *args, **kwargs):
+    """The name of the reader that had the archive (truthy), or True/False — the
+    base fetch_source is annotated -> bool; callers only test truthiness."""
     for r in self.readers:
       try:
         if r.fetch_source(*args, **kwargs):
