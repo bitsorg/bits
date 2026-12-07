@@ -3,6 +3,7 @@
 """fetch_tarball downloads the object named as the package's tarball, not whatever
 the store lists first under the hash (HTTP and boto3 backends)."""
 
+import os
 import shutil
 import tempfile
 import unittest
@@ -38,16 +39,20 @@ class FetchTarballNameTest(unittest.TestCase):
     self.assertEqual([u.rsplit("/", 1)[1] for u in got], [TARBALL])
 
   def test_boto3(self):
-    store = sync.Boto3RemoteSync.__new__(sync.Boto3RemoteSync)
-    store.remote_store, store.architecture, store.workdir = "bucket", ARCH, self.work
-    store._read_prefix = ""                       # b3://bucket: keys without a prefix
-    store.s3 = MagicMock()
-    store.s3.head_object.return_value = {"ContentLength": 1}
     prefix = "TARS/%s/store/ab/%s/" % (ARCH, HASH)
-    with patch.object(store, "_s3_listdir", return_value=[prefix + n for n in LISTED]):
-      store.fetch_tarball(dict(SPEC))
-    keys = [c.kwargs["Key"] for c in store.s3.download_file.call_args_list]
-    self.assertEqual(keys, [prefix + TARBALL])
+    for read_prefix, key in (("", prefix + TARBALL), ("WEEKLY", "WEEKLY/" + prefix + TARBALL)):
+      with self.subTest(read_prefix=read_prefix):      # b3://bucket, b3://bucket/WEEKLY
+        store = sync.Boto3RemoteSync.__new__(sync.Boto3RemoteSync)
+        store.remote_store, store.architecture, store.workdir = "bucket", ARCH, self.work
+        store._read_prefix = read_prefix
+        store.s3 = MagicMock()
+        store.s3.head_object.return_value = {"ContentLength": 1}
+        with patch.object(store, "_s3_listdir", return_value=[prefix + n for n in LISTED]):
+          store.fetch_tarball(dict(SPEC))
+        self.assertEqual([c.kwargs["Key"] for c in store.s3.download_file.call_args_list], [key])
+        self.assertEqual(store.s3.head_object.call_args.kwargs["Key"], key)
+        self.assertEqual(store.s3.download_file.call_args.kwargs["Filename"],   # no prefix here
+                         os.path.join(self.work, prefix + TARBALL))
 
   def test_names(self):
     want = sync.tarball_name_regex
