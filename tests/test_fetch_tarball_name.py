@@ -40,6 +40,7 @@ class FetchTarballNameTest(unittest.TestCase):
   def test_boto3(self):
     store = sync.Boto3RemoteSync.__new__(sync.Boto3RemoteSync)
     store.remote_store, store.architecture, store.workdir = "bucket", ARCH, self.work
+    store._read_prefix = ""                       # b3://bucket: keys without a prefix
     store.s3 = MagicMock()
     store.s3.head_object.return_value = {"ContentLength": 1}
     prefix = "TARS/%s/store/ab/%s/" % (ARCH, HASH)

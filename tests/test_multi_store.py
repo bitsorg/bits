@@ -89,7 +89,8 @@ class MultiRemoteSyncTest(unittest.TestCase):
       w.upload_symlinks_and_tarball.assert_called_once_with(SPEC)
       w.upload_source.assert_called_once_with("/p", "c", "f")
     self.multi.upload_symlinks_and_tarball(dict(SPEC, cachedTarball="/x.tar.gz"))
-    self.assertEqual(self.writers[0].upload_symlinks_and_tarball.call_count, 1)  # recalled
+    for w in self.writers:                       # recalled: copied too, each writer checks its store
+      self.assertEqual(w.upload_symlinks_and_tarball.call_count, 2)
     self.writers[0].writestore_has_tarball.return_value = True
     self.writers[1].writestore_has_tarball.return_value = False
     self.assertFalse(self.multi.writestore_has_tarball(SPEC))
