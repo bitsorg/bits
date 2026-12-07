@@ -581,14 +581,10 @@ class RemoteSync:
 
 
 class MultiRemoteSync(RemoteSync):
-  """Read packages from several stores in order, upload freshly built ones to
-  every write store. Each store has its own helper (and, for b3://, its own
-  credentials: s3_settings).
+  """Read packages from several stores in order, upload to every write store.
 
-  Only freshly-built packages are uploaded. A package recalled from a read
-  store carries a non-empty ``spec["cachedTarball"]``; uploading it would
-  duplicate an artifact that already lives on a read store. This mirrors
-  build/run.py's own "built_from_source" vs "from_store" distinction.
+  Each writer checks its own store for the content object before uploading,
+  including when the tarball was recalled from a different read store.
   """
 
   def __init__(self, readers, writers) -> None:
@@ -611,10 +607,6 @@ class MultiRemoteSync(RemoteSync):
   def write_store(self, value):
     for w in self.writers:
       w.write_store = value
-
-  @staticmethod
-  def _was_recalled(spec) -> bool:
-    return bool(spec.get("cachedTarball"))
 
   def probe_url(self):
     return self.readers[0].probe_url() if len(self.readers) == 1 else None
@@ -704,12 +696,8 @@ class MultiRemoteSync(RemoteSync):
     return bool(self.writers) and all(w.writestore_has_tarball(spec, architecture)
                                       for w in self.writers)
 
-  # ── writes: every writer (freshly-built packages only) ────────────────────
+  # ── writes: every writer ────────────────────────────────────────────────────
   def upload_symlinks_and_tarball(self, spec):
-    if self._was_recalled(spec):
-      debug("Not uploading %s: recalled from a read store, not built this run.",
-            spec.get("package", "?"))
-      return None
     first, kept = None, None
     for w in self.writers:                 # the manifest describes the first store's object
       if w.upload_symlinks_and_tarball(spec) is False:
@@ -726,8 +714,6 @@ class MultiRemoteSync(RemoteSync):
     return kept
 
   def upload_shell_command(self, spec):
-    if self._was_recalled(spec):
-      return None
     commands = [c for c in (w.upload_shell_command(spec) for w in self.writers) if c]
     return " && ".join(commands) or None
 
@@ -1448,12 +1434,23 @@ class Boto3RemoteSync(RemoteSync):
   def __init__(self, remote_store, write_store, architecture, workdir) -> None:
     self._remote_url = remote_store   # original URL (with b3:// prefix) for upload_shell_command
     self._write_url = write_store     # original URL (with b3:// prefix) for upload_shell_command
-    self.remote_store = re.sub("^b3://", "", remote_store)
-    self.write_store = re.sub("^b3://", "", write_store)
+    self.remote_store, self._read_prefix = self._bucket_prefix(remote_store)
+    self.write_store, self._write_prefix = self._bucket_prefix(write_store)
     self.architecture = architecture
     self.workdir = workdir
     self._writers = {}               # key -> who uploaded it (bits-store's bits-by)
     self._s3_init()
+
+  @staticmethod
+  def _bucket_prefix(url):
+    bucket, _, prefix = re.sub("^b3://", "", url).partition("/")
+    return bucket, prefix.strip("/")
+
+  def _read_key(self, key):
+    return self._read_prefix + "/" + key if self._read_prefix else key
+
+  def _write_key(self, key):
+    return self._write_prefix + "/" + key if self._write_prefix else key
 
   def probe_url(self):
     return s3_settings(self.remote_store or self.write_store)["endpoint"] or None
@@ -1489,14 +1486,15 @@ class Boto3RemoteSync(RemoteSync):
     """List keys of items under dirname in the read bucket."""
     pages = self.s3.get_paginator("list_objects_v2") \
                    .paginate(Bucket=self.remote_store, Delimiter="/",
-                             Prefix=dirname.rstrip("/") + "/")
-    return (item["Key"] for pg in pages for item in pg.get("Contents", ()))
+                             Prefix=self._read_key(dirname.rstrip("/") + "/"))
+    offset = len(self._read_prefix) + 1 if self._read_prefix else 0
+    return (item["Key"][offset:] for pg in pages for item in pg.get("Contents", ()))
 
   def _s3_key_exists(self, key):
     """Return whether the given key exists in the write bucket already."""
     from botocore.exceptions import ClientError
     try:
-      self.s3.head_object(Bucket=self.write_store, Key=key)
+      self.s3.head_object(Bucket=self.write_store, Key=self._write_key(key))
     except ClientError as err:
       if err.response["Error"]["Code"] == "404":
         return False
@@ -1529,7 +1527,7 @@ class Boto3RemoteSync(RemoteSync):
     """
     from botocore.exceptions import ClientError
     try:
-      head = self.s3.head_object(Bucket=self.write_store, Key=key)
+      head = self.s3.head_object(Bucket=self.write_store, Key=self._write_key(key))
     except ClientError as err:
       if err.response["Error"]["Code"] == "404":
         return None
@@ -1541,7 +1539,7 @@ class Boto3RemoteSync(RemoteSync):
       return sha
     digest = hashlib.sha256()
     try:
-      body = self.s3.get_object(Bucket=self.write_store, Key=key)["Body"]
+      body = self.s3.get_object(Bucket=self.write_store, Key=self._write_key(key))["Body"]
     except ClientError as err:
       if err.response["Error"]["Code"] in ("404", "NoSuchKey"):
         warning("%s: the store lists it but cannot return its data; replacing it "
@@ -1562,7 +1560,8 @@ class Boto3RemoteSync(RemoteSync):
       extra = {"Metadata": dict(meta, **{_SHA256_META: sha}), "MetadataDirective": "REPLACE"}
       if head.get("ContentType"):
         extra["ContentType"] = head["ContentType"]
-      self.s3.copy({"Bucket": self.write_store, "Key": key}, self.write_store, key, ExtraArgs=extra)
+      self.s3.copy({"Bucket": self.write_store, "Key": self._write_key(key)},
+                   self.write_store, self._write_key(key), ExtraArgs=extra)
     except Exception as exc:  # pylint: disable=broad-except
       debug("could not stamp sha256 metadata on %s: %s", key, exc)
     return sha
@@ -1575,7 +1574,8 @@ class Boto3RemoteSync(RemoteSync):
     """
     from botocore.exceptions import ClientError
     try:
-      self.s3.get_object(Bucket=self.write_store, Key=key, Range="bytes=-1")["Body"].close()
+      self.s3.get_object(Bucket=self.write_store, Key=self._write_key(key),
+                         Range="bytes=-1")["Body"].close()
     except ClientError as err:
       if err.response["Error"]["Code"] in ("404", "NoSuchKey"):
         return False
@@ -1601,10 +1601,11 @@ class Boto3RemoteSync(RemoteSync):
     recorded = None
     try:
       if self._s3_key_exists(key):
-        recorded = self.s3.get_object(Bucket=self.write_store, Key=key)["Body"] \
+        recorded = self.s3.get_object(Bucket=self.write_store,
+                                      Key=self._write_key(key))["Body"] \
                        .read().decode("utf-8", "replace").strip()
       else:
-        self.s3.put_object(Bucket=self.write_store, Key=key,
+        self.s3.put_object(Bucket=self.write_store, Key=self._write_key(key),
                            Body=spec["hash"].encode("utf-8"))
     except Exception as exc:
       debug("rev-index: could not write marker %s (%s)", key, exc)
@@ -1622,7 +1623,8 @@ class Boto3RemoteSync(RemoteSync):
     existed = self._s3_key_exists(key)
     if not existed:
       from botocore.exceptions import ClientError, ParamValidationError
-      put = dict(Bucket=self.write_store, Key=key, Body=pkg_hash.encode("utf-8"))
+      put = dict(Bucket=self.write_store, Key=self._write_key(key),
+                 Body=pkg_hash.encode("utf-8"))
       try:                     # write-once (If-None-Match) where the store has it
         self.s3.put_object(IfNoneMatch="*", **put)
       except ClientError as exc:
@@ -1633,7 +1635,7 @@ class Boto3RemoteSync(RemoteSync):
         self.s3.put_object(**put)
 
     # Read back: without write-once, of two builds writing at once the last one wins.
-    got = self.s3.get_object(Bucket=self.write_store, Key=key)
+    got = self.s3.get_object(Bucket=self.write_store, Key=self._write_key(key))
     holder = got["Body"].read().decode("utf-8", "replace").strip()
     if existed and holder == pkg_hash:   # ours, from a build that failed: fresh again for
       self._refresh_claim(key, pkg_hash, got.get("ETag"))   # --stale-rev-markers (its age)
@@ -1643,7 +1645,8 @@ class Boto3RemoteSync(RemoteSync):
     """Write *key* again, only if it is still the object read (If-Match), where the
     store has conditional writes."""
     from botocore.exceptions import ClientError, ParamValidationError
-    put = dict(Bucket=self.write_store, Key=key, Body=pkg_hash.encode("utf-8"))
+    put = dict(Bucket=self.write_store, Key=self._write_key(key),
+               Body=pkg_hash.encode("utf-8"))
     try:
       try:
         self.s3.put_object(IfMatch=etag, **put) if etag else self.s3.put_object(**put)
@@ -1670,14 +1673,15 @@ class Boto3RemoteSync(RemoteSync):
     out = {}
     try:
       pages = self.s3.get_paginator("list_objects_v2") \
-                     .paginate(Bucket=self.remote_store, Prefix=prefix)
-      keys = [item["Key"] for pg in pages for item in pg.get("Contents", ())]
+                     .paginate(Bucket=self.remote_store, Prefix=self._read_key(prefix))
+      offset = len(self._read_prefix) + 1 if self._read_prefix else 0
+      keys = [item["Key"][offset:] for pg in pages for item in pg.get("Contents", ())]
     except Exception as exc:
       debug("rev-index: list failed for %s (%s)", prefix, exc)
       return out
     def body(key):
       try:
-        return self.s3.get_object(Bucket=self.remote_store, Key=key)["Body"] \
+        return self.s3.get_object(Bucket=self.remote_store, Key=self._read_key(key))["Body"] \
                    .read().decode("utf-8", "replace").strip()
       except Exception as exc:  # pylint: disable=broad-except
         debug("rev-index: get failed for %s (%s)", key, exc)
@@ -1736,10 +1740,10 @@ class Boto3RemoteSync(RemoteSync):
 
         # Create containing directory locally. (exist_ok= is python3-specific.)
         os.makedirs(os.path.join(self.workdir, store_path), exist_ok=True)
-        meta = self.s3.head_object(Bucket=self.remote_store, Key=tarball)
+        meta = self.s3.head_object(Bucket=self.remote_store, Key=self._read_key(tarball))
         total_size = int(meta.get("ContentLength", 0))
         self.s3.download_file(
-          Bucket=self.remote_store, Key=tarball,
+          Bucket=self.remote_store, Key=self._read_key(tarball),
           Filename=os.path.join(self.workdir, store_path, os.path.basename(tarball)),
           Callback=lambda num_bytes: progress("[%d/%d] bytes transferred", num_bytes, total_size),
         )
@@ -1760,7 +1764,8 @@ class Boto3RemoteSync(RemoteSync):
     debug("Fetching symlink manifest")
     n_symlinks = 0
     try:
-      manifest = self.s3.get_object(Bucket=self.remote_store, Key=links_path + ".manifest")
+      manifest = self.s3.get_object(Bucket=self.remote_store,
+                                    Key=self._read_key(links_path + ".manifest"))
     except ClientError as exc:
       debug("Could not fetch manifest: %s", exc)
     else:
@@ -1802,7 +1807,7 @@ class Boto3RemoteSync(RemoteSync):
       if os.path.islink(link_path):
         continue
       debug("Fetching leftover symlink %s", link_key)
-      resp = self.s3.get_object(Bucket=self.remote_store, Key=link_key)
+      resp = self.s3.get_object(Bucket=self.remote_store, Key=self._read_key(link_key))
       target = os.fsdecode(resp["Body"].read()).rstrip("\n")
       safe = safe_link_pair(os.path.basename(link_path), target)
       if safe is None:
@@ -1858,7 +1863,7 @@ class Boto3RemoteSync(RemoteSync):
           spec["package"], spec["version"], spec["revision"], spec["hash"])
     from bits.checksum import tarball_checksum
     sha = tarball_checksum(local_file)
-    self.s3.upload_file(Bucket=self.write_store, Key=tar_path,
+    self.s3.upload_file(Bucket=self.write_store, Key=self._write_key(tar_path),
                         Filename=local_file,
                         ExtraArgs={"Metadata": {_SHA256_META: sha}})
 
@@ -1885,7 +1890,8 @@ class Boto3RemoteSync(RemoteSync):
     dest = os.path.join(dest_dir, filename)
     os.makedirs(dest_dir, exist_ok=True)
     try:
-      self.s3.download_file(Bucket=self.remote_store, Key=remote_key, Filename=dest)
+      self.s3.download_file(Bucket=self.remote_store,
+                            Key=self._read_key(remote_key), Filename=dest)
     except ClientError as exc:
       code = exc.response["Error"]["Code"]
       if code in ("404", "NoSuchKey"):
@@ -1903,7 +1909,7 @@ class Boto3RemoteSync(RemoteSync):
       debug("Source archive %s already in remote store, skipping upload", filename)
       return
     debug("Uploading source archive %s to S3 (%s)", filename, remote_key)
-    self.s3.upload_file(Bucket=self.write_store, Key=remote_key,
+    self.s3.upload_file(Bucket=self.write_store, Key=self._write_key(remote_key),
                         Filename=local_path)
 
   def upload_shell_command(self, spec) -> "str | None":
