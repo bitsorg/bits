@@ -10,8 +10,8 @@ import tempfile
 
 from shlex import quote
 
-from bits_helpers.cmd import getstatusoutput
-from bits_helpers.packages import getPackageList
+from bits.cmd import getstatusoutput
+from bits.recipes.packages import get_package_list
 
 
 RECIPES = {
@@ -177,26 +177,26 @@ class MockReader:
 
 def getPackageListWithDefaults(packages, force_rebuild=(), satisfied=None, system_info=None,
                                overrides=None, defaults_meta=None):
-    specs = {}   # getPackageList will mutate this
-    def performPreferCheckWithTempDir(pkg, cmd):
+    specs = {}   # get_package_list will mutate this
+    def perform_prefer_check_with_temp_dir(pkg, cmd):
       with tempfile.TemporaryDirectory(prefix=f"bits_prefer_check_{pkg['package']}_") as temp_dir:
         return getstatusoutput(cmd, cwd=temp_dir)
-    return_values = getPackageList(
+    return_values = get_package_list(
         packages=packages,
         specs=specs,
-        configDir="CONFIG_DIR",
-        # Make sure getPackageList considers prefer_system_check.
+        config_dir="CONFIG_DIR",
+        # Make sure get_package_list considers prefer_system_check.
         # (Even with preferSystem=False + noSystem=None, it is sufficient
         # if the prefer_system regex matches the architecture.)
-        preferSystem=True,
-        noSystem=None,
+        prefer_system=True,
+        no_system=None,
         architecture="ARCH",
         disable=[],
         defaults=["release"],
         # Mock recipes just run "echo" or ":", so this is safe.
-        performPreferCheck=performPreferCheckWithTempDir,
-        performRequirementCheck=performPreferCheckWithTempDir,
-        performValidateDefaults=lambda spec: (True, "", ["release"]),
+        perform_prefer_check=perform_prefer_check_with_temp_dir,
+        perform_requirement_check=perform_prefer_check_with_temp_dir,
+        perform_validate_defaults=lambda spec: (True, "", ["release"]),
         overrides=dict({"defaults-release": {}}, **(overrides or {})),
         defaults_meta=defaults_meta,
         taps={},
@@ -208,8 +208,8 @@ def getPackageListWithDefaults(packages, force_rebuild=(), satisfied=None, syste
     return (specs, *return_values)
 
 
-@mock.patch("bits_helpers.packages.getRecipeReader", new=MockReader)
-@mock.patch("bits_helpers.paths.exists", new=lambda f: f in RECIPES)
+@mock.patch("bits.recipes.packages.get_recipe_reader", new=MockReader)
+@mock.patch("bits.paths.exists", new=lambda f: f in RECIPES)
 class ReplacementTestCase(unittest.TestCase):
     """Test that system package replacements are working."""
 
@@ -224,6 +224,14 @@ class ReplacementTestCase(unittest.TestCase):
         self.assertIn("disable", systemPkgs)
         self.assertNotIn("disable", ownPkgs)
         self.assertNotIn("disable", specs)
+
+    def test_generators_get_the_defaults_variables(self):
+        """The variables of the defaults reach the generated-package discovery."""
+        with mock.patch("bits.recipes.packages.get_generated_packages", return_value={"CONFIG_DIR": {}}) as gen:
+            getPackageListWithDefaults(["disable"], defaults_meta={"variables": {"flavour": "x"}})
+            self.assertEqual(gen.call_args[0], ("CONFIG_DIR", {"flavour": "x"}))
+            getPackageListWithDefaults(["disable"])
+            self.assertEqual(gen.call_args[0], ("CONFIG_DIR", None))
 
     def test_unfiltered_requires_keep_system_edges(self):
         """Every dependant keeps its edge to a system package for the SBOM,
@@ -280,8 +288,8 @@ class ReplacementTestCase(unittest.TestCase):
 
     def test_the_query_works_without_os_release(self):
         # macOS has no /etc/os-release; "." of a missing file would end sh's script.
-        from bits_helpers.cmd import getstatusoutput
-        from bits_helpers.packages import _system_query, distro_packages
+        from bits.cmd import getstatusoutput
+        from bits.recipes.packages import _system_query, distro_packages
         self._package_managers(
             rpm="rpm libxml2 (none) 2.9.13 6.el9_4 x86_64 libxml2-2.9.13-6.el9_4.src.rpm")
         script = _system_query([{"package": "sys-libxml2"}]).replace(
@@ -343,7 +351,7 @@ class ReplacementTestCase(unittest.TestCase):
         self.assertIn("recipe", specs["with-replacement-recipe"])
         self.assertEqual("true", specs["with-replacement-recipe"]["recipe"])
         # The replacement must carry pkgdir from the original spec, otherwise
-        # doBuild raises KeyError: 'pkgdir' when building it (e.g. a Homebrew
+        # bits_build raises KeyError: 'pkgdir' when building it (e.g. a Homebrew
         # shim selected on macOS).
         self.assertIn("pkgdir", specs["with-replacement-recipe"])
         # If the replacement spec has a recipe, report to the user that we're
@@ -351,7 +359,7 @@ class ReplacementTestCase(unittest.TestCase):
         self.assertNotIn("with-replacement-recipe", systemPkgs)
         self.assertIn("with-replacement-recipe", ownPkgs)
 
-    @mock.patch("bits_helpers.packages.warning")
+    @mock.patch("bits.recipes.packages.warning")
     def test_missing_replacement_spec(self, mock_warning) -> None:
         """Check a warning is displayed when the replacement spec is not found."""
         warning_msg = "falling back to building the package ourselves"
@@ -375,8 +383,8 @@ class ReplacementTestCase(unittest.TestCase):
             self.assertFalse("HEREE" in os.listdir())
 
 
-@mock.patch("bits_helpers.packages.getRecipeReader", new=MockReader)
-@mock.patch("bits_helpers.paths.exists", new=lambda f: f in RECIPES)
+@mock.patch("bits.recipes.packages.get_recipe_reader", new=MockReader)
+@mock.patch("bits.paths.exists", new=lambda f: f in RECIPES)
 class ForceRebuildTestCase(unittest.TestCase):
     """Test that force_rebuild keys are applied properly."""
 
@@ -406,8 +414,8 @@ RECIPES["CONFIG_DIR/pinned.sh"] = dedent("""\
     """)
 
 
-@mock.patch("bits_helpers.packages.getRecipeReader", new=MockReader)
-@mock.patch("bits_helpers.paths.exists", new=lambda f: f in RECIPES)
+@mock.patch("bits.recipes.packages.get_recipe_reader", new=MockReader)
+@mock.patch("bits.paths.exists", new=lambda f: f in RECIPES)
 class ChecksumStoreTestCase(unittest.TestCase):
     """The checksum files are read after the overrides; a legacy pin needs the
     recipe's own tag."""
@@ -416,13 +424,13 @@ class ChecksumStoreTestCase(unittest.TestCase):
 
     def _specs(self, overrides):
         specs = {}
-        with patch("bits_helpers.packages.load_for_spec", return_value=self.STORE) as load:
-            getPackageList(packages=["pinned"], specs=specs, configDir="CONFIG_DIR",
-                           preferSystem=False, noSystem=None, architecture="ARCH",
+        with patch("bits.recipes.packages.load_for_spec", return_value=self.STORE) as load:
+            get_package_list(packages=["pinned"], specs=specs, config_dir="CONFIG_DIR",
+                           prefer_system=False, no_system=None, architecture="ARCH",
                            disable=[], defaults=["release"],
-                           performPreferCheck=lambda *_: (1, ""),
-                           performRequirementCheck=lambda *_: (1, ""),
-                           performValidateDefaults=lambda spec: (True, "", ["release"]),
+                           perform_prefer_check=lambda *_: (1, ""),
+                           perform_requirement_check=lambda *_: (1, ""),
+                           perform_validate_defaults=lambda spec: (True, "", ["release"]),
                            overrides=dict({"defaults-release": {}}, **overrides), taps={},
                            log=lambda *_: None,
                            defaults_meta={"_defaults_dirs": {"release": "STACK_DIR"}})
@@ -442,21 +450,21 @@ class ChecksumStoreTestCase(unittest.TestCase):
         self.assertEqual(spec["pin_commits"], {"v2": "b" * 40})
 
 
-@mock.patch("bits_helpers.packages.getRecipeReader", new=MockReader)
-@mock.patch("bits_helpers.paths.exists", new=lambda f: f in RECIPES)
+@mock.patch("bits.recipes.packages.get_recipe_reader", new=MockReader)
+@mock.patch("bits.paths.exists", new=lambda f: f in RECIPES)
 class ChecksumsDirTestCase(ChecksumStoreTestCase):
     """A package whose sources a profile override changed records new checksums
     in that profile's repository."""
 
     def _dir(self, overrides):
         specs = {}
-        with patch("bits_helpers.packages.load_for_spec", return_value=self.STORE):
-            getPackageList(packages=["pinned"], specs=specs, configDir="CONFIG_DIR",
-                           preferSystem=False, noSystem=None, architecture="ARCH",
+        with patch("bits.recipes.packages.load_for_spec", return_value=self.STORE):
+            get_package_list(packages=["pinned"], specs=specs, config_dir="CONFIG_DIR",
+                           prefer_system=False, no_system=None, architecture="ARCH",
                            disable=[], defaults=["release"],
-                           performPreferCheck=lambda *_: (1, ""),
-                           performRequirementCheck=lambda *_: (1, ""),
-                           performValidateDefaults=lambda spec: (True, "", ["release"]),
+                           perform_prefer_check=lambda *_: (1, ""),
+                           perform_requirement_check=lambda *_: (1, ""),
+                           perform_validate_defaults=lambda spec: (True, "", ["release"]),
                            overrides=dict({"defaults-release": {}}, **overrides), taps={},
                            log=lambda *_: None,
                            defaults_meta={"_override_dirs": {"pinned": "STACK_DIR"}})
@@ -472,7 +480,7 @@ class ChecksumsDirTestCase(ChecksumStoreTestCase):
 
 class SystemVersionTestCase(unittest.TestCase):
     def test_a_version_line_or_the_marker(self):
-        from bits_helpers.packages import system_version
+        from bits.recipes.packages import system_version
         self.assertEqual(system_version("2.9.13\n"), "2.9.13")
         self.assertEqual(system_version("cmake version 3.26.5\n3.26.5"), "3.26.5")
         self.assertEqual(system_version("bits_system_version: 1.2\n9.9.9"), "1.2")
@@ -481,7 +489,7 @@ class SystemVersionTestCase(unittest.TestCase):
         self.assertEqual(system_version("bits_system_version:\nv2.1"), "2.1")   # no value: the line after
 
     def test_the_distribution_packages(self):
-        from bits_helpers.packages import distro_packages, _query_names, _system_query
+        from bits.recipes.packages import distro_packages, _query_names, _system_query
         self.assertEqual(distro_packages(
             "== zlib\npackage zlib is not installed\nrpm zlib 1 1.2.11 41.el9 x86_64 zlib-1.2.11-41.el9.src.rpm\n"
             "rpm zlib-libs 1 1.2.11 41.el9 x86_64 zlib-1.2.11-41.el9.src.rpm\n== none\n"

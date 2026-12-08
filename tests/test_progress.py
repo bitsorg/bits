@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for build-progress reporting (bits_helpers/progress.py).
+"""Tests for build-progress reporting (src/bits/monitoring/commit_status.py).
 
 GitLab cannot UPDATE a running commit status (the API fires ``run!``, invalid
 from ``running``, and rolls the update back with HTTP 400), so after the first
@@ -12,7 +12,7 @@ throttling; without them the console progress bar shows only 0 and 100%.
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import progress
+from bits.monitoring import commit_status as progress
 
 
 class TickTestCase(unittest.TestCase):

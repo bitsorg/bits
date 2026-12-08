@@ -15,6 +15,7 @@ import struct
 import tempfile
 import time
 import unittest
+import urllib.parse
 from urllib.parse import urlencode
 
 import cbor2
@@ -237,6 +238,21 @@ class AdminTest(unittest.TestCase):
         self.t[0] += admin.CHALLENGE_TTL + 1
         self.assertIn("ticket", self.client.post("/signin/options", json={}, headers={"Origin": ORIGIN}).json())
 
+    def test_no_name_in_the_app_is_defined_twice(self):
+        """A helper that rebinds a route's name works only by the order of definition."""
+        import collections
+        import inspect
+        import re
+        defs = collections.Counter(re.findall(r"^    (?:async )?def (\w+)\(",
+                                              inspect.getsource(admin.create_app), re.M))
+        self.assertEqual([n for n, c in defs.items() if c > 1], [])
+
+    def test_a_length_that_is_not_a_number_is_refused_not_a_crash(self):
+        r = self.client.post("/login", content="name=x&code=y", headers={
+            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded", "Content-Length": "x1"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Wrong or expired code", r.text)
+
     def code_login(self, client):
         self.state.renew_code()
         code = self.state.code
@@ -254,6 +270,23 @@ class AdminTest(unittest.TestCase):
         r, code = self.code_login(fresh)
         self.assertIn("The setup code is off", r.text)
         self.assertEqual(self.state.code, code)  # not used up
+
+    def test_after_a_reset_the_code_adds_a_key_without_the_lost_ones(self):
+        # D1's touch is not asked of the setup code's session: its keys may be what was lost.
+        self.login(self.state.code)
+        self.enrol()
+        open(self.reset, "w").close()
+        app = admin.create_app(self.state, self.helper, [ORIGIN], self.store, reset_file=self.reset,
+                               reset_owner=os.getuid())
+        client = TestClient(app, base_url="http://localhost:8800")
+        self.state.renew_code()
+        client.post("/login", content="name=Predrag&code=" + self.state.code, headers={
+            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"})
+        page = client.get("/").text
+        self.assertIn("<form id=enrol><input", page)                   # no touch of the lost keys
+        self.assertIn('data-touch="invite:"', page)                     # but for the rest, as ever
+        options = client.post("/passkeys/options", json={"label": "new"}, headers={"Origin": ORIGIN})
+        self.assertEqual(options.status_code, 200)
 
     def test_a_reset_opens_the_code_for_a_while(self):
         self.login(self.state.code)
@@ -299,7 +332,67 @@ class AdminTest(unittest.TestCase):
         r, _ = self.code_login(TestClient(strict.app, base_url="http://localhost:8800"))
         self.assertIn("The setup code is off", r.text)
 
+    def touch(self, step, client=None):
+        """A touch of the client's admin's own key, for *step* (D1)."""
+        client = client or self.client
+        o = client.post("/touch/options", json={}, headers={"Origin": ORIGIN})
+        if o.status_code != 200:   # no key of their own: nothing to touch
+            return
+        cid = o.json()["allowCredentials"][0]["id"]
+        count = next(k for k in self.store.load() if k["id"] == cid).get("sign_count", 0)
+        r = client.post("/touch", json={"credential": assertion(o.json(), cid, counter=count + 1), "step": step},
+                        headers={"Origin": ORIGIN})
+        self.assertEqual(r.json(), {"ok": True})
+
+    def test_who_is_an_admin_changes_with_a_touch(self):
+        # D1: a session alone could remove every other admin, invite and enrol a key.
+        self.login(self.state.code)
+        self.enrol("YubiKey")
+        _, code = self.invite("Alice")
+        alice = TestClient(self.client.app, base_url="http://localhost:8800")
+        self.use_invite(alice, code)
+        options = alice.post("/passkeys/options", json={}, headers={"Origin": ORIGIN}).json()
+        alice.post("/passkeys", json={"credential": registration(options)}, headers={"Origin": ORIGIN})
+        [mine, hers] = self.store.load()
+        self.key_signin(alice, hers["id"], counter=2)
+        form = {"Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"}
+        page = alice.get("/").text
+        for attr in ('data-touch="remove:Predrag"', 'data-touch="invite:"', 'data-touch="delete:%s"' % mine["id"],
+                     'id=enrol data-touch="enrol"'):
+            self.assertIn(attr, page)
+        for path, body in (("/admins/remove", "name=Predrag"), ("/invites", "name=Mallory"),
+                           ("/passkeys/delete", "id=" + mine["id"])):
+            self.assertIn("needs a touch of your own key", alice.post(path, content=body, headers=form).text, path)
+        self.assertEqual(alice.post("/passkeys/options", json={"label": "second"}, headers={"Origin": ORIGIN}
+                                    ).status_code, 403)
+        self.assertEqual(len(self.store.load()), 2)
+        o = alice.post("/touch/options", json={}, headers={"Origin": ORIGIN}).json()
+        self.assertIn("your own keys", alice.post("/touch", json={                 # Predrag's key: not hers
+            "credential": assertion(o, mine["id"], counter=9), "step": "enrol"}, headers={"Origin": ORIGIN}).text)
+        o = alice.post("/touch/options", json={}, headers={"Origin": ORIGIN}).json()
+        bad = assertion(o, hers["id"], counter=3)
+        bad["response"]["signature"] = bad["response"]["signature"][:-4] + "AAAA"
+        self.assertIn("did not verify", alice.post("/touch", json={"credential": bad, "step": "enrol"},
+                                                   headers={"Origin": ORIGIN}).text)
+        self.assertEqual(alice.post("/passkeys/options", json={"label": "second"}, headers={"Origin": ORIGIN}
+                                    ).status_code, 403)                    # neither touched for it
+        self.touch("invite:Mallory", alice)                               # for one step, not another
+        self.assertIn("needs a touch", alice.post("/admins/remove", content="name=Predrag", headers=form).text)
+        self.touch("enrol", alice)
+        self.assertEqual(alice.post("/passkeys/options", json={"label": "second"}, headers={"Origin": ORIGIN}
+                                    ).status_code, 200)                    # the touch is used up by one step
+        self.assertIn("needs a touch", alice.post("/invites", content="name=Mallory", headers=form).text)
+        alice.post("/passkeys/delete", content="id=" + hers["id"], headers=form)   # her own: no touch
+        self.assertEqual([k["owner"] for k in self.store.load()], ["Predrag"])
+        # without a key left, her key's session no longer steps without one
+        for path, body in (("/admins/remove", "name=Predrag"), ("/invites", "name=Mallory")):
+            self.assertIn("needs a touch", alice.post(path, content=body, headers=form).text, path)
+        self.assertEqual(alice.post("/passkeys/options", json={"label": "mine"}, headers={"Origin": ORIGIN}
+                                    ).status_code, 403)
+        self.assertEqual([k["owner"] for k in self.store.load()], ["Predrag"])
+
     def invite(self, name="Alice"):
+        self.touch("invite:" + urllib.parse.unquote_plus(name))
         r = self.client.post("/invites", content="name=" + name, headers={
             "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"})
         codes = [line for line in r.text.split("<pre>")[1:]]
@@ -349,12 +442,12 @@ class AdminTest(unittest.TestCase):
         [mine, hers] = self.store.load()
         self.key_signin(alice, hers["id"], counter=2)
         self.assertIn("Signed in as Alice", alice.get("/").text)
-        remove = lambda client, n: client.post("/admins/remove", content="name=" + n, headers={
-            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"})
+        remove = lambda client, n: (self.touch("remove:" + n, client), client.post("/admins/remove", content="name=" + n, headers={
+            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"}))[1]
         self.assertIn("cannot remove yourself", remove(alice, "Alice").text)
         self.assertIn("No such admin", remove(self.client, "Nobody").text)
-        invite = lambda n: alice.post("/invites", content="name=" + n, headers={
-            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"})
+        invite = lambda n: (self.touch("invite:" + n, alice), alice.post("/invites", content="name=" + n, headers={
+            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"}))[1]
         invite("Mallory")                  # Alice's invites: one open, one used
         r = invite("Eve")
         eve = TestClient(self.client.app, base_url="http://localhost:8800")
@@ -431,6 +524,16 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(self.chain.verify(), (6, None))
         self.assertIn("admin.signer_unlocked", self.client.get("/").text)
         self.assertEqual(stat.S_IMODE(os.stat(self.chain.path).st_mode), 0o600)
+
+    def test_the_last_events_are_read_from_the_end(self):
+        self.assertEqual(self.chain.last(20), [])
+        for n in range(30):
+            self.chain.append("admin.signed_in", "Predrag", "Predrag", {"n": n})
+        with open(self.chain.path, "a") as f:
+            f.write('{"seq": 31, "torn')                       # a torn write is not one
+        for chunk in (7, 100, 1 << 16):
+            self.assertEqual(self.chain.last(20, chunk=chunk), self.chain.rows()[-20:], chunk)
+            self.assertEqual(self.chain.last(50, chunk=chunk), self.chain.rows(), chunk)
 
     def test_a_changed_event_breaks_the_chain(self):
         for n in range(3):
@@ -706,6 +809,7 @@ class AdminTest(unittest.TestCase):
                        "derived": "https://gitlab.example.org", "services": ["bits-console-backend"]},
                       {"key": "BITS_CATALOG_TTL", "origin": "default", "default": "300", "value": None},
                       {"key": "HOOK_URL", "origin": "withheld", "value": None, "set": True},
+                      {"key": "BITS_ADMINS_GROUP", "value": "bits/admins", "origin": "set", "by_hand": True},
                       {"key": evil, "value": evil, "origin": evil, "doc": evil, "section": evil, "services": [evil]}],
                   "profile": {"facts": {"gitlab_url": "https://gitlab.example.org"},
                               "overrides": {"BITS_OIDC_ISSUER": "https://other.example"}, "env": {"VM_RETENTION": "24"}},
@@ -728,6 +832,11 @@ class AdminTest(unittest.TestCase):
         self.assertIn("<span class=sec>secret: missing</span>", page)
         self.assertIn("the facts imply <code>https://gitlab.example.org</code>; empty follows them", page)
         self.assertIn('placeholder="default 300"', page)
+        self.assertIn("<td class=k>BITS_ADMINS_GROUP</td><td><code>bits/admins</code><br><span class=doc>by hand on "
+                      "the host</span>", page)                         # who is trusted: not through the helper
+        self.assertNotIn('name="set:BITS_ADMINS_GROUP"', page)
+        self.assertNotIn('name="fact:', page)
+        self.assertIn("<td class=k>gitlab_url</td><td><code>https://gitlab.example.org</code>", page)
         self.assertIn("<li>differs: BITS_OIDC_ISSUER</li>", page)
         answer["settings"][0]["doc"] = "word " * 60
         self.assertIn("<details><summary>word word", client.get("/settings").text)
@@ -847,6 +956,114 @@ class AdminTest(unittest.TestCase):
         self.assertEqual((row["kind"], json.loads(row["payload"])["profile_sha256"]), ("admin.settings_applied",
                          hashlib.sha256(b"# ours\nenv:\n  VM_RETENTION: '30'\n").hexdigest()))
 
+    def store_client(self, config=None, console_key="C" * 43, build_key="D" * 43, admin_key="E" * 43):
+        self.asked, self.base, self.plan_base = [], "s0", None
+        config = config if config is not None else {
+            "issuer": "https://bits-store.testbed", "audience": "testbed/store", "keys": {},
+            "volumes": {"v": {"endpoint": "http://minio:9000", "bucket": "b", "region": "us-east-1",
+                              "access_key_env": "BITS_STORE_V_AK", "secret_key_env": "BITS_STORE_V_SK"}},
+            "bindings": [{"prefix": "/store", "volume": "v", "key_prefix": "TARS"}]}
+
+        def helper(request):
+            self.asked.append(request)
+            if request["op"] == "store":
+                return {"ok": True, "config": config or None, "path": "config/bits-store/config.json", "base": self.base,
+                        "credentials": ["BITS_STORE_V_AK"], "console_key": console_key, "build_key": build_key,
+                        "build_kid": "builds-2", "admin_key": admin_key, "admin_kid": "admin-2"}
+            if request["op"] == "store-plan":
+                if request["config"].get("issuer") == "refused":
+                    return {"ok": False, "error": "bits-store refuses it: issuer"}
+                return {"ok": True, "base": self.plan_base or self.base, "diff": ["--- config.json", "+  \"console-1\": {"],
+                        "credentials": {n: "will set" for n in request["credentials"]},
+                        "restart": bool(request["credentials"])}
+            if request["op"] == "store-apply":
+                return {"ok": True, "written": True, "backup": "config.json.bak-1",
+                        "credentials": sorted(request["credentials"]), "restart": bool(request["credentials"])}
+            return {"ok": True}
+        self.client = TestClient(admin.create_app(self.state, helper, [ORIGIN], self.store, reset_file=self.reset,
+                                                  chain=self.chain), base_url="http://localhost:8800")
+        self.login(self.state.code)
+        return self.client
+
+    def test_the_store_page(self):
+        page = self.store_client().get("/store").text
+        self.assertIn('name=base value="s0"', page)
+        self.assertIn("&quot;bucket&quot;: &quot;b&quot;", page)                 # the config, as JSON
+        self.assertIn("<td class=k>BITS_STORE_V_AK</td><td>set</td>", page)
+        self.assertIn("<td class=k>BITS_STORE_V_SK</td><td><b>missing</b></td>", page)
+        self.assertIn("name=trust_console value=1 checked", page)
+        self.assertIn("name=trust_builds value=1 checked", page)
+        page = self.store_client(console_key=None).get("/store").text
+        self.assertIn("did not answer for the console", page)
+        self.assertIn("name=trust_builds", page)
+        trusted = {"x": "C" * 43, "signer": "user"}
+        page = self.store_client(config={"keys": {"console-1": trusted}, "volumes": {}, "bindings": []}).get("/store").text
+        self.assertIn("The store trusts the console", page)
+        self.assertIn("name=trust_builds", page)
+        builds = {"x": "D" * 43, "signer": "build"}
+        page = self.store_client(config={"keys": {"b": builds}, "volumes": {}, "bindings": []}).get("/store").text
+        self.assertIn("The store trusts the build jobs", page)
+        as_user = {"x": "D" * 43, "signer": "user"}                     # bits-store would refuse build:<job>
+        page = self.store_client(config={"keys": {"b": as_user}, "volumes": {}, "bindings": []}).get("/store").text
+        self.assertIn("name=trust_builds value=1 checked", page)
+        self.assertIn("<code>builds-2</code>", page)
+        self.assertIn("name=trust_admin value=1 checked", page)
+        self.assertIn("<code>admin-2</code>", page)
+        admin_ = {"x": "E" * 43, "signer": "admin"}
+        page = self.store_client(config={"keys": {"a": admin_}, "volumes": {}, "bindings": []}).get("/store").text
+        self.assertIn("The store trusts the console's key for the store's admin API", page)
+        self.assertIn("write it by hand on the host, from this template", self.store_client(config=False).get("/store").text)
+
+    def test_the_store_is_planned_and_applied_with_your_key(self):
+        client = self.store_client()
+        self.enrol("mine")
+        [mine] = self.store.load()
+        config = json.loads(re.search(r"<textarea[^>]*>(.*?)</textarea>", client.get("/store").text, re.S)
+                            .group(1).replace("&quot;", '"'))
+        form = lambda **f: client.post("/store/plan", content=urlencode(f), headers={
+            "Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"}).text
+        self.assertIn("changed since you opened", form(base="s9", config=json.dumps(config)))
+        self.plan_base = "s2"                  # config.json changed between the page's question and the plan's
+        self.assertIn("changed since you opened", form(base="s0", config=json.dumps(config)))
+        self.plan_base = None
+        form(base="s0", config=json.dumps(config))                      # trust_console not ticked
+        self.assertEqual([a for a in self.asked if a["op"] == "store-plan"][-1]["config"]["keys"], {})
+        self.assertIn("not JSON", form(base="s0", config="{"))
+        self.assertIn("bits-store refuses it: issuer", form(base="s0", config=json.dumps(dict(config, issuer="refused"))))
+        page = form(**{"base": "s0", "config": json.dumps(config), "trust_console": "1", "trust_builds": "1",
+                       "trust_admin": "1",
+                       "key:BITS_STORE_V_SK": "secret-value", "key:BITS_STORE_V_AK": "",
+                       "new_key_name": "BITS_STORE_W_AK", "new_key_value": "w"})
+        planned = [a for a in self.asked if a["op"] == "store-plan"][-1]
+        self.assertEqual(planned["config"]["keys"], {"console-1": {"x": "C" * 43, "signer": "user"},
+                                                     "builds-2": {"x": "D" * 43, "signer": "build"},
+                                                     "admin-2": {"x": "E" * 43, "signer": "admin"}})
+        self.assertEqual(planned["credentials"], {"BITS_STORE_V_SK": "secret-value", "BITS_STORE_W_AK": "w"})
+        self.assertNotIn("secret-value", page)
+        self.assertIn("make store-up", page)
+        plan_id = re.search('data-plan="([0-9a-f]+)"', page).group(1)
+        self.assertIn('data-path=/store', page)
+        post = lambda path, body: client.post(path, json=body, headers={"Origin": ORIGIN}).json()
+        options = post("/settings/apply/options", {})                  # a store plan is not a settings one
+        self.assertIn("expired", post("/settings/apply", {
+            "credential": assertion(options, mine["id"], counter=3), "plan": plan_id})["error"])
+        options = post("/store/apply/options", {})
+        self.assertIn("not your latest plan", post("/store/apply", {
+            "credential": assertion(options, mine["id"], counter=4), "plan": "0" * 16})["error"])
+        options = post("/store/apply/options", {})
+        done = post("/store/apply", {"credential": assertion(options, mine["id"], counter=5), "plan": plan_id})
+        self.assertEqual(done, {"ok": True, "written": True, "backup": "config.json.bak-1",
+                                "credentials": ["BITS_STORE_V_SK", "BITS_STORE_W_AK"], "restart": True})
+        applied = [a for a in self.asked if a["op"] == "store-apply"]
+        self.assertEqual((len(applied), applied[0]["base"], applied[0]["credentials"]["BITS_STORE_V_SK"]),
+                         (1, "s0", "secret-value"))
+        row = self.chain.rows()[-1]
+        self.assertEqual(row["kind"], "admin.store_applied")
+        self.assertNotIn("secret-value", json.dumps(row))
+        options = post("/store/apply/options", {})                     # used up
+        self.assertIn("expired", post("/store/apply", {
+            "credential": assertion(options, mine["id"], counter=6), "plan": plan_id})["error"])
+
     def test_wrong_codes_lock_out(self):
         for _ in range(admin.FAILURES):
             self.assertNotEqual(self.login("AAAA-AAAA-AAAA-AAAA").status_code, 303)
@@ -931,7 +1148,8 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(options["authenticatorSelection"]["userVerification"], "required")
         self.assertEqual(options["authenticatorSelection"]["residentKey"], "discouraged")
         [key] = self.store.load()
-        self.assertEqual(key["label"], "YubiKey <5C>")
+        self.assertEqual((key["label"], key["added_by"]), ("YubiKey <5C>", "setup code"))
+        self.assertIn(" with the setup code</td>", self.client.get("/").text)   # its owner's name: typed
         self.assertEqual(stat.S_IMODE(os.stat(self.store.path).st_mode), 0o600)
         page = self.client.get("/").text
         self.assertIn("YubiKey &lt;5C&gt;", page)

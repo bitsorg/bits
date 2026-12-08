@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the sentinel-file helpers in bits_helpers.download.
+"""Tests for the sentinel-file helpers in bits.build.download.
 
 These helpers coordinate concurrent downloads between the prefetch thread pool
 and the main build loop:
@@ -20,7 +20,7 @@ import threading
 import time
 import unittest
 
-from bits_helpers.download import (
+from bits.build.download import (
     _acquire_download,
     _sentinel_path,
     _wait_for_sentinel,

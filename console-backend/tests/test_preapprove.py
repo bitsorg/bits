@@ -8,12 +8,14 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from soft_webauthn import SoftWebauthnDevice
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from console_backend import config, credentials, main, session, webauthn_rp
+from bearer_sessions import BearerSessions
 
 RP_ID = "example.org"
 ORIGIN = "https://example.org"
@@ -58,7 +60,7 @@ class TestPreapprove(unittest.TestCase):
             "BITS_WEBAUTHN_CREDENTIALS": path, "BITS_WEBAUTHN_REQUIRE_UV": "0",
             "BITS_SIGN_PROXY_URL": "http://proxy/sign/bits",
             "BITS_ADMINS_POLICY": "lcg @alice"})
-        main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+        main.sessions = BearerSessions()
         main.credstore = credentials.CredentialStore(path)
         main.preapprovals = session.PreapprovalStore()
         self.client = TestClient(main.app, follow_redirects=False)
@@ -90,6 +92,23 @@ class TestPreapprove(unittest.TestCase):
         self.assertEqual(rec["status"], "approved")
         self.assertEqual(rec["user"], "alice")
         self.assertEqual(rec["groups"], ["lcg"])
+
+    def test_the_policy_is_resolved_off_the_event_loop(self):
+        # P1: a GitLab read of the group tree must not stall every request.
+        # NEGATIVE CONTROL: call _resolved_policy directly in preapprove_request.
+        import asyncio
+        seen, real = [], main._resolved_policy
+
+        def resolved(token):
+            try:
+                asyncio.get_running_loop()
+                seen.append("loop")
+            except RuntimeError:
+                seen.append("thread")
+            return real(token)
+        with patch.object(main, "_resolved_policy", resolved):
+            self.assertEqual(self._request().status_code, 200)
+        self.assertEqual(seen, ["thread"])
 
     def test_request_requires_auth(self):
         self.assertEqual(self._request(headers={}).status_code, 401)
@@ -124,6 +143,11 @@ class TestPreapprove(unittest.TestCase):
                          json={"build_id": {"x": 1}, "groups": ["lcg"]}).status_code, 400)
         self.assertEqual(self.client.post("/preapprove/request", headers=self._alice(),
                          json={"build_id": "b", "groups": ["lcg", 7]}).status_code, 400)
+        # B2: without a group anyone with a passkey (alice admins no "b") took the id.
+        # NEGATIVE CONTROL: accept an empty list and [] gets 200.
+        for groups in ([], None):
+            self.assertEqual(self.client.post("/preapprove/request", headers=self._alice(),
+                             json={"build_id": "b", "groups": groups}).status_code, 400, groups)
 
     def test_build_id_format(self):
         # Pipeline ids and deterministic <label>-<digest> build_ids, up to 128 chars.

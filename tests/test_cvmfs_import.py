@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers/cvmfs_import."""
+"""Tests for src/bits/cvmfs/importer."""
 
 from pathlib import Path
 import json
@@ -9,7 +9,7 @@ import os
 import tempfile
 import unittest
 
-from bits_helpers.cvmfs_import import (
+from bits.cvmfs.importer import (
     parse_module_display, factor_ops, summarize_options, build_corpus_entry,
     closure_check, compute_corpus_build_id, generate_modulefile,
     build_module_meta,

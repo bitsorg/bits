@@ -12,7 +12,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from console_backend import config, forge_ops, main
-from console_backend.orch import approvals, build_queue as bq, db, replay
+from console_backend.orch import approvals, build_queue as bq, db, kinds, replay
+from bearer_sessions import BearerSessions
 
 import test_preapprove as tp
 
@@ -30,6 +31,7 @@ def _build(tag="bits-build-x86_64", pkg="ROOT", **more):
 class FakeForge:
     def __init__(self):
         self.started, self.next_id, self.fail, self.deleted = [], 100, None, []
+        self.sha = "c0ffee" * 6 + "abcd"          # the ref's head as GitLab starts a pipeline
         self.runners = [{"id": i, "description": d, "status": "online", "paused": False, "tags": t,
                          "runner_type": "project_type", "is_shared": False}
                         for i, d, t in ((1, "bits.cern.ch", ["self-hosted", "bits-host-bits",
@@ -59,7 +61,7 @@ class FakeForge:
             return e
         self.next_id += 1
         self.started.append((self.next_id, {v["key"]: v["value"] for v in variables}))
-        return {"id": self.next_id, "status": "created"}
+        return {"id": self.next_id, "status": "created", "sha": self.sha}
 
 
 class _Queue(unittest.TestCase):
@@ -73,10 +75,9 @@ class _Queue(unittest.TestCase):
         self.forge = FakeForge()
         bq._named.clear()
         bq._hosts_cache.clear()
-        bq._missing.clear()
 
-    def _queue(self, *builds):
-        return bq.add(self.conn, "lcg", "alice", "main", list(builds))[1]
+    def _queue(self, *builds, community="lcg"):
+        return bq.add(self.conn, community, "alice", "main", list(builds))[1]
 
     def _pipeline(self, pid, outcome="running", tag="", jobs=(), token=None):
         v = {"PACKAGE": "X", "BITS_RUNNER_TAG": tag}
@@ -94,7 +95,7 @@ class _Queue(unittest.TestCase):
 
     def _unpause(self):
         with db.transaction(self.conn):
-            self.conn.execute("DELETE FROM kv WHERE key = 'queue.pause'")
+            self.conn.execute("DELETE FROM kv WHERE key IN ('queue.pause', 'queue.ci_broken')")
 
     def _states(self):
         return [(r["id"], r["state"], r["host"], r["pipeline_id"])
@@ -166,6 +167,33 @@ class QueueTest(_Queue):
         bq.dispatch(self.conn, self.forge, self.hosts)
         self.assertEqual([s[:2] for s in self._states()],
                          [(a, "queued"), (b, "queued"), (c, "dispatched"), (d, "queued")])
+
+    def test_a_community_with_one_running_takes_turn_one(self):
+        a0, = self._queue(_build(pkg="A0"), community="atlas")
+        bq.dispatch(self.conn, self.forge, self.hosts)          # atlas: one running (not yet recorded)
+        a = self._queue(*[_build(pkg="A%d" % i) for i in (1, 2)], community="atlas")
+        b = self._queue(*[_build(pkg="B%d" % i) for i in (0, 1, 2)], community="lhcb")
+        self.assertEqual([r["id"] for r in bq.in_turn(self.conn)], [b[0], a[0], b[1], a[1], b[2]])
+
+    def test_the_community_with_fewest_builds_running_goes_next(self):
+        a, b, c = self._queue(*[_build(pkg=p) for p in "ABC"])
+        self._known(4242, "atlas")
+        name, variables = _build(pkg="D")
+        d, = self._queue((name, variables, 4242), community="atlas")          # a re-run: atlas' first
+        e, = self._queue(_build(pkg="E"), community="atlas")
+        self._pipeline(4242, "success")
+        self.assertEqual([r["id"] for r in bq.in_turn(self.conn)], [a, d, b, e, c])
+        self.assertEqual({x["id"]: x["ahead"] for x in bq.listing(self.conn)}, {a: 0, d: 1, b: 2, e: 3, c: 4})
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 2)    # bits and pc
+        self.assertEqual((bq.get(self.conn, a)["pipeline_id"], bq.get(self.conn, d)["pipeline_id"]), (101, 102))
+        self._pipeline(101, "success")
+        self._pipeline(102, "running")                      # atlas has one running, lcg none
+        bq.dispatch(self.conn, self.forge, self.hosts)
+        self.assertEqual(bq.get(self.conn, b)["pipeline_id"], 103)
+        self._pipeline(102, "success")
+        self._pipeline(103, "running")                      # now lcg has one: E before the older C
+        bq.dispatch(self.conn, self.forge, self.hosts)
+        self.assertEqual((bq.get(self.conn, e)["pipeline_id"], bq.get(self.conn, c)["state"]), (104, "queued"))
 
     def test_a_pinned_build_waits_for_its_host_only(self):
         a, b = self._queue(_build("bits-host-bits", pkg="A"), _build("bits-host-bits", pkg="B"))
@@ -247,8 +275,13 @@ class QueueTest(_Queue):
         self.assertEqual([s[1] for s in self._states()], ["queued", "queued", "dispatched"])
         self.assertIn("bits-host-gone is not a build host", bq.get(self.conn, a)["reason"])
         bq.dispatch(self.conn, self.forge, self.hosts)       # waiting for a host is not missing one
-        for k in bq._missing:
-            bq._missing[k] -= bq.HOST_GONE_MS + 1            # an hour since they went missing
+        missing = {r["id"]: r["host_missing_ms"] for r in bq.in_turn(self.conn)}
+        self.assertEqual(sorted(k for k, v in missing.items() if v), [a, b])
+        bq.dispatch(self.conn, self.forge, self.hosts)       # the wait goes on from the first pass
+        self.assertEqual({r["id"]: r["host_missing_ms"] for r in bq.in_turn(self.conn)}, missing)
+        with db.transaction(self.conn):                      # an hour since: a restart does not matter
+            self.conn.execute("UPDATE build_queue SET host_missing_ms = host_missing_ms - ?"
+                              " WHERE host_missing_ms > 0", (bq.HOST_GONE_MS + 1,))
         bq.dispatch(self.conn, self.forge, self.hosts)
         self.assertEqual([s[1] for s in self._states()], ["refused", "refused", "dispatched"])
         with self.assertRaises(ValueError):
@@ -260,6 +293,19 @@ class QueueTest(_Queue):
         with self.assertRaises(RuntimeError):
             self._queue(_build())
             bq.dispatch(self.conn, self.forge, [])
+
+    def test_a_ref_whose_ci_is_rejected_holds_only_its_own_builds(self):
+        a, = self._queue(_build(pkg="A"))                                     # on main
+        b = bq.add(self.conn, "lcg", "alice", "dev", [_build(pkg="B")])[1][0]
+        self.forge.fail = forge_ops.ForgeError(400, "jobs:x:script config should be a string")
+        with self.assertLogs("bits_orchestrator.queue", "INFO") as said:    # not a failing step
+            self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertIn("builds on main wait", "".join(said.output))
+        self.assertEqual((bq.get(self.conn, a)["state"], bq.get(self.conn, b)["state"]), ("queued", "dispatched"))
+        self.assertIsNone(bq.paused(self.conn))
+        c, = self._queue(_build(pkg="C"))                                     # main, later
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 0)
+        self.assertEqual(bq.get(self.conn, c)["attempts"], 0)                 # not tried meanwhile
 
     def test_gitlab_refusing(self):
         a, b = self._queue(_build(pkg="A"), _build(pkg="B"))
@@ -280,7 +326,34 @@ class QueueTest(_Queue):
         with self.assertRaises(bq.Stop):
             bq.dispatch(self.conn, self.forge, self.hosts)
         self.assertEqual((bq.get(self.conn, a)["state"], self.forge.deleted), ("queued", [7]))
+        self.assertEqual([tuple(h) for h in self.conn.execute("SELECT pipeline_id, kind FROM hints")],
+                         [(7, "deleted")])                     # out of the builds' list
         self._unpause()
+        # A CI configuration GitLab rejects (created failed with yaml_errors, or a 400
+        # saying so): the ref's, so the queue waits for a fix, nothing counted ...
+        for fail in ({"id": 8, "status": "failed", "yaml_errors": "jobs:x:script config should be a string"},
+                     forge_ops.ForgeError(400, "{'base': ['jobs:x:script config should be a string']}")):
+            self.forge.fail = fail
+            bq.dispatch(self.conn, self.forge, self.hosts)
+            r = bq.get(self.conn, a)
+            self.assertEqual((r["state"], r["attempts"]), ("queued", 0))
+            self.assertIn("should be a string", bq.ci_held(self.conn)["main"]["why"])
+            self.assertNotIn("pipeline", bq.ci_held(self.conn)["main"]["why"])   # the same at each retry
+            self.assertIsNone(bq.paused(self.conn))                 # the ref's, not the queue's
+            self._unpause()
+        self.assertEqual(self.forge.deleted, [7, 8])
+        # ... for CONFIG_WAIT_MS after a build was queued; then it is refused, the next one tried
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE build_queue SET created_ms = created_ms - ? WHERE id = ?",
+                              (bq.CONFIG_WAIT_MS + 1, a))
+        self.forge.fail = forge_ops.ForgeError(400, "{'base': ['jobs:x:script config should be a string']}")
+        bq.dispatch(self.conn, self.forge, self.hosts)
+        self.assertEqual((bq.get(self.conn, a)["state"], bq.get(self.conn, b)["state"]), ("refused", "dispatched"))
+        self.assertIn("(for 6 hours)", bq.get(self.conn, a)["reason"])
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE build_queue SET state = 'queued', attempts = 0, reason = '',"
+                              " created_ms = ? WHERE id = ?", (bq.db.now_ms(), a))
+            self.conn.execute("UPDATE build_queue SET state = 'queued', pipeline_id = NULL WHERE id = ?", (b,))
         # Refused for this build: counted, the others go on; refused in the end.
         for n in range(bq.MAX_ATTEMPTS):
             self.forge.fail = forge_ops.ForgeError(400, "variables are invalid")
@@ -348,7 +421,7 @@ class BatchApprovalTest(_Queue):
                           _build(pkg="C", CERTIFY="true"))
         aid = self._grant(ids)
         self.assertIsNone(self._grant(ids))                 # one per batch
-        self.assertTrue(approvals.verify_standing(approvals.get(self.conn, aid)))
+        self.assertTrue(approvals.verify_binding(approvals.get(self.conn, aid)))
         then = approvals.preapprove_queued
         bq.dispatch(self.conn, self.forge, self.hosts, then)       # A on bits, B on pc
         pre = replay.preapproval_at(self.conn, 101, db.now_ms())
@@ -361,6 +434,30 @@ class BatchApprovalTest(_Queue):
         bq.dispatch(self.conn, self.forge, self.hosts, then)       # C on bits
         self.assertIsNotNone(replay.preapproval_at(self.conn, 103, db.now_ms()))
         self.assertEqual(approvals.get(self.conn, aid)["runs_left"], 0)
+
+    def test_a_build_whose_ref_moved_since_its_approval_is_not_certified(self):
+        # Q1: the ref's commit is in what the passkey approved, and checked at start.
+        a, = bq.add(self.conn, "lcg", "alice", "main", [_build("bits-host-pc", pkg="A", CERTIFY="true")],
+                    commit=self.forge.sha)[1]
+        b, = bq.add(self.conn, "lcg", "alice", "main", [_build("bits-host-bits", pkg="B", CERTIFY="true")],
+                    commit="1" * 40)[1]
+        self.assertNotEqual(bq.get(self.conn, a)["digest"],
+                            bq.digest("main", *_build("bits-host-pc", pkg="A", CERTIFY="true")))
+        aa, ab = self._grant([a]), self._grant([b])
+        bq.dispatch(self.conn, self.forge, self.hosts, approvals.preapprove_queued)
+        self.assertIsNotNone(replay.preapproval_at(self.conn, 101, db.now_ms()))     # A: same commit
+        self.assertIsNone(replay.preapproval_at(self.conn, 102, db.now_ms()))        # B: moved
+        self.assertEqual((approvals.get(self.conn, aa)["runs_left"], approvals.get(self.conn, ab)["runs_left"]),
+                         (0, 1))
+        self.assertEqual(bq.get(self.conn, b)["reason"],
+                         "not certified: main was at 111111111111 when approved, at c0ffeec0ffee when it started")
+        self._pipeline(101, "success")
+        self._pipeline(102, "success")
+        c, = bq.add(self.conn, "lcg", "alice", "main", [_build("bits-host-pc", pkg="C", CERTIFY="true")],
+                    commit="2" * 40)[1]
+        bq.dispatch(self.conn, self.forge, self.hosts, approvals.preapprove_queued)
+        self.assertEqual((bq.get(self.conn, c)["state"], bq.get(self.conn, c)["reason"]),
+                         ("dispatched", ""))                     # never approved: nothing to say
 
     def test_a_dropped_build_gives_its_run_back(self):
         a, = self._queue(_build("bits-host-bits", pkg="A", CERTIFY="true"))
@@ -402,7 +499,7 @@ class ApiTest(unittest.TestCase):
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4", "BITS_ORCH_DB": path, "BITS_ORCH_QUEUE": "1",
             "BITS_ADMINS_POLICY": "lcg @alice\natlas @bob\n* @carol"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)
@@ -425,6 +522,7 @@ class ApiTest(unittest.TestCase):
         v = {x["key"]: x["value"] for x in json.loads(bq.get(self.conn, eid)["variables"])}
         self.assertEqual(v["BITS_CERTIFIER"], "alice")
         listed = self._get("alice", "/ops/queue").json()
+        self.assertEqual(listed["ci_held"], {})
         self.assertEqual([(e["id"], e["ahead"]) for e in listed["entries"]], [(eid, 0)])
         self.assertIsNone(listed["paused"])
         self.assertEqual(self._get("bob", "/ops/queue").json()["entries"], [])
@@ -439,6 +537,15 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self._post("bob", "/ops/queue/%d/cancel" % eid, {}).status_code, 403)
         self.assertEqual(self._post("carol", "/ops/queue/%d/cancel" % eid, {}).status_code, 200)
         self.assertEqual(self._post("alice", "/ops/queue/%d/cancel" % eid, {}).status_code, 409)
+        self.assertEqual(self._post("alice", "/ops/queue/%d/dismiss" % eid, {}).status_code, 409)  # canceled
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE build_queue SET state = 'refused' WHERE id = ?", (eid,))
+        self.assertEqual(self._post("bob", "/ops/queue/%d/dismiss" % eid, {}).status_code, 403)
+        self.assertIn(eid, [e["id"] for e in self._get("alice", "/ops/queue").json()["entries"]])
+        self.assertEqual(self._post("carol", "/ops/queue/%d/dismiss" % eid, {}).status_code, 200)
+        self.assertEqual(self._get("alice", "/ops/queue").json()["entries"], [])          # gone
+        self.assertEqual(self._post("alice", "/ops/queue/%d/dismiss" % eid, {}).status_code, 409)
+        self.assertEqual(self._post("alice", "/ops/queue/999/dismiss", {}).status_code, 404)
         self.assertTrue(self.client.get("/healthz").json()["build_queue"])
         dup = self._body()
         dup["builds"][0]["variables"].append({"key": "PACKAGE", "value": "other"})
@@ -464,6 +571,16 @@ class ApiTest(unittest.TestCase):
             "BITS_WEBAUTHN_CREDENTIALS": os.path.join(d, "creds.json")})
         main.credstore = credentials.CredentialStore(main.settings.credentials_path)
         body = dict(self._body(CERTIFY="true"), certify_groups=["lcg"])
+        heads = {}
+
+        class Reader:
+            def commit(self, ref):
+                if ref not in heads:
+                    raise RuntimeError("GitLab: 404 Commit Not Found")
+                return {"id": heads[ref]}
+        p = patch.object(kinds.Deps, "reader", lambda deps: Reader())
+        p.start()
+        self.addCleanup(p.stop)
         r = self._post("alice", "/ops/queue", body).json()           # no passkey: queued all the same
         self.assertEqual((len(r["entries"]), r["approval"], r["approval_error"]),
                          (1, None, "no passkey enrolled; enrol first"))
@@ -473,13 +590,19 @@ class ApiTest(unittest.TestCase):
         opts_json, chal = webauthn_rp.registration_options(main.settings, "alice", [])
         main.credstore.add("alice", webauthn_rp.verify_registration(
             main.settings, tp._attestation(dev, opts_json), chal))
+        r = self._post("alice", "/ops/queue", body).json()             # Q1: no commit, no approval
+        self.assertEqual((len(r["entries"]), r["approval"]), (1, None))
+        self.assertTrue(r["approval_error"].startswith("cannot read the commit of main: "), r)
+        heads["main"] = "ab" * 20
         r = self._post("alice", "/ops/queue", body).json()
-        self.assertEqual((r["approval"]["builds"], r["approval"]["groups"]), (1, ["lcg"]))
+        self.assertEqual((r["approval"]["builds"], r["approval"]["groups"], r["approval"]["commit"]),
+                         (1, ["lcg"], "ab" * 20))
         eid, = r["entries"]
+        self.assertEqual(bq.get(self.conn, eid)["commit_sha"], "ab" * 20)
         # Started before the passkey answered: pre-approved on approval.
         with db.transaction(self.conn):
-            self.conn.execute("UPDATE build_queue SET state = 'dispatched', pipeline_id = 77"
-                              " WHERE id = ?", (eid,))
+            self.conn.execute("UPDATE build_queue SET state = 'dispatched', pipeline_id = 77,"
+                              " started_sha = ? WHERE id = ?", ("ab" * 20, eid))
         asr = tp._assertion(dev, r["approval"]["publicKey"])
         ok = {"request_id": r["approval"]["request_id"], "assertion": asr}
         self.assertEqual(self._post("bob", "/ops/queue/approve", ok).status_code, 403)

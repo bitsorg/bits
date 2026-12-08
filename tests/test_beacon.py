@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for the best-effort reuse beacon (bits_helpers/beacon.py).
+"""Tests for the best-effort reuse beacon (src/bits/monitoring/beacon.py).
 
 The defining property: the HTTP call must NEVER block the caller and NEVER
 raise, no matter what the network does.
@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import beacon
+from bits.monitoring import beacon
 
 
 class TestReuseBeacon(unittest.TestCase):

@@ -3,9 +3,9 @@
 ## Repository map
 
 - `bits`, `bitsBuild`, and the compatibility wrappers expose the CLI. Some environment commands have shell fast paths in `bits`; check those as well as Python argument parsing when changing CLI behavior.
-- `bits_helpers/build.py` coordinates resolution, reuse, source checkout, scheduling, and final synchronization. The generated package build script comes from `bits_helpers/build_template.sh`.
-- `bits_helpers/workarea.py` handles source checkout, extraction, and patches; `bits_helpers/download.py` handles downloads and source caches; `bits_helpers/sync.py` implements store backends.
-- `bits_helpers/build_progress.py` owns package labels and human-readable stage reporting. `bits_helpers/progress.py` handles CI progress separately.
+- `src/bits/build/run.py` coordinates resolution, reuse, source checkout, scheduling, and final synchronization. The generated package build script comes from `src/bits/build/scripts/build_template.sh`.
+- `src/bits/build/workarea.py` handles source checkout, extraction, and patches; `src/bits/build/download.py` handles downloads and source caches; `src/bits/store/sync.py` implements store backends.
+- `src/bits/build/progress.py` owns package labels and human-readable stage reporting. `src/bits/monitoring/commit_status.py` handles CI progress separately.
 - Package recipes normally live in separate `*.bits` repositories. Use `tests/testdist` for local recipe fixtures.
 - `console-backend/` is a separate Python project with its own README, dependencies, and tests. Root CLI tests do not validate backend changes.
 - User documentation lives in `docs/USERGUIDE.md`, `docs/COOKBOOK.md`, and `docs/REFERENCE.md`; keep examples consistent with actual CLI behavior.
@@ -46,13 +46,17 @@ python -m unittest discover -s tests -p 'test_build_progress.py'
 
 CI uses `tox`, which includes unit tests and integration commands that clone recipes and build packages. See `tox.ini` for the appropriate interpreter environment and external requirements. Use a small fixture package for local build smoke checks; check installed content and failure exit codes, not just successful command startup.
 
-Ruff is a check-only gate with a deliberately limited ruleset. Preserve surrounding style, including the existing two-space indentation in many modules. Do not run a repository-wide formatter or blanket automatic fixes as part of an unrelated change. Never run `ruff check --fix` on the tree: it removes imports kept only to probe availability (such as `psutil` in `args.py`); mark those `# noqa: F401`. Inspect generated package metadata after editable installs and keep unintended generated changes out of commits.
+Imports go at the top of a module. Inside a function only: a name taken from another module of ours (`from bits.x import f`), so that a test replacing `bits.x.f` reaches it and a value is read when used; `bits.trust`, which needs `cryptography`; third-party libraries loaded on use (`boto3`, `botocore`, `psutil`, `qrcode`); an import guarded by `try`; the command modules in `args.py`; in `console-backend`, its own modules and `bits`. `tests/test_imports_at_start.py` checks that starting bits does not load `boto3`.
+
+Names: functions, methods and variables in snake_case; classes in CapWords; module-level constants in UPPER_SNAKE. The function behind a command is `bits_` plus the command as typed, spaces and hyphens as underscores (`bits store gc` is `bits_store_gc`). A name another repository imports keeps its old name as an alias (`bits_helpers.utilities.yamlLoad` and `yamlDump`, for cms.bits). Python code is indented by 2 spaces; a test file keeps the indentation it has, and a new one uses 2.
+
+Ruff is a check-only gate with a deliberately limited ruleset. Do not run a repository-wide formatter or blanket automatic fixes as part of an unrelated change. Never run `ruff check --fix` on the tree: it removes imports kept only to probe availability (such as `psutil` in `args.py`); mark those `# noqa: F401`. Inspect generated package metadata after editable installs and keep unintended generated changes out of commits.
 
 ## Build correctness
 
-- Changes to build environments, generated initialization scripts, relocation, or installed layouts can affect every artifact. Review `bits_helpers/build_epoch.py`: bump `BUILD_EPOCH` when artifact contents or compatibility change. `tests/test_build_epoch.py` checks the fingerprint of covered files.
-- A reporting-only change to a covered file still needs a refreshed `COVERED_SHA256`, but does not require an epoch bump. Compute the fingerprint with `python -c 'from bits_helpers.build_epoch import covered_sha256; print(covered_sha256())'` and document the decision.
-- `bits_helpers/build_template.sh` is formatted with Python's `%` operator. Escape literal percent signs as `%%`, preserve the named placeholders, and validate a generated script when changing shell behavior.
+- Changes to build environments, generated initialization scripts, relocation, or installed layouts can affect every artifact. Review `src/bits/build/epoch.py`: bump `BUILD_EPOCH` when artifact contents or compatibility change. `tests/test_build_epoch.py` checks the fingerprint of covered files.
+- A reporting-only change to a covered file still needs a refreshed `COVERED_SHA256`, but does not require an epoch bump. Compute the fingerprint with `python -c 'from bits.build.epoch import covered_sha256; print(covered_sha256())'` and document the decision.
+- `src/bits/build/scripts/build_template.sh` is formatted with Python's `%` operator. Escape literal percent signs as `%%`, preserve the named placeholders, and validate a generated script when changing shell behavior.
 - Preserve real recipe exit codes across `tee` pipelines. Read `${PIPESTATUS[0]}` immediately after the pipeline, before another command overwrites it.
 - Exercise source builds, cached archive reuse, and incremental builds when changing shared build-script paths. A successful source build alone does not cover all branches.
 - Keep raw source architecture separate from effective installation architecture. Architecture-conditional source entries are resolved with the raw architecture; shared package paths may use an effective architecture.
@@ -65,7 +69,7 @@ Ruff is a check-only gate with a deliberately limited ruleset. Preserve surround
 
 ## Progress and source reporting
 
-- Report build progress through `bits_helpers/build_progress.py` and `bits_helpers.log`, so terminal, debug, parallel and redirected output stay consistent; its module docstring describes the stage markers and package numbering, and `tests/test_build_progress.py` covers them.
+- Report build progress through `src/bits/build/progress.py` and `bits.log`, so terminal, debug, parallel and redirected output stay consistent; its module docstring describes the stage markers and package numbering, and `tests/test_build_progress.py` covers them.
 - Keep the full command output under `--debug`, and report where sources come from at the point they are retrieved, without changing fallback order, checksum checks or redistribution rules.
 
 ## Making changes

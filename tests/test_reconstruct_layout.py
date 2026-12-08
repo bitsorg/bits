@@ -10,8 +10,8 @@ import tempfile
 import types
 import unittest
 
-from bits_helpers.build import (
-    reconstruct_local_layout, create_version_link, createDistLinks,
+from bits.build.run import (
+    reconstruct_local_layout, create_version_link, create_dist_links,
 )
 
 
@@ -67,14 +67,14 @@ class TestReconstructLayout(unittest.TestCase):
 
     def test_matches_createDistLinks_exactly(self):
         # Equivalence / no-regression: the standalone reconstruction produces the
-        # same dist trees as the existing createDistLinks(args, syncHelper, ...).
+        # same dist trees as the existing create_dist_links(args, syncHelper, ...).
         specs = _specs()
         with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
             reconstruct_local_layout(specs["fftw"], specs, self.ARCH, d1)
             args = types.SimpleNamespace(architecture=self.ARCH, workDir=d2)
             for repo, req in (("dist", "full_requires"), ("dist-direct", "requires"),
                               ("dist-runtime", "full_runtime_requires")):
-                createDistLinks(specs["fftw"], specs, args, None, repo, req)
+                create_dist_links(specs["fftw"], specs, args, None, repo, req)
             for repo in ("dist", "dist-direct", "dist-runtime"):
                 rel = os.path.join("TARS", self.ARCH, repo, "fftw", "fftw-3.3.10-2")
                 a = {n: os.readlink(os.path.join(d1, rel, n)) for n in os.listdir(os.path.join(d1, rel))}
@@ -83,7 +83,7 @@ class TestReconstructLayout(unittest.TestCase):
 
     def test_shared_noarch_uses_shared_arch(self):
         # A package with architecture: share installs under TARS/share/…
-        from bits_helpers.arch import SHARED_ARCH
+        from bits.arch import SHARED_ARCH
         specs = _specs()
         specs["fftw"]["architecture"] = SHARED_ARCH
         with tempfile.TemporaryDirectory() as d:

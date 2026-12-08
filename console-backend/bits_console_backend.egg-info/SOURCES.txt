@@ -39,7 +39,6 @@ tests/test_enrollment_authority.py
 tests/test_health.py
 tests/test_ops_admin.py
 tests/test_ops_build.py
-tests/test_ops_file.py
 tests/test_ops_pipeline.py
 tests/test_orch.py
 tests/test_preapprove.py

@@ -8,14 +8,15 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
-import bits_helpers
-from bits_helpers.checksum import checksum_file, tarball_checksum
+import bits
+from bits.checksum import checksum_file, tarball_checksum
 
 
 def _pack_block():
     """build_template.sh's packing branch, as bash (the template is %-formatted)."""
-    src = Path(os.path.join(os.path.dirname(bits_helpers.__file__), "build_template.sh")).read_text()
+    src = Path(os.path.join(os.path.dirname(bits.__file__), "build", "scripts", "build_template.sh")).read_text()
     start = src.index('elif [ -z "$CACHED_TARBALL" ]; then')
     end = src.index('\nfi\nwait "$rsync_pid"', start)
     return "if false; then :\n" + src[start:end].replace("%%", "%") + "\nfi\n"
@@ -85,6 +86,13 @@ class TestTarballChecksum(unittest.TestCase):
                 self.assertEqual(tarball_checksum(self.tar), self.real)
         os.remove(self.tar + ".sha256")
         self.assertEqual(tarball_checksum(self.tar), self.real)
+
+    def test_hashed_once_then_read_from_the_sidecar(self):
+        self.assertEqual(tarball_checksum(self.tar), self.real)
+        with open(self.tar + ".sha256") as f:
+            self.assertEqual(f.read(), "%s 100\n" % self.real)
+        with mock.patch("bits.checksum.checksum_file", side_effect=AssertionError):
+            self.assertEqual(tarball_checksum(self.tar), self.real)
 
 
 if __name__ == "__main__":

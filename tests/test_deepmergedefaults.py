@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import unittest
-import yaml
-import bits_helpers.utilities
-from bits_helpers.defaults import merge_dicts
+from unittest import mock
+
+from bits.recipes import defaults
+from bits.recipes.defaults import merge_dicts
 
 class DeepMergeTest(unittest.TestCase):
     # Test overwriting existing top-level keys from dict1 with top-level keys from dict2.
@@ -81,18 +82,18 @@ class DeepMergeTest(unittest.TestCase):
 
 
 class ReadDefaultsExemptTest(unittest.TestCase):
-    """readDefaults collects structural (valid_defaults_exempt) chain layers."""
+    """read_defaults collects structural (valid_defaults_exempt) chain layers."""
 
     def _read(self, chain, metas):
         from unittest.mock import patch
-        from bits_helpers.defaults import readDefaults
-        with patch("bits_helpers.defaults.resolveDefaultsFilename",
-                   side_effect=lambda name, cfg, failOnError=False: name), \
-             patch("bits_helpers.defaults.exists", return_value=True), \
-             patch("bits_helpers.defaults.getRecipeReader", side_effect=lambda p: p), \
-             patch("bits_helpers.defaults.parseRecipe",
+        from bits.recipes.defaults import read_defaults
+        with patch("bits.recipes.defaults.resolve_defaults_filename",
+                   side_effect=lambda name, cfg, fail_on_error=False: name), \
+             patch("bits.recipes.defaults.exists", return_value=True), \
+             patch("bits.recipes.defaults.get_recipe_reader", side_effect=lambda p: p), \
+             patch("bits.recipes.defaults.parse_recipe",
                    side_effect=lambda reader: (None, dict(metas[reader]), "")):
-            return readDefaults("/cfg", chain, lambda m: None, "x86_64-el8")
+            return read_defaults("/cfg", chain, lambda m: None, "x86_64-el8")
 
     def test_collects_marker_and_strips_it(self):
         metas = {
@@ -113,16 +114,16 @@ class ReadDefaultsExemptTest(unittest.TestCase):
 
 
 class ReadDefaultsMissingTest(unittest.TestCase):
-    """readDefaults records defaults with no file and where the others came from."""
+    """read_defaults records defaults with no file and where the others came from."""
 
     def test_missing_and_dirs(self):
         import os
         import tempfile
-        from bits_helpers.defaults import readDefaults
+        from bits.recipes.defaults import read_defaults
         cfg = tempfile.mkdtemp()
         with open(os.path.join(cfg, "defaults-o2.sh"), "w") as fh:
             fh.write("package: defaults-o2\nversion: v1\n---\n")
-        meta, _ = readDefaults(cfg, ["release", "alice", "o2"], lambda m: None, "x86_64-el9")
+        meta, _ = read_defaults(cfg, ["release", "alice", "o2"], lambda m: None, "x86_64-el9")
         self.assertEqual(meta.get("_missing_defaults"), ["release", "alice"])
         self.assertEqual(meta.get("_defaults_dirs"), {"o2": os.path.abspath(cfg)})
 
@@ -134,7 +135,7 @@ class ShadowedDefaultsRepoTest(unittest.TestCase):
     def test_group_recipe_hidden_by_earlier_repo(self):
         import os
         import tempfile
-        from bits_helpers.packages import shadowed_defaults_repo
+        from bits.recipes.packages import shadowed_defaults_repo
         root = tempfile.mkdtemp()
         lcg, ship = os.path.join(root, "lcg.bits"), os.path.join(root, "ship.bits")
         for d in (lcg, ship):
@@ -148,3 +149,22 @@ class ShadowedDefaultsRepoTest(unittest.TestCase):
         self.assertIsNone(shadowed_defaults_repo("genie", ship, search, dirs))    # ship won
         # ship first: nothing later hides anything
         self.assertIsNone(shadowed_defaults_repo("genie", ship, [search[0], ship, lcg], dirs))
+
+
+class ReadDefaultsWithVariablesTest(unittest.TestCase):
+  def _read(self, meta, flavours=None):
+    with mock.patch.object(defaults, "read_defaults", return_value=(meta, "body")):
+      return defaults.read_defaults_with_variables("/c", ["release"], print, "el9_x86-64", flavours)
+
+  def test_variables_are_resolved_with_the_architecture_variables(self):
+    meta, body = self._read({"variables": {"a": "1"}})
+    self.assertEqual((dict(meta["variables"]), body),
+                     ({"linux": "true", "x86_64": "true", "a": "1"}, "body"))
+
+  def test_flavours_are_added_and_win(self):
+    meta, _ = self._read({"variables": {"a": "1"}}, {"a": "2", "new": "3"})
+    self.assertEqual((meta["variables"]["a"], meta["variables"]["new"]), ("2", "3"))
+
+  def test_defaults_without_variables_still_get_the_architecture_ones(self):
+    meta, _ = self._read({})
+    self.assertEqual(dict(meta["variables"]), {"linux": "true", "x86_64": "true"})

@@ -1,11 +1,11 @@
-"""Tests for the --dry-run reuse plan (bits_helpers/plan.py)."""
+"""Tests for the --dry-run reuse plan (src/bits/plan.py)."""
 import os
 import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits_helpers import plan
+from bits import plan
 
 ARCH = "x86_64-el9-gcc14-opt"
 RH, LH = "aa" + "0" * 38, "bb" + "0" * 38
@@ -51,6 +51,21 @@ class ClassifyTest(unittest.TestCase):
     self._tarball(RH, "2")
     self._installed("2", RH)
     self.assertEqual(self._classify(), (plan.INSTALLED, RH, "2"))
+
+  def test_installed_without_tarball(self):
+    # A pruned tarball must not turn an existing install into a planned rebuild
+    # (issue #157): the build recognises the install dir before it looks in TARS.
+    self._installed("2", RH)
+    self.assertEqual(self._classify(), (plan.INSTALLED, RH, "2"))
+
+  def test_installed_without_tarball_with_write_store(self):
+    self._installed("2", RH)
+    self.assertEqual(self._classify(write_store=True), (plan.INSTALLED, RH, "2"))
+
+  def test_installed_without_tarball_wrong_hash_is_not_reused(self):
+    # A different hash's install tree must not be reported INSTALLED for this hash.
+    self._installed("2", LH)
+    self.assertEqual(self._classify()[0], plan.BUILD)
 
   def test_local_tarball(self):
     self._tarball(RH, "2")
@@ -127,17 +142,17 @@ class PrintPlanTest(unittest.TestCase):
   def test_summary(self):
     rows = [("a", "1", plan.INSTALLED, ""), ("b", "1", plan.REMOTE, ""),
             ("c", "1", plan.BUILD, ""), ("d", "1", plan.REMOTE_UNSIGNED, "")]
-    with patch("bits_helpers.plan.banner") as b:
+    with patch("bits.plan.banner") as b:
       plan.print_plan(rows, store_checked=True)
     text = b.call_args[0][0] % b.call_args[0][1:]
     self.assertIn("2 reused (1 installed, 0 local tarball, 1 from store), 2 to build", text)
     self.assertIn("1 to build is in the remote store but not reused: no verified signed manifest", text)
     self.assertNotIn("not checked", text)
-    with patch("bits_helpers.plan.banner") as b:
+    with patch("bits.plan.banner") as b:
       plan.print_plan(rows, store_checked=False)
     self.assertIn("remote store not checked", b.call_args[0][0] % b.call_args[0][1:])
-    with patch("bits_helpers.plan.banner") as b, \
-         patch("bits_helpers.build._try_import_trust", return_value=None):
+    with patch("bits.plan.banner") as b, \
+         patch("bits.build.trusted_reuse._try_import_trust", return_value=None):
       plan.print_plan(rows, store_checked=None)
     text = b.call_args[0][0] % b.call_args[0][1:]
     self.assertIn("no remote store used", text)
@@ -150,7 +165,7 @@ class NarrowPlanTest(unittest.TestCase):
             ("dask_histogram", "2025.2.0", plan.REMOTE, "", "lcg.bits@94a3bce60b"),
             ("astropy_iers_data", "0.2026.5.25.1.14.13", plan.REMOTE, "", "lcg.bits@94a3bce60b"),
             ("LCG", "1", plan.BUILD, "", ".@43badb4")]
-    with patch("bits_helpers.plan.banner") as b:
+    with patch("bits.plan.banner") as b:
       plan.print_plan(rows, store_checked=True)
     lines = (b.call_args[0][0] % b.call_args[0][1:]).splitlines()
     self.assertIn("Recipes from lcg.bits@94a3bce60b, unless shown", lines)
@@ -188,14 +203,14 @@ class ListingsTest(unittest.TestCase):
     open(os.path.join(d, "zlib-1.3-1.%s.tar.gz" % ARCH), "w").close()
     specs = {"zlib": _spec(), "curl": _spec(package="curl", remote_hashes=["cc" + "0" * 38])}
     args = SimpleNamespace(defaults=["release"], architecture=ARCH)
-    with patch("bits_helpers.build.storeHook"), patch("bits_helpers.hashing.storeHashes"):
+    with patch("bits.build.run.store_hook"), patch("bits.hashing.store_hashes"):
       keys = plan._foreseen(["zlib", "curl"], specs, args, "slc9_x86-64", work, False)
     self.assertEqual(keys, [(ARCH, "cc" + "0" * 38)])
 
 
 class StoreListableTest(unittest.TestCase):
   def test_listing_backends(self):
-    from bits_helpers.sync import RemoteSync, NoRemoteSync
+    from bits.store.sync import RemoteSync, NoRemoteSync
 
     class Listing(RemoteSync):
       def list_store_tarballs(self, arch, pkg_hash):
@@ -236,9 +251,9 @@ class PlanBuildTest(unittest.TestCase):
     specs = {"a": _spec(package="a", is_devel_pkg=True), "b": _spec(package="b", requires=["a"])}
     args = types.SimpleNamespace(defaults=["release"], architecture=ARCH)
     cfg = types.SimpleNamespace(require_signed_reuse=False, reuse_overlay=None)
-    store = types.SimpleNamespace(writeStore="b3://bucket")
-    with patch("bits_helpers.build.storeHook"), patch("bits_helpers.hashing.storeHashes"), \
-         patch("bits_helpers.plan.banner"):
+    store = types.SimpleNamespace(write_store="b3://bucket")
+    with patch("bits.build.run.store_hook"), patch("bits.hashing.store_hashes"), \
+         patch("bits.plan.banner"):
       rows = plan.plan_build(["a", "b"], specs, args, tempfile.mkdtemp(), store, "x86_64",
                              cfg, lambda: {})
     self.assertEqual([r[2] for r in rows], [plan.DEVEL, plan.BUILD])
@@ -289,7 +304,7 @@ class NeededTest(unittest.TestCase):
     self.assertEqual(rows["gcc-prerequisites"][2:4],
                      (plan.NOT_NEEDED, "  (build-only, for reused gcc)"))
     self.assertEqual(rows["gcc"][2:], (plan.REMOTE, "", "lcg.bits@abc"))
-    with patch("bits_helpers.plan.banner") as b:
+    with patch("bits.plan.banner") as b:
       plan.print_plan(list(rows.values()), store_checked=True, title="Build plan")
     text = b.call_args[0][0] % b.call_args[0][1:]
     self.assertTrue(text.startswith("Build plan"))
@@ -297,10 +312,23 @@ class NeededTest(unittest.TestCase):
     self.assertNotIn("[lcg.bits@abc]", text)
     self.assertIn("4 reused (0 installed, 0 local tarball, 4 from store), 0 to build,"
                   " 2 not needed", text)
-    with patch("bits_helpers.plan.banner") as b:
+    with patch("bits.plan.banner") as b:
       plan.print_plan(list(rows.values()), store_checked=None)
     self.assertNotIn("not checked", b.call_args[0][0] % b.call_args[0][1:])
 
+
+  def test_with_the_legacy_init_sh_a_missing_build_require_is_needed(self):
+    # O2 built on a reused abseil whose init.sh sources ninja: ninja gone, ninja needed.
+    specs = self._specs()
+    states = dict.fromkeys(self.ORDER, plan.INSTALLED)
+    states.update(app=plan.BUILD, gcc=plan.INSTALLED, **{"gcc-prerequisites": plan.REMOTE})
+    need = plan.needed(self.ORDER, specs, states, ["app"])
+    self.assertNotIn("gcc-prerequisites", need)
+    got = plan.sourced_needed(self.ORDER, specs, states, need)
+    self.assertEqual(got - need, {"gcc-prerequisites"})       # rocm-sources: installed, kept out
+    states["rocm-sources"] = plan.BUILD
+    self.assertEqual(plan.sourced_needed(self.ORDER, specs, states, need) - need,
+                     {"gcc-prerequisites", "rocm-sources"})
 
   def test_what_defaults_and_development_packages_require_is_needed(self):
     specs = self._specs()
@@ -320,6 +348,12 @@ class NeededTest(unittest.TestCase):
         _, _, need = plan.decide(self.ORDER, specs, None, "/sw", None, "", cfg, None,
                                  targets=["app"])
       self.assertEqual(set(self.ORDER) - need, not_needed)
+    for modules, not_needed in ((True, {"cmake", "gcc-prerequisites", "rocm-sources"}), (False, set())):
+      cfg, args = SimpleNamespace(fetch_build_requires=False), SimpleNamespace(initdotshFromModules=modules)
+      with patch.object(plan, "plan", return_value=(states, set(), True)), \
+           patch.object(plan, "banner"):
+        _, _, need = plan.decide(self.ORDER, specs, args, "/sw", None, "", cfg, None, targets=["app"])
+      self.assertEqual(set(self.ORDER) - need, not_needed)   # legacy: none installed, all needed
 
   def test_not_needed_packages_adopt_the_planned_hash(self):
     specs, planned = self._specs(), self._specs()
@@ -331,18 +365,36 @@ class NeededTest(unittest.TestCase):
 
   def test_a_reused_package_hashes_as_planned_without_its_build_requires_built(self):
     import copy
-    from bits_helpers.hashing import storeHashes
+    from bits.hashing import store_hashes
     sp = lambda name, build=(): {"package": name, "version": "1", "recipe": name,
                                  "commit_hash": "0", "is_devel_pkg": False,
                                  "requires": list(build), "build_requires": list(build)}
     specs = {"cmake": sp("cmake"), "app": sp("app", ["cmake"])}
     planned = copy.deepcopy(specs)
     for p in ("cmake", "app"):
-      storeHashes(p, planned, considerRelocation=False)
+      store_hashes(p, planned, consider_relocation=False)
       planned[p]["hash"], planned[p]["revision"] = planned[p]["remote_revision_hash"], "1"
     plan.adopt(specs, planned, {"cmake"})       # the loop then starts at app
-    storeHashes("app", specs, considerRelocation=False)
+    store_hashes("app", specs, consider_relocation=False)
     self.assertEqual(specs["app"]["remote_hashes"], planned["app"]["remote_hashes"])
+
+  def test_with_consumer_hash_as_too(self):
+    import copy
+    from bits.hashing import store_hashes
+    sp = lambda name, build=(), **more: dict({"package": name, "version": "2", "recipe": name,
+                                              "commit_hash": "v2", "tag": "v2", "is_devel_pkg": False,
+                                              "requires": list(build), "build_requires": list(build)}, **more)
+    specs = {"tool": sp("tool", source="https://example.org/tool",
+                        consumer_hash_as={"version": "1", "tag": "v1"}),
+             "app": sp("app", ["tool"])}
+    planned = copy.deepcopy(specs)
+    for p in ("tool", "app"):
+      store_hashes(p, planned, consider_relocation=False)
+      planned[p]["hash"], planned[p]["revision"] = planned[p]["local_revision_hash"], "local1"
+    self.assertNotEqual(planned["tool"]["_consumer_hash"], planned["tool"]["hash"])
+    plan.adopt(specs, planned, {"tool"})        # tool is not needed: the loop starts at app
+    store_hashes("app", specs, consider_relocation=False)
+    self.assertEqual(specs["app"]["local_hashes"], planned["app"]["local_hashes"])
 
 if __name__ == "__main__":
   unittest.main()

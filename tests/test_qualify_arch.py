@@ -13,9 +13,9 @@ Covers:
 """
 
 import unittest
-from bits_helpers.arch import compute_combined_arch, effective_arch, SHARED_ARCH
-from bits_helpers.build import _pkg_install_path
-from bits_helpers.initdotsh import generate_initdotsh
+from bits.arch import compute_combined_arch, effective_arch, SHARED_ARCH
+from bits.build.run import _pkg_install_path
+from bits.build.initdotsh import generate_initdotsh
 
 
 # ---------------------------------------------------------------------------
@@ -382,7 +382,7 @@ class TestInitdotshWithCombinedArch(unittest.TestCase):
         combined = "slc7_x86-64-dev-gcc13"
         specs = self._build_specs(combined)
         initsh = generate_initdotsh("MyPkg", specs, combined,
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         self.assertIn(': "${BITS_ARCH_PREFIX:=%s}"' % combined, initsh)
 
     def test_bits_arch_prefix_without_qualify_arch(self):
@@ -390,7 +390,7 @@ class TestInitdotshWithCombinedArch(unittest.TestCase):
         raw = "slc7_x86-64"
         specs = self._build_specs(raw)
         initsh = generate_initdotsh("MyPkg", specs, raw,
-                                    workDir="/sw", post_build=True)
+                                    work_dir="/sw", post_build=True)
         self.assertIn(': "${BITS_ARCH_PREFIX:=%s}"' % raw, initsh)
         self.assertNotIn("dev", initsh.split("BITS_ARCH_PREFIX")[1][:30])
 
@@ -407,7 +407,7 @@ class QualifiedArchTest(unittest.TestCase):
              "x86_64-el9-gcc14-dbg", "slc9_x86-64", "TARS", "MODULES"]
 
     def test_chain_picks_the_tree(self):
-        from bits_helpers.arch import qualified_arch
+        from bits.arch import qualified_arch
         for defaults, want in (("gcc14::opt", "x86_64-el9-gcc14-opt"),
                                ("lhcb::gcc14", "x86_64-el9-gcc14-opt"),   # opt implied
                                (["release", "gcc14", "dbg"], "x86_64-el9-gcc14-dbg"),
@@ -415,13 +415,13 @@ class QualifiedArchTest(unittest.TestCase):
             self.assertEqual(qualified_arch("x86_64-el9", defaults, self.TREES), want, defaults)
 
     def test_platform_without_qualifiers(self):
-        from bits_helpers.arch import qualified_arch
+        from bits.arch import qualified_arch
         self.assertEqual(qualified_arch("slc9_x86-64", "alidist::o2", self.TREES), "slc9_x86-64")
         self.assertEqual(qualified_arch("x86_64-el9-gcc14-opt", "gcc14::opt", self.TREES),
                          "x86_64-el9-gcc14-opt")
 
     def test_an_existing_tree_and_hyphenated_names(self):
-        from bits_helpers.arch import qualified_arch
+        from bits.arch import qualified_arch
         trees = self.TREES + ["x86_64-el9-o2-dataflow-opt"]
         self.assertEqual(qualified_arch("x86_64-el9-gcc14", "gcc14::opt", trees), "x86_64-el9-gcc14")
         self.assertEqual(qualified_arch("x86_64-el9", "o2-dataflow", trees), "x86_64-el9-o2-dataflow-opt")
@@ -431,13 +431,13 @@ class QualifiedArchTest(unittest.TestCase):
         import sys
         import tempfile
         from unittest import mock
-        from bits_helpers import args as bits_args
+        from bits import args as bits_args
         with tempfile.TemporaryDirectory() as wd:
             for t in self.TREES:
                 os.makedirs(os.path.join(wd, t))
             argv = ["bits", "clean", "-w", wd, "-a", "x86_64-el9", "--defaults", "gcc15::opt"]
             with mock.patch.object(sys, "argv", argv):
-                parsed = bits_args.doParseArgs()
+                parsed = bits_args.parse_args()
         parsed = parsed[0] if isinstance(parsed, tuple) else parsed
         self.assertEqual(parsed.architecture, "x86_64-el9-gcc15-opt")
 

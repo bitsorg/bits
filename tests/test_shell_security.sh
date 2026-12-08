@@ -2,8 +2,8 @@
 # tests/test_shell_security.sh
 #
 # Shell-level regression tests for the security fixes applied to:
-#   bits_helpers/relocate-me.sh  (R1, R2, R3)
-#   bits_helpers/build_template.sh  (B1–B7)
+#   src/bits/build/scripts/relocate-me.sh  (R1, R2, R3)
+#   src/bits/build/scripts/build_template.sh  (B1–B7)
 #
 # Each test is a plain bash function; the harness at the bottom runs them all
 # and reports PASS/FAIL.  No external test framework is required.

@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for `bits brew` Brewfile generation (bits_helpers.brew)."""
+"""Tests for `bits brew` Brewfile generation (bits.brew)."""
 
 import os
 import tempfile
 import unittest
 
-from bits_helpers.brew import (collect_homebrew, render_brewfile, _as_list,
+from bits.brew import (collect_homebrew, render_brewfile, _as_list,
                                default_brewfile_path)
 
 
@@ -112,7 +112,7 @@ class TestBrew(unittest.TestCase):
     def test_prefer_system_osx_formula_is_collected(self):
         # Invariant the build emit relies on: an osx-gated homebrew_formula (the
         # kind resolution strips into a replacement spec) is found by the recipe
-        # scan. NB this covers the scanner, not doBuild's source choice; the
+        # scan. NB this covers the scanner, not bits_build's source choice; the
         # latter is guarded only by deleting collect_homebrew_from_specs.
         formulae, _ = collect_homebrew(self.tmp, "osx_arm64")
         self.assertIn("libpng", formulae)
@@ -123,6 +123,35 @@ class TestBrew(unittest.TestCase):
         self.assertTrue(os.path.isabs(path))
         self.assertEqual(os.path.basename(path), "Brewfile")
         self.assertEqual(os.path.basename(os.path.dirname(path)), "osx_arm64")
+
+
+class TestBrewCommand(unittest.TestCase):
+  """`bits brew --check` fails with a BitsError; a command returns nothing."""
+
+  def _args(self, d, **kw):
+    from argparse import Namespace
+    os.makedirs(os.path.join(d, "recipes"), exist_ok=True)
+    values = dict(architecture="osx_arm64", configDir=os.path.join(d, "recipes"),
+                  workDir=os.path.join(d, "sw"), output=os.path.join(d, "Brewfile"), check=False)
+    values.update(kw)
+    return Namespace(**values)
+
+  def test_write_then_check(self):
+    from bits.commands.brew import bits_brew
+    with tempfile.TemporaryDirectory() as d:
+      self.assertIsNone(bits_brew(self._args(d), None))
+      self.assertIsNone(bits_brew(self._args(d, check=True), None))
+
+  def test_check_missing_or_out_of_date(self):
+    from bits.commands.brew import bits_brew
+    from bits.errors import BitsError
+    with tempfile.TemporaryDirectory() as d:
+      with self.assertRaisesRegex(BitsError, "is missing"):
+        bits_brew(self._args(d, check=True), None)
+      with open(os.path.join(d, "Brewfile"), "w") as f:
+        f.write("old\n")
+      with self.assertRaisesRegex(BitsError, "out of date"):
+        bits_brew(self._args(d, check=True), None)
 
 
 if __name__ == "__main__":

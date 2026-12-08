@@ -1,12 +1,14 @@
-# SPDX-FileCopyrightText: 2015-2026 CERN
+# SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# This file is needed to package build_template.sh.
+"""What recipe repositories may import from bits: bits_helpers.utilities.
 
-# Single-source the version: git describe in a source checkout, else the
-# setuptools_scm version of an installed package (see version.py).
-from bits_helpers.version import version_info as _version_info
+The package is `bits`, in src/. This name is kept for the generators of recipe
+repositories (cms.bits), which run with this directory's parent on PYTHONPATH."""
 
-_VERSION_INFO = _version_info()
-__version__ = _VERSION_INFO["version"] if _VERSION_INFO else None
-del _version_info
+import os
+import sys
+
+_SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+if os.path.isdir(os.path.join(_SRC, "bits")) and _SRC not in sys.path:
+  sys.path.insert(0, _SRC)

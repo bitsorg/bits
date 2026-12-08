@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, forge_ops, main
 from console_backend.orch import db, events, failures, reconcile
+from bearer_sessions import BearerSessions
 
 from test_orch_reconcile import FakeReader, _job
 
@@ -136,6 +137,16 @@ class ParseTest(unittest.TestCase):
             self.assertNotIn(secret, text, secret)
         self.assertIn("https://<redacted>@host/x", text)
         self.assertIn("undefined reference to `token_count'", text)   # code is left alone
+        from console_backend import store_token
+        from console_backend.orch import read_tokens
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        store = store_token.StoreTokenSigner("kid", Ed25519PrivateKey.generate(), "iss", "aud").sign(
+            "alice", "lcg", [("GET", "/store/**")], 60)
+        read = read_tokens.PREFIX + "eyJzdWIiOiJhIn0.c2ln"
+        for tok in (store, read):
+            got = failures.redact("curl -H 'X: %s' x\nTOK %s\n" % (tok, tok))
+            self.assertNotIn(tok.split(".")[-1], got)
+            self.assertNotIn(tok.split(".")[-2][-6:], got)
 
     def test_redaction_of_what_ci_logs_really_carry(self):
         lines = [
@@ -155,6 +166,27 @@ class ParseTest(unittest.TestCase):
             self.assertNotIn(secret, out, secret)
         self.assertIn("per_page=10", out)
         self.assertIn("[MASKED]", failures.redact("TOKEN=[MASKED]") + "[MASKED]")
+
+    def test_redaction_after_a_secret_or_a_plain_key(self):
+        out = failures.redact("TOKEN=abcdéPRIVATE-TOKEN:pk-998877 foo=password=pw-112233 "
+                              "x--password=hunter2hunter2 MODE=fast token=")
+        for secret in ("abcd", "pk-998877", "pw-112233", "hunter2hunter2"):
+            self.assertNotIn(secret, out, secret)
+        self.assertIn("foo=password=", out)
+        self.assertIn("MODE=fast token=", out)        # a plain key, and a key without a value
+        self.assertEqual(failures.redact("token--x=val"), "token--x=val")   # an option named x
+        self.assertEqual(failures.redact("glpat------BEGIN RSA PRIVATE KEY-----\nMIIE\n"
+                                         "-----END RSA PRIVATE KEY-----"), "glpat-<redacted-private-key>")
+
+    def test_redaction_is_linear_in_a_lines_length(self):
+        # FL1: a 4 KB line of "token." took 33 s before; anyone's text reaches a log.
+        n = 256 << 10
+        start = time.monotonic()
+        for unit in ("a.", "a-", "token.", "token-", "--token", "a--", "a=", 'a="', "?token.",
+                     "://a", "a://a@", "authorization ", "-----BEGIN ", "tokené", "token=abé",
+                     "eyJ-", ESC + "]", "section_start:1:a["):
+            failures.redacted_tail((unit * (n // len(unit) + 1))[:n].encode())
+        self.assertLess(time.monotonic() - start, 15)
 
     def test_bits_error_lines_with_their_log_prefix(self):
         # bits' default formatter prefixes every line of an error with its level.
@@ -300,6 +332,20 @@ class CollectTest(_DB):
         self.conn.execute("UPDATE pipelines SET collected_ms = -1 WHERE id = 1")
         self.assertEqual(failures.collect(self.conn, self.gl), 1)
 
+    def test_a_reset_while_collecting_is_kept(self):
+        self._fail(1, forge_ops.ForgeError(502, "bad gateway"))
+        with self.assertLogs("bits_orchestrator", "WARNING"):
+            self._pass()
+        self.conn.execute("UPDATE pipelines SET collected_ms = -1 WHERE id = 1")   # due again
+        read = self.gl.job_log_tail
+
+        def reset_meanwhile(*a, **kw):              # reconcile, on the other thread: a job failed later
+            self.conn.execute("UPDATE pipelines SET collected_ms = 0 WHERE id = 1")
+            return read(*a, **kw)
+        self.gl.job_log_tail, self.gl.logs[10] = reset_meanwhile, bits_failure()
+        failures.collect(self.conn, self.gl)
+        self.assertEqual(self.conn.execute("SELECT collected_ms FROM pipelines WHERE id = 1").fetchone()[0], 0)
+
     def test_a_retry_that_fails_again_is_collected_again(self):
         self._fail(1, bits_failure())
         self._pass()
@@ -413,15 +459,31 @@ class TailTest(unittest.TestCase):
         with patch.object(forge_ops.requests, "get", lambda *a, **k: self._resp(404, [])):
             self.assertIsNone(f.job_artifact_tail(5, "bits-build.log"))
 
+    def test_the_head_asks_for_the_start_and_stops_there(self):
+        f = forge_ops.GitLabForge("https://gl/api/v4", "t", "42")
+        seen = {}
+
+        def get(url, headers, timeout, stream, allow_redirects=True):
+            seen["range"] = headers.get("Range")
+            def chunks():
+                yield from (b"start", b"x" * 10)
+                raise AssertionError("read past max_bytes")
+            return self._resp(200, chunks())                                # a whole body
+        with patch.object(forge_ops.requests, "get", get):
+            self.assertEqual(f.job_log_head(5, max_bytes=8), b"startxxx")
+        self.assertEqual(seen["range"], "bytes=0-7")
+        with patch.object(forge_ops.requests, "get", lambda *a, **k: self._resp(404, [])):
+            self.assertIsNone(f.job_log_head(5))
+
 
 class ApiTest(_DB):
     def setUp(self):
         super().setUp()
         main.settings = config.Settings(env={
             "GITLAB_API_URL": "https://gl/api/v4",
-            "BITS_ADMINS_POLICY": "lcg @alice\natlas @bob\n* @carol",
+            "BITS_ADMINS_POLICY": "lcg @alice\natlas @bob\n* @carol", "BITS_DEVELOPERS_POLICY": "atlas @erin",
             "BITS_FORGE_PROJECT": "42", "BITS_ORCH_DB": self.path})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)
@@ -451,14 +513,64 @@ class ApiTest(_DB):
                     if i["issue"] != shared][0]
         self.assertEqual(self._get("bob", "/ops/issues/%d" % only_lcg).status_code, 404)
 
+    def test_an_overall_admin_sees_the_certified_sets_on_a_community_page(self):
+        failures.record_certification(self.conn, "action:1", 0, failures.CERTIFIED_SET,
+                                      "withdraw failed: Refused: no key", "certify:withdraw", "el9")
+        pkgs = lambda u, q: sorted(i["package"] for i in self._get(u, "/ops/issues" + q).json()["issues"])
+        self.assertIn("certified-set", pkgs("carol", "?community=lcg"))
+        self.assertNotIn("certified-set", pkgs("alice", "?community=lcg"))
+        self.assertNotIn("certified-set", pkgs("alice", ""))
+        # A build's: its community's admins see that it was refused, not the certifier's text.
+        failures.record_certification(self.conn, "certify:1:b-1:refused:None", 1, None,
+                                      "certification refused: GitLab 500 at gitlab.internal",
+                                      "certify:refused")
+        cert = lambda u: [f["excerpt"] for f in self._get(u, "/ops/failures").json()["failures"]
+                          if f["source"] == "certify" and f["pipeline"] == 1]
+        self.assertEqual(cert("alice"), ["certify:refused: the reason is shown to overall admins"])
+        self.assertIn("gitlab.internal", cert("carol")[0])
+        (issue,) = [i for i in self._get("alice", "/ops/issues").json()["issues"]
+                    if i["source"] == "certify"]
+        self.assertNotIn("gitlab.internal", str(issue))
+
     def test_failures_and_signatures(self):
         got = self._get("bob", "/ops/failures").json()["failures"]
         self.assertEqual([f["pipeline"] for f in got], [2])
         self.assertNotIn("hunter2", got[0]["excerpt"])
-        read = lambda q: [f["pipeline"] for f in self._get("dave", "/ops/failures" + q).json()["failures"]]
-        self.assertEqual((read(""), read("?community=atlas")), ([], [2]))   # any signed-in user
+        # anyone else: none, and a community named is refused
+        self.assertEqual(self._get("dave", "/ops/failures").json()["failures"], [])
+        self.assertEqual(self._get("dave", "/ops/failures?community=atlas").status_code, 403)
+        self.assertEqual(self._get("bob", "/ops/failures?community=lcg").status_code, 403)
+        self.assertEqual([f["pipeline"] for f in self._get("bob", "/ops/failures?community=atlas")
+                          .json()["failures"]], [2])
         self.assertEqual([f["pipeline"] for f in self._get("carol", "/ops/failures?pipeline=3")
                           .json()["failures"]], [3])
+        # atlas's developer reads atlas's, as its admin does
+        self.assertEqual([f["pipeline"] for f in self._get("erin", "/ops/failures").json()["failures"]], [2])
+        self.assertEqual(self._get("erin", "/ops/failures?community=lcg").status_code, 403)
+        self.assertEqual([i["communities"] for i in self._get("erin", "/ops/issues").json()["issues"]],
+                         [["atlas"]])
+        asked = []                                                             # not its SBOM findings
+        with patch("console_backend.orch.sbom_scan.names", lambda conn, communities: asked.append(communities) or []):
+            for u in ("erin", "bob"):
+                self.assertEqual(self._get(u, "/ops/sbom/names").status_code, 200)
+        self.assertEqual(asked, [set(), {"atlas"}])
+        # builds GitLab refused to start: in the communities' answer too, with why
+        from console_backend.orch import build_queue
+        with db.transaction(self.conn):
+            for community, why in (("atlas", "GitLab 400: script config should be a string"), ("lcg", "x")):
+                self.conn.execute(
+                    "INSERT INTO build_queue (batch, community, requested_by, ref, name, variables, digest,"
+                    " target, certify, state, reason, created_ms, updated_ms) VALUES (?,?,?,?,?,?,?,?,0,"
+                    "'refused',?,?,?)", ("b-" + community, community, "bob", "main", "ROOT (el9)",
+                                         '[{"key": "PACKAGE", "value": "ROOT"}]', "d", "bits-build-x86_64",
+                                         why, db.now_ms(), db.now_ms()))
+        with self.assertLogs("bits_orchestrator.queue", "WARNING"):
+            build_queue._refuse(self.conn, build_queue.get(self.conn, 1), "GitLab 400: again")
+        got = self._get("bob", "/ops/failures").json()["refused"]
+        self.assertEqual([(r["community"], r["package"], r["reason"][:10]) for r in got],
+                         [("atlas", "ROOT", "GitLab 400")])
+        self.assertEqual(len(self._get("carol", "/ops/failures").json()["refused"]), 2)
+        self.assertNotIn("refused", self._get("carol", "/ops/failures?pipeline=3").json())
         sigs = self._get("dave", "/ops/signatures").json()["signatures"]
         self.assertEqual(len(sigs), len(failures.SEEDS))
         self.assertEqual(self.client.get("/ops/issues").status_code, 401)

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Unit tests for bits_helpers.sandbox.
+"""Unit tests for bits.build.sandbox.
 
 All tests mock external calls (podman, sandbox-exec, /proc, /.dockerenv) so
 they run on any platform without requiring podman to be installed.
@@ -9,14 +9,16 @@ they run on any platform without requiring podman to be installed.
 
 from pathlib import Path
 import os
-import sys
+import shlex
+import shutil
+import tempfile
 import types
+import subprocess
 import unittest
-from unittest.mock import patch, mock_open, MagicMock
+from unittest.mock import patch, MagicMock
 
-from bits_helpers import sandbox
-from bits_helpers.sandbox import (
-    detect_dind,
+from bits.build import sandbox
+from bits.build.sandbox import (
     podman_available,
     sandbox_exec_available,
     resolve_sandbox_mode,
@@ -58,49 +60,6 @@ DOCKER_CMD = (
 
 
 # ---------------------------------------------------------------------------
-# detect_dind
-# ---------------------------------------------------------------------------
-
-class DetectDindTests(unittest.TestCase):
-
-    @patch("sys.platform", "darwin")
-    def test_darwin_always_false(self):
-        self.assertFalse(detect_dind())
-
-    @patch("sys.platform", "linux")
-    @patch("os.path.exists", return_value=True)
-    def test_dockerenv_present(self, _exists):
-        self.assertTrue(detect_dind())
-
-    @patch("sys.platform", "linux")
-    @patch("os.path.exists", return_value=False)
-    def test_cgroup_docker_marker(self, _exists):
-        cgroup_content = "12:devices:/docker/abc123\n0::/\n"
-        with patch("builtins.open", mock_open(read_data=cgroup_content)):
-            self.assertTrue(detect_dind())
-
-    @patch("sys.platform", "linux")
-    @patch("os.path.exists", return_value=False)
-    def test_cgroup_kubepods_marker(self, _exists):
-        cgroup_content = "1:cpuset:/kubepods/besteffort/pod123\n"
-        with patch("builtins.open", mock_open(read_data=cgroup_content)):
-            self.assertTrue(detect_dind())
-
-    @patch("sys.platform", "linux")
-    @patch("os.path.exists", return_value=False)
-    def test_no_markers(self, _exists):
-        cgroup_content = "12:devices:/user.slice\n0::/\n"
-        with patch("builtins.open", mock_open(read_data=cgroup_content)):
-            self.assertFalse(detect_dind())
-
-    @patch("sys.platform", "linux")
-    @patch("os.path.exists", return_value=False)
-    def test_proc_unreadable(self, _exists):
-        with patch("builtins.open", side_effect=OSError):
-            self.assertFalse(detect_dind())
-
-
-# ---------------------------------------------------------------------------
 # podman_available / sandbox_exec_available
 # ---------------------------------------------------------------------------
 
@@ -123,8 +82,8 @@ class PodmanAvailableTests(unittest.TestCase):
         self.assertFalse(podman_available())
 
     @patch("shutil.which", return_value="/usr/bin/podman")
-    @patch("subprocess.run", side_effect=Exception("timeout"))
-    def test_exception(self, _run, _which):
+    @patch("subprocess.run", side_effect=subprocess.TimeoutExpired("podman", 5))
+    def test_timeout(self, _run, _which):
         self.assertFalse(podman_available())
 
 
@@ -155,25 +114,25 @@ class ResolveSandboxModeTests(unittest.TestCase):
         self.assertEqual("off", resolve_sandbox_mode("off", False))
         self.assertEqual("off", resolve_sandbox_mode("off", True))
 
-    @patch("bits_helpers.sandbox.podman_available", return_value=True)
+    @patch("bits.build.sandbox.podman_available", return_value=True)
     def test_explicit_podman_available(self, _p):
         self.assertEqual("podman", resolve_sandbox_mode("podman", False))
 
-    @patch("bits_helpers.sandbox.podman_available", return_value=False)
+    @patch("bits.build.sandbox.podman_available", return_value=False)
     def test_explicit_podman_missing_raises(self, _p):
         with self.assertRaises(ValueError):
             resolve_sandbox_mode("podman", False)
 
-    # explicit podman under --docker probes the image, not the host
-    @patch("bits_helpers.sandbox.podman_in_image", return_value=False)
-    def test_explicit_podman_docker_missing_in_image_raises(self, _p):
-        with self.assertRaises(ValueError) as ctx:
-            resolve_sandbox_mode("podman", True, image="img")
-        self.assertIn("builder image", str(ctx.exception))
+    # under --docker the build container is the sandbox: nothing is probed
+    @patch("bits.build.sandbox.podman_available")
+    def test_docker_is_the_container(self, _p):
+        for requested in ("auto", "podman"):
+            self.assertEqual("container", resolve_sandbox_mode(requested, True))
+        _p.assert_not_called()
 
     @patch("sys.platform", "darwin")
-    @patch("bits_helpers.sandbox.sandbox_exec_refusal", return_value=None)
-    @patch("bits_helpers.sandbox.sandbox_exec_available", return_value=True)
+    @patch("bits.build.sandbox.sandbox_exec_refusal", return_value=None)
+    @patch("bits.build.sandbox.sandbox_exec_available", return_value=True)
     def test_explicit_sandbox_exec_macos(self, _s, _r):
         self.assertEqual("sandbox-exec", resolve_sandbox_mode("sandbox-exec", False))
 
@@ -185,38 +144,28 @@ class ResolveSandboxModeTests(unittest.TestCase):
     # auto, no docker, Linux: sandboxing is off and podman is NOT probed.
     # podman is only used inside --docker or when explicitly requested.
     @patch("sys.platform", "linux")
-    @patch("bits_helpers.sandbox.podman_available", return_value=True)
+    @patch("bits.build.sandbox.podman_available", return_value=True)
     def test_auto_linux_no_docker_is_off(self, _p):
         self.assertEqual("off", resolve_sandbox_mode("auto", False))
         _p.assert_not_called()
 
     @patch("sys.platform", "linux")
-    @patch("bits_helpers.sandbox.podman_available", return_value=False)
+    @patch("bits.build.sandbox.podman_available", return_value=False)
     def test_auto_linux_no_docker_off_without_probe(self, _p):
         self.assertEqual("off", resolve_sandbox_mode("auto", False))
         _p.assert_not_called()
 
     # auto, no docker, macOS
     @patch("sys.platform", "darwin")
-    @patch("bits_helpers.sandbox.sandbox_exec_refusal", return_value=None)
-    @patch("bits_helpers.sandbox.sandbox_exec_available", return_value=True)
+    @patch("bits.build.sandbox.sandbox_exec_refusal", return_value=None)
+    @patch("bits.build.sandbox.sandbox_exec_available", return_value=True)
     def test_auto_macos_sandbox_exec(self, _s, _r):
         self.assertEqual("sandbox-exec", resolve_sandbox_mode("auto", False))
 
     @patch("sys.platform", "darwin")
-    @patch("bits_helpers.sandbox.sandbox_exec_available", return_value=False)
+    @patch("bits.build.sandbox.sandbox_exec_available", return_value=False)
     def test_auto_macos_no_sandbox_exec(self, _s):
         self.assertEqual("off", resolve_sandbox_mode("auto", False))
-
-    # auto, with docker: podman is probed INSIDE the builder image, not the host
-    @patch("bits_helpers.sandbox.podman_in_image", return_value=True)
-    def test_auto_docker_podman_in_image(self, _p):
-        self.assertEqual("podman", resolve_sandbox_mode("auto", True, image="img"))
-
-    @patch("bits_helpers.sandbox.podman_in_image", return_value=False)
-    def test_auto_docker_no_podman_in_image(self, _p):
-        self.assertEqual("off", resolve_sandbox_mode("auto", True, image="img"))
-
 
 # ---------------------------------------------------------------------------
 # wrap_build_command — mode=off
@@ -238,7 +187,7 @@ class WrapOffTests(unittest.TestCase):
 
 class WrapPodmanLocalTests(unittest.TestCase):
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="podman")
     def test_network_blocked_by_default(self, _r):
         result = wrap_build_command(
             LOCAL_CMD, _spec(sandbox_network="on"),
@@ -249,7 +198,15 @@ class WrapPodmanLocalTests(unittest.TestCase):
         self.assertIn("podman run", result)
         self.assertIn("-v /sw:/sw", result)
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="podman")
+    def test_a_name_passed_alone_goes_by_name(self, _r):
+        opts = _opts(sandbox="podman", sandbox_image="myimage")
+        opts.environment = ["JALIEN_TOKEN_KEY", "A=1"]
+        result = wrap_build_command(LOCAL_CMD, _spec(), opts, workdir="/sw")
+        self.assertIn(" -e JALIEN_TOKEN_KEY myimage ", result)
+        self.assertNotIn("-e A=1", result)          # a pair is in the build command already
+
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="podman")
     def test_network_allowed_when_off(self, _r):
         result = wrap_build_command(
             LOCAL_CMD, _spec(sandbox_network="off"),
@@ -259,8 +216,8 @@ class WrapPodmanLocalTests(unittest.TestCase):
         self.assertNotIn("--network=none", result)
         self.assertIn("podman run", result)
 
-    @patch("bits_helpers.sandbox.warning")
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
+    @patch("bits.build.sandbox.warning")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="podman")
     def test_no_image_explicit_podman_warns(self, _r, mock_warn):
         """--sandbox=podman with no image emits a warning and returns unchanged."""
         result = wrap_build_command(
@@ -270,8 +227,8 @@ class WrapPodmanLocalTests(unittest.TestCase):
         self.assertEqual(result, LOCAL_CMD)
         self.assertTrue(mock_warn.called, "expected a warning for explicit podman + no image")
 
-    @patch("bits_helpers.sandbox.warning")
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
+    @patch("bits.build.sandbox.warning")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="podman")
     def test_no_image_auto_mode_silent(self, _r, mock_warn):
         """sandbox=auto with no image falls back silently (no console warning)."""
         result = wrap_build_command(
@@ -281,7 +238,7 @@ class WrapPodmanLocalTests(unittest.TestCase):
         self.assertEqual(result, LOCAL_CMD)
         self.assertFalse(mock_warn.called, "auto-detected podman with no image must not warn")
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="podman")
     def test_no_image_returns_unchanged(self, _r):
         """Without an image, sandbox falls back gracefully (legacy compat check)."""
         result = wrap_build_command(
@@ -290,7 +247,7 @@ class WrapPodmanLocalTests(unittest.TestCase):
         )
         self.assertEqual(result, LOCAL_CMD)
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="podman")
     def test_build_cmd_quoted_as_shell_arg(self, _r):
         """The original build_command must appear as a single quoted argument."""
         result = wrap_build_command(
@@ -303,71 +260,79 @@ class WrapPodmanLocalTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# wrap_build_command — podman, nested inside Docker
+# wrap_build_command — the build container (--docker)
 # ---------------------------------------------------------------------------
 
-class WrapPodmanDockerTests(unittest.TestCase):
+class ContainerNetworkTests(unittest.TestCase):
+    """With --docker the build container is the sandbox: no network unless allowed.
+    build/run.py takes the network out of the argument list, never out of the command."""
 
-    @patch("bits_helpers.sandbox.detect_dind", return_value=False)
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
-    def test_replaces_inner_entrypoint(self, _r, _d):
-        result = wrap_build_command(
-            DOCKER_CMD, _spec(sandbox_network="on"),
-            _opts(sandbox="podman"),
-            workdir="/sw",
-            docker_active=True,
-            container_workdir="/container/bits/sw",
-            docker_image="alisw/slc8-builder:latest",
-        )
-        self.assertIn("podman run", result)
-        self.assertIn("--network=none", result)
-        # The original docker run prefix is preserved
-        self.assertIn("docker run", result)
-        # 'bash -ex /build.sh' appears only inside the nested podman call
-        self.assertIn("bash -ex /build.sh", result)
+    def cut(self, mode="auto", docker=True, opts=None, **spec):
+        return sandbox.container_without_network(_spec(**spec), opts or _opts(sandbox=mode),
+                                                 docker)
 
-    @patch("bits_helpers.sandbox.detect_dind", return_value=False)
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
-    def test_network_allowed_in_docker(self, _r, _d):
-        result = wrap_build_command(
-            DOCKER_CMD, _spec(sandbox_network="off"),
-            _opts(sandbox="podman"),
-            workdir="/sw",
-            docker_active=True,
-            container_workdir="/container/bits/sw",
-            docker_image="alisw/slc8-builder:latest",
-        )
-        self.assertNotIn("--network=none", result)
+    def test_cut_by_default_in_the_container_sandbox(self):
+        self.assertTrue(self.cut())
+        self.assertTrue(self.cut(mode="podman"))
 
-    @patch("bits_helpers.sandbox.detect_dind", return_value=True)
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
-    def test_dind_warning_emitted(self, _r, _d):
-        """DinD detection should trigger a warning (not an exception)."""
-        warnings = []
-        with patch("bits_helpers.sandbox.warning", side_effect=lambda *a, **kw: warnings.append(a)):
-            wrap_build_command(
-                DOCKER_CMD, _spec(sandbox_network="on"),
-                _opts(sandbox="podman"),
-                workdir="/sw",
-                docker_active=True,
-                container_workdir="/container/bits/sw",
-                docker_image="alisw/slc8-builder:latest",
-            )
-        self.assertTrue(any("DinD" in str(w) or "already running inside" in str(w)
-                            for w in warnings))
+    def test_not_cut_when_allowed_off_or_without_docker(self):
+        self.assertFalse(self.cut(sandbox_network="off"))
+        self.assertFalse(self.cut(opts=_opts(sandbox="auto", sandbox_network="off")))
+        self.assertFalse(self.cut(mode="off"))
+        self.assertFalse(self.cut(docker=False))
+        self.assertFalse(sandbox.container_without_network({"package": "defaults-release"},
+                                                           _opts(sandbox="auto"), True))
 
-    @patch("bits_helpers.sandbox.detect_dind", return_value=False)
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="podman")
-    def test_missing_marker_returns_unchanged(self, _r, _d):
-        bad_cmd = "docker run alisw/slc8-builder:latest /custom_entry.sh"
-        result = wrap_build_command(
-            bad_cmd, _spec(), _opts(sandbox="podman"),
-            workdir="/sw",
-            docker_active=True,
-            container_workdir="/container/bits/sw",
-            docker_image="alisw/slc8-builder:latest",
-        )
-        self.assertEqual(result, bad_cmd)
+    def test_instead_of_the_network_the_args_name(self):
+        args = ["--network=host", "-e", "X=a --network=x b", "--net", "bridge", "--cpuset-cpus=0-7"]
+        self.assertEqual(sandbox.without_network(args),
+                         ["-e", "X=a --network=x b", "--cpuset-cpus=0-7", "--network=none"])
+
+    def test_the_real_extra_args_carry_network_host(self):
+        from bits import args as bits_args
+        args = types.SimpleNamespace(dockerImage="img", docker_extra_args="", docker=False,
+                                     architecture="x86_64-el9", dockerPlatform=None)
+        with patch.object(bits_args.commands, "getstatusoutput", return_value=(0, "/bin/docker")), \
+             patch.object(bits_args, "_is_rootless_podman", return_value=False):
+            bits_args._finalise_docker(args, None)
+        self.assertEqual(sandbox.without_network(args.docker_extra_args).count("--network=none"), 1)
+        self.assertNotIn("--network=host", sandbox.without_network(args.docker_extra_args))
+
+    def test_the_command_itself_is_left_alone(self):
+        self.assertEqual(wrap_build_command(DOCKER_CMD, _spec(), _opts(sandbox="auto"),
+                                            workdir="/sw", docker_active=True), DOCKER_CMD)
+
+
+class LocalReadOnlyTests(unittest.TestCase):
+
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="podman")
+    def test_bits_recipes_and_mirror_read_only(self, _r):
+        cfg, ref = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, cfg)
+        self.addCleanup(shutil.rmtree, ref)
+        opts = _opts(sandbox="podman", sandbox_image="img")
+        opts.configDir = cfg
+        spec = dict(_spec(), reference=os.path.join(ref, "zlib"))
+        link = os.path.join(ref, "bits-link")                   # bits reached by a link
+        os.symlink(os.path.dirname(os.path.dirname(os.path.realpath(sandbox.__file__))), link)
+        devel = dict(spec, is_devel_pkg=True, source=cfg)
+        with patch("os.path.isdir", lambda d: d != "/cvmfs" and os.path.exists(d)):
+            argv = shlex.split(wrap_build_command(LOCAL_CMD, spec, opts, workdir="/sw"))
+            dargv = shlex.split(wrap_build_command(LOCAL_CMD, devel, opts, workdir="/sw"))
+        vols = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
+        from bits import paths
+        bits = paths.bits_dir()                     # its real path, not the link's
+        self.assertEqual(vols, ["/sw:/sw", "%s:%s:ro" % (bits, bits), "%s:%s:ro" % (cfg, cfg),
+                                "%s:%s:ro" % (ref, ref)])
+        self.assertEqual(dargv[dargv.index("-v", dargv.index("%s:%s:ro" % (ref, ref))) + 1],
+                         "%s:%s" % (cfg, cfg))                   # its source, read-write
+
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="podman")
+    def test_cvmfs_read_only_when_there(self, _r):
+        opts = _opts(sandbox="podman", sandbox_image="img")
+        with patch("os.path.isdir", lambda d: d == "/cvmfs"):
+            argv = shlex.split(wrap_build_command(LOCAL_CMD, _spec(), opts, workdir="/sw"))
+        self.assertIn("/cvmfs:/cvmfs:ro", argv)
 
 
 # ---------------------------------------------------------------------------
@@ -376,8 +341,8 @@ class WrapPodmanDockerTests(unittest.TestCase):
 
 class WrapSandboxExecTests(unittest.TestCase):
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/bits-sandbox-abc.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/bits-sandbox-abc.sb")
     def test_sandbox_exec_prefix(self, _profile, _r):
         result = wrap_build_command(
             LOCAL_CMD, _spec(), _opts(sandbox="sandbox-exec"),
@@ -387,8 +352,8 @@ class WrapSandboxExecTests(unittest.TestCase):
         self.assertIn("/tmp/bits-sandbox-abc.sb", result)
         self.assertIn("/bin/bash -c", result)
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
     def test_profile_receives_allow_network_false_by_default(self, mock_profile, _r):
         wrap_build_command(
             LOCAL_CMD, _spec(sandbox_network="on"), _opts(sandbox="sandbox-exec"),
@@ -398,8 +363,8 @@ class WrapSandboxExecTests(unittest.TestCase):
         mock_profile.assert_called_once()
         self.assertEqual(mock_profile.call_args[0], (False, "/sw"))
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
     def test_profile_receives_allow_network_true_when_off(self, mock_profile, _r):
         wrap_build_command(
             LOCAL_CMD, _spec(sandbox_network="off"), _opts(sandbox="sandbox-exec"),
@@ -408,8 +373,8 @@ class WrapSandboxExecTests(unittest.TestCase):
         mock_profile.assert_called_once()
         self.assertEqual(mock_profile.call_args[0], (True, "/sw"))
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
     def test_yaml_boolean_off_enables_network(self, mock_profile, _r):
         # Regression: YAML SafeLoader parses bare `sandbox_network: off` as the
         # Python bool False (not the string "off"). It must still enable network.
@@ -420,8 +385,8 @@ class WrapSandboxExecTests(unittest.TestCase):
         mock_profile.assert_called_once()
         self.assertEqual(mock_profile.call_args[0], (True, "/sw"))
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
     def test_yaml_boolean_on_blocks_network(self, mock_profile, _r):
         # `sandbox_network: on` -> Python bool True -> network blocked.
         wrap_build_command(
@@ -431,8 +396,8 @@ class WrapSandboxExecTests(unittest.TestCase):
         mock_profile.assert_called_once()
         self.assertEqual(mock_profile.call_args[0], (False, "/sw"))
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
     def test_recipe_system_block_is_honoured(self, mock_profile, _r):
         # `system: {sandbox_network: "off"}` in a recipe (the defaults-file form)
         # overrides a blocking global default.
@@ -443,8 +408,8 @@ class WrapSandboxExecTests(unittest.TestCase):
         mock_profile.assert_called_once()
         self.assertEqual(mock_profile.call_args[0], (True, "/sw"))
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
     def test_top_level_field_beats_system_block(self, mock_profile, _r):
         wrap_build_command(
             LOCAL_CMD, {"package": "P", "sandbox_network": "on",
@@ -454,8 +419,8 @@ class WrapSandboxExecTests(unittest.TestCase):
         mock_profile.assert_called_once()
         self.assertEqual(mock_profile.call_args[0], (False, "/sw"))
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
     def test_global_default_off_allows_when_recipe_silent(self, mock_profile, _r):
         # No per-recipe field -> fall back to global --sandbox-network/bits.rc.
         wrap_build_command(
@@ -465,8 +430,8 @@ class WrapSandboxExecTests(unittest.TestCase):
         mock_profile.assert_called_once()
         self.assertEqual(mock_profile.call_args[0], (True, "/sw"))
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
     def test_recipe_field_overrides_global_default(self, mock_profile, _r):
         # Global default off, but recipe explicitly asks for network blocked.
         wrap_build_command(
@@ -477,8 +442,8 @@ class WrapSandboxExecTests(unittest.TestCase):
         mock_profile.assert_called_once()
         self.assertEqual(mock_profile.call_args[0], (False, "/sw"))
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
-    @patch("bits_helpers.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.make_sbpl_profile", return_value="/tmp/p.sb")
     def test_global_default_on_blocks_when_recipe_silent(self, mock_profile, _r):
         wrap_build_command(
             LOCAL_CMD, _spec(), _opts(sandbox="sandbox-exec", sandbox_network="on"),
@@ -551,6 +516,67 @@ class MakeSbplProfileTests(unittest.TestCase):
             os.unlink(path)
 
 
+    def test_tmpdir_is_writable_wherever_it_is(self):
+        # NEGATIVE CONTROL: without _tmpdir_rules a $TMPDIR in the home is denied.
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for value, rule in ((tmp + "/", '(subpath "%s")' % os.path.realpath(tmp)),
+                            ("rel/tmp", None), ("/", None)):
+            with patch.dict(os.environ, {"TMPDIR": value}):
+                path = make_sbpl_profile(allow_network=False, builddir="/sw")
+            with open(path) as fh:
+                content = fh.read()
+            os.unlink(path)
+            if rule:
+                self.assertIn(rule, content)
+            else:
+                self.assertNotIn('(subpath "/")', content)
+                self.assertNotIn("rel/tmp", content)
+
+    def test_a_quote_or_backslash_in_a_path_is_refused_before_the_build(self):
+        for bad in ('/sw/a"b', "/sw/a\\b", "/sw/end\\"):
+            with self.assertRaises(ValueError):
+                make_sbpl_profile(allow_network=False, builddir=bad)
+            with self.assertRaises(ValueError):
+                sandbox.check_paths(["/sw", bad])
+        sandbox.check_paths(["/sw", None, ""])
+
+    def test_the_build_says_so_before_its_first_package(self):
+        opts = types.SimpleNamespace(sandbox="sandbox-exec", docker=False, workDir='/sw/a"b')
+        with patch("bits.build.sandbox.sandbox_exec_available", return_value=True), \
+             patch("bits.build.sandbox.sandbox_exec_refusal", return_value=None):
+            self.assertIn("cannot be safely embedded", sandbox.refusal_at_start(opts))
+            opts.workDir = "/sw"
+            self.assertIsNone(sandbox.refusal_at_start(opts))
+        with patch("bits.build.sandbox.podman_available", return_value=False):
+            opts.sandbox = "podman"
+            self.assertIn("podman is not available", sandbox.refusal_at_start(opts))
+        opts.sandbox = "off"
+        self.assertIsNone(sandbox.refusal_at_start(opts))
+
+    def test_a_tmpdir_that_is_the_home_or_overlaps_the_work_dir_is_refused(self):
+        # NEGATIVE CONTROL: no overlap check and the home or work dir becomes writable.
+        home, work = tempfile.mkdtemp(), tempfile.mkdtemp()
+        for d in (home, work):
+            self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(work, "sw", "TMPX"))
+        opts = types.SimpleNamespace(sandbox="sandbox-exec", docker=False,
+                                     workDir=os.path.join(work, "sw"))
+        with patch("bits.build.sandbox.sandbox_exec_available", return_value=True), \
+             patch("bits.build.sandbox.sandbox_exec_refusal", return_value=None), \
+             patch.dict(os.environ, {"HOME": home}):
+            for tmp, refused in ((home, True), (work, True), (os.path.join(work, "sw", "TMPX"), True),
+                                 (os.path.join(home, "tmp"), False)):
+                with patch.dict(os.environ, {"TMPDIR": tmp}):
+                    why = sandbox.refusal_at_start(opts)
+                    self.assertEqual(bool(why), refused, (tmp, why))
+                    path = make_sbpl_profile(allow_network=False, builddir=opts.workDir)
+                    with open(path) as fh:
+                        rule = '(subpath "%s")' % os.path.realpath(tmp) in fh.read()
+                    os.unlink(path)
+                    self.assertEqual(rule, not refused, tmp)
+
+
 # ---------------------------------------------------------------------------
 # The macOS sandbox: one package's own files, nesting, the default
 # ---------------------------------------------------------------------------
@@ -572,6 +598,7 @@ class PackageWritePathsTests(unittest.TestCase):
         self.assertIn("/cc", sub)
         self.assertIn("/extra", sub)
         self.assertIn("/sw/MODULES", sub)
+        self.assertIn("/sw/PACKED/TARS/osx_arm64/store/ab/ab12cd", sub)   # its packed-here record
         self.assertEqual(lit, ["/bw/BUILD/zlib-latest", "/sw/osx_arm64/zlib/latest"])
         for d in ("/sw", "/bw", "/sw/TARS/osx_arm64/store/ab", "/sw/osx_arm64/zlib",
                   "/sw/SOURCES/zlib/v1.3", "/sw/SPECS"):
@@ -613,7 +640,7 @@ class PackageWritePathsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_sbpl_profile(False, "/sw", write=(['/a"b'], [], []))
 
-    @patch("bits_helpers.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
+    @patch("bits.build.sandbox.resolve_sandbox_mode", return_value="sandbox-exec")
     def test_wrap_writes_the_scoped_profile(self, _r):
         import tempfile
         d = tempfile.mkdtemp()
@@ -633,19 +660,19 @@ class NestingTests(unittest.TestCase):
         sandbox._REFUSAL.clear()
         self.addCleanup(sandbox._REFUSAL.clear)
 
-    @patch("bits_helpers.sandbox.subprocess.run", return_value=MagicMock(returncode=1))
+    @patch("bits.build.sandbox.subprocess.run", return_value=MagicMock(returncode=1))
     def test_already_in_a_sandbox(self, _run):
         self.assertIn("do not nest", sandbox.sandbox_exec_refusal())
 
-    @patch("bits_helpers.sandbox.subprocess.run", return_value=MagicMock(returncode=0))
+    @patch("bits.build.sandbox.subprocess.run", return_value=MagicMock(returncode=0))
     def test_usable_and_tried_once(self, run):
         self.assertIsNone(sandbox.sandbox_exec_refusal())
         self.assertIsNone(sandbox.sandbox_exec_refusal())
         run.assert_called_once()
 
     @patch("sys.platform", "darwin")
-    @patch("bits_helpers.sandbox.sandbox_exec_available", return_value=True)
-    @patch("bits_helpers.sandbox.sandbox_exec_refusal", return_value="nested")
+    @patch("bits.build.sandbox.sandbox_exec_available", return_value=True)
+    @patch("bits.build.sandbox.sandbox_exec_refusal", return_value="nested")
     def test_explicit_refused_auto_off(self, _r, _a):
         with self.assertRaises(ValueError):
             resolve_sandbox_mode("sandbox-exec", False)
@@ -655,8 +682,8 @@ class NestingTests(unittest.TestCase):
 class DefaultModeTests(unittest.TestCase):
 
     @patch("sys.platform", "darwin")
-    @patch("bits_helpers.sandbox.sandbox_exec_available", return_value=True)
-    @patch("bits_helpers.sandbox.sandbox_exec_refusal", return_value=None)
+    @patch("bits.build.sandbox.sandbox_exec_available", return_value=True)
+    @patch("bits.build.sandbox.sandbox_exec_refusal", return_value=None)
     def test_env_or_defaults_turn_it_on_for_a_local_mac_build(self, _r, _a):
         self.assertEqual(sandbox.default_mode("1", None, False), "sandbox-exec")
         self.assertEqual(sandbox.default_mode(None, True, False), "sandbox-exec")
@@ -666,8 +693,8 @@ class DefaultModeTests(unittest.TestCase):
         self.assertEqual(sandbox.default_mode(None, None, False), "off")
 
     @patch("sys.platform", "darwin")
-    @patch("bits_helpers.sandbox.sandbox_exec_available", return_value=True)
-    @patch("bits_helpers.sandbox.sandbox_exec_refusal", return_value="nested")
+    @patch("bits.build.sandbox.sandbox_exec_available", return_value=True)
+    @patch("bits.build.sandbox.sandbox_exec_refusal", return_value="nested")
     def test_by_default_where_it_cannot_run_it_is_off(self, _r, _a):
         self.assertEqual(sandbox.default_mode("1", None, False), "off")
 

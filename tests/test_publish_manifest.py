@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the S3 BOM-manifest publish path (bits_helpers.publish).
+"""Tests for the S3 BOM-manifest publish path (bits.publish).
 
 Covers the P0 concurrency/identity guarantees:
   * the manifest is keyed MANIFESTS/<build_id>/<host>-<UTC>.json — a folder per
@@ -19,10 +19,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import bits_helpers.publish as publish
-import bits_helpers.sync as sync
-from bits_helpers.provenance import build_id_from_manifest
-from bits_helpers.utilities import resolve_store_path
+import bits.publish as publish
+import bits.commands.certify as certify_cmd
+import bits.commands.publish as publish_cmd
+import bits.store.sync as sync
+from bits.errors import BitsError, Refused
+from bits.provenance import build_id_from_manifest
+from bits.utilities import resolve_store_path
 
 
 class _Parser:
@@ -45,13 +48,17 @@ class _FakeS3:
     def put_object(self, Bucket, Key, Body):
         self.texts[Key] = Body.decode("utf-8")
 
+    def get_paginator(self, op):         # a listing of the bucket: none expected
+        self.listed = True
+        return type("P", (), {"paginate": lambda self, **kw: iter([{"Contents": []}])})()
+
 
 class _FakeWriter:
     """Stands in for the boto3 remote sync: records tarball + manifest uploads."""
 
     def __init__(self):
         self.s3 = _FakeS3()
-        self.writeStore = "mybucket"
+        self.write_store = "mybucket"
         self.tarballs = []
 
     def upload_symlinks_and_tarball(self, spec):
@@ -73,7 +80,10 @@ def _write_store_tarball(work_dir, arch, h, name):
 class TestPublishFromManifest(unittest.TestCase):
 
     def setUp(self):
-        marker = patch.object(publish, "_orchestrator_marker", return_value=None)
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
+        marker = patch.object(certify_cmd, "_orchestrator_marker", return_value=None)
         marker.start()                         # the stores here have no orchestrator
         self.addCleanup(marker.stop)
         self.tmp = tempfile.mkdtemp()
@@ -128,6 +138,15 @@ class TestPublishFromManifest(unittest.TestCase):
         w = self._run()
         # Only Top's tarball is uploaded (defaults excluded, NoTar skipped).
         self.assertEqual(w.tarballs, ["aa11"])
+
+    def test_no_store_gauges_pushed(self):
+        # bits-store's own /metrics has them: a publish no longer lists the store for them
+        import bits.monitoring.metrics as metrics
+        pushed = []
+        with patch.dict(os.environ, {"METRICS_URL": "http://vm:8428"}), \
+                patch.object(metrics, "push_prometheus", lambda *a, **k: pushed.append(a)):
+            w = self._run()
+        self.assertEqual((w.tarballs, pushed, hasattr(w.s3, "listed")), (["aa11"], [], False))
 
     def test_manifest_key_namespaced_by_build_id_and_unique_leaf(self):
         w = self._run()
@@ -185,7 +204,8 @@ class TestPublishFromManifest(unittest.TestCase):
         top = bom["packages"][0]
         self.assertEqual((top["view"], top["requires"]), ({"exclude": ["share/doc"]}, ["zlib"]))
         index = json.loads(w.s3.texts["BUILDS/by-pipeline/4242/%s.json" % bom["build_id"]])
-        self.assertEqual(index, {"build_id": bom["build_id"], "keys": [key]})
+        self.assertEqual(index, {"build_id": bom["build_id"], "keys": [key],
+                                 "compliance_files": True})
 
     def test_release_compliance_files_uploaded(self):
         # NOTICE + LICENSE-SOURCE-OFFER.txt land next to the release's BOMs;
@@ -249,10 +269,10 @@ class TestPublishFromManifest(unittest.TestCase):
             prepubWebhook=None, prepubPollInterval=10, prepubTimeout=1800,
             prepubNoVerifyTls=False, dryRun=False,
         )
-        with patch.object(publish, "_find_installroot",
+        with patch.object(publish_cmd, "_find_installroot",
                           side_effect=AssertionError("must gate BEFORE locating "
                                                      "the install tree")):
-            publish.doPublish(args, _Parser())   # returns without publishing
+            publish_cmd.bits_publish(args, _Parser())   # returns without publishing
 
     def test_partial_publish_writes_no_bom(self):
         # If any package fails to upload, no BOM manifest is emitted (a partial
@@ -264,75 +284,14 @@ class TestPublishFromManifest(unittest.TestCase):
 
         self.writer.upload_symlinks_and_tarball = _boom
         with patch.object(sync, "remote_from_url", return_value=self.writer):
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(BitsError, r"1 of 1 package\(s\) not uploaded") as raised:
                 publish._publish_from_manifest(
                     ARCH, self.work, "https://s3.example/mybucket", _Parser(),
                     manifest=self.man_path)
+        # The error names the package; its hint says that no BOM was written.
+        self.assertTrue(raised.exception.message.endswith("mybucket: Top"))
+        self.assertIn("wrote no BOM manifest", raised.exception.hint)
         self.assertEqual(self.writer.s3.uploads, [])   # no BOM on partial publish
-
-    def _cert_args(self, **over):
-        from types import SimpleNamespace
-        base = dict(manifestsRemote="ssh://git@gitlab.cern.ch:7999/buncic/bits-manifests.git",
-                    gitlabToken="tok", certifyRef="main", certifyGroup="ship")
-        base.update(over)
-        return SimpleNamespace(**base)
-
-    def test_submit_certification_mr_opens_mr(self):
-        # One MR / one commit carrying one per-platform BOM file per arch, each
-        # file named with its architecture (per-platform certification scoping).
-        import bits_helpers.forge as forge
-        bom = [("x86_64-el9", {"build_id": "release_gcc15-abc", "packages": []}),
-               ("shared", {"build_id": "release_gcc15-abc", "packages": []})]
-        with patch.object(forge, "resolve_gitlab_token", return_value="tok"), \
-             patch.object(forge, "gitlab_create_commit", return_value={"id": "c1"}) as cc, \
-             patch.object(forge, "gitlab_create_merge_request",
-                          return_value={"iid": 7, "web_url": "https://gl/mr/7"}) as mr:
-            publish._submit_certification_mr(self._cert_args(), _Parser(),
-                                             "release_gcc15-abc", bom)
-        ca, _ = cc.call_args
-        # (api_url, token, project, branch, start_branch, files, content, message)
-        self.assertEqual(ca[0], "https://gitlab.cern.ch/api/v4")
-        self.assertEqual(ca[2], "buncic/bits-manifests")
-        paths = [p for p, _c in ca[5]]
-        self.assertEqual(len(paths), 2)
-        self.assertTrue(paths[0].startswith(
-            "manifests/ship/release_gcc15-abc.x86_64-el9."))
-        self.assertTrue(paths[1].startswith(
-            "manifests/ship/release_gcc15-abc.shared."))
-        ma, mk = mr.call_args
-        self.assertEqual(ma[4], "main")                 # target branch
-
-    def test_submit_certification_needs_group(self):
-        import bits_helpers.forge as forge
-        with patch.object(forge, "resolve_gitlab_token", return_value="tok"):
-            with self.assertRaises(_Parser._Err):
-                publish._submit_certification_mr(self._cert_args(certifyGroup=None),
-                                                 _Parser(), "b", {"packages": []})
-
-    def test_submit_certification_needs_token(self):
-        import bits_helpers.forge as forge
-        with patch.object(forge, "resolve_gitlab_token", return_value=None):
-            with self.assertRaises(_Parser._Err):
-                publish._submit_certification_mr(self._cert_args(gitlabToken=None),
-                                                 _Parser(), "b", {"packages": []})
-
-    def test_submit_certification_records_certifier(self):
-        # A bot opens the MR on behalf of a human whose authority was verified
-        # upstream (bits-console): --certifier stamps certified_by into every
-        # committed per-arch manifest (audit trail), without mutating the
-        # caller's bom.
-        import json as _json, bits_helpers.forge as forge
-        doc = {"build_id": "b1", "packages": []}
-        bom = [("x86_64-el9", doc)]
-        with patch.object(forge, "resolve_gitlab_token", return_value="tok"), \
-             patch.object(forge, "gitlab_create_commit", return_value={"id": "c1"}) as cc, \
-             patch.object(forge, "gitlab_create_merge_request",
-                          return_value={"iid": 1, "web_url": "u"}):
-            publish._submit_certification_mr(self._cert_args(certifier="alice"),
-                                             _Parser(), "b1", bom)
-        committed = _json.loads(cc.call_args[0][5][0][1])   # first file's content
-        self.assertEqual(committed["certified_by"], ["alice"])
-        self.assertNotIn("certified_by", doc)             # caller's dict untouched
 
     def _dopublish_args(self, **over):
         from types import SimpleNamespace
@@ -342,112 +301,79 @@ class TestPublishFromManifest(unittest.TestCase):
         base.update(over)
         return SimpleNamespace(**base)
 
+    MARKER = {"issuer": "bits-orchestrator/bkt", "manifests": "MANIFESTS/common-manifest",
+              "since": "2026-10-20T08:00:00Z"}
+
     def _certify_args(self, **over):
         from types import SimpleNamespace
         base = dict(fromManifest="latest", dryRun=False, workDir=self.work, architecture=ARCH,
                     publishStore="https://s3.example/mybucket", certifyGroup=None,
-                    manifestsRemote=None, certifyRef=None, gitlabToken=None,
                     approval="passkey", console=None, consoleCafile=None,
-                    consoleInsecure=False, certifier=None)
+                    consoleInsecure=False)
         base.update(over)
         return SimpleNamespace(**base)
 
-    def test_publish_only_uploads_even_with_certify_defaults(self):
-        # `bits publish` never opens an MR, whatever the defaults configure.
-        system = {"certify_group": "ship", "manifests_remote": "ssh://h/g/p.git"}
-        with patch.object(publish, "_publish_from_manifest",
-                          return_value=("bid", [], system)) as up, \
-             patch.object(publish, "_submit_certification_mr") as sub:
-            publish.doPublish(self._dopublish_args(), _Parser())
-        up.assert_called_once()
-        sub.assert_not_called()
+    def _certify(self, args, published=None, marker=MARKER):
+        with patch.object(certify_cmd, "_orchestrator_marker", return_value=marker), \
+             patch.object(certify_cmd, "_publish_from_manifest", return_value=published) as up, \
+             patch("bits.trust.sign_console.preapprove_via_console") as pre:
+            certify_cmd.bits_certify(args, _Parser())
+        return up, pre
 
-    def test_certify_uses_system_defaults_and_approves_before_mr(self):
-        calls = []
+    def test_publish_only_uploads_even_with_certify_defaults(self):
+        # `bits publish` never asks for an approval, whatever the defaults configure.
+        system = {"certify_group": "ship", "console_url": "https://c"}
+        with patch.object(publish_cmd, "_publish_from_manifest",
+                          return_value=("bid", [], system)) as up, \
+             patch("bits.trust.sign_console.preapprove_via_console") as pre:
+            publish_cmd.bits_publish(self._dopublish_args(), _Parser())
+        up.assert_called_once()
+        pre.assert_not_called()
+
+    def test_certify_uses_system_defaults_and_approves(self):
         bom = [("x86_64-el9", {"build_id": "bid", "packages": []})]
-        system = {"certify_group": "ship", "manifests_remote": "ssh://h/g/p.git",
-                  "console_url": "https://c"}
-        with patch.object(publish, "_publish_from_manifest", return_value=("bid", bom, system)), \
-             patch.object(publish, "_submit_certification_mr",
-                          side_effect=lambda *a: calls.append("mr")), \
-             patch("bits_helpers.forge.resolve_gitlab_token", return_value="tok"), \
-             patch("bits_helpers.sign_console.preapprove_via_console",
-                   side_effect=lambda *a, **k: calls.append(("pre", a))):
-            args = self._certify_args()               # bare `bits certify`
-            publish.doCertify(args, _Parser())
-        self.assertEqual([c if c == "mr" else c[0] for c in calls], ["pre", "mr"])
-        self.assertEqual(calls[0][1][:4], ("https://c", "bid", ["ship"], [bom[0][1]]))
-        self.assertEqual((args.certifyGroup, args.manifestsRemote), ("ship", "ssh://h/g/p.git"))
+        system = {"certify_group": "ship", "console_url": "https://c"}
+        args = self._certify_args()               # bare `bits certify`
+        _up, pre = self._certify(args, ("bid", bom, system))
+        self.assertEqual(pre.call_args[0][:4], ("https://c", "bid", ["ship"], [bom[0][1]]))
+        self.assertEqual(args.certifyGroup, "ship")
 
     def test_certify_cli_overrides_defaults(self):
-        system = {"certify_group": "ship", "manifests_remote": "ssh://h/g/p.git"}
-        with patch.object(publish, "_publish_from_manifest", return_value=("bid", [], system)), \
-             patch.object(publish, "_submit_certification_mr") as sub, \
-             patch("bits_helpers.forge.resolve_gitlab_token", return_value="tok"):
-            args = self._certify_args(certifyGroup="lcg", approval="none", certifier="alice")
-            publish.doCertify(args, _Parser())
-        sub.assert_called_once()
-        self.assertEqual(args.certifyGroup, "lcg")
+        args = self._certify_args(certifyGroup="lcg", console="https://c")
+        _up, pre = self._certify(args, ("bid", [], {"certify_group": "ship"}))
+        self.assertEqual(pre.call_args[0][2], ["lcg"])
 
     def test_certify_approval_none_skips_the_console(self):
-        with patch.object(publish, "_publish_from_manifest",
-                          return_value=("bid", [], {"certify_group": "g", "manifests_remote": "r"})), \
-             patch.object(publish, "_submit_certification_mr") as sub, \
-             patch("bits_helpers.forge.resolve_gitlab_token", return_value="tok"), \
-             patch("bits_helpers.sign_console.preapprove_via_console") as pre:
-            publish.doCertify(self._certify_args(approval="none", certifier="alice"), _Parser())
+        up, pre = self._certify(self._certify_args(approval="none"),
+                                ("bid", [], {"certify_group": "g"}))
+        up.assert_called_once()
         pre.assert_not_called()
-        sub.assert_called_once()
-
-    def test_certify_approval_none_needs_certifier(self):
-        with patch.object(publish, "_publish_from_manifest") as up:
-            with self.assertRaises(_Parser._Err):
-                publish.doCertify(self._certify_args(approval="none"), _Parser())
-        up.assert_not_called()
 
     def test_certify_nothing_published_is_an_error(self):
-        with patch.object(publish, "_publish_from_manifest", return_value=None), \
-             patch("bits_helpers.forge.resolve_gitlab_token", return_value="tok"):
-            with self.assertRaises(_Parser._Err):
-                publish.doCertify(self._certify_args(), _Parser())
+        with self.assertRaises(_Parser._Err):
+            self._certify(self._certify_args())
 
-    def test_certify_needs_token_before_upload(self):
-        with patch.object(publish, "_publish_from_manifest") as up, \
-             patch("bits_helpers.forge.resolve_gitlab_token", return_value=None):
-            with self.assertRaises(_Parser._Err):
-                publish.doCertify(self._certify_args(), _Parser())
-        up.assert_not_called()
-
-    def test_certify_passkey_needs_console_and_target(self):
-        with patch.object(publish, "_publish_from_manifest", return_value=("bid", [], {})), \
-             patch.object(publish, "_submit_certification_mr") as sub, \
-             patch("bits_helpers.forge.resolve_gitlab_token", return_value="tok"), \
-             patch("bits_helpers.sign_console.preapprove_via_console") as pre, \
-             patch("bits_helpers.site.get", return_value=None), \
+    def test_certify_passkey_needs_console_and_group(self):
+        with patch("bits.site.get", return_value=None), \
              patch.dict("os.environ", {"BITS_CONSOLE_URL": ""}):
-            with self.assertRaises(_Parser._Err):          # no group / manifests repo
-                publish.doCertify(self._certify_args(console="https://c"), _Parser())
-            with self.assertRaises(_Parser._Err):          # target set, no console URL
-                publish.doCertify(self._certify_args(certifyGroup="lcg",
-                                                     manifestsRemote="ssh://h/g/p.git"), _Parser())
+            with self.assertRaisesRegex(_Parser._Err, "group"):
+                self._certify(self._certify_args(console="https://c"), ("bid", [], {}))
+            with self.assertRaisesRegex(_Parser._Err, "console"):
+                self._certify(self._certify_args(certifyGroup="lcg"), ("bid", [], {}))
+
+    def test_certify_dry_run_touches_nothing(self):
+        up, pre = self._certify(self._certify_args(dryRun=True))
+        self.assertTrue(up.call_args[1]["dry_run"])
         pre.assert_not_called()
-        sub.assert_not_called()
 
     def test_the_console_url_defaults_to_the_site_s(self):
-        from bits_helpers import orchestrated
+        from bits.trust import orchestrated
         with patch.dict("os.environ", {"BITS_CONSOLE_URL": ""}):
             self.assertEqual(orchestrated.console_url(), "https://bits.cern.ch")   # 10-CERN.yaml
             self.assertEqual(orchestrated.console_url(system={"console_url": "https://c"}),
                              "https://c")
-            with patch("bits_helpers.site.get", return_value=None):
+            with patch("bits.site.get", return_value=None):
                 self.assertIsNone(orchestrated.console_url())
-
-    def test_certify_dry_run_touches_nothing(self):
-        with patch.object(publish, "_publish_from_manifest", return_value=None), \
-             patch.object(publish, "_submit_certification_mr") as sub, \
-             patch("bits_helpers.forge.resolve_gitlab_token", return_value=None):
-            publish.doCertify(self._certify_args(dryRun=True), _Parser())
-        sub.assert_not_called()
 
     def test_run_leaf_is_unique_per_call(self):
         # Distinct hosts/runs must not collide: the leaf carries host + UTC stamp.
@@ -479,7 +405,7 @@ class _StoreS3:
 class _StoreWriter:
     def __init__(self, s3, delay=None):
         import threading
-        self.s3, self.writeStore, self.tarballs = s3, "mybucket", []
+        self.s3, self.write_store, self.tarballs = s3, "mybucket", []
         self.delay, self.lock = delay or {}, threading.Lock()
         self.active = self.peak = 0
 
@@ -493,6 +419,24 @@ class _StoreWriter:
             self.active -= 1
             self.tarballs.append(spec["hash"])
         spec["store_tarball_sha256"] = "sha256:" + spec["hash"]
+
+
+class _CreateOnlyWriter(_StoreWriter):
+    """bits-store as the publish sees it: objects by key, a name taken is kept."""
+    create_only = True
+
+    def get_key(self, key):
+        return self.s3.objects.get(key)
+
+    def put_key(self, key, data, expire_days=None):
+        if key in self.s3.objects:
+            return False
+        self.s3.objects[key] = data
+        if expire_days:
+            self.expire[key] = expire_days
+        return True
+
+    expire = None                                     # key -> expire_days, set by a test
 
 
 class TestPublishOnceAndConcurrently(unittest.TestCase):
@@ -524,7 +468,7 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
 
     def _publish(self, writer, **kw):
         with patch.object(sync, "remote_from_url", return_value=writer), \
-             patch("bits_helpers.notice.upload_release_compliance"):
+             patch("bits.compliance.notice.upload_release_compliance"):
             return publish._publish_from_manifest(ARCH, self.work, "https://s3.example/mybucket",
                                                   _Parser(), manifest=self.man_path, **kw)
 
@@ -542,6 +486,22 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
         self.assertNotEqual(w.tarballs, self.hashes)                  # finished out of order
         self.assertEqual([p["hash"] for p in bom[0][1]["packages"]], self.hashes)
         self.assertEqual(bom[0][1]["packages"][0]["tarball_sha256"], "sha256:" + self.hashes[0])
+
+    def test_many_failed_packages_are_named_up_to_five(self):
+        w = _StoreWriter(self.s3, {})
+        upload = w.upload_symlinks_and_tarball
+
+        def some_fail(spec):
+            if int(spec["package"][1:]) < 7:                          # P0 to P6
+                raise OSError("no space left")
+            return upload(spec)
+
+        w.upload_symlinks_and_tarball = some_fail
+        with self.assertRaises(BitsError) as raised:
+            self._publish(w)
+        self.assertIn("7 of 12 package(s) not uploaded", raised.exception.message)
+        self.assertTrue(raised.exception.message.endswith(": P0, P1, P2, P3, P4 and 2 more"))
+        self.assertEqual(self._boms(), [])
 
     def test_certify_uses_the_bom_the_publish_step_wrote(self):
         first = self._publish(_StoreWriter(self.s3))
@@ -604,6 +564,69 @@ class TestPublishOnceAndConcurrently(unittest.TestCase):
         self.assertLess(len(w.tarballs), 4)                           # not all twelve
         self.assertEqual([k for k in self.s3.objects if k.startswith("MANIFESTS/")], [])
 
+    def test_a_nightlys_build_and_bom_expire(self):
+        """system: nightly: expire_after: its packages and the BOMs listing them expire."""
+        self.manifest["cvmfs_templates"] = {"nightly_packages": ["P3"], "nightly_expire_days": 8}
+        with open(self.man_path, "w") as fh:
+            json.dump(self.manifest, fh)
+        w = _CreateOnlyWriter(self.s3)
+        w.expire, seen = {}, []
+        upload = w.upload_symlinks_and_tarball
+        w.upload_symlinks_and_tarball = lambda spec: (seen.append(spec), upload(spec))
+        self._publish(w)
+        self.assertEqual({s["package"]: s.get("store_expire_days") for s in seen if s["package"] in ("P2", "P3")},
+                         {"P2": None, "P3": 8})
+        boms = [k for k in self.s3.objects if k.startswith("MANIFESTS/") and k.endswith(ARCH + ".json")]
+        self.assertTrue(boms)
+        self.assertEqual(w.expire, {k: 8 for k in boms})            # the BOMs, not the record
+
+    def test_without_nightly_nothing_expires(self):
+        w = _CreateOnlyWriter(self.s3)
+        w.expire = {}
+        self._publish(w)
+        self.assertEqual(w.expire, {})
+
+    def test_a_pipelines_bom_is_named_for_it(self):
+        self._publish(_StoreWriter(self.s3))                      # the bucket, with its keys
+        self.assertTrue(self._boms())
+        self.assertTrue(all(k.split("/")[-1].startswith("p4242-") for k in self.s3.objects
+                            if k.startswith("MANIFESTS/")))
+
+    def test_through_bits_store_a_retry_takes_what_its_record_names(self):
+        first = self._publish(_CreateOnlyWriter(self.s3))
+        (record,) = [k for k in self.s3.objects if k.startswith("BUILDS/by-pipeline/4242/")]
+        boms = len(self._boms())
+        again = self._publish(_CreateOnlyWriter(self.s3))          # the job retried
+        self.assertEqual((again[0], again[1]), (first[0], first[1]))
+        self.assertEqual(len(self._boms()), boms)                  # no BOM it could not record
+        key = json.loads(self.s3.objects[record])["keys"][0]
+        doc = json.loads(self.s3.objects[key])
+        doc["packages"][0]["view"] = {"include": ["everything"]}   # another build's, kept there
+        self.s3.objects[key] = json.dumps(doc).encode()
+        with self.assertRaisesRegex(Refused, "BOMs that are not this build's"):
+            self._publish(_CreateOnlyWriter(self.s3))
+
+    def test_through_bits_store_a_publish_racing_its_pipelines_first_takes_its_boms(self):
+        first = self._publish(_CreateOnlyWriter(self.s3))
+        for k in [k for k in self.s3.objects if k.endswith(ARCH + ".json")]:
+            doc = json.loads(self.s3.objects[k])
+            self.s3.objects[k] = json.dumps(dict(doc, published_by="first")).encode()
+        late = _CreateOnlyWriter(self.s3)
+        seen, asked = late.get_key, []
+        def get_key(key):                                          # not there when first asked
+            asked.append(key)
+            return None if key.startswith("BUILDS/") and len(asked) == 1 else seen(key)
+        late.get_key = get_key
+        got = self._publish(late)
+        self.assertEqual(got[0], first[0])
+        self.assertEqual([d["published_by"] for _a, d in got[1]], ["first"])   # the recorded ones
+
+    def test_through_bits_store_a_bom_name_taken_fails_the_publish(self):
+        w = _CreateOnlyWriter(self.s3)
+        w.put_key = lambda key, data, expire_days=None: False      # bits-store keeps another
+        with self.assertRaisesRegex(BitsError, "BOM upload failed for architecture"):
+            self._publish(w)
+
     def test_no_reuse_outside_a_pipeline_or_for_bits_publish(self):
         self._publish(_StoreWriter(self.s3))
         plain = _StoreWriter(self.s3)
@@ -627,7 +650,7 @@ class TestStoreUploadRedistributable(unittest.TestCase):
              patch.dict(os.environ, {}, clear=False):
             publish._publish_s3(entry["package"], entry.get("version"), ARCH,
                                 "/wd", store, _Parser())
-            from bits_helpers.sync import bucket_endpoint     # the store's own
+            from bits.store.sync import bucket_endpoint     # the store's own
             self.endpoint = bucket_endpoint(rfu.call_args[0][0][5:]) if rfu.call_args else None
         self.store_used = rfu.call_args[0][0] if rfu.call_args else None
         return writer

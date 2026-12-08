@@ -6,25 +6,25 @@
 A defaults file (defaults-*.sh) can declare a top-level ``requires`` (and/or
 ``build_requires``) field to pull in repository-provider packages.  Before
 this feature, the provider-scan only walked the user-specified packages list;
-the defaults spec's own requires were processed later inside ``getPackageList``
+the defaults spec's own requires were processed later inside ``get_package_list``
 and therefore too late to trigger provider cloning.
 
 The fix extracts ``defaultsMeta.get("requires")`` and
-``defaultsMeta.get("build_requires")`` after ``parseDefaults()`` and adds
+``defaultsMeta.get("build_requires")`` after ``parse_defaults()`` and adds
 them to the seed list passed to ``fetch_repo_providers_iteratively``.
 
 Because every non-defaults package automatically has ``defaults-release``
-appended to its ``build_requires`` inside ``getPackageList``, any package
+appended to its ``build_requires`` inside ``get_package_list``, any package
 listed in the defaults' own ``requires`` would create an unresolvable cycle:
 
     defaults-release → provider-pkg → defaults-release
 
-To prevent this, ``getPackageList`` strips ``requires`` and ``build_requires``
+To prevent this, ``get_package_list`` strips ``requires`` and ``build_requires``
 from the ``defaults-release`` spec before the dependency-following step.  The
 provider repos have already been loaded by Phase 2 at this point.
 
 These tests verify:
- 1. ``parseDefaults`` propagates a top-level ``requires`` field untouched.
+ 1. ``parse_defaults`` propagates a top-level ``requires`` field untouched.
  2. The seed list is built correctly from both ``requires`` and
     ``build_requires``, and is empty when neither field is present.
  3. A provider declared in a defaults ``requires`` is discovered and cloned by
@@ -42,13 +42,12 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from collections import OrderedDict
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import patch
 
 # ── path setup ────────────────────────────────────────────────────────────────
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bits_helpers.defaults import parseDefaults
-from bits_helpers.recipe import parseRecipe, getRecipeReader
+from bits.recipes.defaults import parse_defaults
+from bits.recipes.reader import parse_recipe, get_recipe_reader
 
 
 # ---------------------------------------------------------------------------
@@ -68,7 +67,7 @@ def _noop_log(*args, **kwargs):
 
 
 # ---------------------------------------------------------------------------
-# 1.  parseDefaults propagates a top-level requires field
+# 1.  parse_defaults propagates a top-level requires field
 # ---------------------------------------------------------------------------
 
 class TestParseDefaultsPropagatesRequires(unittest.TestCase):
@@ -82,11 +81,11 @@ class TestParseDefaultsPropagatesRequires(unittest.TestCase):
     def _parse(self, yaml_header):
         path = _write_sh(self.tmp, "defaults-release", yaml_header)
         def getter():
-            err, meta, body = parseRecipe(getRecipeReader(path))
+            err, meta, body = parse_recipe(get_recipe_reader(path))
             return (meta or {}, body or "")
-        err, overrides, taps, meta = parseDefaults(
+        err, overrides, taps, meta = parse_defaults(
             disable       = [],
-            defaultsGetter= getter,
+            defaults_getter= getter,
             log           = _noop_log,
         )
         self.assertIsNone(err)
@@ -150,10 +149,10 @@ class TestParseDefaultsPropagatesRequires(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestDefaultsProviderSeed(unittest.TestCase):
-    """Unit-level test of the seed-list logic (without invoking doBuild)."""
+    """Unit-level test of the seed-list logic (without invoking bits_build)."""
 
     def _seed(self, meta: dict) -> list:
-        """Replicate the seed-extraction logic from doBuild."""
+        """Replicate the seed-extraction logic from bits_build."""
         return (
             list(meta.get("requires", []))
             + list(meta.get("build_requires", []))
@@ -200,7 +199,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
     """Integration test: a provider listed in defaults requires is cloned.
 
     We test ``fetch_repo_providers_iteratively`` directly with a seed that
-    includes the provider name (simulating what doBuild now passes after
+    includes the provider name (simulating what bits_build now passes after
     reading defaults_provider_seed from defaultsMeta).
     """
 
@@ -217,11 +216,11 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
     def _write_recipe(self, name: str, yaml_header: str) -> str:
         return _write_sh(self.config_dir, name, yaml_header)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_provider_in_defaults_requires_is_cloned_when_seeded(
             self, mock_clone, mock_add):
-        """When doBuild seeds the scan with defaults_provider_seed,
+        """When bits_build seeds the scan with defaults_provider_seed,
         a provider declared in defaults requires is cloned."""
         checkout = os.path.join(self.work_dir, "myorg-recipes")
         os.makedirs(checkout)
@@ -236,10 +235,10 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
             provides_repository: true
         """))
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.recipes.repo_provider import fetch_repo_providers_iteratively
 
         # The user only builds "zlib"; defaults requires ["myorg-recipes"]
-        # doBuild adds "myorg-recipes" to the seed → packages + seed below
+        # bits_build adds "myorg-recipes" to the seed → packages + seed below
         user_packages = ["zlib"]
         defaults_seed = ["myorg-recipes"]
 
@@ -257,8 +256,8 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
         self.assertEqual(spec_arg["package"], "myorg-recipes")
         self.assertIn(checkout, result)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_provider_not_cloned_without_seed(self, mock_clone, mock_add):
         """Without the seed, a provider only in defaults requires is NOT found."""
         self._write_recipe("myorg-recipes", textwrap.dedent("""\
@@ -269,7 +268,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
             provides_repository: true
         """))
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.recipes.repo_provider import fetch_repo_providers_iteratively
 
         # User only builds "zlib"; no seed → myorg-recipes never visited
         result = fetch_repo_providers_iteratively(
@@ -284,8 +283,8 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
         mock_clone.assert_not_called()
         self.assertEqual(result, {})
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_non_provider_in_defaults_requires_no_error(self, mock_clone, mock_add):
         """A normal (non-provider) package in defaults requires is skipped
         silently by the provider scanner — no exception is raised."""
@@ -297,7 +296,7 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
             tag: v3.28
         """))
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.recipes.repo_provider import fetch_repo_providers_iteratively
 
         # Should complete without error; cmake is visited but not cloned
         result = fetch_repo_providers_iteratively(
@@ -312,13 +311,13 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
         mock_clone.assert_not_called()
         self.assertEqual(result, {})
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_backward_compat_empty_seed_unchanged_behaviour(
             self, mock_clone, mock_add):
         """When defaults has no requires, the seed is empty and behaviour is
         identical to the pre-feature code (only user packages are walked)."""
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.recipes.repo_provider import fetch_repo_providers_iteratively
 
         defaults_seed = []  # no requires in defaults
 
@@ -336,12 +335,12 @@ class TestProviderDiscoveryFromDefaultsRequires(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# 4.  End-to-end: parseDefaults → seed → provider discovery
+# 4.  End-to-end: parse_defaults → seed → provider discovery
 # ---------------------------------------------------------------------------
 
 class TestDefaultsRequiresEndToEnd(unittest.TestCase):
-    """Combine parseDefaults and fetch_repo_providers_iteratively to verify
-    the full pipeline that doBuild now exercises."""
+    """Combine parse_defaults and fetch_repo_providers_iteratively to verify
+    the full pipeline that bits_build now exercises."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -353,8 +352,8 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_full_pipeline_provider_in_defaults_requires(
             self, mock_clone, mock_add):
         """A provider listed in defaults requires is cloned when the seed from
@@ -381,13 +380,13 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
             provides_repository: true
         """))
 
-        # Simulate doBuild's sequence
+        # Simulate bits_build's sequence
         def getter():
-            err, meta, body = parseRecipe(getRecipeReader(defaults_path))
+            err, meta, body = parse_recipe(get_recipe_reader(defaults_path))
             return (meta or {}, body or "")
-        err, overrides, taps, defaultsMeta = parseDefaults(
+        err, overrides, taps, defaultsMeta = parse_defaults(
             disable        = [],
-            defaultsGetter = getter,
+            defaults_getter = getter,
             log            = _noop_log,
         )
         self.assertIsNone(err)
@@ -397,7 +396,7 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
             + list(defaultsMeta.get("build_requires", []))
         )
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.recipes.repo_provider import fetch_repo_providers_iteratively
 
         result = fetch_repo_providers_iteratively(
             packages          = ["zlib"] + defaults_provider_seed,
@@ -413,8 +412,8 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
         self.assertIn(checkout, result)
         self.assertEqual(result[checkout][0], "org-recipes")
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_full_pipeline_no_requires_no_extra_clone(self, mock_clone, mock_add):
         """Existing defaults files without requires: backward-compat check."""
         defaults_yaml = textwrap.dedent("""\
@@ -424,11 +423,11 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
         defaults_path = _write_sh(self.config_dir, "defaults-release", defaults_yaml)
 
         def getter():
-            err, meta, body = parseRecipe(getRecipeReader(defaults_path))
+            err, meta, body = parse_recipe(get_recipe_reader(defaults_path))
             return (meta or {}, body or "")
-        err, overrides, taps, defaultsMeta = parseDefaults(
+        err, overrides, taps, defaultsMeta = parse_defaults(
             disable        = [],
-            defaultsGetter = getter,
+            defaults_getter = getter,
             log            = _noop_log,
         )
         self.assertIsNone(err)
@@ -439,7 +438,7 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
         )
         self.assertEqual(defaults_provider_seed, [])  # seed is empty
 
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
+        from bits.recipes.repo_provider import fetch_repo_providers_iteratively
 
         result = fetch_repo_providers_iteratively(
             packages          = ["zlib"] + defaults_provider_seed,
@@ -455,13 +454,13 @@ class TestDefaultsRequiresEndToEnd(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# 5.  getPackageList does NOT propagate defaults requires into the build graph
+# 5.  get_package_list does NOT propagate defaults requires into the build graph
 #     (cycle prevention)
 # ---------------------------------------------------------------------------
 
 class TestDefaultsRequiresNoCycle(unittest.TestCase):
     """Verify that a top-level ``requires`` in a defaults file does NOT create
-    a dependency cycle inside ``getPackageList``.
+    a dependency cycle inside ``get_package_list``.
 
     The cycle would be:
         defaults-release → provider-pkg → defaults-release
@@ -470,7 +469,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
     its ``build_requires`` automatically (line 1037 in utilities.py).
 
     The fix strips ``requires`` / ``build_requires`` from the defaults-release
-    spec inside ``getPackageList`` before the dependency-following step.
+    spec inside ``get_package_list`` before the dependency-following step.
     """
 
     def setUp(self):
@@ -485,23 +484,22 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
         return _write_sh(self.config_dir, name, yaml_header)
 
     def _call_getPackageList(self, packages, overrides=None, architecture="slc7_x86-64"):
-        """Thin wrapper around getPackageList using the test config dir."""
-        from bits_helpers.packages import getPackageList
-        from bits_helpers.cmd import getstatusoutput
+        """Thin wrapper around get_package_list using the test config dir."""
+        from bits.recipes.packages import get_package_list
 
         specs = {}
-        result = getPackageList(
+        result = get_package_list(
             packages              = packages,
             specs                 = specs,
-            configDir             = self.config_dir,
-            preferSystem          = False,
-            noSystem              = None,
+            config_dir             = self.config_dir,
+            prefer_system          = False,
+            no_system              = None,
             architecture          = architecture,
             disable               = [],
             defaults              = ["release"],
-            performPreferCheck    = lambda pkg, cmd: (1, ""),
-            performRequirementCheck = lambda pkg, cmd: (1, ""),
-            performValidateDefaults = lambda spec: (True, "", ["release"]),
+            perform_prefer_check    = lambda pkg, cmd: (1, ""),
+            perform_requirement_check = lambda pkg, cmd: (1, ""),
+            perform_validate_defaults = lambda spec: (True, "", ["release"]),
             overrides             = overrides or {"defaults-release": {}},
             taps                  = {},
             log                   = lambda *_: None,
@@ -509,7 +507,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
         return specs, result
 
     def test_defaults_requires_does_not_cause_cycle(self):
-        """defaults-release.requires is stripped inside getPackageList so that
+        """defaults-release.requires is stripped inside get_package_list so that
         the provider package does not auto-depend on defaults-release."""
         # defaults file declares a provider in its requires
         self._write_recipe("defaults-release", textwrap.dedent("""\
@@ -537,14 +535,14 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
             specs, _ = self._call_getPackageList(["zlib"])
         except SystemExit as e:
             self.fail(
-                "getPackageList raised SystemExit (likely a dependency cycle): %s" % e
+                "get_package_list raised SystemExit (likely a dependency cycle): %s" % e
             )
 
         # defaults-release should be in specs but must have empty requires
         self.assertIn("defaults-release", specs)
         dr = specs["defaults-release"]
         self.assertEqual(dr.get("requires", []), [],
-                         "defaults-release.requires must be empty inside getPackageList")
+                         "defaults-release.requires must be empty inside get_package_list")
 
         # my-provider must NOT appear in specs — it's only loaded as a provider,
         # not built as a regular package
@@ -555,7 +553,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
         the matcher is active for the architecture (e.g. 'root:osx' => macOS)."""
         self._write_recipe("defaults-release", "package: defaults-release\nversion: '1'\n")
         self._write_recipe("root", "package: root\nversion: v6.38.00\ntag: v6-38-00\n")
-        # parseDefaults lowercases override keys, so pass the lowercased form.
+        # parse_defaults lowercases override keys, so pass the lowercased form.
         ovr = {"defaults-release": {},
                "root:osx": {"version": "v6.40.00", "tag": "v6-40-00"}}
 
@@ -594,13 +592,13 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
             specs, _ = self._call_getPackageList(["zlib"])
         except SystemExit as e:
             self.fail(
-                "getPackageList raised SystemExit (likely a dependency cycle): %s" % e
+                "get_package_list raised SystemExit (likely a dependency cycle): %s" % e
             )
 
         self.assertIn("defaults-release", specs)
         dr = specs["defaults-release"]
         self.assertEqual(dr.get("build_requires", []), [],
-                         "defaults-release.build_requires must be empty inside getPackageList")
+                         "defaults-release.build_requires must be empty inside get_package_list")
         self.assertNotIn("my-build-provider", specs)
 
     def test_defaults_without_requires_still_works(self):
@@ -617,7 +615,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
         try:
             specs, _ = self._call_getPackageList(["zlib"])
         except SystemExit as e:
-            self.fail("getPackageList raised SystemExit unexpectedly: %s" % e)
+            self.fail("get_package_list raised SystemExit unexpectedly: %s" % e)
 
         self.assertIn("defaults-release", specs)
         self.assertIn("zlib", specs)
@@ -627,7 +625,7 @@ class TestDefaultsRequiresNoCycle(unittest.TestCase):
 
 class TestBootstrapStashesProviderRequires(unittest.TestCase):
     """The bootstrap org-pointer recipe's own ``requires`` (e.g. alice.bits.sh
-    ``requires: [alidist.bits]``) are stashed on args so doBuild can seed
+    ``requires: [alidist.bits]``) are stashed on args so bits_build can seed
     provider discovery with them. Without this, a base provider repo that
     supplies needed recipes but is not a build-graph dependency of the target
     (alidist.bits → gsl, needed by ROOT in alice.bits) is never loaded."""
@@ -642,11 +640,11 @@ class TestBootstrapStashesProviderRequires(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_org_pointer_requires_are_stashed(self, mock_clone, mock_add):
         from argparse import Namespace
-        from bits_helpers.repo_provider import bootstrap_default_config
+        from bits.recipes.repo_provider import bootstrap_default_config
 
         # alice.bits.sh in the bits-providers checkout: the org-pointer provider
         # recipe, which requires the alidist.bits provider repo.
@@ -698,11 +696,11 @@ class TestProviderVersionConflictWarning(unittest.TestCase):
         """))
         _write_sh(self.config_dir, "consumer",
                   "package: consumer\nversion: '1'\nrequires:\n  - %s\n" % consumer_requires)
-        from bits_helpers.repo_provider import fetch_repo_providers_iteratively
-        with patch("bits_helpers.repo_provider.clone_or_update_provider",
+        from bits.recipes.repo_provider import fetch_repo_providers_iteratively
+        with patch("bits.recipes.repo_provider.clone_or_update_provider",
                    return_value=(checkout, "abc1234")), \
-             patch("bits_helpers.repo_provider._add_to_bits_path"), \
-             patch("bits_helpers.repo_provider.warning") as mock_warn:
+             patch("bits.recipes.repo_provider._add_to_bits_path"), \
+             patch("bits.recipes.repo_provider.warning") as mock_warn:
             fetch_repo_providers_iteratively(
                 packages=["myprov", "consumer"], config_dir=self.config_dir,
                 work_dir=self.work_dir,

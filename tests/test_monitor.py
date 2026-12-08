@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Unit tests for the opt-in build-host monitor (bits_helpers.monitor)."""
+"""Unit tests for the opt-in build-host monitor (bits.monitoring.host)."""
 import os
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import monitor
-from bits_helpers.monitor import BuildMonitor, default_instance, _q
+from bits.monitoring import host as monitor
+from bits.monitoring.host import BuildMonitor, default_instance, _q
 
 
 class InstanceTests(unittest.TestCase):
@@ -64,6 +64,43 @@ class ActiveLinesTests(unittest.TestCase):
         self.assertIn('bits_build_active_count{instance="h",job="bits"} 1', m._active_lines())
 
 
+class ProgressLinesTests(unittest.TestCase):
+    def setUp(self):
+        from bits.monitoring import commit_status as progress
+        self.progress = progress
+        progress._state["ready"] = False          # no commit status: only the counters
+        self.addCleanup(progress._state.update, {"ready": None})
+        progress.set_total(3)
+        self.addCleanup(progress.set_total, 0)
+
+    def test_progress_by_pipeline_and_job(self):
+        m = BuildMonitor("http://x", instance="h")
+        with patch.dict(os.environ, {"CI_PIPELINE_ID": "16469296", "CI_JOB_ID": "87"}):
+            self.progress.tick("ROOT")
+            self.progress.tick("Geant4")
+            lines = m._progress_lines()
+            fast = m._fast_lines()
+        lbl = 'instance="h",job="bits",pipeline="16469296",ci_job="87"'
+        self.assertEqual(lines, ["bits_build_packages_total{%s} 3" % lbl,
+                                 "bits_build_packages_started{%s} 2" % lbl,
+                                 'bits_build_package_started{%s,package="Geant4"} 2' % lbl])
+        self.assertIn(lines[1], fast)
+        self.progress.finish()
+        with patch.dict(os.environ, {"CI_PIPELINE_ID": "16469296", "CI_JOB_ID": "87"}):
+            lines = m._progress_lines()
+        self.assertEqual(lines[1:], ["bits_build_packages_started{%s} 3" % lbl,
+                                     'bits_build_package_started{%s,package="Geant4"} 3' % lbl,
+                                     "bits_build_packages_ended{%s} 1" % lbl])
+
+    def test_nothing_outside_ci_or_before_the_plan(self):
+        m = BuildMonitor("http://x", instance="h")
+        with patch.dict(os.environ, {"CI_PIPELINE_ID": ""}):
+            self.assertEqual(m._progress_lines(), [])
+        self.progress.set_total(0)
+        with patch.dict(os.environ, {"CI_PIPELINE_ID": "1"}):
+            self.assertEqual(m._progress_lines(), [])
+
+
 class PushTests(unittest.TestCase):
     def test_empty_lines_never_posts(self):
         m = BuildMonitor("http://x", instance="h")
@@ -88,25 +125,31 @@ class PushTests(unittest.TestCase):
         self.assertEqual(seen["url"], "http://vm:8428/api/v1/import/prometheus")
         self.assertIn(b"node_load1", seen["body"])
 
+    def test_the_first_push_that_works_is_said_once(self):
+        m = BuildMonitor("http://vm:8428", instance="h")
+        with patch("bits.monitoring.metrics.push_prometheus", return_value=204), \
+             self.assertLogs("bits", "INFO") as said:
+            m._push(["x 1"])
+            m._push(["x 1"])
+        self.assertEqual([r.getMessage() for r in said.records],
+                         ["[monitor] first push OK (HTTP 204) -> http://vm:8428 as instance=h"])
+
     def test_push_swallows_errors(self):
         m = BuildMonitor("http://vm:8428", instance="h")
         with patch("urllib.request.urlopen", side_effect=OSError("down")):
             m._push(["x 1"])  # must not raise
 
     def test_repeated_failures_are_logged_rate_limited(self):
-        import io
-        from contextlib import redirect_stdout
         m = BuildMonitor("http://vm:8428", instance="h")
-        buf = io.StringIO()
         with patch("urllib.request.urlopen", side_effect=OSError("down")), \
-             patch("bits_helpers.monitor._now", side_effect=[0.0, 1.0, 700.0, 700.0]), \
-             redirect_stdout(buf):
+             patch("bits.monitoring.host._now", side_effect=[0.0, 1.0, 700.0, 700.0]), \
+             self.assertLogs("bits", "WARNING") as warned:
             m._push(["x 1"])   # first failure: logged
             m._push(["x 1"])   # 1 s later: suppressed
             m._push(["x 1"])   # 700 s later: logged again
-        out = buf.getvalue()
-        self.assertEqual(out.count("first push FAILED"), 1)
-        self.assertEqual(out.count("push still failing"), 1)
+        self.assertEqual([r.getMessage() for r in warned.records],
+                         ["[monitor] first push FAILED -> http://vm:8428: down",
+                          "[monitor] push still failing -> http://vm:8428: down"])
 
 
 class StartSiteTests(unittest.TestCase):
@@ -114,17 +157,21 @@ class StartSiteTests(unittest.TestCase):
         # The monitor must start for sequential builds too: its start used to sit
         # inside `if args.builders > 1`, so plain builds never pushed anything.
         import ast, inspect
-        from bits_helpers import build
-        tree = ast.parse(inspect.getsource(build.doBuild))
-        def calls_start(node):
-            return any(isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "start_monitor"
-                       for n in ast.walk(node))
-        gated = [n for n in ast.walk(tree) if isinstance(n, ast.If)
-                 and any("builders" in (getattr(x, "attr", None), getattr(x, "id", None))
-                         for x in ast.walk(n.test))   # no ast.unparse: Python 3.8
-                 and calls_start(n)]
-        self.assertTrue(calls_start(tree))
-        self.assertEqual(gated, [])
+        from bits.build import run as build
+        # bits_build calls start_host_monitor, which calls start_monitor: neither under builders.
+        for function, called in ((build.bits_build, "start_host_monitor"),
+                                 (build.start_host_monitor, "start_monitor")):
+            tree = ast.parse(inspect.getsource(function))
+            def calls_start(node):
+                return any(isinstance(n, ast.Call)
+                           and called in (getattr(n.func, "attr", ""), getattr(n.func, "id", ""))
+                           for n in ast.walk(node))
+            gated = [n for n in ast.walk(tree) if isinstance(n, ast.If)
+                     and any("builders" in (getattr(x, "attr", None), getattr(x, "id", None))
+                             for x in ast.walk(n.test))   # no ast.unparse: Python 3.8
+                     and calls_start(n)]
+            self.assertTrue(calls_start(tree), called)
+            self.assertEqual(gated, [], called)
 
 
 class ModuleApiTests(unittest.TestCase):

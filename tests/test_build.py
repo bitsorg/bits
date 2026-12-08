@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from argparse import Namespace
+import glob
 import os
 import os.path
 import platform
@@ -16,13 +17,13 @@ from unittest.mock import call, patch, MagicMock, DEFAULT
 from io import StringIO
 from collections import OrderedDict
 
-from bits_helpers.utilities import resolve_tag, resolve_store_path
-from bits_helpers.recipe import parseRecipe
-from bits_helpers.build import (doBuild, build_one_package, _BuildLoopCtx, enter_target,
+from bits.utilities import resolve_tag, resolve_store_path
+from bits.recipes.reader import parse_recipe
+from bits.build.run import (bits_build, build_one_package, _BuildLoopCtx, enter_target,
                                 latest_alias_note)
-from bits_helpers import plan
-from bits_helpers.hashing import storeHashes
-from bits_helpers.initdotsh import generate_initdotsh
+from bits import plan
+from bits.hashing import store_hashes
+from bits.build.initdotsh import generate_initdotsh
 
 # Determine architecture based on platform
 def get_test_architecture():
@@ -171,7 +172,7 @@ def _mock_write_cm():
 def dummy_open(x, mode="r", encoding=None, errors=None):
     if x.endswith("/fetch-log.txt") and mode == "w":
         return _mock_write_cm()
-    if x.endswith("/bits_helpers/build_template.sh"):
+    if x.endswith("/bits/build/scripts/build_template.sh"):
         # Actually open the real build_template.sh. (Returning mock.DEFAULT
         # from a side_effect does NOT call the real function — it returns the
         # mock's return_value, so cmd_raw used to be a MagicMock that the old
@@ -221,6 +222,21 @@ def dummy_execute(x, **kwds):
     }[s]
 
 
+def dummy_glob(pattern):
+    return {
+        "*": ["zlib"],
+        # Stale-sentinel cleanup scans these two depth-bounded globs; no stale
+        # .downloading sentinels in this fixture.
+        "/sw/SOURCES/cache/*/*/*.downloading": [],
+        "/sw/TARS/*/store/*/*.downloading": [],
+        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_DEFAULT_RELEASE_BUILD_HASH[:2]}/{TEST_DEFAULT_RELEASE_BUILD_HASH}/*gz": [],
+        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_ZLIB_BUILD_HASH[:2]}/{TEST_ZLIB_BUILD_HASH}/*gz": [],
+        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_ROOT_BUILD_HASH[:2]}/{TEST_ROOT_BUILD_HASH}/*gz": [],
+        f"/sw/TARS/{TEST_ARCHITECTURE}/defaults-release/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz":
+        [f"../../{TEST_ARCHITECTURE}/store/{TEST_DEFAULT_RELEASE_BUILD_HASH[:2]}/{TEST_DEFAULT_RELEASE_BUILD_HASH}/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz"],
+    }[pattern]
+
+
 def dummy_readlink(x):
     return {
         f"/sw/TARS/{TEST_ARCHITECTURE}/defaults-release/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz":
@@ -245,7 +261,7 @@ def dummy_isfile(x):
     world (the symlinks in dummy_readlink whose targets "exist"), and falls
     back to the real os.path.isfile for everything else.  This is needed so
     that the dangling-symlink guard added to the revision-scan loop in
-    build.py does not treat mock symlinks as dangling."""
+    build/run.py does not treat mock symlinks as dangling."""
     if x in _MOCK_EXISTING_FILES:
         return True
     return _real_isfile(x)
@@ -254,7 +270,7 @@ def dummy_isfile(x):
 def dummy_exists(x):
     # Convert Path objects to strings for comparison
     path_str = str(x) if hasattr(x, '__fspath__') else x
-    if path_str.endswith("bits_helpers/.git"):
+    if path_str.endswith("src/bits/.git"):
         return False
     # Return False for any sapling-related paths
     if ".sl" in path_str or path_str.endswith("/sl"):
@@ -281,69 +297,85 @@ def dummy_exists(x):
 
 
 # A few errors we should handle, together with the expected result
-@patch("bits_helpers.git.clone_speedup_options",
+@patch("bits.scm.git.clone_speedup_options",
        new=MagicMock(return_value=["--filter=blob:none"]))
-@patch("bits_helpers.build.BASH", new="/bin/bash")
+@patch("bits.build.package.BASH", new="/bin/bash")
 class BuildTestCase(unittest.TestCase):
+    def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
     @patch("requests.Session.get", new=MagicMock())
-    @patch("bits_helpers.sync.execute", new=dummy_execute)
-    @patch("bits_helpers.git.git")
-    @patch("bits_helpers.build.exists", new=MagicMock(side_effect=dummy_exists))
-    @patch("bits_helpers.paths.exists", new=MagicMock(side_effect=dummy_exists))
+    @patch("bits.build.package.pypi_index.build_environment", new=MagicMock(return_value=[]))  # no network
+    @patch("bits.store.sync.execute", new=dummy_execute)
+    @patch("bits.scm.git.git")
+    @patch("bits.build.run.exists", new=MagicMock(side_effect=dummy_exists))
+    @patch("bits.paths.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("os.path.exists", new=MagicMock(side_effect=dummy_exists))
     @patch("os.path.isfile", new=MagicMock(side_effect=dummy_isfile))
-    @patch("bits_helpers.build.dieOnError", new=MagicMock())
-    @patch("bits_helpers.packages.dieOnError", new=MagicMock())
-    @patch("bits_helpers.defaults.dieOnError", new=MagicMock())
-    @patch("bits_helpers.packages.warning")
-    @patch("bits_helpers.build.readDefaults",
+    @patch("bits.build.run.die_on_error", new=MagicMock())
+    @patch("bits.build.failure.die_on_error", new=MagicMock())
+    @patch("bits.build.trusted_reuse.debug", new=MagicMock())
+    @patch("bits.build.options.die_on_error", new=MagicMock())
+    @patch("bits.build.options.debug", new=MagicMock())
+    @patch("bits.build.options.banner", new=MagicMock())
+    @patch("bits.recipes.packages.die_on_error", new=MagicMock())
+    @patch("bits.recipes.defaults.die_on_error", new=MagicMock())
+    @patch("bits.recipes.packages.warning")
+    @patch("bits.build.run.read_defaults",
            new=MagicMock(return_value=(OrderedDict({"package": "defaults-release", "disable": []}), "")))
     @patch("shutil.rmtree", new=MagicMock(return_value=None))
     @patch("os.makedirs", new=MagicMock(return_value=None))
-    @patch("bits_helpers.build.makedirs", new=MagicMock(return_value=None))
-    @patch("bits_helpers.build.symlink", new=MagicMock(return_value=None))
-    @patch("bits_helpers.workarea.symlink", new=MagicMock(return_value=None))
-    @patch("bits_helpers.recipe.open", new=lambda x: {
+    @patch("bits.build.run.makedirs", new=MagicMock(return_value=None))
+    @patch("bits.build.package.makedirs", new=MagicMock(return_value=None))
+    @patch("bits.build.run.symlink", new=MagicMock(return_value=None))
+    @patch("bits.build.workarea.symlink", new=MagicMock(return_value=None))
+    @patch("bits.recipes.reader.open", new=lambda x: {
         "/alidist/root.sh": StringIO(TEST_ROOT_RECIPE),
         "/alidist/zlib.sh": StringIO(TEST_ZLIB_RECIPE),
         "/alidist/defaults-release.sh": StringIO(TEST_DEFAULT_RELEASE)
     }[x])
-    @patch("bits_helpers.sync.open", new=MagicMock(side_effect=dummy_open))
-    @patch("bits_helpers.build.open", new=MagicMock(side_effect=dummy_open))
+    @patch("bits.store.sync.open", new=MagicMock(side_effect=dummy_open))
+    @patch("bits.build.run.open", new=MagicMock(side_effect=dummy_open))
+    @patch("bits.build.package.open", new=MagicMock(side_effect=dummy_open))
+    @patch("bits.utilities.open", new=MagicMock(side_effect=dummy_open), create=True)
+    @patch("bits.utilities.die_on_error", new=MagicMock())
     @patch("codecs.open", new=MagicMock(side_effect=dummy_open))
-    @patch("bits_helpers.build.shutil", new=MagicMock())
-    # On macOS doBuild records <workDir>/<arch>/Brewfile (/sw is not writable on
+    @patch("bits.build.run.shutil", new=MagicMock())
+    # On macOS bits_build records <workDir>/<arch>/Brewfile (/sw is not writable on
     # the runner) and stops when Homebrew formulae are not yet installed.
-    @patch("bits_helpers.brew.collect_homebrew", new=MagicMock(return_value=([], [])))
-    @patch("bits_helpers.brew.write_brewfile", new=MagicMock(return_value=""))
+    @patch("bits.brew.collect_homebrew", new=MagicMock(return_value=([], [])))
+    @patch("bits.brew.write_brewfile", new=MagicMock(return_value=""))
     @patch("os.listdir")
-    @patch("bits_helpers.build.glob", new=lambda pattern: {
-        "*": ["zlib"],
-        # Stale-sentinel cleanup scans these two depth-bounded globs; no stale
-        # .downloading sentinels in this fixture.
-        "/sw/SOURCES/*/*/*.downloading": [],
-        "/sw/TARS/*/store/*/*.downloading": [],
-        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_DEFAULT_RELEASE_BUILD_HASH[:2]}/{TEST_DEFAULT_RELEASE_BUILD_HASH}/*gz": [],
-        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_ZLIB_BUILD_HASH[:2]}/{TEST_ZLIB_BUILD_HASH}/*gz": [],
-        f"/sw/TARS/{TEST_ARCHITECTURE}/store/{TEST_ROOT_BUILD_HASH[:2]}/{TEST_ROOT_BUILD_HASH}/*gz": [],
-        f"/sw/TARS/{TEST_ARCHITECTURE}/defaults-release/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz":
-        [f"../../{TEST_ARCHITECTURE}/store/{TEST_DEFAULT_RELEASE_BUILD_HASH[:2]}/{TEST_DEFAULT_RELEASE_BUILD_HASH}/defaults-release-v1-1.{TEST_ARCHITECTURE}.tar.gz"],
-    }[pattern])
-    @patch("bits_helpers.build.readlink", new=dummy_readlink)
-    @patch("bits_helpers.build.banner", new=MagicMock(return_value=None))
-    @patch("bits_helpers.build.debug")
-    @patch("bits_helpers.workarea.is_writeable", new=MagicMock(return_value=True))
-    @patch("bits_helpers.build.basename", new=MagicMock(return_value="aliBuild"))
-    @patch("bits_helpers.build.install_wrapper_script", new=MagicMock())
+    @patch("bits.build.run.glob", new=dummy_glob)
+    @patch("bits.build.reuse.glob", new=dummy_glob)
+    @patch("bits.build.reuse.shutil", new=MagicMock())
+    @patch("bits.build.reuse.symlink", new=MagicMock(return_value=None))
+    @patch("bits.build.reuse.debug", new=MagicMock())
+    @patch("bits.build.reuse.die_on_error", new=MagicMock())
+    @patch("bits.build.revision.readlink", new=dummy_readlink)
+    @patch("bits.utilities.readlink", new=dummy_readlink)
+    @patch("bits.build.revision.symlink", new=MagicMock(return_value=None))
+    @patch("bits.build.revision.debug", new=MagicMock())
+    @patch("bits.build.revision.makedirs", new=MagicMock(return_value=None))
+    @patch("bits.build.run.banner", new=MagicMock(return_value=None))
+    @patch("bits.build.run.debug")
+    @patch("bits.build.workarea.is_writeable", new=MagicMock(return_value=True))
+    @patch("bits.build.run.basename", new=MagicMock(return_value="aliBuild"))
+    @patch("bits.build.package.basename", new=MagicMock(return_value="aliBuild"))
+    @patch("bits.build.package.die_on_error", new=MagicMock())
+    @patch("bits.build.run.install_wrapper_script", new=MagicMock())
     # Mock out the build manifest so it does not try to write real files into
     # the mock work directory (/sw/).  The manifest's _save() calls builtins
-    # open() and os.replace() which are not intercepted by the bits_helpers.build
+    # open() and os.replace() which are not intercepted by the bits.build.run
     # open mock, so we replace the whole class with a MagicMock.
-    @patch("bits_helpers.manifest.BuildManifest", new=MagicMock())
+    @patch("bits.manifest.BuildManifest", new=MagicMock())
     # Absorb os.replace and os.symlink in the manifest module so that even if
     # BuildManifest is somehow constructed it cannot touch the real filesystem.
-    @patch("bits_helpers.manifest.os.replace", new=MagicMock())
-    @patch("bits_helpers.manifest.os.symlink", new=MagicMock())
+    @patch("bits.manifest.os.replace", new=MagicMock())
+    @patch("bits.manifest.os.symlink", new=MagicMock())
     def test_coverDoBuild(self, mock_debug, mock_listdir, mock_warning, mock_git_git) -> None:
         mock_git_git.side_effect = dummy_git
         mock_debug.side_effect = lambda *args: None
@@ -357,8 +389,8 @@ class BuildTestCase(unittest.TestCase):
 
         mock_parser = MagicMock()
         args = Namespace(
-            remoteStore="",
-            writeStore="",
+            remote_store="",
+            write_store="",
             referenceSources="/sw/MIRROR",
             docker=False,
             dockerImage=None,
@@ -413,7 +445,7 @@ class BuildTestCase(unittest.TestCase):
         mock_git_git.reset_mock()
         mock_debug.reset_mock()
         mock_warning.reset_mock()
-        doBuild(args, mock_parser)
+        bits_build(args, mock_parser)
         mock_warning.assert_called_with("%s.sh contains a recipe, which will be ignored", "defaults-release")
         mock_debug.assert_called_with("Everything done")
         # After this run, .build-hash files will be simulated to exist
@@ -433,7 +465,7 @@ class BuildTestCase(unittest.TestCase):
         mock_debug.reset_mock()
         mock_warning.reset_mock()
         args.fetchRepos = True
-        doBuild(args, mock_parser)
+        bits_build(args, mock_parser)
         mock_warning.assert_called_with("%s.sh contains a recipe, which will be ignored", "defaults-release")
         mock_debug.assert_called_with("Everything done")
         # assert_any_call, not assert_called_with: the revision counter's gap-fill
@@ -449,7 +481,7 @@ class BuildTestCase(unittest.TestCase):
 
     def setup_spec(self, script):
         """Parse the alidist recipe in SCRIPT and return its spec."""
-        err, spec, recipe = parseRecipe(lambda: script)
+        err, spec, recipe = parse_recipe(lambda: script)
         self.assertIsNone(err)
         spec["recipe"] = "" if spec["package"].startswith("defaults-") else recipe.strip("\n")
         spec.setdefault("tag", spec["version"])
@@ -478,17 +510,17 @@ class BuildTestCase(unittest.TestCase):
         for spec in specs.values():
             spec["is_devel_pkg"] = False
 
-        storeHashes("defaults-release", specs, considerRelocation=False)
+        store_hashes("defaults-release", specs, consider_relocation=False)
         default["hash"] = default["remote_revision_hash"]
         self.assertEqual(default["hash"], TEST_DEFAULT_RELEASE_BUILD_HASH)
         self.assertEqual(default["remote_hashes"], [TEST_DEFAULT_RELEASE_BUILD_HASH])
 
-        storeHashes("zlib", specs, considerRelocation=False)
+        store_hashes("zlib", specs, consider_relocation=False)
         zlib["hash"] = zlib["local_revision_hash"]
         self.assertEqual(zlib["hash"], TEST_ZLIB_BUILD_HASH)
         self.assertEqual(zlib["local_hashes"], [TEST_ZLIB_BUILD_HASH])
 
-        storeHashes("ROOT", specs, considerRelocation=False)
+        store_hashes("ROOT", specs, consider_relocation=False)
         root["hash"] = root["local_revision_hash"]
         self.assertEqual(root["hash"], TEST_ROOT_BUILD_HASH)
         # Equivalent "commit hashes": "f7b336611753f1f4aaa94222b0d620748ae230c0"
@@ -496,7 +528,7 @@ class BuildTestCase(unittest.TestCase):
         self.assertEqual(len(root["local_hashes"]), 2)
         self.assertEqual(root["local_hashes"][0], TEST_ROOT_BUILD_HASH)
 
-        storeHashes("Extra", specs, considerRelocation=False)
+        store_hashes("Extra", specs, consider_relocation=False)
         extra["hash"] = extra["local_revision_hash"]
         self.assertEqual(extra["hash"], TEST_EXTRA_BUILD_HASH)
         # Equivalent "commit hashes": "v1", "v2", "ba22".
@@ -510,7 +542,7 @@ class BuildTestCase(unittest.TestCase):
         invalidate the consumer. deps_hash still reflects it (incremental signal).
         """
         def consumer_hashes(untracked, dep_hash):
-            # Fresh specs each call (storeHashes memoises onto the spec).
+            # Fresh specs each call (store_hashes memoises onto the spec).
             specs = {
                 "D": {"package": "D", "hash": dep_hash},
                 "E": {"package": "E", "hash": "eeee"},
@@ -519,7 +551,7 @@ class BuildTestCase(unittest.TestCase):
                       "requires": ["D", "E"],
                       "untracked_requires": ["D"] if untracked else []},
             }
-            storeHashes("C", specs, considerRelocation=False)
+            store_hashes("C", specs, consider_relocation=False)
             return specs["C"]["remote_revision_hash"], specs["C"]["deps_hash"]
 
         # Tracked: changing D's hash changes the consumer's identity hash.
@@ -552,7 +584,7 @@ class BuildTestCase(unittest.TestCase):
             if mode_on:
                 d.setdefault("env", OrderedDict())["BITS_INITDOTSH_FROM_MODULES"] = "1"
             specs = {d["package"]: d}
-            storeHashes("defaults-release", specs, considerRelocation=False)
+            store_hashes("defaults-release", specs, consider_relocation=False)
             return d["remote_revision_hash"]
 
         # Off: byte-identical to the pinned golden hash (no rebuild for anyone).
@@ -565,7 +597,7 @@ class BuildTestCase(unittest.TestCase):
     def test_initdotsh(self) -> None:
         """Sanity-check the generated init.sh for a few variables."""
         specs = {
-            # Add some attributes that are normally set by doBuild(), but
+            # Add some attributes that are normally set by bits_build(), but
             # required by generate_initdotsh().
             spec["package"]: dict(spec, revision="1", commit_hash="424242", hash="010101")
             for spec in map(self.setup_spec, (
@@ -799,13 +831,13 @@ class BuildTestCase(unittest.TestCase):
                                            'export PYTHON_REVISION=1\n'),
                 ("cvmfs/Zlib/1.3-1", 'export ZLIB_REVISION=1\n'),
                 ("sw/slc7_x86-64/Lib/1.0-1",
-                 generate_initdotsh("Lib", specs, "slc7_x86-64", workDir=local,
+                 generate_initdotsh("Lib", specs, "slc7_x86-64", work_dir=local,
                                     post_build=True, reuse_cvmfs_base=cvmfs))):
             init = os.path.join(tmp, path, "etc/profile.d/init.sh")
             os.makedirs(os.path.dirname(init))
             with open(init, "w") as fh:
                 fh.write(text)
-        out = generate_initdotsh("App", specs, "slc7_x86-64", workDir=local,
+        out = generate_initdotsh("App", specs, "slc7_x86-64", work_dir=local,
                                  post_build=False, reuse_cvmfs_base=cvmfs)
         res = subprocess.run(["bash", "-ec", out + '\necho "python=$PYTHON_REVISION lib=$LIB_REVISION tools=${TOOLS_REVISION-unset}"'],
                              capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
@@ -828,7 +860,7 @@ class InitdotshDependencyOrderTest(unittest.TestCase):
 
     def test_prerequisites_first_and_runs_with_a_stale_toolchain(self):
         specs = self._specs()
-        out = generate_initdotsh("ninja", specs, "el9", workDir="/sw", post_build=False)
+        out = generate_initdotsh("ninja", specs, "el9", work_dir="/sw", post_build=False)
         sourced = [l.split("/")[-5] for l in out.splitlines() if "profile.d/init.sh" in l]
         self.assertEqual(sourced, ["defaults-release", "GCC-Toolchain", "CMake"])
         with tempfile.TemporaryDirectory() as tmp:
@@ -854,7 +886,7 @@ class InitdotshDependencyOrderTest(unittest.TestCase):
 
 class AfterRecipeTest(unittest.TestCase):
     def test_the_error_after_a_successful_recipe_is_shown(self):
-        from bits_helpers.build import _after_recipe
+        from bits.build.failure import _after_recipe
         with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
             log.write("+ make\nbuilt\n")
             log.flush()
@@ -869,8 +901,117 @@ class AfterRecipeTest(unittest.TestCase):
             quiet = ["+ make", "built", "bits:stage:package", "+ tar c x", "tar: x: Cannot stat", "+ exit 2"]
             self.assertEqual(_after_recipe(quiet, log.name), ["(in bits' package step)", "tar: x: Cannot stat"])
 
+    def test_only_the_end_of_a_large_log_is_read(self):
+        from bits.build import failure as build_failure
+        with tempfile.NamedTemporaryFile("wb", suffix=".log") as log:
+            log.write(b"x" * 5000 + b" cut\r\n" + b"filler\n" * 400
+                      + b"error: the cause\r\nmake: *** [all] Error 2\n")
+            log.flush()
+            with patch.object(build_failure, "LOG_TAIL_BYTES", 1000):
+                with patch("builtins.open", wraps=open) as opened:
+                    excerpt = build_failure._extract_error_excerpt(log.name)
+                    lines = build_failure._log_tail(log.name)
+                    self.assertEqual(build_failure._after_recipe(["make: *** [all] Error 2", "+ rsync",
+                                                                  "rsync: not found"], log.name),
+                                     ["rsync: not found"])
+            self.assertIn("    error: the cause", excerpt)
+            self.assertIn("    make: *** [all] Error 2", excerpt)
+            self.assertTrue(lines[0] == "filler\n" and lines[-1] == "make: *** [all] Error 2\n")
+            self.assertLessEqual(sum(len(ln) for ln in lines), 1000)    # its end only
+            self.assertTrue(all(call.args[1] == "rb" for call in opened.call_args_list))
+
+    def test_a_cmake_error_keeps_its_message(self):
+        from bits.build.failure import _extract_error_excerpt
+        with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
+            log.write("-- Found Python3\n"
+                      "  an indented line before any error\n"
+                      "CMake Error at cmake/modules/SearchInstalledSoftware.cmake:1149 (message):\n"
+                      "  Without builtin_jsroot option http and webgui components are not working\n"
+                      "  (second line of the message)\n"
+                      "Call Stack (most recent call first):\n"
+                      "  CMakeLists.txt:313 (include)\n"
+                      "\n"
+                      "-- Configuring incomplete, errors occurred!\n")
+            log.flush()
+            excerpt = _extract_error_excerpt(log.name).splitlines()
+        matched = excerpt[:excerpt.index("  Last 9 lines of log:")]
+        self.assertEqual(matched, [
+            "  Matched error lines (last 4):",
+            "    CMake Error at cmake/modules/SearchInstalledSoftware.cmake:1149 (message):",
+            "      Without builtin_jsroot option http and webgui components are not working",
+            "      (second line of the message)",
+            "    -- Configuring incomplete, errors occurred!"])
+
+    def test_a_long_cmake_message_keeps_the_error_line(self):
+        from bits.build.failure import CMAKE_MESSAGE_LINES, _extract_error_excerpt
+        with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
+            log.write("CMake Error at a.cmake:9 (message):\n"
+                      + "".join("  reason %d\n" % i for i in range(40)) + "\n")
+            log.flush()
+            excerpt = _extract_error_excerpt(log.name).splitlines()
+        matched = excerpt[:excerpt.index("  Last 12 lines of log:")]
+        self.assertEqual(matched[1], "    CMake Error at a.cmake:9 (message):")
+        self.assertEqual(matched[2:], ["      reason %d" % i for i in range(CMAKE_MESSAGE_LINES)])
+
+    def test_a_download_with_the_wrong_sha256_names_it_once(self):
+        from bits.build.failure import _extract_error_excerpt
+        attempt = ("-- SHA256 hash of\n    /b/src/RenderCore.tar.gz\n"
+                   "  does not match expected value\n"
+                   "    expected: 'a09b'\n      actual: '45c9'\n"
+                   "-- Hash mismatch, removing...\n")
+        with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
+            log.write(attempt * 3 + "CMake Error at download-RENDERCORE.cmake:163 (message):\n"
+                      "  Each download failed!\n\n" + "[  6%] Built target X\n" * 12)
+            log.flush()
+            excerpt = _extract_error_excerpt(log.name).splitlines()
+        matched = excerpt[:excerpt.index("  Last 12 lines of log:")]
+        self.assertEqual(matched, [
+            "  Matched error lines (last 7):",
+            "    -- SHA256 hash of",
+            "        /b/src/RenderCore.tar.gz",
+            "      does not match expected value",
+            "        expected: 'a09b'",
+            "          actual: '45c9'",
+            "    CMake Error at download-RENDERCORE.cmake:163 (message):",
+            "      Each download failed!"])
+
+    def test_a_line_repeated_at_the_end_is_shown_there(self):
+        from bits.build.failure import _extract_error_excerpt
+        with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
+            log.write("make: *** [Makefile:10: all] Error 2\n"                 # an earlier, ignored one
+                      + "".join("a%d.c:1: error: e%d\n" % (i, i) for i in range(16))
+                      + "make: *** [Makefile:10: all] Error 2\n" + "x\n" * 12)
+            log.flush()
+            excerpt = _extract_error_excerpt(log.name).splitlines()
+        matched = excerpt[:excerpt.index("  Last 12 lines of log:")]
+        self.assertEqual(matched[-1], "    make: *** [Makefile:10: all] Error 2")
+        self.assertEqual(len(matched), 16)
+
+    def test_errors_without_an_error_colon_are_matched(self):
+        from bits.build.failure import _ERROR_PATTERNS
+        for line in ["FAILED: src/foo.o",
+                     "Segmentation fault (core dumped)",
+                     "error[E0425]: cannot find value `x` in this scope",
+                     "tar: x: Cannot write: No space left on device",
+                     "python3: foo.c:12: main: Assertion `x > 0' failed."]:
+            self.assertTrue(_ERROR_PATTERNS.search(line), line)
+        for line in ["-- Performing Test HAVE_FOO - Failed",
+                     "[12/900] Building CXX object src/failed_jobs.cc.o",
+                     "100% tests passed, 0 tests failed out of 12"]:
+            self.assertFalse(_ERROR_PATTERNS.search(line), line)
+
+    def test_a_cut_at_a_line_start_keeps_that_line(self):
+        from bits.build.failure import _log_tail
+        with tempfile.NamedTemporaryFile("wb", suffix=".log") as log:
+            log.write(b"first\nsecond\nthird\n")
+            log.flush()
+            self.assertEqual(_log_tail(log.name, 13), ["second\n", "third\n"])   # at a line start
+            self.assertEqual(_log_tail(log.name, 12), ["third\n"])                # in a line
+            self.assertEqual(_log_tail(log.name, 18), ["second\n", "third\n"])   # 1 byte cut
+            self.assertEqual(_log_tail(log.name, 19), ["first\n", "second\n", "third\n"])
+
     def test_a_failure_before_the_recipe_shows_its_own_lines(self):
-        from bits_helpers.build import _script_failure
+        from bits.build.failure import _script_failure
         out = ["bits:stage:prepare",
                "/sw/GCC/etc/profile.d/init.sh: line 5: /sw/defaults-release/v1-1/etc/profile.d/init.sh: "
                "No such file or directory", "bits: done building"]
@@ -887,6 +1028,8 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
     class StopAtBuildScript(Exception):
         pass
 
+    private_sha = None                        # what the store's signature vouches for, if any
+
     def _run_package(self, work_dir, *, remote_tarball=False, prepare=None):
         arch = TEST_ARCHITECTURE
         remote_hash = self.remote_hash
@@ -900,11 +1043,19 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
             "requires": [], "build_requires": [], "runtime_requires": [],
         }
 
+        private_sha = getattr(self, "private_sha", None)
+
         class ReadOnlyStore:
-            writeStore = ""
+            write_store = ""
 
             def fetch_symlinks(self, _spec):
                 pass
+
+            def verified_private(self, a, h):
+                return private_sha if (a, h) == (arch, remote_hash) else None
+
+            def writer_of(self, a, h):
+                return "alice" if (a, h) == (arch, remote_hash) else None
 
             def fetch_tarball(self, _spec):
                 if remote_tarball:
@@ -930,11 +1081,11 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
         )
         ctx = _BuildLoopCtx(
             args=args, cfg=cfg, specs={spec["package"]: spec},
-            workDir=work_dir, syncHelper=sync, scheduler=None,
-            mainPackage=spec["package"], raw_architecture=arch,
-            develPackageBranch="", defaultsMeta={}, buildTargets="",
+            work_dir=work_dir, sync_helper=sync, scheduler=None,
+            main_package=spec["package"], raw_architecture=arch,
+            devel_package_branch="", defaults_meta={}, build_targets="",
             packages=[], prefetch_executor=None, cmake_prefix_env=False,
-            specs_for_checksum_phase=[], monitoredDirs={},
+            specs_for_checksum_phase=[], monitored_dirs={},
         )
         if prepare:
             ctx = prepare(ctx)
@@ -953,10 +1104,11 @@ class HashPolicyBuildFallbackTest(unittest.TestCase):
             except OSError:
                 return "0"
 
-        with patch("bits_helpers.build.storeHook"), \
-             patch("bits_helpers.build.log_current_package"), \
-             patch("bits_helpers.build.readHashFile", side_effect=read_hash), \
-             patch("bits_helpers.build.open", side_effect=stop_at_script, create=True):
+        with patch("bits.build.run.store_hook"), \
+             patch("bits.build.run.log_current_package"), \
+             patch("bits.build.run.read_hash_file", side_effect=read_hash), \
+             patch("bits.build.reuse.read_hash_file", side_effect=read_hash), \
+             patch("bits.build.package.open", side_effect=stop_at_script, create=True):
             try:
                 result = build_one_package(spec["package"], ctx)
             except self.StopAtBuildScript as stopped:
@@ -1012,11 +1164,17 @@ class PlannedReuseBuiltAfterAllTest(unittest.TestCase):
     StopAtBuildScript = HashPolicyBuildFallbackTest.StopAtBuildScript
     _run_package = HashPolicyBuildFallbackTest._run_package
 
-    def _run(self, work_dir, skipped, order, prefetched=None, planned=plan.REMOTE):
+    def _run(self, work_dir, skipped, order, refused=False, planned=plan.REMOTE):
         def prepare(ctx):
             app = ctx.specs["hash-policy-test"]
-            if prefetched is not None:            # what the pass before brought
-                app["prefetched_tarballs"] = prefetched
+            if refused:                           # what the pass before decided
+                app["store_tarball_refused"] = True
+                fetch = ctx.sync_helper.fetch_tarball
+
+                def counted(spec):
+                    self.fetched += 1
+                    fetch(spec)
+                ctx.sync_helper.fetch_tarball = counted
             ctx.specs["cmake"] = {"package": "cmake", "is_devel_pkg": False, "requires": [],
                                   "hash": "c" * 40, "revision": "1", "not_needed": True}
             app["requires"] = app["build_requires"] = ["cmake"]
@@ -1026,7 +1184,8 @@ class PlannedReuseBuiltAfterAllTest(unittest.TestCase):
             ctx.full_order = ["cmake", "hash-policy-test"]
             self.ctx = ctx
             return ctx
-        with patch("bits_helpers.build.trusted_reuse_index", return_value={}):
+        with patch("bits.build.reuse.trusted_reuse_index",
+                   return_value={("other-arch", "0" * 40): "sha256:0"}):   # read, not it
             return self._run_package(work_dir, remote_tarball=True, prepare=prepare)
 
     def test_skipped_dependencies_come_back_first(self):
@@ -1037,11 +1196,15 @@ class PlannedReuseBuiltAfterAllTest(unittest.TestCase):
             self.assertEqual(order, ["cmake", "hash-policy-test"])
             self.assertEqual(self.ctx.skipped, set())
             self.assertEqual(set(self.ctx.specs["cmake"]), {"package", "is_devel_pkg", "requires"})
-            self.assertEqual(len(spec["prefetched_tarballs"]), 1)
-            # The next pass: the remote tarball left on disk is still not reused.
-            result, spec = self._run(work_dir, set(), [], spec["prefetched_tarballs"])
+            self.assertTrue(spec["store_tarball_refused"])
+            quarantined = os.path.join(work_dir, "QUARANTINE", resolve_store_path(TEST_ARCHITECTURE,
+                                                                                  self.remote_hash))
+            self.assertEqual(len(os.listdir(quarantined)), 1)     # kept aside, not left to reuse
+            # The next pass (the same spec): it is built, the store not asked again.
+            self.fetched = 0
+            result, spec = self._run(work_dir, set(), [], refused=True)
             self.assertIsInstance(result, self.StopAtBuildScript)
-            self.assertEqual(spec["cachedTarball"], "")
+            self.assertEqual((spec["cachedTarball"], self.fetched), ("", 0))
 
     def test_without_skipped_dependencies_it_is_built_at_once(self):
         for skipped, planned in ((set(), plan.REMOTE), ({"cmake"}, plan.BUILD)):
@@ -1050,6 +1213,165 @@ class PlannedReuseBuiltAfterAllTest(unittest.TestCase):
                 result, spec = self._run(work_dir, skipped, order, planned=planned)
                 self.assertIsInstance(result, self.StopAtBuildScript)
                 self.assertEqual((order, spec["cachedTarball"]), ([], ""))
+
+
+class InstallDirGuardTest(unittest.TestCase):
+    """An install dir that is not the package's own (a version of "..") is never removed."""
+
+    _run_package = HashPolicyBuildFallbackTest._run_package
+    StopAtBuildScript = HashPolicyBuildFallbackTest.StopAtBuildScript
+    remote_hash = HashPolicyBuildFallbackTest.remote_hash
+    local_hash = HashPolicyBuildFallbackTest.local_hash
+
+    def test_an_architecture_or_path_out_of_place_is_refused(self):
+        from bits.build.run import check_architecture
+        from bits.utilities import own_install_dir
+        for arch in ("x86_64-el9/..", "..", "a..b", "", "x86_64 el9", "/abs"):
+            with self.subTest(arch=arch), self.assertRaises(SystemExit):
+                check_architecture(arch)
+        for arch in ("slc7_x86-64", "x86_64-el10-gcc15-opt", "osx_arm64", "share", "el9.5_x86-64"):
+            check_architecture(arch)
+        for path in ("/w/el9/../PACKED/TARS", "/w/el9/x/.", "/elsewhere/el9/x/1"):
+            with self.subTest(path=path), self.assertRaises(SystemExit):
+                own_install_dir("/w", path)
+        own_install_dir("/w", "/w/el9/cms/x/1-1")
+
+    def test_refused_before_anything_is_removed(self):
+        def prepare(ctx):
+            spec = ctx.specs["hash-policy-test"]
+            spec["version"], spec["force_revision"] = "..", ""
+            return ctx
+        with tempfile.TemporaryDirectory() as work_dir:
+            other = os.path.join(work_dir, TEST_ARCHITECTURE, "other", "1-1")
+            os.makedirs(other)
+            with self.assertRaises(SystemExit):
+                self._run_package(work_dir, prepare=prepare)
+            self.assertTrue(os.path.isdir(other))
+
+
+class PackedHereTest(unittest.TestCase):
+    """The signed-reuse gate exempts only a tarball a build here packed, as it was packed:
+    not one merely on disk before the fetch (an interrupted run's download, a refused
+    one, one fetched with the gate off or by another bits process)."""
+
+    remote_hash = HashPolicyBuildFallbackTest.remote_hash
+    local_hash = HashPolicyBuildFallbackTest.local_hash
+    StopAtBuildScript = HashPolicyBuildFallbackTest.StopAtBuildScript
+    _run_package = HashPolicyBuildFallbackTest._run_package
+
+    index = {("other-arch", "0" * 40): "sha256:0"}   # a signed manifest was read, without this package
+
+    def _run(self, work_dir, store=False):
+        def prepare(ctx):
+            ctx.cfg.require_signed_reuse = True
+            fetch = ctx.sync_helper.fetch_tarball
+
+            def keeps_a_file_on_disk(spec):          # as the store backends do
+                self.fetches += 1
+                if not glob.glob(os.path.join(work_dir, resolve_store_path(
+                        TEST_ARCHITECTURE, self.remote_hash), "*gz")):
+                    fetch(spec)
+            ctx.sync_helper.fetch_tarball = keeps_a_file_on_disk
+            return ctx
+        self.fetches = 0
+        with patch("bits.build.reuse.trusted_reuse_index", return_value=self.index):
+            return self._run_package(work_dir, prepare=prepare, remote_tarball=store)[1]
+
+    def _tarball(self, work_dir, data=b"on disk"):
+        directory = os.path.join(work_dir, resolve_store_path(TEST_ARCHITECTURE, self.remote_hash))
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, "hash-policy-test-1.0-%s.%s.tar.gz" % (self.remote_hash,
+                                                                               TEST_ARCHITECTURE))
+        with _REAL_OPEN(path, "wb") as stream:
+            stream.write(data)
+        return path
+
+    def test_a_tarball_already_on_disk_is_gated(self):
+        with tempfile.TemporaryDirectory() as work_dir:
+            path = self._tarball(work_dir)
+            spec = self._run(work_dir)
+            self.assertEqual((spec["cachedTarball"], os.path.exists(path)), ("", False))
+
+    def test_one_on_disk_refused_is_asked_of_the_store_once(self):
+        import hashlib
+        self.private_sha = "sha256:" + hashlib.sha256(b"remote").hexdigest()   # the store's copy
+        with tempfile.TemporaryDirectory() as work_dir:
+            path = self._tarball(work_dir)                     # an older, unrecorded copy
+            spec = self._run(work_dir, store=True)
+            self.assertEqual((spec["cachedTarball"], self.fetches), (path, 2))
+            with _REAL_OPEN(path, "rb") as stream:
+                self.assertEqual(stream.read(), b"remote")
+            self.assertNotIn("store_tarball_refused", spec)
+            from bits.utilities import _file_id
+            self.assertEqual(spec["_checked_tarball"], (_file_id(path), self.private_sha))
+            self.private_sha = None                            # not vouched for: built
+            self._tarball(work_dir)
+            spec = self._run(work_dir, store=True)
+            self.assertEqual((spec["cachedTarball"], self.fetches, spec["store_tarball_refused"]),
+                             ("", 2, True))
+            self.assertNotIn("_tarball_vouched", spec)
+            self.assertNotIn("_checked_tarball", spec)
+
+    def test_without_a_manifest_read_it_is_not_reused_but_left(self):
+        with tempfile.TemporaryDirectory() as work_dir:
+            path = self._tarball(work_dir)
+            self.index = {}                                    # offline, or none loadable
+            spec = self._run(work_dir)
+            self.assertEqual(spec["cachedTarball"], "")
+            self.assertTrue(os.path.exists(path))
+            self.assertNotIn("store_tarball_refused", spec)
+
+    def test_a_tarball_that_cannot_be_moved_aside_is_not_reused(self):
+        with tempfile.TemporaryDirectory() as work_dir:
+            path = self._tarball(work_dir)
+            with patch("bits.store.packed_ledger.quarantine", side_effect=OSError("EXDEV")), \
+                 self.assertLogs("bits", "WARNING"):
+                spec = self._run(work_dir)
+            self.assertEqual((spec["cachedTarball"], spec["store_tarball_refused"]), ("", True))
+            self.assertTrue(os.path.exists(path))
+
+    def test_one_packed_here_is_reused_unless_changed_since(self):
+        from test_packed_ledger import record
+        with tempfile.TemporaryDirectory() as work_dir:
+            path = self._tarball(work_dir)
+            record(work_dir, path)
+            spec = self._run(work_dir)
+            self.assertEqual((spec["cachedTarball"], spec.get("_tarball_vouched")), (path, True))
+            self.assertTrue(spec["_packed_earlier"])            # the manifest says it is not this run's
+            self._tarball(work_dir, b"replaced")
+            self.assertEqual(self._run(work_dir)["cachedTarball"], "")
+
+
+class PrivateReuseTest(unittest.TestCase):
+    """A restricted build bits-store's signature vouches for (checked on download)
+    passes signed reuse without a signed manifest; bytes other than vouched do not."""
+
+    remote_hash = HashPolicyBuildFallbackTest.remote_hash
+    local_hash = HashPolicyBuildFallbackTest.local_hash
+    StopAtBuildScript = HashPolicyBuildFallbackTest.StopAtBuildScript
+    _run_package = HashPolicyBuildFallbackTest._run_package
+
+    def _run(self, sha):
+        self.private_sha = sha
+
+        def prepare(ctx):
+            ctx.cfg.require_signed_reuse = True
+            return ctx
+        with tempfile.TemporaryDirectory() as work_dir, \
+             patch("bits.build.reuse.trusted_reuse_index", return_value={}):
+            return self._run_package(work_dir, remote_tarball=True, prepare=prepare)[1]
+
+    def test_vouched_by_its_signature(self):
+        import hashlib
+        good = "sha256:" + hashlib.sha256(b"remote").hexdigest()
+        spec = self._run(good)
+        self.assertTrue(spec["cachedTarball"])
+        self.assertTrue(spec["_tarball_vouched"])               # its listing is not read again
+        self.assertFalse(spec["_packed_earlier"])               # fetched, not an earlier run's here
+        self.assertEqual(spec["store_tarball_by"], "alice")                       # whose upload
+        spec = self._run("sha256:" + "0" * 64)
+        self.assertEqual((spec["cachedTarball"], spec.get("store_tarball_by")), ("", None))  # other bytes
+        self.assertEqual(self._run(None)["cachedTarball"], "")                  # not vouched
 
 
 class EnterTargetTest(unittest.TestCase):

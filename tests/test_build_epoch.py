@@ -7,7 +7,8 @@ import unittest
 from collections import OrderedDict
 from unittest import mock
 
-from bits_helpers import build_epoch, hashing
+from bits import hashing
+from bits.build import epoch as build_epoch
 
 
 class BuildEpochTest(unittest.TestCase):
@@ -17,7 +18,7 @@ class BuildEpochTest(unittest.TestCase):
       got, build_epoch.COVERED_SHA256,
       "\n%s changed. If the change can alter what a build produces (the build\n"
       "environment, the generated init.sh, what relocation bakes in, the layout\n"
-      "of INSTALLROOT), bump BUILD_EPOCH in bits_helpers/build_epoch.py: every\n"
+      "of INSTALLROOT), bump BUILD_EPOCH in src/bits/build/epoch.py: every\n"
       "package then rebuilds once. Either way, set COVERED_SHA256 to\n  %s\n"
       % (", ".join(build_epoch.COVERED), got))
 
@@ -26,7 +27,7 @@ class BuildEpochTest(unittest.TestCase):
             "tag": "v1.3", "scm_refs": {"refs/tags/v1.3": "abc"}, "is_devel_pkg": False,
             "requires": [], "env": OrderedDict(), "append_path": OrderedDict(),
             "prepend_path": OrderedDict()}
-    hashing.storeHashes("zlib", {"zlib": spec}, considerRelocation=False)
+    hashing.store_hashes("zlib", {"zlib": spec}, consider_relocation=False)
     return (spec["remote_revision_hash"], spec["local_revision_hash"],
             tuple(spec["remote_hashes"]), tuple(spec["local_hashes"]))
 

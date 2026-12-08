@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""bits_helpers.fetch_cache: the sources a build downloads itself (issue #129)."""
+"""bits.build.fetch_cache: the sources a build downloads itself (issue #129)."""
 
 import hashlib
 import json
@@ -9,11 +9,13 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
-from bits_helpers import fetch_cache
+from bits import paths
+from bits.build import fetch_cache
 
 ARCH = "slc9_x86-64"
-TEMPLATE = os.path.join(os.path.dirname(fetch_cache.__file__), "build_template.sh")
+TEMPLATE = os.path.join(paths.SCRIPTS_DIR, "build_template.sh")
 
 
 def template_listing():
@@ -29,7 +31,7 @@ class Store:
   keeps the local file's name, so it must be the one asked for."""
 
   def __init__(self, write=True):
-    self.objects, self.writeStore = {}, "bucket" if write else ""
+    self.objects, self.write_store = {}, "bucket" if write else ""
 
   def fetch_source(self, url_checksum, filename, dest_dir):
     if (url_checksum, filename) not in self.objects:
@@ -40,7 +42,7 @@ class Store:
 
   def upload_source(self, local_path, url_checksum, filename):
     assert os.path.basename(local_path) == filename, (local_path, filename)
-    if self.writeStore:
+    if self.write_store:
       with open(local_path, "rb") as f:
         self.objects.setdefault((url_checksum, filename), f.read())   # never overwritten
 
@@ -152,6 +154,49 @@ class FetchCacheTest(unittest.TestCase):
     self.assertEqual((os.listdir(self.cache()), list(state.files)), ([], ["a"]))
     self.assertFalse(os.path.exists(os.path.join(self.work, "escape")))
 
+  def test_a_build_cannot_list_files_out_of_its_cache(self):
+    secret = os.path.join(self.work, "secret")
+    with open(secret, "wb") as f:
+      f.write(b"key")
+    sha = hashlib.sha256(b"key").hexdigest()
+    buildroot = os.path.join(self.work, "BUILD")
+    os.makedirs(buildroot)
+    listing = os.path.join(buildroot, fetch_cache.LISTING)
+    for planted in ("link", "dir/file"):                 # a link to it, or a linked directory
+      with self.subTest(planted=planted):
+        shutil.rmtree(os.path.join(self.work, "FETCH_CACHE"), True)
+        os.makedirs(self.cache())
+        if planted == "link":
+          os.symlink(secret, os.path.join(self.cache(), "link"))
+        else:
+          os.symlink(self.work, os.path.join(self.cache(), "dir"))
+          shutil.copyfile(secret, os.path.join(self.work, "file"))
+        with open(listing, "w") as f:                    # written by the build, so its word
+          f.write("%s  ./%s\n" % (sha, planted))
+        state = fetch_cache.restore(spec(), self.store, self.work, "cms", ARCH)
+        with self.assertLogs("bits", "WARNING"):
+          fetch_cache.save(spec(), self.store, self.work, "cms", ARCH, state, listing)
+        self.assertEqual(self.store.objects, {})
+    with open(os.path.join(self.cache(), "a"), "wb") as f:   # listed with another file's sha256
+      f.write(b"x")
+    with open(listing, "w") as f:
+      f.write("%s  ./a\n" % sha)
+    fetch_cache.save(spec(), self.store, self.work, "cms", ARCH,
+                     fetch_cache.restore(spec(), self.store, self.work, "cms", ARCH), listing)
+    self.assertEqual(self.store.objects, {})
+
+  def test_files_restored_from_the_store_are_not_hashed_again(self):
+    self._build(spec(), {"a": b"1"})
+    shutil.rmtree(os.path.join(self.work, "FETCH_CACHE"))
+    hashed = []
+    real = fetch_cache.file_hexdigest
+    with unittest.mock.patch.object(fetch_cache, "file_hexdigest",
+                                    side_effect=lambda p: hashed.append(os.path.basename(p)) or real(p)):
+      self._build(spec(), {"b": b"2"})               # "a" restored, "b" new but not in the list
+      self._build(spec("2.17"), {"c": b"3"})         # a first save: its file is checked
+    self.assertNotIn("a", hashed)
+    self.assertIn("c", hashed)
+
   def test_no_write_store_or_no_redistribution_saves_nothing(self):
     self.store = Store(write=False)
     self._build(spec(), {"a": b"1"})
@@ -183,7 +228,7 @@ class FetchCacheTest(unittest.TestCase):
         raise OSError("503")
 
       def upload_source(self, *a):
-        raise SystemExit(1)                    # as dieOnError does
+        raise SystemExit(1)                    # as die_on_error does
     self.store = Broken()
     self._build(spec(), {"a": b"1"})            # neither raises
 

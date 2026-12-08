@@ -25,13 +25,13 @@ bits-console and the phone app answers from the same docs.
 
 Clone it with `git clone https://github.com/bitsorg/bits.git`, `cd bits`, add it to your PATH with `export PATH=$PWD:$PATH`, create and activate a virtual environment (`python3 -m venv .venv && source .venv/bin/activate`) and run `pip install -e .`. Activate the venv in every new shell; recent distributions refuse a system-wide pip install.
 
-See: [Installing Bits](USERGUIDE.md#installing-bits), [Installation](../README.md#installation).
+See: [Installing Bits](USERGUIDE.md#installing-bits), [Installation](https://github.com/bitsorg/bits#installation).
 
 ### What do I need installed to use bits?
 
 bits itself needs only Python 3.8+ and git. What a build needs depends on where it runs: in a container (`bits build --docker`, recommended on Linux) the host needs docker or rootless podman and the builder image brings compilers, build tools and system libraries; for a native build the host must have the build tools and system `-devel` libraries the recipes expect. `bits doctor` checks either setup.
 
-See: [2. Installation & Prerequisites](USERGUIDE.md#2-installation--prerequisites), [Installation](../README.md#installation).
+See: [2. Installation & Prerequisites](USERGUIDE.md#2-installation--prerequisites), [Installation](https://github.com/bitsorg/bits#installation).
 
 ### Should I build with --docker or natively on my Linux box?
 
@@ -75,7 +75,7 @@ Also asked as: *How do I check my machine is set up to run bits?*
 
 With no package, `bits doctor` checks that this machine is set up to run bits: Python modules, git and compiler, docker or rootless podman, disk and stores; it also lists the site configuration files in effect. `bits doctor <package>` checks that package's system requirements, and `bits doctor --runner` validates a full CI build-runner environment (Docker, podman, QEMU binfmt, CVMFS mounts, disk, store, prepub).
 
-See: [Validating Builds and Deployments](../README.md#validating-builds-and-deployments), [Building natively: what to install](USERGUIDE.md#building-natively-what-to-install), [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [bits doctor](REFERENCE.md#bits-doctor).
+See: [bits doctor](REFERENCE.md#bits-doctor), [Building natively: what to install](USERGUIDE.md#building-natively-what-to-install), [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [bits doctor](REFERENCE.md#bits-doctor).
 
 ### Build stops before starting and complains about a missing system requirement
 
@@ -113,13 +113,13 @@ See: [Current limitations](REFERENCE.md#current-limitations).
 
 Name the platform (CPU and OS) the community's CI builds: `x86_64-el8`, `x86_64-el9`, `x86_64-el10`, `aarch64-el9`, `x86_64-ubuntu2204`, `x86_64-ubuntu2404` or `x86_64-ubuntu2604` (a community may build fewer; ALICE uses older names such as `slc9_x86-64`). To run the result on this machine, pick the one matching its OS and CPU; the compiler and build type come from `--defaults`. The community's console Build dialog or `platforms:` in its `ui-config.yaml` lists its platforms.
 
-See: [Before you start: pick the platform to build for](../README.md#before-you-start-pick-the-platform-to-build-for), [Finding a platform with pre-built binaries](USERGUIDE.md#finding-a-platform-with-pre-built-binaries).
+See: [Platforms](USERGUIDE.md#platforms), [Finding a platform with pre-built binaries](USERGUIDE.md#finding-a-platform-with-pre-built-binaries).
 
 ### bits architecture says slc9_x86-64 and my build rebuilds everything from scratch, why?
 
 `slc9_x86-64` (and `ubuntu2404_x86-64` on Ubuntu 24.04) is ALICE's name for the machine, which bits detects only under the `aliBuild` wrapper, or with `BITS_LEGACY_ARCH=1` in the environment; otherwise it detects the platform name, `x86_64-el9`. ALICE's names are not the other communities' CI platforms, so a build under them reuses nothing their CI built. Unset `BITS_LEGACY_ARCH` and build with `--docker --architecture x86_64-el9` and the community's defaults.
 
-See: [Platforms](USERGUIDE.md#platforms), [Before you start: pick the platform to build for](../README.md#before-you-start-pick-the-platform-to-build-for).
+See: [Platforms](USERGUIDE.md#platforms).
 
 ### I passed --architecture x86_64-el9 but stuff ends up in sw/x86_64-el9-gcc15-opt, is that right?
 
@@ -139,7 +139,7 @@ Also asked as: *Can I build aarch64 packages on my x86 laptop?*; *Can I build an
 
 Yes, with `--docker` and QEMU user-mode emulation. Register the QEMU binfmt handlers once on the host (e.g. `docker run --rm --privileged multiarch/qemu-user-static --reset -p yes`), then run e.g. `bits build MyAnalysis -a aarch64-el9 --docker`; bits injects the matching `--platform` automatically. Expect roughly 20-50 % of native speed, so it suits small analysis packages and validation builds, not full stacks like ROOT or Geant4.
 
-See: [22.2 Cross-compilation via QEMU](REFERENCE.md#222-cross-compilation-via-qemu), [Automatic platform injection](REFERENCE.md#automatic-platform-injection), [Performance expectations](REFERENCE.md#performance-expectations), [Building in a container](USERGUIDE.md#building-in-a-container), [Docker & Remote Builds](../README.md#docker--remote-builds), [Build for a different OS or architecture (Docker)](COOKBOOK.md#build-for-a-different-os-or-architecture-docker).
+See: [22.2 Cross-compilation via QEMU](REFERENCE.md#222-cross-compilation-via-qemu), [Automatic platform injection](REFERENCE.md#automatic-platform-injection), [Performance expectations](REFERENCE.md#performance-expectations), [Building in a container](USERGUIDE.md#building-in-a-container), [Build for a different OS or architecture (Docker)](COOKBOOK.md#build-for-a-different-os-or-architecture-docker).
 
 ### bits build --docker on an EL9 host tries to pull an x86_64-slc9 image that doesn't exist. What's going on?
 
@@ -175,9 +175,9 @@ See: [4. Configuration](USERGUIDE.md#4-configuration).
 
 Also asked as: *My old .bitsrc settings stopped working after upgrading*
 
-`bits.rc` has been retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read. Per-directory settings now live in a `bits use` profile, and global settings come from environment variables such as `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY` and `$BITS_PATH`.
+`bits.rc` has been retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read, and mostly not needed. A community's settings are in the `system:` section of its `defaults-release.sh`; your own options for a directory are saved in a `bits use` profile; a few global settings can also come from environment variables such as `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY` and `$BITS_PATH`.
 
-See: [Config mode — record persistent settings with `bits use`](REFERENCE.md#config-mode--record-persistent-settings-with-bits-use), [4. Configuration](USERGUIDE.md#4-configuration).
+See: [Config mode — record persistent settings with `bits use`](REFERENCE.md#config-mode--record-persistent-settings-with-bits-use), [4. Configuration](USERGUIDE.md#4-configuration), [Renamed and removed](RENAMED.md#environment-files-and-recipe-fields).
 
 ### Which wins, the command line, bits use, environment variables or site config?
 
@@ -201,7 +201,7 @@ See: [16. Command-Line Reference](REFERENCE.md#16-command-line-reference).
 
 Also asked as: *We're not at CERN. How do I stop bits using CERN's stores and console?*
 
-CERN's values live in the site file `10-CERN.yaml` shipped with bits. Put an empty `10-CERN.yaml` in `/etc/bits/site.d/` to switch them off and add a file of your own, e.g. `/etc/bits/site.d/10-mylab.yaml` with `store:` (`read`, `operations`, `s3_endpoint`) and `console:` (`backend_url`) keys. A host or a person can override single keys in a later file (`50-...` or `90-...`), and `bits doctor` lists the files in effect.
+CERN's values live in the site file `10-CERN.yaml`, in the `site.d/` shipped in bits' package (`src/bits/etc/site.d/`). bits reads one site directory: copy the shipped `site.d/` to `/etc/bits/site.d/` without `10-CERN.yaml` and add a file of your own, e.g. `10-mylab.yaml` with `store:` (`read`, `operations`, `s3_endpoint`) and `console:` (`backend_url`) keys. A host or a person can override single keys in a later file of that directory (`50-...` or `90-...`), and `bits doctor` lists the files in effect.
 
 See: [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [Site configuration](REFERENCE.md#site-configuration).
 
@@ -291,7 +291,7 @@ See: [bits stats](REFERENCE.md#bits-stats).
 
 ### How do I build in docker with my own image?
 
-Use `bits build --docker-image IMAGE ...`, which implies `--docker`; without it the image is derived from the architecture and registry. Extra `docker run` arguments go in `--docker-extra-args ARGS` (bits always adds `--network=host` and, unless given, `--cpuset-cpus=<host CPUs>`), and `-v VOLUME` mounts an additional volume (repeatable).
+Use `bits build --docker-image IMAGE ...`, which implies `--docker`; without it the image is derived from the architecture and registry. Extra `docker run` arguments go in `--docker-extra-args ARGS` (bits adds, unless given, `--network=host` and `--cpuset-cpus=<host CPUs>`), and `-v VOLUME` mounts an additional volume (repeatable).
 
 See: [bits build](REFERENCE.md#bits-build).
 
@@ -379,7 +379,7 @@ Also asked as: *What's the difference between bits clean and bits prune?*; *Is t
 
 `bits clean` removes temporary build artifacts (`TMP/`, `INSTALLROOT/`, unreferenced `BUILD/` directories and installed versions no `latest*` symlink points to); `--aggressive-cleanup` also removes `SOURCES/` and the store tarballs, keeping `MIRROR/`. `bits prune` evicts packages from a persistent workDir, by age (`--max-age DAYS`, default 7) or until free space is reached (`--min-free GIB`); it is meant for persistent CI build caches. `bits cleanup` was renamed `bits prune`; the old name still works as a deprecated alias. Both take `-n`/`--dry-run` to show what would be removed.
 
-See: [bits clean — remove temporary build artifacts](USERGUIDE.md#bits-clean--remove-temporary-build-artifacts), [bits prune — evict packages from a persistent workDir](USERGUIDE.md#bits-prune--evict-packages-from-a-persistent-workdir), [Confusing command pairs](REFERENCE.md#confusing-command-pairs), [bits clean](REFERENCE.md#bits-clean), [bits prune](REFERENCE.md#bits-prune), [Evict old packages to free disk space](COOKBOOK.md#evict-old-packages-to-free-disk-space), [Clean up the workDir](WORKFLOWS.md#clean-up-the-workdir).
+See: [bits clean — remove temporary build artifacts](USERGUIDE.md#bits-clean--remove-temporary-build-artifacts), [bits prune — evict packages from a persistent workDir](USERGUIDE.md#bits-prune--evict-packages-from-a-persistent-workdir), [Confusing command pairs](REFERENCE.md#confusing-command-pairs), [bits clean](REFERENCE.md#bits-clean), [bits prune](REFERENCE.md#bits-prune), [Evict old packages to free disk space](COOKBOOK.md#evict-old-packages-to-free-disk-space), [Clean up the workDir](WORKFLOWS.md#clean-up-the-workdir), [Renamed and removed](RENAMED.md#commands).
 
 ## Using what you built
 
@@ -403,7 +403,7 @@ Also asked as: *bits load ROOT/latest just prints stuff and my environment doesn
 
 `bits load` (alias `printenv`) only prints the shell commands; they must be `eval`'d: `eval "$(bits load MODULE)"`. Alternatively put `eval "$(bits shell-helper)"` in your `~/.bashrc`, `~/.zshrc` or `~/.kshrc`; after that `bits load` and `bits unload` change the current shell directly.
 
-See: [bits load / printenv](REFERENCE.md#bits-load--printenv), [bits shell-helper](REFERENCE.md#bits-shell-helper), [Load / unload in the current shell](USERGUIDE.md#load--unload-in-the-current-shell), [Basic Commands](../README.md#basic-commands).
+See: [bits load / printenv](REFERENCE.md#bits-load--printenv), [bits shell-helper](REFERENCE.md#bits-shell-helper), [Load / unload in the current shell](USERGUIDE.md#load--unload-in-the-current-shell), [Basic Commands](https://github.com/bitsorg/bits#basic-commands).
 
 ### How do I run a script with a published release's environment in a grid job?
 
@@ -467,7 +467,7 @@ See: [File layout](REFERENCE.md#file-layout).
 
 ### A command in my Configure() hook failed but the build carried on as if nothing happened - why?
 
-Inside bits-recipe-tools hooks `set -e` does not apply: the include files run the hooks as one chain (`Prepare && Configure && Make && …`) and bash switches `set -e` off in functions called from such a chain. Only the last command of a hook decides whether it fails, so add `|| return 1` to every earlier command that can fail.
+With bits-recipe-tools older than 0.0.38: the include files ran the hooks as one chain (`Prepare && Configure && Make && …`), and bash switches `set -e` off in functions called from such a chain, so only the last command of a hook decided whether it failed. From 0.0.38 each hook runs as a plain command and `set -e` applies in it: the first failing command fails the build (add `|| true` where a failure is fine).
 
 See: [Error handling in recipes — how failures are detected](COOKBOOK.md#error-handling-in-recipes--how-failures-are-detected).
 
@@ -571,7 +571,7 @@ See: [Flavours](REFERENCE.md#flavours).
 
 Also asked as: *Pip install fails in my recipe with no network. How do I allow it?*
 
-The sandbox blocks outgoing network by default. Add `sandbox_network: off` to the recipe header to allow it for that recipe; a build-wide default can be set with `bits build --sandbox-network on|off` or `sandbox_network:` in the defaults, but the recipe's own field always wins. The field is ignored when the sandbox is off.
+The sandbox blocks outgoing network by default. Add `sandbox_network: off` to the recipe header to allow it for that recipe; a build-wide default can be set with `bits build --sandbox-network on|off` or `sandbox_network:` in the defaults, but the recipe's own field always wins (a deliberate exception for now, see REFERENCE "Per-recipe network control"). The field is ignored when the sandbox is off.
 
 See: [Per-recipe network control](REFERENCE.md#per-recipe-network-control), [Build sandbox](REFERENCE.md#build-sandbox).
 
@@ -675,7 +675,7 @@ See: [Qualifying the install architecture](REFERENCE.md#qualifying-the-install-a
 
 The community repository holds its settings and a few recipes and names the shared recipe repositories it builds on (`lcg.bits`, with about 1,100 LCG recipes; `alidist` for ALICE). bits finds those in its registry, bits-providers, and clones them itself on demand at the branch the community asks for, adding them to the search path.
 
-See: [How bits works](USERGUIDE.md#how-bits-works), [Repositories: hierarchy, discovery & reuse](../README.md#repositories-hierarchy-discovery--reuse).
+See: [How bits works](USERGUIDE.md#how-bits-works).
 
 ### How do I use my own private recipes together with the public recipe repo?
 
@@ -797,7 +797,7 @@ See: [rsync / local filesystem](REFERENCE.md#rsync--local-filesystem), [Local fi
 
 ### I built with --write-store but some packages were not uploaded. Which packages does bits skip?
 
-Packages recalled from a store, packages with `local` revisions, and packages whose `redistributable:` forbids binary redistribution are not uploaded. Only packages built from source in this run are uploaded.
+Packages recalled from a store, packages with `local` revisions, and packages whose `redistributable:` forbids binary redistribution are not uploaded; the last go to a bits-store write store only, into its private `/restricted`. Only packages built from source in this run are uploaded.
 
 See: [Build lifecycle with a store](REFERENCE.md#build-lifecycle-with-a-store).
 
@@ -881,13 +881,13 @@ See: [Investigating a mismatch](REFERENCE.md#investigating-a-mismatch).
 
 ### How do I make my build's binaries trusted so others can reuse them?
 
-Use `bits certify`: it uploads what the store is missing, gets a passkey approval through bits-console and opens the merge request (certification merge requests come from `bits certify`, not `bits publish`). `bits sign` signs a build manifest; it is the former `bits certify`. `bits certify --help` and `bits sign --help` list every option.
+Use `bits certify`: it uploads what the store is missing, gets a passkey approval through bits-console, and the store's bits-orchestrator certifies the build (certification is asked for by `bits certify`, not `bits publish`; the merge request is retired). `bits sign` signs a build manifest; it is the former `bits certify`. `bits certify --help` and `bits sign --help` list every option.
 
 See: [bits certify / bits sign](REFERENCE.md#bits-certify--bits-sign), [bits publish](REFERENCE.md#bits-publish).
 
 ### How do I sign a build from the command line (CLI)?
 
-Run `bits certify` where the build was made (`bits sign` is the manifests CI's step, not a user command). It needs the store's write keys (`~/.bits/s3keys`), the group (`--group` or `system: certify_group:`), the bits-console URL (`https://bits.cern.ch` at CERN; `--console-cafile` if the host does not trust its CA), and a passkey enrolled on bits-console's Signing tab whose owner is an admin of the group. bits prints a code, a QR code and a link; open the link on your phone, check the code, and approve with the passkey within 10 minutes. Where bits-orchestrator owns the store's certified set it then signs the build (see the Certifications tab); otherwise bits opens the certification merge request, which needs a GitLab token in `~/.bits/gitlab-token`.
+Run `bits certify` where the build was made (`bits sign` is for a store without bits-orchestrator, which `bits certify` refuses). It needs the store's write keys (`~/.bits/s3keys`), the group (`--group` or `system: certify_group:`), the bits-console URL (`https://bits.cern.ch` at CERN; `--console-cafile` if the host does not trust its CA), and a passkey enrolled on bits-console's Signing tab whose owner is an admin of the group. bits prints a code, a QR code and a link; open the link on your phone, type the code the terminal shows, and approve with the passkey within 10 minutes. bits-orchestrator, which owns the store's certified set, then signs the build (see the Certifications tab). A store without it is refused: the certification merge request is retired.
 
 ```bash
 bits certify --group lhcb
@@ -959,7 +959,7 @@ See: [What is checked](REFERENCE.md#what-is-checked).
 
 ### How do I find out who built, published and approved a library on CVMFS?
 
-Run `bits trace /cvmfs/.../lib/libCore.so`: from the package's `.meta.json` it shows package, version, content hash, the build, the recipes' commit and bits version, and the console backend names the publishing pipeline and, for each pipeline, who requested it and who approved it with their passkey. It authenticates with your GitLab token (`~/.bits/gitlab-token` or `$BITS_GITLAB_TOKEN`); without one it shows the package only. The path need not be mounted.
+Run `bits trace /cvmfs/.../lib/libCore.so`: from the package's `.meta.json` it shows package, version, content hash, the build, the recipes' commit and bits version, and the console backend names the publishing pipeline and, for each pipeline, who requested it and who approved it with their passkey. It authenticates with the session `bits login` keeps; without one it shows the package only. The path need not be mounted.
 
 See: [bits trace](REFERENCE.md#bits-trace).
 
@@ -1003,7 +1003,7 @@ See: [Step 3 — Monitor progress](WORKFLOWS.md#step-3--monitor-progress).
 
 ### How do I define a schedule in bits-console, and what can it do?
 
-Make a slot on the Schedules tab (+ New slot, or Save as pipeline in the Build dialog): what it builds (package, version, defaults chain, variants, platforms, variables) and up to three scenarios, each on or off. Nightly builds on chosen days at a time, and with Publish to CVMFS publishes by the defaults' templates with {day} the night's weekday. On each commit builds when a followed branch gets new commits (CI, store only), or builds and publishes to the final destination. Publish to the final destination publishes where a Production build goes, without {day}: on a commit, at its own days and time, or by Publish now. A slot that certifies or publishes to the final destination needs Approve with a passkey.
+Make a slot on the Schedules tab (+ New slot, or Save as pipeline in the Build dialog): what it builds (package, version, defaults chain, variants, platforms, variables) and up to three scenarios, each on or off. Nightly builds on chosen days at a time, and with Publish to CVMFS publishes by the defaults' templates with {day} the night's weekday. On each commit builds when a followed branch gets new commits (CI, store only), never publishing. Publish to the final destination publishes where a Production build goes, without {day}: at its own days and time, or by Publish now. A slot that certifies or publishes to the final destination needs Approve with a passkey.
 
 See: [Defining a slot: how to set up a schedule](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#defining-a-slot-how-to-set-up-a-schedule), [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 
@@ -1057,25 +1057,25 @@ See: [Step 5 — Build on each push (CI)](WORKFLOWS.md#step-5--build-on-each-pus
 
 ### Do CI builds on push get certified or published to CVMFS?
 
-Not when On each commit is set to builds: such a CI build goes to the binary store only, is never certified nor published to CVMFS and just shows whether the branches build. Its results have their own matrix: the console's CI builds page shows each slot's latest 10 builds and the phone app's CI tab its latest 7. To publish on each commit instead, set On each commit to builds and publishes to the final destination (with Publish to the final destination on and the slot approved).
+Not when On each commit is set to builds: such a CI build goes to the binary store only, is never certified nor published to CVMFS and just shows whether the branches build. Its results have their own matrix: the console's CI builds page shows each slot's latest 10 builds and the phone app's CI tab its latest 7. A commit never publishes: to keep the latest version published, turn on Publish to the final destination, at its own days and time or by Publish now.
 
 See: [Step 5 — Build on each push (CI)](WORKFLOWS.md#step-5--build-on-each-push-ci).
 
-### How can I publish the latest bits to /cvmfs/bits.cern.ch automatically whenever bits main changes?
+### How can I keep the latest bits published in /cvmfs/bits.cern.ch?
 
-In the Bits community, make a slot for package `bits` on `x86_64-el8` and `aarch64-el9` with Nightly off, On each commit set to builds and publishes to the final destination with the branches `https://github.com/bitsorg/bits.git@main;https://github.com/bitsorg/bits.bits.git@main`, Publish to the final destination on and Create release view on, then Approve it with your passkey. Each new commit builds bits `main` and publishes it where a Production build goes, replacing `/cvmfs/bits.cern.ch/bits/views/current/<arch>`, which the CVMFS entry point runs.
+In the Bits community, make a slot for package `bits` on `x86_64-el8` and `aarch64-el9` with Nightly off, On each commit set to builds with the branches `https://github.com/bitsorg/bits.git@main;https://github.com/bitsorg/bits.bits.git@main`, Publish to the final destination on every day at a time of your choice, and Create release view on, then Approve it with your passkey. Each commit is built (CI); at its time, and by Publish now after a release, it builds bits `main` and publishes it where a Production build goes, replacing `/cvmfs/bits.cern.ch/bits/views/current/<arch>`, which the CVMFS entry point runs. A commit does not trigger a publish, so a push is published only at the next publishing time or Publish now; what is published is still what the branches hold then.
 
 See: [Step 6 — Publish the latest version to its final destination](WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination), [Publishing the latest version to its final destination](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#publishing-the-latest-version-to-its-final-destination).
 
 ### My scheduled builds land in the per-weekday nightly directory. Can a slot publish to the normal release location instead?
 
-Yes: turn on the slot's Publish to the final destination. Its publishing runs build with `--day=`, so a template's `{day}` is left out and the builds go where a Production build of the Build dialog goes. It publishes on each commit (On each commit: builds and publishes), at its own days and time if any are chosen, and by Publish now; the nightly, if on, still publishes by the nightly templates. It publishes only under the slot's standing approval.
+Yes: turn on the slot's Publish to the final destination. Its publishing runs build with `--day=`, so a template's `{day}` is left out and the builds go where a Production build of the Build dialog goes. It publishes at its own days and time if any are chosen, and by Publish now (a commit only builds); the nightly, if on, still publishes by the nightly templates. It publishes only under the slot's standing approval.
 
 See: [Step 6 — Publish the latest version to its final destination](WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination), [Publishing the latest version to its final destination](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#publishing-the-latest-version-to-its-final-destination).
 
 ### My slot's publishing run says 'built, not published: no standing approval'. What do I do?
 
-A slot publishes to its final destination only under its standing approval in force. An admin of the community (of every group it certifies for) clicks Approve on its row on the Schedules tab, then Use your passkey. The approval lasts 30 days (100 builds at most if it also certifies), and a change of what the slot builds or where, or publishing turned on, needs a new one; a new time, days or followed branches do not. Then Publish now, or wait for the next commit or publishing time.
+A slot publishes to its final destination only under its standing approval in force. An admin of the community (of every group it certifies for) clicks Approve on its row on the Schedules tab, then Use your passkey. The approval lasts 30 days and a number of builds (at most 100; each build that publishes or certifies takes one), and a change of what the slot builds or where, or publishing turned on, needs a new one; a new time, days or followed branches do not. Then Publish now, or wait for the next publishing time. When it says the approval has too few runs left instead, its builds have used it up: approve it again.
 
 See: [Step 6 — Publish the latest version to its final destination](WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination), [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 
@@ -1261,4 +1261,4 @@ See: [CI and publishing](https://github.com/bitsorg/lcg.bits/blob/main/README.md
 
 CI runs `ruff check .` in check-only mode, configured under `[tool.ruff]` in `pyproject.toml`; install it with `pip install ruff` and run the same check. Do not run `ruff format` or `ruff check --fix`: the hand-aligned 2-space style is kept on purpose and `--fix` would strip deliberate import-availability probes.
 
-See: [10. Setting Up a Development Environment](REFERENCE.md#10-setting-up-a-development-environment).
+See: [Setting up a development environment](DEVELOPING.md#setting-up-a-development-environment).

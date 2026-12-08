@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import ci_auth, config, forge_ops, main
 from console_backend.orch import certifier, db, events, kinds, reconcile, sbom_scan, worker
+from bearer_sessions import BearerSessions
 
 # The pipelines' day: yesterday, so they stay inside the lookback window and
 # short of being stale whenever the tests run.
@@ -71,6 +72,10 @@ class FakeReader:
         return self.jobs[pid]
 
 
+class NoSuchKey(KeyError):
+    response = {"Error": {"Code": "NoSuchKey"}}               # as boto3's ClientError says it
+
+
 class FakeS3:
     def __init__(self, objects=None, page=2):
         self.objects = {k: json.dumps(v).encode() for k, v in (objects or {}).items()}
@@ -78,14 +83,14 @@ class FakeS3:
 
     def get_object(self, Bucket, Key):
         if Key not in self.objects:
-            raise KeyError(Key)
+            raise NoSuchKey(Key)
 
         class B:
             def __init__(s, d):
                 s.d = d
 
-            def read(s):
-                return s.d
+            def read(s, n=-1):
+                return s.d if n < 0 else s.d[:n]
         return {"Body": B(self.objects[Key])}
 
     def list_objects_v2(self, Bucket, Prefix, ContinuationToken=None):
@@ -124,6 +129,80 @@ class _DB(unittest.TestCase):
         reconcile.discover(self.conn, self.gl)
         reconcile.settle(self.conn, self.gl)
         reconcile.index(self.conn, store)
+
+
+class HostTest(_DB):
+    """Where a build job ran, from the start of its log: what the console shows."""
+
+    RUNNER = ("\x1b[0K2026-11-27T06:30:27.785771Z 00O Running with gitlab-runner 19.6.1\x1b[0;m\n"
+              "\x1b[0K2026-11-27T06:30:27.785791Z 00O   on pcphsft204 wvjTPcCQT, system ID: s_8a\x1b[0;m\n")
+    SETUP = ('2026-11-27T06:30:29Z 01O \x1b[32;1m$ echo "[setup] build host: $(timeout 5 hostname -f)"'
+             '\x1b[0;m\n2026-11-27T06:30:29Z 01O [setup] build host: pcphsft204.cern.ch\n')
+
+    def setUp(self):
+        super().setUp()
+        self.gl.logs, self.gl.heads = {}, []
+
+        def job_log_head(job_id, max_bytes=64 << 10):
+            self.gl.heads.append(job_id)
+            return self.gl.logs.get(job_id)
+        self.gl.job_log_head = job_log_head
+
+    def _host(self, pid):
+        return {k: v for k, v in json.loads(self._row(pid)["jobs"])[0].items() if k.startswith("host")}
+
+    def test_the_host_the_job_names_else_the_runners_name(self):
+        self.gl.add(1, jobs=[_job(10, "build", "pending")])
+        self._pass()
+        self.assertEqual((self._host(1), self.gl.heads), ({}, []))      # not started: not read
+        self.gl.add(1, updated=DAY + "T10:05:00Z", jobs=[_job(10, "build", "running", started_at="t")])
+        self.gl.logs[10] = self.RUNNER.encode()
+        self._pass()
+        self.assertEqual(self._host(1), {"host": "pcphsft204"})          # the runner's name, for now
+        self.gl.logs[10] = (self.RUNNER + self.SETUP).encode()
+        self.conn.execute("UPDATE pipelines SET checked_ms = 1 WHERE id = 1")
+        self._pass()
+        self.assertEqual(self._host(1), {"host": "pcphsft204.cern.ch", "host_exact": True})
+        self.conn.execute("UPDATE pipelines SET checked_ms = 1 WHERE id = 1")
+        self._pass()
+        self.assertEqual(self.gl.heads, [10, 10])                         # exact: not read again
+
+    def test_only_the_line_after_its_command_and_the_latest_attempt_count(self):
+        forged = self.RUNNER + "2026-11-27T06:31Z 01O [setup] build host: evil.example\n"
+        self.gl.add(1, jobs=[_job(10, "build", "failed", started_at="t"),
+                             _job(20, "build", "running", started_at="t")])   # a retry
+        self.gl.logs[10] = (self.RUNNER + self.SETUP).encode()
+        self.gl.logs[20] = forged.encode()                                    # no command before it
+        self._pass()
+        jobs = {j["id"]: j for j in json.loads(self._row(1)["jobs"])}
+        self.assertEqual((self.gl.heads, jobs[20].get("host"), jobs[20].get("host_exact")),
+                         ([20], "pcphsft204", None))
+        self.assertNotIn("host", jobs[10])
+        self.gl.logs[20] = ('$ echo "[setup] build host: $(hostname -f)"\n').encode()   # its output to come
+        self.conn.execute("UPDATE pipelines SET checked_ms = 1 WHERE id = 1")
+        self._pass()
+        self.assertEqual(json.loads(self._row(1)["jobs"])[1].get("host"), "pcphsft204")
+
+    def test_a_log_gitlab_cannot_give_leaves_settle_going(self):
+        self.gl.add(1, status="success", jobs=[_job(10, "build", "success", started_at="t")])
+
+        def refuse(job_id, max_bytes=0):
+            raise forge_ops.ForgeError(503, "unavailable")
+        self.gl.job_log_head = refuse
+        self._pass()
+        self.assertEqual((self._row(1)["outcome"], self._host(1)), ("success", {}))
+
+    def test_a_finished_build_recorded_before_gets_its_host_once(self):
+        self.gl.add(1, status="success", jobs=[_job(10, "build", "success", started_at="t")])
+        self._pass()
+        self.conn.execute("UPDATE pipelines SET jobs = ?, checked_ms = 1 WHERE id = 1",
+                          (json.dumps([{"id": 10, "name": "build", "started_at": "t"}]),))
+        self.gl.logs[10] = b"no runner line"
+        reconcile.settle(self.conn, self.gl)
+        self.assertEqual(self._host(1), {"host": ""})                    # looked at: not again
+        self.conn.execute("UPDATE pipelines SET checked_ms = 1 WHERE id = 1")
+        reconcile.settle(self.conn, self.gl)
+        self.assertEqual(self.gl.heads.count(10), 2)                      # the settle's and the look's
 
 
 class OutcomeTest(unittest.TestCase):
@@ -183,6 +262,29 @@ class ReconcileTest(_DB):
         self.assertEqual(len(self._kinds()), 3)
         self.assertEqual(events.verify(self.conn)[1], None)
 
+    def test_a_retry_is_settled_at_once(self):
+        self.gl.add(1, status="failed", jobs=[_job(10, "build", "failed")])
+        self._pass()
+        self.assertEqual(self._row(1)["outcome"], "failed")
+        # Retried from the console: GitLab has a new attempt, not started yet.
+        self.gl.jobs[1] = [_job(10, "build", "failed"), _job(11, "build", "pending")]
+        self.assertTrue(reconcile.settle_now(self.conn, self.gl, 1))
+        self.assertEqual(self._row(1)["outcome"], "running")
+        self.assertEqual(self._kinds()[-1], "pipeline.running")
+        self.assertFalse(reconcile.settle_now(self.conn, self.gl, 1))    # nothing new: no event
+        self.assertFalse(reconcile.settle_now(self.conn, self.gl, 99))   # not recorded: not asked
+        self.assertNotIn(("jobs", 99), self.gl.calls)
+
+    def test_a_settle_that_read_the_row_before_a_retry_does_not_undo_it(self):
+        self.gl.add(1, status="failed", jobs=[_job(10, "build", "failed")])
+        self._pass()
+        stale = self._row(1)                               # the worker read the row...
+        self.gl.jobs[1] = [_job(10, "build", "failed"), _job(11, "build", "pending")]
+        self.assertTrue(reconcile.settle_now(self.conn, self.gl, 1))   # ...then a retry landed
+        self.assertFalse(reconcile._set_outcome(self.conn, stale, "failed", "[]"))
+        self.assertEqual(self._row(1)["outcome"], "running")
+        self.assertEqual(self._kinds().count("pipeline.running"), 1)
+
     def test_variables_are_read_once_and_non_builds_are_kept_aside(self):
         self.gl.add(1)
         self.gl.add(2, source="push", package="")      # Pages / push pipeline
@@ -238,12 +340,13 @@ class ReconcileTest(_DB):
         self.assertEqual(self._count(), 150)
 
     def test_times_with_offsets_and_fractions(self):
-        # After the clocks go back: the later update has the smaller local time.
-        self.gl.add(1, updated="2026-10-25T02:50:00.250+02:00")              # 00:50 UTC
-        self.gl.add(2, updated="2026-10-25T02:10:00+01:00", community="x")   # 01:10 UTC
+        # As after the clocks go back: the later update has the smaller local time
+        # (on DAY: inside the lookback whenever the tests run).
+        self.gl.add(1, updated=DAY + "T02:50:00.250+02:00")              # 00:50 UTC
+        self.gl.add(2, updated=DAY + "T02:10:00+01:00", community="x")   # 01:10 UTC
         reconcile.discover(self.conn, self.gl)
         self.assertEqual(reconcile._kv_get(self.conn, "gitlab.updated_after"),
-                         "2026-10-25T01:10:00Z")
+                         DAY + "T01:10:00Z")
 
     def test_a_running_pipeline_is_rechecked_at_most_every_two_minutes(self):
         self.gl.add(1)
@@ -359,6 +462,33 @@ class ReconcileTest(_DB):
             reconcile.apply_hints(self.conn, self.gl)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM hints").fetchone()[0], 0)
 
+    def test_a_finished_pipeline_deleted_on_gitlab_leaves_the_list_within_a_day(self):
+        self.gl.add(1, status="success", jobs=[_job(10, "build", "success")])
+        self._pass()
+        self.assertEqual(self._row(1)["outcome"], "success")
+        self.gl.jobs[1] = [_job(10, "build", "failed")]                    # the daily look: only gone?
+        self.conn.execute("UPDATE pipelines SET checked_ms = 1")
+        self._pass()
+        self.assertEqual((self._row(1)["outcome"], self._row(1)["deleted_ms"]), ("success", 0))
+        self.assertGreater(self._row(1)["checked_ms"], 1)
+        del self.gl.pipelines[1]
+        self._pass()
+        self.assertEqual(self._row(1)["deleted_ms"], 0)                   # looked at recently
+        self.conn.execute("UPDATE pipelines SET checked_ms = 1")          # a day later
+        self._pass()
+        self.assertGreater(self._row(1)["deleted_ms"], 0)
+        self.assertEqual(self._row(1)["outcome"], "success")             # what it was
+        self.assertEqual(reconcile.list_builds(self.conn), [])
+        reconcile.add_hint(self.conn, 1, "deleted")                       # and once is enough
+        self._pass()
+        self.assertGreater(self._row(1)["checked_ms"], 1)
+        self.assertEqual([e["kind"] for e in events.since(self.conn) if e["subject"] == "pipeline:1"],
+                         ["pipeline.seen", "pipeline.success"])
+        self.gl.add(1, status="success", updated=DAY + "T13:00:00Z",     # GitLab has it after all
+                    jobs=[_job(10, "build", "success")])
+        self._pass()
+        self.assertEqual(self._row(1)["deleted_ms"], 0)
+
     def test_one_pipeline_gitlab_cannot_answer_for_does_not_hold_up_the_others(self):
         self.gl.add(1)
         self.gl.add(2, updated=DAY + "T10:01:00Z")
@@ -370,6 +500,12 @@ class ReconcileTest(_DB):
         self.assertEqual((self._row(1)["outcome"], self._row(2)["outcome"]), ("canceled", "success"))
         gone = [e for e in events.since(self.conn) if e["subject"] == "pipeline:1"][-1]
         self.assertTrue(gone["payload"]["gone"])
+        self.assertGreater(self._row(1)["deleted_ms"], 0)                 # out of the list
+        self.assertEqual([b["pipeline"] for b in reconcile.list_builds(self.conn)], [2])
+        self.conn.execute("INSERT INTO builds (pipeline_id, build_id, community, arches, bom_keys,"
+                          " top_level, packages, published_at, recorded_ms) VALUES"
+                          " (1, 'b1', 'testbed', '[]', '[]', '[]', 0, '', 0)")
+        self.assertEqual([b["pipeline"] for b in reconcile.list_builds(self.conn, build="b1")], [1])
         self.gl.add(3, updated=DAY + "T10:02:00Z")
         self.gl.jobs[3] = forge_ops.ForgeError(502, "bad gateway")
         with self.assertLogs("bits_orchestrator", "WARNING"):
@@ -431,6 +567,17 @@ class ReconcileTest(_DB):
                          (1, "lcg", "ROOT", "6.32.08", "x86_64-el9"))
         self.assertEqual(self._row(2)["is_build"], 0)
         self.assertEqual(reconcile._from_name("[ALICE] O2  (el9)")["VERSION"], "")
+        # one the queue started: its checked variables, whatever its name says
+        self.gl.add(3, community="lcg", package="ROOT", updated=DAY + "T10:02:00Z")
+        self.gl.pipelines[3]["name"] = "[ATLAS] ROOT 6 (el9)"
+        self.conn.execute(
+            "INSERT INTO build_queue (batch, community, requested_by, ref, name, variables, digest, target,"
+            " certify, state, pipeline_id, created_ms, updated_ms) VALUES ('b', 'lcg', 'alice', 'main',"
+            " 'n', ?, 'd', 't', 0, 'dispatched', 3, 0, 0)",
+            (json.dumps([{"key": "COMMUNITY", "value": "lcg"}, {"key": "PACKAGE", "value": "ROOT"}]),))
+        with self.assertLogs("bits_orchestrator", "WARNING"):
+            self._pass()
+        self.assertEqual((self._row(3)["community"], self._row(3)["package"]), ("lcg", "ROOT"))
 
     def test_variables_are_read_with_the_ops_token(self):
         s = config.Settings(env={"GITLAB_API_URL": "https://gl/api/v4", "BITS_FORGE_PROJECT": "42",
@@ -473,6 +620,11 @@ class ReconcileTest(_DB):
         self.assertEqual(ids(communities=set()), [])
         self.assertEqual(ids(outcome="failed"), [3])
         self.assertEqual(ids(pipelines=[1, 2]), [2, 1])
+        for pid in (1, 3):                             # a build published by two pipelines (a retry)
+            self.conn.execute("INSERT INTO builds (pipeline_id, build_id, recorded_ms) VALUES (?, 'b-x', 1)", (pid,))
+        self.assertEqual(ids(build="b-x"), [3, 1])
+        self.assertEqual(ids(build="b-x", communities={"other"}), [])
+        self.assertEqual(ids(build="b-y"), [])
         detail = reconcile.get_build(self.conn, 3)
         self.assertEqual((detail["jobs"][0]["status"], detail["variables"]["PACKAGE"]),
                          ("failed", "ROOT"))
@@ -573,6 +725,18 @@ class WorkerStepsTest(_DB):
         names = [n for n, _ in w.steps]
         self.assertEqual(names[names.index("trace") + 1:names.index("trace") + 3], ["scan", "history"])
 
+    def test_an_owned_set_is_matched_against_the_store_by_a_collector(self):
+        w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_OWNS_SET": "1"}))
+        names = [n for n, _ in w.steps]
+        self.assertEqual(names[names.index("trace") + 1], "store_match")
+        self.assertIn("store_match", worker.COLLECTORS)
+        seen = []
+        w.deps.store = lambda: ("s3", "bkt")
+        with patch.object(worker.certified, "match_store", lambda conn, store: seen.append(store)):
+            dict(w.steps)["store_match"]()
+        self.assertEqual(seen, [("s3", "bkt")])
+        self.assertNotIn("store_match", [n for n, _ in worker.Worker(self.conn, config.Settings(env={})).steps])
+
     def test_the_cvmfs_status_step_follows_index_when_asked_for(self):
         w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_CVMFS_STATUS": "1"}))
         names = [n for n, _ in w.steps]
@@ -594,7 +758,7 @@ class WorkerStepsTest(_DB):
         self.assertIn("GitLab not configured", got[0]["payload"]["error"])
 
     def test_the_store_is_built_from_the_real_s3_backend(self):
-        from bits_helpers import sync
+        from bits.store import sync
         d = kinds.Deps(config.Settings(env={"BITS_ORCH_STORE": "b3://bits-store::rw"}))
         with patch.object(sync.Boto3RemoteSync, "_s3_init",
                           lambda self: setattr(self, "s3", "client")):
@@ -617,7 +781,7 @@ class ApiTest(_DB):
             "BITS_FORGE_PROJECT": "42", "BITS_ORCH_DB": self.path,
             "BITS_OIDC_ISSUER": "https://gl", "BITS_OIDC_CI_AUDIENCE": "bits",
             "BITS_OIDC_JWKS_URL": "https://gl/jwks"})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.client = TestClient(main.app)
@@ -648,6 +812,21 @@ class ApiTest(_DB):
         self.assertEqual(got("dave"), [])
         self.assertIs(self._get("alice", "/ops/certify").json()["owns_set"], False)
 
+    def test_who_queued_a_build_for_its_admins(self):
+        from console_backend.orch import build_queue
+        with db.transaction(self.conn):
+            _, (qid,) = build_queue.add_in(self.conn, "testbed", "zoe", "main",
+                                           [("", [{"key": "BITS_RUNNER_TAG", "value": "bits-build-x86_64"}])],
+                                           events.Actor("person", "zoe"))
+            self.conn.execute("UPDATE build_queue SET pipeline_id = 1 WHERE id = ?", (qid,))
+        by = lambda u, q: {b["pipeline"]: b.get("queued_by") for b in self._get(u, q).json()["builds"]}
+        self.assertEqual(by("alice", "/ops/builds"), {1: "zoe"})
+        self.assertEqual(by("carol", "/ops/builds"), {1: "zoe", 2: None})
+        self.assertEqual(by("dave", "/ops/builds?community=testbed"), {1: None})       # not its admin
+        self.assertEqual(by("bob", "/ops/builds?community=testbed"), {1: None})
+        self.assertEqual(self._get("alice", "/ops/builds/1").json()["queued_by"], "zoe")
+        self.assertNotIn("queued_by", self._get("dave", "/ops/builds/1").json())
+
     def test_builds_are_those_of_ones_communities(self):
         ids = lambda u, q="": [b["pipeline"] for b in self._get(u, "/ops/builds" + q).json()["builds"]]
         self.assertEqual(ids("alice"), [1])
@@ -658,9 +837,17 @@ class ApiTest(_DB):
         self.assertEqual(ids("alice", "?community=other"), [2])
         self.assertEqual(ids("carol", "?community=OTHER"), [2])
         self.assertEqual(ids("carol", "?pipelines=1,99"), [1])
+        self.conn.execute("INSERT INTO builds (pipeline_id, build_id, recorded_ms) VALUES (2, 'b-2', 1)")
+        self.conn.commit()
+        self.assertEqual(ids("carol", "?build=b-2"), [2])       # the Store page's way to a build's report
+        self.assertEqual(ids("alice", "?build=b-2"), [])         # not alice's community
+        self.assertEqual(ids("carol", "?build=nothing"), [])
+        self.assertEqual(ids("carol", "?build="), [])            # not every build
         self.assertEqual(self._get("alice", "/ops/builds?pipelines=x").status_code, 400)
         self.assertEqual(self._get("alice", "/ops/builds?outcome=weird").status_code, 400)
         self.assertEqual(self.client.get("/ops/builds").status_code, 401)
+        (b,) = self._get("dave", "/ops/builds?community=testbed").json()["builds"]
+        self.assertEqual((b["sha"], [j["id"] for j in b["jobs"]], b["gl_status"]), ("abc", [10], "running"))
 
     def test_one_build_with_its_jobs_and_events(self):
         r = self._get("alice", "/ops/builds/1")
@@ -700,14 +887,17 @@ class ApiTest(_DB):
         self.assertNotIn("approval", pub)
         self.assertEqual(self.client.get(q).status_code, 401)
 
-    def test_a_builds_sbom_for_any_signed_in_user(self):
+    def test_a_builds_sbom_for_its_community(self):
         from console_backend.orch import api
 
         class Missing(Exception):
             response = {"Error": {"Code": "NoSuchKey"}}
 
         class S3(FakeS3):
+            asked = []
+
             def get_object(self, Bucket, Key):
+                self.asked.append(Key)
                 if Key not in self.objects:
                     raise Missing(Key)
                 return FakeS3.get_object(self, Bucket, Key)
@@ -719,27 +909,43 @@ class ApiTest(_DB):
         self.conn.commit()
         s3 = S3({"MANIFESTS/b-1/sbom.cdx.json": {"bomFormat": "CycloneDX"},
                  "MANIFESTS/b-1/sbom.spdx.json": {"spdxVersion": "SPDX-2.3"}})
+        main.settings.developer_policy_source = "testbed @erin"
         with patch.object(api, "_store", lambda: (s3, "bkt")):
-            r = self._get("dave", "/ops/builds/1/sbom")      # administers nothing
+            for user in ("dave", "bob"):                 # of no community, of another one
+                r = self._get(user, "/ops/builds/1/sbom")
+                self.assertEqual(r.status_code, 403, user)
+                self.assertEqual(s3.asked, [])           # nothing read for them
+            r = self._get("alice", "/ops/builds/1/sbom")     # its community's admin
             self.assertEqual((r.status_code, r.json()), (200, {"bomFormat": "CycloneDX"}))
-            r = self._get("bob", "/ops/builds/1/sbom?format=spdx")
+            r = self._get("erin", "/ops/builds/1/sbom?format=spdx")   # its developer
             self.assertEqual(r.json(), {"spdxVersion": "SPDX-2.3"})
+            self.assertEqual(self._get("carol", "/ops/builds/1/sbom").status_code, 200)   # overall
+            for path in ("/ops/builds/1/sbom?build=nope", "/ops/builds/999/sbom"):  # nothing said of them
+                self.assertEqual(self._get("dave", path).status_code, 403, path)
             self.assertEqual(self.client.get("/ops/builds/1/sbom").status_code, 401)
-            self.assertEqual(self._get("dave", "/ops/builds/1/sbom?format=x").status_code, 400)
-            self.assertEqual(self._get("dave", "/ops/builds/2/sbom").status_code, 404)
+            self.assertEqual(self._get("alice", "/ops/builds/1/sbom?format=x").status_code, 400)
+            with patch.object(sbom_scan, "MAX_SBOM", 8):                   # read no further
+                self.assertEqual(self._get("alice", "/ops/builds/1/sbom").status_code, 413)
+            self.assertEqual(self._get("alice", "/ops/builds/2/sbom").status_code, 403)   # another's
+            self.assertEqual(self._get("carol", "/ops/builds/2/sbom").status_code, 404)
             rec(1, "b-2")
             self.conn.commit()
-            r = self._get("dave", "/ops/builds/1/sbom")       # several builds: say which
+            r = self._get("alice", "/ops/builds/1/sbom")       # several builds: say which
             self.assertEqual(r.status_code, 400)
             self.assertIn("b-1, b-2", r.json()["detail"])
-            self.assertEqual(self._get("dave", "/ops/builds/1/sbom?build=b-2").status_code, 404)
+            self.assertEqual(self._get("alice", "/ops/builds/1/sbom?build=b-2").status_code, 404)
+            s3.objects["MANIFESTS/b-2/p1-sbom.cdx.json"] = json.dumps({"bomFormat": "mine"}).encode()
+            s3.objects["MANIFESTS/b-2/p9-sbom.cdx.json"] = json.dumps({"bomFormat": "planted"}).encode()
+            s3.objects["MANIFESTS/b-2/sbom.cdx.json"] = json.dumps({"bomFormat": "older"}).encode()
+            r = self._get("alice", "/ops/builds/1/sbom?build=b-2")     # named for its pipeline
+            self.assertEqual(r.json(), {"bomFormat": "mine"})
         with patch.object(api, "_store", lambda: None):
-            self.assertEqual(self._get("dave", "/ops/builds/1/sbom?build=b-1").status_code, 503)
+            self.assertEqual(self._get("alice", "/ops/builds/1/sbom?build=b-1").status_code, 503)
 
         def down():
             raise OSError("credentials proxy unavailable")
         with patch.object(api, "_store", down):
-            self.assertEqual(self._get("dave", "/ops/builds/1/sbom?build=b-1").status_code, 503)
+            self.assertEqual(self._get("alice", "/ops/builds/1/sbom?build=b-1").status_code, 503)
 
     def test_risk_history_is_that_of_ones_communities(self):
         from console_backend.orch import sbom_scan
@@ -756,6 +962,16 @@ class ApiTest(_DB):
         self.assertEqual(got("carol", "?community=other&days=0"), ["other"])
         self.assertEqual(got("dave"), [])
         self.assertEqual(self.client.get("/ops/sbom/history").status_code, 401)
+        post = lambda u, body: self.client.post("/ops/sbom/history/hidden", json=body,
+                                                headers={"Authorization": "Bearer %s" % u})
+        top = self._get("alice", "/ops/sbom/history").json()["releases"][0]["top"]
+        hide = {"community": "testbed", "top": top, "hidden": True}
+        self.assertEqual(post("dave", hide).status_code, 403)
+        self.assertEqual(post("alice", dict(hide, hidden="yes")).status_code, 400)
+        self.assertEqual(post("alice", dict(hide, top="nope")).status_code, 404)
+        self.assertEqual(post("alice", hide).json(), {"hidden": True, "changed": True})
+        self.assertEqual(got("alice"), [])
+        self.assertEqual(self._get("alice", "/ops/sbom/history").json()["hidden"][0]["top"], top)
 
     def test_scans_are_those_of_ones_communities_and_their_findings_their_admins(self):
         from console_backend.orch import api, sbom_scan
@@ -909,6 +1125,34 @@ class ApiTest(_DB):
             r = self.client.post("/ops/ci/published", json={"pipeline": 5},
                                  headers={"Authorization": "Bearer jwt"})
         self.assertEqual(r.status_code, 401)
+
+    def test_a_build_job_reads_its_pipelines_signing_state_without_reasons(self):
+        good = {"project_id": "42", "ref_protected": "true", "pipeline_id": "1"}
+
+        def ask(claims, query="?pipeline=1"):
+            with patch.object(ci_auth, "verify_ci_token", lambda *a, **k: claims):
+                return self.client.get("/ops/ci/certify" + query, headers={"Authorization": "Bearer jwt"})
+        self.assertEqual(ask(good).json(), {"pipeline": 1, "preapproved": False, "builds": []})
+        self.conn.execute("INSERT INTO builds (pipeline_id, build_id, recorded_ms) VALUES (1, 'b1', 1)")
+        self.assertEqual(ask(good).json()["builds"], [{"build_id": "b1", "state": "", "archs": {}}])
+        for arch in ("*", "el9"):
+            self.conn.execute("INSERT INTO certify_runs (pipeline_id, build_id, arch, state, reason,"
+                              " approver, created_ms, updated_ms) VALUES (1, 'b1', ?, 'refused',"
+                              " 'the secret why', 'buncic', 1, 1)", (arch,))
+        now = db.now_ms()
+        self.conn.execute("INSERT INTO approvals (kind, subject, groups, approver, via, created_ms,"
+                          " expires_ms) VALUES ('preapproval', '1', '[]', 'buncic', 'console', ?, ?)",
+                          (now - 1000, now + 60000))
+        r = ask(good)
+        self.assertEqual(r.json(), {"pipeline": 1, "preapproved": True, "builds": [
+            {"build_id": "b1", "state": "refused", "archs": {"el9": "refused"}}]})
+        self.assertNotIn("secret", r.text)                    # the job log is every community's admins'
+        self.assertNotIn("buncic", r.text)
+        self.assertEqual(ask(good, "?pipeline=2").status_code, 403)
+        self.assertEqual(ask(good, "").status_code, 400)
+        self.assertEqual(ask(dict(good, ref_protected="false")).status_code, 403)
+        self.assertEqual(ask(dict(good, project_id="7")).status_code, 403)
+        self.assertEqual(self.client.get("/ops/ci/certify?pipeline=1").status_code, 401)
 
 
 if __name__ == "__main__":

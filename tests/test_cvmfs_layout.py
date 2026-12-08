@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for the templated CVMFS layout resolver (bits_helpers/cvmfs_layout.py)."""
+"""Tests for the templated CVMFS layout resolver (src/bits/cvmfs/layout.py)."""
 
 import os
 import sys
@@ -9,9 +9,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bits_helpers.cvmfs_layout import resolve_cvmfs_layout as R
-from bits_helpers.cvmfs_layout import resolve_cvmfs_templates as RT
-from bits_helpers.cvmfs_layout import (
+from bits.cvmfs.layout import resolve_cvmfs_layout as R
+from bits.cvmfs.layout import resolve_cvmfs_templates as RT
+from bits.cvmfs.layout import (
     resolve_release, path_release, bake_release, _declared_release,
     resolve_reuse_from, split_reuse_policy, reuse_module_path_from_templates,
     reuse_from_option)
@@ -106,7 +106,7 @@ class CvmfsTemplatesTest(unittest.TestCase):
         self.assertEqual(t["path"], "{prefix}/LEG/{pkg}")
 
     def test_template_without_prefix_aborts(self):
-        # Any template but no prefix -> misconfigured -> dieOnError (SystemExit).
+        # Any template but no prefix -> misconfigured -> die_on_error (SystemExit).
         with self.assertRaises(SystemExit):
             RT({"system": {"cvmfs_releases_template": "{prefix}/x"}})
 
@@ -443,9 +443,9 @@ class LayoutFileTest(unittest.TestCase):
 
     def _read(self, config_dir, chain, path=""):
         from unittest import mock
-        from bits_helpers.defaults import readDefaults
+        from bits.recipes.defaults import read_defaults
         with mock.patch.dict(os.environ, {"BITS_PATH": path}):
-            return RT(readDefaults(config_dir, chain, lambda *_: None, "slc9_x86-64")[0])
+            return RT(read_defaults(config_dir, chain, lambda *_: None, "slc9_x86-64")[0])
 
     def test_no_file_changes_nothing(self):
         base = self._repo("base", {"defaults-release.sh": "package: defaults-release\nversion: v1\n"
@@ -529,7 +529,7 @@ class LayoutFileTest(unittest.TestCase):
         self.assertEqual(t["modules"], "{prefix}/{arch}/Modules/modulefiles/{pkg}")   # the file's
 
     def test_bad_files_are_errors(self):
-        from bits_helpers.cvmfs_layout import read_layout_file
+        from bits.cvmfs.layout import read_layout_file
         for text, msg in (("prefx: /cvmfs/x\n", "unknown key(s) prefx"),
                           ("- /cvmfs/x\n", "expected `key: value` lines"),
                           ("prefix: [\n", "cvmfs.yaml"),
@@ -541,16 +541,47 @@ class LayoutFileTest(unittest.TestCase):
             self.assertIn(msg, str(cm.exception))
 
     def test_read_defaults_takes_it(self):
-        from bits_helpers.defaults import readDefaults
+        from bits.recipes.defaults import read_defaults
         self._write("defaults-release.sh", "package: defaults-release\nversion: v1\n---\n")
         self._write("cvmfs.yaml", self.LAYOUT)
         from unittest import mock
         with mock.patch.dict(os.environ, {"BITS_PATH": ""}):
-            meta, _ = readDefaults(self.dir, ["release"], lambda *_: None, "slc9_x86-64")
+            meta, _ = read_defaults(self.dir, ["release"], lambda *_: None, "slc9_x86-64")
         self.assertEqual(RT(meta)["modules"], "{prefix}/{arch}/Modules/modulefiles/{pkg}")
         self._write("cvmfs.yaml", "prefx: /cvmfs/x\n")
         with self.assertRaises(SystemExit):
-            readDefaults(self.dir, ["release"], lambda *_: None, "slc9_x86-64")
+            read_defaults(self.dir, ["release"], lambda *_: None, "slc9_x86-64")
+
+
+class NightlyTemplatesTest(unittest.TestCase):
+    """system: nightly: the listed packages' own path, recorded with the templates."""
+
+    def test_both_or_neither(self):
+        sysm = {"prefix": "/cvmfs/g", "cvmfs_packages_template": "{prefix}/{pkg}/{tag}"}
+        out = RT({"system": dict(sysm, nightly={"packages": ["ROOT"],
+                                                "path": "{prefix}/{pkg}/{version}-{day}"})})
+        self.assertEqual((out["nightly_path"], out["nightly_packages"]),
+                         ("{prefix}/{pkg}/{version}-{day}", ["ROOT"]))
+        self.assertNotIn("nightly_path", RT({"system": sysm}))
+        for bad in ({"packages": ["ROOT"]}, {"path": "{prefix}/x"}, ["ROOT"],
+                    {"packages": "ROOT", "path": "{prefix}/x"}):
+            with self.assertRaises(SystemExit):
+                RT({"system": dict(sysm, nightly=bad)})
+
+    def test_expire_after(self):
+        from bits.cvmfs.layout import nightly_expire_days
+        sysm = {"prefix": "/cvmfs/g", "cvmfs_packages_template": "{prefix}/{pkg}/{tag}"}
+        nightly = {"packages": ["ROOT"], "path": "{prefix}/{pkg}/{version}-{day}"}
+        out = RT({"system": dict(sysm, nightly=dict(nightly, expire_after="8d"))})
+        self.assertEqual(out["nightly_expire_days"], 8)
+        self.assertEqual((nightly_expire_days("ROOT", out), nightly_expire_days("zlib", out)), (8, None))
+        self.assertIsNone(nightly_expire_days("ROOT", RT({"system": dict(sysm, nightly=nightly)})))
+        self.assertIsNone(nightly_expire_days("ROOT", None))
+        for bad in ("8", "0d", "367d", "8h", 8, "-1d", 0, None, False, ""):
+            with self.assertRaises(SystemExit):
+                RT({"system": dict(sysm, nightly=dict(nightly, expire_after=bad))})
+        with self.assertRaises(SystemExit):                       # with packages only
+            RT({"system": dict(sysm, nightly={"expire_after": "8d"})})
 
 
 if __name__ == "__main__":

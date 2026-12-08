@@ -1,14 +1,14 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 """`view: true` — recipe flag that makes `bits enter/setenv <pkg>` auto-collapse
-onto the merged view. The flag is parsed into the spec (build.py exports it as
+onto the merged view. The flag is parsed into the spec (build/run.py exports it as
 BITS_MODULE_VIEW) and ModuleRecipe's GenerateModule emits `setenv BITS_VIEW 1`."""
 
 import os
 import subprocess
 import unittest
 
-from bits_helpers.recipe import parseRecipe
+from bits.recipes.reader import parse_recipe
 
 _RECIPE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _MODULE_RECIPE = os.path.join(_RECIPE_DIR, "bits-recipe-tools", "ModuleRecipe")
@@ -17,12 +17,12 @@ _MODULE_RECIPE = os.path.join(_RECIPE_DIR, "bits-recipe-tools", "ModuleRecipe")
 class TestViewFlagParse(unittest.TestCase):
     def test_view_true_lands_in_spec(self):
         recipe = "package: lcg-view\nversion: \"1\"\nview: true\n---\n"
-        err, spec, _ = parseRecipe(lambda: recipe)
+        err, spec, _ = parse_recipe(lambda: recipe)
         self.assertIsNone(err)
         self.assertTrue(spec.get("view"))
 
     def test_no_view_flag_absent(self):
-        err, spec, _ = parseRecipe(lambda: "package: x\nversion: \"1\"\n---\n")
+        err, spec, _ = parse_recipe(lambda: "package: x\nversion: \"1\"\n---\n")
         self.assertIsNone(err)
         self.assertFalse(spec.get("view"))
 

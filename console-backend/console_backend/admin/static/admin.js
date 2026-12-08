@@ -17,12 +17,23 @@ async function post(url, body) {
   return answer;
 }
 
+// A touch of one's own key for *step*, the next one that needs it (bits-admin's D1 step-up).
+async function stepUp(step) {
+  const o = await post("/touch/options", {});
+  o.challenge = unb64u(o.challenge);
+  o.allowCredentials = (o.allowCredentials || []).map(c => Object.assign(c, { id: unb64u(c.id) }));
+  say("Confirm with one of your keys (touch, fingerprint or face)…");
+  const a = await navigator.credentials.get({ publicKey: o });
+  await post("/touch", { credential: assertionBody(a), step });
+}
+
 async function enrol(event) {
   event.preventDefault();
   const label = document.getElementById("label").value;
   const button = event.target.querySelector("button");
   button.disabled = true;
   try {
+    if (event.target.dataset.touch) await stepUp(event.target.dataset.touch);
     const o = await post("/passkeys/options", { label });
     o.challenge = unb64u(o.challenge);
     o.user.id = unb64u(o.user.id);
@@ -154,17 +165,23 @@ async function unlock(event) {
   }
 }
 
-// The settings planned on this page are written once a touch of the admin's own key says so.
+// What was planned on this page (Settings, Store) is written once a touch of the admin's own key says so.
 async function applySettings(event) {
-  const button = event.target;
+  const button = event.target, path = button.dataset.path || "/settings";
   button.disabled = true;
   try {
-    const o = await post("/settings/apply/options", {});
+    const o = await post(path + "/apply/options", {});
     o.challenge = unb64u(o.challenge);
     o.allowCredentials = (o.allowCredentials || []).map(c => Object.assign(c, { id: unb64u(c.id) }));
     say("Confirm with your key (touch, fingerprint or face)…");
     const a = await navigator.credentials.get({ publicKey: o });
-    const r = await post("/settings/apply", { credential: assertionBody(a), plan: button.dataset.plan });
+    const r = await post(path + "/apply", { credential: assertionBody(a), plan: button.dataset.plan });
+    if (path === "/store") {
+      say((r.written ? "Applied; the store reloads it within seconds" + (r.backup ? " (the old one is kept as " +
+          r.backup + ")" : "") : "config.json unchanged") + (r.credentials.length ? "; keys set: " +
+          r.credentials.join(", ") : "") + (r.restart ? ". On the host, run make store-up for the new keys." : "."));
+      return;
+    }
     const saved = r.profile ? " Saved " + r.profile + "." : r.profile_error ? " " + r.profile_error + "." : "";
     say(r.keys.length ? "Applied: " + r.keys.join(", ") + (r.backup ? " (the old .env is kept as " + r.backup + ")" : "") +
         "." + saved + " On the host, run make up for the services to pick it up." : "Nothing changed." + saved);
@@ -230,6 +247,16 @@ for (const [id, handler] of [["signin", signIn], ["enrol", enrol], ["box", store
 const profileFile = document.getElementById("profile-file");
 if (profileFile) profileFile.addEventListener("change", async () => {
   if (profileFile.files[0]) document.getElementById("profile").value = await profileFile.files[0].text();
+});
+for (const f of document.querySelectorAll("form[data-touch]:not(#enrol)")) f.addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const step = f.dataset.touch;   // "invite:" takes the name typed
+    await stepUp(step.endsWith(":") ? step + f.querySelector("[name=name]").value : step);
+    f.submit();
+  } catch (e) {
+    say(e.name === "NotAllowedError" ? "Cancelled, timed out or not allowed: " + e.message : e.message);
+  }
 });
 const applyButton = document.getElementById("apply");
 if (applyButton) applyButton.addEventListener("click", applySettings);

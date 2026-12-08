@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """
-Tests for bits_helpers/provenance.py (build_id / abi_tag) and the additive
+Tests for src/bits/provenance.py (build_id / abi_tag) and the additive
 provenance fields in create_provenance_info().
 
 Doubles as the backward-compatibility guard: the new fields
@@ -19,8 +19,8 @@ from unittest.mock import patch
 import unittest
 from types import SimpleNamespace
 
-from bits_helpers import provenance as pv
-from bits_helpers.build import create_provenance_info
+from bits import provenance as pv
+from bits.build.package import create_provenance_info
 
 
 def _spec(name, **kw):
@@ -91,8 +91,14 @@ class TestProvenanceRecord(unittest.TestCase):
     NEW_KEYS = ("build_id", "abi_tag", "reuse_policy", "provenance", "repro",
                 "cvmfs_layout")
 
-    def _record(self, args):
-        specs = {"a": _spec("a")}
+    def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
+    def _record(self, args, **spec):
+        specs = {"a": _spec("a", **spec)}
         os.environ["BITS_DIST_HASH"] = "deadbeef"
         try:
             return json.loads(create_provenance_info("a", specs, args))
@@ -111,6 +117,31 @@ class TestProvenanceRecord(unittest.TestCase):
         self.assertEqual(rec["provenance"], "pure")
         self.assertEqual(rec["package"]["hash"], "ha")
         self.assertIsNone(rec["cvmfs_layout"])   # None when args has no layout
+
+    def test_a_reused_package_records_its_builder_as_origin(self):
+        import io
+        import shutil
+        import tarfile
+        import tempfile
+        work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, work)
+        args = SimpleNamespace(annotate={}, architecture="arch", defaults=["release"])
+
+        def tarball(meta, path="./arch/a/1.0-1/.meta.json"):
+            name = os.path.join(work, "a.tar.gz")
+            with tarfile.open(name, "w:gz") as tf:
+                for member, data in (("./arch/a/1.0-1/.bits-view.json", b"{}"), (path, meta)):
+                    info = tarfile.TarInfo(member)
+                    info.size = len(data)
+                    tf.addfile(info, io.BytesIO(data))
+            return name
+        rec = self._record(args, cachedTarball=tarball(b'{"build_id": "theirs", "bits_version": "0.9"}'))
+        self.assertEqual(rec["origin"], {"build_id": "theirs", "bits_version": "0.9"})
+        self.assertNotEqual(rec["build_id"], "theirs")                  # this run's record stays
+        for damaged in (tarball(b'{"build_id": "the'), tarball(b"[]"), tarball(b"{}", "./x/.meta.json"),
+                        os.path.join(work, "missing.tar.gz")):
+            self.assertNotIn("origin", self._record(args, cachedTarball=damaged))
+        self.assertNotIn("origin", self._record(args))                  # built here
 
     def test_cvmfs_layout_recorded_when_present(self):
         layout = {"cvmfs_dir": "/cvmfs/x", "install_dir": "arch",
@@ -166,7 +197,7 @@ class TestProvenanceRecord(unittest.TestCase):
         # `bits publish --release-view` keeps packages whose top-level architecture
         # is the build arch; noarch and toolchain packages must not drop out.
         import tempfile
-        from bits_helpers.view import collect_build_id_roots
+        from bits.view import collect_build_id_roots
         specs = {
             "a": _spec("a", runtime_requires=["s", "t"], full_runtime_requires=["s", "t"]),
             "s": _spec("s", architecture="share"),
@@ -227,8 +258,9 @@ class TestProvenanceRecord(unittest.TestCase):
         original = deepcopy(specs)
         expected = {"a": ["alpha", "beta", "plugin"], "alpha": ["base"],
                     "base": [], "beta": ["base"], "plugin": ["base"]}
-        with patch("bits_helpers.build.topological_sort", side_effect=AssertionError("must not sort")), \
-             patch("bits_helpers.deps._makefile_order", side_effect=AssertionError("must not sort")):
+        with patch("bits.build.package.topological_sort", create=True,
+                   side_effect=AssertionError("must not sort")), \
+             patch("bits.commands.deps._makefile_order", side_effect=AssertionError("must not sort")):
             graph = self._record_specs(specs)["dependency_graph"]
         self.assertEqual(json.dumps(graph), json.dumps(expected))
         self.assertEqual(specs, original)
@@ -241,7 +273,7 @@ class TestProvenanceRecord(unittest.TestCase):
 import json
 from types import SimpleNamespace
 from tests.test_provenance import _spec
-from bits_helpers.build import create_provenance_info
+from bits.build.package import create_provenance_info
 edges = {"a": ["z", "b"], "z": ["base"], "b": ["base"], "base": []}
 specs = {p: _spec(p, runtime_requires=set(edges[p])) for p in set(edges)}
 specs["a"]["runtime_requires"] = ["z", "b"]
@@ -287,6 +319,19 @@ for extra in (False, True):
             "dep": _spec("dep"),
         }
         self.assertEqual(self._record_specs(specs)["provenance"], "loose")
+
+
+class TestPipelineNames(unittest.TestCase):
+  """What a CI pipeline writes beside a build's BOMs is named for it."""
+
+  def test_prefix_and_back(self):
+    self.assertEqual(pv.pipeline_prefix(16389527), "p16389527-")
+    self.assertEqual(pv.leaf_pipeline("MANIFESTS/b/p16389527-sbom.cdx.json"), "16389527")
+    for k in ("MANIFESTS/b/sbom.cdx.json", "MANIFESTS/b/host-1.el9.json", "MANIFESTS/b/pz-x.json",
+              "MANIFESTS/p12-b/NOTICE"):
+      self.assertIsNone(pv.leaf_pipeline(k), k)
+    with self.assertRaises(ValueError):
+      pv.pipeline_prefix("x")
 
 
 class TestBuildIdFromManifest(unittest.TestCase):

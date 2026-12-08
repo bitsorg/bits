@@ -5,10 +5,8 @@ import os
 import tempfile
 
 import unittest
-import yaml
-import bits_helpers.utilities
-from bits_helpers.defaults import merge_dicts
-from bits_helpers.recipe import yamlLoad
+from bits.recipes.defaults import merge_dicts
+from bits.recipes.reader import yaml_load
 
 class TestYamlLoadIncludes(unittest.TestCase):
 
@@ -30,7 +28,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
 
     def test_basic_include(self):
         # Include one YAML file inside a defaults file
-        included = self._write("included.yaml", """
+        self._write("included.yaml", """
             b: 2
             """)
         main = r"""
@@ -42,17 +40,17 @@ class TestYamlLoadIncludes(unittest.TestCase):
             f.write(main)
 
         with open(os.path.join(self.dir, "main.yaml")) as f:
-            data = yamlLoad(f)
+            data = yaml_load(f)
 
         self.assertEqual(data["a"], 1)
         self.assertEqual(data["overrides"]["b"], 2)
 
     def test_nested_includes(self):
         # Include a yaml file that itself includes another yaml file in a defaults file
-        deep = self._write("deep.yaml", """
+        self._write("deep.yaml", """
             x: 42
             """)
-        inner = self._write("inner.yaml", r"""
+        self._write("inner.yaml", r"""
             nested: !include deep.yaml
             """)
         main = self._write("main.yaml", r"""
@@ -60,7 +58,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
             """)
 
         with open(main) as f:
-            data = yamlLoad(f)
+            data = yaml_load(f)
 
         self.assertEqual(data["root"]["nested"]["x"], 42)
 
@@ -74,7 +72,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
 
         with self.assertRaises(yaml.YAMLError) as ctx:
             with open(main) as f:
-                yamlLoad(f)
+                yaml_load(f)
         self.assertIn("nofile.yaml", str(ctx.exception))
 
     def test_relative_path_resolution(self):
@@ -89,12 +87,12 @@ class TestYamlLoadIncludes(unittest.TestCase):
             f.write("child: !include sub/child.yaml")
 
         with open(main) as f:
-            data = yamlLoad(f)
+            data = yaml_load(f)
 
         self.assertEqual(data["child"]["v"], 99)
 
     def test_order_preservation(self):
-        included = self._write("included.yaml", r"""
+        self._write("included.yaml", r"""
             x: 1
             y: 2
             """)
@@ -103,7 +101,7 @@ class TestYamlLoadIncludes(unittest.TestCase):
             """)
 
         with open(main) as f:
-            data = yamlLoad(f)
+            data = yaml_load(f)
 
         keys = list(data.keys())
         self.assertEqual(keys, ["x", "y"])

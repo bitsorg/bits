@@ -6,14 +6,14 @@ import os
 import os.path as path
 import tempfile
 import unittest
-from unittest.mock import call, patch, MagicMock  # In Python 3, mock is built-in
+from unittest.mock import call, patch  # In Python 3, mock is built-in
 from io import StringIO
 from collections import OrderedDict
 
-from bits_helpers.init import (
-    doInit,
-    doInitConfig,
-    parsePackagesDefinition,
+from bits.commands.init import (
+    bits_init,
+    init_config,
+    parse_packages_definition,
     _explicit_rc_keys,
 )
 
@@ -36,7 +36,7 @@ CLONE_EVERYTHING = [
 
 class InitTestCase(unittest.TestCase):
     def test_is_group_checkout(self) -> None:
-        from bits_helpers.init import is_group_checkout
+        from bits.commands.init import is_group_checkout
         self.assertTrue(is_group_checkout("stacks.bits"))
         self.assertTrue(is_group_checkout("stacks.bits@main"))
         self.assertFalse(is_group_checkout("zlib"))
@@ -44,38 +44,38 @@ class InitTestCase(unittest.TestCase):
         self.assertFalse(is_group_checkout(""))
 
     def test_packageDefinition(self) -> None:
-      self.assertEqual(parsePackagesDefinition("AliRoot@v5-08-16,AliPhysics@v5-08-16-01"),
+      self.assertEqual(parse_packages_definition("AliRoot@v5-08-16,AliPhysics@v5-08-16-01"),
                        [{'ver': 'v5-08-16', 'name': 'AliRoot'},
                         {'ver': 'v5-08-16-01', 'name': 'AliPhysics'}])
-      self.assertEqual(parsePackagesDefinition("AliRoot,AliPhysics@v5-08-16-01"),
+      self.assertEqual(parse_packages_definition("AliRoot,AliPhysics@v5-08-16-01"),
                        [{'ver': '', 'name': 'AliRoot'},
                         {'ver': 'v5-08-16-01', 'name': 'AliPhysics'}])
 
     @patch.dict(os.environ, {"BITS_BRANDING": "aliBuild"})
-    @patch("bits_helpers.init.banner")
-    @patch("bits_helpers.init.git")
-    @patch("bits_helpers.init.path")
+    @patch("bits.commands.init.banner")
+    @patch("bits.commands.init.git")
+    @patch("bits.commands.init.path")
     def test_alibuild_init_no_package_checks_out_recipes(self, mock_path, mock_git, _banner) -> None:
         # `aliBuild init` with no PACKAGE clones the alidist recipes and exits.
         mock_path.exists.return_value = False  # configDir not present yet
         args = Namespace(pkgname="", configDir="alidist", dryRun=False,
                          dist={"repo": "alisw/alidist", "ver": "master"})
-        doInit(args)
+        bits_init(args)
         mock_git.assert_called_once_with(
             ["clone", "--origin", "upstream", "https://github.com/alisw/alidist",
              "-b", "master", "alidist"])
 
-    @patch("bits_helpers.init.banner")
-    @patch("bits_helpers.init.git")
-    @patch("bits_helpers.init.path")
-    @patch("bits_helpers.repo_provider.resolve_registry_repo")
+    @patch("bits.commands.init.banner")
+    @patch("bits.commands.init.git")
+    @patch("bits.commands.init.path")
+    @patch("bits.recipes.repo_provider.resolve_registry_repo")
     def test_init_group_bits_checks_out_repo(self, mock_resolve, mock_path, mock_git, _banner) -> None:
         # `bits init alice.bits` resolves the group in the registry and clones it.
         mock_resolve.return_value = {"source": "bitsorg/alice.bits", "tag": "main"}
         mock_path.exists.return_value = False
         args = Namespace(pkgname="alice.bits", develPrefix=".", dryRun=False, workDir="sw",
                          referenceSources="sw/MIRROR")
-        doInit(args)
+        bits_init(args)
         dest = path.join(".", "alice.bits")
         mock_resolve.assert_called_once()
         # The registry is read in a scratch work dir, not in ./sw.
@@ -87,14 +87,14 @@ class InitTestCase(unittest.TestCase):
             ["clone", "--origin", "upstream",
              "https://github.com/bitsorg/alice.bits", "-b", "main", dest])
 
-    @patch("bits_helpers.init.git")
-    @patch("bits_helpers.init.os")
-    @patch("bits_helpers.init.path")
-    @patch("bits_helpers.init.getPackageList")
-    @patch("bits_helpers.init.parseDefaults")
-    @patch("bits_helpers.repo_provider.fetch_repo_providers_iteratively")
-    @patch("bits_helpers.repo_provider.load_always_on_providers")
-    @patch("bits_helpers.repo_provider.resolve_registry_repo")
+    @patch("bits.commands.init.git")
+    @patch("bits.commands.init.os")
+    @patch("bits.commands.init.path")
+    @patch("bits.commands.init.get_package_list")
+    @patch("bits.commands.init.parse_defaults")
+    @patch("bits.recipes.repo_provider.fetch_repo_providers_iteratively")
+    @patch("bits.recipes.repo_provider.load_always_on_providers")
+    @patch("bits.recipes.repo_provider.resolve_registry_repo")
     def test_package_init_seeds_group_requires(self, mock_resolve, mock_always, mock_fetch,
                                                mock_parsedefaults, mock_getpkglist,
                                                mock_path, _mock_os, _mock_git) -> None:
@@ -112,22 +112,22 @@ class InitTestCase(unittest.TestCase):
                          defaults=["release"], architecture="", dryRun=False,
                          workDir="sw", fetchRepos=False)
         with self.assertRaises(SystemExit):
-            doInit(args)
+            bits_init(args)
         seeded = mock_fetch.call_args.kwargs["packages"]
         self.assertIn("ROOT", seeded)
         self.assertIn("alidist.bits", seeded)
 
     @patch.dict(os.environ, {"BITS_BRANDING": ""})
-    @patch("bits_helpers.init.doInitConfig")
+    @patch("bits.commands.init.init_config")
     def test_plain_bits_init_no_package_writes_config(self, mock_cfg) -> None:
         # Plain `bits init` (not aliBuild) keeps the settings-writing behaviour.
         args = Namespace(pkgname="", configDir="alidist", dryRun=False, dist={})
-        doInit(args)
+        bits_init(args)
         mock_cfg.assert_called_once()
 
-    @patch("bits_helpers.init.info")
-    @patch("bits_helpers.init.path")
-    @patch("bits_helpers.init.os")
+    @patch("bits.commands.init.info")
+    @patch("bits.commands.init.path")
+    @patch("bits.commands.init.os")
     def test_doDryRunInit(self, mock_os, mock_path,  mock_info) -> None:
       fake_dist = {"repo": "alisw/alidist", "ver": "master"}
       args = Namespace(
@@ -142,18 +142,18 @@ class InitTestCase(unittest.TestCase):
         architecture = "slc7_x86-64",
         environment = {},
       )
-      self.assertRaises(SystemExit, doInit, args)
+      self.assertIsNone(bits_init(args))
       self.assertEqual(mock_info.mock_calls, [call('This will initialise local checkouts for %s\n--dry-run / -n specified. Doing nothing.', 'zlib,AliRoot')])
 
-    @patch("bits_helpers.init.banner")
-    @patch("bits_helpers.init.info")
-    @patch("bits_helpers.init.path")
-    @patch("bits_helpers.paths.exists")
-    @patch("bits_helpers.init.os")
-    @patch("bits_helpers.init.git")
-    @patch("bits_helpers.init.updateReferenceRepoSpec")
-    @patch("bits_helpers.recipe.open")
-    @patch("bits_helpers.init.readDefaults")
+    @patch("bits.commands.init.banner")
+    @patch("bits.commands.init.info")
+    @patch("bits.commands.init.path")
+    @patch("bits.paths.exists")
+    @patch("bits.commands.init.os")
+    @patch("bits.commands.init.git")
+    @patch("bits.commands.init.update_reference_repo_spec")
+    @patch("bits.recipes.reader.open")
+    @patch("bits.commands.init.read_defaults_with_variables")
     def test_doRealInit(self, mock_read_defaults, mock_open, mock_update_reference, mock_git, mock_os, mock_exists, mock_path,  mock_info, mock_banner) -> None:
       fake_dist = {"repo": "alisw/alidist", "ver": "master"}
       mock_open.side_effect = lambda x: {
@@ -182,7 +182,11 @@ class InitTestCase(unittest.TestCase):
         architecture = "slc7_x86-64",
         environment = {},
       )
-      doInit(args)
+      from bits.recipes.packages import get_package_list
+      with patch("bits.commands.init.get_package_list", wraps=get_package_list) as listing:
+        bits_init(args)
+      # The recipes are listed with the defaults' metadata, so generators get its variables.
+      self.assertEqual(listing.call_args.kwargs["defaults_meta"]["package"], "defaults-release")
       self.assertEqual(mock_git.mock_calls, CLONE_EVERYTHING)
       mock_path.exists.assert_has_calls([call('.'), call('/sw/MIRROR'), call('/alidist'), call('./AliRoot')])
 
@@ -190,13 +194,13 @@ class InitTestCase(unittest.TestCase):
       mock_git.reset_mock()
       mock_path.reset_mock()
       args.fetchRepos = True
-      doInit(args)
+      bits_init(args)
       self.assertEqual(mock_git.mock_calls, CLONE_EVERYTHING)
       mock_path.exists.assert_has_calls([call('.'), call('/sw/MIRROR'), call('/alidist'), call('./AliRoot')])
 
 
 def _cfg_args(**kwargs):
-    """Build a minimal Namespace for doInitConfig tests."""
+    """Build a minimal Namespace for init_config tests."""
     defaults = dict(
         pkgname="",
         dryRun=False,
@@ -213,6 +217,28 @@ def _cfg_args(**kwargs):
     )
     defaults.update(kwargs)
     return Namespace(**defaults)
+
+
+class InitFailureTest(unittest.TestCase):
+    """What stops `bits init` is a BitsError with its reason."""
+
+    def test_a_group_the_registry_does_not_have(self):
+        from bits.errors import BitsError
+        args = Namespace(pkgname="nosuch.bits", dryRun=False, develPrefix=".")
+        with patch("bits.recipes.repo_provider.resolve_registry_repo", return_value=None), \
+             self.assertRaisesRegex(BitsError, "cannot resolve nosuch.bits in the provider registry"):
+            bits_init(args)
+
+    def test_a_directory_that_cannot_be_made(self):
+        from bits.errors import BitsError
+        with tempfile.TemporaryDirectory() as d:
+            blocker = os.path.join(d, "file")
+            open(blocker, "w").close()
+            args = Namespace(pkgname="zlib", dryRun=False, dist={"repo": "a/b", "ver": "m"},
+                             develPrefix=os.path.join(blocker, "sub"), referenceSources=d)
+            with self.assertRaises(BitsError) as failed:
+                bits_init(args)
+            self.assertIn(blocker, failed.exception.message)
 
 
 class ExplicitRcKeysTest(unittest.TestCase):
@@ -252,36 +278,33 @@ class ExplicitRcKeysTest(unittest.TestCase):
 
 
 class ConfigModeDispatchTest(unittest.TestCase):
-    """doInit() dispatches to doInitConfig when no PACKAGE is given."""
+    """bits_init() dispatches to init_config when no PACKAGE is given."""
 
-    @patch("bits_helpers.init.doInitConfig")
+    @patch("bits.commands.init.init_config")
     def test_no_package_calls_config(self, mock_cfg):
-        """doInit with empty pkgname must delegate to doInitConfig."""
+        """bits_init with empty pkgname must delegate to init_config."""
         args = _cfg_args(pkgname="", _init_explicit=set())
-        doInit(args)
+        bits_init(args)
         mock_cfg.assert_called_once_with(args)
 
-    @patch("bits_helpers.init.doInitConfig")
+    @patch("bits.commands.init.init_config")
     def test_with_package_does_not_call_config(self, mock_cfg):
-        """doInit with a PACKAGE name must NOT call doInitConfig."""
+        """bits_init with a PACKAGE name must NOT call init_config."""
         # We patch everything that the clone path needs so it doesn't blow up.
         args = _cfg_args(
             pkgname="AliRoot",
             dist={"repo": "alisw/alidist", "ver": "master"},
             dryRun=True,
         )
-        try:
-            doInit(args)
-        except SystemExit:
-            pass
+        bits_init(args)
         mock_cfg.assert_not_called()
 
 
 class ConfigModeWriteTest(unittest.TestCase):
-    """doInitConfig() records a bits use (.bitsuse) profile."""
+    """init_config() records a bits use (.bitsuse) profile."""
 
     def setUp(self):
-        from bits_helpers import bits_use
+        from bits.commands import use as bits_use
         self._bu = bits_use
         self._cwd0 = os.getcwd()
         self._tmpdir = tempfile.mkdtemp()
@@ -302,34 +325,34 @@ class ConfigModeWriteTest(unittest.TestCase):
         return self._bu.read_all(self._bu._read_path())
 
     def test_remote_store_goes_to_build(self):
-        doInitConfig(_cfg_args(initRemoteStore="https://store.example.com",
+        init_config(_cfg_args(initRemoteStore="https://store.example.com",
                                _init_explicit={"remote_store"}))
         self.assertEqual(self._profile().get("build"),
                          ["--remote-store", "https://store.example.com"])
 
     def test_write_store_goes_to_build(self):
-        doInitConfig(_cfg_args(initWriteStore="b3://mybucket/store",
+        init_config(_cfg_args(initWriteStore="b3://mybucket/store",
                                _init_explicit={"write_store"}))
         self.assertEqual(self._profile().get("build"),
                          ["--write-store", "b3://mybucket/store"])
 
     def test_architecture_goes_to_common(self):
-        doInitConfig(_cfg_args(architecture="slc9_x86-64", _init_explicit={"a"}))
+        init_config(_cfg_args(architecture="slc9_x86-64", _init_explicit={"a"}))
         self.assertEqual(self._profile().get("common"),
                          ["--architecture", "slc9_x86-64"])
 
     def test_work_dir_goes_to_build(self):
-        doInitConfig(_cfg_args(workDir="/opt/sw", _init_explicit={"w"}))
+        init_config(_cfg_args(workDir="/opt/sw", _init_explicit={"w"}))
         self.assertEqual(self._profile().get("build"), ["--work-dir", "/opt/sw"])
 
     def test_defaults_go_to_common_joined_with_double_colon(self):
-        doInitConfig(_cfg_args(defaults=["release", "myproject"],
+        init_config(_cfg_args(defaults=["release", "myproject"],
                                _init_explicit={"defaults"}))
         self.assertEqual(self._profile().get("common"),
                          ["--defaults", "release::myproject"])
 
     def test_only_explicit_keys_saved(self):
-        doInitConfig(_cfg_args(initRemoteStore="https://store.example.com",
+        init_config(_cfg_args(initRemoteStore="https://store.example.com",
                                workDir="/opt/sw",
                                _init_explicit={"remote_store"}))
         build = self._profile().get("build", [])
@@ -337,7 +360,7 @@ class ConfigModeWriteTest(unittest.TestCase):
         self.assertNotIn("--work-dir", build)
 
     def test_common_and_build_together(self):
-        doInitConfig(_cfg_args(architecture="slc9_x86-64",
+        init_config(_cfg_args(architecture="slc9_x86-64",
                                initRemoteStore="https://store.example.com",
                                _init_explicit={"a", "remote_store"}))
         prof = self._profile()
@@ -346,25 +369,25 @@ class ConfigModeWriteTest(unittest.TestCase):
                          ["--remote-store", "https://store.example.com"])
 
     def test_common_keeps_the_other_of_architecture_and_defaults(self):
-        doInitConfig(_cfg_args(architecture="x86_64-el9", _init_explicit={"a"}))
-        doInitConfig(_cfg_args(defaults=["release", "gcc14", "opt"], _init_explicit={"defaults"}))
+        init_config(_cfg_args(architecture="x86_64-el9", _init_explicit={"a"}))
+        init_config(_cfg_args(defaults=["release", "gcc14", "opt"], _init_explicit={"defaults"}))
         self.assertEqual(self._profile().get("common"),
                          ["--architecture", "x86_64-el9", "--defaults", "release::gcc14::opt"])
-        doInitConfig(_cfg_args(architecture="aarch64-el9", _init_explicit={"a"}))
+        init_config(_cfg_args(architecture="aarch64-el9", _init_explicit={"a"}))
         self.assertEqual(self._profile().get("common"),
                          ["--defaults", "release::gcc14::opt", "--architecture", "aarch64-el9"])
 
     def test_organisation_is_env_only_not_saved(self):
-        doInitConfig(_cfg_args(organisation="MYORG", _init_explicit={"organisation"}))
+        init_config(_cfg_args(organisation="MYORG", _init_explicit={"organisation"}))
         self.assertEqual(self._profile(), {})
 
     def test_providers_is_env_only_not_saved(self):
-        doInitConfig(_cfg_args(providers="https://x/bits-providers",
+        init_config(_cfg_args(providers="https://x/bits-providers",
                                _init_explicit={"providers"}))
         self.assertEqual(self._profile(), {})
 
     def test_dry_run_writes_nothing(self):
-        doInitConfig(_cfg_args(initRemoteStore="https://x", dryRun=True,
+        init_config(_cfg_args(initRemoteStore="https://x", dryRun=True,
                                _init_explicit={"remote_store"}))
         self.assertIsNone(self._bu._read_path())
 

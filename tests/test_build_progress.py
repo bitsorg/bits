@@ -10,11 +10,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers import build
-from bits_helpers.build_progress import BuildProgress, package_info, package_label, set_package_progress
-from bits_helpers.cmd import execute
-from bits_helpers.download import download
-from bits_helpers.workarea import checkout_sources
+from bits.build import run as build
+from bits.build.progress import BuildProgress, package_info, package_label, set_package_progress
+from bits.cmd import execute
+from bits.build.download import download
+from bits.build.workarea import checkout_sources
 
 
 class BuildProgressTest(unittest.TestCase):
@@ -26,7 +26,7 @@ class BuildProgressTest(unittest.TestCase):
         self.assertNotIn("_build_progress", specs["defaults-release"])
         self.assertNotIn("_build_progress", specs["Main"])
 
-    @patch("bits_helpers.build_progress.sys.stdout.isatty", return_value=False)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=False)
     def test_redirected_command_reports_stages_without_compiler_noise(self, _tty):
         messages = []
         progress = BuildProgress("[3/16] Python@3.13.11", "Building", emit=messages.append)
@@ -47,11 +47,11 @@ class BuildProgressTest(unittest.TestCase):
             "==> [3/16] Python@3.13.11: done",
         ])
 
-    @patch("bits_helpers.log.logger.isEnabledFor", return_value=False)
-    @patch("bits_helpers.build_progress.sys.stdout.isatty", return_value=True)
+    @patch("bits.log.logger.isEnabledFor", return_value=False)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=True)
     def test_terminal_stage_changes_reset_compiler_percentage(self, _tty, _debug):
         output = StringIO()
-        with patch("bits_helpers.log.sys.stderr", output):
+        with patch("bits.log.sys.stderr", output):
             progress = BuildProgress("[1/2] A@1", "Compiling")
             progress("%s", "bits:stage:recipe")
             progress.display.lasttime -= 1
@@ -66,7 +66,7 @@ class BuildProgressTest(unittest.TestCase):
         # the line ends cleared: no spaces left where the spinner was
         self.assertIn(": \033[32mdone\033[m\033[K\n", output.getvalue())
 
-    @patch("bits_helpers.build_progress.sys.stdout.isatty", return_value=True)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=True)
     def test_parallel_output_is_labeled_and_does_not_use_spinners(self, _tty):
         messages = []
 
@@ -83,9 +83,9 @@ class BuildProgressTest(unittest.TestCase):
             self.assertEqual(len([m for m in messages if m.startswith("==> [{}/8]".format(i))]), 3)
         self.assertFalse(any("\033" in m for m in messages))
 
-    @patch("bits_helpers.build_progress.logger.isEnabledFor", return_value=True)
-    @patch("bits_helpers.build_progress.sys.stdout.isatty", return_value=True)
-    @patch("bits_helpers.build_progress.debug")
+    @patch("bits.build.progress.logger.isEnabledFor", return_value=True)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=True)
+    @patch("bits.build.progress.debug")
     def test_debug_retains_build_output_and_ignores_traced_markers(self, debug, _tty, _enabled):
         messages = []
         progress = BuildProgress("A@1", "Compiling", emit=messages.append)
@@ -97,7 +97,7 @@ class BuildProgressTest(unittest.TestCase):
         progress("%s", "bits:stage:package")
         self.assertEqual(messages[-1], "==> A@1: Installing")
 
-    @patch("bits_helpers.build_progress.sys.stdout.isatty", return_value=False)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=False)
     def test_failure_is_visible_even_without_subprocess_output(self, _tty):
         messages = []
         progress = BuildProgress("[2/3] A@1", "Compiling", emit=messages.append)
@@ -105,22 +105,22 @@ class BuildProgressTest(unittest.TestCase):
         progress.end(error=True)
         self.assertEqual(messages, ["==> [2/3] A@1: Compiling", "==> [2/3] A@1: failed"])
 
-    @patch("bits_helpers.build_progress.sys.stdout.isatty", return_value=False)
+    @patch("bits.build.progress.sys.stdout.isatty", return_value=False)
     def test_run_build_reports_cached_archive_and_store_sync(self, _tty):
         spec = {"package": "A", "version": "1", "revision": "1", "hash": "a" * 40,
                 "is_devel_pkg": False, "requires": [], "_build_progress": (2, 3)}
         args = Namespace(builders=1, debug=False, resourceMonitoring=False,
                          workDir="/sw", architecture="slc7_x86-64")
-        helper = Namespace(remoteStore="b3://cache", writeStore="b3://cache")
+        helper = Namespace(remote_store="b3://cache", write_store="b3://cache")
         messages = []
         with patch.object(build, "info", messages.append), \
-             patch.object(build, "execute", side_effect=lambda cmd, printer: execute(cmd, printer=printer)), \
-             patch.object(build, "doFinalSync") as sync, \
-             patch.object(build, "detectArch", return_value="slc7_x86-64"), \
+             patch.object(build, "execute", side_effect=lambda cmd, printer, **kw: execute(cmd, printer=printer, **kw)), \
+             patch.object(build, "final_sync") as sync, \
+             patch("bits.build.failure.detect_host_arch", return_value="slc7_x86-64"), \
              patch.dict("os.environ", {"BITS_DIST_HASH": "0" * 40}), \
-             patch("bits_helpers.monitor.note_build"), \
-             patch("bits_helpers.progress.tick"):
-            build.runBuildCommand(None, "A", {"A": spec}, args,
+             patch("bits.monitoring.host.note_build"), \
+             patch("bits.monitoring.commit_status.tick"):
+            build.run_build_command(None, "A", {"A": spec}, args,
                                   ["/bin/bash", "-c", "echo bits:stage:unpack"],
                                   "/cache/A.tar.gz", "/specs/A", "/sw", helper)
         sync.assert_called_once()
@@ -190,7 +190,7 @@ class BuildProgressTest(unittest.TestCase):
 
 class PackageLineTest(unittest.TestCase):
     def test_package_lines_align_with_the_stage_lines(self):
-        with patch("bits_helpers.build_progress.info") as log:
+        with patch("bits.build.progress.info") as log:
             package_info("%s: Fetching sources from %s", "[3/16] demo@1", "a.tar.gz")
         log.assert_called_once_with("==> %s: Fetching sources from %s", "[3/16] demo@1", "a.tar.gz")
 
@@ -199,40 +199,113 @@ class SourceProgressTest(unittest.TestCase):
     def test_archive_origin_reports_upstream_store_fallback_and_local_cache(self):
         url = "https://example.com/demo-1.tar.gz"
         messages = []
-        helper = Namespace(remoteStore="b3://cache", fetch_source=lambda *args: False,
+        helper = Namespace(remote_store="b3://cache", fetch_source_from=lambda *args: False,
                            upload_source=lambda *args: None)
 
         def fetch(source, directory, work_dir):
             Path(directory, "demo-1.tar.gz").write_bytes(b"source archive")
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.dict("bits_helpers.download.downloadHandlers", {"https": fetch}):
+             patch.dict("bits.build.download.DOWNLOAD_HANDLERS", {"https": fetch}):
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
-            self.assertEqual(messages[:2], ["b3://cache (source: {})".format(url), url])
-            self.assertTrue(messages[2].startswith("local cache " + tmp))
-            self.assertTrue(messages[2].endswith("(source: {})".format(url)))
+            self.assertEqual(messages[0], "{} (not found in store b3://cache)".format(url))
+            self.assertEqual(len(messages), 2)
+            self.assertTrue(messages[1].startswith("local cache " + tmp))
+            self.assertTrue(messages[1].endswith("(source: {})".format(url)))
 
     def test_store_hit_does_not_report_upstream_download(self):
         url = "https://example.com/demo-1.tar.gz"
         messages = []
 
-        def fetch(url_hash, filename, directory):
+        def fetch(url_hash, filename, directory, source):
             Path(directory, filename).write_bytes(b"cached source archive")
 
-        helper = Namespace(remoteStore="https://cache.example.com", fetch_source=fetch)
+        helper = Namespace(remote_store="https://cache.example.com", fetch_source_from=fetch)
         with tempfile.TemporaryDirectory() as tmp:
             download(url, None, tmp, sync_helper=helper, progress=messages.append)
-        self.assertEqual(messages, ["https://cache.example.com (source: {})".format(url)])
+        self.assertEqual(messages, ["store https://cache.example.com (source: {})".format(url)])
+
+    def test_store_line_names_the_store_that_had_the_archive(self):
+        from bits.store.sync import SourceStoreSync
+        url = "https://example.com/demo-1.tar.gz"
+
+        def fetch(url_hash, filename, directory, source):
+            Path(directory, filename).write_bytes(b"cached source archive")
+            return True
+
+        def upstream(source, directory, work_dir):
+            Path(directory, "demo-1.tar.gz").write_bytes(b"source archive")
+
+        missing = Namespace(base="https://sources.example.com", fetch=lambda *args: False)
+        having = Namespace(base="https://sources.example.com", fetch=fetch)
+        no_copy = Namespace(remote_store="cache", fetch_source_from=lambda *args: False,
+                            upload_source=lambda *args: None)
+        for sources_store, inner, want in (
+                (having, no_copy, "store https://sources.example.com (source: {})".format(url)),
+                (missing, Namespace(remote_store="cache", fetch_source_from=fetch),
+                 "store cache (source: {})".format(url)),
+                (missing, no_copy,
+                 "{} (not found in stores https://sources.example.com, cache)".format(url))):
+            messages = []
+            with tempfile.TemporaryDirectory() as tmp, \
+                 patch.dict("bits.build.download.DOWNLOAD_HANDLERS", {"https": upstream}):
+                download(url, None, tmp, sync_helper=SourceStoreSync(inner, sources_store),
+                         progress=messages.append)
+            self.assertEqual(messages, [want])
+
+    def test_archive_without_a_store_reports_its_url(self):
+        url = "https://example.com/demo-1.tar.gz"
+        messages = []
+
+        def fetch(source, directory, work_dir):
+            Path(directory, "demo-1.tar.gz").write_bytes(b"source archive")
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict("bits.build.download.DOWNLOAD_HANDLERS", {"https": fetch}):
+            download(url, None, tmp, progress=messages.append)
+        self.assertEqual(messages, [url])
+
+    def test_an_unnamed_hit_from_a_chain_is_not_named_as_all_the_stores(self):
+        # NEGATIVE CONTROL: a helper that says only True, with a multi-store chain,
+        # must not have every store named as the one that had the archive.
+        url = "https://example.com/demo-1.tar.gz"
+        messages = []
+
+        def fetch(url_hash, filename, directory, source):
+            Path(directory, filename).write_bytes(b"cached source archive")
+            return True
+
+        helper = Namespace(remote_store="a,b", fetch_source_from=fetch)
+        with tempfile.TemporaryDirectory() as tmp:
+            download(url, None, tmp, sync_helper=helper, progress=messages.append)
+        self.assertEqual(messages, ["store (unnamed) (source: {})".format(url)])
+
+    def test_prefetch_logs_where_it_fetched_at_debug_not_as_fetching_sources(self):
+        spec = {"package": "demo", "version": "1", "hash": "ab12", "is_devel_pkg": True,
+                "sources": ["https://example.com/demo-1.tar.gz"], "_build_progress": (3, 16)}
+
+        def fetch(url, dest, work_dir, **kwargs):
+            kwargs["progress"]("store cache (source: {})".format(url))
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("bits.build.download.download", side_effect=fetch), \
+             patch("bits.store.sync.source_sync_for", side_effect=lambda s, h: h), \
+             patch("bits.build.run.package_info") as info_log, \
+             patch("bits.build.run.debug") as debug_log:
+            build._prefetch_package(spec, None, tmp, "slc9_x86-64")
+        debug_log.assert_any_call("%s: prefetched sources from %s", "[3/16] demo@1",
+                                  "store cache (source: https://example.com/demo-1.tar.gz)")
+        self.assertFalse(any("Fetching sources" in str(c) for c in info_log.call_args_list))
 
     def test_git_checkout_reports_package_url_and_ref(self):
-        from bits_helpers.git import Git
+        from bits.scm.git import Git
         spec = {"package": "demo", "version": "1", "source": "https://example.com/demo.git",
                 "scm": Git(), "tag": "v1", "commit_hash": "v1", "is_devel_pkg": False,
                 "_build_progress": (3, 16)}
         with tempfile.TemporaryDirectory() as tmp, \
-             patch("bits_helpers.workarea.logged_scm"), \
-             patch("bits_helpers.workarea.package_info") as log:
+             patch("bits.build.workarea.logged_scm"), \
+             patch("bits.build.workarea.package_info") as log:
             checkout_sources(spec, tmp, tmp, False)
         log.assert_called_once_with("%s: Fetching sources from %s", "[3/16] demo@1",
                                     "https://example.com/demo.git (ref: v1)")
@@ -247,8 +320,8 @@ class SourceProgressTest(unittest.TestCase):
             kwargs["progress"](url)
 
         with tempfile.TemporaryDirectory() as tmp, \
-             patch("bits_helpers.workarea.download", side_effect=fetch), \
-             patch("bits_helpers.workarea.package_info") as log:
+             patch("bits.build.workarea.download", side_effect=fetch), \
+             patch("bits.build.workarea.package_info") as log:
             checkout_sources(spec, tmp, tmp, False, architecture="slc7_x86-64")
         log.assert_called_once_with("%s: Fetching sources from %s", "[3/16] demo@1",
                                     "https://example.com/demo-1.tar.gz")

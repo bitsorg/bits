@@ -7,6 +7,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from console_backend import authz, config, main
+from bearer_sessions import BearerSessions
 
 
 def _configure(policy_text):
@@ -14,7 +15,7 @@ def _configure(policy_text):
         "GITLAB_API_URL": "https://gitlab.example/api/v4",
         "BITS_ADMINS_POLICY": policy_text,
     })
-    main.identity.verify_gitlab_token = lambda a, t, *x, **k: t or None
+    main.sessions = BearerSessions()
 
 
 class TestAuthzUnit(unittest.TestCase):

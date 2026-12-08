@@ -1,14 +1,14 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers/view_cmd.py (interactive view-env collapse)."""
+"""Tests for src/bits/commands/view.py (interactive view-env collapse)."""
 
 import json
 import os
 import tempfile
 import unittest
 
-from bits_helpers import view_cmd
+from bits.commands import view as view_cmd
 
 
 def _pkg(prefix, files):

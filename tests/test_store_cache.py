@@ -1,4 +1,4 @@
-"""Tests for the plan's cache of store listings (bits_helpers/store_cache.py)."""
+"""Tests for the plan's cache of store listings (src/bits/store/cache.py)."""
 import json
 import os
 import tempfile
@@ -7,7 +7,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bits_helpers import plan, store_cache
+from bits import plan
+from bits.store import cache as store_cache
 
 ARCH = "x86_64-el9-gcc14-opt"
 
@@ -65,7 +66,7 @@ class StoreCacheTest(unittest.TestCase):
     self.assertIsNone(store_cache.StoreCache(self.tmp.name, "s").get(ARCH, "h1"))
 
   def test_store_id(self):
-    multi = SimpleNamespace(readers=[SimpleNamespace(remoteStore="a"), SimpleNamespace(remoteStore="b")])
+    multi = SimpleNamespace(readers=[SimpleNamespace(remote_store="a"), SimpleNamespace(remote_store="b")])
     self.assertEqual(store_cache.store_id(multi), "a|b")
     self.assertEqual(store_cache.store_id(SimpleNamespace()), "")
 
@@ -123,7 +124,7 @@ class RoundsTest(unittest.TestCase):
     tmp = tempfile.TemporaryDirectory()
     self.addCleanup(tmp.cleanup)
 
-    def hashes(p, specs, considerRelocation=False):
+    def hashes(p, specs, consider_relocation=False):
       s = specs[p]
       if "remote_revision_hash" in s:
         return
@@ -140,13 +141,13 @@ class RoundsTest(unittest.TestCase):
       def list_store_tarballs(self, arch, h):
         calls.append((h, threading.current_thread() is threading.main_thread()))
         return ["curl-1-1.%s.tar.gz" % arch] if h.startswith("in-curl-") else []
-    from bits_helpers.sync import RemoteSync
+    from bits.store.sync import RemoteSync
     store = type("S", (Store, RemoteSync), {})()
-    store.remoteStore = "b3://store"
+    store.remote_store = "b3://store"
     args = SimpleNamespace(defaults=["release"], architecture=ARCH)
     cfg = SimpleNamespace(require_signed_reuse=False, fetch_build_requires=False)
-    with patch("bits_helpers.build.storeHook"), \
-         patch("bits_helpers.hashing.storeHashes", hashes), \
+    with patch("bits.build.run.store_hook"), \
+         patch("bits.hashing.store_hashes", hashes), \
          patch.object(plan, "_overlay_predicate", lambda cfg: None):
       states, _, _ = plan.plan(["zlib", "curl"], specs, args, tmp.name, store, "slc9", cfg, None)
     self.assertEqual(states, {"zlib": plan.BUILD, "curl": plan.REMOTE})
@@ -162,8 +163,8 @@ class RoundsTest(unittest.TestCase):
     cfg.require_signed_reuse = True
     for run in (1, 2):
       del calls[:]
-      with patch("bits_helpers.build.storeHook"), \
-           patch("bits_helpers.hashing.storeHashes", hashes), \
+      with patch("bits.build.run.store_hook"), \
+           patch("bits.hashing.store_hashes", hashes), \
            patch.object(plan, "_overlay_predicate", lambda cfg: None):
         states, _, _ = plan.plan(["zlib", "curl"], specs, args, tmp.name, store, "slc9", cfg,
                                  lambda: trusted)

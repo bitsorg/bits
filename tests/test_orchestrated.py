@@ -9,9 +9,12 @@ import shutil
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from bits_helpers import certify, compliance, orchestrated, publish, stale_boms
+from bits.commands import certify as certify_cmd, sign as sign_cmd
+from bits.store import stale_boms
+from bits.compliance import audit as compliance
+from bits.trust import orchestrated
 
 MARKER = {"issuer": "bits-orchestrator/bkt", "manifests": "MANIFESTS/common-manifest",
           "since": "2026-10-20T08:00:00Z"}
@@ -71,6 +74,18 @@ class ReadTest(unittest.TestCase):
     def test_a_store_that_is_not_s3_has_no_orchestrator(self):
         self.assertIsNone(orchestrated.for_store("rsync://host/path"))
 
+    def test_through_bits_store_the_marker_by_name(self):
+        from bits.store import bits_store_sync as bss
+        url = "bits-store+https://bits.example:8444/store"
+        with patch.object(bss.BitsStoreSync, "get_key", return_value=None) as get:
+            self.assertIsNone(orchestrated.for_store(url + "::rw"))
+        self.assertEqual(get.call_args[0][0], orchestrated.MARKER)
+        with patch.object(bss.BitsStoreSync, "get_key", return_value=b'{"issuer": "o", "since": "s"}'):
+            self.assertEqual(orchestrated.for_store(url)["issuer"], "o")
+        with patch.object(bss.BitsStoreSync, "get_key", side_effect=bss.StoreWriteError("down")):
+            with self.assertRaises(orchestrated.Unknown):
+                orchestrated.for_store(url)
+
 
 class ConsoleTest(unittest.TestCase):
 
@@ -98,9 +113,13 @@ class ConsoleTest(unittest.TestCase):
         with self.assertRaisesRegex(orchestrated.RequestError, "403.*not an admin"):
             self.console.decertify("lcg", "b1")
 
+    def test_settle_without_an_id_returns_the_action(self):
+        for action in ({"state": "approved"}, {"id": None, "state": "approved"}):
+            self.assertEqual(self.console.settle(action), action)
+
     def test_settle_follows_the_action(self):
         self.answers = [(200, {"id": 7, "state": "running"}), (200, {"id": 7, "state": "done"})]
-        with patch("bits_helpers.orchestrated.time.sleep"):
+        with patch("bits.trust.orchestrated.time.sleep"):
             a = self.console.settle({"id": 7, "state": "approved"})
         self.assertEqual(a["state"], "done")
         self.assertEqual(self.calls[-1][0], "https://console.example/ops/actions/7")
@@ -146,7 +165,7 @@ class ConsoleTest(unittest.TestCase):
                 pass
         srv = http.server.HTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=srv.handle_request, daemon=True).start()
-        from bits_helpers import sign_console
+        from bits.trust import sign_console
         code, _ = sign_console._json_call("http://127.0.0.1:%d/ops/x" % srv.server_port,
                                           bearer="tok")
         srv.server_close()
@@ -163,56 +182,77 @@ class CertifyTest(unittest.TestCase):
     def args(self, **over):
         base = dict(fromManifest="latest", dryRun=False, workDir="/tmp/sw", architecture="el9",
                     publishStore="https://s3.example/bkt", certifyGroup="lcg",
-                    manifestsRemote=None, certifyRef=None, gitlabToken=None,
                     approval="passkey", console="https://c", consoleCafile=None,
-                    consoleInsecure=False, certifier=None)
+                    consoleInsecure=False)
         base.update(over)
         return SimpleNamespace(**base)
 
-    def run_certify(self, marker, **over):
+    def run_certify(self, marker, up=None, **over):
         bom = [("el9", {"build_id": "bid", "packages": []})]
-        with patch.object(publish, "_orchestrator_marker", return_value=marker), \
-             patch.object(publish, "_publish_from_manifest", return_value=("bid", bom, {})), \
-             patch.object(publish, "_submit_certification_mr") as mr, \
-             patch("bits_helpers.forge.resolve_gitlab_token", return_value=None), \
-             patch("bits_helpers.sign_console.preapprove_via_console") as pre:
-            publish.doCertify(self.args(**over), _Parser())
-        return pre, mr
+        up = up or MagicMock(return_value=("bid", bom, {}))
+        with patch.object(certify_cmd, "_orchestrator_marker", return_value=marker), \
+             patch.object(certify_cmd, "_publish_from_manifest", up), \
+             patch("bits.trust.sign_console.preapprove_via_console") as pre:
+            certify_cmd.bits_certify(self.args(**over), _Parser())
+        return pre, up
 
-    def test_the_preapproval_is_the_end_no_token_no_mr(self):
-        pre, mr = self.run_certify(MARKER)
+    def test_the_preapproval_is_the_end(self):
+        pre, up = self.run_certify(MARKER)
         pre.assert_called_once()
-        mr.assert_not_called()
+        up.assert_called_once()
 
     def test_approval_none_only_publishes(self):
-        pre, mr = self.run_certify(MARKER, approval="none")
+        pre, up = self.run_certify(MARKER, approval="none")
         pre.assert_not_called()
-        mr.assert_not_called()
+        up.assert_called_once()
 
-    def test_unmarked_still_needs_the_token_for_the_mr(self):
-        with self.assertRaises(_Parser.Error):
-            self.run_certify(None)
+    def test_unmarked_is_refused_before_uploading(self):
+        for dry in (False, True):
+            up = MagicMock()
+            with self.assertRaisesRegex(_Parser.Error, "merge request is retired"):
+                self.run_certify(None, up=up, dryRun=dry)
+            up.assert_not_called()
 
-    def test_a_store_that_cannot_say_is_certified_through_an_mr(self):
-        with patch("bits_helpers.orchestrated.for_store",
+    def test_a_store_that_cannot_say_has_no_marker(self):
+        with patch("bits.trust.orchestrated.for_store",
                    side_effect=orchestrated.Unknown("cannot read")), \
-             patch.object(publish, "warning") as warn:
-            self.assertIsNone(publish._orchestrator_marker("b3://bkt", "/tmp/sw", "el9"))
-        self.assertIn("merge request", warn.call_args[0][0])
+             patch.object(certify_cmd, "warning") as warn:
+            self.assertIsNone(certify_cmd._orchestrator_marker("b3://bkt", "/tmp/sw", "el9"))
+        self.assertIn("cannot read", str(warn.call_args[0][1]))
+
+    def test_the_retired_options_still_parse(self):
+        from bits.args import parse_args
+        with patch("bits.log.warning") as warn, \
+             patch("sys.argv", ["bits", "certify", "--gitlab-token", "t", "--certifier", "me",
+                                "--manifests-remote", "git@h:p", "--ref", "main"]):
+            args, _parser = parse_args()
+        self.assertEqual(warn.call_count, 4)
+        self.assertFalse(hasattr(args, "gitlabToken"))
+        with patch("bits.log.warning") as warn, \
+             patch("sys.argv", ["bits", "compliance", "--gitlab-token", "t"]):
+            args, _parser = parse_args()
+        self.assertIn("bits login", warn.call_args[0][2])
+        self.assertFalse(hasattr(args, "gitlabToken"))
+        with patch("bits.log.warning") as warn, \
+             patch("sys.argv", ["bits", "sign", "m.json", "-o", "x", "--sign-via-service",
+                                "--sign-service-url", "https://x", "--build-id", "7"]):
+            args, _parser = parse_args()
+        self.assertEqual(warn.call_count, 3)
+        self.assertFalse(hasattr(args, "signViaService") or hasattr(args, "buildId"))
 
 
 class SignTest(unittest.TestCase):
 
     def test_sign_refuses_a_store_the_orchestrator_signs(self):
-        with patch("bits_helpers.orchestrated.for_store", return_value=MARKER):
+        with patch("bits.trust.orchestrated.for_store", return_value=MARKER):
             with self.assertRaisesRegex(_Parser.Error, "bits-orchestrator/bkt signs"):
-                certify._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())
+                sign_cmd._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())
 
     def test_sign_refuses_a_store_that_cannot_say(self):
-        with patch("bits_helpers.orchestrated.for_store",
+        with patch("bits.trust.orchestrated.for_store",
                    side_effect=orchestrated.Unknown("x")):
             with self.assertRaisesRegex(_Parser.Error, "cannot tell"):
-                certify._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())
+                sign_cmd._refuse_orchestrated("b3://bkt", "/tmp/sw", "el9", _Parser())
 
 
 class EnforceTest(unittest.TestCase):
@@ -342,6 +382,38 @@ class StaleBomTargetsTest(unittest.TestCase):
                                                          "/c/manifests/lcg/b1.el9.y.json"]})
         self.assertEqual(bad, ["/c/elsewhere/b1.json", "/c/manifests/lcg/empty.json",
                                "/c/manifests/lcg/noid.json"])
+
+
+
+class ConsoleSessionTest(unittest.TestCase):
+    """The CLI's credential to the console: the bits login session, while it lasts."""
+
+    def test_the_session_only(self):
+        import time
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "console-session")
+
+        def write(expires):
+            with open(path, "w") as fh:
+                json.dump({"console": "https://bits.cern.ch/", "session": "s1",
+                           "expires": expires}, fh)
+        with patch.object(orchestrated, "SESSION_FILE", path):
+            write(time.time() + 3600)
+            self.assertEqual(orchestrated.console_session("https://bits.cern.ch", path), "s1")
+            self.assertEqual(orchestrated.console_session("https://bits.cern.ch"), "s1")
+            self.assertIsNone(orchestrated.console_session("https://other.example"))
+            write(time.time() - 1)                             # expired
+            self.assertIsNone(orchestrated.console_session("https://bits.cern.ch"))
+            with open(path, "w") as fh:
+                fh.write("not json")
+            self.assertIsNone(orchestrated.console_session("https://bits.cern.ch", path))
+
+    def test_a_refusal_says_to_run_bits_login(self):
+        console = orchestrated.Console("https://bits.cern.ch", "s1")
+        console._call = lambda url, obj, bearer: (401, {"detail": "not authenticated"})
+        with self.assertRaisesRegex(orchestrated.RequestError, "session .*run bits login"):
+            console.groups()
 
 
 if __name__ == "__main__":

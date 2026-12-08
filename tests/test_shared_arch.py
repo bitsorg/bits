@@ -11,11 +11,10 @@ Covers:
 """
 
 import unittest
-from unittest.mock import patch
 
-from bits_helpers.arch import effective_arch, SHARED_ARCH
-from bits_helpers.build import _pkg_install_path
-from bits_helpers.initdotsh import generate_initdotsh
+from bits.arch import effective_arch, SHARED_ARCH
+from bits.build.run import _pkg_install_path
+from bits.build.initdotsh import generate_initdotsh
 
 
 # ---------------------------------------------------------------------------
@@ -138,7 +137,7 @@ class TestGenerateInitdotshShared(unittest.TestCase):
     def test_shared_dep_uses_literal_shared_prefix(self):
         specs = self._make_specs(dep_architecture=SHARED_ARCH)
         initsh = generate_initdotsh("myapp", specs, BUILD_ARCH,
-                                    workDir="sw", post_build=False)
+                                    work_dir="sw", post_build=False)
         # The shared dep's init.sh should use the literal "$WORK_DIR/share"
         self.assertIn('"$WORK_DIR/share"', initsh)
         # And NOT use the runtime variable $BITS_ARCH_PREFIX
@@ -147,14 +146,14 @@ class TestGenerateInitdotshShared(unittest.TestCase):
     def test_arch_dep_uses_arch_prefix_variable(self):
         specs = self._make_specs(dep_architecture=None)
         initsh = generate_initdotsh("myapp", specs, BUILD_ARCH,
-                                    workDir="sw", post_build=False)
+                                    work_dir="sw", post_build=False)
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"', initsh)
         self.assertNotIn('"$WORK_DIR/share"', initsh)
 
     def test_shared_dep_path_contains_package_name(self):
         specs = self._make_specs(dep_architecture=SHARED_ARCH)
         initsh = generate_initdotsh("myapp", specs, BUILD_ARCH,
-                                    workDir="sw", post_build=False)
+                                    work_dir="sw", post_build=False)
         self.assertIn("sharedlib/1.0-1", initsh)
 
     def test_post_build_shared_package_uses_literal_prefix(self):
@@ -167,7 +166,7 @@ class TestGenerateInitdotshShared(unittest.TestCase):
                      requires=["defaults-release"])
         specs = {"defaults-release": dep, "mydata": main}
         initsh = generate_initdotsh("mydata", specs, BUILD_ARCH,
-                                    workDir="sw", post_build=True)
+                                    work_dir="sw", post_build=True)
         # MYDATA_ROOT should point to the literal shared prefix (not the arch variable)
         self.assertIn('export MYDATA_ROOT="$WORK_DIR/share"/mydata/3.0-1', initsh)
         # Arch-specific deps (like defaults-release) still use the arch-prefix variable
@@ -183,7 +182,7 @@ class TestGenerateInitdotshShared(unittest.TestCase):
                      requires=["defaults-release"])
         specs = {"defaults-release": dep, "mylib": main}
         initsh = generate_initdotsh("mylib", specs, BUILD_ARCH,
-                                    workDir="sw", post_build=True)
+                                    work_dir="sw", post_build=True)
         self.assertIn('export MYLIB_ROOT="$WORK_DIR/$BITS_ARCH_PREFIX"', initsh)
 
     def test_mixed_deps_each_use_correct_prefix(self):
@@ -198,7 +197,7 @@ class TestGenerateInitdotshShared(unittest.TestCase):
                      requires=["mylib", "mydata"])
         specs = {"mylib": arch_dep, "mydata": shared_dep, "myapp": main}
         initsh = generate_initdotsh("myapp", specs, BUILD_ARCH,
-                                    workDir="sw", post_build=False)
+                                    work_dir="sw", post_build=False)
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"', initsh)
         self.assertIn('"$WORK_DIR/share"', initsh)
 
@@ -211,7 +210,7 @@ class TestSharedDepWarning(unittest.TestCase):
     """The build function should warn when a shared package depends on arch-specific ones."""
 
     def _run_warning_check(self, shared_spec, dep_spec, expected_warning):
-        """Simulate the warning logic from build.py."""
+        """Simulate the warning logic from build/run.py."""
         specs = {
             shared_spec["package"]: shared_spec,
             dep_spec["package"]: dep_spec,
@@ -249,7 +248,6 @@ class TestSharedDepWarning(unittest.TestCase):
 
     def test_arch_pkg_no_warning_even_with_arch_deps(self):
         """The warning logic only fires for shared packages."""
-        dep = _spec("mylib")
         main = _spec("myapp", requires=["mylib"])
         # Non-shared package → warning check should never trigger
         self.assertEqual(main.get("architecture"), None)

@@ -8,7 +8,7 @@ import unittest
 
 from collections import OrderedDict
 
-from bits_helpers.hashing import storeHashes
+from bits.hashing import store_hashes
 
 LOGFILE = "build.log"
 SPEC_RE = re.compile(r"spec = (OrderedDict\(\[\('package', '([^']+)'.*\)\]\))")
@@ -18,7 +18,7 @@ HASH_RE = re.compile(r"Hashes for recipe (.*) are "
 
 
 class KnownGoodHashesTestCase(unittest.TestCase):
-    """Make sure storeHashes produces the same hashes as in a build log.
+    """Make sure store_hashes produces the same hashes as in a build log.
 
     It is assumed that the hashes in the build log are correct, i.e. the ones
     we want to get for the matching spec in the log.
@@ -50,10 +50,10 @@ class KnownGoodHashesTestCase(unittest.TestCase):
                     # Once a package is built, it will have a second "spec ="
                     # and "Hashes for recipe" line in the log. In that case, we
                     # don't want to check the hashes are correct, as
-                    # storeHashes doesn't do anything in that case (the spec
+                    # store_hashes doesn't do anything in that case (the spec
                     # from the log will already have hashes stored).
                     continue
-                storeHashes(package, specs, considerRelocation=False)
+                store_hashes(package, specs, consider_relocation=False)
                 spec = specs[package]
                 self.assertEqual(spec["remote_revision_hash"], remote)
                 self.assertEqual(spec["local_revision_hash"], local)
@@ -74,7 +74,7 @@ class NormalizeRecipeForHashTestCase(unittest.TestCase):
     """normalize_recipe_for_hash strips comments/blank lines for hashing only."""
 
     def _n(self, s):
-        from bits_helpers.hashing import normalize_recipe_for_hash
+        from bits.hashing import normalize_recipe_for_hash
         return normalize_recipe_for_hash(s)
 
     def test_drops_full_line_comments_and_blanks(self):
@@ -128,7 +128,7 @@ class NormalizeRecipeMetadataExclusionTestCase(unittest.TestCase):
               "make install\n")
 
     def _n(self, s):
-        from bits_helpers.hashing import normalize_recipe_for_hash
+        from bits.hashing import normalize_recipe_for_hash
         return normalize_recipe_for_hash(s)
 
     def test_metadata_keys_removed_from_header(self):
@@ -240,12 +240,12 @@ class NormalizeRecipeMetadataExclusionTestCase(unittest.TestCase):
 
 
 class SourceKeysExcludedFromTextHashTestCase(unittest.TestCase):
-    """source:/sources:/tag: are dropped from the recipe TEXT hash (storeHashes
+    """source:/sources:/tag: are dropped from the recipe TEXT hash (store_hashes
     already folds the resolved source identity in from the spec), so declaring a
     git alternative on a tarball recipe is hash-neutral."""
 
     def _n(self, s):
-        from bits_helpers.hashing import normalize_recipe_for_hash
+        from bits.hashing import normalize_recipe_for_hash
         return normalize_recipe_for_hash(s)
 
     def test_source_sources_tag_stripped_from_header(self):
@@ -265,7 +265,7 @@ class SourceKeysExcludedFromTextHashTestCase(unittest.TestCase):
         self.assertIn("echo 'source: not a header'", self._n(r))
 
     def _h(self, **over):
-        from bits_helpers.hashing import storeHashes
+        from bits.hashing import store_hashes
         s = {"package": "foo", "version": "1.2.3", "commit_hash": "1.2.3", "tag": "1.2.3",
              "scm_refs": {}, "requires": [], "build_requires": [], "runtime_requires": [],
              "is_devel_pkg": False, "pkg_family": "",
@@ -273,7 +273,7 @@ class SourceKeysExcludedFromTextHashTestCase(unittest.TestCase):
              "recipe": "package: foo\nversion: \"1.2.3\"\n---\nmake\n"}
         s.update(over)
         specs = {"foo": s}
-        storeHashes("foo", specs, considerRelocation=False)
+        store_hashes("foo", specs, consider_relocation=False)
         return specs["foo"]["remote_revision_hash"]
 
     def test_declaring_git_source_is_hash_neutral_in_tar_mode(self):
@@ -313,7 +313,7 @@ class OwnHashTestCase(unittest.TestCase):
     def _hash(self, defaults_hash, tag, own):
         specs = {"defaults-release": {"hash": defaults_hash}}
         specs["GCC-Toolchain"] = self._mk(tag, own)
-        storeHashes("GCC-Toolchain", specs, considerRelocation=False)
+        store_hashes("GCC-Toolchain", specs, consider_relocation=False)
         return specs["GCC-Toolchain"]["remote_revision_hash"]
 
     def test_converges_across_communities_with_flag(self):
@@ -332,7 +332,7 @@ class OwnHashTestCase(unittest.TestCase):
     def _hashes(self, defaults_hash, tag, own):
         specs = {"defaults-release": {"hash": defaults_hash}}
         specs["GCC-Toolchain"] = self._mk(tag, own)
-        storeHashes("GCC-Toolchain", specs, considerRelocation=False)
+        store_hashes("GCC-Toolchain", specs, consider_relocation=False)
         sp = specs["GCC-Toolchain"]
         return sp["remote_revision_hash"], sp["deps_hash"]
 
@@ -351,7 +351,7 @@ class OwnHashTestCase(unittest.TestCase):
             specs = {"defaults-release": {"hash": "d"}, "X": {"hash": depx}}
             sp = self._mk("v14.2.0", True); sp["requires"] = ["defaults-release", "X"]
             specs["GCC-Toolchain"] = sp
-            storeHashes("GCC-Toolchain", specs, considerRelocation=False)
+            store_hashes("GCC-Toolchain", specs, consider_relocation=False)
             return specs["GCC-Toolchain"]["remote_revision_hash"]
         self.assertNotEqual(h("x1"), h("x2"))
 
@@ -361,7 +361,7 @@ class OwnHashTestCase(unittest.TestCase):
         def h(fp):
             sp = self._mk("v14.2.0", True); sp["container_fingerprint"] = fp
             specs = {"defaults-release": {"hash": "d"}, "GCC-Toolchain": sp}
-            storeHashes("GCC-Toolchain", specs, considerRelocation=False)
+            store_hashes("GCC-Toolchain", specs, consider_relocation=False)
             return specs["GCC-Toolchain"]["remote_revision_hash"]
         self.assertNotEqual(h("fp_glibc_2.34"), h("fp_glibc_2.39"))
         self.assertEqual(h("fp_same"), h("fp_same"))
@@ -371,7 +371,7 @@ class OwnHashTestCase(unittest.TestCase):
         def h(defaults_hash):
             sp = self._mk("v14.2.0", True); sp["container_fingerprint"] = "fp_x"
             specs = {"defaults-release": {"hash": defaults_hash}, "GCC-Toolchain": sp}
-            storeHashes("GCC-Toolchain", specs, considerRelocation=False)
+            store_hashes("GCC-Toolchain", specs, consider_relocation=False)
             return specs["GCC-Toolchain"]["remote_revision_hash"]
         self.assertEqual(h("defaults_A"), h("defaults_B"))
 
@@ -380,7 +380,7 @@ class OwnHashTestCase(unittest.TestCase):
         def h(fp):
             sp = self._mk("v14.2.0", False); sp["container_fingerprint"] = fp
             specs = {"defaults-release": {"hash": "d"}, "GCC-Toolchain": sp}
-            storeHashes("GCC-Toolchain", specs, considerRelocation=False)
+            store_hashes("GCC-Toolchain", specs, consider_relocation=False)
             return specs["GCC-Toolchain"]["remote_revision_hash"]
         self.assertEqual(h("fp_a"), h("fp_b"))
 
@@ -397,12 +397,12 @@ class DefaultsLocalIdentityTestCase(unittest.TestCase):
         for local in (False, True):
             defaults = spec("defaults-release")
             specs = {"defaults-release": defaults}
-            storeHashes("defaults-release", specs, considerRelocation=False)
+            store_hashes("defaults-release", specs, consider_relocation=False)
             self.assertEqual(defaults["local_revision_hash"], defaults["remote_revision_hash"])
             self.assertEqual(defaults["local_hashes"], defaults["remote_hashes"])
             defaults["hash"] = defaults["local_revision_hash" if local else "remote_revision_hash"]
             consumer = specs["consumer"] = spec("consumer", ("defaults-release",))
-            storeHashes("consumer", specs, considerRelocation=False)
+            store_hashes("consumer", specs, consider_relocation=False)
             self.assertNotEqual(consumer["local_revision_hash"], consumer["remote_revision_hash"])
             consumers.append(consumer["remote_revision_hash"])
         self.assertEqual(consumers[0], consumers[1])

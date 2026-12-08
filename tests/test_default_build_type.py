@@ -8,8 +8,8 @@ import shutil
 import tempfile
 import unittest
 
-from bits_helpers.arch import compute_combined_arch, compute_own_hash_arch
-from bits_helpers.defaults import readDefaults
+from bits.arch import compute_combined_arch, compute_own_hash_arch
+from bits.recipes.defaults import read_defaults
 
 PROFILES = {
     "release": "",
@@ -34,7 +34,7 @@ class DefaultBuildTypeTest(unittest.TestCase):
             fh.write("package: defaults-%s\nversion: v1\n%s---\n" % (name, body))
 
     def read(self, chain):
-        meta, _body = readDefaults(self.dir, chain, self.fail, "x86_64-el9")
+        meta, _body = read_defaults(self.dir, chain, self.fail, "x86_64-el9")
         return meta, compute_combined_arch(meta, chain, "x86_64-el9")
 
     def test_no_build_type_builds_opt(self):

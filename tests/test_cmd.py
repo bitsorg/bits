@@ -4,14 +4,14 @@
 # Assuming you are using the mock library to ... mock things
 from unittest import mock
 
-from bits_helpers.cmd import execute, DockerRunner
+from bits.cmd import execute, DockerRunner
 
 import unittest
 
 
-@mock.patch("bits_helpers.cmd.BASH", new="/bin/bash")
+@mock.patch("bits.cmd.BASH", new="/bin/bash")
 class CmdTestCase(unittest.TestCase):
-    @mock.patch("bits_helpers.cmd.debug")
+    @mock.patch("bits.cmd.debug")
     def test_execute(self, mock_debug):
         err = execute("echo foo", mock_debug)
         self.assertEqual(err, 0)
@@ -21,8 +21,8 @@ class CmdTestCase(unittest.TestCase):
         self.assertEqual(err, 127)
         self.assertEqual(mock_debug.mock_calls, [])
 
-    @mock.patch("bits_helpers.cmd.getoutput")
-    @mock.patch("bits_helpers.cmd.getstatusoutput")
+    @mock.patch("bits.cmd.getoutput")
+    @mock.patch("bits.cmd.getstatusoutput")
     def test_DockerRunner(self, mock_getstatusoutput, mock_getoutput):
         mock_getoutput.side_effect = lambda cmd: "container-id\n"
         with DockerRunner("image", ["extra arg"]) as getstatusoutput_docker:
@@ -38,11 +38,14 @@ class CmdTestCase(unittest.TestCase):
             mock_getoutput.assert_not_called()
             getstatusoutput_docker("echo foo")
             mock_getstatusoutput.assert_called_with("/bin/bash -c 'echo foo'", cwd=None, env=mock.ANY)
+            with mock.patch.dict("os.environ", {"CI_JOB_TOKEN": "t", "PATH": "/bin"}):
+                getstatusoutput_docker("true")              # a recipe's system check
+            self.assertNotIn("CI_JOB_TOKEN", mock_getstatusoutput.call_args[1]["env"])
             mock_getstatusoutput.reset_mock()
         mock_getstatusoutput.assert_not_called()
 
-    @mock.patch("bits_helpers.cmd.getoutput")
-    @mock.patch("bits_helpers.cmd.getstatusoutput")
+    @mock.patch("bits.cmd.getoutput")
+    @mock.patch("bits.cmd.getstatusoutput")
     def test_DockerRunner_with_env_vars(self, mock_getstatusoutput, mock_getoutput):
         # Test that environment variables are properly injected into docker exec commands.
         mock_getoutput.side_effect = lambda cmd: "container-id\n"
@@ -71,8 +74,8 @@ class CmdTestCase(unittest.TestCase):
             getstatusoutput_docker("echo test")
             mock_getstatusoutput.assert_called_with("env TEST_VAR=test_value ANOTHER_VAR=another_value /bin/bash -c 'echo test'", cwd=None, env=mock.ANY)
 
-    @mock.patch("bits_helpers.cmd.getoutput")
-    @mock.patch("bits_helpers.cmd.getstatusoutput")
+    @mock.patch("bits.cmd.getoutput")
+    @mock.patch("bits.cmd.getstatusoutput")
     def test_DockerRunner_multiline_env_var(self, mock_getstatusoutput, mock_getoutput):
         multiline_value = "line1\nline2\nline3"
         extra_env = {"MULTILINE_VAR": multiline_value}
@@ -82,8 +85,8 @@ class CmdTestCase(unittest.TestCase):
             getstatusoutput_docker("echo test")
             mock_getstatusoutput.assert_called_with("env MULTILINE_VAR='line1\nline2\nline3' /bin/bash -c 'echo test'", cwd=None, env=mock.ANY)
 
-    @mock.patch("bits_helpers.cmd.getoutput")
-    @mock.patch("bits_helpers.cmd.getstatusoutput")
+    @mock.patch("bits.cmd.getoutput")
+    @mock.patch("bits.cmd.getstatusoutput")
     def test_DockerRunner_env_var_with_semicolon(self, mock_getstatusoutput, mock_getoutput):
         semicolon_value = "value1;value2;value3"
         extra_env = {"SEMICOLON_VAR": semicolon_value}

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers.checksum_store."""
+"""Tests for bits.store.checksum_store."""
 
 from pathlib import Path
 import os
@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits_helpers.checksum_store import (
+from bits.store.checksum_store import (
     find_checksum_file,
     parse_checksum_file,
     load_for_spec,
@@ -189,7 +189,7 @@ class TestLoadForSpec(unittest.TestCase):
         """A bad checksum file logs a warning but does not raise."""
         path = os.path.join(self.pkgdir, "checksums", "mylib.checksum")
         _write(path, "tag: notvalid\n")
-        with patch("bits_helpers.checksum_store.warning"):
+        with patch("bits.store.checksum_store.warning"):
             result = load_for_spec(self._spec())
         self.assertIsNone(result["tag"])
 
@@ -309,19 +309,19 @@ class TestVerifyCommitPin(unittest.TestCase):
     """Unit tests for workarea._verify_commit_pin."""
 
     def setUp(self):
-        from bits_helpers.workarea import _verify_commit_pin
+        from bits.build.workarea import _verify_commit_pin
         self._fn = _verify_commit_pin
 
     def _scm(self, sha):
         m = MagicMock()
-        m.checkedOutCommitName.return_value = sha
+        m.checked_out_commit_name.return_value = sha
         return m
 
     def test_off_mode_no_check(self):
         """Pin is ignored in 'off' mode."""
         scm = self._scm("wrong_sha")
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits_helpers.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "off")
         mock_die.assert_not_called()
 
@@ -329,21 +329,21 @@ class TestVerifyCommitPin(unittest.TestCase):
         """No check when pin_commit is absent."""
         scm = self._scm(GOOD_SHA1)
         spec = {"package": "pkg"}
-        with patch("bits_helpers.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_not_called()
 
     def test_enforce_match_no_error(self):
         scm = self._scm(GOOD_SHA1)
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits_helpers.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_not_called()
 
     def test_enforce_mismatch_dies(self):
         scm = self._scm("0" * 40)
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits_helpers.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_called_once()
         self.assertTrue(mock_die.call_args[0][0])  # first arg is True (error condition)
@@ -351,8 +351,8 @@ class TestVerifyCommitPin(unittest.TestCase):
     def test_warn_mismatch_warns_not_dies(self):
         scm = self._scm("0" * 40)
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits_helpers.workarea.dieOnError") as mock_die, \
-             patch("bits_helpers.workarea.warning") as mock_warn:
+        with patch("bits.build.workarea.die_on_error") as mock_die, \
+             patch("bits.build.workarea.warning") as mock_warn:
             self._fn(scm, spec, "/src", "warn")
         mock_die.assert_not_called()
         mock_warn.assert_called_once()
@@ -369,10 +369,10 @@ class TestVerifyCommitPin(unittest.TestCase):
 
     def test_scm_exception_warns_no_die(self):
         scm = MagicMock()
-        scm.checkedOutCommitName.side_effect = RuntimeError("no git")
+        scm.checked_out_commit_name.side_effect = RuntimeError("no git")
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1}
-        with patch("bits_helpers.workarea.dieOnError") as mock_die, \
-             patch("bits_helpers.workarea.warning"):
+        with patch("bits.build.workarea.die_on_error") as mock_die, \
+             patch("bits.build.workarea.warning"):
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_not_called()
 
@@ -380,7 +380,7 @@ class TestVerifyCommitPin(unittest.TestCase):
         """SHA comparison must be case-insensitive."""
         scm = self._scm(GOOD_SHA1.upper())
         spec = {"package": "pkg", "pin_commit": GOOD_SHA1.lower()}
-        with patch("bits_helpers.workarea.dieOnError") as mock_die:
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             self._fn(scm, spec, "/src", "enforce")
         mock_die.assert_not_called()
 
@@ -394,7 +394,7 @@ class TestExternalOverridesInline(unittest.TestCase):
 
     def test_external_wins_over_inline_source(self):
         """When the external store has a checksum for a URL, it takes priority."""
-        from bits_helpers.checksum import parse_entry
+        from bits.checksum import parse_entry
 
         external_ck = "sha256:" + "e" * 64
         inline_ck   = "sha256:" + "f" * 64
@@ -410,7 +410,7 @@ class TestExternalOverridesInline(unittest.TestCase):
 
     def test_inline_used_when_not_in_external_store(self):
         """If the URL is absent from the external store, the inline value is kept."""
-        from bits_helpers.checksum import parse_entry
+        from bits.checksum import parse_entry
 
         inline_ck = "sha256:" + "f" * 64
         url = "https://example.com/bar.tar.gz"
@@ -423,7 +423,7 @@ class TestExternalOverridesInline(unittest.TestCase):
         self.assertEqual(actual, inline_ck)
 
     def test_no_checksum_when_both_absent(self):
-        from bits_helpers.checksum import parse_entry
+        from bits.checksum import parse_entry
 
         url = "https://example.com/baz.tar.gz"
         url_parsed, inline = parse_entry(url)
@@ -492,7 +492,7 @@ class TestCommitsAndProfileRepos(unittest.TestCase):
         self.assertEqual(spec["pin_commits"], {"v1": GOOD_SHA256})
 
     def test_update_merges_and_never_overwrites(self):
-        from bits_helpers.checksum_store import update_checksum_file
+        from bits.store.checksum_store import update_checksum_file
         self._file(self.stack, "sources:\n  https://a/x.tar.gz: sha256:%s\n" % ("1" * 64))
         path, conflicts = update_checksum_file(self.stack, "root", {
             "sources": {"https://a/x.tar.gz": "sha256:" + "2" * 64,
@@ -506,14 +506,14 @@ class TestCommitsAndProfileRepos(unittest.TestCase):
                                       "sha256:" + "1" * 64, "sha256:" + "2" * 64)])
 
     def test_update_without_news_writes_nothing(self):
-        from bits_helpers.checksum_store import update_checksum_file
+        from bits.store.checksum_store import update_checksum_file
         self._file(self.stack, "commits:\n  v1: %s\n" % GOOD_SHA1)
         path, conflicts = update_checksum_file(self.stack, "root", {"commits": {"v1": GOOD_SHA1.upper()}})
         self.assertIsNone(path)
         self.assertEqual(conflicts, [])
 
     def test_other_algorithm_is_not_a_conflict(self):
-        from bits_helpers.checksum_store import _same_checksum
+        from bits.store.checksum_store import _same_checksum
         self.assertTrue(_same_checksum("sha512:" + "1" * 128, "sha256:" + "2" * 64))
         self.assertFalse(_same_checksum("sha256:" + "1" * 64, "sha256:" + "2" * 64))
 
@@ -521,10 +521,10 @@ class TestCommitsAndProfileRepos(unittest.TestCase):
 class TestVerifyCommitPinByTag(unittest.TestCase):
 
     def _run(self, spec, head, mode="enforce"):
-        from bits_helpers.workarea import _verify_commit_pin
+        from bits.build.workarea import _verify_commit_pin
         scm = MagicMock()
-        scm.checkedOutCommitName.return_value = head
-        with patch("bits_helpers.workarea.dieOnError") as mock_die:
+        scm.checked_out_commit_name.return_value = head
+        with patch("bits.build.workarea.die_on_error") as mock_die:
             _verify_commit_pin(scm, spec, "/src", mode)
         return mock_die
 
@@ -545,7 +545,7 @@ class TestUpdateKeepsLayout(unittest.TestCase):
         self.repo = tempfile.mkdtemp()
 
     def _update(self, text, new):
-        from bits_helpers.checksum_store import update_checksum_file
+        from bits.store.checksum_store import update_checksum_file
         _write(os.path.join(self.repo, "checksums", "p.checksum"), text)
         path, _ = update_checksum_file(self.repo, "p", new)
         return Path(path).read_text(), parse_checksum_file(path)

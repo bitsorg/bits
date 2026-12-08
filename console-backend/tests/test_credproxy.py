@@ -152,6 +152,8 @@ class CredProxyTest(_Proxy):
         p.start()
         self.addCleanup(p.stop)
         self.settings.orch_store_anonymous = True          # wins over the proxy
+        kinds.Deps._stores.clear()
+        self.addCleanup(kinds.Deps._stores.clear)
         d = kinds.Deps(self.settings)
         s3, bucket = d.store()
         from botocore import UNSIGNED
@@ -159,6 +161,7 @@ class CredProxyTest(_Proxy):
         self.assertIs(s3.meta.config.signature_version, UNSIGNED)
         self.assertNotIn("s3", self.agent.asked)
         self.assertIs(d.store()[0], s3)                                         # kept
+        self.assertIs(kinds.Deps(self.settings).store()[0], s3)                 # by every Deps
         self.assertEqual(checked, [("lcgapp-bits-testing", True)])
         self.settings.orch_s3_endpoint = "http://s3.cern.ch"
         with self.assertRaises(kinds.NotConfigured):

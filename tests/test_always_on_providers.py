@@ -16,16 +16,14 @@ Covers:
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
-import textwrap
 import unittest
 from collections import OrderedDict
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import patch
 
 # ── import helpers ────────────────────────────────────────────────────────────
 
-from bits_helpers.repo_provider import (
+from bits.recipes.repo_provider import (
     BITS_PROVIDERS_PACKAGE,
     _parse_provider_url,
     _make_bits_providers_spec,
@@ -161,8 +159,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
 
     # ── BITS_PROVIDERS path ────────────────────────────────────────────────
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_bits_providers_cloned_first(self, mock_clone, mock_add):
         """When bits_providers is set, the synthesised package is cloned."""
         checkout_dir = os.path.join(self.work_dir, "bits-providers")
@@ -186,8 +184,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
         self.assertIn(checkout_dir, result)
         self.assertEqual(result[checkout_dir][0], BITS_PROVIDERS_PACKAGE)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_bits_providers_uses_main_tag_by_default(self, mock_clone, mock_add):
         checkout_dir = os.path.join(self.work_dir, "bits-providers")
         os.makedirs(checkout_dir)
@@ -204,8 +202,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
         spec_arg = mock_clone.call_args[0][0]
         self.assertEqual(spec_arg["tag"], "main")
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider",
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider",
            side_effect=SystemExit(1))
     def test_bits_providers_clone_failure_is_non_fatal(self, mock_clone, mock_add):
         """A failing BITS_PROVIDERS clone logs a warning but does not abort."""
@@ -222,8 +220,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
 
     # ── config-dir always_load scan ────────────────────────────────────────
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_always_load_recipe_in_config_dir_is_cloned(self, mock_clone, mock_add):
         checkout_dir = os.path.join(self.work_dir, "my-recipes")
         os.makedirs(checkout_dir)
@@ -244,8 +242,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
         self.assertIn(checkout_dir, result)
         self.assertEqual(result[checkout_dir][0], "my-recipes")
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_always_load_recipe_honours_defaults_override(self, mock_clone, mock_add):
         # overrides: <provider>: {source, tag} applies here as on the iterative path.
         checkout_dir = os.path.join(self.work_dir, "my-recipes")
@@ -268,8 +266,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
         self.assertEqual(spec["source"], "https://example.org/fork.git")
         self.assertEqual(spec["tag"], "LCG_110")
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_recipe_without_always_load_not_cloned(self, mock_clone, mock_add):
         """Recipes that only have provides_repository but not always_load are skipped."""
         _make_provider_sh(self.config_dir, "optional-recipes",
@@ -286,8 +284,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
 
         mock_clone.assert_not_called()
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_recipe_without_provides_repository_not_cloned(self, mock_clone, mock_add):
         """always_load alone (no provides_repository) does not trigger a clone."""
         _make_provider_sh(self.config_dir, "data-pkg",
@@ -306,8 +304,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
 
     # ── double-clone prevention ────────────────────────────────────────────
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_config_dir_bits_providers_skipped_when_bits_providers_env_set(
             self, mock_clone, mock_add):
         """A ``bits-providers.sh`` in the config dir is skipped when
@@ -322,7 +320,7 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
         _make_provider_sh(self.config_dir, BITS_PROVIDERS_PACKAGE,
                           "https://github.com/org/different-recipes.git")
 
-        result = load_always_on_providers(
+        load_always_on_providers(
             config_dir        = self.config_dir,
             work_dir          = self.work_dir,
             reference_sources = self.ref_dir,
@@ -335,8 +333,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
         spec_arg = mock_clone.call_args[0][0]
         self.assertEqual(spec_arg["source"], "https://github.com/org/env-recipes.git")
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_config_dir_bits_providers_cloned_when_no_env(
             self, mock_clone, mock_add):
         """A ``bits-providers.sh`` recipe IS cloned when bits_providers is None."""
@@ -361,8 +359,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
 
     # ── multiple providers ─────────────────────────────────────────────────
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_multiple_always_load_recipes_all_cloned(self, mock_clone, mock_add):
         """All always_load recipes in the config dir are cloned."""
         c1 = os.path.join(self.work_dir, "r1")
@@ -387,8 +385,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
         self.assertIn(c1, result)
         self.assertIn(c2, result)
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_config_dir_clone_failure_is_non_fatal(self, mock_clone, mock_add):
         """A failing always_load clone logs a warning but other providers proceed."""
         c2 = os.path.join(self.work_dir, "r2")
@@ -413,8 +411,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
 
     # ── empty config dir ───────────────────────────────────────────────────
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_empty_config_dir_returns_empty_dict(self, mock_clone, mock_add):
         result = load_always_on_providers(
             config_dir        = self.config_dir,
@@ -428,8 +426,8 @@ class TestLoadAlwaysOnProviders(unittest.TestCase):
 
     # ── repository_position forwarded ─────────────────────────────────────
 
-    @patch("bits_helpers.repo_provider._add_to_bits_path")
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider._add_to_bits_path")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_repository_position_forwarded_to_bits_path(self, mock_clone, mock_add):
         """The ``repository_position`` from the recipe is forwarded to _add_to_bits_path
         as the *recipe_position* keyword argument alongside the provider name and policy."""
@@ -498,7 +496,7 @@ class TestLocalProviderShadowing(unittest.TestCase):
             config_dir=self.config_dir, work_dir=self.work_dir,
             reference_sources=self.ref_dir, fetch_repos=False, **kw)
 
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_local_checkout_used_instead_of_clone(self, mock_clone):
         result = self._load()
         mock_clone.assert_not_called()
@@ -508,7 +506,7 @@ class TestLocalProviderShadowing(unittest.TestCase):
         self.assertRegex(commit, r"^[0-9a-f]{7,40}$")
         self.assertIn(self.local, os.environ.get("BITS_PATH", "").split(","))
 
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_force_tracked_falls_back_to_clone(self, mock_clone):
         clone_dir = os.path.join(self.work_dir, "clone")
         os.makedirs(clone_dir, exist_ok=True)
@@ -517,7 +515,7 @@ class TestLocalProviderShadowing(unittest.TestCase):
         mock_clone.assert_called_once()
         self.assertNotIn(self.local, result)
 
-    @patch("bits_helpers.repo_provider.clone_or_update_provider")
+    @patch("bits.recipes.repo_provider.clone_or_update_provider")
     def test_dirty_checkout_marked(self, mock_clone):
         with open(os.path.join(self.local, "untracked.sh"), "w") as fh:
             fh.write("x")
@@ -526,13 +524,13 @@ class TestLocalProviderShadowing(unittest.TestCase):
         self.assertTrue(commit.endswith("-dirty"))
 
     def test_local_provider_dir_helper(self):
-        from bits_helpers.repo_provider import _local_provider_dir
+        from bits.recipes.repo_provider import _local_provider_dir
         self.assertEqual(_local_provider_dir(self.config_dir, "myprov.bits"),
                          self.local)
         self.assertIsNone(_local_provider_dir(self.config_dir, "nonexistent.bits"))
 
     def test_non_git_dir_hashes_to_local(self):
-        from bits_helpers.repo_provider import _local_provider_hash
+        from bits.recipes.repo_provider import _local_provider_hash
         plain = os.path.join(self.tmp, "plaindir")
         os.makedirs(plain)
         self.assertEqual(_local_provider_hash(plain), "local")

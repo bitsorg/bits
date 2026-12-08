@@ -1,11 +1,10 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers/status.py — bits status command."""
+"""Tests for src/bits/status.py — bits status command."""
 
 import json
 import os
-import re
 import shutil
 import tempfile
 import unittest
@@ -14,7 +13,7 @@ from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from bits_helpers.status import (
+from bits.status import (
     ALREADY_INSTALLED,
     BUILD_FROM_SOURCE,
     FROM_REMOTE_STORE,
@@ -24,15 +23,14 @@ from bits_helpers.status import (
     LOCAL_CHECKOUT_UNCHANGED,
     SYMLINK_FROM_DEPLOYMENT,
     _classify,
-    _emit_json,
-    _emit_table,
     _is_already_installed,
     _scan_local_tars,
     _try_populate_refs,
 )
-from bits_helpers.hashing import storeHashes
-from bits_helpers.build import add_initdotsh_hash_marker, prepare_hash_inputs
-from bits_helpers.build_config import BuildConfig
+from bits.commands.status import _emit_json, _emit_table
+from bits.hashing import store_hashes
+from bits.build.run import add_initdotsh_hash_marker, prepare_hash_inputs
+from bits.build.config import BuildConfig
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -171,13 +169,13 @@ class TestTryPopulateRefs(unittest.TestCase):
         self.assertEqual(spec["scm_refs"], {})
 
     def test_existing_mirror_populated_via_git(self):
-        """When a mirror exists, refs are read from it via listRefsCmd."""
+        """When a mirror exists, refs are read from it via list_refs_cmd."""
         spec = _make_spec()
         fake_refs = {"refs/heads/main": "abc123", "refs/tags/v1.0": "def456"}
         scm_mock = MagicMock()
         scm_mock.exec.return_value = (0, "abc123 refs/heads/main\ndef456 refs/tags/v1.0\n")
-        scm_mock.listRefsCmd.return_value = ["git", "ls-remote", "."]
-        scm_mock.parseRefs.return_value = fake_refs
+        scm_mock.list_refs_cmd.return_value = ["git", "ls-remote", "."]
+        scm_mock.parse_refs.return_value = fake_refs
         spec["scm"] = scm_mock
         with tempfile.TemporaryDirectory() as tmpdir:
             mirror = os.path.join(tmpdir, "mylib")
@@ -190,7 +188,7 @@ class TestTryPopulateRefs(unittest.TestCase):
         spec = _make_spec()
         scm_mock = MagicMock()
         scm_mock.exec.side_effect = RuntimeError("git exploded")
-        scm_mock.listRefsCmd.return_value = ["git", "ls-remote", "."]
+        scm_mock.list_refs_cmd.return_value = ["git", "ls-remote", "."]
         spec["scm"] = scm_mock
         with tempfile.TemporaryDirectory() as tmpdir:
             mirror = os.path.join(tmpdir, "mylib")
@@ -298,6 +296,13 @@ class TestPrepareHashInputs(unittest.TestCase):
         with self.assertRaises(SystemExit):
             prepare_hash_inputs(spec, {"mylib": spec}, ["release"], {"known": "k"},
                                 "/recipes", default_expand_recipe=True)
+
+    def test_a_recipe_variable_can_name_a_defaults_variable(self):
+        # The defaults' variables are known where the recipe's own are expanded.
+        spec = _make_spec()
+        spec["variables"] = {"flavour_dir": "x-%(known)s"}
+        self._prepare(spec, default_vars={"known": "k"})
+        self.assertEqual(spec["variables"]["flavour_dir"], "x-k")
 
     def test_devel_package_tag_before_version(self):
         """The devel callback runs before the version is resolved."""
@@ -531,7 +536,7 @@ class TestClassify(unittest.TestCase):
             os.makedirs(tar_dir, exist_ok=True)
             with open(os.path.join(tar_dir, "geant4-11.2.0-1.{}.tar.gz".format(self.arch)), "wb") as f:
                 f.write(b"data")
-        from bits_helpers.sync import RemoteSync
+        from bits.store.sync import RemoteSync
 
         class _NoListing(RemoteSync):   # a store that cannot list: fetch fallback
             fetch_tarball = staticmethod(fake_fetch)
@@ -543,7 +548,7 @@ class TestClassify(unittest.TestCase):
         rh = "9900" + "0" * 36
         spec = self._spec(pkg="geant4", version="11.2.0",
                           remote_revision_hash=rh, remote_hashes=[rh])
-        from bits_helpers.sync import RemoteSync
+        from bits.store.sync import RemoteSync
 
         class _Listing(RemoteSync):
             names = []
@@ -637,18 +642,21 @@ class TestEmitTable(unittest.TestCase):
         self.assertIn("slc9_x86-64", output)
 
 
-# ── doStatus integration ───────────────────────────────────────────────────────
+# ── bits_status integration ───────────────────────────────────────────────────────
 
 class TestDoStatus(unittest.TestCase):
-    """Integration-level tests for doStatus using a minimal fake recipe repo."""
+    """Integration-level tests for bits_status using a minimal fake recipe repo."""
 
     def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
         self.tmp = tempfile.mkdtemp()
         self.arch = "slc9_x86-64"
         self.work_dir = os.path.join(self.tmp, "sw")
         os.makedirs(self.work_dir)
-        # Create the recipes dir so doStatus's configDir existence guard passes
-        # in tests that mock getPackageList rather than populating real recipes.
+        # Create the recipes dir so bits_status's configDir existence guard passes
+        # in tests that mock get_package_list rather than populating real recipes.
         os.makedirs(os.path.join(self.tmp, "recipes"), exist_ok=True)
 
     def tearDown(self):
@@ -672,8 +680,8 @@ class TestDoStatus(unittest.TestCase):
             disable        = disable or [],
             force_rebuild  = force_rebuild or [],
             fetchRepos     = fetch_repos,
-            remoteStore    = "",
-            writeStore     = write_store,
+            remote_store    = "",
+            write_store     = write_store,
             no_remote_store = False,
             checkStore     = check_store,
             json_output    = json_output,
@@ -722,7 +730,7 @@ class TestDoStatus(unittest.TestCase):
     def test_defaults_expand_recipe_passed_as_build_does(self):
         # Status hashes with the defaults' expand_recipe, as build does.
         import argparse
-        import bits_helpers.status as status_mod
+        import bits.commands.status as status_mod
         spec = _make_spec(pkg="defaults-release", version="1", tag="1")
         del spec["source"]
         spec.update({"recipe": "", "pkg_family": "", "commit_hash": "0", "scm_refs": {},
@@ -735,25 +743,25 @@ class TestDoStatus(unittest.TestCase):
 
         calls = []
         args = self._make_args(["defaults-release"], json_output=True)
-        with patch("bits_helpers.status.readDefaults", return_value=(meta, "")), \
-             patch("bits_helpers.status.parseDefaults",
+        with patch("bits.status.read_defaults", return_value=(meta, "")), \
+             patch("bits.status.parse_defaults",
                    return_value=(None, {"defaults-release": {}}, {}, meta)), \
-             patch("bits_helpers.status.getPackageList", side_effect=get_packages), \
-             patch("bits_helpers.status.topological_sort", return_value=["defaults-release"]), \
-             patch("bits_helpers.status.compute_combined_arch", return_value=self.arch), \
-             patch("bits_helpers.status.prunePaths"), \
-             patch("bits_helpers.repo_provider.resolve_config_dir"), \
-             patch("bits_helpers.repo_provider.load_always_on_providers", return_value={}), \
-             patch("bits_helpers.repo_provider.fetch_repo_providers_iteratively", return_value={}), \
-             patch("bits_helpers.build.storeHook"), \
-             patch("bits_helpers.build.prepare_hash_inputs",
+             patch("bits.status.get_package_list", side_effect=get_packages), \
+             patch("bits.commands.status.topological_sort", return_value=["defaults-release"]), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"), \
+             patch("bits.recipes.repo_provider.resolve_config_dir"), \
+             patch("bits.recipes.repo_provider.load_always_on_providers", return_value={}), \
+             patch("bits.recipes.repo_provider.fetch_repo_providers_iteratively", return_value={}), \
+             patch("bits.build.run.store_hook"), \
+             patch("bits.build.run.prepare_hash_inputs",
                    side_effect=lambda *a, **k: calls.append(k)), \
-             patch("bits_helpers.hashing.storeHashes"), \
+             patch("bits.hashing.store_hashes"), \
              patch("sys.stdout", new_callable=StringIO):
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
             try:
-                status_mod.doStatus(args, parser)
+                status_mod.bits_status(args, parser)
             except Exception:
                 pass            # only the hash inputs matter here
         self.assertTrue(calls)
@@ -762,7 +770,7 @@ class TestDoStatus(unittest.TestCase):
     def _check_defaults_release_hash(self, legacy):
         from copy import deepcopy
         import argparse
-        import bits_helpers.status as status_mod
+        import bits.commands.status as status_mod
 
         base_env = OrderedDict([
             ("CXXSTD", "20"),
@@ -797,25 +805,25 @@ class TestDoStatus(unittest.TestCase):
             return [], ["defaults-release"], set(), None
 
         args = self._make_args(["defaults-release"], json_output=True)
-        with patch("bits_helpers.status.readDefaults",
+        with patch("bits.status.read_defaults",
                    return_value=(deepcopy(defaults_meta), "")), \
-             patch("bits_helpers.status.parseDefaults", side_effect=parse_defaults), \
-             patch("bits_helpers.status.getPackageList", side_effect=get_packages), \
-             patch("bits_helpers.status.topological_sort",
+             patch("bits.status.parse_defaults", side_effect=parse_defaults), \
+             patch("bits.status.get_package_list", side_effect=get_packages), \
+             patch("bits.commands.status.topological_sort",
                    return_value=["defaults-release"]), \
-             patch("bits_helpers.status.compute_combined_arch", return_value=self.arch), \
-             patch("bits_helpers.status.prunePaths"), \
-             patch("bits_helpers.repo_provider.resolve_config_dir"), \
-             patch("bits_helpers.repo_provider.load_always_on_providers", return_value={}), \
-             patch("bits_helpers.repo_provider.fetch_repo_providers_iteratively",
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"), \
+             patch("bits.recipes.repo_provider.resolve_config_dir"), \
+             patch("bits.recipes.repo_provider.load_always_on_providers", return_value={}), \
+             patch("bits.recipes.repo_provider.fetch_repo_providers_iteratively",
                    return_value={}), \
-             patch("bits_helpers.build.storeHook"), \
+             patch("bits.build.run.store_hook"), \
              patch.dict(os.environ), \
              patch("sys.stdout", new_callable=StringIO) as out:
             os.environ.pop("BITS_LEGACY_INITDOTSH", None)
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-            status_mod.doStatus(args, parser)
+            status_mod.bits_status(args, parser)
             status_hash = json.loads(out.getvalue())["packages"][0]["hash"]
 
         # Build uses this helper in its defaults reader before creating the
@@ -836,15 +844,15 @@ class TestDoStatus(unittest.TestCase):
             "requires": [],
             "env": build_meta["env"],
         })
-        storeHashes("defaults-release", {"defaults-release": build_spec}, False)
+        store_hashes("defaults-release", {"defaults-release": build_spec}, False)
 
         self.assertEqual(status_hash, build_spec["remote_revision_hash"])
 
-    @patch("bits_helpers.status.getPackageList")
-    @patch("bits_helpers.status.parseDefaults")
-    @patch("bits_helpers.status.readDefaults")
-    @patch("bits_helpers.hashing.storeHashes")
-    @patch("bits_helpers.build.storeHook")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
+    @patch("bits.hashing.store_hashes")
+    @patch("bits.build.run.store_hook")
     def test_build_from_source_reported(self, mock_hook, mock_store_hashes,
                                         mock_read_defaults, mock_parse_defaults,
                                         mock_get_package_list):
@@ -857,14 +865,14 @@ class TestDoStatus(unittest.TestCase):
                           remote_revision_hash=rh, remote_hashes=[rh])
         mock_get_package_list.return_value = ([], ["mylib"], set(), None)
 
-        import bits_helpers.status as status_mod
-        # Inject spec into the specs dict passed to getPackageList
+        import bits.commands.status as status_mod
+        # Inject spec into the specs dict passed to get_package_list
         def fake_get_pkg_list(*args, **kwargs):
             kwargs["specs"]["mylib"] = spec
             return ([], ["mylib"], set(), None)
         mock_get_package_list.side_effect = fake_get_pkg_list
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             specs[p]["remote_revision_hash"] = rh
             specs[p]["local_revision_hash"]  = "local" + rh
             specs[p]["remote_hashes"] = [rh]
@@ -875,13 +883,13 @@ class TestDoStatus(unittest.TestCase):
 
         args = self._make_args(["mylib"], json_output=True)
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
-            with patch("bits_helpers.status.topological_sort", return_value=["mylib"]):
-                with patch("bits_helpers.status.compute_combined_arch", return_value=self.arch):
-                    with patch("bits_helpers.status.prunePaths"):
+            with patch("bits.commands.status.topological_sort", return_value=["mylib"]):
+                with patch("bits.status.compute_combined_arch", return_value=self.arch):
+                    with patch("bits.status.prune_paths"):
                         import argparse
                         parser = argparse.ArgumentParser()
                         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-                        status_mod.doStatus(args, parser)
+                        status_mod.bits_status(args, parser)
             data = json.loads(mock_out.getvalue())
         self.assertEqual(data["packages"][0]["state"], BUILD_FROM_SOURCE)
 
@@ -927,7 +935,7 @@ class TestDoStatus(unittest.TestCase):
             kwargs["specs"]["mylib"] = spec
             return ([], ["mylib"], set(), None)
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             package = specs[p]
             package["remote_revision_hash"] = rh
             package["local_revision_hash"] = lh
@@ -938,35 +946,35 @@ class TestDoStatus(unittest.TestCase):
             package["deps_hash"] = ""
 
         args = self._make_args(["mylib"], json_output=True, write_store=write_store)
-        args.remoteStore = remote_store
+        args.remote_store = remote_store
         args.no_remote_store = no_remote_store
         import argparse
-        import bits_helpers.status as status_mod
+        import bits.commands.status as status_mod
         parser = argparse.ArgumentParser()
         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-        with patch("bits_helpers.status.getPackageList", side_effect=fake_get_pkg_list), \
-             patch("bits_helpers.status.parseDefaults",
+        with patch("bits.status.get_package_list", side_effect=fake_get_pkg_list), \
+             patch("bits.status.parse_defaults",
                    return_value=(None, {}, {}, defaults_meta or {})), \
-             patch("bits_helpers.status.readDefaults", return_value=None), \
-             patch("bits_helpers.hashing.storeHashes", side_effect=fake_store_hashes), \
-             patch("bits_helpers.build.storeHook"), \
-             patch("bits_helpers.status.topological_sort", return_value=["mylib"]), \
-             patch("bits_helpers.status.compute_combined_arch", return_value=self.arch), \
-             patch("bits_helpers.status.prunePaths"), \
+             patch("bits.status.read_defaults", return_value=None), \
+             patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
+             patch("bits.build.run.store_hook"), \
+             patch("bits.commands.status.topological_sort", return_value=["mylib"]), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"), \
              patch.dict(os.environ), \
              patch("sys.stdout", new_callable=StringIO) as mock_out:
             for v in ("BITS_REMOTE_STORE", "REMOTE_STORE", "BITS_WRITE_STORE", "WRITE_STORE"):
                 os.environ.pop(v, None)
-            status_mod.doStatus(args, parser)
+            status_mod.bits_status(args, parser)
             package = json.loads(mock_out.getvalue())["packages"][0]
         self.assertEqual(package["state"], BUILD_FROM_SOURCE)
         return package["hash"]
 
-    @patch("bits_helpers.status.getPackageList")
-    @patch("bits_helpers.status.parseDefaults")
-    @patch("bits_helpers.status.readDefaults")
-    @patch("bits_helpers.hashing.storeHashes")
-    @patch("bits_helpers.build.storeHook")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
+    @patch("bits.hashing.store_hashes")
+    @patch("bits.build.run.store_hook")
     def test_already_installed_reported(self, mock_hook, mock_store_hashes,
                                         mock_read_defaults, mock_parse_defaults,
                                         mock_get_package_list):
@@ -983,7 +991,7 @@ class TestDoStatus(unittest.TestCase):
             return ([], ["zlib"], set(), None)
         mock_get_package_list.side_effect = fake_get_pkg_list
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             specs[p]["remote_revision_hash"] = rh
             specs[p]["local_revision_hash"]  = "local" + rh
             specs[p]["remote_hashes"] = [rh]
@@ -997,23 +1005,23 @@ class TestDoStatus(unittest.TestCase):
         _write_build_hash(self.work_dir, self.arch, "zlib", "1.2.13", "1", rh)
 
         args = self._make_args(["zlib"], json_output=True)
-        import bits_helpers.status as status_mod
+        import bits.commands.status as status_mod
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
-            with patch("bits_helpers.status.topological_sort", return_value=["zlib"]):
-                with patch("bits_helpers.status.compute_combined_arch", return_value=self.arch):
-                    with patch("bits_helpers.status.prunePaths"):
+            with patch("bits.commands.status.topological_sort", return_value=["zlib"]):
+                with patch("bits.status.compute_combined_arch", return_value=self.arch):
+                    with patch("bits.status.prune_paths"):
                         import argparse
                         parser = argparse.ArgumentParser()
                         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-                        status_mod.doStatus(args, parser)
+                        status_mod.bits_status(args, parser)
             data = json.loads(mock_out.getvalue())
         self.assertEqual(data["packages"][0]["state"], ALREADY_INSTALLED)
 
-    @patch("bits_helpers.status.getPackageList")
-    @patch("bits_helpers.status.parseDefaults")
-    @patch("bits_helpers.status.readDefaults")
-    @patch("bits_helpers.hashing.storeHashes")
-    @patch("bits_helpers.build.storeHook")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
+    @patch("bits.hashing.store_hashes")
+    @patch("bits.build.run.store_hook")
     def test_docker_checks_and_fingerprint_as_in_build(self, mock_hook, mock_store_hashes,
                                                        mock_read_defaults, mock_parse_defaults,
                                                        mock_get_package_list):
@@ -1038,43 +1046,43 @@ class TestDoStatus(unittest.TestCase):
                 return False
 
         def fake_get_pkg_list(*args, **kwargs):
-            seen["noSystem"] = kwargs["noSystem"]
-            seen["check"] = kwargs["performPreferCheck"](spec, "rpm -q zlib")
+            seen["noSystem"] = kwargs["no_system"]
+            seen["check"] = kwargs["perform_prefer_check"](spec, "rpm -q zlib")
             kwargs["specs"]["GCC-Toolchain"] = spec
             return ([], ["GCC-Toolchain"], set(), None)
         mock_get_package_list.side_effect = fake_get_pkg_list
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             seen.update(fp=specs[p].get("container_fingerprint"),
                         arch=specs[p].get("_own_hash_arch"))
             specs[p].update(remote_revision_hash=rh, local_revision_hash="l" + rh,
                             remote_hashes=[rh], local_hashes=["l" + rh], deps_hash="")
         mock_store_hashes.side_effect = fake_store_hashes
 
-        import bits_helpers.status as status_mod
+        import bits.commands.status as status_mod
         args = self._make_args(["GCC-Toolchain"], json_output=True)
         args.docker, args.dockerImage, args.docker_extra_args = True, "img:1", []
         with patch("sys.stdout", new_callable=StringIO), \
-             patch("bits_helpers.status.DockerRunner", FakeRunner), \
-             patch("bits_helpers.status.topological_sort", return_value=["GCC-Toolchain"]), \
-             patch("bits_helpers.status.compute_combined_arch", return_value=self.arch), \
-             patch("bits_helpers.status.compute_own_hash_arch", return_value="neutral-arch"), \
-             patch("bits_helpers.status.prunePaths"):
+             patch("bits.status.DockerRunner", FakeRunner), \
+             patch("bits.commands.status.topological_sort", return_value=["GCC-Toolchain"]), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.compute_own_hash_arch", return_value="neutral-arch"), \
+             patch("bits.status.prune_paths"):
             import argparse
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-            status_mod.doStatus(args, parser)
+            status_mod.bits_status(args, parser)
         self.assertEqual(seen["image"], "img:1")
         self.assertIsNone(seen["noSystem"])
         self.assertEqual(seen["check"], (1, ""))
         self.assertIn("rpm -q zlib", ran)
         self.assertEqual((seen["fp"], seen["arch"]), ("fp123", "neutral-arch"))
 
-    @patch("bits_helpers.status.getPackageList")
-    @patch("bits_helpers.status.parseDefaults")
-    @patch("bits_helpers.status.readDefaults")
-    @patch("bits_helpers.hashing.storeHashes")
-    @patch("bits_helpers.build.storeHook")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
+    @patch("bits.hashing.store_hashes")
+    @patch("bits.build.run.store_hook")
     def test_tarball_sources_win_over_git_as_in_build(self, mock_hook, mock_store_hashes,
                                                        mock_read_defaults, mock_parse_defaults,
                                                        mock_get_package_list):
@@ -1093,34 +1101,34 @@ class TestDoStatus(unittest.TestCase):
         mock_get_package_list.side_effect = fake_get_pkg_list
         seen = {}
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             seen.update(source="source" in specs[p], tag=specs[p].get("tag"))
             specs[p].update(remote_revision_hash=rh, local_revision_hash="l" + rh,
                             remote_hashes=[rh], local_hashes=["l" + rh], deps_hash="")
         mock_store_hashes.side_effect = fake_store_hashes
 
-        import bits_helpers.status as status_mod
+        import bits.commands.status as status_mod
         args = self._make_args(["syscalc"], json_output=True)
         with patch("sys.stdout", new_callable=StringIO), \
-             patch("bits_helpers.status.topological_sort", return_value=["syscalc"]), \
-             patch("bits_helpers.status.compute_combined_arch", return_value=self.arch), \
-             patch("bits_helpers.status.prunePaths"), \
-             patch("bits_helpers.status._fetch_refs_with_clone") as clone, \
-             patch("bits_helpers.status._try_populate_refs") as refs:
+             patch("bits.commands.status.topological_sort", return_value=["syscalc"]), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"), \
+             patch("bits.commands.status._fetch_refs_with_clone") as clone, \
+             patch("bits.commands.status._try_populate_refs") as refs:
             import argparse
             parser = argparse.ArgumentParser()
             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-            status_mod.doStatus(args, parser)
+            status_mod.bits_status(args, parser)
         self.assertEqual(seen["source"], False)
         self.assertNotEqual(seen["tag"], "v1.1.7")
         clone.assert_not_called()
         refs.assert_not_called()
 
-    @patch("bits_helpers.status.getPackageList")
-    @patch("bits_helpers.status.parseDefaults")
-    @patch("bits_helpers.status.readDefaults")
-    @patch("bits_helpers.hashing.storeHashes")
-    @patch("bits_helpers.build.storeHook")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
+    @patch("bits.hashing.store_hashes")
+    @patch("bits.build.run.store_hook")
     def test_json_output_structure(self, mock_hook, mock_store_hashes,
                                    mock_read_defaults, mock_parse_defaults,
                                    mock_get_package_list):
@@ -1136,7 +1144,7 @@ class TestDoStatus(unittest.TestCase):
             return ([], ["cmake"], set(), None)
         mock_get_package_list.side_effect = fake_get_pkg_list
 
-        def fake_store_hashes(p, specs, considerRelocation):
+        def fake_store_hashes(p, specs, consider_relocation):
             specs[p]["remote_revision_hash"] = rh
             specs[p]["local_revision_hash"]  = "local" + rh
             specs[p]["remote_hashes"] = [rh]
@@ -1145,16 +1153,16 @@ class TestDoStatus(unittest.TestCase):
 
         mock_store_hashes.side_effect = fake_store_hashes
 
-        import bits_helpers.status as status_mod
+        import bits.commands.status as status_mod
         args = self._make_args(["cmake"], json_output=True)
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
-            with patch("bits_helpers.status.topological_sort", return_value=["cmake"]):
-                with patch("bits_helpers.status.compute_combined_arch", return_value=self.arch):
-                    with patch("bits_helpers.status.prunePaths"):
+            with patch("bits.commands.status.topological_sort", return_value=["cmake"]):
+                with patch("bits.status.compute_combined_arch", return_value=self.arch):
+                    with patch("bits.status.prune_paths"):
                         import argparse
                         parser = argparse.ArgumentParser()
                         parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-                        status_mod.doStatus(args, parser)
+                        status_mod.bits_status(args, parser)
             data = json.loads(mock_out.getvalue())
         self.assertIn("architecture", data)
         self.assertIn("packages", data)
@@ -1162,15 +1170,15 @@ class TestDoStatus(unittest.TestCase):
         for field in ("package", "version", "hash", "state"):
             self.assertIn(field, pkg)
 
-    @patch("bits_helpers.status.getPackageList")
-    @patch("bits_helpers.status.parseDefaults")
-    @patch("bits_helpers.status.readDefaults")
-    @patch("bits_helpers.hashing.storeHashes")
-    @patch("bits_helpers.build.storeHook")
+    @patch("bits.status.get_package_list")
+    @patch("bits.status.parse_defaults")
+    @patch("bits.status.read_defaults")
+    @patch("bits.hashing.store_hashes")
+    @patch("bits.build.run.store_hook")
     def test_hash_unknown_on_storeHashes_failure(self, mock_hook, mock_store_hashes,
                                                   mock_read_defaults, mock_parse_defaults,
                                                   mock_get_package_list):
-        """If storeHashes raises, the package is reported as hash_unknown."""
+        """If store_hashes raises, the package is reported as hash_unknown."""
         mock_parse_defaults.return_value = (None, {}, {}, {})
         mock_read_defaults.return_value = None
         spec = _make_spec(pkg="brokenlib", version="0.1")
@@ -1181,17 +1189,17 @@ class TestDoStatus(unittest.TestCase):
         mock_get_package_list.side_effect = fake_get_pkg_list
         mock_store_hashes.side_effect = RuntimeError("cannot compute hash")
 
-        import bits_helpers.status as status_mod
+        import bits.commands.status as status_mod
         args = self._make_args(["brokenlib"], json_output=True)
         with patch("sys.stdout", new_callable=StringIO) as mock_out:
-            with patch("bits_helpers.status.topological_sort", return_value=["brokenlib"]):
-                with patch("bits_helpers.status.compute_combined_arch", return_value=self.arch):
-                    with patch("bits_helpers.status.prunePaths"):
-                        with patch("bits_helpers.status.warning"):
+            with patch("bits.commands.status.topological_sort", return_value=["brokenlib"]):
+                with patch("bits.status.compute_combined_arch", return_value=self.arch):
+                    with patch("bits.status.prune_paths"):
+                        with patch("bits.commands.status.warning"):
                             import argparse
                             parser = argparse.ArgumentParser()
                             parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
-                            status_mod.doStatus(args, parser)
+                            status_mod.bits_status(args, parser)
             data = json.loads(mock_out.getvalue())
         self.assertEqual(data["packages"][0]["state"], HASH_UNKNOWN)
 
@@ -1202,7 +1210,7 @@ class TestDefaultsVariablesAsBuild(unittest.TestCase):
 
     def test_set_and_release(self):
         from types import SimpleNamespace
-        from bits_helpers.build import resolve_defaults_variables
+        from bits.build.run import resolve_defaults_variables
         args = SimpleNamespace(flavours={"release": "LCG_110", "foo": "1"},
                                architecture="slc9_x86-64", defaults=["release"])
         meta = {"variables": {"release": "main"}, "env": None}

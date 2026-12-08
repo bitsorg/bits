@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits_helpers import reuse_report
-from bits_helpers.manifest import BuildManifest
+from bits.build import reuse_report
+from bits.manifest import BuildManifest
 
 
 def _e(pkg, outcome, why=None):
@@ -77,14 +77,17 @@ class TestRecorded(unittest.TestCase):
         self.assertEqual(got, {"X": "not in the store", "Y": None})
 
     def test_reasons(self):
-        from bits_helpers import build
-        from bits_helpers.sync import NoRemoteSync
-        store = SimpleNamespace(writeStore="b3://bucket")     # e.g. a CVMFS read + S3 write sync
+        from bits.build import run as build
+        from bits.store.sync import NoRemoteSync
+        store = SimpleNamespace(write_store="b3://bucket",     # e.g. a CVMFS read + S3 write sync
+                                stores_restricted=lambda: False)
+        private = SimpleNamespace(write_store="bits-store+https://h/store", stores_restricted=lambda: True)
         base = {"package": "P", "is_devel_pkg": False}
         cases = [
             (dict(base, is_devel_pkg=True), store, "development package"),
             (dict(base, force_rebuild=True), store, "forced rebuild"),
             (dict(base, redistributable="none"), store, "licence: never stored"),
+            (dict(base, redistributable="none"), private, "not found in the store"),
             (base, NoRemoteSync(), "no remote store"),
             (base, store, "not found in the store"),
         ]
@@ -96,12 +99,12 @@ class TestRecorded(unittest.TestCase):
             self.assertEqual(build._rebuild_reason(base, store), "never stored")
 
     def test_the_report_never_fails_a_build(self):
-        from bits_helpers import build
+        from bits.build import run as build
         args = SimpleNamespace(manifest=SimpleNamespace(packages=lambda: PACKAGES),
                                architecture="a")
         shown = []
         with patch.object(build, "banner", lambda fmt, *a: shown.append(fmt % a)), \
-             patch("bits_helpers.metrics.push_prometheus", side_effect=OSError("down")):
+             patch("bits.monitoring.metrics.push_prometheus", side_effect=OSError("down")):
             build._report_reuse(args, "key4hep", "http://metrics:8428", lambda: "h-1")
         self.assertTrue(shown and shown[0].startswith("Reuse: 254 package(s)"))
 

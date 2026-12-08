@@ -7,33 +7,36 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import sync
+from bits import paths
+from bits.commands import certify as certify_cmd, publish as publish_cmd
+from bits.store import sync
+from bits.errors import BitsError
 
 ARCH = "slc9_x86-64"
 SPEC = {"package": "zlib", "version": "1.3", "remote_hashes": ["aa" * 20], "cachedTarball": ""}
 
 
-@patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 @patch.dict(os.environ, {"BITS_AWS_KEYS_FILE": "/nonexistent"})
 class RemoteFromUrlTest(unittest.TestCase):
   def test_lists_give_one_helper_per_store(self):
     h = sync.remote_from_url("b3://prod, https://s3.cern.ch/pr", "b3://pr,b3://backup", ARCH, "/sw")
     self.assertIsInstance(h, sync.MultiRemoteSync)
     self.assertEqual([type(r).__name__ for r in h.readers], ["Boto3RemoteSync", "HttpRemoteSync"])
-    self.assertEqual(h.readers[1].remoteStore, "https://s3.cern.ch/swift/v1/pr")
-    self.assertEqual([r.writeStore for r in h.readers], ["", ""])          # readers never upload
-    self.assertEqual([w.writeStore for w in h.writers], ["pr", "backup"])
-    self.assertEqual(h.writeStore, "pr,backup")
+    self.assertEqual(h.readers[1].remote_store, "https://s3.cern.ch/swift/v1/pr")
+    self.assertEqual([r.write_store for r in h.readers], ["", ""])          # readers never upload
+    self.assertEqual([w.write_store for w in h.writers], ["pr", "backup"])
+    self.assertEqual(h.write_store, "pr,backup")
 
   def test_write_stores_alone_are_read_too(self):
     h = sync.remote_from_url("", "b3://pr,b3://backup", ARCH, "/sw")
-    self.assertEqual([r.remoteStore for r in h.readers], ["pr", "backup"])
+    self.assertEqual([r.remote_store for r in h.readers], ["pr", "backup"])
 
   def test_two_buckets_get_two_clients(self):
     h = sync.remote_from_url("b3://prod", "b3://pr", ARCH, "/sw")
     self.assertIsInstance(h, sync.DualRemoteSync)
-    self.assertEqual((h.reader.remoteStore, h.reader.writeStore), ("prod", ""))
-    self.assertEqual((h.writer.remoteStore, h.writer.writeStore), ("pr", "pr"))
+    self.assertEqual((h.reader.remote_store, h.reader.write_store), ("prod", ""))
+    self.assertEqual((h.writer.remote_store, h.writer.write_store), ("pr", "pr"))
     self.assertIsInstance(sync.remote_from_url("b3://pr", "b3://pr", ARCH, "/sw"),
                           sync.Boto3RemoteSync)                         # one store: as before
 
@@ -42,8 +45,8 @@ class MultiRemoteSyncTest(unittest.TestCase):
   def setUp(self):
     self.work = tempfile.mkdtemp()
     self.addCleanup(__import__("shutil").rmtree, self.work, True)
-    self.readers = [MagicMock(remoteStore="prod"), MagicMock(remoteStore="pr")]
-    self.writers = [MagicMock(writeStore="pr"), MagicMock(writeStore="backup")]
+    self.readers = [MagicMock(remote_store="prod"), MagicMock(remote_store="pr")]
+    self.writers = [MagicMock(write_store="pr"), MagicMock(write_store="backup")]
     self.multi = sync.MultiRemoteSync(self.readers, self.writers)
     self.multi.workdir, self.multi.architecture = self.work, ARCH
 
@@ -61,7 +64,7 @@ class MultiRemoteSyncTest(unittest.TestCase):
     self.readers[1].fetch_tarball.assert_called_once_with(other)
     self.readers[0].fetch_source.return_value = False
     self.readers[1].fetch_source.return_value = True
-    self.assertTrue(self.multi.fetch_source("c", "f", "/d"))
+    self.assertEqual(self.multi.fetch_source("c", "f", "/d"), "pr")     # the store that had it
     self.readers[0].list_store_tarballs.return_value = []
     self.readers[1].list_store_tarballs.return_value = ["x"]
     self.assertEqual(self.multi.list_store_tarballs(ARCH, "aa"), ["x"])
@@ -86,16 +89,17 @@ class MultiRemoteSyncTest(unittest.TestCase):
       w.upload_symlinks_and_tarball.assert_called_once_with(SPEC)
       w.upload_source.assert_called_once_with("/p", "c", "f")
     self.multi.upload_symlinks_and_tarball(dict(SPEC, cachedTarball="/x.tar.gz"))
-    self.assertEqual(self.writers[0].upload_symlinks_and_tarball.call_count, 1)  # recalled
+    for w in self.writers:                       # recalled: copied too, each writer checks its store
+      self.assertEqual(w.upload_symlinks_and_tarball.call_count, 2)
     self.writers[0].writestore_has_tarball.return_value = True
     self.writers[1].writestore_has_tarball.return_value = False
     self.assertFalse(self.multi.writestore_has_tarball(SPEC))
-    self.multi.writeStore = ""                  # a development package: no uploads at all
-    self.assertEqual([w.writeStore for w in self.writers], ["", ""])
+    self.multi.write_store = ""                  # a development package: no uploads at all
+    self.assertEqual([w.write_store for w in self.writers], ["", ""])
 
   def test_unreachable_read_stores_are_dropped_one_by_one(self):
     multi = sync.MultiRemoteSync(self.readers, [])
-    with patch("bits_helpers.sync.store_unreachable", side_effect=["ConnectionError", ""]):
+    with patch("bits.store.sync.store_unreachable", side_effect=["ConnectionError", ""]):
       kept, down = sync.drop_unreachable(multi)
     self.assertEqual((kept, down), (self.readers[1], [("prod", "ConnectionError")]))
     self.assertEqual(sync.drop_unreachable(self.multi), (self.multi, []))   # it writes
@@ -154,7 +158,7 @@ class S3SettingsTest(unittest.TestCase):
 class TemplateTest(unittest.TestCase):
   def test_recipes_see_no_s3_secret(self):
     import subprocess
-    with open(os.path.join(os.path.dirname(sync.__file__), "build_template.sh")) as f:
+    with open(os.path.join(paths.SCRIPTS_DIR, "build_template.sh")) as f:
       text = f.read()
     start = text.index("# Cleanup variables which should not be exposed")
     snippet = text[start:text.index("unset _bits_v", start)] + "unset _bits_v\nenv\n"
@@ -170,7 +174,7 @@ class TemplateTest(unittest.TestCase):
 
 class SystemCheckEnvTest(unittest.TestCase):
   def test_recipe_checks_see_no_s3_secret(self):
-    from bits_helpers.cmd import DockerRunner
+    from bits.cmd import DockerRunner
     with patch.dict(os.environ, {"BITS_S3_CMS_PR_SECRET_ACCESS_KEY": "3", "AWS_SESSION_TOKEN": "2"}):
       with DockerRunner(None) as run:
         _, out = run("env")
@@ -180,7 +184,7 @@ class SystemCheckEnvTest(unittest.TestCase):
 
 class DoctorTest(unittest.TestCase):
   def test_a_package_is_looked_up_in_every_store(self):
-    from bits_helpers import doctor
+    from bits.commands.doctor import checks as doctor
     answers = {"https://a": (doctor.WARN, "not found"), "https://b": (doctor.PASS, "available")}
     with patch.object(doctor, "_probe_tarball_in_store", side_effect=lambda s, a, u, i: answers[u]):
       self.assertEqual(doctor._probe_in_stores({}, ARCH, "https://a,https://b"),
@@ -191,7 +195,7 @@ class DoctorTest(unittest.TestCase):
 
 class HttpsStoresTest(unittest.TestCase):
   def test_each_https_store_keeps_its_host(self):
-    from bits_helpers.publish import _normalize_s3_store
+    from bits.publish import _normalize_s3_store
     with patch.dict(os.environ, {"BITS_AWS_KEYS_FILE": "/nonexistent"}, clear=False):
       for k in [k for k in os.environ if k.startswith("BITS_S3_")]:
         os.environ.pop(k)
@@ -210,47 +214,44 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
                                  fromManifest=None, package=None, publishView=None), **kw))
 
   def test_publish_goes_to_every_store(self):
-    from bits_helpers import publish
-    with patch.object(publish, "_publish_from_manifest") as pub:
-      publish.doPublish(self._args(publishStore="b3://a, b3://b"), MagicMock())
+    with patch.object(publish_cmd, "_publish_from_manifest") as pub:
+      publish_cmd.bits_publish(self._args(publishStore="b3://a, b3://b"), MagicMock())
     self.assertEqual([c.args[2] for c in pub.call_args_list], ["b3://a", "b3://b"])
 
   def test_certify_publishes_everywhere_and_certifies_the_first(self):
-    from bits_helpers import publish
     bom = lambda sha: [(ARCH, {"packages": [{"hash": "h1", "tarball_sha256": sha}]})]
-    args = self._args(publishStore="b3://a,b3://b", approval="passkey", certifier=None,
-                      gitlabToken=None, certifyGroup=None, manifestsRemote=None, certifyRef=None)
-    with patch.object(publish, "_orchestrator_marker", return_value={"manifests": "m"}) as mark, \
-         patch.object(publish, "_publish_from_manifest",
+    args = self._args(publishStore="b3://a,b3://b", approval="passkey", certifyGroup=None)
+    with patch.object(certify_cmd, "_orchestrator_marker", return_value={"manifests": "m"}) as mark, \
+         patch.object(certify_cmd, "_publish_from_manifest",
                       side_effect=[("bid", bom("x"), {}), ("bid", bom("y"), {})]) as pub, \
-         patch.object(publish, "_preapprove_build") as approve, \
-         patch.object(publish, "warning") as warn, \
-         patch("bits_helpers.orchestrated.describe", return_value="the orchestrator"):
-      publish.doCertify(args, MagicMock())
+         patch.object(certify_cmd, "_preapprove_build") as approve, \
+         patch.object(certify_cmd, "warning") as warn, \
+         patch("bits.trust.orchestrated.describe", return_value="the orchestrator"):
+      certify_cmd.bits_certify(args, MagicMock())
     self.assertEqual(mark.call_args.args[0], "b3://a")
     self.assertEqual([c.args[2] for c in pub.call_args_list], ["b3://a", "b3://b"])
     self.assertEqual(approve.call_args.args[3], bom("x"))           # the first store's
     self.assertIn("h1@" + ARCH, warn.call_args.args[3])            # b holds another tarball
 
   def test_gc_sweeps_every_store(self):
-    from bits_helpers import gc
-    writers = {"b3://a": MagicMock(remoteStore="a"), "b3://b": MagicMock(remoteStore="b")}
-    with patch("bits_helpers.sync.remote_from_url", side_effect=lambda r, w, a, d: writers[r]), \
+    from bits.store import gc
+    writers = {"b3://a": MagicMock(remote_store="a"), "b3://b": MagicMock(remote_store="b")}
+    with patch("bits.store.sync.remote_from_url", side_effect=lambda r, w, a, d: writers[r]), \
          patch.object(gc, "_localize_manifest", return_value="/m.json"), \
          patch.object(gc, "gather_s3_store_objects", return_value=[]) as gather, \
          patch.object(gc, "collect_garbage",
                       return_value=dict(verified=True, delete=[], kept=0, young=0, unsafe=0)):
-      gc.doGc(self._args(gcStore="b3://a,b3://b", trustManifest="ma,mb", graceDays=7,
+      gc.bits_store_gc(self._args(gcStore="b3://a,b3://b", trustManifest="ma,mb", graceDays=7,
                          allowEmpty=False), MagicMock())
       parser = MagicMock(error=MagicMock(side_effect=SystemExit))
       with self.assertRaises(SystemExit):                  # one manifest for two stores
-        gc.doGc(self._args(gcStore="b3://a,b3://b", trustManifest="m", graceDays=7,
+        gc.bits_store_gc(self._args(gcStore="b3://a,b3://b", trustManifest="m", graceDays=7,
                            allowEmpty=False), parser)
     self.assertEqual([c.args[1] for c in gather.call_args_list], ["a", "b"])
     self.assertIn("one --trust-manifest per store", parser.error.call_args.args[0])
 
   def test_compliance_enforces_on_every_store(self):
-    from bits_helpers import compliance
+    from bits.compliance import audit as compliance
     with tempfile.TemporaryDirectory() as recipes:
       with open(os.path.join(recipes, "zlib.sh"), "w") as f:
         f.write("package: zlib\nversion: '1'\nlicense: Zlib\n---\n")
@@ -258,8 +259,26 @@ class OperationsOnEveryStoreTest(unittest.TestCase):
                         complianceStore="b3://a,b3://b", enforceKey=None)
       with patch.object(compliance, "enforce_store", side_effect=[0, 2]) as enforce, \
            patch.object(compliance, "_console", return_value=None):
-        self.assertEqual(compliance.doCompliance(args, MagicMock()), 2)
+        with self.assertRaises(BitsError) as failed:
+          compliance.bits_compliance(args, MagicMock())
+        self.assertEqual(failed.exception.exit_code, 2)      # what both stores have left
+        self.assertIn("2 issue(s) left", failed.exception.message)
     self.assertEqual([c.args[0] for c in enforce.call_args_list], ["b3://a", "b3://b"])
+
+  def test_compliance_enforce_with_nothing_left_still_says_what_is_wrong(self):
+    from bits.compliance import audit as compliance
+    with tempfile.TemporaryDirectory() as recipes:
+      with open(os.path.join(recipes, "zlib.sh"), "w") as f:
+        f.write("package: zlib\nversion: '1'\n---\n")            # no license
+      args = self._args(packages=[], recipesDir=recipes, enforce=True, noStoreCheck=False,
+                        complianceStore="b3://a", enforceKey=None)
+      with patch.object(compliance, "enforce_store", return_value=0), \
+           patch.object(compliance, "_console", return_value=None):
+        with self.assertRaisesRegex(BitsError, "missing a license: field: zlib"):
+          compliance.bits_compliance(args, MagicMock())
+        with open(os.path.join(recipes, "zlib.sh"), "w") as f:
+          f.write("package: zlib\nversion: '1'\nlicense: Zlib\n---\n")
+        self.assertIsNone(compliance.bits_compliance(args, MagicMock()))
 
 
 if __name__ == "__main__":

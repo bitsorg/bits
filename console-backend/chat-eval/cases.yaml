@@ -312,7 +312,7 @@
   kind: docs
   question: What lint check should I run before submitting a patch to bits? Can I run ruff format?
   sources:
-  - docs/REFERENCE.md#10-setting-up-a-development-environment
+  - docs/DEVELOPING.md#setting-up-a-development-environment
   must:
   - ruff check .
   - do not run ruff format
@@ -409,7 +409,7 @@
   must_not: []
   answer: Use `bits build --docker-image IMAGE ...`, which implies `--docker`; without it the image is
     derived from the architecture and registry. Extra `docker run` arguments go in `--docker-extra-args
-    ARGS` (bits always adds `--network=host` and, unless given, `--cpuset-cpus=<host CPUs>`), and `-v
+    ARGS` (bits adds, unless given, `--network=host` and `--cpuset-cpus=<host CPUs>`), and `-v
     VOLUME` mounts an additional volume (repeatable).
 - id: build-offline-laptop
   kind: docs
@@ -670,13 +670,13 @@
   must:
   - '`bits certify`'
   - passkey approval through bits-console
-  - opens the merge request
+  - bits-orchestrator certifies
   must_not:
-  - '`bits publish` opens the certification merge request'
-  answer: 'Use `bits certify`: it uploads what the store is missing, gets a passkey approval through bits-console
-    and opens the merge request (certification merge requests come from `bits certify`, not `bits publish`).
-    `bits sign` signs a build manifest; it is the former `bits certify`. `bits certify --help` and `bits
-    sign --help` list every option.'
+  - opens the merge request
+  answer: 'Use `bits certify`: it uploads what the store is missing, gets a passkey approval through bits-console,
+    and the store''s bits-orchestrator certifies the build (certification is asked for by `bits certify`,
+    not `bits publish`; the merge request is retired). `bits sign` signs a build manifest; it is the former
+    `bits certify`. `bits certify --help` and `bits sign --help` list every option.'
 - id: upgrade-apply-console-plan
   kind: docs
   question: I exported an upgrade plan CSV from the console. How do I apply it to my recipes?
@@ -727,14 +727,16 @@
   question: My ~/.bitsrc settings are being ignored
   sources:
   - docs/REFERENCE.md#config-mode--record-persistent-settings-with-bits-use
+  - docs/RENAMED.md#environment-files-and-recipe-fields
   must:
   - bits.rc / .bitsrc is no longer read
   - use a `bits use` profile
-  - global settings via environment variables
+  - community settings are in the `system:` section of defaults-release.sh
   must_not: []
-  answer: '`bits.rc` has been retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read. Per-directory
-    settings now live in a `bits use` profile, and global settings come from environment variables such
-    as `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY` and `$BITS_PATH`.'
+  answer: '`bits.rc` has been retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read, and mostly
+    not needed. A community''s settings are in the `system:` section of its `defaults-release.sh`, and
+    your own options for a directory in a `bits use` profile; a few global settings can also come from
+    environment variables such as `$BITS_WORK_DIR`.'
 - id: init-writable-source-checkout
   kind: docs
   question: How do I get an editable checkout of a package's source to develop on?
@@ -1284,13 +1286,13 @@
   sources:
   - docs/REFERENCE.md#site-configuration
   must:
-  - an empty /etc/bits/site.d/10-CERN.yaml switches off CERN's values
+  - a site directory of your own (e.g. /etc/bits/site.d) without 10-CERN.yaml
   - add your own NN-<name>.yaml file
   - bits doctor shows the files in effect
   must_not: []
-  answer: 'Mask CERN''s site file and add your own: e.g. an empty `/etc/bits/site.d/10-CERN.yaml` plus
-    `/etc/bits/site.d/10-mylab.yaml` with your stores and console. A file in a later directory replaces
-    the one of the same name. `bits doctor` lists the site files in effect and where the main values come
+  answer: 'Give bits a site directory of your own: copy the shipped `site.d/` to `/etc/bits/site.d/`
+    without `10-CERN.yaml` and add `10-mylab.yaml` with your stores and console. bits reads one site
+    directory only. `bits doctor` lists the site files in effect and where the main values come
     from.'
 - id: architecture-share
   kind: docs
@@ -1495,6 +1497,7 @@
   question: bits publish --to s3 doesn't work anymore. How do I upload a single package to the store?
   sources:
   - docs/REFERENCE.md#publishing-an-existing-local-build-to-s3-bits-publish
+  - docs/RENAMED.md#commands
   must:
   - use bits store upload PACKAGE
   - bits publish --to s3 was removed
@@ -1931,7 +1934,7 @@
   kind: docs
   question: What should I pass to --architecture?
   sources:
-  - README.md#before-you-start-pick-the-platform-to-build-for
+  - docs/USERGUIDE.md#platforms
   - docs/USERGUIDE.md#finding-a-platform-with-pre-built-binaries
   must:
   - a platform name such as x86_64-el9
@@ -1949,7 +1952,6 @@
   question: bits architecture says slc9_x86-64 and my build rebuilds everything from scratch, why?
   sources:
   - docs/USERGUIDE.md#platforms
-  - README.md#before-you-start-pick-the-platform-to-build-for
   must:
   - slc9_x86-64 is ALICE's name, detected under the aliBuild wrapper or with BITS_LEGACY_ARCH=1
   - a build under it reuses nothing from CI
@@ -1979,7 +1981,6 @@
   question: Can I build aarch64 packages on my x86 laptop?
   sources:
   - docs/USERGUIDE.md#building-in-a-container
-  - README.md#docker--remote-builds
   must:
   - --docker --architecture aarch64-el9
   - needs QEMU binfmt handlers
@@ -2083,7 +2084,6 @@
   question: Where do the ~1100 LCG recipes come from if stacks.bits only has a few?
   sources:
   - docs/USERGUIDE.md#how-bits-works
-  - README.md#repositories-hierarchy-discovery--reuse
   must:
   - shared recipe pools such as lcg.bits
   - bits clones them itself from the bits-providers registry
@@ -2165,13 +2165,15 @@
   question: My old .bitsrc settings stopped working after upgrading
   sources:
   - docs/USERGUIDE.md#4-configuration
+  - docs/RENAMED.md#environment-files-and-recipe-fields
   must:
   - bits.rc / .bitsrc / ~/.bitsrc are no longer read
   - use a `bits use` profile
-  - global settings via environment variables
+  - community settings are in the `system:` section of defaults-release.sh
   must_not: []
-  answer: '`bits.rc` is retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read. Move per-directory
-    settings into a `bits use` profile and global ones into environment variables such as `$BITS_WORK_DIR`.'
+  answer: '`bits.rc` is retired: `bits.rc`, `.bitsrc` and `~/.bitsrc` are no longer read, and mostly not
+    needed. A community''s settings are in the `system:` section of its `defaults-release.sh`; save your
+    own options for a directory with `bits use`.'
 - id: settings-precedence
   kind: docs
   question: Which wins, the command line, bits use, environment variables or site config?
@@ -2192,14 +2194,15 @@
   sources:
   - docs/USERGUIDE.md#where-defaults-come-from
   must:
-  - empty /etc/bits/site.d/10-CERN.yaml masks CERN's values
+  - a site directory of your own (e.g. /etc/bits/site.d) without 10-CERN.yaml
   - add your own site.d YAML file
   - '`bits doctor` lists the files in effect'
   must_not: []
-  answer: CERN's values live in the site file `10-CERN.yaml` shipped with bits. Put an empty `10-CERN.yaml`
-    in `/etc/bits/site.d/` to switch them off and add a file of your own, e.g. `/etc/bits/site.d/10-mylab.yaml`
-    with `store:` (`read`, `operations`, `s3_endpoint`) and `console:` (`backend_url`) keys. A host or
-    a person can override single keys in a later file (`50-...` or `90-...`), and `bits doctor` lists
+  answer: CERN's values live in the site file `10-CERN.yaml`, in the `site.d/` shipped in bits' package
+    (`src/bits/etc/site.d/`). bits reads one site directory, so copy the shipped `site.d/` to `/etc/bits/site.d/` without
+    `10-CERN.yaml` and add a file of your own, e.g. `10-mylab.yaml` with `store:` (`read`, `operations`,
+    `s3_endpoint`) and `console:` (`backend_url`) keys. A host or
+    a person can override single keys in a later file of that directory (`50-...` or `90-...`), and `bits doctor` lists
     the files in effect.
 - id: upload-to-store
   kind: docs
@@ -2312,7 +2315,7 @@
   kind: docs
   question: What does bits doctor check?
   sources:
-  - README.md#validating-builds-and-deployments
+  - docs/REFERENCE.md#bits-doctor
   - docs/USERGUIDE.md#building-natively-what-to-install
   - docs/USERGUIDE.md#where-defaults-come-from
   must:
@@ -2576,14 +2579,14 @@
   must:
   - 'with builds: binary store only, never certified or published'
   - CI builds page (latest 10) and app CI tab (latest 7)
-  - builds and publishes to the final destination publishes on each commit
+  - a commit never publishes; Publish to the final destination at its times or Publish now
   must_not:
   - CI builds are published to the nightlies area
   answer: 'Not when On each commit is set to builds: such a CI build goes to the binary store only, is
     never certified nor published to CVMFS and just shows whether the branches build. Its results have
     their own matrix: the console''s CI builds page shows each slot''s latest 10 builds and the phone
-    app''s CI tab its latest 7. To publish on each commit instead, set On each commit to builds and publishes
-    to the final destination (with Publish to the final destination on and the slot approved).'
+    app''s CI tab its latest 7. A commit never publishes: to keep the latest version published, turn
+    on Publish to the final destination, at its own days and time or by Publish now.'
 - id: define-schedule-scenarios
   kind: docs
   question: How do I define a schedule in bits-console, and what can it do?
@@ -2601,30 +2604,30 @@
     it builds (package, version, defaults chain, variants, platforms, variables) and up to three scenarios,
     each on or off. Nightly builds on chosen days at a time, and with Publish to CVMFS publishes by the
     defaults'' templates with {day} the night''s weekday. On each commit builds when a followed branch
-    gets new commits (CI, store only), or builds and publishes to the final destination. Publish to the
-    final destination publishes where a Production build goes, without {day}: on a commit, at its own
-    days and time, or by Publish now. A slot that certifies or publishes to the final destination needs
+    gets new commits (CI, store only), never publishing. Publish to the final destination publishes
+    where a Production build goes, without {day}: at its own days and time, or by Publish now. A slot that certifies or publishes to the final destination needs
     Approve with a passkey.'
 - id: publish-latest-bits-final-destination
   kind: docs
-  question: How can I publish the latest bits to /cvmfs/bits.cern.ch automatically whenever bits main
-    changes?
+  question: How can I keep the latest bits published in /cvmfs/bits.cern.ch?
   sources:
   - docs/WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination
   - bits-console/README.md#publishing-the-latest-version-to-its-final-destination
   must:
   - a slot for bits in the Bits community
-  - 'On each commit: builds and publishes to the final destination, following bits and bits.bits main'
-  - Publish to the final destination and Create release view on
+  - 'On each commit: builds, following bits and bits.bits main'
+  - Publish to the final destination every day at a time, and Create release view on
   - Approve it; it replaces views/current
   must_not:
-  - a nightly slot publishes bits to views/current every night by itself
+  - each commit publishes bits
   answer: In the Bits community, make a slot for package `bits` on `x86_64-el8` and `aarch64-el9` with
-    Nightly off, On each commit set to builds and publishes to the final destination with the branches
+    Nightly off, On each commit set to builds with the branches
     `https://github.com/bitsorg/bits.git@main;https://github.com/bitsorg/bits.bits.git@main`, Publish
-    to the final destination on and Create release view on, then Approve it with your passkey. Each new
-    commit builds bits `main` and publishes it where a Production build goes, replacing `/cvmfs/bits.cern.ch/bits/views/current/<arch>`,
-    which the CVMFS entry point runs.
+    to the final destination on every day at a time of your choice, and Create release view on, then
+    Approve it with your passkey. Each commit is built (CI); at its time, and by Publish now after a
+    release, it builds bits `main` and publishes it where a Production build goes, replacing
+    `/cvmfs/bits.cern.ch/bits/views/current/<arch>`, which the CVMFS entry point runs. A commit does
+    not trigger a publish.
 - id: publish-to-final-not-nightly-dir
   kind: docs
   question: My scheduled builds land in the per-weekday nightly directory. Can a slot publish to the normal
@@ -2635,14 +2638,14 @@
   must:
   - Publish to the final destination
   - builds with --day=, no {day}, where a Production build goes
-  - on a commit, at its own days and time, or Publish now
+  - at its own days and time, or Publish now (a commit only builds)
   - needs the standing approval
   must_not:
   - edit the defaults to remove {day}
   answer: 'Yes: turn on the slot''s Publish to the final destination. Its publishing runs build with `--day=`,
     so a template''s `{day}` is left out and the builds go where a Production build of the Build dialog
-    goes. It publishes on each commit (On each commit: builds and publishes), at its own days and time
-    if any are chosen, and by Publish now; the nightly, if on, still publishes by the nightly templates.
+    goes. It publishes at its own days and time if any are chosen, and by Publish now (a commit only
+    builds); the nightly, if on, still publishes by the nightly templates.
     It publishes only under the slot''s standing approval.'
 - id: publish-run-not-published-approval
   kind: docs
@@ -2659,9 +2662,10 @@
   - publishing runs never need an approval
   answer: A slot publishes to its final destination only under its standing approval in force. An admin
     of the community (of every group it certifies for) clicks Approve on its row on the Schedules tab,
-    then Use your passkey. The approval lasts 30 days (100 builds at most if it also certifies), and a
-    change of what the slot builds or where, or publishing turned on, needs a new one; a new time, days
-    or followed branches do not. Then Publish now, or wait for the next commit or publishing time.
+    then Use your passkey. The approval lasts 30 days and a number of builds (at most 100; each build
+    that publishes or certifies takes one), and a change of what the slot builds or where, or publishing
+    turned on, needs a new one; a new time, days or followed branches do not. Then Publish now, or wait
+    for the next publishing time.
 - id: operator-config-for-slots-and-ci
   kind: docs
   question: We run our own console instance. What has to be configured for nightly slots and commit CI?
@@ -2852,6 +2856,7 @@
   sources:
   - docs/COOKBOOK.md#evict-old-packages-to-free-disk-space
   - docs/WORKFLOWS.md#clean-up-the-workdir
+  - docs/RENAMED.md#commands
   must:
   - '`bits cleanup` is now `bits prune` (old name a deprecated alias)'
   - '`--max-age` and `--min-free`'

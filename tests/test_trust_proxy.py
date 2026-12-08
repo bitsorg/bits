@@ -21,7 +21,10 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import certify, trust
+from bits.commands import sign as sign_cmd
+from bits.trust import certify
+from bits.trust import signatures as trust
+from bits.errors import InvalidValue, ToolFailed
 
 
 class _SignHandler(http.server.BaseHTTPRequestHandler):
@@ -104,6 +107,36 @@ class TestSignViaProxy(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             trust.sign_bytes_via_proxy(b"x", self.url, "gate-token")
 
+    def test_proxy_failures_are_for_the_user_and_still_runtime_errors(self):
+        # A BitsError ends bits with one line; console-backend retries on RuntimeError.
+        for token in ("wrong-token", "gate-token"):
+            self.srv.malformed = token == "gate-token"
+            with self.assertRaises(ToolFailed) as raised:
+                trust.sign_bytes_via_proxy(b"x", self.url, token)
+            self.assertIsInstance(raised.exception, RuntimeError)
+            self.assertIn(self.url, raised.exception.message)
+        with self.assertRaises(InvalidValue):
+            trust.sign_bytes_via_proxy(b"x", self.url, "")
+
+    def test_a_key_that_is_not_ed25519_is_for_the_user(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "ec.pem")
+        with open(path, "wb") as fh:
+            fh.write(ec.generate_private_key(ec.SECP256R1()).private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption()))
+        os.chmod(path, 0o600)
+        with self.assertRaises(InvalidValue) as raised:
+            trust.load_private_key(path)
+        self.assertIsInstance(raised.exception, ValueError)
+        with open(path, "w") as fh:
+            fh.write("not a key\n")
+        with self.assertRaisesRegex(InvalidValue, "is not a private key bits can use"):
+            trust.load_private_key(path)
+
     def test_proxy_pubkey_keyid(self):
         kid, pub = trust.proxy_pubkey(self.url, "gate-token")
         self.assertEqual(kid, trust.key_id(self.priv.public_key()))
@@ -154,7 +187,7 @@ class TestCertifyViaProxy(TestSignViaProxy):
         d = tempfile.mkdtemp()
         try:
             out = os.path.join(d, "common.json")
-            with patch("bits_helpers.certify.trust.load_key_policy",
+            with patch("bits.trust.certify.trust.load_key_policy",
                        return_value=None):
                 op, sp = certify.certify([self._bom(d)], None, out, probe=None,
                                          sign_proxy=(self.url, "gate-token"))
@@ -174,7 +207,7 @@ class TestCertifyViaProxy(TestSignViaProxy):
         d = tempfile.mkdtemp()
         try:
             out = os.path.join(d, "common.json")
-            with patch("bits_helpers.certify.trust.load_key_policy",
+            with patch("bits.trust.certify.trust.load_key_policy",
                        return_value={"default": []}):
                 with self.assertRaises(certify.CertifyError):
                     certify.certify([self._bom(d)], None, out, probe=None,
@@ -204,8 +237,8 @@ class TestCertifyCLIViaProxy(TestSignViaProxy):
         os.environ["BITS_SIGN_PROXY_TOKEN"] = "gate-token"
         try:
             args = self._args(d, signViaProxy=True, signProxyUrl=self.url)
-            with patch("bits_helpers.certify.trust.load_key_policy", return_value=None):
-                certify.doSign(args, _FakeParser())
+            with patch("bits.trust.certify.trust.load_key_policy", return_value=None):
+                sign_cmd.bits_sign(args, _FakeParser())
             op = os.path.join(d, "common-slc7_x86-64.json")
             with open(op, "rb") as fh:
                 data = fh.read()
@@ -224,7 +257,7 @@ class TestCertifyCLIViaProxy(TestSignViaProxy):
         try:
             args = self._args(d, signViaProxy=True, signProxyUrl=self.url)
             with self.assertRaises(_ParserError):
-                certify.doSign(args, _FakeParser())
+                sign_cmd.bits_sign(args, _FakeParser())
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -232,7 +265,7 @@ class TestCertifyCLIViaProxy(TestSignViaProxy):
         d = tempfile.mkdtemp()
         try:
             with self.assertRaises(_ParserError):
-                certify.doSign(self._args(d), _FakeParser())
+                sign_cmd.bits_sign(self._args(d), _FakeParser())
         finally:
             shutil.rmtree(d, ignore_errors=True)
 

@@ -51,18 +51,18 @@ docs = [
 homepage = 'https://github.com/bitsorg/bits'
 
 [tool.setuptools]
-# aliBuild is the legacy-compatibility wrapper; it must be installed next to
-# bits, since it execs "$(dirname "$0")/bits".
-script-files = ["bits", "bitsBuild", "bitsDoctor", "bitsDeps", "pb", "aliBuild"]
+# Installed next to bits: aliBuild runs "$(dirname "$0")/bits", and bits runs
+# bitsBuild from its own directory.
+script-files = ["bits", "bitsBuild", "aliBuild"]
 
 [tool.setuptools_scm]
-write_to = "bits_helpers/_version.py"
+write_to = "src/bits/_version.py"
 
 [tool.setuptools.package-data]
-bits_helpers = ['build_template.sh', 'relocate-me.sh', 'relocate-references.sh', 'relativize-configs.sh', 'view-list.sh', 'site.d/*.yaml']
+bits = ['build/scripts/*.sh', 'etc/keys/*', 'etc/keys/restricted/*', 'etc/site.d/*', 'templates/*.jnj']
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = ["src"]
 exclude = ["yaml"]
 
 [tool.setuptools.dynamic]
@@ -80,13 +80,22 @@ target-version = "py38"
 extend-exclude = ["console-backend/console_backend/vendor"]
 
 [tool.ruff.lint]
-# Start with the real-bug subset only — syntax errors (E9), bad comparisons/
-# asserts (F63), misplaced statements (F7), undefined names (F82) — the same set
-# the old (disabled) flake8 job enforced, and green today. Style/hygiene rules
-# (E1/E2/E5/E7, F401 unused-import, F841 unused-var, …) are deliberately left out:
-# enforcing them needs the format flag-day and/or a large one-off cleanup; ratchet
-# them in later.
-# WARNING: do NOT run `ruff check --fix` blindly on this tree — F401 strips
-# import-for-side-effect probes (e.g. the `import psutil` availability check in
-# args.py). Such imports carry an explicit `# noqa: F401`.
-select = ["E9", "F63", "F7", "F82"]
+# Real-bug rules: syntax errors (E9), bad comparisons/asserts (F63), misplaced
+# statements (F7), undefined names (F82), unused imports (F401) and unused local
+# variables (F841), and naming (N802, N803, N806, N812, N814, N815, N816).
+# Left off on purpose: N818 (the public BitsError family is Refused, Retry,
+# Defer...), BLE001 (274 deliberate blind excepts, guarded by
+# tests/test_exits_and_handlers.py), T201 (238 print calls are the CLI's output,
+# guarded by tests/test_direct_output.py).
+# WARNING: do NOT run `ruff check --fix` blindly on this tree: F401 strips
+# import-for-side-effect probes (e.g. `import psutil` in args.py), which carry
+# an explicit `# noqa: F401`.
+select = ["E9", "F63", "F7", "F82", "F401", "F841",
+          "N802", "N803", "N806", "N812", "N814", "N815", "N816"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests keep their own style: test names mirror what they test, short module aliases.
+"tests/**" = ["N"]
+"console-backend/tests/**" = ["N"]
+# bits_helpers keeps yamlLoad and yamlDump, which cms.bits imports.
+"bits_helpers/**" = ["N812"]

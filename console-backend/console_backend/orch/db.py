@@ -12,10 +12,13 @@ Each later milestone adds its tables as a new migration.
 
 import contextlib
 import fcntl
+import logging
 import os
 import sqlite3
 import time
 from urllib.parse import quote
+
+log = logging.getLogger("bits_orchestrator.db")
 
 MIGRATIONS = [
     # 1 — the event log (also the audit chain) and the actions every change of
@@ -249,9 +252,9 @@ MIGRATIONS = [
     # 6 (M5): the certified set. boms holds each certified BOM's exact bytes,
     # named by their sha256 and never changed; certified places them in the set
     # (added and removed by versions of the set); a version is one step of it,
-    # for now one bits-manifests main pipeline's commit. They cannot be rebuilt
-    # from GitLab once bits-manifests is retired: backed up, and every change is
-    # an event.
+    # before the switch one bits-manifests main pipeline's commit. After it the
+    # worker's own (bits-manifests is then their mirror): backed up, and every
+    # change is an event.
     [
         """CREATE TABLE boms (
             sha256    TEXT PRIMARY KEY,
@@ -716,135 +719,234 @@ MIGRATIONS = [
             revoked_by   TEXT NOT NULL DEFAULT ''
         )""",
     ],
+    # 30: a schedule that builds its package's development head (schedules.head).
+    [
+        "ALTER TABLE schedules ADD COLUMN head INTEGER NOT NULL DEFAULT 0",
+    ],
+    # 31: bits-store's problems (store_problems.py), each folded into an issue as a
+    # failure is; an issue's source says which: 'build' or 'store'.
+    [
+        "ALTER TABLE issues ADD COLUMN source TEXT NOT NULL DEFAULT 'build'",
+        """CREATE TABLE store_problems (
+            id          INTEGER PRIMARY KEY,
+            store_id    INTEGER NOT NULL,  -- its row in bits-store's index
+            first_ms    INTEGER NOT NULL,  -- with store_id: the row (ids restart with an index)
+            last_ms     INTEGER NOT NULL,
+            count       INTEGER NOT NULL,
+            level       TEXT NOT NULL,
+            kind        TEXT NOT NULL,
+            subject     TEXT NOT NULL,
+            message     TEXT NOT NULL,
+            fingerprint TEXT NOT NULL,
+            issue_id    INTEGER NOT NULL REFERENCES issues(id),
+            recorded_ms INTEGER NOT NULL,
+            UNIQUE (store_id, first_ms)
+        )""",
+        "CREATE INDEX store_problems_issue ON store_problems(issue_id, id)",
+    ],
+    # 32: a pipeline GitLab no longer has (deleted): kept, out of the builds' list.
+    [
+        "ALTER TABLE pipelines ADD COLUMN deleted_ms INTEGER NOT NULL DEFAULT 0",
+    ],
+    # 33: the group a certification is for: its approver must administer that one.
+    [
+        "ALTER TABLE certify_runs ADD COLUMN grp TEXT NOT NULL DEFAULT ''",
+    ],
+    # 34: the commit of a queued build's ref when it was approved, and when it started
+    # (build_queue.py): a build whose ref moved in between is not certified.
+    [
+        "ALTER TABLE build_queue ADD COLUMN commit_sha TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE build_queue ADD COLUMN started_sha TEXT NOT NULL DEFAULT ''",
+    ],
+    # 35: a commit no longer publishes (on_commit publish retired, N2): a schedule that
+    # did builds on a commit, and publishes at its own times or by Publish now; its
+    # commit-fired publishing builds still queued are canceled (their runs: not run).
+    [
+        "UPDATE schedules SET on_commit = 'build' WHERE on_commit = 'publish'",
+        "UPDATE build_queue SET state = 'canceled', reason = 'a commit no longer publishes'"
+        " WHERE state = 'queued' AND id IN (SELECT queue_entry FROM schedule_runs"
+        " WHERE fired_by = 'publish' AND trigger = 'commit')",
+    ],
+    # 36: a refused build someone has seen and dismissed leaves the queue's listing.
+    [
+        "ALTER TABLE build_queue ADD COLUMN dismissed_ms INTEGER NOT NULL DEFAULT 0",
+    ],
+    # 37: how many times in a row an action was deferred, since when (actions.defer):
+    # a repeat writes no events, and one deferred past MAX_DEFER_MS fails.
+    [
+        "ALTER TABLE actions ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE actions ADD COLUMN deferred_ms INTEGER NOT NULL DEFAULT 0",
+    ],
+    # 38: since when a queued build's host or architecture is missing from GitLab
+    # (build_queue._wait_or_refuse), so that a restart does not start the wait again.
+    [
+        "ALTER TABLE build_queue ADD COLUMN host_missing_ms INTEGER NOT NULL DEFAULT 0",
+    ],
+    # 39: who turned a schedule's development-head claim on (schedules.head_by), from
+    # the events for the schedules that have it: the vulnerability report names them.
+    [
+        "ALTER TABLE schedules ADD COLUMN head_by TEXT NOT NULL DEFAULT ''",
+        "UPDATE schedules SET head_by = COALESCE((SELECT e.actor_id FROM events e"
+        " WHERE e.subject = 'schedule:' || schedules.id"
+        " AND e.kind IN ('schedule.created', 'schedule.updated')"
+        " AND json_extract(e.payload, '$.after.head') = 1"
+        " AND COALESCE(json_extract(e.payload, '$.before.head'), 0) = 0"
+        " ORDER BY e.seq DESC LIMIT 1), '') WHERE head = 1",
+    ],
+    # 40: a schedule may let its publishes replace a package another build put at
+    # the same path (schedules.py). Empty leaves the community's replace_on_conflict;
+    # unlike direct_s3 that key is the only one, there is no _enabled gate.
+    [
+        "ALTER TABLE schedules ADD COLUMN replace_on_conflict TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
 class SchemaError(Exception):
-    pass
+  pass
 
 
 class LockedError(Exception):
-    """Another worker holds the database lock."""
+  """Another worker holds the database lock."""
 
 
 def now_ms():
-    return int(time.time() * 1000)
+  return int(time.time() * 1000)
 
 
-def connect(path, create=True, busy_ms=10000):
-    """A connection with the settings both processes rely on. Autocommit mode:
-    writes happen only inside `transaction()`. With create=False a missing file
-    is an error instead of a new empty database."""
-    if create:
-        conn = sqlite3.connect(path, timeout=10, isolation_level=None)
-    else:
-        conn = sqlite3.connect("file:%s?mode=rw" % quote(path), uri=True,
-                               timeout=10, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA busy_timeout=%d" % int(busy_ms))
-    return conn
+def connect(path, create=True, busy_ms=10000, threads=False):
+  """A connection with the settings both processes rely on. Autocommit mode:
+  writes happen only inside `transaction()`. With create=False a missing file
+  is an error instead of a new empty database. *threads*: usable from other
+  threads, which the caller then serialises."""
+  if create:
+    conn = sqlite3.connect(path, timeout=10, isolation_level=None,
+                           check_same_thread=not threads)
+  else:
+    conn = sqlite3.connect("file:%s?mode=rw" % quote(path), uri=True,
+                           timeout=10, isolation_level=None, check_same_thread=not threads)
+  conn.row_factory = sqlite3.Row
+  conn.execute("PRAGMA journal_mode=WAL")
+  conn.execute("PRAGMA synchronous=NORMAL")
+  conn.execute("PRAGMA foreign_keys=ON")
+  conn.execute("PRAGMA busy_timeout=%d" % int(busy_ms))
+  return conn
 
 
 @contextlib.contextmanager
 def transaction(conn):
-    """BEGIN IMMEDIATE: take the write lock up front, so two writers serialise
-    instead of one failing mid-transaction, and the event chain reads a stable
-    last hash."""
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        yield conn
-        conn.execute("COMMIT")
-    except BaseException:
-        # SQLite may already have rolled back (disk full, I/O error); never let
-        # a second error hide the first, nor leave the write lock held.
-        if conn.in_transaction:
-            try:
-                conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-        raise
+  """BEGIN IMMEDIATE: take the write lock up front, so two writers serialise
+  instead of one failing mid-transaction, and the event chain reads a stable
+  last hash."""
+  conn.execute("BEGIN IMMEDIATE")
+  try:
+    yield conn
+    conn.execute("COMMIT")
+  except BaseException:
+    # SQLite may already have rolled back (disk full, I/O error); never let
+    # a second error hide the first, nor leave the write lock held.
+    if conn.in_transaction:
+      try:
+        conn.execute("ROLLBACK")
+      except sqlite3.Error:
+        pass
+    raise
 
 
 def version(conn):
-    return conn.execute("PRAGMA user_version").fetchone()[0]
+  return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
 def migrate(conn):
-    """Apply every migration newer than the database. Worker only."""
-    have = version(conn)
-    if have > SCHEMA_VERSION:
-        raise SchemaError("database schema %d is newer than this code (%d)"
-                          % (have, SCHEMA_VERSION))
-    for n in range(have, SCHEMA_VERSION):
-        with transaction(conn):
-            for stmt in MIGRATIONS[n]:
-                conn.execute(stmt)
-            conn.execute("PRAGMA user_version=%d" % (n + 1))
-    return SCHEMA_VERSION
+  """Apply every migration newer than the database. Worker only."""
+  have = version(conn)
+  if have > SCHEMA_VERSION:
+    raise SchemaError("database schema %d is newer than this code (%d)"
+                      % (have, SCHEMA_VERSION))
+  for n in range(have, SCHEMA_VERSION):
+    with transaction(conn):
+      for stmt in MIGRATIONS[n]:
+        conn.execute(stmt)
+      conn.execute("PRAGMA user_version=%d" % (n + 1))
+  return SCHEMA_VERSION
 
 
 def check(conn):
-    """For the API: the schema must be one this code knows, and present."""
-    have = version(conn)
-    if have > SCHEMA_VERSION:
-        raise SchemaError("database schema %d is newer than this code (%d)"
-                          % (have, SCHEMA_VERSION))
-    if have < SCHEMA_VERSION:
-        raise SchemaError("database schema %d is older than this code (%d): the "
-                          "worker has not migrated it yet" % (have, SCHEMA_VERSION))
+  """For the API: the schema must be one this code knows, and present."""
+  have = version(conn)
+  if have > SCHEMA_VERSION:
+    raise SchemaError("database schema %d is newer than this code (%d)"
+                      % (have, SCHEMA_VERSION))
+  if have < SCHEMA_VERSION:
+    raise SchemaError("database schema %d is older than this code (%d): the "
+                      "worker has not migrated it yet" % (have, SCHEMA_VERSION))
 
 
 def open_checked(path, busy_ms=10000):
-    """For the API: an existing database the worker has migrated."""
+  """For the API: an existing database the worker has migrated."""
+  try:
+    conn = connect(path, create=False, busy_ms=busy_ms)
+  except sqlite3.OperationalError as e:
+    raise SchemaError("cannot open %s (%s): has the worker started?" % (path, e))
+  try:
+    check(conn)
+  except Exception:
+    conn.close()
+    raise
+  return conn
+
+
+def private_dir(directory, ours=False):
+  """*directory* 0700: the database and its copies hold the set's BOMs and the approvals
+  the certifier relies on. Created so; an existing one is changed only when *ours* (no
+  other use), else a warning."""
+  created = not os.path.isdir(directory)
+  os.makedirs(directory, mode=0o700, exist_ok=True)
+  mode = os.stat(directory).st_mode & 0o777
+  if mode & 0o077 and (created or ours):
     try:
-        conn = connect(path, create=False, busy_ms=busy_ms)
-    except sqlite3.OperationalError as e:
-        raise SchemaError("cannot open %s (%s): has the worker started?" % (path, e))
-    try:
-        check(conn)
-    except Exception:
-        conn.close()
-        raise
-    return conn
+      os.chmod(directory, 0o700)
+      return
+    except OSError as e:
+      log.warning("%s is mode %o and cannot be made 0700: %s", directory, mode, e)
+  elif mode & 0o077:
+    log.warning("%s is mode %o: make it 0700 (chmod 700 %s)", directory, mode, directory)
 
 
 def backup(conn, directory, keep=7, now=None):
-    """Copy the database to *directory*/orch-<YYYYMMDD>.db once a day (SQLite's
-    online backup: consistent while in use), keeping the newest *keep*. Returns
-    the file written, or None when today's copy exists."""
-    day = time.strftime("%Y%m%d", time.gmtime(now or time.time()))
-    target = os.path.join(directory, "orch-%s.db" % day)
-    if os.path.exists(target):
-        return None
-    os.makedirs(directory, exist_ok=True)
-    tmp = target + ".part"
-    dst = sqlite3.connect(tmp)
-    try:
-        conn.backup(dst)
-    finally:
-        dst.close()
-    os.replace(tmp, target)
-    old = sorted(f for f in os.listdir(directory) if f.startswith("orch-") and f.endswith(".db"))
-    for f in old[:-keep] if keep > 0 else []:
-        os.remove(os.path.join(directory, f))
-    return target
+  """Copy the database to *directory*/orch-<YYYYMMDD>.db once a day (SQLite's
+  online backup: consistent while in use), keeping the newest *keep*. Returns
+  the file written, or None when today's copy exists."""
+  day = time.strftime("%Y%m%d", time.gmtime(now or time.time()))
+  target = os.path.join(directory, "orch-%s.db" % day)
+  if os.path.exists(target):
+    return None
+  private_dir(directory, ours=True)     # BITS_ORCH_BACKUP_DIR: the copies' alone
+  tmp = target + ".part"
+  dst = sqlite3.connect(tmp)
+  try:
+    conn.backup(dst)
+  finally:
+    dst.close()
+  os.replace(tmp, target)
+  old = sorted(f for f in os.listdir(directory) if f.startswith("orch-") and f.endswith(".db"))
+  for f in old[:-keep] if keep > 0 else []:
+    os.remove(os.path.join(directory, f))
+  return target
 
 
 @contextlib.contextmanager
 def worker_lock(path):
-    """Exclusive, non-blocking lock beside the database: a second worker exits
-    instead of running the same steps twice. Released when the process dies."""
-    fd = os.open(path + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+  """Exclusive, non-blocking lock beside the database: a second worker exits
+  instead of running the same steps twice. Released when the process dies."""
+  fd = os.open(path + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+  try:
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise LockedError("another worker holds %s.lock" % path)
-        yield
-    finally:
-        os.close(fd)
+      fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+      raise LockedError("another worker holds %s.lock" % path)
+    yield
+  finally:
+    os.close(fd)

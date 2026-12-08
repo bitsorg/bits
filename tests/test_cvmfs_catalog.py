@@ -3,13 +3,18 @@
 
 import os
 import sqlite3
+import hashlib
+import io
 import tempfile
 import unittest
+import zlib
+from unittest import mock
 
-from bits_helpers.cvmfs_catalog import (
+from bits.cvmfs.catalog import (
     FastPathUnavailable,
-    kFlagDir,
-    kFlagFile,
+    fetch_and_decompress,
+    FLAG_DIR,
+    FLAG_FILE,
     list_from_catalog_db,
     main,
     parse_catalog_counters,
@@ -35,14 +40,14 @@ def _make_catalog(rows):
 #   x/ROOT, x/ROOT/v6.40 (dir), x/ROOT/v6.40/etc/modulefiles/ROOT (file),
 #   x/Boost, x/Boost/1.90 (dir)
 ROWS = [
-    ("x",            0, 0, 999, 999, kFlagDir),   # catalog root (parent absent)
-    ("ROOT",         1, 0, 0, 0, kFlagDir),       # depth 1
-    ("v6.40",        2, 0, 1, 0, kFlagDir),       # depth 2 dir
-    ("etc",          3, 0, 2, 0, kFlagDir),
-    ("modulefiles",  4, 0, 3, 0, kFlagDir),
-    ("ROOT",         5, 0, 4, 0, kFlagFile),      # the modulefile
-    ("Boost",        6, 0, 0, 0, kFlagDir),       # depth 1
-    ("1.90",         7, 0, 6, 0, kFlagDir),       # depth 2 dir
+    ("x",            0, 0, 999, 999, FLAG_DIR),   # catalog root (parent absent)
+    ("ROOT",         1, 0, 0, 0, FLAG_DIR),       # depth 1
+    ("v6.40",        2, 0, 1, 0, FLAG_DIR),       # depth 2 dir
+    ("etc",          3, 0, 2, 0, FLAG_DIR),
+    ("modulefiles",  4, 0, 3, 0, FLAG_DIR),
+    ("ROOT",         5, 0, 4, 0, FLAG_FILE),      # the modulefile
+    ("Boost",        6, 0, 0, 0, FLAG_DIR),       # depth 1
+    ("1.90",         7, 0, 6, 0, FLAG_DIR),       # depth 2 dir
 ]
 
 
@@ -67,7 +72,7 @@ class CatalogReconstructionTest(unittest.TestCase):
         finally:
             os.unlink(db)
         depth2 = sorted(rel for rel, flags in entries
-                        if (flags & kFlagDir) and rel.count("/") == 1)
+                        if (flags & FLAG_DIR) and rel.count("/") == 1)
         self.assertEqual(depth2, ["Boost/1.90", "ROOT/v6.40"])
 
     def test_modulefiles_filter(self):
@@ -76,7 +81,7 @@ class CatalogReconstructionTest(unittest.TestCase):
             entries = list_from_catalog_db(db)
         finally:
             os.unlink(db)
-        files = sorted(rel for rel, flags in entries if flags & kFlagFile)
+        files = sorted(rel for rel, flags in entries if flags & FLAG_FILE)
         self.assertEqual(files, ["ROOT/v6.40/etc/modulefiles/ROOT"])
 
     def test_bad_schema_raises_fastpath_unavailable(self):
@@ -113,6 +118,89 @@ class MainFallbackContractTest(unittest.TestCase):
         # A real local dir with no CVMFS xattr -> fast path unavailable -> 3.
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(main([d]), 3)
+
+
+class _Response(io.BytesIO):
+    def read(self, n=-1):
+        # Before 3.10 HTTPResponse.read(n) allocates n bytes: a read must be small.
+        assert 0 < n <= 1 << 20, "read(%d)" % n
+        return super().read(n)
+
+
+def _serving(blob):
+    """urlopen stand-in that answers every request with blob."""
+    return mock.patch("bits.cvmfs.catalog.urllib.request.urlopen",
+                      lambda req, timeout=None: _Response(blob))
+
+
+class FetchVerifiesObjectTest(unittest.TestCase):
+    """An object is addressed by the digest of its compressed bytes, so a
+    fetch that returns anything else must not be believed."""
+    URL = "http://store/data/ab/cdC"
+    BODY = b"SQLite format 3\0" + b"x" * 1000
+
+    def test_object_matching_its_hash_is_decompressed(self):
+        blob = zlib.compress(self.BODY)
+        with _serving(blob):
+            out = fetch_and_decompress(self.URL,
+                                       expected=hashlib.sha1(blob).hexdigest())
+        self.assertEqual(out, self.BODY)
+
+    def test_other_bytes_than_the_named_object_are_refused(self):
+        # NEGATIVE CONTROL: drop the digest comparison and this decompresses.
+        named = zlib.compress(self.BODY)
+        forged = zlib.compress(b"forged catalog")
+        with _serving(forged):
+            with self.assertRaisesRegex(FastPathUnavailable, "is not object"):
+                fetch_and_decompress(self.URL,
+                                     expected=hashlib.sha1(named).hexdigest())
+
+    def test_suffixed_algorithm_is_checked_in_that_algorithm(self):
+        blob = zlib.compress(self.BODY)
+        h = hashlib.shake_128(blob).hexdigest(20) + "-shake128"
+        with _serving(blob):
+            self.assertEqual(fetch_and_decompress(self.URL, expected=h),
+                             self.BODY)
+        with _serving(blob):
+            with self.assertRaises(FastPathUnavailable):
+                fetch_and_decompress(self.URL, expected=hashlib.sha1(
+                    blob).hexdigest() + "-shake128")
+
+    def test_unverifiable_hash_is_refused(self):
+        blob = zlib.compress(self.BODY)
+        for bad in ("abc123", hashlib.sha1(blob).hexdigest() + "-md5"):
+            with _serving(blob):
+                with self.assertRaisesRegex(FastPathUnavailable, "verify"):
+                    fetch_and_decompress(self.URL, expected=bad)
+
+    def test_object_expanding_past_the_cap_is_refused(self):
+        # NEGATIVE CONTROL: decompress without max_length and this passes.
+        blob = zlib.compress(b"\0" * 100000)
+        with _serving(blob):
+            with self.assertRaisesRegex(FastPathUnavailable, "expands past"):
+                fetch_and_decompress(self.URL, max_bytes=10000,
+                                     expected=hashlib.sha1(blob).hexdigest())
+
+    def test_download_past_the_cap_is_refused(self):
+        blob = zlib.compress(bytes(range(256)) * 200, 0)
+        with _serving(blob):
+            with self.assertRaisesRegex(FastPathUnavailable, "exceeds"):
+                fetch_and_decompress(self.URL, max_bytes=len(blob) - 1,
+                                     expected=hashlib.sha1(blob).hexdigest())
+
+    def test_object_larger_than_one_read_is_whole(self):
+        body = hashlib.sha256(b"x").digest() * 200000   # ~6 MiB
+        blob = zlib.compress(body, 0)
+        with _serving(blob):
+            self.assertEqual(fetch_and_decompress(
+                self.URL, expected=hashlib.sha1(blob).hexdigest()), body)
+
+    def test_truncated_stream_is_refused(self):
+        blob = zlib.compress(self.BODY)[:-6]
+        with _serving(blob):
+            with self.assertRaisesRegex(FastPathUnavailable, "truncated"):
+                fetch_and_decompress(self.URL,
+                                     expected=hashlib.sha1(blob).hexdigest())
 
 
 if __name__ == "__main__":

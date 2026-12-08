@@ -4,7 +4,7 @@
 import json
 from os.path import dirname, abspath, join
 from time import sleep
-from bits_helpers.scheduler import Scheduler 
+from bits.build.scheduling.scheduler import Scheduler
 
 def dummyTask():
   sleep(0.1)
@@ -19,7 +19,7 @@ def exceptionTask():
   raise Exception("foo")
 
 def systemExitTask():
-  # Mimics a build task that calls dieOnError(), which raises SystemExit.
+  # Mimics a build task that calls die_on_error(), which raises SystemExit.
   raise SystemExit(1)
 
 # Mimics workflow.
@@ -58,7 +58,7 @@ def test_resource_monitor():
   init_resources = stats["resources"]
   all_jobs = sorted(["build:%s" % p for p in stats["packages"]["build"]])
   for builders in [1,2,4,8,16]:
-    scheduler = Scheduler(builders, buildStats=pkg_resources_file)
+    scheduler = Scheduler(builders, build_stats=pkg_resources_file)
     dag = random_dag(all_jobs)
     for pkg in dag:
       scheduler.parallel(pkg , dag[pkg], "build", dummyTask)
@@ -74,7 +74,7 @@ def test_resource_monitor():
   return
 
 def test_systemexit_task_does_not_hang():
-  """A task that raises SystemExit (e.g. via dieOnError) must be reported as a
+  """A task that raises SystemExit (e.g. via die_on_error) must be reported as a
   broken job and must NOT hang the scheduler.
 
   Regression test: previously the worker's ``except Exception`` did not catch
@@ -83,7 +83,7 @@ def test_systemexit_task_does_not_hang():
   hung at the end with no summary).
   """
   import threading
-  scheduler = Scheduler(2, parallelDownloads=0)
+  scheduler = Scheduler(2, parallel_downloads=0)
   scheduler.parallel("build:ok", [], "build", dummyTask)
   scheduler.parallel("build:dies", [], "build", systemExitTask)
   t = threading.Thread(target=scheduler.run, daemon=True)
@@ -97,15 +97,15 @@ def test_systemexit_task_does_not_hang():
 
 def test_critical_path_default_on_and_opt_out():
   # New behaviour is the default; it can be turned off.
-  assert Scheduler(2, parallelDownloads=0).criticalPath is True
-  assert Scheduler(2, parallelDownloads=0, criticalPath=False).criticalPath is False
+  assert Scheduler(2, parallel_downloads=0).criticalPath is True
+  assert Scheduler(2, parallel_downloads=0, critical_path=False).criticalPath is False
 
 
 def test_critical_path_cold_start_is_depth():
   # With no recorded times every build weighs the same, so the critical-path
   # weight is the longest chain of build edges to the sink (graph depth).
   # Chain: a <- b <- c  (c depends on b depends on a).
-  s = Scheduler(4, parallelDownloads=0)             # no buildStats -> cold start
+  s = Scheduler(4, parallel_downloads=0)             # no buildStats -> cold start
   s.parallel("build:a", [], "build", dummyTask)
   s.parallel("build:b", ["build:a"], "build", dummyTask)
   s.parallel("build:c", ["build:b"], "build", dummyTask)
@@ -120,7 +120,7 @@ def test_critical_path_cold_start_is_depth():
 def test_critical_path_uses_history():
   # Two independent deps of one target, same depth. History makes the slow one
   # heavier, so it outranks the fast one despite equal depth.
-  s = Scheduler(4, parallelDownloads=0)
+  s = Scheduler(4, parallel_downloads=0)
   s._buildTimes = {"fast": 1.0, "slow": 100.0, "top": 1.0}
   s.parallel("build:fast", [], "build", dummyTask)
   s.parallel("build:slow", [], "build", dummyTask)
@@ -264,3 +264,17 @@ if __name__ == "__main__":
 
   # Handle tests with build resources (cpu, rss) requirement
   test_resource_monitor()
+
+
+def test_transition_moves_an_item_and_says_nothing_on_stdout(capsys):
+    from bits.build.scheduling.scheduler import transition
+    a, b = ["x"], []
+    transition("x", a, b)
+    assert (a, b) == ([], ["x"])
+    try:
+        transition("y", a, b)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an item that is not there must raise")
+    assert capsys.readouterr().out == ""

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The OS lines of a build failure report (runBuildCommand)."""
+"""The OS lines of a build failure report (run_build_command)."""
 import os
 import sys
 import unittest
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits_helpers.build import failure_os_lines
+from bits.build.failure import failure_os_lines
 
 
 class FailureOsLinesTest(unittest.TestCase):

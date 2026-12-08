@@ -8,14 +8,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from bits_helpers.checksums_cmd import plan, recipes_in
-from bits_helpers.compliance import scan_recipes
-from bits_helpers.paths import resolveDefaultsFilename, resolveFilename, resolveLocalPath
-from bits_helpers.recipe import GitReader, getGeneratedPackages, getRecipeReader, parseRecipe
-from bits_helpers.repo_provider import (
+from bits.commands.checksums import plan, recipes_in
+from bits.compliance.audit import scan_recipes
+from bits.paths import resolve_defaults_filename, resolve_filename, resolve_local_path
+from bits.recipes.reader import GitReader, get_generated_packages, get_recipe_reader, parse_recipe
+from bits.recipes.repo_provider import (
     _local_provider_dir, load_always_on_providers, resolve_registry_repo,
 )
-from bits_helpers.upgrade_cmd import _bring_in, _cached_repo
+from bits.commands.upgrade import _bring_in, _cached_repo
 
 
 def recipe(name):
@@ -67,9 +67,9 @@ class TestRecipeLayout(unittest.TestCase):
             ('defaults-release', repo / 'defaults-release.sh', repo),
         ):
             with self.subTest(name=name):
-                self.assertEqual(resolveFilename({}, name, root, {}), (str(path), str(checkout)))
-        self.assertEqual(resolveDefaultsFilename('release', root), str(repo / 'defaults-release.sh'))
-        self.assertEqual(resolveLocalPath(root, 'file://extra.tar'), 'file:/' + str(repo / 'extra.tar'))
+                self.assertEqual(resolve_filename({}, name, root, {}), (str(path), str(checkout)))
+        self.assertEqual(resolve_defaults_filename('release', root), str(repo / 'defaults-release.sh'))
+        self.assertEqual(resolve_local_path(root, 'file://extra.tar'), 'file:/' + str(repo / 'extra.tar'))
         self.assertEqual(recipes_in(root), {
             'foo': str(repo / 'foo.sh'), 'root-only': str(repo / 'root-only.sh'),
             'nested-only': str(recipes / 'nested-only.sh'), 'pinned': str(repo / 'pinned' / 'latest'),
@@ -77,7 +77,7 @@ class TestRecipeLayout(unittest.TestCase):
         self.assertEqual(set(scan_recipes(root)['by_package']),
                          {'foo', 'root-only', 'nested-only', 'pinned', 'defaults-release'})
         (repo / 'foo.sh').unlink()
-        self.assertEqual(resolveFilename({}, 'foo', root, {}), (str(recipes / 'foo.sh'), root))
+        self.assertEqual(resolve_filename({}, 'foo', root, {}), (str(recipes / 'foo.sh'), root))
 
     def test_provider_discovery_uses_recipes_but_keeps_checkout_root(self):
         recipes = self.directory / 'recipes'
@@ -90,9 +90,9 @@ class TestRecipeLayout(unittest.TestCase):
         root = str(self.directory)
         self.assertEqual(_local_provider_dir(root, 'base.bits'), str(provider))
         self.assertEqual(load_always_on_providers(root, root, '', True), {str(provider): ('base.bits', 'local')})
-        self.assertEqual(resolveFilename({}, 'foo', root, {}), (str(provider / 'recipes' / 'foo.sh'), str(provider)))
+        self.assertEqual(resolve_filename({}, 'foo', root, {}), (str(provider / 'recipes' / 'foo.sh'), str(provider)))
         args = type('Args', (), {'bits_providers': 'https://example.invalid/repo'})()
-        with patch('bits_helpers.repo_provider.clone_or_update_provider', return_value=(root, 'hash')):
+        with patch('bits.recipes.repo_provider.clone_or_update_provider', return_value=(root, 'hash')):
             self.assertEqual(resolve_registry_repo(args, 'base.bits', root)['source'], 'example')
 
     def test_git_reader_uses_layout_of_requested_reference(self):
@@ -120,8 +120,8 @@ class TestRecipeLayout(unittest.TestCase):
         git('add', 'recipes/latest')
         git('commit', '-qm', 'Add a versioned legacy Recipes recipe')
         legacy = git('rev-parse', 'HEAD')
-        self.assertEqual(resolveFilename({}, 'foo', root, {}), (str(self.directory / 'foo.sh'), root))
-        self.assertEqual(resolveFilename({}, 'recipes', root, {}), (str(recipes / 'latest'), root))
+        self.assertEqual(resolve_filename({}, 'foo', root, {}), (str(self.directory / 'foo.sh'), root))
+        self.assertEqual(resolve_filename({}, 'recipes', root, {}), (str(recipes / 'latest'), root))
         (recipes / 'foo.sh').write_text(recipe('FromNested'))
         git('add', 'recipes/foo.sh')
         git('commit', '-qm', 'Mixed layout')
@@ -131,6 +131,45 @@ class TestRecipeLayout(unittest.TestCase):
         for ref, name in ((old, 'Foo'), (assets, 'Foo'), (legacy, 'Foo'), (mixed, 'Foo'), ('HEAD', 'FromNested')):
             with self.subTest(ref=ref):
                 self.assertEqual(GitReader(f'dist:Foo@{ref}', root)().strip(), recipe(name).strip())
+
+    def test_generated_packages_can_opt_into_defaults_variables(self):
+        contextual = self.directory / 'contextual'
+        contextual.mkdir()
+        (contextual / 'packages.py').write_text(
+            'def getPackagesWithDefaults(registry, config_dir, variables):\n'
+            '    if variables.get("enabled"):\n'
+            '        registry["contextual"] = {"version": variables["version"]}\n')
+        legacy = self.directory / 'legacy'
+        legacy.mkdir()
+        (legacy / 'packages.py').write_text(
+            'def getPackages(registry, config_dir):\n'
+            '    registry["legacy"] = {"version": "1"}\n')
+
+        root = str(self.directory)
+        self.assertEqual(get_generated_packages(root)[root], {"legacy": {"version": "1"}})
+        self.assertEqual(get_generated_packages(root, {"enabled": True, "version": "2"})[root],
+                         {"legacy": {"version": "1"}, "contextual": {"version": "2"}})
+
+    def test_generate_with_defaults_wins_over_get_packages(self):
+        both = self.directory / 'both'
+        both.mkdir()
+        (both / 'packages.py').write_text(
+            'def getPackages(registry, config_dir):\n'
+            '    registry["plain"] = {"version": "1"}\n'
+            'def getPackagesWithDefaults(registry, config_dir, variables):\n'
+            '    registry["with-defaults"] = {"version": "2"}\n')
+        root = str(self.directory)
+        self.assertEqual(get_generated_packages(root)[root], {"with-defaults": {"version": "2"}})
+
+    def test_a_generator_cannot_change_the_variables_of_the_defaults(self):
+        mutating = self.directory / 'mutating'
+        mutating.mkdir()
+        (mutating / 'packages.py').write_text(
+            'def getPackagesWithDefaults(registry, config_dir, variables):\n'
+            '    variables["changed"] = True\n')
+        variables = {"enabled": True}
+        get_generated_packages(str(self.directory), variables)
+        self.assertEqual(variables, {"enabled": True})
 
     def test_generated_packages_and_includes_use_repo_root(self):
         primary = self.directory / 'primary'
@@ -152,15 +191,15 @@ class TestRecipeLayout(unittest.TestCase):
         root_file = self.directory / 'root-file.sh'
         root_file.write_text(recipe('Root-File'))
         root = str(self.directory)
-        generated = getGeneratedPackages(root)
-        self.assertEqual(resolveFilename({}, 'generated', root, generated), ('generate:generated@1', root))
-        self.assertEqual(resolveFilename({}, 'root-generated', root, generated), ('generate:root-generated@2', root))
-        self.assertEqual(resolveFilename({}, 'root-file', root, generated), (str(root_file), root))
+        generated = get_generated_packages(root)
+        self.assertEqual(resolve_filename({}, 'generated', root, generated), ('generate:generated@1', root))
+        self.assertEqual(resolve_filename({}, 'root-generated', root, generated), ('generate:root-generated@2', root))
+        self.assertEqual(resolve_filename({}, 'root-file', root, generated), (str(root_file), root))
         path = recipes / 'foo.sh'
         path.write_text(recipe('Foo') + '#!include <root.inc>\n#!include "local.inc"\n')
         (self.directory / 'root.inc').write_text('echo root')
         (recipes / 'local.inc').write_text('echo local')
-        err, _, body = parseRecipe(getRecipeReader(str(path), repo_dir=root))
+        err, _, body = parse_recipe(get_recipe_reader(str(path), repo_dir=root))
         self.assertIsNone(err)
         self.assertEqual(body.strip().splitlines(), ['echo root', 'echo local'])
 
@@ -180,7 +219,7 @@ class TestRecipeLayout(unittest.TestCase):
                 raise PermissionError(path)
             return scandir(path)
 
-        with patch('bits_helpers.paths.os.scandir', side_effect=deny_recipes):
+        with patch('bits.paths.os.scandir', side_effect=deny_recipes):
             with self.assertRaises(PermissionError):
                 recipes_in(root)
 

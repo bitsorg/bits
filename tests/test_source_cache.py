@@ -15,20 +15,19 @@ Covers the Part 1 feature described in REFERENCE.md §25:
 
 import os
 import os.path
-import sys
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from bits_helpers import sync
+from bits.store import sync
 
 try:
     import botocore  # noqa: F401
     _HAVE_BOTOCORE = True
 except ImportError:
     _HAVE_BOTOCORE = False
-from bits_helpers.sync import _source_remote_path
-from bits_helpers.download import download, getUrlChecksum, fixUrl
+from bits.store.sync import _source_remote_path
+from bits.build.download import download, get_url_checksum
 
 
 # ---------------------------------------------------------------------------
@@ -37,7 +36,7 @@ from bits_helpers.download import download, getUrlChecksum, fixUrl
 
 TEST_URL = "https://example.com/releases/libfoo-1.2.tar.gz"
 TEST_FILENAME = "libfoo-1.2.tar.gz"
-TEST_URL_HASH = getUrlChecksum(TEST_URL)
+TEST_URL_HASH = get_url_checksum(TEST_URL)
 TEST_REMOTE_PATH = _source_remote_path(TEST_URL_HASH, TEST_FILENAME)
 
 _FAKE_CONTENT = b"fake tarball content"
@@ -116,13 +115,13 @@ class NoRemoteSyncSourceTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class HttpRemoteSyncSourceTest(unittest.TestCase):
-    """HttpRemoteSync.fetch_source delegates to getRetry; upload is a no-op."""
+    """HttpRemoteSync.fetch_source delegates to get_retry; upload is a no-op."""
 
     _REMOTE = "https://store.example.com/bits"
 
     def _make_syncer(self):
         s = sync.HttpRemoteSync(
-            remoteStore=self._REMOTE,
+            remote_store=self._REMOTE,
             architecture="slc9_x86-64",
             workdir="/sw",
             insecure=False,
@@ -134,13 +133,13 @@ class HttpRemoteSyncSourceTest(unittest.TestCase):
     @patch("os.path.exists", return_value=True)
     def test_fetch_success(self, _exists, _makedirs):
         syncer = self._make_syncer()
-        syncer.getRetry = MagicMock(return_value=True)
+        syncer.get_retry = MagicMock(return_value=True)
 
         dest_dir = "/sw/SOURCES/cache/ab/abc123"
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, dest_dir)
 
-        syncer.getRetry.assert_called_once()
-        url_used = syncer.getRetry.call_args[0][0]
+        syncer.get_retry.assert_called_once()
+        url_used = syncer.get_retry.call_args[0][0]
         # URL must contain both the shard prefix and the full hash
         self.assertIn(TEST_URL_HASH[:2], url_used)
         self.assertIn(TEST_URL_HASH, url_used)
@@ -151,26 +150,26 @@ class HttpRemoteSyncSourceTest(unittest.TestCase):
     @patch("os.path.exists", return_value=False)
     def test_fetch_miss(self, _exists, _makedirs):
         syncer = self._make_syncer()
-        syncer.getRetry = MagicMock(return_value=None)
+        syncer.get_retry = MagicMock(return_value=None)
 
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
         self.assertFalse(result)
 
     def test_upload_is_noop(self):
-        """HTTP backend is read-only — upload_source must never call getRetry."""
+        """HTTP backend is read-only — upload_source must never call get_retry."""
         syncer = self._make_syncer()
-        syncer.getRetry = MagicMock()
+        syncer.get_retry = MagicMock()
         syncer.upload_source("/tmp/libfoo-1.2.tar.gz", TEST_URL_HASH, TEST_FILENAME)
-        syncer.getRetry.assert_not_called()
+        syncer.get_retry.assert_not_called()
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=False)
     def test_fetch_cleans_up_partial_file_on_failure(self, mock_exists, _makedirs):
         """A failed download must not leave a zero/partial file behind."""
         syncer = self._make_syncer()
-        syncer.getRetry = MagicMock(return_value=False)
+        syncer.get_retry = MagicMock(return_value=False)
 
-        with patch("os.unlink") as mock_unlink:
+        with patch("os.unlink"):
             result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
         self.assertFalse(result)
 
@@ -184,15 +183,15 @@ class RsyncRemoteSyncSourceTest(unittest.TestCase):
 
     def _make_syncer(self, write_store="rsync://host/store"):
         return sync.RsyncRemoteSync(
-            remoteStore="rsync://host/store",
-            writeStore=write_store,
+            remote_store="rsync://host/store",
+            write_store=write_store,
             architecture="slc9_x86-64",
             workdir="/sw",
         )
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=True)
-    @patch("bits_helpers.sync.execute", return_value=0)
+    @patch("bits.store.sync.execute", return_value=0)
     def test_fetch_success(self, mock_exec, _exists, _makedirs):
         syncer = self._make_syncer()
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
@@ -206,13 +205,13 @@ class RsyncRemoteSyncSourceTest(unittest.TestCase):
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=False)
-    @patch("bits_helpers.sync.execute", return_value=1)   # rsync exit code 1 = failure
+    @patch("bits.store.sync.execute", return_value=1)   # rsync exit code 1 = failure
     def test_fetch_miss(self, _exec, _exists, _makedirs):
         syncer = self._make_syncer()
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
         self.assertFalse(result)
 
-    @patch("bits_helpers.sync.execute", return_value=0)
+    @patch("bits.store.sync.execute", return_value=0)
     def test_upload_calls_rsync(self, mock_exec):
         syncer = self._make_syncer()
         syncer.upload_source("/tmp/libfoo-1.2.tar.gz", TEST_URL_HASH, TEST_FILENAME)
@@ -224,7 +223,7 @@ class RsyncRemoteSyncSourceTest(unittest.TestCase):
         self.assertIn(TEST_URL_HASH, cmd)
         self.assertIn("/tmp/libfoo-1.2.tar.gz", cmd)
 
-    @patch("bits_helpers.sync.execute")
+    @patch("bits.store.sync.execute")
     def test_upload_skipped_with_no_write_store(self, mock_exec):
         syncer = self._make_syncer(write_store="")
         syncer.upload_source("/tmp/libfoo.tar.gz", TEST_URL_HASH, TEST_FILENAME)
@@ -240,15 +239,15 @@ class S3RemoteSyncSourceTest(unittest.TestCase):
 
     def _make_syncer(self, write_store="s3://bucket"):
         return sync.S3RemoteSync(
-            remoteStore="s3://bucket",
-            writeStore=write_store,
+            remote_store="s3://bucket",
+            write_store=write_store,
             architecture="slc9_x86-64",
             workdir="/sw",
         )
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=True)
-    @patch("bits_helpers.sync.execute", return_value=0)
+    @patch("bits.store.sync.execute", return_value=0)
     def test_fetch_success(self, mock_exec, _exists, _makedirs):
         syncer = self._make_syncer()
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
@@ -262,13 +261,13 @@ class S3RemoteSyncSourceTest(unittest.TestCase):
 
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=False)
-    @patch("bits_helpers.sync.execute", return_value=1)
+    @patch("bits.store.sync.execute", return_value=1)
     def test_fetch_miss(self, _exec, _exists, _makedirs):
         syncer = self._make_syncer()
         result = syncer.fetch_source(TEST_URL_HASH, TEST_FILENAME, "/sw/SOURCES/cache/ab/abc")
         self.assertFalse(result)
 
-    @patch("bits_helpers.sync.execute", return_value=0)
+    @patch("bits.store.sync.execute", return_value=0)
     def test_upload_calls_s3cmd(self, mock_exec):
         syncer = self._make_syncer()
         syncer.upload_source("/tmp/libfoo-1.2.tar.gz", TEST_URL_HASH, TEST_FILENAME)
@@ -280,7 +279,7 @@ class S3RemoteSyncSourceTest(unittest.TestCase):
         self.assertIn(TEST_URL_HASH[:2], cmd)
         self.assertIn(TEST_URL_HASH, cmd)
 
-    @patch("bits_helpers.sync.execute")
+    @patch("bits.store.sync.execute")
     def test_upload_skipped_with_no_write_store(self, mock_exec):
         syncer = self._make_syncer(write_store="")
         syncer.upload_source("/tmp/libfoo.tar.gz", TEST_URL_HASH, TEST_FILENAME)
@@ -292,14 +291,14 @@ class S3RemoteSyncSourceTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 @unittest.skipIf(not _HAVE_BOTOCORE, "botocore not installed")
-@patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class Boto3RemoteSyncSourceTest(unittest.TestCase):
     """Boto3RemoteSync fetch/upload use the boto3 S3 client."""
 
     def _make_syncer(self, write_store="bucket"):
         s = sync.Boto3RemoteSync(
-            remoteStore="b3://bucket",
-            writeStore="b3://{}".format(write_store) if write_store else "",
+            remote_store="b3://bucket",
+            write_store="b3://{}".format(write_store) if write_store else "",
             architecture="slc9_x86-64",
             workdir="/sw",
         )
@@ -398,8 +397,8 @@ class DownloadSyncHelperTest(unittest.TestCase):
 
     # Tests
     # -----
-    @patch("bits_helpers.download.check_file", return_value=None)
-    @patch("bits_helpers.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_no_sync_helper_still_works(self, _exec, _check):
         """Without sync_helper, download() behaves exactly as before."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -408,8 +407,8 @@ class DownloadSyncHelperTest(unittest.TestCase):
             download(TEST_URL, os.path.join(tmp, "dest"), tmp, sync_helper=None)
             _check.assert_called_once()
 
-    @patch("bits_helpers.download.check_file", return_value=None)
-    @patch("bits_helpers.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_local_cache_hit_skips_store_interaction(self, _exec, _check):
         """When the local cache already has the file, the sync helper is untouched."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -418,11 +417,11 @@ class DownloadSyncHelperTest(unittest.TestCase):
 
             download(TEST_URL, os.path.join(tmp, "dest"), tmp, sync_helper=mock_helper)
 
-            mock_helper.fetch_source.assert_not_called()
+            mock_helper.fetch_source_from.assert_not_called()
             mock_helper.upload_source.assert_not_called()
 
-    @patch("bits_helpers.download.check_file", return_value=None)
-    @patch("bits_helpers.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_remote_store_hit_skips_upstream_and_upload(self, _exec, _check):
         """On local cache miss + remote store hit, upstream is not contacted and
         upload_source is not called (file is already in the store)."""
@@ -432,24 +431,24 @@ class DownloadSyncHelperTest(unittest.TestCase):
 
             mock_helper = MagicMock()
 
-            def fake_fetch(u_hash, fname, dest_dir):
+            def fake_fetch(u_hash, fname, dest_dir, source):
                 # Simulate the remote store writing the file to local cache.
                 with open(os.path.join(dest_dir, fname), "wb") as fh:
                     fh.write(b"from remote store")
                 return True
 
-            mock_helper.fetch_source.side_effect = fake_fetch
+            mock_helper.fetch_source_from.side_effect = fake_fetch
 
             download(TEST_URL, os.path.join(tmp, "dest"), tmp, sync_helper=mock_helper)
 
-            mock_helper.fetch_source.assert_called_once_with(
-                TEST_URL_HASH, TEST_FILENAME, cache_dir,
+            mock_helper.fetch_source_from.assert_called_once_with(
+                TEST_URL_HASH, TEST_FILENAME, cache_dir, TEST_URL,
             )
             # Already in the store — must not re-upload.
             mock_helper.upload_source.assert_not_called()
 
-    @patch("bits_helpers.download.check_file", return_value=None)
-    @patch("bits_helpers.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_upstream_download_triggers_upload(self, _exec, _check):
         """After a successful upstream download, upload_source() archives it."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -458,22 +457,22 @@ class DownloadSyncHelperTest(unittest.TestCase):
             expected_cached_file = os.path.join(cache_dir, TEST_FILENAME)
 
             mock_helper = MagicMock()
-            mock_helper.fetch_source.return_value = False  # remote store miss
+            mock_helper.fetch_source_from.return_value = False  # remote store miss
 
-            with patch.dict("bits_helpers.download.downloadHandlers",
+            with patch.dict("bits.build.download.DOWNLOAD_HANDLERS",
                             {"https": self._fake_download_handler(TEST_FILENAME)}):
                 download(TEST_URL, os.path.join(tmp, "dest"), tmp,
                          sync_helper=mock_helper)
 
             # fetch_source was tried
-            mock_helper.fetch_source.assert_called_once()
+            mock_helper.fetch_source_from.assert_called_once()
             # upload_source was called with the locally-cached file
             mock_helper.upload_source.assert_called_once_with(
                 expected_cached_file, TEST_URL_HASH, TEST_FILENAME,
             )
 
-    @patch("bits_helpers.download.check_file", return_value=None)
-    @patch("bits_helpers.download.executeWithErrorCheck", return_value=True)
+    @patch("bits.build.download.check_file", return_value=None)
+    @patch("bits.build.download.execute_with_error_check", return_value=True)
     def test_fetch_order_remote_before_upstream(self, _exec, _check):
         """fetch_source must be tried BEFORE the upstream downloadHandler."""
         call_order = []
@@ -482,7 +481,7 @@ class DownloadSyncHelperTest(unittest.TestCase):
             cache_dir = self._cache_dir_for(tmp, TEST_URL_HASH)
             os.makedirs(cache_dir, exist_ok=True)
 
-            def tracking_fetch(u_hash, fname, dest_dir):
+            def tracking_fetch(u_hash, fname, dest_dir, source):
                 call_order.append("remote_store")
                 # Return False so that the upstream handler is also called.
                 return False
@@ -494,9 +493,9 @@ class DownloadSyncHelperTest(unittest.TestCase):
                 return True
 
             mock_helper = MagicMock()
-            mock_helper.fetch_source.side_effect = tracking_fetch
+            mock_helper.fetch_source_from.side_effect = tracking_fetch
 
-            with patch.dict("bits_helpers.download.downloadHandlers",
+            with patch.dict("bits.build.download.DOWNLOAD_HANDLERS",
                             {"https": tracking_upstream}):
                 download(TEST_URL, os.path.join(tmp, "dest"), tmp,
                          sync_helper=mock_helper)
@@ -536,7 +535,7 @@ class LocalFileSourceTest(unittest.TestCase):
             self._write(os.path.join(tmp, "recipes", "local.txt"), "content")
             helper = MagicMock()
             self._download(tmp, helper)
-            helper.fetch_source.assert_not_called()
+            helper.fetch_source_from.assert_not_called()
             helper.upload_source.assert_not_called()
 
     def test_without_dest_nothing_is_copied(self):
@@ -563,7 +562,7 @@ class LocalFileSourceTest(unittest.TestCase):
                 self._download(tmp)
 
     def test_the_manifest_gives_it_no_store_path(self):
-        from bits_helpers.manifest import _source_entries
+        from bits.manifest import _source_entries
         got = _source_entries({"sources": ["file:///recipes/local.txt", TEST_URL]})
         self.assertNotIn("store_path", got[0])
         self.assertIn("store_path", got[1])
@@ -581,21 +580,21 @@ class LocalSourceChecksumEntryTest(unittest.TestCase):
                 "append_path": OrderedDict(), "prepend_path": OrderedDict(), "sources": sources}
 
     def test_the_path_is_resolved_and_the_checksum_kept(self):
-        from bits_helpers.paths import resolveLocalPath
+        from bits.paths import resolve_local_path
         with tempfile.TemporaryDirectory() as cfg:
             open(os.path.join(cfg, "local.txt"), "w").close()
-            got = resolveLocalPath(cfg, "file://local.txt," + self.DIGEST)
+            got = resolve_local_path(cfg, "file://local.txt," + self.DIGEST)
             self.assertEqual(got, "file:/" + os.path.join(cfg, "local.txt") + "," + self.DIGEST)
 
     def test_the_hash_reads_the_file_not_the_checksum(self):
-        from bits_helpers.hashing import storeHashes
+        from bits.hashing import store_hashes
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "local.txt")
             with open(src, "w") as fh:
                 fh.write("content")
             plain, checked = self._spec(["file:/" + src]), self._spec(["file:/" + src + "," + self.DIGEST])
-            storeHashes("zlib", {"zlib": plain}, considerRelocation=False)
-            storeHashes("zlib", {"zlib": checked}, considerRelocation=False)
+            store_hashes("zlib", {"zlib": plain}, consider_relocation=False)
+            store_hashes("zlib", {"zlib": checked}, consider_relocation=False)
             self.assertEqual(plain["remote_revision_hash"], checked["remote_revision_hash"])
 
 
@@ -604,13 +603,13 @@ class FileContentHashTest(unittest.TestCase):
 
     def _hash(self, tmp, **extra):
         from collections import OrderedDict
-        from bits_helpers import hashing
+        from bits import hashing
         spec = {"package": "zlib", "version": "1.3", "recipe": "make", "commit_hash": "v1.3",
                 "tag": "v1.3", "is_devel_pkg": False, "requires": [], "env": OrderedDict(),
                 "append_path": OrderedDict(), "prepend_path": OrderedDict(), "pkgdir": tmp}
         spec.update(extra)
         with patch.object(hashing, "BUILD_EPOCH", 0):
-            hashing.storeHashes("zlib", {"zlib": spec}, considerRelocation=False)
+            hashing.store_hashes("zlib", {"zlib": spec}, consider_relocation=False)
         return spec["remote_revision_hash"]
 
     def _write(self, path, data):

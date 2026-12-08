@@ -11,9 +11,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-import bits_helpers.cvmfs_release as rel
-from bits_helpers.checksum import checksum_file
-from bits_helpers.utilities import resolve_store_path
+import bits.cvmfs.release as rel
+from bits.checksum import checksum_file
+from bits.utilities import resolve_store_path
 
 ARCH, TOOL = "x86_64-el9-gcc15-opt", "x86_64-el9-gcc15"
 TM = {"packages": "{prefix}/{arch}/Packages/{pkg}/{tag}", "release": "LCG_110",
@@ -69,6 +69,14 @@ class FindAndMergeTest(unittest.TestCase):
         with self.assertRaises(rel.ReleaseError):
             rel.find_boms(s3, "bkt", pipeline="4242")
 
+    def test_a_build_published_without_its_compliance_files_is_named(self):
+        s3 = _S3({"BUILDS/by-pipeline/4242/b.json": {"build_id": "b", "keys": ["k1"],
+                                                     "compliance_files": False},
+                  "k1": _bom(ARCH, [_pkg("ROOT", "r1")], build_id="b")})
+        with self.assertLogs("bits", level="WARNING") as logs:
+            rel.find_boms(s3, "bkt", pipeline="4242")
+        self.assertIn("build b was published without its NOTICE", "\n".join(logs.output))
+
     def test_a_pipeline_with_several_builds_needs_the_build_id(self):
         a = _bom(ARCH, [_pkg("ROOT", "r1")], build_id="b-opt")
         b = _bom("x86_64-el9-gcc15-dbg", [_pkg("ROOT", "r2", arch="x86_64-el9-gcc15-dbg")],
@@ -92,6 +100,23 @@ class FindAndMergeTest(unittest.TestCase):
                   "MANIFESTS/b/sbom.spdx.json": {"packages": [{"SPDXID": "x", "name": "ROOT"}]}})
         self.assertEqual(rel.find_boms(s3, "bkt", build_id="b"), [other])
         self.assertEqual(rel.find_boms(s3, "bkt", pipeline="4242", build_id="b"), [new])
+
+    def test_a_pipelines_files_only_when_it_is_named(self):
+        new = _bom(ARCH, [_pkg("ROOT", "r1")])
+        planted = _bom(ARCH, [_pkg("ROOT", "evil")], published_at="2026-10-13T00:00:00Z",
+                       source_pipeline_id="7")
+        mine = _bom(ARCH, [_pkg("ROOT", "r2")], published_at="2026-10-12T00:00:00Z")
+        liar = _bom(ARCH, [_pkg("ROOT", "evil")], published_at="2026-10-14T00:00:00Z")
+        s3 = _S3({"MANIFESTS/b/a.json": new, "MANIFESTS/b/p7-x.%s.json" % ARCH: planted,
+                  "MANIFESTS/b/p4242-y.%s.json" % ARCH: mine,
+                  "MANIFESTS/b/p8-z.%s.json" % ARCH: liar})          # says pipeline 4242
+        self.assertEqual(rel.find_boms(s3, "bkt", build_id="b"), [new])
+        self.assertEqual(rel.find_boms(s3, "bkt", pipeline="4242", build_id="b"), [mine])
+        del s3.objects["MANIFESTS/b/a.json"]
+        with self.assertRaises(rel.ReleaseError) as cm:              # only pipelines' files
+            rel.find_boms(s3, "bkt", build_id="b")
+        self.assertIn("--pipeline", str(cm.exception))
+        self.assertIn("4242", str(cm.exception))
 
     def test_merge_orders_by_requires_and_takes_the_top_levels_arch(self):
         boms = [_bom(ARCH, [_pkg("LCG", "l1", requires=["ROOT", "GCC"]),
@@ -165,7 +190,7 @@ class FetchTest(unittest.TestCase):
                 fetched.append(Key)
                 with open(Filename, "wb") as fh:
                     fh.write(content[name])
-        return mock.Mock(s3=S3(), remoteStore="bkt", fetched=fetched)
+        return mock.Mock(s3=S3(), remote_store="bkt", fetched=fetched)
 
     def test_fetches_only_what_is_missing_and_checks_sha256(self):
         root, gcc = _pkg("ROOT", "r1"), _pkg("GCC", "g1", arch=TOOL)
@@ -193,20 +218,20 @@ class FetchTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     def test_publishes_the_merged_manifest_with_the_release(self):
         boms = [_bom(ARCH, [_pkg("LCG", "l1", requires=["ROOT"]), _pkg("ROOT", "r1")])]
-        reader = mock.Mock(s3=object(), remoteStore="bkt")
+        reader = mock.Mock(s3=object(), remote_store="bkt")
         got = {}
 
-        def publish(argv):
+        def publish(argv, token=None):
             m = argv[argv.index("--manifest") + 1]
             with open(m) as fh:
                 got["manifest"] = json.load(fh)
-            got["argv"] = argv
+            got["argv"], got["token"] = argv, token
             return 0
-        with mock.patch("bits_helpers.sync.remote_from_url", return_value=reader), \
+        with mock.patch("bits.store.sync.remote_from_url", return_value=reader), \
              mock.patch.object(rel, "find_boms", return_value=boms), \
              mock.patch.object(rel, "fetch_missing", return_value=0), \
              mock.patch.object(rel, "_published_check", return_value=lambda p: True), \
-             mock.patch("bits_helpers.cvmfs_publish.main", publish), \
+             mock.patch("bits.cvmfs.publish.main", publish), \
              mock.patch("sys.stderr", io.StringIO()):
             rc = rel.main(["--pipeline", "4242", "--repo", "r", "--remote-store", "b3://bkt",
                            "--publish-path", "staged"])
@@ -214,21 +239,23 @@ class MainTest(unittest.TestCase):
         argv = got["argv"]
         for flag in ("--release-view", "--wait", "--publish-path"):
             self.assertIn(flag, argv)
+        self.assertNotIn("--token", argv)          # handed on, not on a command line
+        self.assertEqual(got["token"], os.environ.get("PREPUB_API_TOKEN", ""))
         self.assertEqual(argv[argv.index("--arch") + 1], ARCH)
         self.assertEqual(argv[argv.index("--build-id") + 1], "4242")
         self.assertEqual([p["package"] for p in got["manifest"]["packages"]], ["ROOT", "LCG"])
         self.assertEqual(got["manifest"]["requested_packages"], ["LCG"])
 
     def test_refuses_a_non_s3_store_and_an_unsigned_build(self):
-        with mock.patch("bits_helpers.sync.remote_from_url", return_value=object()), \
+        with mock.patch("bits.store.sync.remote_from_url", return_value=object()), \
              mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(rel.main(["--pipeline", "1", "--repo", "r"]), 1)
         boms = [_bom(ARCH, [_pkg("ROOT", "r1")])]
-        reader = mock.Mock(s3=object(), remoteStore="bkt")
-        with mock.patch("bits_helpers.sync.remote_from_url", return_value=reader), \
+        reader = mock.Mock(s3=object(), remote_store="bkt")
+        with mock.patch("bits.store.sync.remote_from_url", return_value=reader), \
              mock.patch.object(rel, "find_boms", return_value=boms), \
-             mock.patch("bits_helpers.build.trusted_reuse_index", return_value={}), \
-             mock.patch("bits_helpers.cvmfs_publish.main", side_effect=AssertionError), \
+             mock.patch("bits.build.trusted_reuse.load_trusted_reuse_index", return_value=({}, [], [])), \
+             mock.patch("bits.cvmfs.publish.main", side_effect=AssertionError), \
              mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(rel.main(["--pipeline", "1", "--repo", "r",
                                        "--trust-manifest", "https://x/m.json"]), 1)

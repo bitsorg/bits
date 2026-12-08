@@ -6,26 +6,25 @@
 
 Covers:
   - resolve_pkg_family(): glob matching, default fallback, no-config fallback
-  - spec["pkg_family"] set correctly by getPackageList()
+  - spec["pkg_family"] set correctly by get_package_list()
   - _pkg_install_path(): path construction with and without family
   - generate_initdotsh(): init.sh paths use the dep's family segment
-  - storeHashes(): pkg_family is included in the hash
+  - store_hashes(): pkg_family is included in the hash
 """
 import os
 import sys
 import unittest
-from collections import OrderedDict
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits_helpers.utilities import resolve_tag
-from bits_helpers.defaults import resolve_pkg_family
-from bits_helpers.packages import getPackageList
-from bits_helpers.recipe import parseRecipe
-from bits_helpers.build import _pkg_install_path
-from bits_helpers.hashing import storeHashes
-from bits_helpers.initdotsh import generate_initdotsh
+from bits.utilities import resolve_tag
+from bits.recipes.defaults import resolve_pkg_family
+from bits.recipes.packages import get_package_list
+from bits.recipes.reader import parse_recipe
+from bits.build.run import _pkg_install_path
+from bits.hashing import store_hashes
+from bits.build.initdotsh import generate_initdotsh
 
 
 # ---------------------------------------------------------------------------
@@ -53,6 +52,15 @@ class TestResolvePkgFamily(unittest.TestCase):
 
     def test_glob_no_match_returns_default(self):
         self.assertEqual(resolve_pkg_family(self.FAMILY_CFG, "coral"), "cms")
+
+    def test_a_family_out_of_the_architecture_is_refused(self):
+        for family in ("..", "../PACKED", "a/../..", "a//b", "."):
+            with self.subTest(family=family), self.assertRaises(SystemExit):
+                resolve_pkg_family({"package_family": {family: ["ROOT"]}}, "ROOT")
+            with self.subTest(default=family), self.assertRaises(SystemExit):
+                resolve_pkg_family({"package_family": {"default": family}}, "coral")
+        self.assertEqual(resolve_pkg_family({"package_family": {"cms/ext": ["ROOT"]}}, "ROOT"),
+                         "cms/ext")                       # a directory under it is fine
 
     def test_no_package_family_key_returns_empty(self):
         self.assertEqual(resolve_pkg_family({}, "ROOT"), "")
@@ -163,40 +171,40 @@ class TestGenerateInitdotshFamily(unittest.TestCase):
 
     def test_dep_sourcing_no_families(self):
         specs = self._make_specs()
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw")
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw")
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"/DepPkg/v1-1/etc/profile.d/init.sh', script)
 
     def test_dep_sourcing_with_dep_family(self):
         specs = self._make_specs(dep_family="lcg")
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw")
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw")
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"/lcg/DepPkg/v1-1/etc/profile.d/init.sh', script)
 
     def test_self_root_no_family(self):
         specs = self._make_specs()
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw", post_build=True)
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw", post_build=True)
         self.assertIn('export MYPKG_ROOT="$WORK_DIR/$BITS_ARCH_PREFIX"/MyPkg/v2-3', script)
 
     def test_self_root_with_family(self):
         specs = self._make_specs(self_family="cms")
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw", post_build=True)
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw", post_build=True)
         self.assertIn('export MYPKG_ROOT="$WORK_DIR/$BITS_ARCH_PREFIX"/cms/MyPkg/v2-3', script)
 
     def test_dep_family_does_not_bleed_into_self_root(self):
         """Even if dep has a family, the self ROOT export uses self's own family."""
         specs = self._make_specs(dep_family="lcg", self_family="cms")
-        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", workDir="sw", post_build=True)
+        script = generate_initdotsh("MyPkg", specs, "slc9_x86-64", work_dir="sw", post_build=True)
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"/lcg/DepPkg/', script)
         self.assertIn('"$WORK_DIR/$BITS_ARCH_PREFIX"/cms/MyPkg/', script)
 
 
 # ---------------------------------------------------------------------------
-# getPackageList integration — pkg_family is assigned from defaults_meta
+# get_package_list integration — pkg_family is assigned from defaults_meta
 # ---------------------------------------------------------------------------
 
 class TestGetPackageListPkgFamily(unittest.TestCase):
-    """Check that getPackageList assigns pkg_family from the defaults metadata."""
+    """Check that get_package_list assigns pkg_family from the defaults metadata."""
 
-    # Minimal recipe YAML bodies for getPackageList
+    # Minimal recipe YAML bodies for get_package_list
     RECIPES = {
         "myapp": "package: myapp\nversion: v1\n---\n",
         "defaults-release": "package: defaults-release\nversion: v1\n---\n",
@@ -222,28 +230,28 @@ class TestGetPackageListPkgFamily(unittest.TestCase):
             content = self.RECIPES.get(pkg, "package: {p}\nversion: v1\n---\n".format(p=pkg))
             return lambda: content
 
-        with patch("bits_helpers.packages.resolveFilename",
+        with patch("bits.recipes.packages.resolve_filename",
                    side_effect=fake_resolveFilename), \
-             patch("bits_helpers.packages.getRecipeReader",
+             patch("bits.recipes.packages.get_recipe_reader",
                    side_effect=fake_getRecipeReader), \
-             patch("bits_helpers.packages.getGeneratedPackages",
+             patch("bits.recipes.packages.get_generated_packages",
                    return_value={"/pkgdir": {}}), \
-             patch("bits_helpers.packages.load_for_spec",
+             patch("bits.recipes.packages.load_for_spec",
                    return_value=None), \
-             patch("bits_helpers.packages.merge_into_spec",
+             patch("bits.recipes.packages.merge_into_spec",
                    return_value=None):
-            getPackageList(
+            get_package_list(
                 packages=["myapp"],
                 specs=specs,
-                configDir="/fake",
-                preferSystem=False,
-                noSystem="*",
+                config_dir="/fake",
+                prefer_system=False,
+                no_system="*",
                 architecture="slc9_x86-64",
                 disable=[],
                 defaults=["release"],
-                performPreferCheck=fake_prefer_check,
-                performRequirementCheck=fake_req_check,
-                performValidateDefaults=fake_validate,
+                perform_prefer_check=fake_prefer_check,
+                perform_requirement_check=fake_req_check,
+                perform_validate_defaults=fake_validate,
                 overrides={"defaults-release": {}},
                 taps={},
                 log=lambda *a, **k: None,
@@ -266,13 +274,22 @@ class TestGetPackageListPkgFamily(unittest.TestCase):
         specs = self._call_getPackageList({})
         self.assertEqual(specs["myapp"]["pkg_family"], "")
 
+    def test_a_version_or_revision_out_of_its_directory_is_refused(self):
+        for recipe, meta in (("package: myapp\nversion: ..\n---\n", {}),
+                             ("package: myapp\nversion: .\n---\n", {}),
+                             ("package: myapp\nversion: v1\n---\n", {"force_revision": "x/../.."})):
+            with self.subTest(recipe=recipe, meta=meta), \
+                 patch.dict(self.RECIPES, {"myapp": recipe}), self.assertRaises(SystemExit):
+                self._call_getPackageList(meta)
+        self.assertEqual(self._call_getPackageList({"force_revision": ""})["myapp"]["version"], "v1")
+
     def test_pkg_family_empty_when_defaults_meta_none(self):
         specs = self._call_getPackageList(None)
         self.assertEqual(specs["myapp"]["pkg_family"], "")
 
 
 # ---------------------------------------------------------------------------
-# storeHashes — pkg_family must contribute to the hash
+# store_hashes — pkg_family must contribute to the hash
 # ---------------------------------------------------------------------------
 
 _DEFAULTS_RECIPE = """\
@@ -293,7 +310,7 @@ make install
 """
 
 def _make_spec(recipe_text):
-    err, spec, recipe = parseRecipe(lambda: recipe_text)
+    err, spec, recipe = parse_recipe(lambda: recipe_text)
     assert err is None, err
     spec["recipe"] = "" if spec["package"].startswith("defaults-") else recipe.strip("\n")
     spec.setdefault("tag", spec["version"])
@@ -323,9 +340,9 @@ class TestPkgFamilyAffectsHash(unittest.TestCase):
             defaults["package"]: defaults,
             pkg["package"]: pkg,
         }
-        storeHashes("defaults-release", specs, considerRelocation=False)
+        store_hashes("defaults-release", specs, consider_relocation=False)
         defaults["hash"] = defaults["remote_revision_hash"]
-        storeHashes("mypkg", specs, considerRelocation=False)
+        store_hashes("mypkg", specs, consider_relocation=False)
         return pkg["remote_revision_hash"], pkg["local_revision_hash"]
 
     def test_no_family_vs_with_family_differ(self):

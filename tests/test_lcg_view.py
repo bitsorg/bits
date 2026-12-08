@@ -8,7 +8,7 @@ import os
 import tempfile
 import unittest
 
-from bits_helpers.lcg_view import main
+from bits.overlay.lcg import main
 
 
 def _pkg(work, arch, name, ver, files, deps=None):

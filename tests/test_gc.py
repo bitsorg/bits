@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for reachability GC of the shared store (bits_helpers/gc.py)."""
+"""Tests for reachability GC of the shared store (src/bits/store/gc.py)."""
 
 from pathlib import Path
 import os
@@ -11,7 +11,9 @@ import unittest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bits_helpers import certify, gc
+from bits.store import gc
+from bits.build import trusted_reuse as build_trust
+from bits.trust import certify
 
 ARCH = "slc7_x86-64"
 
@@ -160,7 +162,7 @@ class TestLocalizeManifest(unittest.TestCase):
     .sig) before verification — gc cannot open() a URL like the consumer path."""
 
     def setUp(self):
-        import bits_helpers.download as dl
+        import bits.build.download as dl
         dl._SIGNED.clear()
         self.addCleanup(dl._SIGNED.clear)
         self.tmp = tempfile.mkdtemp()
@@ -199,7 +201,7 @@ class TestLocalizeManifest(unittest.TestCase):
         old = self._cached("%s.common-manifest-x86_64-el9.json"
                            % hashlib.sha256(url.encode()).hexdigest()[:12], "old")
         serve = self._serve({url: "new", url + ".sig": "new-sig"})
-        with patch("bits_helpers.download._http_get", side_effect=serve):
+        with patch("bits.build.download._http_get", side_effect=serve):
             local = gc._localize_manifest(url, self.tmp)
         self.assertEqual(local, old)
         self.assertEqual((Path(local).read_text(), Path(local + ".sig").read_text()), ("new", "new-sig"))
@@ -210,12 +212,12 @@ class TestLocalizeManifest(unittest.TestCase):
         url = "https://s3.example/MANIFESTS/common-manifest-x86_64-el9.json"
         for files in ({}, {url: "new"}):                 # the manifest, or only its .sig
             with self.subTest(files=sorted(files)):
-                import bits_helpers.download as dl
+                import bits.build.download as dl
                 dl._SIGNED.clear()
                 import hashlib
                 old = self._cached("%s.common-manifest-x86_64-el9.json"
                                    % hashlib.sha256(url.encode()).hexdigest()[:12], "old")
-                with patch("bits_helpers.download._http_get",
+                with patch("bits.build.download._http_get",
                            side_effect=self._serve(files)):
                     with self.assertRaises(OSError):
                         gc._localize_manifest(url, self.tmp)
@@ -226,7 +228,7 @@ class TestLocalizeManifest(unittest.TestCase):
         a = "https://s3.example/one/MANIFESTS/common-manifest-shared.json"
         b = "https://s3.example/two/MANIFESTS/common-manifest-shared.json"
         serve = self._serve({a: "A", a + ".sig": "a", b: "B", b + ".sig": "b"})
-        with patch("bits_helpers.download._http_get", side_effect=serve):
+        with patch("bits.build.download._http_get", side_effect=serve):
             pa, pb = gc._localize_manifest(a, self.tmp), gc._localize_manifest(b, self.tmp)
         self.assertEqual((Path(pa).read_text(), Path(pb).read_text()), ("A", "B"))
 
@@ -234,13 +236,13 @@ class TestLocalizeManifest(unittest.TestCase):
         from unittest.mock import patch
         url = "https://s3.example/MANIFESTS/common-manifest-x86_64-el9.json"
         got = []
-        with patch("bits_helpers.download._http_get",
+        with patch("bits.build.download._http_get",
                    side_effect=self._serve({url: "new", url + ".sig": "s"}, got)):
             a = gc._localize_manifest(url, self.tmp)
             b = gc._localize_manifest(url, self.tmp)
         self.assertEqual((a, got), (b, [url, url + ".sig"]))
         got.clear()
-        with patch("bits_helpers.download._http_get", side_effect=self._serve({}, got)):
+        with patch("bits.build.download._http_get", side_effect=self._serve({}, got)):
             with self.assertRaises(OSError):
                 gc._localize_manifest(url + "x", self.tmp)
             with self.assertRaises(OSError):                 # the failure, not a retry
@@ -251,16 +253,15 @@ class TestLocalizeManifest(unittest.TestCase):
         """The stale-cache case: a build node's MANIFESTS/trust holds an old,
         still valid copy; the store cannot be read. Nothing is trusted from it."""
         from unittest.mock import patch
-        from bits_helpers import build
         url = "https://s3.example/MANIFESTS/common-manifest-x86_64-el9.json"
         d = os.path.join(self.tmp, "MANIFESTS", "trust")
         os.makedirs(d)
         for n in ("common-manifest-x86_64-el9.json", "common-manifest-x86_64-el9.json.sig"):
             Path(os.path.join(d, n)).write_text("{}")
-        with patch("bits_helpers.download._http_get", side_effect=self._serve({})), \
-             patch("bits_helpers.trust.trusted_index",
+        with patch("bits.build.download._http_get", side_effect=self._serve({})), \
+             patch("bits.trust.signatures.trusted_index",
                    side_effect=AssertionError("the cached copy was verified")):
-            self.assertEqual(build._load_trusted_index(url, self.tmp, None), (None, {}))
+            self.assertEqual(build_trust._load_trusted_index(url, self.tmp, None), (None, {}))
 
     def test_local_path_passes_through(self):
         p = os.path.join(self.tmp, "common-manifest-shared.json")
@@ -271,7 +272,7 @@ class TestLocalizeManifest(unittest.TestCase):
         from unittest.mock import patch
         url = "https://s3.example/MANIFESTS/common-manifest-osx_arm64.json"
         got = []
-        with patch("bits_helpers.download._http_get",
+        with patch("bits.build.download._http_get",
                    side_effect=self._serve({url: "{}", url + ".sig": "{}"}, got)):
             local = gc._localize_manifest(url, self.tmp)
         # Both the manifest and its detached signature are fetched...
@@ -283,7 +284,7 @@ class TestLocalizeManifest(unittest.TestCase):
 
     def test_a_weak_etag_is_never_sent_back(self):
         from unittest.mock import patch
-        import bits_helpers.download as dl
+        import bits.build.download as dl
         url = "https://s3.example/MANIFESTS/common-manifest-x86_64-el9.json"
         sent = []
 
@@ -292,18 +293,18 @@ class TestLocalizeManifest(unittest.TestCase):
             return 200, b"v", 'W/"v"'
         for _ in range(2):
             dl._SIGNED.clear()
-            with patch("bits_helpers.download._http_get", side_effect=weak):
+            with patch("bits.build.download._http_get", side_effect=weak):
                 gc._localize_manifest(url, self.tmp)
         self.assertEqual(sent, [None] * 4)
 
     def test_a_truncated_body_is_a_failed_fetch(self):
         from http.client import IncompleteRead
         from unittest.mock import MagicMock, patch
-        import bits_helpers.download as dl
+        import bits.build.download as dl
         resp = MagicMock()
         resp.__enter__.return_value = resp
         resp.read.side_effect = IncompleteRead(b"par", 10)
-        with patch("bits_helpers.download.urlopen", return_value=resp):
+        with patch("bits.build.download.urlopen", return_value=resp):
             with self.assertRaises(OSError):
                 dl._http_get("https://s3.example/x.json", {})
 
@@ -311,7 +312,7 @@ class TestLocalizeManifest(unittest.TestCase):
         """The next run sends the ETag it kept: 304, and the local copy stays.
         A copy changed on disk, or a store copy that changed, is fetched in full."""
         from unittest.mock import patch
-        import bits_helpers.download as dl
+        import bits.build.download as dl
         url = "https://s3.example/MANIFESTS/common-manifest-x86_64-el9.json"
         files = {url: "v1", url + ".sig": "s1"}
         sent = []
@@ -324,7 +325,7 @@ class TestLocalizeManifest(unittest.TestCase):
                 r = serve(u, headers, timeout)
                 sent.append((u, headers.get("If-None-Match"), r[0]))
                 return r
-            with patch("bits_helpers.download._http_get", side_effect=spy):
+            with patch("bits.build.download._http_get", side_effect=spy):
                 return gc._localize_manifest(url, self.tmp)
         local = run()
         sent.clear()

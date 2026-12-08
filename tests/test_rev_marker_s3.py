@@ -13,8 +13,8 @@ from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
 
-from bits_helpers import sync
-from bits_helpers import rev_index as ri
+from bits.store import sync
+from bits.store import rev_index as ri
 
 ARCH = "x86_64-el9"
 
@@ -55,16 +55,16 @@ class FakeS3:
         return _P()
 
 
-@patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class RevMarkerS3TestCase(unittest.TestCase):
 
-    def _syncer(self, s3, writeStore="wbucket", remoteStore="rbucket"):
-        s = sync.Boto3RemoteSync(remoteStore="b3://" + remoteStore,
-                                 writeStore="b3://" + writeStore,
+    def _syncer(self, s3, write_store="wbucket", remote_store="rbucket"):
+        s = sync.Boto3RemoteSync(remote_store="b3://" + remote_store,
+                                 write_store="b3://" + write_store,
                                  architecture=ARCH, workdir="/tmp/x")
         s.s3 = s3
-        s.remoteStore = remoteStore
-        s.writeStore = writeStore
+        s.remote_store = remote_store
+        s.write_store = write_store
         return s
 
     # ---- write ---------------------------------------------------------
@@ -103,7 +103,7 @@ class RevMarkerS3TestCase(unittest.TestCase):
 
     def test_write_marker_noop_without_write_store(self):
         s3 = FakeS3()
-        self._syncer(s3, writeStore="").write_rev_marker(_spec())
+        self._syncer(s3, write_store="").write_rev_marker(_spec())
         self.assertEqual(s3.puts, {})
 
     def test_write_marker_noop_for_local_or_empty_revision(self):
@@ -134,6 +134,21 @@ class RevMarkerS3TestCase(unittest.TestCase):
         got = self._syncer(s3).read_rev_markers("fftw", "3.3.10", ARCH)
         self.assertEqual(got, {"1": "h1", "2": "h2"})
 
+    def test_read_markers_asks_for_them_at_once(self):
+        import threading
+        pfx = ri.marker_prefix(ARCH, "fftw", "3.3.10")
+        s3 = FakeS3(objects={pfx + "1": b"h1", pfx + "2": b"h2", pfx + "3": b"h3"})
+        get, both = s3.get_object, threading.Barrier(2, timeout=5)
+
+        def get_object(Bucket, Key):
+            if Key.endswith("3"):
+                raise RuntimeError("one marker unreadable")
+            both.wait()                     # one after another would never get here twice
+            return get(Bucket=Bucket, Key=Key)
+        s3.get_object = get_object
+        got = self._syncer(s3).read_rev_markers("fftw", "3.3.10", ARCH)
+        self.assertEqual(got, {"1": "h1", "2": "h2"})
+
     def test_read_markers_empty_when_none(self):
         got = self._syncer(FakeS3()).read_rev_markers("fftw", "3.3.10", ARCH)
         self.assertEqual(got, {})
@@ -154,15 +169,15 @@ class HttpListStoreTarballsTestCase(unittest.TestCase):
 
     def _syncer(self, listing):
         s = sync.HttpRemoteSync.__new__(sync.HttpRemoteSync)
-        s.remoteStore = "https://s3.cern.ch/swift/v1/bucket"
-        s.getRetry = MagicMock(return_value=listing)
+        s.remote_store = "https://s3.cern.ch/swift/v1/bucket"
+        s.get_retry = MagicMock(return_value=listing)
         return s
 
     def test_returns_names(self):
         s = self._syncer([{"name": "fftw-3.3.10-1.%s.tar.gz" % ARCH, "type": "file"}])
         self.assertEqual(s.list_store_tarballs(ARCH, "aa" * 20),
                          ["fftw-3.3.10-1.%s.tar.gz" % ARCH])
-        self.assertIn("TARS/%s/store/aa/" % ARCH, s.getRetry.call_args[0][0])
+        self.assertIn("TARS/%s/store/aa/" % ARCH, s.get_retry.call_args[0][0])
 
     def test_hostile_or_malformed_listing_is_survivable(self):
         for listing in (None, "not-a-list", 42, [None], ["bare-string"],
@@ -178,7 +193,7 @@ class HttpListStoreTarballsTestCase(unittest.TestCase):
 
     def test_getretry_errors_are_swallowed(self):
         s = self._syncer(None)
-        s.getRetry = MagicMock(side_effect=RuntimeError("boom"))
+        s.get_retry = MagicMock(side_effect=RuntimeError("boom"))
         self.assertEqual(s.list_store_tarballs(ARCH, "aa"), [])
 
 
@@ -257,7 +272,7 @@ class DualDelegationTestCase(unittest.TestCase):
 
 class RemoteSyncBaseContractTestCase(unittest.TestCase):
     """The RemoteSync base gives every backend the store-metadata queries, so
-    build.py can call them on any sync helper without hasattr/getattr guards."""
+    build/run.py can call them on any sync helper without hasattr/getattr guards."""
 
     def test_backends_default_metadata_to_empty(self):
         for backend in (sync.NoRemoteSync(), _BareReader()):

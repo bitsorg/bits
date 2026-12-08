@@ -13,8 +13,8 @@ import tempfile
 import unittest
 
 
-from bits_helpers import upgrade_cmd as up
-from bits_helpers.upgrade_cmd import NeedsHand
+from bits.commands import upgrade as up
+from bits.commands.upgrade import NeedsHand
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]
@@ -447,7 +447,10 @@ class InPlaceTest(unittest.TestCase):
     self.assertIn("not in the build", out)
     with open(os.path.join(self.cfg, "app.sh"), "w") as f:
       f.write('package: app\nversion: "1.0"\ntag: master\nrequires:\n  - curl\n---\n')
-    self.assertIn("edit by hand", self._upgrade("--to", "app=2.0", code=1))
+    out = self._upgrade("--to", "app=2.0", code=1)
+    self.assertIn("edit by hand", out)
+    self.assertIn("upgrade: 1 package(s) not edited, 0 to check", out)
+    self.assertNotIn("exited with status", out)
 
 
 if __name__ == "__main__":

@@ -5,8 +5,8 @@
 
 Covers:
   - bits cleanup subparser: defaults and explicit values
-  - bits build --cvmfs-prefix: accepted and stored correctly
-  - bits publish --no-relocate: accepted and stored correctly
+  - bits build --cvmfs-prefix: refused (removed)
+  - bits publish --no-relocate: refused (removed)
   - Backward compatibility: omitting new flags leaves existing defaults unchanged
 """
 import os
@@ -15,8 +15,8 @@ import types
 import unittest
 from unittest.mock import patch
 
-from bits_helpers.args import doParseArgs, _parse_flavours
-from bits_helpers.matchers import filterByArchitectureDefaults
+from bits.args import parse_args, _parse_flavours
+from bits.recipes.matchers import filter_by_architecture_defaults
 
 # Shared architecture that passes validation checks.
 _ARCH = "slc7_x86-64"
@@ -25,7 +25,7 @@ _ARCH = "slc7_x86-64"
 def _parse(argv):
     """Parse *argv* (list of strings, without the program name) and return args."""
     sys.argv = ["bits"] + argv
-    args, _ = doParseArgs()
+    args, _ = parse_args()
     return args
 
 
@@ -34,9 +34,9 @@ def _parse_with_docker(argv):
     sys.argv = ["bits"] + argv
     # subprocess.getstatusoutput("which docker") returns (0, path) when docker
     # is found.  We mock it so tests pass even on machines without docker.
-    with patch("bits_helpers.args.commands.getstatusoutput", return_value=(0, "/usr/bin/docker")), \
-         patch("bits_helpers.args._is_rootless_podman", return_value=False):
-        args, _ = doParseArgs()
+    with patch("bits.args.commands.getstatusoutput", return_value=(0, "/usr/bin/docker")), \
+         patch("bits.args._is_rootless_podman", return_value=False):
+        args, _ = parse_args()
     return args
 
 
@@ -49,8 +49,11 @@ class CleanupSubparserTest(unittest.TestCase):
 
     def test_cleanup_alias_forwards_to_prune(self):
         # 'cleanup' is a deprecated alias that warns and forwards to 'prune'.
-        args = _parse(["cleanup"])
+        with self.assertLogs("bits", "WARNING") as warned:
+            args = _parse(["cleanup"])
         self.assertEqual(args.action, "prune")
+        self.assertEqual(warned.records[0].getMessage(),
+                         "'bits cleanup' is deprecated; use 'bits prune'")
 
     def test_defaults(self):
         args = _parse(["prune"])
@@ -102,67 +105,62 @@ class CleanupSubparserTest(unittest.TestCase):
         self.assertEqual(args.workDir, "/data/lhcb/sw")
 
 
-class BuildCvmfsPrefixTest(unittest.TestCase):
-    """bits build --cvmfs-prefix is accepted and defaults to None."""
+class PercentAndManifestShapeTest(unittest.TestCase):
+    """A % in a path, or a manifest that is not an object: an answer, not a traceback."""
 
-    def test_default_is_none(self):
-        args = _parse(["build", "--force-unknown-architecture",
-                       "-a", _ARCH, "ROOT"])
-        self.assertIsNone(getattr(args, "cvmfsPrefix", None))
+    def test_percent_in_reference_sources(self):
+        # NEGATIVE CONTROL: format it with % again and this is a ValueError.
+        args = _parse(["build", "--force-unknown-architecture", "-a", _ARCH,
+                       "--reference-sources", "/data/100%/MIRROR", "ROOT"])
+        self.assertEqual(args.referenceSources, "/data/100%/MIRROR")
+        args = _parse(["build", "--force-unknown-architecture", "-a", _ARCH, "ROOT"])
+        self.assertEqual(args.referenceSources, "sw/MIRROR")
 
-    def test_cvmfs_prefix_stored(self):
-        args = _parse(["build", "--force-unknown-architecture",
-                       "-a", _ARCH,
-                       "--cvmfs-prefix", "/cvmfs/sft.cern.ch/lcg/releases",
-                       "ROOT"])
-        self.assertEqual(args.cvmfsPrefix, "/cvmfs/sft.cern.ch/lcg/releases")
+    def test_from_manifest_that_is_a_list(self):
+        import json, tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump(["ROOT"], fh)
+        self.addCleanup(os.unlink, fh.name)
+        import contextlib, io
+        err = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
+            _parse(["build", "--force-unknown-architecture", "-a", _ARCH,
+                    "--from-manifest", fh.name, "ROOT"])
+        self.assertIn("not a build manifest", err.getvalue())
 
-    def test_cvmfs_prefix_does_not_affect_docker_flag(self):
-        # --cvmfs-prefix alone must not implicitly enable --docker.
-        args = _parse(["build", "--force-unknown-architecture",
-                       "-a", _ARCH,
-                       "--cvmfs-prefix", "/cvmfs/sft.cern.ch/lcg/releases",
-                       "ROOT"])
-        self.assertFalse(args.docker)
 
-    def test_backward_compat_no_cvmfs_prefix(self):
-        """Existing invocations without --cvmfs-prefix are unaffected."""
+class BuildCvmfsPrefixRemovedTest(unittest.TestCase):
+    """bits build --cvmfs-prefix is gone; system: cvmfs_prefix (the CVMFS layout) is not."""
+
+    def test_cvmfs_prefix_is_refused(self):
+        with self.assertRaises(SystemExit):
+            _parse(["build", "--force-unknown-architecture", "-a", _ARCH,
+                    "--cvmfs-prefix", "/cvmfs/sft.cern.ch/lcg/releases", "ROOT"])
+
+    def test_docker_build_without_it(self):
         args = _parse_with_docker(["build", "--force-unknown-architecture",
                                    "-a", _ARCH,
                                    "--docker-image", "registry.cern.ch/alisw/el9-builder",
                                    "ROOT"])
-        self.assertIsNone(getattr(args, "cvmfsPrefix", None))
+        self.assertFalse(hasattr(args, "cvmfsPrefix"))
         self.assertTrue(args.docker)
-        self.assertEqual(args.dockerImage,
-                         "registry.cern.ch/alisw/el9-builder")
 
+class PublishNoRelocateRemovedTest(unittest.TestCase):
+    """bits publish --no-relocate is gone: a --cvmfs-prefix build is relocated too."""
 
-class PublishNoRelocateTest(unittest.TestCase):
-    """bits publish --no-relocate is accepted and defaults to False."""
+    def test_no_relocate_is_refused(self):
+        with self.assertRaises(SystemExit):
+            _parse(["publish", "ROOT",
+                    "--cvmfs-target", "/cvmfs/sft.cern.ch/lcg/releases/ROOT/6.32.0",
+                    "--prepub-url", "https://prepub.example.org",
+                    "-a", _ARCH, "--no-relocate"])
 
-    def test_default_is_false(self):
-        args = _parse(["publish", "ROOT",
-                       "--cvmfs-target", "/cvmfs/sft.cern.ch/lcg/releases/ROOT/6.32.0",
-                       "--prepub-url", "https://prepub.example.org",
-                       "-a", _ARCH])
-        self.assertFalse(args.noRelocate)
-
-    def test_no_relocate_flag_set(self):
-        args = _parse(["publish", "ROOT",
-                       "--cvmfs-target", "/cvmfs/sft.cern.ch/lcg/releases/ROOT/6.32.0",
-                       "--prepub-url", "https://prepub.example.org",
-                       "-a", _ARCH,
-                       "--no-relocate"])
-        self.assertTrue(args.noRelocate)
-
-    def test_backward_compat_existing_publish_args(self):
-        """Existing publish invocations without --no-relocate are unaffected."""
+    def test_existing_publish_args(self):
         args = _parse(["publish", "ROOT", "6.32.0-1",
                        "--cvmfs-target", "/cvmfs/sft.cern.ch/lcg/releases/ROOT/6.32.0",
                        "--prepub-url", "https://prepub.example.org",
                        "-a", _ARCH,
                        "--scratch-dir", "/tmp/bits-scratch"])
-        self.assertFalse(args.noRelocate)
         self.assertEqual(args.workDir, "sw")
         self.assertEqual(args.scratchDir, "/tmp/bits-scratch")
 
@@ -184,7 +182,7 @@ class AutoResourcesFlagTest(unittest.TestCase):
         args = _parse(["build", "-a", _ARCH, "--builders", "8", "LCG"])
         self.assertIsNone(args.resources)
 
-    # finaliseArgs downgrades resourceMonitoring to False when psutil is not
+    # finalise_args downgrades resourceMonitoring to False when psutil is not
     # importable, so the "enabled" cases stub psutil into sys.modules to stay
     # deterministic on hosts that don't have it installed.
     def test_resource_monitoring_on_by_default_parallel(self):
@@ -192,6 +190,14 @@ class AutoResourcesFlagTest(unittest.TestCase):
         with patch.dict(sys.modules, {"psutil": types.ModuleType("psutil")}):
             args = _parse(["build", "-a", _ARCH, "--builders", "8", "LCG"])
         self.assertTrue(args.resourceMonitoring)
+
+    def test_without_psutil_monitoring_is_off_and_said(self):
+        with patch.dict(sys.modules, {"psutil": None}), \
+             self.assertLogs("bits", "WARNING") as warned:        # psutil None: its import fails
+            args = _parse(["build", "-a", _ARCH, "--builders", "8", "LCG"])
+        self.assertFalse(args.resourceMonitoring)
+        self.assertEqual([r.getMessage() for r in warned.records],
+                         ["Unable to use psutil. Disabling resource monitoring"])
 
     def test_resource_monitoring_off_by_default_serial(self):
         # Serial builds (--builders 1, the default) leave monitoring off.
@@ -246,11 +252,11 @@ class FlavourFlagTest(unittest.TestCase):
     def test_flavour_gates_conditional_require(self):
         # A flavour in the vars dict activates "(?cuda)"; absent/falsey excludes it.
         reqs = ["ROOT", "cudnn:(?cuda)"]
-        on = list(filterByArchitectureDefaults(_ARCH, ["dev"], reqs, _parse_flavours(["cuda"])))
+        on = list(filter_by_architecture_defaults(_ARCH, ["dev"], reqs, _parse_flavours(["cuda"])))
         self.assertIn("cudnn", on)
-        off = list(filterByArchitectureDefaults(_ARCH, ["dev"], reqs, _parse_flavours(["!cuda"])))
+        off = list(filter_by_architecture_defaults(_ARCH, ["dev"], reqs, _parse_flavours(["!cuda"])))
         self.assertNotIn("cudnn", off)
-        none = list(filterByArchitectureDefaults(_ARCH, ["dev"], reqs, {}))
+        none = list(filter_by_architecture_defaults(_ARCH, ["dev"], reqs, {}))
         self.assertNotIn("cudnn", none)
 
 
@@ -288,25 +294,25 @@ class RemoteStoreUnificationTest(unittest.TestCase):
         self.assertEqual(args.publishStore, "b3://mybucket")
 
     def test_store_alias_warns(self):
-        with patch("bits_helpers.log.warning") as w:
+        with patch("bits.log.warning") as w:
             _parse(["publish", "--store", "b3://x"])
         self.assertTrue(w.called)
 
     def test_cern_s3_path_style_store_normalised(self):
         args = _parse(["build", "zlib", "-a", _ARCH,
                        "--remote-store", "https://s3.cern.ch/bkt::rw"])
-        self.assertEqual(args.remoteStore, "https://s3.cern.ch/swift/v1/bkt")
-        self.assertEqual(args.writeStore, "https://s3.cern.ch/swift/v1/bkt")
+        self.assertEqual(args.remote_store, "https://s3.cern.ch/swift/v1/bkt")
+        self.assertEqual(args.write_store, "https://s3.cern.ch/swift/v1/bkt")
         args = _parse(["doctor", "--remote-store", "https://s3.cern.ch/bkt"])
-        self.assertEqual(args.remoteStore, "https://s3.cern.ch/swift/v1/bkt")
+        self.assertEqual(args.remote_store, "https://s3.cern.ch/swift/v1/bkt")
 
     def test_remote_store_does_not_warn(self):
-        with patch("bits_helpers.log.warning") as w:
+        with patch("bits.log.warning") as w:
             _parse(["publish", "--remote-store", "b3://x"])
         self.assertFalse(w.called)
 
     def test_default_is_default_s3_store(self):
-        from bits_helpers.args import DEFAULT_S3_STORE
+        from bits.args import DEFAULT_S3_STORE
         args = _parse(["publish"])
         self.assertEqual(args.publishStore, DEFAULT_S3_STORE)
 
@@ -380,12 +386,12 @@ class RenameAliasesTest(unittest.TestCase):
         self.assertTrue(args.preferSystem)
 
     def test_prefer_system_canonical_silent(self):
-        with patch("bits_helpers.log.warning") as w:
+        with patch("bits.log.warning") as w:
             _parse(["build", "-a", _ARCH, "--prefer-system", "ROOT"])
         self.assertFalse(w.called)
 
     def test_always_prefer_system_alias_warns(self):
-        with patch("bits_helpers.log.warning") as w:
+        with patch("bits.log.warning") as w:
             args = _parse(["build", "-a", _ARCH, "--always-prefer-system", "ROOT"])
         self.assertTrue(args.preferSystem)
         self.assertTrue(w.called)
@@ -395,7 +401,7 @@ class RenameAliasesTest(unittest.TestCase):
         self.assertTrue(args.importForce)
 
     def test_force_alias_warns(self):
-        with patch("bits_helpers.log.warning") as w:
+        with patch("bits.log.warning") as w:
             args = _parse(["import", "--force"])
         self.assertTrue(args.importForce)
         self.assertTrue(w.called)
@@ -406,7 +412,7 @@ class RenameAliasesTest(unittest.TestCase):
         self.assertEqual(args.publishView, "lcg")
 
     def test_view_alias_warns(self):
-        with patch("bits_helpers.log.warning") as w:
+        with patch("bits.log.warning") as w:
             args = _parse(["publish", "--view", "lcg",
                            "--cvmfs-target", "/cvmfs/x", "-a", _ARCH])
         self.assertEqual(args.publishView, "lcg")

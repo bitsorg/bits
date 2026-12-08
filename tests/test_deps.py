@@ -8,7 +8,8 @@ import json
 import subprocess
 import sys
 
-from bits_helpers.deps import doDeps, deps_graph, deps_makefile
+from bits.deps import deps_graph
+from bits.commands.deps import bits_deps, deps_makefile
 from argparse import Namespace
 import unittest
 
@@ -46,7 +47,7 @@ class DepsTestCase(unittest.TestCase):
     def test_graph_deterministic_across_processes(self):
         code = '''
 import json
-from bits_helpers.deps import deps_graph
+from bits.deps import deps_graph
 edges = {"base": [], "alpha": ["base"], "beta": ["base"],
          "app": ["beta", "alpha"]}
 specs = {p: {"package": p, "requires": edges[p], "runtime_requires": edges[p]}
@@ -108,13 +109,13 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
         with self.assertRaises(SystemExit):
             deps_makefile(specs, "a")
 
-    @patch("bits_helpers.deps.open")
-    @patch("bits_helpers.deps.execute", new=lambda cmd: True)
-    @patch("bits_helpers.recipe.open", new=lambda f: StringIO(RECIPES[f]))
-    @patch("bits_helpers.paths.exists", new=lambda f: f in RECIPES)
-    @patch("bits_helpers.defaults.exists", new=lambda f: f in RECIPES)
+    @patch("bits.commands.deps.open")
+    @patch("bits.commands.deps.execute", new=lambda cmd: True)
+    @patch("bits.recipes.reader.open", new=lambda f: StringIO(RECIPES[f]))
+    @patch("bits.paths.exists", new=lambda f: f in RECIPES)
+    @patch("bits.recipes.defaults.exists", new=lambda f: f in RECIPES)
     def test_deps(self, mockDepsOpen):
-        """Check doDeps doesn't raise an exception."""
+        """Check bits_deps doesn't raise an exception."""
         dot = StringIO()
         dot.name = ""
 
@@ -144,16 +145,40 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
             return True if n in RECIPES else False
 
         with patch.object(os.path, "exists", fake_exists):
-          doDeps(args, MagicMock())
+          bits_deps(args, MagicMock())
 
           # Same check without explicit intermediate dotfile
           args.outdot = None
-          doDeps(args, MagicMock())
+          bits_deps(args, MagicMock())
 
-    @patch("bits_helpers.deps.execute")
-    @patch("bits_helpers.recipe.open", new=lambda f: StringIO(RECIPES[f]))
-    @patch("bits_helpers.paths.exists", new=lambda f: f in RECIPES)
-    @patch("bits_helpers.defaults.exists", new=lambda f: f in RECIPES)
+    @patch("bits.recipes.reader.open", new=lambda f: StringIO(RECIPES[f]))
+    @patch("bits.paths.exists", new=lambda f: f in RECIPES)
+    @patch("bits.recipes.defaults.exists", new=lambda f: f in RECIPES)
+    def test_system_checks_get_no_credentials(self):
+        """A recipe's prefer_system/system_requirement check is recipe code: no tokens."""
+        args = Namespace(workDir="/work", configDir="/dist", debug=False, docker=False,
+                         dockerImage=None, docker_extra_args=[], preferSystem=False,
+                         noSystem="*", architecture="slc7_x86-64", disable=[], neat=False,
+                         outdot=None, outgraph=None, package="AliRoot", defaults=["release"],
+                         environment=[])
+        seen = {}
+
+        def get_package_list(**kw):
+            seen["check"] = kw["perform_prefer_check"]
+            raise SystemExit(0)
+        with patch.object(os.path, "exists", lambda n: n in RECIPES), \
+             patch("bits.commands.deps.get_package_list", side_effect=get_package_list), \
+             self.assertRaises(SystemExit):
+            bits_deps(args, MagicMock())
+        with patch.dict(os.environ, {"AWS_SECRET_ACCESS_KEY": "s"}), \
+             patch("bits.commands.deps.getstatusoutput", return_value=(0, "")) as run:
+            seen["check"]({"package": "p"}, "true")
+        self.assertNotIn("AWS_SECRET_ACCESS_KEY", run.call_args[1]["env"])
+
+    @patch("bits.commands.deps.execute")
+    @patch("bits.recipes.reader.open", new=lambda f: StringIO(RECIPES[f]))
+    @patch("bits.paths.exists", new=lambda f: f in RECIPES)
+    @patch("bits.recipes.defaults.exists", new=lambda f: f in RECIPES)
     def test_deps_makefile(self, mockExecute):
         """--outmake writes dependency rules in build order and skips Graphviz."""
         def makefile(runtime_only, package="ROOT"):
@@ -166,8 +191,8 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
                              outmake="/tmp/Makefile", runtimeOnly=runtime_only,
                              package=package, defaults=["release"], environment=[])
             with patch.object(os.path, "exists", lambda n: n in RECIPES), \
-                 patch("bits_helpers.deps.open", return_value=out) as mockOpen:
-              doDeps(args, MagicMock())
+                 patch("bits.commands.deps.open", return_value=out) as mockOpen:
+              bits_deps(args, MagicMock())
             mockOpen.assert_called_once_with("/tmp/Makefile", "w")
             return out.getvalue().splitlines()[1:]   # drop the header comment
 

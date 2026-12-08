@@ -6,21 +6,21 @@ import unittest
 # Assuming you are using the mock library to ... mock things
 from unittest.mock import patch
 
-from bits_helpers.matchers import filterByArchitectureDefaults, disabledByArchitectureDefaults
-from bits_helpers.matchers import resolve_variables
-from bits_helpers.arch import doDetectArch, predefined_arch_vars
-from bits_helpers.utilities import Hasher
-from bits_helpers.utilities import asList
-from bits_helpers.utilities import prunePaths
-from bits_helpers.utilities import resolve_version, resolve_spec_data, resolve_tag
-from bits_helpers.utilities import apply_version_from
-from bits_helpers.utilities import topological_sort
-from bits_helpers.matchers import _parse_req_matcher, _collect_version_pins
-from bits_helpers.defaults import asDict, merge_dicts, parseDefaults
-from bits_helpers.matchers import _version_compare, _parse_patch_entry, filterPatches, _matcher_active
+from bits.recipes.matchers import filter_by_architecture_defaults, disabled_by_architecture_defaults
+from bits.recipes.matchers import resolve_variables
+from bits.arch import detect_arch, predefined_arch_vars
+from bits.utilities import Hasher
+from bits.utilities import as_list
+from bits.utilities import prune_paths
+from bits.utilities import resolve_version, resolve_spec_data, resolve_tag
+from bits.utilities import apply_version_from
+from bits.utilities import topological_sort
+from bits.recipes.matchers import _parse_req_matcher, _collect_version_pins
+from bits.recipes.defaults import as_dict, merge_dicts, parse_defaults
+from bits.recipes.matchers import _version_compare, _parse_patch_entry, filter_patches, _matcher_active
 from collections import OrderedDict
-import bits_helpers
-import bits_helpers.log
+import bits
+import bits.log
 import os
 import string
 
@@ -239,7 +239,7 @@ class TestUtilities(unittest.TestCase):
   def test_osx(self) -> None:
     for payload in architecturePayloads:
       result, hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor = payload
-      self.assertEqual(result, doDetectArch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor, legacy=True))
+      self.assertEqual(result, detect_arch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor, legacy=True))
   def test_platform_names(self) -> None:
     # Without the aliBuild wrapper's BITS_LEGACY_ARCH: the CI's platform names
     # (macOS keeps osx_<cpu>); payloads by the legacy name they replace.
@@ -249,7 +249,7 @@ class TestUtilities(unittest.TestCase):
                 "osx_arm64": "osx_arm64", "osx_x86-64": "osx_x86-64"}
     for result, hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor in architecturePayloads:
       if result in expected:
-        self.assertEqual(expected[result], doDetectArch(hasOsRelease, osReleaseLines, platformTuple,
+        self.assertEqual(expected[result], detect_arch(hasOsRelease, osReleaseLines, platformTuple,
                                                         platformSystem, platformProcessor, legacy=False))
   def test_legacy_from_environment(self) -> None:
     alma9 = (True, ALMA_9_OS_RELEASE.split("\n"), ('AlmaLinux', '9.6', 'Sage Margay'), 'Linux', 'x86_64')
@@ -258,14 +258,14 @@ class TestUtilities(unittest.TestCase):
       if value is not None:
         env["BITS_LEGACY_ARCH"] = value
       with patch.dict(os.environ, env, clear=True):
-        self.assertEqual(want, doDetectArch(*alma9))
+        self.assertEqual(want, detect_arch(*alma9))
   # Test by mocking platform.processor
   def test_osx_mock(self) -> None:
     for payload in macOSArchitecturePayloads:
       result, hasOsRelease, osReleaseLines, platformTuple, platformSystem, platformProcessor = payload
       with patch('platform.machine', return_value=platformProcessor):
         platformProcessor = None
-        self.assertEqual(result, doDetectArch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, None, legacy=False))
+        self.assertEqual(result, detect_arch(hasOsRelease, osReleaseLines, platformTuple, platformSystem, None, legacy=False))
   def test_Hasher(self) -> None:
     h = Hasher()
     h("foo")
@@ -289,68 +289,68 @@ class TestUtilities(unittest.TestCase):
     self.assertNotEqual(h1.hexdigest(), h2.hexdigest())
 
   def test_asList(self) -> None:
-    self.assertEqual(asList("a"), ["a"])
-    self.assertEqual(asList(["a"]), ["a"])
-    self.assertEqual(asList(None), [None])
+    self.assertEqual(as_list("a"), ["a"])
+    self.assertEqual(as_list(["a"]), ["a"])
+    self.assertEqual(as_list(None), [None])
 
   def test_filterByArchitecture(self) -> None:
-    self.assertEqual(["AliRoot"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot"])))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!osx)"])))
-    self.assertEqual(["GCC"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!osx)", "GCC"])))
-    self.assertEqual(["AliRoot", "GCC"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!slc6)", "GCC"])))
-    self.assertEqual(["GCC"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:osx"])))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_x86-64", "ali", [])))
-    self.assertEqual(["GCC"], list(filterByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:defaults=ali"])))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_x86-64", "o2", ["AliRoot:slc6", "GCC:defaults=ali"])))
+    self.assertEqual(["AliRoot"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot"])))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!osx)"])))
+    self.assertEqual(["GCC"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!osx)", "GCC"])))
+    self.assertEqual(["AliRoot", "GCC"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!slc6)", "GCC"])))
+    self.assertEqual(["GCC"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:osx"])))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_x86-64", "ali", [])))
+    self.assertEqual(["GCC"], list(filter_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:defaults=ali"])))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_x86-64", "o2", ["AliRoot:slc6", "GCC:defaults=ali"])))
     # Version-pinned entries: filter still yields the plain name
-    self.assertEqual(["root"], list(filterByArchitectureDefaults("slc8_x86-64", "release", ["root = 6.24.02"])))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_arm64", "release", ["root = 6.24.02:(?!osx)"])))
-    self.assertEqual(["root"], list(filterByArchitectureDefaults("slc8_x86-64", "release", ["root = 6.24.02:(?!osx)"])))
+    self.assertEqual(["root"], list(filter_by_architecture_defaults("slc8_x86-64", "release", ["root = 6.24.02"])))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_arm64", "release", ["root = 6.24.02:(?!osx)"])))
+    self.assertEqual(["root"], list(filter_by_architecture_defaults("slc8_x86-64", "release", ["root = 6.24.02:(?!osx)"])))
     # Version-gated requires keyed on the depending package's own version:
     # the 5th positional arg is the owner version (sort -V comparison).
     reqs = ["CMake", "curl:version>=v6.40.00"]
     self.assertEqual(["CMake", "curl"],
-                     list(filterByArchitectureDefaults("osx_arm64", "release", reqs, None, "v6.40.00")))
+                     list(filter_by_architecture_defaults("osx_arm64", "release", reqs, None, "v6.40.00")))
     self.assertEqual(["CMake"],
-                     list(filterByArchitectureDefaults("osx_arm64", "release", reqs, None, "v6.38.00")))
+                     list(filter_by_architecture_defaults("osx_arm64", "release", reqs, None, "v6.38.00")))
     self.assertEqual(["CMake", "curl"],
-                     list(filterByArchitectureDefaults("osx_arm64", "release", reqs, None, "v6.42.00")))
+                     list(filter_by_architecture_defaults("osx_arm64", "release", reqs, None, "v6.42.00")))
     # Combined arch + version atom: curl only on non-osx AND >= 6.40.
     reqs2 = ["curl:(?!osx) && version>=v6.40.00"]
-    self.assertEqual(["curl"], list(filterByArchitectureDefaults("slc9_x86-64", "release", reqs2, None, "v6.40.00")))
-    self.assertEqual([], list(filterByArchitectureDefaults("osx_arm64", "release", reqs2, None, "v6.40.00")))
-    self.assertEqual([], list(filterByArchitectureDefaults("slc9_x86-64", "release", reqs2, None, "v6.38.00")))
+    self.assertEqual(["curl"], list(filter_by_architecture_defaults("slc9_x86-64", "release", reqs2, None, "v6.40.00")))
+    self.assertEqual([], list(filter_by_architecture_defaults("osx_arm64", "release", reqs2, None, "v6.40.00")))
+    self.assertEqual([], list(filter_by_architecture_defaults("slc9_x86-64", "release", reqs2, None, "v6.38.00")))
 
   def test_disabledByArchitecture(self) -> None:
-    self.assertEqual([], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot"])))
-    self.assertEqual(["AliRoot"], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!osx)"])))
-    self.assertEqual(["AliRoot"], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!osx)", "GCC"])))
-    self.assertEqual([], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:(?!slc6)", "GCC"])))
-    self.assertEqual(["AliRoot"], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:osx"])))
-    self.assertEqual([], list(disabledByArchitectureDefaults("osx_x86-64", "ali", [])))
-    self.assertEqual(["AliRoot"], list(disabledByArchitectureDefaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:defaults=ali"])))
-    self.assertEqual(["AliRoot", "GCC"], list(disabledByArchitectureDefaults("osx_x86-64", "o2", ["AliRoot:slc6", "GCC:defaults=ali"])))
+    self.assertEqual([], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot"])))
+    self.assertEqual(["AliRoot"], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!osx)"])))
+    self.assertEqual(["AliRoot"], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!osx)", "GCC"])))
+    self.assertEqual([], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:(?!slc6)", "GCC"])))
+    self.assertEqual(["AliRoot"], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:osx"])))
+    self.assertEqual([], list(disabled_by_architecture_defaults("osx_x86-64", "ali", [])))
+    self.assertEqual(["AliRoot"], list(disabled_by_architecture_defaults("osx_x86-64", "ali", ["AliRoot:slc6", "GCC:defaults=ali"])))
+    self.assertEqual(["AliRoot", "GCC"], list(disabled_by_architecture_defaults("osx_x86-64", "o2", ["AliRoot:slc6", "GCC:defaults=ali"])))
     # Version-pinned entries are disabled according to the matcher, not the pin
-    self.assertEqual(["root"], list(disabledByArchitectureDefaults("osx_arm64", "release", ["root = 6.24.02:(?!osx)"])))
+    self.assertEqual(["root"], list(disabled_by_architecture_defaults("osx_arm64", "release", ["root = 6.24.02:(?!osx)"])))
 
   def test_variable_conditional_requires(self) -> None:
     """`dep:(?VAR)` is active iff defaults variable VAR is truthy."""
     arch = "ubuntu2510_x86-64-gcc15-dbg"
     # Active when the variable is truthy ...
-    self.assertEqual(["cuda"], list(filterByArchitectureDefaults(
+    self.assertEqual(["cuda"], list(filter_by_architecture_defaults(
         arch, ["dev4", "cuda"], ["cuda:(?cuda)"], {"cuda": "true"})))
-    self.assertEqual([], list(disabledByArchitectureDefaults(
+    self.assertEqual([], list(disabled_by_architecture_defaults(
         arch, ["dev4", "cuda"], ["cuda:(?cuda)"], {"cuda": "true"})))
     # ... and disabled when unset or false-ish ...
     for vars_ in (None, {}, {"cuda": "false"}, {"cuda": "off"}, {"cuda": "0"}, {"cuda": ""}):
-      self.assertEqual([], list(filterByArchitectureDefaults(
+      self.assertEqual([], list(filter_by_architecture_defaults(
           arch, ["dev4"], ["cuda:(?cuda)"], vars_)), vars_)
-      self.assertEqual(["cuda"], list(disabledByArchitectureDefaults(
+      self.assertEqual(["cuda"], list(disabled_by_architecture_defaults(
           arch, ["dev4"], ["cuda:(?cuda)"], vars_)), vars_)
     # A variable matcher must not be confused with a real arch regex like (?!osx)
-    self.assertEqual([], list(filterByArchitectureDefaults(
+    self.assertEqual([], list(filter_by_architecture_defaults(
         "osx_arm64", ["dev4"], ["GCC:(?!osx)"], {"cuda": "true"})))
-    self.assertEqual(["GCC"], list(filterByArchitectureDefaults(
+    self.assertEqual(["GCC"], list(filter_by_architecture_defaults(
         arch, ["dev4"], ["GCC:(?!osx)"], {"cuda": "true"})))
 
   def test_predefined_arch_vars(self) -> None:
@@ -398,12 +398,12 @@ class TestUtilities(unittest.TestCase):
     # The resolved variables then drive package gating end to end.
     rv = resolve_variables({"heavygen": {"value": True, "when": "(?openloops) && (?!osx)"}},
                            {"openloops": "1"}, linux, ["dev4"])
-    self.assertEqual(["herwig3"], list(filterByArchitectureDefaults(
+    self.assertEqual(["herwig3"], list(filter_by_architecture_defaults(
         linux, ["dev4"], ["herwig3:(?heavygen)"], rv)))
 
   def test_variables_not_exported(self) -> None:
     """`export: false`: a --set of the variable sets it, but stays out of the env."""
-    from bits_helpers.matchers import exported_flavours
+    from bits.recipes.matchers import exported_flavours
     linux = "ubuntu2510_x86-64-gcc15"
     block = {"release": "main", "athena_release": {"value": "main", "export": False}}
     self.assertEqual("main", resolve_variables(block, {}, linux, ["atlas"])["athena_release"])
@@ -412,7 +412,7 @@ class TestUtilities(unittest.TestCase):
                      resolve_variables(block, cli, linux, ["atlas"])["athena_release"])
     self.assertEqual({"release": "LCG_110"}, dict(exported_flavours(block, cli)))
     self.assertEqual(cli, dict(exported_flavours({"release": "main"}, cli)))
-    with patch("bits_helpers.matchers.dieOnError", side_effect=SystemExit):
+    with patch("bits.recipes.matchers.die_on_error", side_effect=SystemExit):
       with self.assertRaises(SystemExit):
         exported_flavours({"x": {"value": 1, "export": "no"}}, {})
 
@@ -470,7 +470,6 @@ class TestUtilities(unittest.TestCase):
 
   def test_collect_version_pins_already_resolved_same_version(self) -> None:
     """A pin for an already-resolved dep at the same version is silently accepted."""
-    from collections import OrderedDict
     specs = {"root": {"version": "6.24.02"}}
     pins = {}
     _collect_version_pins("slc8_x86-64", "release",
@@ -504,7 +503,7 @@ class TestUtilities(unittest.TestCase):
       "ROOT_VERSION": "v1.0.0"
     }
     with patch.object(os, "environ", fake_env):
-      prunePaths("/sw")
+      prune_paths("/sw")
       self.assertTrue("ROOT_VERSION" not in fake_env)
       self.assertTrue(fake_env["PATH"] == "/usr/local/bin")
       self.assertTrue(fake_env["LD_LIBRARY_PATH"] == "")
@@ -512,7 +511,7 @@ class TestUtilities(unittest.TestCase):
       self.assertTrue(fake_env["BITS_VERSION"] == "v1.0.0")
 
     with patch.object(os, "environ", fake_env_copy):
-      prunePaths("/foo")
+      prune_paths("/foo")
       self.assertTrue("ROOT_VERSION" not in fake_env_copy)
       self.assertTrue(fake_env_copy["PATH"] == "/sw/bin:/usr/local/bin")
       self.assertTrue(fake_env_copy["LD_LIBRARY_PATH"] == "/sw/lib")
@@ -574,7 +573,7 @@ class TestTopologicalSort(unittest.TestCase):
             "C": {"package": "C", "requires": ["D"]},
             "D": {"package": "D", "requires": ["A"]}
         }
-        with patch.object(bits_helpers.log, 'error') as mock_error:
+        with patch.object(bits.log, 'error') as mock_error:
           with self.assertRaises(SystemExit) as cm:
             list(topological_sort(specs))
           self.assertEqual(cm.exception.code, 1)
@@ -632,10 +631,10 @@ class TestResolveSpecDataVariables(unittest.TestCase):
         self.assertEqual(out, "bar")
 
     def test_strict_unknown_is_fatal(self):
-        with patch("bits_helpers.utilities.dieOnError") as die:
+        with patch("bits.utilities.die_on_error") as die:
             resolve_spec_data(self._spec(), "%(nope)s", ["release"], strict=True)
         self.assertTrue(die.called)
-        self.assertIs(die.call_args[0][0], True)  # dieOnError(True, ...)
+        self.assertIs(die.call_args[0][0], True)  # die_on_error(True, ...)
 
     def test_strict_indirect_double_percent_still_works(self):
         spec = self._spec({"v1": "foo", "foo_key": "bar"})
@@ -649,26 +648,26 @@ class AsDictTest(unittest.TestCase):
     def test_string_pin_shorthand(self):
         # A list of "name = value" strings (same syntax as requires: pins) must
         # produce per-package {version, tag} overrides, not be silently dropped.
-        out = asDict(["acts = 44.4.0", "k4actstracking = v00-02"])
+        out = as_dict(["acts = 44.4.0", "k4actstracking = v00-02"])
         self.assertEqual(dict(out["acts"]), {"version": "44.4.0", "tag": "44.4.0"})
         self.assertEqual(dict(out["k4actstracking"]), {"version": "v00-02", "tag": "v00-02"})
 
     def test_dict_form_preserved(self):
-        out = asDict([{"GCC-Toolchain": {"source": "x", "tag": "v1"}}])
+        out = as_dict([{"GCC-Toolchain": {"source": "x", "tag": "v1"}}])
         self.assertEqual(dict(out["GCC-Toolchain"]), {"source": "x", "tag": "v1"})
 
     def test_mixed_and_malformed(self):
         # bare names (no '=') are ignored; valid pins still applied.
-        out = asDict(["justaname", "a = 1"])
+        out = as_dict(["justaname", "a = 1"])
         self.assertNotIn("justaname", out)
         self.assertEqual(dict(out["a"]), {"version": "1", "tag": "1"})
 
     def test_empty_is_empty(self):
-        self.assertEqual(asDict([]), {})
-        self.assertEqual(asDict(None), {})
+        self.assertEqual(as_dict([]), {})
+        self.assertEqual(as_dict(None), {})
 
 class OverrideMatcherCaseTest(unittest.TestCase):
-    """parseDefaults lowercases an override's package regex, not its matcher:
+    """parse_defaults lowercases an override's package regex, not its matcher:
     variable names, versions and profile names in the matcher keep their case."""
 
     ARCH = "slc9_x86-64"
@@ -676,7 +675,7 @@ class OverrideMatcherCaseTest(unittest.TestCase):
     def _keys(self, *keys):
         meta = {"package": "defaults-release", "version": "v1",
                 "overrides": OrderedDict((k, {"tag": "t"}) for k in keys)}
-        err, overrides, _, _ = parseDefaults([], lambda: (meta, ""), print)
+        err, overrides, _, _ = parse_defaults([], lambda: (meta, ""), print)
         self.assertIsNone(err)
         return [k for k in overrides if k != "defaults-release"]
 
@@ -709,13 +708,13 @@ class DefaultsChainMergeTest(unittest.TestCase):
 
     @staticmethod
     def _merge_chain(*profiles):
-        # Mirror readDefaults: normalise each profile's overrides to dict-form
+        # Mirror read_defaults: normalise each profile's overrides to dict-form
         # BEFORE merging, so list-form and dict-form blocks interoperate.
         merged = OrderedDict()
         for p in profiles:
             p = OrderedDict(p)
             if "overrides" in p:
-                p["overrides"] = asDict(p["overrides"])
+                p["overrides"] = as_dict(p["overrides"])
             merged = merge_dicts(merged, p)
         return merged["overrides"]
 
@@ -766,7 +765,7 @@ class ArchTemplateTest(unittest.TestCase):
     UBUNTU = ("ubuntu", "25.10", "")
 
     def _comp(self, processor="x86_64"):
-        from bits_helpers.arch import arch_components
+        from bits.arch import arch_components
         return arch_components(True, [], self.UBUNTU, "Linux", processor)
 
     def test_components(self):
@@ -775,35 +774,35 @@ class ArchTemplateTest(unittest.TestCase):
 
     def test_default_layouts(self):
         # Platform names by default; aliBuild's (legacy) byte-for-byte as before.
-        from bits_helpers.arch import doDetectArch, LEGACY_ARCH_TEMPLATE, apply_arch_template
-        self.assertEqual(doDetectArch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=False), "x86_64-ubuntu2510")
-        self.assertEqual(doDetectArch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=True), "ubuntu2510_x86-64")
+        from bits.arch import detect_arch, LEGACY_ARCH_TEMPLATE, apply_arch_template
+        self.assertEqual(detect_arch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=False), "x86_64-ubuntu2510")
+        self.assertEqual(detect_arch(True, [], self.UBUNTU, "Linux", "x86_64", legacy=True), "ubuntu2510_x86-64")
         self.assertEqual(apply_arch_template(LEGACY_ARCH_TEMPLATE, self._comp()), "ubuntu2510_x86-64")
 
     def test_three_layouts(self):
-        from bits_helpers.arch import apply_arch_template
+        from bits.arch import apply_arch_template
         c = self._comp()
         self.assertEqual(apply_arch_template("%(os)s_%(machine)s", c), "ubuntu2510_x86-64")
         self.assertEqual(apply_arch_template("%(os)s_%(_machine)s", c), "ubuntu2510_x86_64")
         self.assertEqual(apply_arch_template("%(_machine)s-%(os)s", c), "x86_64-ubuntu2510")
 
     def test_literal_template_passthrough(self):
-        from bits_helpers.arch import apply_arch_template
+        from bits.arch import apply_arch_template
         self.assertEqual(apply_arch_template("ubuntu2510_x86-64", self._comp()), "ubuntu2510_x86-64")
 
     def test_bad_template_raises(self):
-        from bits_helpers.arch import apply_arch_template
+        from bits.arch import apply_arch_template
         with self.assertRaises(ValueError):
             apply_arch_template("%(nope)s", self._comp())
 
     def test_osx_components(self):
-        from bits_helpers.arch import arch_components
+        from bits.arch import arch_components
         c = arch_components(False, [], ("", "", ""), "Darwin", "arm64")
         self.assertEqual(c["os"], "osx")
         self.assertEqual(c["machine"], "arm64")
 
     def test_tokens(self):
-        from bits_helpers.arch import arch_distro_token, arch_machine_token
+        from bits.arch import arch_distro_token, arch_machine_token
         self.assertEqual(arch_distro_token("x86_64-ubuntu2510"), "ubuntu2510")
         self.assertEqual(arch_distro_token("slc9_aarch64"), "slc9")
         self.assertEqual(arch_machine_token("ubuntu2510_x86_64"), "x86_64")
@@ -811,7 +810,7 @@ class ArchTemplateTest(unittest.TestCase):
         self.assertIsNone(arch_distro_token("garbage123"))
 
     def test_normalise_arch_key_equivalence(self):
-        from bits_helpers.arch import normalise_arch_key
+        from bits.arch import normalise_arch_key
         # underscore and dash machine forms collapse to the same key
         self.assertEqual(normalise_arch_key("ubuntu2404_x86_64"),
                          normalise_arch_key("ubuntu2404_x86-64"))
@@ -820,14 +819,14 @@ class ArchTemplateTest(unittest.TestCase):
                          normalise_arch_key("ubuntu2404_x86-64"))
 
     def test_matchValidArch_layouts(self):
-        from bits_helpers.args import matchValidArch
+        from bits.args import match_valid_arch
         for a in ("ubuntu2510_x86-64", "ubuntu2510_x86_64", "x86_64-ubuntu2510",
                   "slc9_aarch64", "osx_arm64"):
-            self.assertTrue(matchValidArch(a), a)
-        self.assertFalse(matchValidArch("garbage123"))
+            self.assertTrue(match_valid_arch(a), a)
+        self.assertFalse(match_valid_arch("garbage123"))
 
     def test_cmdline_detection(self):
-        from bits_helpers.args import _architecture_given_on_cmdline as g
+        from bits.args import _architecture_given_on_cmdline as g
         self.assertTrue(g(["bits", "build", "-a", "x", "pkg"]))
         self.assertTrue(g(["bits", "build", "--architecture", "x"]))
         self.assertTrue(g(["bits", "build", "--architecture=x"]))
@@ -916,19 +915,19 @@ class VersionMatcherTest(unittest.TestCase):
 
     def test_filter_patches_strips_matcher_and_drops_inactive(self):
         pl = ["a.patch:version=v40r2", "b.patch", "c.patch:version>=v40r4,sha256:zz"]
-        # filterPatches now returns (patches, strip_map); patches unchanged here.
-        self.assertEqual(filterPatches(pl, self.ARCH, ["dev4"], None, "v40r2")[0],
+        # filter_patches now returns (patches, strip_map); patches unchanged here.
+        self.assertEqual(filter_patches(pl, self.ARCH, ["dev4"], None, "v40r2")[0],
                          ["a.patch", "b.patch"])
-        self.assertEqual(filterPatches(pl, self.ARCH, ["dev4"], None, "v40r4")[0],
+        self.assertEqual(filter_patches(pl, self.ARCH, ["dev4"], None, "v40r4")[0],
                          ["b.patch", "c.patch,sha256:zz"])
 
     def test_filter_patches_records_strip(self):
         pl = ["a.patch:strip=0", "b.patch", "c.patch:version=v40r2&&strip=0"]
-        patches, strips = filterPatches(pl, self.ARCH, ["dev4"], None, "v40r2")
+        patches, strips = filter_patches(pl, self.ARCH, ["dev4"], None, "v40r2")
         self.assertEqual(patches, ["a.patch", "b.patch", "c.patch"])
         self.assertEqual(strips, {"a.patch": 0, "c.patch": 0})
         # a strip whose gate is inactive is not recorded (patch itself dropped)
-        _, strips2 = filterPatches(["d.patch:version=v99&&strip=0"],
+        _, strips2 = filter_patches(["d.patch:version=v99&&strip=0"],
                                    self.ARCH, ["dev4"], None, "v40r2")
         self.assertEqual(strips2, {})
 
@@ -962,7 +961,7 @@ class TestResolveTag(unittest.TestCase):
 
     def test_unknown_variable_still_fatal(self):
         spec = {"package": "p", "tag": "%(nope)s"}
-        with patch("bits_helpers.utilities.dieOnError") as die:
+        with patch("bits.utilities.die_on_error") as die:
             resolve_tag(spec, {"release": "main"})
         die.assert_called_once()
         self.assertIn("nope", die.call_args[0][1])
@@ -971,29 +970,29 @@ class TestResolveTag(unittest.TestCase):
 
 
 class YamlCompatReexportTest(unittest.TestCase):
-    """External recipe generators (e.g. cms.bits) import yamlLoad/yamlDump from
-    bits_helpers.utilities. yamlLoad moved to bits_helpers.recipe and yamlDump was
+    """External recipe generators (e.g. cms.bits) import yaml_load/yaml_dump from
+    bits.utilities. yaml_load moved to bits.recipes.reader and yaml_dump was
     restored there; both must stay importable at the OLD utilities location so a
     future move does not silently break out-of-repo callers."""
 
     def test_reexported_from_utilities(self):
-        from bits_helpers.utilities import yamlLoad, yamlDump
-        from bits_helpers import recipe
-        self.assertIs(yamlLoad, recipe.yamlLoad)
-        self.assertIs(yamlDump, recipe.yamlDump)
+        from bits.utilities import yaml_load, yaml_dump
+        from bits.recipes import reader as recipe
+        self.assertIs(yaml_load, recipe.yaml_load)
+        self.assertIs(yaml_dump, recipe.yaml_dump)
 
     def test_round_trip_preserves_content(self):
-        from bits_helpers.utilities import yamlLoad, yamlDump
-        d = yamlLoad("package: Foo\nversion: 1.0\ntag: v1\n")
-        out = yamlDump(d)
+        from bits.utilities import yaml_load, yaml_dump
+        d = yaml_load("package: Foo\nversion: 1.0\ntag: v1\n")
+        out = yaml_dump(d)
         self.assertIn("package: Foo", out)
-        self.assertEqual(dict(yamlLoad(out)), dict(d))
+        self.assertEqual(dict(yaml_load(out)), dict(d))
 
 
 
 class TestApplyVersionFrom(unittest.TestCase):
     """version_from: <var> — take version (and, for source-less, tag+commit_hash)
-    from a named defaults variable. See apply_version_from / build.py."""
+    from a named defaults variable. See apply_version_from / build/run.py."""
 
     def test_sourceless_sets_version_tag_commit(self):
         spec = OrderedDict(package="lcg-view", version_from="release")
@@ -1005,10 +1004,10 @@ class TestApplyVersionFrom(unittest.TestCase):
 
     def test_unknown_variable_is_fatal(self):
         spec = OrderedDict(package="lcg-view", version_from="bogus")
-        with patch("bits_helpers.utilities.dieOnError") as die:
+        with patch("bits.utilities.die_on_error") as die:
             apply_version_from(spec, {"release": "LCG_110"})
         self.assertTrue(die.called)
-        self.assertIs(die.call_args[0][0], True)  # dieOnError(True, ...)
+        self.assertIs(die.call_args[0][0], True)  # die_on_error(True, ...)
 
     def test_no_version_from_is_noop(self):
         # Regression guard: a recipe WITHOUT version_from is untouched, even with a

@@ -5,9 +5,10 @@
 import json
 from unittest.mock import patch
 
-from bits_helpers import trust
+from bits import errors
+from bits.trust import signatures as trust
 from console_backend import config
-from console_backend.orch import db, shadow
+from console_backend.orch import db, replay, shadow
 
 from test_orch_shadow import SETTINGS, _Base, _bom
 
@@ -138,6 +139,14 @@ class ReplayTest(_Base):
         with patch.object(trust, "load_key_policy", lambda dirs=None: None):
             row = self.replay()["*"]
         self.assertIn("fails closed", json.loads(row["diff"])["error"])
+
+    def test_an_unreadable_key_policy_is_a_refusal(self):
+        unreadable = errors.Refused("key policy /k/key-policy.json cannot be read: bad")
+        with patch.object(trust, "load_key_policy", side_effect=unreadable):
+            with self.assertRaisesRegex(replay.Refuse, "cannot be read"):
+                replay.key_policy(replay.Refuse)
+        with patch.object(trust, "load_key_policy", return_value={"k": {"*"}}):
+            self.assertEqual(replay.key_policy(replay.Refuse), {"k": {"*"}})
 
     def test_only_the_pipelines_own_store_copy_counts(self):
         # The same build id, built again by another pipeline: its copy is not this one's.

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from console_backend import config, forge_ops, main
 from console_backend.orch import actions, db, events, kinds, worker
+from bearer_sessions import BearerSessions
 
 ALICE = events.Actor("person", "alice")
 ADVISOR = events.Actor("advisor", "triage")
@@ -80,6 +81,27 @@ def _hold_lock(path, ready, release):
     with db.worker_lock(path):
         ready.set()
         release.wait(10)
+
+
+class PrivateDirTest(_DB):
+    def test_the_database_and_backup_directories_are_the_owners_alone(self):
+        d = os.path.join(self.dir, "backups")
+        os.makedirs(d, mode=0o755)
+        os.chmod(d, 0o755)
+        self.assertTrue(db.backup(self.conn, d))
+        self.assertEqual(os.stat(d).st_mode & 0o777, 0o700)
+        db.private_dir(os.path.join(self.dir, "new"))
+        self.assertEqual(os.stat(os.path.join(self.dir, "new")).st_mode & 0o777, 0o700)
+        shared = os.path.join(self.dir, "shared")                  # BITS_ORCH_DB=./orch.db, say
+        os.makedirs(shared, mode=0o755)
+        os.chmod(shared, 0o755)
+        with self.assertLogs("bits_orchestrator.db", "WARNING"):
+            db.private_dir(shared)
+        self.assertEqual(os.stat(shared).st_mode & 0o777, 0o755)   # not changed: said
+        os.chmod(d, 0o750)
+        with patch.object(db.os, "chmod", side_effect=PermissionError("not the owner")), \
+                self.assertLogs("bits_orchestrator.db", "WARNING"):
+            db.private_dir(d, ours=True)
 
 
 class LockTest(_DB):
@@ -237,6 +259,27 @@ class ActionsTest(_DB):
         self.assertIn("busy", state["error"])
         self.assertEqual(self._kinds().count("action.retrying"), actions.MAX_ATTEMPTS - 1)
 
+    def test_a_deferral_is_recorded_once_per_reason_and_ends(self):
+        row, _ = self._req()
+        run = lambda: actions.defer(self.conn, actions.claim_next(self.conn), self.why, 0)
+        for self.why in ("waiting for a repair",) * 3 + ("waiting for the store",):
+            run()
+        kinds = self._kinds()
+        self.assertEqual((kinds.count("action.started"), kinds.count("action.deferred")), (1, 2))
+        got = actions.get(self.conn, row["id"])
+        self.assertEqual((got["state"], got["attempts"], got["deferrals"]), ("approved", 0, 4))
+        self.conn.execute("UPDATE actions SET created_ms = created_ms - ?", (actions.MAX_DEFER_MS + 1,))
+        run()
+        self.assertEqual(actions.get(self.conn, row["id"])["state"], "approved")   # requested long ago
+        self.conn.execute("UPDATE actions SET deferred_ms = deferred_ms - ?", (actions.MAX_DEFER_MS + 1,))
+        run()
+        got = actions.get(self.conn, row["id"])
+        self.assertEqual(got["state"], "failed")
+        self.assertIn("deferred for more than 7 days: waiting for the store", got["error"])
+        failed = [e for e in events.since(self.conn, limit=1000) if e["kind"] == "action.failed"]
+        self.assertEqual(failed[-1]["payload"]["deferrals"], 5)
+        self.assertEqual(events.verify(self.conn)[1], None)
+
     def test_backoff_delays_the_next_attempt(self):
         self.forge.fail["retry"] = forge_ops.ForgeError(0, "timeout")
         self._req()
@@ -249,6 +292,17 @@ class ActionsTest(_DB):
         actions.run_due(self.conn, self.deps, self.allow)
         got = actions.get(self.conn, row["id"])
         self.assertEqual((got["state"], got["attempts"]), ("failed", 1))
+
+    def test_an_actions_error_is_redacted(self):
+        self.forge.fail["cancel"] = forge_ops.ForgeError(404, "GET https://bot:hunter2@gl/x?private_token=glpat-abc")
+        row, _ = self._req(kind="pipeline.cancel")
+        actions.run_due(self.conn, self.deps, self.allow)
+        err = actions.get(self.conn, row["id"])["error"]
+        chain = str([e["payload"] for e in events.since(self.conn, limit=1000)])
+        self.assertIn("forge 404: GET https://<redacted>@gl", err)
+        for text in (err, chain):
+            self.assertNotIn("hunter2", text)
+            self.assertNotIn("glpat-abc", text)
 
     def test_a_lapsed_authority_fails_the_action_unrun(self):
         self._req()
@@ -348,6 +402,80 @@ class WorkerTest(_DB):
         self.assertEqual(self.forge.calls, [("retry", "3")])
         self.assertTrue(os.path.exists(os.path.join(self.dir, "hb")))
 
+    def test_a_slow_collector_holds_up_no_action(self):
+        import threading
+        release, busy, seen = threading.Event(), threading.Event(), []
+
+        def slow():                                 # a failed job's log that takes long
+            seen.append((threading.current_thread().name, w._c()))
+            busy.set()
+            release.wait(10)
+        w = worker.Worker(self.conn, self.settings, interval=0.05, path=self.path)
+        w.deps.forge, w.authorize = (lambda: self.forge), (lambda actor, community: True)
+        w.steps = [("actions", w._run_actions), ("collect", slow)]
+        w.start()
+        self.addCleanup(lambda: (release.set(), w.stop(), w.collectors.join(5)))
+        self.assertTrue(busy.wait(5))
+        actions.request(self.conn, "pipeline.retry", {"pipeline": "3"}, ALICE, "testbed", True)
+        w.run_once()                                # while the collector waits
+        self.assertEqual(self.forge.calls, [("retry", "3")])
+        self.assertEqual(len(seen), 1)              # not run by the pass itself
+        self.assertEqual(seen[0][0], "collectors")
+        self.assertIsNot(seen[0][1], self.conn)     # its own connection
+        w._collected -= worker.STALE_S + 1          # a call that hangs: said
+        w.run_once()
+        failed = [e["payload"] for e in events.since(self.conn) if e["kind"] == "worker.step_failed"]
+        self.assertEqual(failed, [{"step": "collectors", "error": "no step of theirs ended for over 60 minutes"}])
+
+    def test_each_collector_step_that_ends_is_progress(self):
+        """A long pass (a first backfill) is not a hung one while its steps end."""
+        import threading
+        w = worker.Worker(self.conn, self.settings, path=self.path)
+        w._collected = 0
+        w.collectors = threading.Thread(target=lambda: w._run([("phases", lambda: None)]))
+        w.collectors.start()
+        w.collectors.join()
+        self.assertGreater(w._collected, 0)
+
+    def test_a_collectors_thread_that_keeps_stopping_is_left_stopped(self):
+        import threading
+        dead = threading.Thread(target=lambda: None)
+        dead.start()
+        dead.join()
+        w = worker.Worker(self.conn, self.settings, path=self.path)
+        started = []
+        w._start_collectors = lambda: started.append(1)
+        w.collectors = dead
+        for _ in range(worker.RESTARTS + 2):
+            w._watch_collectors()
+        self.assertEqual(len(started), worker.RESTARTS)
+        errors = [e["payload"]["error"] for e in events.since(self.conn) if e["kind"] == "worker.step_failed"]
+        self.assertEqual(len(errors), 2)              # once each, not every pass
+        self.assertIn("again an hour after the first", errors[-1])
+
+    def test_the_collectors_use_their_threads_connection(self):
+        import threading
+        env = {"BITS_ORCH_QUEUE": "1", "BITS_ORCH_SCANNER_URL": "http://s:8080"}
+        w = worker.Worker(self.conn, config.Settings(env=env), path=self.path)
+        steps = [s for s in w.steps if s[0] in worker.COLLECTORS]
+        self.assertIn("nightly_results", [n for n, _ in steps])
+        for name, step in steps:                    # none names the worker's own
+            self.assertNotIn("conn", step.__code__.co_names, name)
+        errors = []
+
+        def run():                                  # nightly_results, as the thread runs it
+            w._local.conn = db.connect(self.path)
+            try:
+                dict(steps)["nightly_results"]()
+            except Exception as e:
+                errors.append(e)
+            finally:
+                w._local.conn.close()
+        t = threading.Thread(target=run)
+        t.start()
+        t.join(10)
+        self.assertEqual(errors, [])
+
     def test_a_failing_step_is_recorded_once_and_its_recovery(self):
         calls = []
 
@@ -361,6 +489,16 @@ class WorkerTest(_DB):
                 self.w.run_once()
         kinds_ = [e["kind"] for e in events.since(self.conn)]
         self.assertEqual(kinds_, ["worker.step_failed", "worker.step_recovered"])
+
+    def test_a_steps_error_is_redacted_and_the_heartbeat_whole(self):
+        self.w.steps = [("leaky", lambda: (_ for _ in ()).throw(OSError("https://u:hunter2@host/x")))]
+        self.w.heartbeat = os.path.join(self.dir, "hb")
+        with self.assertLogs("bits_orchestrator", "ERROR"):
+            self.w.run_once()
+        (e,) = events.since(self.conn)
+        self.assertNotIn("hunter2", e["payload"]["error"])
+        self.assertTrue(open(self.w.heartbeat).read().isdigit())
+        self.assertFalse(os.path.exists(self.w.heartbeat + ".new"))
 
     def test_the_worker_needs_a_resolve_token_for_group_policies(self):
         from console_backend.orch import authority
@@ -394,7 +532,7 @@ class ApiTest(_DB):
             "BITS_ADMINS_POLICY": "testbed @alice\nother @bob\n* @carol",
             "BITS_FORGE_OPS_TOKEN": "optok", "BITS_FORGE_PROJECT": "42",
             "BITS_ORCH_DB": self.path})
-        p = patch.object(main.identity, "verify_gitlab_token", lambda a, t, *x, **k: t or None)
+        p = patch.object(main, "sessions", BearerSessions())
         p.start()
         self.addCleanup(p.stop)
         self.forge = FakeForge()

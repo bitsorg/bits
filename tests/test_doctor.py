@@ -11,22 +11,23 @@ from argparse import Namespace
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
-from bits_helpers.doctor import (
-    FAIL, PASS, SKIP, WARN,
+from bits.errors import BitsError
+from bits.commands.doctor.checks import (
+    FAIL,
+    PASS,
+    SKIP,
+    WARN,
     _check_compiler,
     _check_cvmfs_repo,
     _check_disk_space,
     _check_host_tool,
-    _check_podman,
     _check_qemu_binfmt,
     _check_store,
-    _emit_check_store_json,
-    _emit_check_store_text,
     _probe_tarball_in_store,
     _run_check_store_checks,
     _run_runner_checks,
-    doDoctor,
 )
+from bits.commands.doctor.command import _emit_check_store_json, bits_doctor
 
 # ── Recipe stubs (unchanged) ───────────────────────────────────────────────────
 
@@ -77,15 +78,33 @@ valid_defaults:
 
 # ── Existing recipe-check tests (preserved, extended) ─────────────────────────
 
+class _Ends:
+    """`with _Ends() as end:` runs a command; end.code is then 0 when it
+    returned and the exit code of the BitsError when it raised one."""
+    code = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, tb):
+        if kind is not None and issubclass(kind, BitsError):
+            self.code = exc.exit_code
+            self.message = exc.message
+            return True
+        return False
+
+
 class DoctorTestCase(unittest.TestCase):
 
-    @patch("bits_helpers.doctor.banner")
-    @patch("bits_helpers.doctor.warning")
-    @patch("bits_helpers.doctor.error")
-    @patch("bits_helpers.doctor.exists")
-    @patch("bits_helpers.paths.exists")
-    @patch("bits_helpers.defaults.exists")
-    @patch("bits_helpers.recipe.open")
+    @patch("bits.commands.doctor.checks.warning", new=MagicMock())   # the checks' own messages
+    @patch("bits.commands.doctor.checks.error", new=MagicMock())
+    @patch("bits.commands.doctor.command.banner")
+    @patch("bits.commands.doctor.command.warning")
+    @patch("bits.commands.doctor.command.error")
+    @patch("bits.commands.doctor.command.exists")
+    @patch("bits.paths.exists")
+    @patch("bits.recipes.defaults.exists")
+    @patch("bits.recipes.reader.open")
     def test_doctor(self, mockOpen, mockUtilitiesExists, mockPathsExists, mockDoctorExists,
                     mockPrintError, mockPrintWarning, mockPrintBanner):
         recipes = lambda: {
@@ -138,32 +157,33 @@ class DoctorTestCase(unittest.TestCase):
 
         # All OK
         out = resetOut()
-        with self.assertRaises(SystemExit) as cm:
+        with _Ends() as cm:
             args.packages = ["Package1"]
-            doDoctor(args, MagicMock())
-        self.assertEqual(cm.exception.code, 0)
+            bits_doctor(args, MagicMock())
+        self.assertEqual(cm.code, 0)
 
         # System dependency not found
         out = resetOut()
-        with self.assertRaises(SystemExit) as cm:
+        with _Ends() as cm:
             args.packages = ["SysDep"]
-            doDoctor(args, MagicMock())
-        self.assertEqual(cm.exception.code, 1)
+            bits_doctor(args, MagicMock())
+        self.assertEqual(cm.code, 1)
+        self.assertIn("There were errors: build cannot be performed", cm.message)
 
         # Invalid default
         out = resetOut()
-        with self.assertRaises(SystemExit) as cm:
+        with _Ends() as cm:
             args.packages = ["BreakDefaults"]
-            doDoctor(args, MagicMock())
-        self.assertEqual(cm.exception.code, 2)
+            bits_doctor(args, MagicMock())
+        self.assertEqual(cm.code, 2)
         self.assertRegex(out["error"].getvalue(), "- its_not_there")
 
         # Common defaults
         out = resetOut()
-        with self.assertRaises(SystemExit) as cm:
+        with _Ends() as cm:
             args.packages = ["TestDef1"]
-            doDoctor(args, MagicMock())
-        self.assertEqual(cm.exception.code, 2)
+            bits_doctor(args, MagicMock())
+        self.assertEqual(cm.code, 2)
         self.assertRegex(out["banner"].getvalue(), "- common_default")
         self.assertNotRegex(out["banner"].getvalue(), "- default1")
         self.assertNotRegex(out["banner"].getvalue(), "- default2")
@@ -198,7 +218,7 @@ class TestCheckCompiler(unittest.TestCase):
     def test_fail_when_no_compiler_on_path(self):
         # Patch the underlying 'which' calls inside _check_compiler so every
         # compiler probe reports not found.
-        with patch("bits_helpers.doctor.getstatusoutput", return_value=(127, "not found")):
+        with patch("bits.commands.doctor.checks.getstatusoutput", return_value=(127, "not found")):
             status, detail = _check_compiler()
         self.assertEqual(status, FAIL)
         self.assertIn("compiler", detail.lower())
@@ -208,7 +228,7 @@ class TestCheckCompiler(unittest.TestCase):
             if "which" in cmd:
                 return (0, "/usr/bin/c++")
             return (1, "")
-        with patch("bits_helpers.doctor.getstatusoutput", side_effect=mock_gso):
+        with patch("bits.commands.doctor.checks.getstatusoutput", side_effect=mock_gso):
             status, detail = _check_compiler()
         self.assertEqual(status, PASS)
         self.assertIn("/usr/bin/c++", detail)
@@ -233,7 +253,7 @@ class TestCheckQemuBinfmt(unittest.TestCase):
             with open(handler_path, "w") as fh:
                 fh.write("enabled\ninterpreter /usr/bin/qemu-aarch64-static\n")
             # Redirect the binfmt_misc constant and the isdir/exists checks.
-            import bits_helpers.doctor as doc
+            import bits.commands.doctor.checks as doc
             with patch.object(doc.os.path, "isdir", lambda p: True), \
                  patch.object(doc.os.path, "exists", lambda p: True), \
                  patch.object(doc.os.path, "join",
@@ -245,9 +265,9 @@ class TestCheckQemuBinfmt(unittest.TestCase):
     def test_fail_when_handler_missing(self):
         with tempfile.TemporaryDirectory() as bfdir:
             # Directory exists but no handler file
-            with patch("bits_helpers.doctor.os.path.isdir", return_value=True), \
-                 patch("bits_helpers.doctor.os.path.exists", return_value=False):
-                import bits_helpers.doctor as doc
+            with patch("bits.commands.doctor.checks.os.path.isdir", return_value=True), \
+                 patch("bits.commands.doctor.checks.os.path.exists", return_value=False):
+                import bits.commands.doctor.checks as doc
                 orig_join = doc.os.path.join
                 def mock_join(*args):
                     if len(args) == 2 and "binfmt_misc" in str(args[0]):
@@ -290,14 +310,14 @@ class TestCheckDiskSpace(unittest.TestCase):
         with patch("shutil.disk_usage") as mock_du:
             mock_du.return_value = shutil.disk_usage.__class__  # namedtuple-like
             mock_du.return_value = type("du", (), {"free": 100 * 1024**3, "total": 200 * 1024**3})()
-            import bits_helpers.doctor as doc
+            import bits.commands.doctor.checks as doc
             with patch.object(doc.shutil, "disk_usage",
                               return_value=type("du", (), {"free": 100 * 1024**3, "total": 200 * 1024**3})()):
                 status, detail = _check_disk_space("/tmp", min_free_gib=10.0)
         self.assertEqual(status, PASS)
 
     def test_warn_when_low_space(self):
-        import bits_helpers.doctor as doc
+        import bits.commands.doctor.checks as doc
         with patch.object(doc.shutil, "disk_usage",
                           return_value=type("du", (), {"free": 1 * 1024**3, "total": 200 * 1024**3})()):
             status, detail = _check_disk_space("/tmp", min_free_gib=10.0)
@@ -314,7 +334,7 @@ class TestCheckDiskSpace(unittest.TestCase):
 class TestCheckStore(unittest.TestCase):
     def test_an_unreachable_site_default_read_store_is_a_warning(self):
         from types import SimpleNamespace
-        from bits_helpers import doctor
+        from bits.commands.doctor import checks as doctor
         with patch.object(doctor, "_check_store", return_value=(FAIL, "cannot reach store x")):
             self.assertEqual(doctor.check_read_store("https://x", SimpleNamespace(remoteStoreExplicit=False))[0], WARN)
             self.assertEqual(doctor.check_read_store("https://x", SimpleNamespace(remoteStoreExplicit=True))[0], FAIL)
@@ -332,7 +352,6 @@ class TestCheckStore(unittest.TestCase):
         self.assertEqual(status, SKIP)
 
     def test_pass_https_ok(self):
-        import urllib.request
         mock_resp = MagicMock()
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
@@ -361,14 +380,14 @@ class TestCheckStore(unittest.TestCase):
             fh.write(b"[default]\naccess_key = test\n")
             s3cfg = fh.name
         try:
-            with patch("bits_helpers.doctor.expanduser", return_value=s3cfg):
+            with patch("bits.commands.doctor.checks.expanduser", return_value=s3cfg):
                 status, detail = _check_store("s3://my-bucket/bits")
             self.assertEqual(status, PASS)
         finally:
             os.unlink(s3cfg)
 
     def test_warn_s3_no_credentials(self):
-        with patch("bits_helpers.doctor.expanduser", return_value="/nonexistent/.s3cfg"):
+        with patch("bits.commands.doctor.checks.expanduser", return_value="/nonexistent/.s3cfg"):
             status, detail = _check_store("s3://my-bucket/bits")
         self.assertEqual(status, WARN)
         self.assertIn("~/.s3cfg not found", detail)
@@ -396,7 +415,7 @@ class TestRunRunnerChecks(unittest.TestCase):
             docker=False,
             runner=True,
             workDir=tempfile.gettempdir(),
-            remoteStore="",
+            remote_store="",
             insecure=False,
             cvmfsRepos=[],
             minDisk=0.001,   # virtually always passes
@@ -418,6 +437,17 @@ class TestRunRunnerChecks(unittest.TestCase):
         checks = _run_runner_checks(self._args())
         names = [n for n, _, _ in checks]
         self.assertIn("git", names)
+
+    def test_patch_check_present(self):
+        checks = _run_runner_checks(self._args())
+        self.assertIn("patch", [n for n, _, _ in checks])
+
+    def test_patch_missing_is_a_failure(self):
+        real = _check_host_tool
+        with patch("bits.commands.doctor.checks._check_host_tool",
+                   side_effect=lambda t: (FAIL, "patch not found on PATH") if t == "patch" else real(t)):
+            checks = dict((n, (s, d)) for n, s, d in _run_runner_checks(self._args()))
+        self.assertEqual(checks["patch"], (FAIL, "patch not found on PATH"))
 
     def test_compiler_check_present(self):
         checks = _run_runner_checks(self._args())
@@ -442,10 +472,10 @@ class TestRunRunnerChecks(unittest.TestCase):
         self.assertIn("remote store", names)
 
 
-# ── doDoctor --runner dispatch ─────────────────────────────────────────────────
+# ── bits_doctor --runner dispatch ─────────────────────────────────────────────────
 
 class TestDoDocorRunnerMode(unittest.TestCase):
-    """Test the --runner dispatch path in doDoctor."""
+    """Test the --runner dispatch path in bits_doctor."""
 
     def _args(self, **kw):
         base = dict(
@@ -454,7 +484,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
             docker=False,
             runner=True,
             workDir=tempfile.gettempdir(),
-            remoteStore="",
+            remote_store="",
             insecure=False,
             cvmfsRepos=[],
             minDisk=0.001,
@@ -465,27 +495,27 @@ class TestDoDocorRunnerMode(unittest.TestCase):
 
     def test_exits_0_when_all_pass(self):
         all_pass = [("git", PASS, "ok"), ("C++ compiler", PASS, "ok")]
-        with patch("bits_helpers.doctor._run_runner_checks", return_value=all_pass), \
-             patch("bits_helpers.doctor._emit_runner_text"):
-            with self.assertRaises(SystemExit) as ctx:
-                doDoctor(self._args(), MagicMock())
-        self.assertEqual(ctx.exception.code, 0)
+        with patch("bits.commands.doctor.command._run_runner_checks", return_value=all_pass), \
+             patch("bits.commands.doctor.command._emit_runner_text"):
+            with _Ends() as ctx:
+                bits_doctor(self._args(), MagicMock())
+        self.assertEqual(ctx.code, 0)
 
     def test_exits_1_when_any_fail(self):
         checks = [("git", PASS, "ok"), ("C++ compiler", FAIL, "not found")]
-        with patch("bits_helpers.doctor._run_runner_checks", return_value=checks), \
-             patch("bits_helpers.doctor._emit_runner_text"):
-            with self.assertRaises(SystemExit) as ctx:
-                doDoctor(self._args(), MagicMock())
-        self.assertEqual(ctx.exception.code, 1)
+        with patch("bits.commands.doctor.command._run_runner_checks", return_value=checks), \
+             patch("bits.commands.doctor.command._emit_runner_text"):
+            with _Ends() as ctx:
+                bits_doctor(self._args(), MagicMock())
+        self.assertEqual((ctx.code, ctx.message), (1, "doctor: 1 check(s) failed"))
 
     def test_exits_0_when_only_warn(self):
         checks = [("podman (sandbox)", WARN, "podman not found")]
-        with patch("bits_helpers.doctor._run_runner_checks", return_value=checks), \
-             patch("bits_helpers.doctor._emit_runner_text"):
-            with self.assertRaises(SystemExit) as ctx:
-                doDoctor(self._args(), MagicMock())
-        self.assertEqual(ctx.exception.code, 0)
+        with patch("bits.commands.doctor.command._run_runner_checks", return_value=checks), \
+             patch("bits.commands.doctor.command._emit_runner_text"):
+            with _Ends() as ctx:
+                bits_doctor(self._args(), MagicMock())
+        self.assertEqual(ctx.code, 0)
 
     def test_json_output_structure(self):
         import io
@@ -494,13 +524,13 @@ class TestDoDocorRunnerMode(unittest.TestCase):
             ("C++ compiler", PASS, "/usr/bin/c++"),
             ("podman (sandbox)", WARN, "podman not found"),
         ]
-        with patch("bits_helpers.doctor._run_runner_checks", return_value=checks):
+        with patch("bits.commands.doctor.command._run_runner_checks", return_value=checks):
             captured = io.StringIO()
             old_stdout = sys.stdout
             sys.stdout = captured
             try:
-                with self.assertRaises(SystemExit):
-                    doDoctor(self._args(json_output=True), MagicMock())
+                with _Ends():
+                    bits_doctor(self._args(json_output=True), MagicMock())
             finally:
                 sys.stdout = old_stdout
         report = json.loads(captured.getvalue())
@@ -513,7 +543,7 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         self.assertEqual(report["exit_code"], 0)
 
     def test_compiler_missing_sets_exitcode_in_recipe_mode(self):
-        """Regression: missing compiler must make doDoctor exit non-zero."""
+        """Regression: missing compiler must make bits_doctor exit non-zero."""
         args = Namespace(
             packages=["SomePackage"],
             architecture="slc9_x86-64",
@@ -535,8 +565,8 @@ class TestDoDocorRunnerMode(unittest.TestCase):
         # configDir doesn't exist → parser.error is called, which raises
         mock_parser.error.side_effect = SystemExit(2)
         with self.assertRaises(SystemExit) as ctx:
-            with patch("bits_helpers.doctor.exists", return_value=False):
-                doDoctor(args, mock_parser)
+            with patch("bits.commands.doctor.command.exists", return_value=False):
+                bits_doctor(args, mock_parser)
         # parser.error called for missing configDir — non-zero
         self.assertNotEqual(ctx.exception.code, 0)
 
@@ -652,14 +682,14 @@ class TestRunCheckStoreChecks(unittest.TestCase):
     def _args(self, store="https://s3.cern.ch/swift/v1/bits-repo", **kw):
         base = dict(
             architecture="slc9_x86-64",
-            remoteStore=store,
+            remote_store=store,
             insecure=False,
         )
         base.update(kw)
         return Namespace(**base)
 
     def _specs(self):
-        """Return a minimal specs dict like getPackageList would produce."""
+        """Return a minimal specs dict like get_package_list would produce."""
         from collections import OrderedDict
         specs = OrderedDict()
         specs["DepA"] = {
@@ -690,13 +720,13 @@ class TestRunCheckStoreChecks(unittest.TestCase):
         self.assertIn("nothing", checks[0][2].lower())
 
     def test_calls_store_hashes_and_probe(self):
-        """Check that storeHashes is called and probe is invoked per target."""
-        def fake_store_hashes(pkg, specs, considerRelocation):
+        """Check that store_hashes is called and probe is invoked per target."""
+        def fake_store_hashes(pkg, specs, consider_relocation):
             specs[pkg]["remote_hashes"] = ["deadbeef01234567" * 2]
             specs[pkg]["local_hashes"]  = ["deadbeef01234567" * 2]
 
-        with patch("bits_helpers.hashing.storeHashes", side_effect=fake_store_hashes), \
-             patch("bits_helpers.doctor._probe_tarball_in_store",
+        with patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
+             patch("bits.commands.doctor.checks._probe_tarball_in_store",
                    return_value=(PASS, "available")) as mock_probe:
             checks = _run_check_store_checks(
                 self._args(), self._specs(),
@@ -714,11 +744,11 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             # No 'tag' key → commit_hash will be set to "0"
         }
 
-        def fake_store_hashes(pkg, specs_, considerRelocation):
+        def fake_store_hashes(pkg, specs_, consider_relocation):
             specs_[pkg].setdefault("remote_hashes", [])
             specs_[pkg].setdefault("local_hashes",  [])
 
-        with patch("bits_helpers.hashing.storeHashes", side_effect=fake_store_hashes):
+        with patch("bits.hashing.store_hashes", side_effect=fake_store_hashes):
             checks = _run_check_store_checks(
                 self._args(), specs,
                 own={"Foo"}, always_built=set())
@@ -748,8 +778,6 @@ class TestRunCheckStoreChecks(unittest.TestCase):
 
     def test_doDoctor_check_store_exits_0(self):
         """--check-store mode always exits 0 regardless of store results."""
-        from io import StringIO
-        checks = [("ROOT", FAIL, "not in store — will build from source")]
         args = Namespace(
             packages=["ROOT"],
             architecture="slc9_x86-64",
@@ -758,35 +786,37 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             debug=False, preferSystem=[], noSystem="*",
             disable=[], defaults=["release"], environment=[],
             runner=False, checkStore=True,
-            remoteStore="https://s3.cern.ch/swift/v1/bits-repo",
+            remote_store="https://s3.cern.ch/swift/v1/bits-repo",
             insecure=False, json_output=False,
             workDir=tempfile.gettempdir(),
             configDir="/nonexistent_for_check_store_test",
         )
         mock_parser = MagicMock()
         mock_parser.error.side_effect = SystemExit(2)
-        with patch("bits_helpers.doctor.exists", return_value=False):
+        with patch("bits.commands.doctor.command.exists", return_value=False):
             with self.assertRaises(SystemExit) as ctx:
-                doDoctor(args, mock_parser)
+                bits_doctor(args, mock_parser)
         # configDir doesn't exist → exits via parser.error before reaching --check-store
         self.assertNotEqual(ctx.exception.code, 0)  # configDir guard fires first
 
     def test_doDoctor_check_store_full_flow(self):
-        """End-to-end: --check-store with mocked getPackageList and probe."""
+        """End-to-end: --check-store with mocked get_package_list and probe."""
         import io
-        from io import StringIO
 
         fake_specs = {
             "ROOT": {"package": "ROOT", "version": "6.32.00", "revision": "1",
                      "tag": "v6-32-00", "recipe": "pkg: ROOT\n", "requires": []},
         }
 
+        listed_with = []
+
         def fake_gpl(**kw):
+            listed_with.append(kw["defaults_meta"])   # generators get the variables from it
             for pkg, spec in fake_specs.items():
                 kw["specs"][pkg] = spec
             return (set(), {"ROOT"}, set(), None)
 
-        def fake_store_hashes(pkg, specs_, considerRelocation):
+        def fake_store_hashes(pkg, specs_, consider_relocation):
             specs_[pkg]["remote_hashes"] = ["aa" * 16]
             specs_[pkg]["local_hashes"]  = ["aa" * 16]
 
@@ -798,32 +828,66 @@ class TestRunCheckStoreChecks(unittest.TestCase):
             debug=False, preferSystem=[], noSystem="*",
             disable=[], defaults=["release"], environment=[],
             runner=False, checkStore=True,
-            remoteStore="https://s3.cern.ch/swift/v1/bits-repo",
+            remote_store="https://s3.cern.ch/swift/v1/bits-repo",
             insecure=False, json_output=True,
             workDir=tempfile.gettempdir(),
             configDir="/tmp",
         )
         captured = io.StringIO()
-        with patch("bits_helpers.doctor.exists", return_value=True), \
-             patch("bits_helpers.doctor.expanduser", return_value="/tmp/.rootlogon.C"), \
-             patch("bits_helpers.doctor.os.path.exists", return_value=False), \
-             patch("bits_helpers.doctor.getPackageList", side_effect=fake_gpl), \
-             patch("bits_helpers.doctor.parseDefaults",
+        with patch("bits.commands.doctor.command.exists", return_value=True), \
+             patch("bits.commands.doctor.command.expanduser", return_value="/tmp/.rootlogon.C"), \
+             patch("bits.commands.doctor.checks.expanduser", return_value="/tmp/.rootlogon.C"), \
+             patch("bits.commands.doctor.checks.os.path.exists", return_value=False), \
+             patch("bits.commands.doctor.command.get_package_list", side_effect=fake_gpl), \
+             patch("bits.commands.doctor.command.parse_defaults",
                    return_value=(None, {}, [], {})), \
-             patch("bits_helpers.doctor.readDefaults", return_value={}), \
-             patch("bits_helpers.doctor.validateDefaults",
+             patch("bits.commands.doctor.command.read_defaults_with_variables", return_value={}), \
+             patch("bits.commands.doctor.command.validate_defaults",
                    return_value=(True, "", ["release"])), \
-             patch("bits_helpers.hashing.storeHashes", side_effect=fake_store_hashes), \
+             patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
              patch("urllib.request.urlopen",
                    side_effect=__import__("urllib.error", fromlist=["HTTPError"])
                    .HTTPError(None, 404, "Not Found", {}, None)), \
              patch("sys.stdout", captured):
-            with self.assertRaises(SystemExit) as ctx:
-                doDoctor(args, MagicMock())
-        self.assertEqual(ctx.exception.code, 0)
+            with _Ends() as ctx:
+                bits_doctor(args, MagicMock())
+        self.assertEqual(ctx.code, 0)
         report = json.loads(captured.getvalue())
         self.assertEqual(report["mode"], "check-store")
         self.assertIn("packages", report)
+        self.assertEqual(listed_with, [{}])    # the defaults' metadata, as parse_defaults gave it
+
+
+    def test_the_packages_are_listed_in_the_same_order_every_time(self):
+        class Backwards(set):
+            """A set that hands its names out last first, whatever the hash seed."""
+            def __iter__(self):
+                return iter(sorted(set.__iter__(self), reverse=True))
+
+        def fake_gpl(**kw):
+            for pkg in ("zlib", "ROOT", "boost"):
+                kw["specs"][pkg] = {"package": pkg, "version": "1", "revision": "1",
+                                    "tag": "v1", "recipe": "", "requires": []}
+            return (Backwards(), Backwards({"zlib", "ROOT", "boost"}), Backwards(), None)
+
+        args = Namespace(
+            packages=["ROOT"], architecture="slc9_x86-64", docker=False, dockerImage=None,
+            docker_extra_args=[], debug=False, preferSystem=[], noSystem="*", disable=[],
+            defaults=["release"], environment=[], runner=False, checkStore=False,
+            remote_store="", insecure=False, json_output=False,
+            workDir=tempfile.gettempdir(), configDir="/tmp")
+        with patch("bits.commands.doctor.command.exists", return_value=True), \
+             patch("bits.commands.doctor.command.get_package_list", side_effect=fake_gpl), \
+             patch("bits.commands.doctor.command.parse_defaults",
+                   return_value=(None, {}, [], {})), \
+             patch("bits.commands.doctor.command.read_defaults_with_variables", return_value={}), \
+             patch("bits.commands.doctor.command.validate_defaults",
+                   return_value=(True, "", ["release"])), \
+             patch("bits.commands.doctor.command.banner") as banner:
+            with _Ends():
+                bits_doctor(args, MagicMock())
+        said = "\n".join(c.args[0] % c.args[1:] for c in banner.call_args_list)
+        self.assertIn("- ROOT\n- boost\n- zlib", said)
 
 
 if __name__ == "__main__":

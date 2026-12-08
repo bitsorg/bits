@@ -11,8 +11,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-import bits_helpers
-import bits_helpers.cvmfs_publish as cp
+import bits
+from bits.checksum import checksum_file
+from bits.errors import BitsError
+import bits.cvmfs.publish as cp
 
 W, A, PH = "/w/sw", "el9-gcc14-opt", "abc"
 PP = "%s/Athena/25.0.1-1" % A
@@ -63,7 +65,7 @@ def _pkgroot(base):
              "version": v, "revision": r} for n, f, a, v, r in DEPS]
     with open(os.path.join(root, ".meta.json"), "w") as fh:
         json.dump({"dependencies": {"recursive": {"build": deps, "runtime": deps[:2]}}}, fh)
-    shutil.copy(os.path.join(os.path.dirname(bits_helpers.__file__), "relocate-me.sh"), root)
+    shutil.copy(os.path.join(os.path.dirname(bits.__file__), "build", "scripts", "relocate-me.sh"), root)
     return root
 
 
@@ -103,9 +105,22 @@ class TestRelocateDependencies(unittest.TestCase):
         self.assertEqual(os.stat(os.path.join(self.root, "bin", "tool")).st_mode & 0o777, 0o755)
         self.assertTrue(os.path.islink(os.path.join(self.root, "bin", "link")))
 
+    def test_not_through_a_directory_link_out_of_the_package(self):
+        outside = os.path.join(self.t, "outside")
+        os.makedirs(outside)
+        victim = os.path.join(outside, "victim")
+        with open(victim, "w") as fh:
+            fh.write("%s/%s/ROOT/6.36-1\n" % (W, A))
+        os.symlink(outside, os.path.join(self.root, "out"))
+        with open(os.path.join(self.root, "etc", "profile.d", ".bits-relocate"), "a") as fh:
+            fh.write("out/victim\n")
+        self._relocate()
+        self.assertEqual(_read(outside, "victim"), "%s/%s/ROOT/6.36-1\n" % (W, A))
+        self.assertNotIn(W + "/" + A + "/ROOT", _read(self.root, "env_setup.sh"))   # the rest
+
     def test_a_referenced_dependency_without_a_path_stops_the_publish(self):
         ctx = dict(CTX, templates=dict(TM, packages="{prefix}/{release}/{pkg}/{tag}"))
-        with self.assertRaisesRegex(SystemExit, r"refers to .* no CVMFS path: unresolved \{release\}"):
+        with self.assertRaisesRegex(BitsError, r"refers to .* no CVMFS path: unresolved \{release\}"):
             self._relocate(ctx)
 
     def test_an_unreferenced_dependency_without_a_path_is_fine(self):
@@ -145,7 +160,7 @@ class TestRelocateDependencies(unittest.TestCase):
         # relocate-me.sh maps the package's own path in one pass; a dependency's
         # would be rewritten again by it, so that stops the publish.
         ctx = dict(CTX, templates=dict(TM, packages="{prefix}%s/{pkg}/{tag}" % W))
-        with self.assertRaisesRegex(SystemExit, "contains the build dir"):
+        with self.assertRaisesRegex(BitsError, "contains the build dir"):
             self._relocate(ctx)
 
     def test_without_pkginfo_nothing_changes(self):
@@ -153,8 +168,8 @@ class TestRelocateDependencies(unittest.TestCase):
         self.assertEqual(cp.dependency_targets(self.root, CTX), {})
 
     def test_publish_one_leaves_no_build_path(self):
-        if "GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True,
-                                           text=True).stdout:
+        from bits.cvmfs.publish import gnu_tar
+        if not gnu_tar():
             self.skipTest("publish packs with GNU tar --hard-dereference (not bsdtar)")
         tar = os.path.join(self.t, "Athena.tar.gz")
         subprocess.run(["tar", "-czf", tar, "-C", os.path.join(self.t, "w"), A], check=True)
@@ -164,7 +179,8 @@ class TestRelocateDependencies(unittest.TestCase):
             with tarfile.open(tarfn) as tf:
                 tf.extractall(out)
             return "J"
-        spec = {"package": "Athena", "version": "25.0.1", "revision": "1"}
+        spec = {"package": "Athena", "version": "25.0.1", "revision": "1",
+                "tarball_sha256": checksum_file(tar)}
         with mock.patch.object(cp, "tar_path", lambda s, r, a: tar), \
              mock.patch.object(cp, "_publish_tar", publish):
             cp.publish_one(spec, dict(CTX, tars_root=self.t, tmp_dir=self.t))
@@ -178,6 +194,7 @@ class TestRelocateDependencies(unittest.TestCase):
         self.assertIn("-L/cvmfs/r/atlas/%s/Packages/ROOT/6.36-1/lib %s/lib/libz.la" % (A, OWN),
                       _read(out, "lib/libAthena.la"))
         self.assertIn('PKG_DIR="%s"' % OWN, _read(out, "etc/profile.d/.bits-pkginfo"))
+        self.assertEqual(os.readlink(os.path.join(out, "bin", "link")), "tool")   # still a link
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""bits_helpers.sbom — CycloneDX 1.6 / SPDX 2.3 export of a build manifest."""
+"""bits.compliance.sbom — CycloneDX 1.6 / SPDX 2.3 export of a build manifest."""
 
 import contextlib
 import io
@@ -11,7 +11,8 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
-from bits_helpers import sbom
+from bits.commands import sbom as sbom_cmd
+from bits.compliance import sbom
 
 H = "a" * 40
 
@@ -78,6 +79,20 @@ class TestComponents(unittest.TestCase):
         self.assertEqual(sbom._purl(cmake), "pkg:generic/CMake@3.30.6")
         self.assertEqual(sbom._download(cmake), "https://cmake.org/files/cmake-3.30.6.tar.gz")
 
+
+    def test_a_pip_package_names_the_file_pip_installed(self):
+        sha = "5" * 64
+        e = {"package": "contourpy", "version": "1.0.7", "revision": "3", "hash": "p" * 40,
+             "references": ["pkg:pypi/contourpy@1.0.7"], "requires": [], "build_requires": [],
+             "pip_source": {"file": "contourpy-1.0.7.tar.gz", "sha256": sha,
+                            "url": "https://bits.cern.ch:8444/pypi/files/contourpy/%s/contourpy-1.0.7.tar.gz" % sha}}
+        m = {"schema_version": 4, "updated_at": "2026-11-19T15:00:00Z", "packages": [e]}
+        self.assertEqual(sbom._purl(e), "pkg:pypi/contourpy@1.0.7")           # the recipe's purl
+        self.assertEqual(sbom._download(e), e["pip_source"]["url"])
+        comp = sbom.to_cyclonedx(m)["components"][0]
+        self.assertEqual(comp["externalReferences"], [{"type": "distribution", "url": e["pip_source"]["url"],
+                                                       "hashes": [{"alg": "SHA-256", "content": sha}]}])
+        self.assertEqual(sbom.to_spdx(m)["packages"][0]["downloadLocation"], e["pip_source"]["url"])
 
     def test_a_system_package_with_a_version_is_identified(self):
         m = _manifest()
@@ -148,6 +163,9 @@ class TestComponents(unittest.TestCase):
         self.assertEqual(sbom.clean_url("https://u:p@ss@host/a.tgz?private_token=x&v=1"),
                          "https://host/a.tgz?v=1")
         self.assertEqual(sbom.clean_url("/home/u/src/root"), "")   # a development checkout
+        # A secret in the fragment goes with it; a checksum there stays.
+        self.assertEqual(sbom.clean_url("https://h/a.tgz#access_token=x"), "https://h/a.tgz")
+        self.assertEqual(sbom.clean_url("https://h/a.whl#sha256=00"), "https://h/a.whl#sha256=00")
         self.assertEqual(sbom.clean_url("git@github.com:a/b.git"), "")
         e = {"package": "p", "source": "/home/u/src/p",
              "source_checksums": [{"url": "https://t:s@x.org/p.tgz", "checksum": "sha256:abc"}]}
@@ -324,7 +342,7 @@ class TestCLI(unittest.TestCase):
                        "packages": _manifest()["packages"]}, fh)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
-            sbom.doSbom(SimpleNamespace(manifest=bom, format="cyclonedx", outDir="-", buildId=None), None)
+            sbom_cmd.bits_sbom(SimpleNamespace(manifest=bom, format="cyclonedx", outDir="-", buildId=None), None)
         doc = json.loads(buf.getvalue())
         self.assertEqual(doc["metadata"]["component"]["name"], "release-e126")
         self.assertEqual(doc["metadata"]["timestamp"], "2026-09-30T07:21:49Z")
@@ -336,8 +354,8 @@ class TestCLI(unittest.TestCase):
             with open(bom, "w") as fh:
                 json.dump(body, fh)
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                sbom.doSbom(SimpleNamespace(manifest=bom, format="spdx", outDir="-", buildId=None),
-                            Parser())
+                sbom_cmd.bits_sbom(SimpleNamespace(manifest=bom, format="spdx", outDir="-", buildId=None),
+                                Parser())
 
     def test_writes_both_files(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
@@ -347,12 +365,12 @@ class TestCLI(unittest.TestCase):
         out = os.path.join(d, "out")
         args = SimpleNamespace(manifest=path, format="both", outDir=out, buildId="rel-1")
         with self.assertLogs(level="WARNING") as logs:
-            self.assertEqual(sbom.doSbom(args, None), 0)
+            self.assertIsNone(sbom_cmd.bits_sbom(args, None))
         self.assertIn("no dependency edges", "\n".join(logs.output))
         self.assertEqual(sorted(os.listdir(out)), ["sbom.cdx.json", "sbom.spdx.json"])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            sbom.doSbom(SimpleNamespace(manifest=path, format="spdx", outDir="-", buildId="rel-1"), None)
+            sbom_cmd.bits_sbom(SimpleNamespace(manifest=path, format="spdx", outDir="-", buildId="rel-1"), None)
         self.assertEqual(json.loads(buf.getvalue())["name"], "rel-1")
 
 
@@ -382,6 +400,23 @@ class TestSchemaValidation(unittest.TestCase):
             with open(path, "w") as fh:
                 fh.write(sbom.render(m, "spdx", "rel-1"))
             self.assertEqual(validate_full_spdx_document(parse_file(path)), [])
+
+
+class TestMalformedManifest(unittest.TestCase):
+    """A hash that is not a string or a deeply nested licence renders, without a traceback."""
+
+    def test_it_renders(self):
+        # NEGATIVE CONTROL: without the checks, a TypeError and a RecursionError.
+        m = {"schema_version": 4, "packages": [
+            {"package": "A", "version": "1", "hash": 12345,
+             "license": "(" * 400 + "MIT" + ")" * 400},
+            {"package": "B", "version": "2", "hash": ["x"], "license": "MIT"}]}
+        for fmt in sbom.FILES:
+            self.assertIn("B", sbom.render(m, fmt, "b"))
+        self.assertIsNone(sbom.spdx_expression("(" * 400 + "MIT" + ")" * 400))
+        self.assertEqual(sbom.spdx_expression("((MIT))"), "((MIT))")
+        many = " AND ".join(["(MIT OR Apache-2.0)"] * 40)          # wide, not deep
+        self.assertEqual(sbom.spdx_expression(many), many)
 
 
 if __name__ == "__main__":

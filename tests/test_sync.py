@@ -9,8 +9,8 @@ from io import BytesIO
 
 from unittest.mock import patch, MagicMock
 
-from bits_helpers import sync
-from bits_helpers.utilities import resolve_links_path, resolve_store_path
+from bits.store import sync
+from bits.utilities import resolve_links_path, resolve_store_path
 
 
 ARCHITECTURE = "slc7_x86-64"
@@ -68,7 +68,7 @@ class MockRequest:
                 self._bytes_left -= toread
 
 
-@patch("bits_helpers.sync.ProgressPrint", new=MagicMock())
+@patch("bits.store.sync.ProgressPrint", new=MagicMock())
 class SyncTestCase(unittest.TestCase):
     def mock_get(self, url, *args, **kw):
         if NONEXISTENT_HASH in url:
@@ -86,20 +86,20 @@ class SyncTestCase(unittest.TestCase):
                                 {"name": tarball_name(BAD_SPEC)}])
         raise NotImplementedError(url)
 
-    @patch("bits_helpers.sync.open", new=lambda fn, mode: BytesIO())
+    @patch("bits.store.sync.open", new=lambda fn, mode: BytesIO())
     @patch("os.path.isfile", new=MagicMock(return_value=False))
     @patch("os.rename", new=MagicMock(return_value=None))
     @patch("os.makedirs", new=MagicMock(return_value=None))
     @patch("os.listdir", new=MagicMock(return_value=[]))
-    @patch("bits_helpers.sync.symlink", new=MagicMock(return_value=None))
-    @patch("bits_helpers.sync.execute", new=MagicMock(return_value=None))
-    @patch("bits_helpers.sync.debug")
-    @patch("bits_helpers.sync.error")
+    @patch("bits.store.sync.symlink", new=MagicMock(return_value=None))
+    @patch("bits.store.sync.execute", new=MagicMock(return_value=None))
+    @patch("bits.store.sync.debug")
+    @patch("bits.store.sync.error")
     @patch("requests.Session.get")
     def test_http_remote(self, mock_get, mock_error, mock_debug):
         """Test HTTPS remote store."""
         mock_get.side_effect = self.mock_get
-        syncer = sync.HttpRemoteSync(remoteStore="https://localhost/test",
+        syncer = sync.HttpRemoteSync(remote_store="https://localhost/test",
                                      architecture=ARCHITECTURE,
                                      workdir="/sw", insecure=False)
         syncer.httpBackoff = 0  # speed up tests
@@ -140,8 +140,8 @@ class SyncTestCase(unittest.TestCase):
         mock_debug.assert_called_with("Nothing fetched for %s (%s)",
                                       MISSING_SPEC["package"], NONEXISTENT_HASH)
 
-    @patch("bits_helpers.sync.execute", new=lambda cmd, printer=None: 0)
-    @patch("bits_helpers.sync.os")
+    @patch("bits.store.sync.execute", new=lambda cmd, printer=None: 0)
+    @patch("bits.store.sync.os")
     def test_sync(self, mock_os):
         """Check NoRemoteSync, rsync:// and s3:// remote stores."""
         # file does not exist locally: force download
@@ -151,12 +151,12 @@ class SyncTestCase(unittest.TestCase):
 
         syncers = [
             sync.NoRemoteSync(),
-            sync.RsyncRemoteSync(remoteStore="ssh://localhost/test",
-                                 writeStore="ssh://localhost/test",
+            sync.RsyncRemoteSync(remote_store="ssh://localhost/test",
+                                 write_store="ssh://localhost/test",
                                  architecture=ARCHITECTURE,
                                  workdir="/sw"),
-            sync.S3RemoteSync(remoteStore="s3://localhost",
-                              writeStore="s3://localhost",
+            sync.S3RemoteSync(remote_store="s3://localhost",
+                              write_store="s3://localhost",
                               architecture=ARCHITECTURE,
                               workdir="/sw"),
         ]
@@ -214,10 +214,10 @@ class RedistributableFormsTestCase(unittest.TestCase):
 
 @unittest.skipIf(sys.version_info < (3, 6), "python >= 3.6 is required for boto3")
 @patch("os.makedirs", new=MagicMock(return_value=None))
-@patch("bits_helpers.sync.symlink", new=MagicMock(return_value=None))
-@patch("bits_helpers.sync.ProgressPrint", new=MagicMock())
-@patch("bits_helpers.log.error", new=MagicMock())
-@patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.symlink", new=MagicMock(return_value=None))
+@patch("bits.store.sync.ProgressPrint", new=MagicMock())
+@patch("bits.log.error", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class Boto3TestCase(unittest.TestCase):
     """Check the b3:// remote is working properly."""
 
@@ -232,7 +232,7 @@ class Boto3TestCase(unittest.TestCase):
         """
         import shutil
         import tempfile
-        from bits_helpers.checksum import checksum_file
+        from bits.checksum import checksum_file
         self.workdir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.workdir, True)
         self.shas = {}
@@ -333,11 +333,11 @@ class Boto3TestCase(unittest.TestCase):
     @patch("os.path.exists", new=MagicMock(return_value=False))
     @patch("os.path.isfile", new=MagicMock(return_value=False))
     @patch("os.path.islink", new=MagicMock(return_value=False))
-    @patch("bits_helpers.sync.execute", new=MagicMock(return_value=0))
+    @patch("bits.store.sync.execute", new=MagicMock(return_value=0))
     def test_tarball_download(self) -> None:
         """Test boto3 behaviour when downloading tarballs from the remote."""
         b3sync = sync.Boto3RemoteSync(
-            remoteStore="b3://localhost", writeStore="b3://localhost",
+            remote_store="b3://localhost", write_store="b3://localhost",
             architecture=ARCHITECTURE, workdir="/sw")
         b3sync.s3 = self.mock_s3()
 
@@ -364,7 +364,7 @@ class Boto3TestCase(unittest.TestCase):
     ))
     @patch("os.readlink", new=MagicMock(return_value="dummy path"))
     @patch("os.path.islink", new=MagicMock(return_value=True))
-    @patch("bits_helpers.sync.Boto3RemoteSync.write_rev_marker", new=MagicMock())
+    @patch("bits.store.sync.Boto3RemoteSync.write_rev_marker", new=MagicMock())
     def test_tarball_upload(self) -> None:
         """Hash-only upload: the STORE object is authoritative.
 
@@ -379,7 +379,7 @@ class Boto3TestCase(unittest.TestCase):
         import hashlib
         shas = self.shas
         b3sync = sync.Boto3RemoteSync(
-            remoteStore="b3://localhost", writeStore="b3://localhost",
+            remote_store="b3://localhost", write_store="b3://localhost",
             architecture=ARCHITECTURE, workdir=self.workdir)
         b3sync.s3 = self.mock_s3()
 
@@ -412,28 +412,33 @@ class Boto3TestCase(unittest.TestCase):
         b3sync.s3.upload_file.assert_not_called()
         b3sync.s3.put_object.assert_not_called()
         self.assertEqual(good_spec["store_tarball_sha256"], remote_sha)
+        self.assertEqual(good_spec["store_tarball_by"], "unknown")    # not through bits-store
 
         # Ceph RGW returns the name as "Sha256": still found, nothing streamed.
         good_spec = dict(GOOD_SPEC)
         b3sync.s3.head_object = lambda Bucket, Key: {
-            "Metadata": {"Sha256": remote_sha}}
+            "Metadata": {"Sha256": remote_sha, "Bits-By": "build%3A7"}}
         b3sync.s3.get_object = lambda Bucket, Key, Range=None: (
             {"Body": MagicMock()} if Range else self.fail("streamed"))
         b3sync.s3.upload_file.reset_mock()
         b3sync.upload_symlinks_and_tarball(good_spec)
         b3sync.s3.upload_file.assert_not_called()
         self.assertEqual(good_spec["store_tarball_sha256"], remote_sha)
+        self.assertEqual(good_spec["store_tarball_by"], "build:7")    # bits-store's uploader
 
         # Listed and HEADed, but its data cannot be read (Ceph RGW, NoSuchKey on
         # GET): replaced with the local tarball, whose sha256 is then recorded.
         from botocore.exceptions import ClientError
         def gone(Bucket, Key, Range=None):
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        def replaced(Bucket, Key, Filename, ExtraArgs):   # the store then holds ours
+            b3sync.s3.head_object = lambda Bucket, Key: {"Metadata": ExtraArgs["Metadata"]}
         for head in ({"Metadata": {"Sha256": remote_sha}}, {}):   # recorded, legacy
             good_spec = dict(GOOD_SPEC)
             b3sync.s3.head_object = lambda Bucket, Key, head=head: head
             b3sync.s3.get_object = gone
             b3sync.s3.upload_file.reset_mock()
+            b3sync.s3.upload_file.side_effect = replaced
             b3sync.upload_symlinks_and_tarball(good_spec)
             b3sync.s3.upload_file.assert_called_once()
             self.assertEqual(good_spec["store_tarball_sha256"], shas[GOOD_SPEC["hash"]])
@@ -474,11 +479,11 @@ class Boto3TestCase(unittest.TestCase):
         [] if path.endswith("-" + MISSING_SPEC["revision"]) else NotImplemented))
     @patch("os.readlink", new=MagicMock(return_value="dummy path"))
     @patch("os.path.islink", new=MagicMock(return_value=True))
-    @patch("bits_helpers.sync.Boto3RemoteSync.write_rev_marker")
+    @patch("bits.store.sync.Boto3RemoteSync.write_rev_marker")
     def test_upload_writes_rev_marker(self, mock_marker) -> None:
         """Every upload records the build's rev-index marker."""
         b3sync = sync.Boto3RemoteSync(
-            remoteStore="b3://localhost", writeStore="b3://localhost",
+            remote_store="b3://localhost", write_store="b3://localhost",
             architecture=ARCHITECTURE, workdir=self.workdir)
         b3sync.s3 = self.mock_s3()
         b3sync.upload_symlinks_and_tarball(MISSING_SPEC)
@@ -500,7 +505,7 @@ class Boto3TestCase(unittest.TestCase):
         the store key and the symlink target.
         """
         b3sync = sync.Boto3RemoteSync(
-            remoteStore="b3://localhost", writeStore="b3://localhost",
+            remote_store="b3://localhost", write_store="b3://localhost",
             architecture=ARCHITECTURE, workdir=self.workdir)
         b3sync.s3 = self.mock_s3()
         # MISSING_SPEC routing (fresh upload) + an explicit architecture key.
@@ -515,9 +520,15 @@ class Boto3TestCase(unittest.TestCase):
                         "tarball key %r not named with effective arch" % key)
 
 
-@patch("bits_helpers.sync.Boto3RemoteSync._s3_init", new=MagicMock())
+@patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class DualRemoteSyncTestCase(unittest.TestCase):
     """Cross-backend stores: recall from an HTTP mirror, upload freshly-built to S3/B3."""
+    def setUp(self):
+        p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
 
     READ = "http://mirror.example/tars/"
     WRITE = "b3://bucketofpieces"
@@ -529,12 +540,49 @@ class DualRemoteSyncTestCase(unittest.TestCase):
         self.assertIsInstance(helper.reader, sync.HttpRemoteSync)
         self.assertIsInstance(helper.writer, sync.Boto3RemoteSync)
         # Writer targets the write store for both its read-back and its uploads.
-        self.assertEqual(helper.writer.writeStore, "bucketofpieces")
-        self.assertEqual(helper.writer.remoteStore, "bucketofpieces")
+        self.assertEqual(helper.writer.write_store, "bucketofpieces")
+        self.assertEqual(helper.writer.remote_store, "bucketofpieces")
 
     def test_same_backend_is_unchanged(self):
         helper = sync.remote_from_url("b3://bucket", "b3://bucket", ARCHITECTURE, "/work")
         self.assertIsInstance(helper, sync.Boto3RemoteSync)
+
+    def test_b3_write_prefix_uses_bucket_and_prefixed_keys(self):
+        helper = sync.remote_from_url("b3://bucket", "b3://bucket/WEEKLY",
+                                      ARCHITECTURE, "/work")
+        self.assertIsInstance(helper, sync.DualRemoteSync)
+        writer = helper.writer
+        self.assertEqual(writer.write_store, "bucket")
+        self.assertEqual(writer._write_key("TARS/example"), "WEEKLY/TARS/example")
+        writer.s3 = MagicMock()
+        writer.writestore_has_tarball(GOOD_SPEC)
+        self.assertEqual(writer.s3.head_object.call_args.kwargs["Bucket"], "bucket")
+        self.assertTrue(writer.s3.head_object.call_args.kwargs["Key"].startswith("WEEKLY/TARS/"))
+        from botocore.exceptions import ClientError
+        writer.s3.head_object.side_effect = ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        writer.write_rev_marker(GOOD_SPEC)
+        self.assertTrue(writer.s3.put_object.call_args.kwargs["Key"].startswith("WEEKLY/MANIFESTS/"))
+
+    def test_b3_read_prefix_strips_prefix_from_listed_keys(self):
+        helper = sync.Boto3RemoteSync("b3://bucket/WEEKLY", "", ARCHITECTURE, "/work")
+        helper.s3 = MagicMock()
+        path = resolve_store_path(ARCHITECTURE, GOOD_HASH)
+        helper.s3.get_paginator.return_value.paginate.return_value = [
+            {"Contents": [{"Key": "WEEKLY/" + path + "/archive.tar.gz"}]}]
+        self.assertEqual(list(helper._s3_listdir(path)), [path + "/archive.tar.gz"])
+        self.assertEqual(helper.s3.get_paginator.return_value.paginate.call_args.kwargs["Prefix"],
+                         "WEEKLY/" + path + "/")
+
+    def test_b3_read_prefix_on_fetch_source(self):
+        # A source archive is fetched from under the read prefix too (issue #156 review).
+        import tempfile
+        helper = sync.Boto3RemoteSync("b3://bucket/WEEKLY", "", ARCHITECTURE, "/work")
+        helper.s3 = MagicMock()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(helper.fetch_source("abc", "libfoo-1.tar.gz", tmp))
+        self.assertEqual(helper.s3.download_file.call_args.kwargs["Bucket"], "bucket")
+        self.assertEqual(helper.s3.download_file.call_args.kwargs["Key"],
+                         "WEEKLY/SOURCES/cache/ab/abc/libfoo-1.tar.gz")
 
     def test_cern_s3_path_style_url_uses_swift(self):
         self.assertEqual(sync.normalise_store_url("https://s3.cern.ch/bkt"),
@@ -547,29 +595,29 @@ class DualRemoteSyncTestCase(unittest.TestCase):
             self.assertEqual(sync.normalise_store_url(other), other)
         helper = sync.remote_from_url("https://s3.cern.ch/bkt", "", ARCHITECTURE, "/work")
         self.assertIsInstance(helper, sync.HttpRemoteSync)
-        self.assertEqual(helper.remoteStore, "https://s3.cern.ch/swift/v1/bkt")
+        self.assertEqual(helper.remote_store, "https://s3.cern.ch/swift/v1/bkt")
 
     def test_write_store_alone_is_also_read(self):
         # Without a read store the write store used to be dropped (NoRemoteSync).
         helper = sync.remote_from_url("", "b3://bucket", ARCHITECTURE, "/work")
         self.assertIsInstance(helper, sync.Boto3RemoteSync)
-        self.assertEqual(helper.writeStore, "bucket")
-        self.assertEqual(helper.remoteStore, "bucket")
+        self.assertEqual(helper.write_store, "bucket")
+        self.assertEqual(helper.remote_store, "bucket")
         self.assertIsInstance(sync.remote_from_url("", "", ARCHITECTURE, "/work"),
                               sync.NoRemoteSync)
 
-    @patch("bits_helpers.sync.error", new=MagicMock())
+    @patch("bits.store.sync.error", new=MagicMock())
     def test_cvmfs_read_store_is_rejected(self):
         # cvmfs:// --remote-store is retired; deployed reuse is via --reuse-from.
         with self.assertRaises(SystemExit):
             sync.remote_from_url("cvmfs:///cvmfs/x/", "", ARCHITECTURE, "/work")
 
-    @patch("bits_helpers.sync.error", new=MagicMock())
+    @patch("bits.store.sync.error", new=MagicMock())
     def test_cvmfs_write_store_alone_is_rejected(self):
         with self.assertRaises(SystemExit):
             sync.remote_from_url("", "cvmfs:///somewhere", ARCHITECTURE, "/work")
 
-    @patch("bits_helpers.sync.error", new=MagicMock())
+    @patch("bits.store.sync.error", new=MagicMock())
     def test_cvmfs_write_target_is_rejected(self):
         # cvmfs is read-only: reject it as a --write-store (via the dual path).
         with self.assertRaises(SystemExit):
@@ -594,33 +642,34 @@ class DualRemoteSyncTestCase(unittest.TestCase):
         dual.upload_symlinks_and_tarball(spec)
         dual.writer.upload_symlinks_and_tarball.assert_called_once_with(spec)
 
-    def test_recalled_package_is_not_uploaded(self):
+    def test_recalled_package_is_copied_to_write_store(self):
         dual = self._dual()
         spec = {"package": PACKAGE, "cachedTarball": "/work/TARS/.../zlib.tar.gz"}
         dual.upload_symlinks_and_tarball(spec)
-        dual.writer.upload_symlinks_and_tarball.assert_not_called()
-        self.assertIsNone(dual.upload_shell_command(spec))
-        dual.writer.upload_shell_command.assert_not_called()
+        dual.writer.upload_symlinks_and_tarball.assert_called_once_with(spec)
+        dual.writer.upload_shell_command.return_value = "upload"
+        self.assertEqual(dual.upload_shell_command(spec), "upload")
+        dual.writer.upload_shell_command.assert_called_once_with(spec)
 
     def test_writeStore_disable_propagates_to_writer(self):
-        # build.py sets syncHelper.writeStore = "" to disable uploads for devel pkgs.
-        dual = sync.DualRemoteSync(reader=MagicMock(), writer=MagicMock(writeStore="bucket"))
-        self.assertEqual(dual.writeStore, "bucket")
-        dual.writeStore = ""
-        self.assertEqual(dual.writer.writeStore, "")
+        # build/run.py sets syncHelper.write_store = "" to disable uploads for devel pkgs.
+        dual = sync.DualRemoteSync(reader=MagicMock(), writer=MagicMock(write_store="bucket"))
+        self.assertEqual(dual.write_store, "bucket")
+        dual.write_store = ""
+        self.assertEqual(dual.writer.write_store, "")
 
 
 class UnreachableStoreTestCase(unittest.TestCase):
     """An offline laptop: the store does not answer."""
 
     def test_a_failed_listing_is_an_empty_one(self):
-        with patch("bits_helpers.sync.symlink"), patch("os.makedirs"), \
+        with patch("bits.store.sync.symlink"), patch("os.makedirs"), \
              patch("os.listdir", return_value=[]):
             syncer = sync.HttpRemoteSync("https://store.invalid", ARCHITECTURE, "/sw", False)
-            with patch.object(syncer, "getRetry", return_value=None):
+            with patch.object(syncer, "get_retry", return_value=None):
                 syncer.fetch_symlinks(GOOD_SPEC)                  # no TypeError
             listing = [{"name": "zlib-v1.3.1-1.%s.tar.gz" % ARCHITECTURE}, "junk"]
-            with patch.object(syncer, "getRetry", side_effect=[None, listing, None]):
+            with patch.object(syncer, "get_retry", side_effect=[None, listing, None]):
                 syncer.fetch_symlinks(GOOD_SPEC)                  # a link that fails to fetch
             sync.symlink.assert_not_called()
 
@@ -628,7 +677,7 @@ class UnreachableStoreTestCase(unittest.TestCase):
         import requests
         syncer = sync.HttpRemoteSync("https://store.invalid", ARCHITECTURE, "/sw", False)
         with patch("requests.head", side_effect=requests.ConnectionError("down")) as head, \
-             patch("bits_helpers.sync.time.sleep"):
+             patch("bits.store.sync.time.sleep"):
             self.assertEqual(sync.store_unreachable(syncer), "ConnectionError")
             self.assertEqual(head.call_count, 2)
             self.assertEqual(head.call_args.kwargs["timeout"][0], 5)

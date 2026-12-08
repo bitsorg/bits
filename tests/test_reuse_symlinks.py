@@ -15,12 +15,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers.build import _BuildLoopCtx
-from bits_helpers.build import build_one_package
-from bits_helpers.build_config import BuildConfig
-from bits_helpers.initdotsh import generate_initdotsh
-from bits_helpers.reuse_symlinks import stage_reused_package, find_symlink_package
-from bits_helpers.reuse_symlinks import stage_hook_scripts
+from bits.build.run import _BuildLoopCtx
+from bits.build.run import build_one_package
+from bits.build.config import BuildConfig
+from bits.build.initdotsh import generate_initdotsh
+from bits.build.reuse_symlinks import stage_reused_package, find_symlink_package
+from bits.build.reuse_symlinks import stage_hook_scripts
 
 # What cms.bits' hooks/scram-project does (CMS REFERENCE_PACKAGE_POST).
 SCRAM_HOOK = """\
@@ -73,13 +73,13 @@ class DeploymentSelectionTest(unittest.TestCase):
         self.assertIsNone(cfg.reuse_overlay)
         spec = dict(self.spec)
         ctx = _BuildLoopCtx(
-            args=args, cfg=cfg, specs={spec["package"]: spec}, workDir=str(self.work),
-            syncHelper=None, scheduler=None, mainPackage=spec["package"],
-            raw_architecture=self.arch, develPackageBranch="", defaultsMeta={},
-            buildTargets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
-            specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits_helpers.build.storeHook"), patch("bits_helpers.build.storeHashes"), \
-             patch("bits_helpers.build.log_current_package"):
+            args=args, cfg=cfg, specs={spec["package"]: spec}, work_dir=str(self.work),
+            sync_helper=None, scheduler=None, main_package=spec["package"],
+            raw_architecture=self.arch, devel_package_branch="", defaults_meta={},
+            build_targets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
+            specs_for_checksum_phase=[], monitored_dirs={})
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
+             patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
         local = self.work / "share/cms/data-example/V00-03-00"
         self.assertTrue(spec["reuse_symlinked"])
@@ -88,14 +88,14 @@ class DeploymentSelectionTest(unittest.TestCase):
         self.assertTrue((local / "payload").is_symlink())
         self.assertEqual((local / "payload/data").read_text(), "unchanged")
         consumer = generate_initdotsh("App", {"App": dict(package="App", requires=["data-example"]),
-                                              "data-example": spec}, self.arch, workDir=str(self.work))
+                                              "data-example": spec}, self.arch, work_dir=str(self.work))
         output = subprocess.check_output(
             ["bash", "-ec", consumer + '\nprintf "%s" "$DATA_EXAMPLE_ROOT"'], text=True)
         self.assertEqual(output, str(local))
         self.assertEqual((source / "etc/profile.d/init.sh").read_bytes(), original)
 
     def test_manifest_records_the_linked_deployment(self):
-        from bits_helpers.manifest import BuildManifest
+        from bits.manifest import BuildManifest
         source = self.deploy()
         self.work.mkdir()
         manifest = BuildManifest(str(self.work), ["data-example"], self.arch, ["release"],
@@ -105,12 +105,12 @@ class DeploymentSelectionTest(unittest.TestCase):
         spec = dict(self.spec)
         ctx = _BuildLoopCtx(
             args=args, cfg=BuildConfig.from_args(args), specs={spec["package"]: spec},
-            workDir=str(self.work), syncHelper=None, scheduler=None,
-            mainPackage=spec["package"], raw_architecture=self.arch, develPackageBranch="",
-            defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
-            cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits_helpers.build.storeHook"), patch("bits_helpers.build.storeHashes"), \
-             patch("bits_helpers.build.log_current_package"):
+            work_dir=str(self.work), sync_helper=None, scheduler=None,
+            main_package=spec["package"], raw_architecture=self.arch, devel_package_branch="",
+            defaults_meta={}, build_targets="", packages=[], prefetch_executor=None,
+            cmake_prefix_env=False, specs_for_checksum_phase=[], monitored_dirs={})
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
+             patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
         entry, = manifest.packages()
         self.assertEqual(entry["outcome"], "already_installed")
@@ -128,19 +128,19 @@ class DeploymentSelectionTest(unittest.TestCase):
         spec = dict(self.spec, hook={"SYMLINK_STAGE": "mark"})
         ctx = _BuildLoopCtx(
             args=args, cfg=BuildConfig.from_args(args), specs={spec["package"]: spec},
-            workDir=str(self.work), syncHelper=None, scheduler=None,
-            mainPackage=spec["package"], raw_architecture=self.arch, develPackageBranch="",
-            defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
-            cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits_helpers.build.storeHook"), patch("bits_helpers.build.storeHashes"), \
-             patch("bits_helpers.build.log_current_package"), patch.dict(os.environ, {"BITS_PATH": ""}):
+            work_dir=str(self.work), sync_helper=None, scheduler=None,
+            main_package=spec["package"], raw_architecture=self.arch, devel_package_branch="",
+            defaults_meta={}, build_targets="", packages=[], prefetch_executor=None,
+            cmake_prefix_env=False, specs_for_checksum_phase=[], monitored_dirs={})
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
+             patch("bits.build.run.log_current_package"), patch.dict(os.environ, {"BITS_PATH": ""}):
             build_one_package(spec["package"], ctx)
         local = self.work / "share/cms/data-example/V00-03-00"
         self.assertEqual((local / "hooked").read_text(), "data-example\n")
 
     def test_matching_local_install_is_kept(self):
-        from bits_helpers.plan import classify, INSTALLED
-        from bits_helpers.reuse_symlinks import select_symlink_package
+        from bits.plan import classify, INSTALLED
+        from bits.build.reuse_symlinks import select_symlink_package
         source = self.deploy()
         local = self.work / "share/cms/data-example/V00-03-00"
         local.parent.mkdir(parents=True)
@@ -153,13 +153,13 @@ class DeploymentSelectionTest(unittest.TestCase):
         args = Namespace(defaults=["release"], architecture=self.arch, docker=False,
                          symlinkPackagesFrom=str(self.root), manifest=None)
         ctx = _BuildLoopCtx(
-            args=args, cfg=cfg, specs={spec["package"]: spec}, workDir=str(self.work),
-            syncHelper=None, scheduler=None, mainPackage=spec["package"],
-            raw_architecture=self.arch, develPackageBranch="", defaultsMeta={},
-            buildTargets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
-            specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits_helpers.build.storeHook"), patch("bits_helpers.build.storeHashes"), \
-             patch("bits_helpers.build.log_current_package"):
+            args=args, cfg=cfg, specs={spec["package"]: spec}, work_dir=str(self.work),
+            sync_helper=None, scheduler=None, main_package=spec["package"],
+            raw_architecture=self.arch, devel_package_branch="", defaults_meta={},
+            build_targets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
+            specs_for_checksum_phase=[], monitored_dirs={})
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
+             patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
         self.assertFalse(local.is_symlink())
         self.assertNotIn("reuse_symlinked", spec)
@@ -213,13 +213,13 @@ class DeploymentSelectionTest(unittest.TestCase):
         cfg = BuildConfig.from_args(args)
         spec = dict(self.spec)
         ctx = _BuildLoopCtx(
-            args=args, cfg=cfg, specs={spec["package"]: spec}, workDir=str(self.work),
-            syncHelper=None, scheduler=None, mainPackage=spec["package"],
-            raw_architecture=self.arch, develPackageBranch="", defaultsMeta={},
-            buildTargets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
-            specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits_helpers.build.storeHook"), patch("bits_helpers.build.storeHashes"), \
-             patch("bits_helpers.build.log_current_package"):
+            args=args, cfg=cfg, specs={spec["package"]: spec}, work_dir=str(self.work),
+            sync_helper=None, scheduler=None, main_package=spec["package"],
+            raw_architecture=self.arch, devel_package_branch="", defaults_meta={},
+            build_targets="", packages=[], prefetch_executor=None, cmake_prefix_env=False,
+            specs_for_checksum_phase=[], monitored_dirs={})
+        with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
+             patch("bits.build.run.log_current_package"):
             build_one_package(spec["package"], ctx)
         self.assertTrue(spec["reuse_symlinked"])
         self.assertEqual(local_init.read_text(), fresh)
@@ -262,8 +262,8 @@ class DeploymentSelectionTest(unittest.TestCase):
         self.assertIsNotNone(find_symlink_package(self.spec, self.root, self.arch))
 
     def test_revision_policy_and_dry_run_match_selection(self):
-        from bits_helpers.plan import classify, SYMLINK
-        from bits_helpers.reuse_symlinks import select_symlink_package
+        from bits.plan import classify, SYMLINK
+        from bits.build.reuse_symlinks import select_symlink_package
         source = self.deploy(label="V00-03-00-older", hash_value="different")
         # An explicit empty revision must not accidentally match a suffixed one.
         self.assertIsNone(find_symlink_package(self.spec, self.root, self.arch, "relaxed"))
@@ -284,9 +284,9 @@ class DeploymentSelectionTest(unittest.TestCase):
 
     def test_strict_selection_needs_a_certified_hash(self):
         from types import SimpleNamespace
-        from bits_helpers import plan
-        from bits_helpers.reuse_symlinks import select_symlink_package
-        from bits_helpers.sync import NoRemoteSync
+        from bits import plan
+        from bits.build.reuse_symlinks import select_symlink_package
+        from bits.store.sync import NoRemoteSync
         self.deploy()
         certified = {("share", "expected"): "sha256"}
         cfg = SimpleNamespace(symlink_packages_from=str(self.root), symlink_policy="strict",
@@ -299,7 +299,7 @@ class DeploymentSelectionTest(unittest.TestCase):
         args = SimpleNamespace(defaults=["release"], architecture=self.arch)
         for trusted, state in (({}, plan.BUILD), (certified, plan.SYMLINK)):
             spec = dict(self.spec)
-            with patch("bits_helpers.build.storeHook"), patch("bits_helpers.hashing.storeHashes"), \
+            with patch("bits.build.run.store_hook"), patch("bits.hashing.store_hashes"), \
                  patch.object(plan, "_overlay_predicate", lambda cfg: None):
                 states, _, _ = plan.plan([spec["package"]], {spec["package"]: spec}, args,
                                          str(self.work), NoRemoteSync(), self.arch, cfg,
@@ -308,13 +308,13 @@ class DeploymentSelectionTest(unittest.TestCase):
 
     def test_plan_does_not_list_symlinked_packages_in_the_store(self):
         from types import SimpleNamespace
-        from bits_helpers import plan
-        from bits_helpers.sync import RemoteSync
+        from bits import plan
+        from bits.store.sync import RemoteSync
         self.deploy()
         listed = []
 
         class Store(RemoteSync):
-            remoteStore = "b3://store"
+            remote_store = "b3://store"
 
             def list_store_tarballs(self, arch, pkg_hash):
                 listed.append(pkg_hash)
@@ -323,7 +323,7 @@ class DeploymentSelectionTest(unittest.TestCase):
                               build_local=[], require_signed_reuse=False)
         args = SimpleNamespace(defaults=["release"], architecture=self.arch)
         spec = dict(self.spec)
-        with patch("bits_helpers.build.storeHook"), patch("bits_helpers.hashing.storeHashes"), \
+        with patch("bits.build.run.store_hook"), patch("bits.hashing.store_hashes"), \
              patch.object(plan, "_overlay_predicate", lambda cfg: None):
             states, _, _ = plan.plan([spec["package"]], {spec["package"]: spec}, args,
                                      str(self.work), Store(), self.arch, cfg, None)
@@ -345,14 +345,14 @@ class DeploymentSelectionTest(unittest.TestCase):
             spec = dict(self.spec)
             ctx = _BuildLoopCtx(
                 args=args, cfg=BuildConfig.from_args(args), specs={spec["package"]: spec},
-                workDir=str(self.work), syncHelper=None, scheduler=None,
-                mainPackage=spec["package"], raw_architecture=self.arch, develPackageBranch="",
-                defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
-                cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
-            with patch("bits_helpers.build.storeHook"), patch("bits_helpers.build.storeHashes"), \
-                 patch("bits_helpers.build.log_current_package"), \
-                 patch("bits_helpers.build.trusted_reuse_index", return_value={"k": "v"}), \
-                 patch("bits_helpers.reuse_symlinks.select_symlink_package", select), \
+                work_dir=str(self.work), sync_helper=None, scheduler=None,
+                main_package=spec["package"], raw_architecture=self.arch, devel_package_branch="",
+                defaults_meta={}, build_targets="", packages=[], prefetch_executor=None,
+                cmake_prefix_env=False, specs_for_checksum_phase=[], monitored_dirs={})
+            with patch("bits.build.run.store_hook"), patch("bits.build.run.store_hashes"), \
+                 patch("bits.build.run.log_current_package"), \
+                 patch("bits.build.reuse.trusted_reuse_index", return_value={"k": "v"}), \
+                 patch("bits.build.reuse_symlinks.select_symlink_package", select), \
                  self.assertRaises(Selected):
                 build_one_package(spec["package"], ctx)
         self.assertEqual(seen, [{"k": "v"}, None])
@@ -378,7 +378,7 @@ class ReuseSymlinksTest(unittest.TestCase):
         (self.source / "bin/gcc").write_text("#!/bin/sh\nprintf 'compiler works\\n'\n")
         (self.source / "bin/gcc").chmod(0o755)
         self.original = generate_initdotsh(
-            "gcc", {"gcc": self.spec}, self.arch, workDir=str(self.root / "old-build"),
+            "gcc", {"gcc": self.spec}, self.arch, work_dir=str(self.root / "old-build"),
             post_build=True)
         # Cover a literal deployment path as well as WORK_DIR-based paths.
         self.original += '\nexport GCC_EXTRA="%s/include"\n' % self.source
@@ -401,7 +401,7 @@ class ReuseSymlinksTest(unittest.TestCase):
         self.spec["reuse_symlinked"] = True
         app = dict(package="App", requires=["gcc"])
         consumer = generate_initdotsh("App", {"App": app, "gcc": self.spec}, self.arch,
-                                      workDir=str(self.work), reuse_cvmfs_base=str(self.base))
+                                      work_dir=str(self.work), reuse_cvmfs_base=str(self.base))
         env = self.environment(consumer)
         self.assertEqual(env["GCC_ROOT"], str(local))
         self.assertEqual(env["GCC_EXTRA"], str(local / "include"))
@@ -425,7 +425,7 @@ class ReuseSymlinksTest(unittest.TestCase):
         (app / "etc/profile.d/.bits-relocate").write_text("flags.pc\n")
         (app / "etc/profile.d/.bits-pkginfo").write_text(
             'PKG_DIR="%s"\nPP="%s"\nPH=hash\n' % (self.work, suffix))
-        shutil.copy(Path(__file__).parents[1] / "bits_helpers/relocate-me.sh", app)
+        shutil.copy(Path(__file__).parents[1] / "src/bits/build/scripts/relocate-me.sh", app)
         relocated = self.root / "downloaded" / suffix
         relocated.parent.mkdir(parents=True)
         shutil.move(str(app), relocated)
@@ -505,7 +505,7 @@ class ReuseSymlinksTest(unittest.TestCase):
                 # of the package being staged, as a real deployment does.
                 (self.source / "etc/profile.d/init.sh").write_text(generate_initdotsh(
                     "gcc", {"gcc": self.spec}, self.arch,
-                    workDir=str(self.root / "old-build"), post_build=True))
+                    work_dir=str(self.root / "old-build"), post_build=True))
                 local = self.stage()
                 env = self.environment('export BITS_ARCH_PREFIX=consumer\n. %s'
                                        % quote(str(local / "etc/profile.d/init.sh")))
@@ -526,11 +526,11 @@ class ReuseSymlinksTest(unittest.TestCase):
         (source / "etc/profile.d").mkdir(parents=True)
         (source / "bin").mkdir()
         (source / "etc/profile.d/init.sh").write_text(generate_initdotsh(
-            "Tools", {"Tools": tools}, self.arch, workDir=str(self.base), post_build=True))
+            "Tools", {"Tools": tools}, self.arch, work_dir=str(self.base), post_build=True))
         self.spec["requires"] = ["Tools"]
         (self.source / "etc/profile.d/init.sh").write_text(generate_initdotsh(
             "gcc", {"gcc": self.spec, "Tools": tools}, self.arch,
-            workDir=str(self.base), post_build=True))
+            work_dir=str(self.base), post_build=True))
         tool_root = stage_reused_package(tools, str(self.base), str(self.work), self.arch,
                                          source_path=source)
         local = self.stage()
@@ -558,18 +558,21 @@ class ReuseSymlinksTest(unittest.TestCase):
     def test_stage_hooks_are_found_as_build_hooks_are(self):
         self.assertEqual(stage_hook_scripts(self.spec, "/nowhere"), [])
         self.assertEqual(self.scram_hook(), [str(self.root / "cms.bits/hooks/scram-project")])
+        listed = dict(self.spec, hook={"SYMLINK_STAGE": ["scram-project", "scram-project"]})
+        self.assertEqual(stage_hook_scripts(listed, self.root / "cms.bits"),
+                         [str(self.root / "cms.bits/hooks/scram-project")] * 2)   # a YAML list
         with patch.dict(os.environ, {"BITS_PATH": "other"}):
             with self.assertRaisesRegex(ValueError, "missing is in no hooks/ of other, cms"):
                 stage_hook_scripts(dict(self.spec, hook={"SYMLINK_STAGE": "missing"}),
                                    self.root / "cms.bits")
 
     def test_stage_hook_is_not_part_of_the_hash(self):
-        from bits_helpers.hashing import storeHashes
+        from bits.hashing import store_hashes
         hashes = []
         for hook in ({}, {"SYMLINK_STAGE": "scram-project"}, {"POST_INSTALL": "x"}):
             specs = {"p": dict(package="p", version="1", recipe="", requires=[],
                                is_devel_pkg=False, commit_hash="0", hook=hook)}
-            storeHashes("p", specs, False)
+            store_hashes("p", specs, False)
             hashes.append(specs["p"]["remote_revision_hash"])
         self.assertEqual(hashes[0], hashes[1])
         self.assertNotEqual(hashes[0], hashes[2])
@@ -647,6 +650,22 @@ class ReuseSymlinksTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incompatible existing content"):
             self.stage(stage_hooks=hooks)
 
+    def test_a_damaged_marker_is_staged_again(self):
+        for damaged in ('{"source": "/x", "layo', "[]", "\xff"):
+            local = self.stage(stage_hooks=self.scram_hook())
+            marker = local / ".bits-reuse-symlinks.json"
+            marker.write_bytes(damaged.encode("latin-1"))
+            self.assertEqual(self.stage(stage_hooks=self.scram_hook()), local)
+            self.assertIn("init_sha256", json.loads(marker.read_text()))
+
+    def test_stage_hooks_get_no_credentials(self):
+        hook = self.root / "env-hook"
+        hook.write_text('echo "${CI_JOB_TOKEN:-none} ${BITS_S3_X_SECRET_ACCESS_KEY:-none}'
+                        ' $PKGNAME" > "$PKG_ROOT/seen"\n')
+        with patch.dict(os.environ, {"CI_JOB_TOKEN": "t0k", "BITS_S3_X_SECRET_ACCESS_KEY": "k"}):
+            local = self.stage(stage_hooks=[str(hook)])
+        self.assertEqual((local / "seen").read_text(), "none none gcc\n")
+
     def test_failed_stage_hook_leaves_no_stage(self):
         hook = self.root / "fail"
         hook.write_text("exit 3\n")
@@ -662,18 +681,18 @@ class ReuseSymlinksTest(unittest.TestCase):
                          reuseCvmfsBase=str(self.base))
         ctx = _BuildLoopCtx(
             args=args, cfg=BuildConfig.from_args(args), specs={"gcc": spec},
-            workDir=str(self.work), syncHelper=None, scheduler=None,
-            mainPackage="gcc", raw_architecture=self.arch, develPackageBranch="",
-            defaultsMeta={}, buildTargets="", packages=[], prefetch_executor=None,
-            cmake_prefix_env=False, specs_for_checksum_phase=[], monitoredDirs={})
-        with patch("bits_helpers.build.storeHook"), \
-             patch("bits_helpers.build.storeHashes"), \
-             patch("bits_helpers.build.log_current_package"), \
-             patch("bits_helpers.cvmfs_import.overlay_reuse_module", return_value="gcc/14-hash"):
+            work_dir=str(self.work), sync_helper=None, scheduler=None,
+            main_package="gcc", raw_architecture=self.arch, devel_package_branch="",
+            defaults_meta={}, build_targets="", packages=[], prefetch_executor=None,
+            cmake_prefix_env=False, specs_for_checksum_phase=[], monitored_dirs={})
+        with patch("bits.build.run.store_hook"), \
+             patch("bits.build.run.store_hashes"), \
+             patch("bits.build.run.log_current_package"), \
+             patch("bits.cvmfs.importer.overlay_reuse_module", return_value="gcc/14-hash"):
             build_one_package("gcc", ctx)
         self.assertNotIn("reuse_symlinked", spec)
         self.assertFalse(self.work.exists())
         init = generate_initdotsh("App", {"App": dict(package="App", requires=["gcc"]), "gcc": spec},
-                                  self.arch, workDir=str(self.work),
+                                  self.arch, work_dir=str(self.work),
                                   reuse_cvmfs_base=str(self.base))
         self.assertIn(str(self.base), init)

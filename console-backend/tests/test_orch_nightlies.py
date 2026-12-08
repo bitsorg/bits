@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import unittest
 
-from console_backend.orch import approvals, build_queue as bq, db, nightlies as nl, schedules as sch
+from console_backend.orch import approvals, build_queue as bq, db, events, nightlies as nl, schedules as sch
 
 UTC = dt.timezone.utc
 PLATFORMS = """
@@ -49,7 +49,7 @@ class VariablesTest(unittest.TestCase):
         self.s = sch.check({"name": "n", "package": "ROOT", "version": "v6-36", "platforms": ["x86_64-el9"],
                             "time": "02:00", "defaults": "release::gcc15", "set": {"release": "LCG_110b"},
                             "extra_repos": "https://github.com/bitsorg/lcg.bits.git@LCG_110b",
-                            "extra_build_args": "--keep-going\t--fetch-repos", "rebuild": True, "jobs": 8,
+                            "extra_build_args": "--run-tests\t--fetch-repos", "rebuild": True, "jobs": 8,
                             "cvmfs": True}, "LCG")
         r = Reader()
         self.cfg = nl.config(r, "LCG", "main")
@@ -65,6 +65,12 @@ class VariablesTest(unittest.TestCase):
             nl.resolve_platform("x", [], {"platforms": ["x|img with space"]})
         self.assertEqual(nl.resolve_platform("osx", [{"name": "osx"}], {}), ("", "osx", "osx", "x86_64"))
 
+    def test_a_schedule_saved_before_the_check_is_not_built(self):
+        with self.assertRaisesRegex(nl.Unbuildable, "--insecure"):
+            nl.variables(dict(self.s, extra_build_args="--run-tests --insecure"), "x86_64-el9", self.cfg, None)
+        with self.assertRaisesRegex(nl.Unbuildable, "only the platform's image"):
+            nl.variables(dict(self.s, extra_build_args="--docker-image other"), "x86_64-el9", self.cfg, None)
+
     def test_a_nights_build_is_what_the_gitlab_fan_out_sends_with_its_defaults_and_day(self):
         v = _vars(nl.variables(self.s, "x86_64-el9", self.cfg, None, "2026-10-29"))
         self.assertEqual(v, {
@@ -73,7 +79,7 @@ class VariablesTest(unittest.TestCase):
             "BITS_BUILD_ARGS": "--force-rebuild ROOT --architecture el9-lcg --docker --docker-image"
                                " registry/lcg-el9 -j 8 --docker-extra-args=--cpus=16 --sandbox off"
                                " --defaults release::gcc15 --day Thu --set release=LCG_110b"
-                               " --keep-going --fetch-repos",
+                               " --run-tests --fetch-repos",
             "DEFAULTS": "release::gcc15", "VERSION": "v6-36", "BITS_EXTRA_REPOS": "https://github.com/bitsorg/lcg.bits.git@LCG_110b",
             "PUBLISH_CVMFS": "true", "NIGHTLY_SUFFIX": " [nightly]"})
         v = _vars(nl.variables(self.s, "x86_64-el9", self.cfg, "alice"))
@@ -86,6 +92,18 @@ class VariablesTest(unittest.TestCase):
         self.assertEqual((v["PREPUB_PUBLISH_PATH"], v["PREPUB_DIRECT_S3"]), ("ingest", "false"))
         v = _vars(nl.variables(self.s, "x86_64-el9", self.cfg, None, "2026-10-29"))
         self.assertNotIn("PREPUB_PUBLISH_PATH", v)             # the build job's defaults
+
+    def test_a_schedule_can_let_its_publishes_replace(self):
+        s = dict(self.s, replace_on_conflict="true")
+        v = _vars(nl.variables(s, "x86_64-el9", self.cfg, None, "2026-10-29"))
+        self.assertEqual(v["PREPUB_REPLACE_ON_CONFLICT"], "true")
+        # "false" overrides a community default of on, so it must be SENT, not dropped.
+        s = dict(self.s, replace_on_conflict="false")
+        v = _vars(nl.variables(s, "x86_64-el9", self.cfg, None, "2026-10-29"))
+        self.assertEqual(v["PREPUB_REPLACE_ON_CONFLICT"], "false")
+        # Unset leaves the community's default: the variable is not sent at all.
+        v = _vars(nl.variables(self.s, "x86_64-el9", self.cfg, None, "2026-10-29"))
+        self.assertNotIn("PREPUB_REPLACE_ON_CONFLICT", v)
 
     def test_the_communitys_defaults_overlay_comes_last_as_in_the_console(self):
         cfg = dict(self.cfg, community=dict(self.cfg["community"], defaults_overlay="testbed"))
@@ -197,7 +215,7 @@ class StepTest(_Nights):
                 raise forge_ops.ForgeError(503, "down")
             return real(path, ref)
         self.reader.file_raw = flaky
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, r"community LCG \(schedules \d+\)"):
             nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1))
         self.assertEqual([r[1] for r in self._runs()], ["p"])                    # ATLAS's fired
         self.assertEqual(sch.get(self.conn, a["id"])["last_fired_ms"], _ms(2026, 10, 27, 12, 0))
@@ -297,6 +315,32 @@ class PublishTest(_Nights):
             self.assertNotIn("PUBLISH_CVMFS", v)
             self.assertNotIn("CVMFS_RELEASE_VIEW", v)
 
+    def test_each_publishing_build_takes_a_run_of_an_approval_of_its_groups(self):
+        # N1: publishing without certifying took no run, and the groups were not checked.
+        s = self._publishing()
+        cfg = nl.config(self.reader, "LCG", "main")
+        cells = len(sch.cells(s))
+
+        def publish(hour):
+            with db.transaction(self.conn):
+                nl.run_now(self.conn, s["id"], [], cfg, "main", UTC, "alice",
+                           now=_ms(2026, 10, 28, hour, 0), publish=True)
+            self._done()
+            return [v.get("PUBLISH_CVMFS") for v in self._queued()[-cells:]]
+        other = approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["atlas"],
+                                         "alice", 5, 30, {"id": "x"}, b"\1" * 16)
+        self.assertEqual(publish(9), [None] * cells)                  # not the schedule's group
+        self.assertEqual(approvals.get(self.conn, other)["runs_left"], 5)
+        approvals.revoke(self.conn, other, "alice")
+        aid = approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
+                                       cells + 1, 30, {"id": "x"}, b"\2" * 16)
+        self.assertEqual(publish(10), ["true"] * cells)
+        self.assertEqual(approvals.get(self.conn, aid)["runs_left"], 1)
+        self.assertEqual(publish(11), [None] * cells)                 # 1 run left for 2 builds
+        self.assertEqual(approvals.get(self.conn, aid)["runs_left"], 1)
+        self.assertIn("built, not published: the standing approval has 1 runs left",
+                      {r["reason"] for r in self.conn.execute("SELECT reason FROM schedule_runs")})
+
     def test_publish_now_needs_a_publishing_schedule(self):
         s = self._schedule(_ms(2026, 10, 27, 12, 0))
         with self.assertRaises(sch.Invalid):
@@ -382,6 +426,9 @@ class ResultsTest(_Nights):
             got = nl.run_now(self.conn, s["id"], ["aarch64-el9"], nl.config(self.reader, "LCG", "main"), "main",
                              UTC, "alice", now=_ms(2026, 10, 28, 9, 0))
         self.assertEqual(got, {"aarch64-el9": "queued"})
+        fired = [e for e in events.since(self.conn, limit=1000) if e["kind"] == "schedule.fired"]
+        self.assertEqual((fired[-1]["payload"]["requested_by"], fired[0]["payload"]["requested_by"]),
+                         ("alice", None))                                         # Run now: who; a night: none
         with db.transaction(self.conn):                                           # still waiting: nothing
             got = nl.run_now(self.conn, s["id"], [], nl.config(self.reader, "LCG", "main"), "main",
                              UTC, "alice", now=_ms(2026, 10, 28, 9, 5))
@@ -401,8 +448,8 @@ class ResultsTest(_Nights):
 
 class VariantsTest(_Nights):
     def test_a_night_builds_every_cell_with_its_variant_first(self):
-        s = self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9", "aarch64-el9"], defaults="dev3",
-                           variants=["gcc15::opt", "clang::opt"])
+        self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9", "aarch64-el9"], defaults="dev3",
+                       variants=["gcc15::opt", "clang::opt"])
         nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1))
         runs = [(r["platform"], r["variant"], r["state"]) for r in self.conn.execute(
             "SELECT * FROM schedule_runs ORDER BY platform, variant")]

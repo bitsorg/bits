@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests for bits_helpers.manifest — incremental build manifest.
+"""Tests for bits.manifest — incremental build manifest.
 
 Coverage:
     BuildManifest.__init__      — file created, schema correct, status in_progress
@@ -22,12 +22,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 # Ensure the repo root is on sys.path.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from bits_helpers.manifest import BuildManifest, _git_remote_url, _now_iso
+from bits.manifest import BuildManifest, _git_remote_url
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -81,6 +81,7 @@ class TestManifestInit(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _load(self, m):
+        m.flush()   # packages are written at most every few seconds
         with open(m.path) as fh:
             return json.load(fh)
 
@@ -133,6 +134,24 @@ class TestManifestInit(unittest.TestCase):
         self.assertEqual(pkgs[0]["view"], {"exclude": ["share/doc"]})
         self.assertNotIn("view", pkgs[1])
 
+    def test_a_tarball_an_earlier_run_packed_here_is_said(self):
+        m = _make_manifest(self.tmp)
+        spec = {"package": "ROOT", "version": "6", "revision": "1", "hash": "h", "_packed_earlier": True}
+        m.add_package(spec, "from_store")
+        m.add_package(dict(spec, package="zlib", _packed_earlier=False), "from_store")
+        m.add_package(dict(spec, package="xz"), "built_from_source")   # packed by this run
+        self.assertEqual([p.get("packed_earlier") for p in self._load(m)["packages"]], [True, None, None])
+
+    def test_stored_by_recorded_only_when_another_wrote_it(self):
+        m = _make_manifest(self.tmp)
+        spec = {"package": "ROOT", "version": "6", "revision": "1", "hash": "h",
+                "store_tarball_sha256": "sha256:" + "a" * 64, "store_tarball_by": "alice"}
+        m.add_package(spec, "built_from_source")
+        m.add_package(dict(spec, package="zlib", store_tarball_by=None), "built_from_source")
+        pkgs = self._load(m)["packages"]
+        self.assertEqual((pkgs[0]["stored_by"], pkgs[0]["tarball_sha256"]), ("alice", "sha256:" + "a" * 64))
+        self.assertNotIn("stored_by", pkgs[1])
+
     def test_references_recorded_only_when_set(self):
         m = _make_manifest(self.tmp)
         spec = {"package": "sqlite", "version": "3320300", "revision": "1", "hash": "h",
@@ -145,6 +164,16 @@ class TestManifestInit(unittest.TestCase):
         self.assertEqual(pkgs[0]["references"], ["cpe:2.3:a:sqlite:sqlite:3.32.3:*:*:*:*:*:*:*",
                                                  "pkg:generic/sqlite@v1"])
         self.assertNotIn("references", pkgs[1])
+
+    def test_pip_source_recorded_only_when_set(self):
+        m = _make_manifest(self.tmp)
+        src = {"file": "six-1.17.0-py2.py3-none-any.whl", "sha256": "ab" * 32, "url": "https://h/six.whl"}
+        spec = {"package": "six", "version": "1.17.0", "revision": "1", "hash": "h", "pip_source": src}
+        m.add_package(spec, "built_from_source")
+        m.add_package(dict(spec, package="zlib", pip_source=None), "built_from_source")
+        pkgs = self._load(m)["packages"]
+        self.assertEqual(pkgs[0]["pip_source"], src)
+        self.assertNotIn("pip_source", pkgs[1])
 
     def test_a_pip_recipe_is_named_by_its_pypi_purl(self):
         m = _make_manifest(self.tmp)
@@ -253,9 +282,9 @@ class TestManifestInit(unittest.TestCase):
 
     def test_atomic_write_used(self):
         real_replace = os.replace
-        with patch("bits_helpers.manifest.os.replace") as mock_replace:
+        with patch("bits.manifest.os.replace") as mock_replace:
             mock_replace.side_effect = real_replace
-            m = _make_manifest(self.tmp)
+            _make_manifest(self.tmp)
             self.assertTrue(mock_replace.called)
 
 
@@ -270,6 +299,7 @@ class TestAddProviders(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _load(self, m):
+        m.flush()   # packages are written at most every few seconds
         with open(m.path) as fh:
             return json.load(fh)
 
@@ -283,7 +313,7 @@ class TestAddProviders(unittest.TestCase):
         m = _make_manifest(self.tmp)
         checkout = os.path.join(self.tmp, "prov1")
         os.makedirs(checkout, exist_ok=True)
-        with patch("bits_helpers.manifest._git_remote_url", return_value="https://example.com/repo"):
+        with patch("bits.manifest._git_remote_url", return_value="https://example.com/repo"):
             m.add_providers({checkout: ("my-provider", "deadbeef" * 5)})
         data = self._load(m)
         self.assertEqual(len(data["providers"]), 1)
@@ -299,7 +329,7 @@ class TestAddProviders(unittest.TestCase):
             d = os.path.join(self.tmp, "prov%d" % i)
             os.makedirs(d, exist_ok=True)
             dirs[d] = ("provider-%d" % i, "aa%02d" % i * 20)
-        with patch("bits_helpers.manifest._git_remote_url", return_value=None):
+        with patch("bits.manifest._git_remote_url", return_value=None):
             m.add_providers(dirs)
         data = self._load(m)
         self.assertEqual(len(data["providers"]), 3)
@@ -326,6 +356,7 @@ class TestAddPackage(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _load(self, m):
+        m.flush()   # packages are written at most every few seconds
         with open(m.path) as fh:
             return json.load(fh)
 
@@ -459,14 +490,23 @@ class TestAddPackage(unittest.TestCase):
         names = [p["package"] for p in data["packages"]]
         self.assertEqual(names, ["Pkg%d" % i for i in range(5)])
 
-    def test_incremental_save_after_each_package(self):
-        """Each add_package call must persist to disk immediately."""
-        m = _make_manifest(self.tmp)
-        for i in range(3):
-            m.add_package(_make_spec(pkg="Pkg%d" % i), "already_installed")
-            data = self._load(m)
-            # After the (i+1)th call, i+1 packages should be on disk.
-            self.assertEqual(len(data["packages"]), i + 1)
+    def test_packages_are_written_at_most_every_few_seconds(self):
+        """The whole manifest is written each time: not for every package (quadratic)."""
+        from unittest import mock
+        import bits.manifest as manifest_mod
+        clock = [1000.0]
+        with mock.patch.object(manifest_mod.time, "monotonic", lambda: clock[0]):
+            m = _make_manifest(self.tmp)
+            for i in range(3):
+                m.add_package(_make_spec(pkg="Pkg%d" % i), "already_installed")
+            with open(m._path) as fh:
+                self.assertEqual(len(json.load(fh)["packages"]), 0)   # within seconds of the last write
+            clock[0] += BuildManifest._SAVE_EVERY
+            m.add_package(_make_spec(pkg="Pkg3"), "already_installed")
+            with open(m._path) as fh:
+                self.assertEqual(len(json.load(fh)["packages"]), 4)   # all, once due
+            m.add_package(_make_spec(pkg="Pkg4"), "already_installed")
+            self.assertEqual(len(self._load(m)["packages"]), 5)       # flush() writes the rest
 
     def test_missing_tarball_path_gives_null_sha256(self):
         m = _make_manifest(self.tmp)
@@ -474,6 +514,28 @@ class TestAddPackage(unittest.TestCase):
         data = self._load(m)
         self.assertIsNone(data["packages"][0]["tarball_sha256"])
 
+
+    def test_a_tarball_the_reuse_gate_checked_is_not_read_again(self):
+        from unittest import mock
+        tar = os.path.join(self.tmp, "p.tar.gz")
+        with open(tar, "wb") as f:
+            f.write(b"bytes")
+        m = _make_manifest(self.tmp)
+        from bits.utilities import _file_id
+        spec = dict(_make_spec(pkg="Reused"), _checked_tarball=(_file_id(tar), "sha256:cc"))
+        with mock.patch("bits.checksum.checksum_file", side_effect=AssertionError):
+            m.add_package(spec, "from_store", tar)
+        other = os.path.join(self.tmp, "q.tar.gz")             # another file: hashed
+        with open(other, "wb") as f:
+            f.write(b"bytes")
+        m.add_package(dict(spec, package="Other"), "from_store", other)
+        with open(tar, "ab") as f:                            # changed since the check: hashed
+            f.write(b"more")
+        m.add_package(dict(spec, package="Changed"), "from_store", tar)
+        got = [p["tarball_sha256"] for p in self._load(m)["packages"]]
+        self.assertEqual(got[0], "sha256:cc")
+        self.assertNotEqual(got[1], "sha256:cc")
+        self.assertNotEqual(got[2], "sha256:cc")
 
     def test_sidecar_trusted_only_for_a_tarball_built_here(self):
         """The packing sidecar spares re-reading a tarball this build packed;
@@ -504,6 +566,7 @@ class TestLifecycle(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _load(self, m):
+        m.flush()   # packages are written at most every few seconds
         with open(m.path) as fh:
             return json.load(fh)
 
@@ -512,6 +575,33 @@ class TestLifecycle(unittest.TestCase):
         m.complete()
         data = self._load(m)
         self.assertEqual(data["status"], "complete")
+
+    def test_a_build_stopped_by_an_error_is_failed(self):
+        # NEGATIVE CONTROL: do nothing in stopped() and the status stays in_progress.
+        for exc, status in ((SystemExit(0), "in_progress"), (SystemExit(None), "in_progress"),
+                            (SystemExit(1), "failed"), (KeyboardInterrupt(), "failed"),
+                            (RuntimeError("boom"), "failed")):
+            with self.subTest(exc=exc):
+                m = _make_manifest(tempfile.mkdtemp(dir=self.tmp))
+                m.stopped(exc)
+                with open(m.path) as fh:
+                    self.assertEqual(json.load(fh)["status"], status)
+        m = _make_manifest(tempfile.mkdtemp(dir=self.tmp))
+        m.stopped(SystemExit(2))
+        with open(m.path) as fh:
+            self.assertEqual(json.load(fh)["failure_reason"], "stopped (exit 2)")
+        m = _make_manifest(tempfile.mkdtemp(dir=self.tmp))
+        m.fail("zlib@1", "its build script failed")
+        m.stopped(SystemExit(1))                      # the package failure is kept
+        with open(m.path) as fh:
+            d = json.load(fh)
+        self.assertEqual((d["failed_package"], d["failure_reason"]),
+                         ("zlib@1", "its build script failed"))
+        m = _make_manifest(tempfile.mkdtemp(dir=self.tmp))
+        m.complete()
+        m.fail(reason="signing failed")               # after the build: still complete
+        with open(m.path) as fh:
+            self.assertEqual(json.load(fh)["status"], "complete")
 
     def test_fail_sets_status(self):
         m = _make_manifest(self.tmp)
@@ -600,6 +690,7 @@ class TestLatestSymlink(unittest.TestCase):
     def test_latest_updated_after_add_package(self):
         m = _make_manifest(self.tmp)
         m.add_package(_make_spec(), "already_installed")
+        m.flush()
         latest = os.path.join(m.manifest_dir, BuildManifest._LATEST_SYMLINK)
         self.assertTrue(os.path.islink(latest))
         # Reading via the symlink must work and match the real manifest.
@@ -611,11 +702,30 @@ class TestLatestSymlink(unittest.TestCase):
         """If two BuildManifest objects are created in the same dir (rare but
         possible in tests), the symlink should point to the most recently
         written one."""
-        m1 = _make_manifest(self.tmp)
+        _make_manifest(self.tmp)
         import time; time.sleep(0.01)  # ensure distinct timestamps
         m2 = _make_manifest(self.tmp)
         latest = os.path.join(m2.manifest_dir, BuildManifest._LATEST_SYMLINK)
         self.assertEqual(os.readlink(latest), os.path.basename(m2.path))
+
+
+    def test_two_builds_in_one_second_keep_their_own_files(self):
+        # NEGATIVE CONTROL: name the file by the timestamp alone and m1's is overwritten.
+        from datetime import datetime, timezone
+        fixed = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        class _Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed
+        with patch("bits.manifest.datetime", _Clock):
+            m1, m2 = _make_manifest(self.tmp), _make_manifest(self.tmp)
+        self.assertNotEqual(m1.path, m2.path)
+        m1.add_package(_make_spec(pkg="A"), "already_installed")
+        m1.flush()
+        m2.flush()
+        with open(m1.path) as fh:
+            self.assertEqual([p["package"] for p in json.load(fh)["packages"]], ["A"])
 
 
 # ── _git_remote_url ───────────────────────────────────────────────────────────
@@ -640,6 +750,16 @@ class TestGitRemoteUrl(unittest.TestCase):
             url = _git_remote_url(td)
             self.assertEqual(url, "https://example.com/test.git")
 
+    def test_a_slow_git_gives_none(self):
+        slow = subprocess.TimeoutExpired("git", 10)
+        with patch("bits.manifest.subprocess.run", side_effect=slow):
+            self.assertIsNone(_git_remote_url("."))
+
+    def test_an_unexpected_error_is_not_hidden(self):
+        with patch("bits.manifest.subprocess.run", side_effect=RuntimeError("bug")):
+            with self.assertRaises(RuntimeError):
+                _git_remote_url(".")
+
 
 # ── source_checksums ──────────────────────────────────────────────────────────
 
@@ -653,6 +773,7 @@ class TestSourceChecksums(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _load(self, m):
+        m.flush()   # packages are written at most every few seconds
         with open(m.path) as fh:
             return json.load(fh)
 

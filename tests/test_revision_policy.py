@@ -5,13 +5,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bits_helpers.build import create_version_link, storeHashes
-from bits_helpers.sync import RsyncRemoteSync
-from bits_helpers.sync import HttpRemoteSync
-from bits_helpers.packages import getPackageList
-from bits_helpers.utilities import resolve_store_path, ver_rev
-from bits_helpers.rev_index import marker_key, revision_from_tarball, revision_of
-from bits_helpers.status import _scan_local_tars
+from bits.build.run import create_version_link, store_hashes
+from bits.store.sync import RsyncRemoteSync
+from bits.store.sync import HttpRemoteSync
+from bits.recipes.packages import get_package_list
+from bits.utilities import resolve_store_path, ver_rev
+from bits.store.rev_index import marker_key, revision_from_tarball, revision_of
+from bits.status import _scan_local_tars
 
 
 class RevisionPolicyTest(unittest.TestCase):
@@ -21,25 +21,25 @@ class RevisionPolicyTest(unittest.TestCase):
             "defaults-release": "package: defaults-release\nversion: '1'\n---\n",
         }
         specs = {}
-        with patch("bits_helpers.packages.resolveFilename",
+        with patch("bits.recipes.packages.resolve_filename",
                    side_effect=lambda taps, pkg, cfg, gen: (pkg, "/recipes")), \
-             patch("bits_helpers.packages.getRecipeReader",
+             patch("bits.recipes.packages.get_recipe_reader",
                    side_effect=lambda path, *a, **kw: lambda: recipes[path]), \
-             patch("bits_helpers.packages.getGeneratedPackages", return_value={"/recipes": {}}), \
-             patch("bits_helpers.packages.load_for_spec", return_value={}):
-            getPackageList(
-                packages=["app"], specs=specs, configDir="/recipes",
-                preferSystem=False, noSystem="*", architecture="slc9_x86-64",
+             patch("bits.recipes.packages.get_generated_packages", return_value={"/recipes": {}}), \
+             patch("bits.recipes.packages.load_for_spec", return_value={}):
+            get_package_list(
+                packages=["app"], specs=specs, config_dir="/recipes",
+                prefer_system=False, no_system="*", architecture="slc9_x86-64",
                 disable=[], defaults=["release"],
-                performPreferCheck=lambda *a: (1, ""),
-                performRequirementCheck=lambda *a: (0, ""),
-                performValidateDefaults=lambda *a: (True, "", None),
+                perform_prefer_check=lambda *a: (1, ""),
+                perform_requirement_check=lambda *a: (0, ""),
+                perform_validate_defaults=lambda *a: (True, "", None),
                 overrides=overrides or {}, taps={}, log=lambda *a: None,
                 defaults_meta=defaults or {},
             )
         for name in ("defaults-release", "app"):
             specs[name].update(commit_hash="0", is_devel_pkg=False)
-            storeHashes(name, specs, considerRelocation=False)
+            store_hashes(name, specs, consider_relocation=False)
             specs[name]["hash"] = specs[name]["remote_revision_hash"]
         return specs
 
@@ -54,7 +54,7 @@ class RevisionPolicyTest(unittest.TestCase):
                 self.assertNotEqual(spec["force_revision"], spec["local_revision_hash"])
             spec["revision"] = spec["force_revision"]
             self.assertEqual(ver_rev(spec), "1-" + spec["hash"])
-            storeHashes(name, hashed, considerRelocation=False)
+            store_hashes(name, hashed, consider_relocation=False)
             self.assertEqual(spec["force_revision"], spec["hash"])
         self.assertNotEqual(hashed["app"]["force_revision"],
                             hashed["defaults-release"]["force_revision"])
@@ -113,7 +113,7 @@ class RevisionPolicyTest(unittest.TestCase):
             # The HTTP backend's early local-cache path must recognize the
             # uploaded content-object basename and avoid a remote request.
             sync = HttpRemoteSync("https://example.invalid", arch, workdir, False)
-            with patch("bits_helpers.sync.requests.get",
+            with patch("bits.store.sync.requests.get",
                        side_effect=AssertionError("unexpected network fetch")):
                 sync.fetch_tarball(spec)
 
@@ -125,7 +125,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
     HASH = "ab" + "c0" * 19   # a hex label that starts with letters lstrip("local") ate
 
     def test_pick_revision_accepts_a_hash_label(self):
-        from bits_helpers.plan import pick_revision
+        from bits.plan import pick_revision
         spec = {"package": "app", "version": "1"}
         names = ["app-1-%s.%s.tar.gz" % (self.HASH, self.ARCH)]
         self.assertEqual(pick_revision(names, spec, self.ARCH, forced=self.HASH), self.HASH)
@@ -136,7 +136,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
                                        spec, self.ARCH, local=True), "local3")
 
     def test_devel_package_keeps_counter_revisions(self):
-        from bits_helpers.hashing import _apply_revision_policy
+        from bits.hashing import _apply_revision_policy
         spec = {"revision_policy": "hash", "remote_revision_hash": self.HASH,
                 "is_devel_pkg": True}
         _apply_revision_policy(spec)
@@ -146,7 +146,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
         self.assertEqual(spec["force_revision"], self.HASH)
 
     def test_build_hash_fallback_waits_until_remote_reuse_misses(self):
-        from bits_helpers.hashing import apply_local_hash_fallback
+        from bits.hashing import apply_local_hash_fallback
         spec = {"_revision_policy_hash_injected": True,
                 "remote_revision_hash": self.HASH,
                 "local_revision_hash": "de" + "ad" * 19,
@@ -162,7 +162,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
         self.assertFalse(apply_local_hash_fallback(spec, True, reusable=False))
 
     def test_plan_reuses_remote_hash_before_local_build_fallback(self):
-        from bits_helpers.plan import REMOTE, classify
+        from bits.plan import REMOTE, classify
         spec = {"package": "app", "version": "1", "revision_policy": "hash",
                 "_revision_policy_hash_injected": True,
                 "force_revision": self.HASH, "remote_revision_hash": self.HASH,
@@ -171,7 +171,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
                 "hash": self.HASH, "requires": []}
 
         class ReadOnlyStore:
-            writeStore = ""
+            write_store = ""
 
             @staticmethod
             def list_store_tarballs(arch, pkg_hash):
@@ -185,7 +185,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
                              (REMOTE, self.HASH, self.HASH))
 
     def test_status_uses_local_hash_after_remote_lookup_misses(self):
-        from bits_helpers.status import BUILD_FROM_SOURCE, _classify
+        from bits.status import BUILD_FROM_SOURCE, _classify
         spec = {"package": "app", "version": "1", "revision_policy": "hash",
                 "_revision_policy_hash_injected": True,
                 "force_revision": self.HASH, "remote_revision_hash": self.HASH,
@@ -200,23 +200,23 @@ class RevisionPolicyReviewTest(unittest.TestCase):
         self.assertEqual(spec["revision"], spec["local_revision_hash"])
 
     def test_untracked_label_warns_and_never_stops(self):   # #140
-        from bits_helpers import build
+        from bits.build import run as build
         specs = {"u": {}, "h": {"revision_policy": "hash"},
                  "ok": {"revision_policy": "hash", "force_revision": ""}}
         with patch.object(build, "warning") as warn, \
-             patch.object(build, "dieOnError",
+             patch.object(build, "die_on_error",
                           side_effect=lambda cond, msg: (_ for _ in ()).throw(SystemExit(msg)) if cond else None):
             build.check_untracked_labels(specs, ["u", "h", "ok"])
         self.assertEqual([c.args[1] for c in warn.call_args_list], ["u", "h"])
 
     def test_untracked_dependency_is_named_by_its_build_time_revision(self):   # #140
         import subprocess
-        from bits_helpers.initdotsh import generate_initdotsh
+        from bits.build.initdotsh import generate_initdotsh
         specs = {"libfoo": {"package": "libfoo", "version": "2.3", "revision": "1"},
                  "app": {"package": "app", "version": "1", "revision": "1",
                          "requires": ["libfoo"], "untracked_requires": ["libfoo"]}}
         with tempfile.TemporaryDirectory() as work_dir:
-            script = generate_initdotsh("app", specs, self.ARCH, workDir=work_dir)
+            script = generate_initdotsh("app", specs, self.ARCH, work_dir=work_dir)
             self.assertIn('[ -n "${LIBFOO_REVISION}" ] || . "$WORK_DIR/$BITS_ARCH_PREFIX"'
                           '/libfoo/2.3-1/etc/profile.d/init.sh', script)
             old = os.path.join(work_dir, self.ARCH, "libfoo", "2.3-1", "etc", "profile.d")
@@ -232,7 +232,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
 
     def test_fixed_label_of_another_package_stops_the_build(self):   # #146
         from unittest.mock import MagicMock
-        from bits_helpers.build import check_fixed_label
+        from bits.build.revision import check_fixed_label
         def spec(**extra):
             return dict({"package": "fftw", "version": "3.3.10", "revision": "dev",
                          "remote_revision_hash": "new", "remote_hashes": ["new"]}, **extra)
@@ -250,7 +250,7 @@ class RevisionPolicyReviewTest(unittest.TestCase):
 
     def test_build_link_scan_parses_hash_labels(self):
         import re
-        from bits_helpers.build import tarball_link_regex, tarball_target_regex
+        from bits.build.revision import tarball_link_regex, tarball_target_regex
         spec = {"package": "app", "version": "1"}
         for rev in (self.HASH, "3", "local2", None):
             name = "app-1%s.%s.tar.gz" % ("-" + rev if rev else "", self.ARCH)
@@ -261,3 +261,12 @@ class RevisionPolicyReviewTest(unittest.TestCase):
                                  ("ab" * 20, rev))
         self.assertIsNone(tarball_link_regex(spec, self.ARCH).fullmatch(
             "app-1-v2.%s.tar.gz" % self.ARCH))   # a sibling version, not a revision
+        # characters a regex reads otherwise: the link and its target parse alike
+        spec = {"package": "tauola++", "version": "1.1.8+cms(2)"}
+        name = "tauola++-1.1.8+cms(2)-3.%s.tar.gz" % self.ARCH
+        self.assertTrue(tarball_link_regex(spec, self.ARCH).fullmatch(name))
+        target = "../../%s/store/ab/%s/%s" % (self.ARCH, "ab" * 20, name)
+        self.assertEqual(re.match(tarball_target_regex(spec, self.ARCH), target).groups(),
+                         ("ab" * 20, "3"))
+        self.assertIsNone(re.match(tarball_target_regex({"package": "app", "version": "1.0"}, self.ARCH),
+                                   target.replace("tauola++-1.1.8+cms(2)", "app-1x0")))

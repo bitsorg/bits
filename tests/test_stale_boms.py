@@ -1,19 +1,19 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for bits_helpers/stale_boms.py (`bits store --stale-boms`)."""
+"""Tests for src/bits/store/stale_boms.py (`bits store --stale-boms`)."""
 
 import io
 import json
+import datetime
 import os
 import shutil
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from botocore.exceptions import ClientError
 
-from bits_helpers import stale_boms as sb
-from bits_helpers.utilities import resolve_store_path
+from bits.store import stale_boms as sb
+from bits.utilities import resolve_store_path
 
 ARCH = "x86_64-el9-gcc15-opt"
 
@@ -179,19 +179,15 @@ class TestLoadLocalBoms(unittest.TestCase):
 
 
 def _load_bitsstore():
-    """Exec bitsStore's embedded Python (its heredoc) as a module namespace."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(root, "bitsStore")) as fh:
-        text = fh.read()
-    code = text.split("<<'PY'\n", 1)[1].rsplit("\nPY\n", 1)[0]
-    ns = {"__name__": "bitsstore_under_test"}
-    with patch.dict(os.environ, {"BITSSTORE_STORE": "https://s3.invalid/bucket"}):
-        exec(compile(code, "bitsStore", "exec"), ns)   # pylint: disable=exec-used
-    return ns
+    """The names of the `bits store` module, with a store and a time set as configure() would."""
+    from bits.store import command
+    command.STORE = "https://s3.invalid/bucket"
+    command.NOW = datetime.datetime.now(datetime.timezone.utc)
+    return vars(command)
 
 
 class TestBitsStoreStaleBoms(unittest.TestCase):
-    """The ls/rm --stale-boms flow of bitsStore, against a fake store."""
+    """The ls/rm --stale-boms flow of bits store, against a fake store."""
 
     @classmethod
     def setUpClass(cls):
