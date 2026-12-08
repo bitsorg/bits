@@ -953,6 +953,40 @@ class AfterRecipeTest(unittest.TestCase):
         self.assertEqual(matched[1], "    CMake Error at a.cmake:9 (message):")
         self.assertEqual(matched[2:], ["      reason %d" % i for i in range(CMAKE_MESSAGE_LINES)])
 
+    def test_a_download_with_the_wrong_sha256_names_it_once(self):
+        from bits.build.failure import _extract_error_excerpt
+        attempt = ("-- SHA256 hash of\n    /b/src/RenderCore.tar.gz\n"
+                   "  does not match expected value\n"
+                   "    expected: 'a09b'\n      actual: '45c9'\n"
+                   "-- Hash mismatch, removing...\n")
+        with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
+            log.write(attempt * 3 + "CMake Error at download-RENDERCORE.cmake:163 (message):\n"
+                      "  Each download failed!\n\n" + "[  6%] Built target X\n" * 12)
+            log.flush()
+            excerpt = _extract_error_excerpt(log.name).splitlines()
+        matched = excerpt[:excerpt.index("  Last 12 lines of log:")]
+        self.assertEqual(matched, [
+            "  Matched error lines (last 7):",
+            "    -- SHA256 hash of",
+            "        /b/src/RenderCore.tar.gz",
+            "      does not match expected value",
+            "        expected: 'a09b'",
+            "          actual: '45c9'",
+            "    CMake Error at download-RENDERCORE.cmake:163 (message):",
+            "      Each download failed!"])
+
+    def test_a_line_repeated_at_the_end_is_shown_there(self):
+        from bits.build.failure import _extract_error_excerpt
+        with tempfile.NamedTemporaryFile("w", suffix=".log") as log:
+            log.write("make: *** [Makefile:10: all] Error 2\n"                 # an earlier, ignored one
+                      + "".join("a%d.c:1: error: e%d\n" % (i, i) for i in range(16))
+                      + "make: *** [Makefile:10: all] Error 2\n" + "x\n" * 12)
+            log.flush()
+            excerpt = _extract_error_excerpt(log.name).splitlines()
+        matched = excerpt[:excerpt.index("  Last 12 lines of log:")]
+        self.assertEqual(matched[-1], "    make: *** [Makefile:10: all] Error 2")
+        self.assertEqual(len(matched), 16)
+
     def test_errors_without_an_error_colon_are_matched(self):
         from bits.build.failure import _ERROR_PATTERNS
         for line in ["FAILED: src/foo.o",

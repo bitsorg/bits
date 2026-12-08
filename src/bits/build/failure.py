@@ -45,9 +45,14 @@ _ERROR_PATTERNS = re.compile(
     r"error\[E[0-9]+\]|"              # rustc
     r"Segmentation fault|"
     r"No space left on device|"
-    r"Assertion .* failed"            # C assert()
+    r"Assertion .* failed|"           # C assert()
+    r"^-- \w+ hash of$|"              # cmake: a download's checksum, then its path,
+    r"does not match expected value"  # and the expected and actual values
     r")"
 )
+
+# The lines that start a CMake message whose indented lines are kept with them.
+_MESSAGE_START = re.compile(r"CMake Error|^-- \w+ hash of$|does not match expected value")
 
 
 LOG_TAIL_BYTES = 16 << 20   # what a failure's report reads of a build log, at most
@@ -84,16 +89,16 @@ def _extract_error_excerpt(log_path, max_match=15, tail=12, scan_limit=20000):
   if not lines:
     return ""
   window = lines[-scan_limit:]
-  matched = []
+  matched = {}                     # each line once, where it last appears: retries repeat them
   message_left = 0
   for ln in window:
     s = ln.rstrip("\n")
     message_line = message_left > 0 and s[:1] in (" ", "\t") and bool(s.strip())
     if _ERROR_PATTERNS.search(ln) or message_line:
-      if not matched or matched[-1] != s:  # drop consecutive duplicates
-        matched.append(s)
-    message_left = message_left - 1 if message_line else (CMAKE_MESSAGE_LINES if "CMake Error" in s else 0)
-  matched = matched[-max_match:]
+      matched.pop(s, None)
+      matched[s] = None
+    message_left = message_left - 1 if message_line else (CMAKE_MESSAGE_LINES if _MESSAGE_START.search(s) else 0)
+  matched = list(matched)[-max_match:]
   tail_lines = [ln.rstrip("\n") for ln in lines[-tail:]]
   out = []
   if matched:
