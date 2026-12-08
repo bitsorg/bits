@@ -15,6 +15,21 @@ Documentation: [Your first build](docs/TUTORIAL.md) · [User Guide](docs/USERGUI
 
 ## Installation
 
+bits is on PyPI as `build-bits` (from 0.8.1; the name `bits` is another project's).
+Install it as a command with [pipx](https://pipx.pypa.io/) (or `uv tool install build-bits`):
+
+```bash
+pipx install build-bits
+bits version
+```
+
+It installs `bits`, `bitsBuild` and `aliBuild`. `pipx upgrade build-bits` updates it, and
+`pipx install build-bits==0.8.1` takes a given release. Do not `pip install` it into an
+environment shared with other packages: its Python package is `bits`, as is that of
+PyPI's `bits`.
+
+To follow the development, or to change bits, run it from a checkout instead:
+
 ```bash
 git clone https://github.com/bitsorg/bits.git
 cd bits

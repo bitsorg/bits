@@ -22,14 +22,12 @@ choices made here and the alternatives (a native build, macOS, another community
 ## 1. Install bits
 
 ```bash
-git clone https://github.com/bitsorg/bits.git
-cd bits
-export PATH=$PWD:$PATH
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
-cd ..
+pipx install build-bits
 ```
+
+([pipx](https://pipx.pypa.io/) installs a Python command in an environment of its own;
+`uv tool install build-bits` does the same.) To run bits from a checkout instead, see the
+[README](https://github.com/bitsorg/bits#installation).
 
 ## 2. Check the machine
 

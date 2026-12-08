@@ -299,6 +299,19 @@ the name `slc9_x86-64` for the machine, hashes differently and builds everything
 
 ### Installing Bits
 
+From PyPI, where bits is `build-bits` (from 0.8.1):
+
+```bash
+pipx install build-bits        # or: uv tool install build-bits
+pipx upgrade build-bits        # later, to update it
+```
+
+This installs `bits`, `bitsBuild` and `aliBuild` with an environment of their own. Not
+with `pip install` into an environment shared with other packages: bits' Python package
+is `bits`, as is that of PyPI's `bits`, another project.
+
+From a checkout, to follow the development or change bits:
+
 ```bash
 git clone https://github.com/bitsorg/bits.git
 cd bits

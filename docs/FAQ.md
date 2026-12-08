@@ -23,7 +23,7 @@ bits-console and the phone app answers from the same docs.
 
 ### How do I install bits?
 
-Clone it with `git clone https://github.com/bitsorg/bits.git`, `cd bits`, add it to your PATH with `export PATH=$PWD:$PATH`, create and activate a virtual environment (`python3 -m venv .venv && source .venv/bin/activate`) and run `pip install -e .`. Activate the venv in every new shell; recent distributions refuse a system-wide pip install.
+From PyPI, where it is `build-bits` (from 0.8.1): `pipx install build-bits` (or `uv tool install build-bits`), and `pipx upgrade build-bits` to update it. Not with `pip install` into an environment shared with other packages: its Python package is `bits`, as is that of PyPI's `bits`, another project. To follow the development, run it from a checkout: `git clone https://github.com/bitsorg/bits.git`, `cd bits`, add it to your PATH with `export PATH=$PWD:$PATH`, create and activate a virtual environment (`python3 -m venv .venv && source .venv/bin/activate`) and run `pip install -e .`. Activate the venv in every new shell; recent distributions refuse a system-wide pip install.
 
 See: [Installing Bits](USERGUIDE.md#installing-bits), [Installation](https://github.com/bitsorg/bits#installation).
 
