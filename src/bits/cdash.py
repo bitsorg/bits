@@ -130,6 +130,14 @@ def _redact(url):
     return "the CDash URL"
 
 
+def _md5(body):
+  """The MD5 CDash checks a part by; not for security, so allowed on a FIPS host."""
+  try:
+    return hashlib.md5(body, usedforsecurity=False).hexdigest()
+  except TypeError:                     # Python 3.8: no usedforsecurity
+    return hashlib.md5(body).hexdigest()
+
+
 def put(url, site, build_name, stamp, part, body, deadline=None):
   """PUT one part (Build, Notes, …) to CDash's submit.php at *url*, as ctest does.
   Raises RuntimeError after ATTEMPTS tries, or once *deadline* (a time.monotonic()
@@ -137,7 +145,7 @@ def put(url, site, build_name, stamp, part, body, deadline=None):
   query = urllib.parse.urlencode({
     "FileName": "%s___%s___%s___XML___%s.xml" % (site, build_name, stamp, part),
     "build": build_name, "site": site, "stamp": stamp,
-    "MD5": hashlib.md5(body, usedforsecurity=False).hexdigest()})
+    "MD5": _md5(body)})
   req = urllib.request.Request(url + ("&" if "?" in url else "?") + query, data=body,
                                method="PUT", headers={"Content-Type": "text/xml"})
   why = ""
