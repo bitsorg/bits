@@ -1,7 +1,7 @@
 Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[Feature]**, **[Fix]**, **[Improvement]**, **[Change]**.
 
 ---
-# Unreleased
+# 0.8.1 — 2026-12-08
 - **[Fix]** bits installed with pipx or `uv tool install`: `bits store`, `use`, `trace`, `login`, `view`, `overlay`, `preload` and the cvmfs inspection stopped with "No module named 'bits'". The script found itself through the symbolic link pipx and uv put on PATH, so it ran the system's `python3`; it now follows the link to its own environment.
 - **[Fix]** A release's source archive from GitHub (`archive/refs/tags/<tag>.tar.gz`) builds: it has `.git_archival.txt`, from which setuptools_scm takes the version without git. The README, user guide and FAQ say how to install bits from the sources (a tag, branch or commit, or a release's archive) and from a git checkout.
 - **[Improvement]** `bits doctor` checks for `patch`, which bits needs on the host also for a `--docker` build (only `--runner` did), says how to install a missing git, patch or compiler (`dnf`, `yum`, `zypper`, `apt-get`, or `xcode-select --install` on macOS), and only warns about a missing compiler: a container build needs none.
