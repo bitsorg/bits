@@ -29,7 +29,7 @@ See: [Installing Bits](USERGUIDE.md#installing-bits), [Installation](https://git
 
 ### What do I need installed to use bits?
 
-bits itself needs only Python 3.8+ and git. What a build needs depends on where it runs: in a container (`bits build --docker`, recommended on Linux) the host needs docker or rootless podman and the builder image brings compilers, build tools and system libraries; for a native build the host must have the build tools and system `-devel` libraries the recipes expect. `bits doctor` checks either setup.
+bits itself needs Python 3.8+, git and patch (it applies recipes' patches on the host, also for a container build). What a build needs depends on where it runs: in a container (`bits build --docker`, recommended on Linux) the host needs docker or rootless podman and the builder image brings compilers, build tools and system libraries; for a native build the host must have the build tools and system `-devel` libraries the recipes expect. `bits doctor` checks either setup.
 
 See: [2. Installation & Prerequisites](USERGUIDE.md#2-installation--prerequisites), [Installation](https://github.com/bitsorg/bits#installation).
 
@@ -73,7 +73,7 @@ See: [bits.bits](https://github.com/bitsorg/bits.bits/blob/main/README.md#bitsbi
 
 Also asked as: *How do I check my machine is set up to run bits?*
 
-With no package, `bits doctor` checks that this machine is set up to run bits: Python modules, git and compiler, docker or rootless podman, disk and stores; it also lists the site configuration files in effect. `bits doctor <package>` checks that package's system requirements, and `bits doctor --runner` validates a full CI build-runner environment (Docker, podman, QEMU binfmt, CVMFS mounts, disk, store, prepub).
+With no package, `bits doctor` checks that this machine is set up to run bits: Python modules, git, patch and a compiler (only a warning when missing: a container build needs none), docker or rootless podman, disk and stores, and says how to install what is missing; it also lists the site configuration files in effect. `bits doctor <package>` checks that package's system requirements, and `bits doctor --runner` validates a full CI build-runner environment (Docker, podman, QEMU binfmt, CVMFS mounts, disk, store, prepub).
 
 See: [bits doctor](REFERENCE.md#bits-doctor), [Building natively: what to install](USERGUIDE.md#building-natively-what-to-install), [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [bits doctor](REFERENCE.md#bits-doctor).
 

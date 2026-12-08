@@ -6,7 +6,7 @@
 
 Without packages (and without --runner / --check-store) ``bits doctor`` checks
 that this machine is set up to run bits: Python and its modules, running as
-root, git, compiler, the container engine (incl. rootless podman setup), disk
+root, git, patch, compiler, the container engine (incl. rootless podman setup), disk
 space and store access. Exit code 1 if any check FAILs.
 
 In its default (recipe-check) mode ``bits doctor`` examines a package's
@@ -14,7 +14,7 @@ dependency tree and reports which packages can be satisfied by the system and
 which will be built by bits.
 
 With ``--runner`` it additionally validates the full build-runner environment:
-compiler, git, Docker daemon, podman/sandbox, QEMU binfmt handlers, CVMFS
+compiler, git, patch, Docker daemon, podman/sandbox, QEMU binfmt handlers, CVMFS
 mounts, disk space, and remote store reachability.
 
 With ``--check-store`` it resolves the dependency tree, computes the expected
@@ -141,21 +141,37 @@ def system_info() -> None:
 
 # ── Runner environment checks ──────────────────────────────────────────────────
 
+# The system package of a host tool bits uses: (rpm-based, Debian-based) names.
+_HOST_PACKAGES = {"git": ("git", "git"), "patch": ("patch", "patch"), "c++": ("gcc-c++", "g++")}
+
+
+def install_hint(tool: str) -> str:
+  """How to install the host tool *tool* (git, patch, c++) with this system's packages."""
+  if sys.platform == "darwin":
+    return "install the Xcode Command Line Tools: xcode-select --install"
+  rpm, deb = _HOST_PACKAGES.get(tool, (tool, tool))
+  sudo = "sudo " if os.geteuid() else ""
+  for manager, name in (("dnf", rpm), ("yum", rpm), ("zypper", rpm), ("apt-get", deb)):
+    if shutil.which(manager):
+      return "install it with: %s%s install %s" % (sudo, manager, name)
+  return "install %s with the system's package manager" % ("a C++ compiler" if tool == "c++" else tool)
+
+
 def _check_host_tool(tool: str) -> Tuple[str, str]:
   """PASS if *tool* is on PATH, FAIL otherwise."""
-  err, out = getstatusoutput(["which", tool])
-  if not err:
-    return PASS, out.strip()
-  return FAIL, "%s not found on PATH" % tool
+  found = shutil.which(tool)                    # not `which`: minimal images have none
+  if found:
+    return PASS, found
+  return FAIL, "%s not found on PATH; %s" % (tool, install_hint(tool))
 
 
 def _check_compiler() -> Tuple[str, str]:
   """PASS if a C++ compiler is available."""
   for cxx in ("c++", "g++", "clang++"):
-    err, out = getstatusoutput(["which", cxx])
-    if not err:
-      return PASS, out.strip()
-  return FAIL, "no C++ compiler (c++, g++, clang++) found on PATH"
+    found = shutil.which(cxx)
+    if found:
+      return PASS, found
+  return FAIL, "no C++ compiler (c++, g++, clang++) found on PATH; %s" % install_hint("c++")
 
 
 def _check_docker_daemon() -> Tuple[str, str]:

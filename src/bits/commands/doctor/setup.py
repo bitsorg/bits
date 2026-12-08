@@ -3,7 +3,7 @@
 
 """``bits doctor`` without packages: is this machine set up to run bits?
 
-Checks the Python bits runs with and its modules, running as root, git and a
+Checks the Python bits runs with and its modules, running as root, git, patch and a
 compiler, the container engine (docker, or podman and its rootless setup), disk
 space and the configured stores. Each check is PASS/WARN/FAIL/SKIP with a
 one-line fix; any FAIL makes the exit code 1.
@@ -75,6 +75,14 @@ def check_site():
   values = ["%s=%s [%s]" % (k, site.get(k), os.path.basename(site.origin(k) or "?"))
             for k in keys if site.get(k) is not None]
   return PASS, "%s; %s" % (", ".join(found), "; ".join(values) or "no values")
+
+
+def check_compiler():
+  """A C++ compiler: needed to build on this machine, not in a container (--docker)."""
+  status, detail = _check_compiler()
+  if status == FAIL:
+    return WARN, detail + " (needed to build on this machine, not with --docker)"
+  return status, detail
 
 
 def check_root():
@@ -218,7 +226,8 @@ def run_setup_checks(args):
     ("site configuration", *check_site()),
     ("user", *check_root()),
     ("git", *_check_host_tool("git")),
-    ("C++ compiler", *_check_compiler()),
+    ("patch", *_check_host_tool("patch")),          # bits patches sources on the host, also for --docker
+    ("C++ compiler", *check_compiler()),
   ]
   checks += check_container_engine()
   work_dir = getattr(args, "workDir", "sw") or "sw"

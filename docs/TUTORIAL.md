@@ -35,7 +35,7 @@ pipx install build-bits
 bits doctor
 ```
 
-It checks Python, git, the container engine, disk space and the stores, and says what
+It checks Python, git, patch, the container engine, disk space and the stores, and says what
 to fix. Go on when it reports no failure.
 
 <!-- TODO(real run): the last lines of `bits doctor` on a machine that passes -->

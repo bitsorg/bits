@@ -34,6 +34,20 @@ class ModulesTest(unittest.TestCase):
       self.assertEqual(ds.check_qrcode()[0], PASS)
 
 
+class HostToolsTest(unittest.TestCase):
+  def test_patch_is_checked_and_a_missing_compiler_only_warns(self):
+    with patch("bits.commands.doctor.setup._check_compiler", return_value=(FAIL, "no C++ compiler")):
+      status, detail = ds.check_compiler()
+    self.assertEqual(status, WARN)
+    self.assertIn("not with --docker", detail)
+    with patch("bits.commands.doctor.setup.check_container_engine", return_value=[]), \
+         patch("bits.commands.doctor.setup._check_disk_space", return_value=(PASS, "")), \
+         patch("bits.commands.doctor.setup.check_s3_store"), \
+         patch("bits.commands.doctor.setup.check_read_store", return_value=(PASS, "")):
+      names = [c[0] for c in ds.run_setup_checks(type("A", (), {})())]
+    self.assertIn("patch", names)
+
+
 class RootTest(unittest.TestCase):
   def test_root_warns(self):
     with patch("bits.commands.doctor.setup.os.geteuid", return_value=0):

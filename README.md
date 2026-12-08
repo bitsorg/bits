@@ -39,7 +39,8 @@ source .venv/bin/activate       # in every new shell
 pip install -e .
 ```
 
-bits needs Python 3.8+ and git. A build needs one of:
+bits needs Python 3.8+, git and patch (bits applies recipes' patches on this machine, also
+for a container build). A build needs one of:
 
 - **docker or rootless podman** (recommended on Linux): bits builds in a builder image
   that has the compilers and system libraries. See

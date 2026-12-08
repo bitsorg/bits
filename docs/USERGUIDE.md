@@ -104,7 +104,8 @@ The same `bits build` command that a developer runs interactively also drives th
 
 ## 2. Installation & Prerequisites
 
-bits itself needs only Python 3.8+ and git ([Installing Bits](#installing-bits)). What
+bits itself needs Python 3.8+, git and patch, which applies recipes' patches on the host, also
+for a container build ([Installing Bits](#installing-bits)). What
 a *build* needs depends on where it runs:
 
 - **In a container** (`bits build --docker`, recommended on Linux): the platform's
@@ -160,11 +161,11 @@ The commands for ALICE are in the
 ### Building in a container
 
 ```bash
-bits doctor                      # checks docker / rootless podman (cgroup delegation), git, Python
+bits doctor                      # checks docker / rootless podman (cgroup delegation), git, patch, Python
 bits build --docker --architecture x86_64-el9 --defaults gcc15::opt ROOT
 ```
 
-- The host needs Python 3.8+, git, and docker, or podman run by your user
+- The host needs Python 3.8+, git, patch, and docker, or podman run by your user
   (`podman-docker` provides the `docker` command); bits adapts its container options to
   rootless podman, and `bits doctor` says which cgroup controllers to delegate. No
   compiler or `-devel` packages are needed on the host.
@@ -256,7 +257,7 @@ stops before building and lists it; `bits doctor <package>` prints each recipe's
 install hint:
 
 ```bash
-bits doctor               # this machine: Python modules, git/compiler, docker or rootless podman, disk, stores
+bits doctor               # this machine: Python modules, git/patch/compiler, docker or rootless podman, disk, stores
 bits doctor <package>     # the system requirements of that package
 ```
 

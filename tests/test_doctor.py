@@ -206,6 +206,27 @@ class TestCheckHostTool(unittest.TestCase):
         self.assertEqual(status, FAIL)
         self.assertIn("not found", detail)
 
+    def test_a_missing_tool_says_how_to_install_it(self):
+        from bits.commands.doctor.checks import install_hint
+        with patch("bits.commands.doctor.checks.sys.platform", "linux"), \
+             patch("bits.commands.doctor.checks.os.geteuid", return_value=1000), \
+             patch("bits.commands.doctor.checks.shutil.which",
+                   side_effect=lambda m: "/usr/bin/" + m if m == "apt-get" else None):
+            self.assertEqual(install_hint("c++"), "install it with: sudo apt-get install g++")
+            self.assertIn("sudo apt-get install patch", _check_host_tool("patch")[1])
+            with patch("bits.commands.doctor.checks.os.geteuid", return_value=0):
+                self.assertEqual(install_hint("git"), "install it with: apt-get install git")
+        with patch("bits.commands.doctor.checks.sys.platform", "linux"), \
+             patch("bits.commands.doctor.checks.os.geteuid", return_value=1000), \
+             patch("bits.commands.doctor.checks.shutil.which",
+                   side_effect=lambda m: "/usr/bin/" + m if m == "dnf" else None):
+            self.assertEqual(install_hint("c++"), "install it with: sudo dnf install gcc-c++")
+        with patch("bits.commands.doctor.checks.sys.platform", "linux"), \
+             patch("bits.commands.doctor.checks.shutil.which", return_value=None):
+            self.assertIn("a C++ compiler with the system's package manager", install_hint("c++"))
+        with patch("bits.commands.doctor.checks.sys.platform", "darwin"):
+            self.assertIn("xcode-select --install", install_hint("git"))
+
 
 # ── _check_compiler ────────────────────────────────────────────────────────────
 
@@ -218,17 +239,14 @@ class TestCheckCompiler(unittest.TestCase):
     def test_fail_when_no_compiler_on_path(self):
         # Patch the underlying 'which' calls inside _check_compiler so every
         # compiler probe reports not found.
-        with patch("bits.commands.doctor.checks.getstatusoutput", return_value=(127, "not found")):
+        with patch("bits.commands.doctor.checks.shutil.which", return_value=None):
             status, detail = _check_compiler()
         self.assertEqual(status, FAIL)
         self.assertIn("compiler", detail.lower())
+        self.assertIn("install", detail)
 
     def test_pass_when_compiler_found(self):
-        def mock_gso(cmd):
-            if "which" in cmd:
-                return (0, "/usr/bin/c++")
-            return (1, "")
-        with patch("bits.commands.doctor.checks.getstatusoutput", side_effect=mock_gso):
+        with patch("bits.commands.doctor.checks.shutil.which", return_value="/usr/bin/c++"):
             status, detail = _check_compiler()
         self.assertEqual(status, PASS)
         self.assertIn("/usr/bin/c++", detail)
