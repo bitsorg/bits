@@ -3,7 +3,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 
-BITSDIR="$(dirname "$0")"
+# The directory of the script itself: pipx and uv put a symbolic link to it on PATH.
+BITS_SELF_PATH="$0"
+while [[ -L "$BITS_SELF_PATH" ]]; do
+  BITS_LINK="$(readlink "$BITS_SELF_PATH")"
+  [[ "$BITS_LINK" == /* ]] || BITS_LINK="$(dirname "$BITS_SELF_PATH")/$BITS_LINK"
+  BITS_SELF_PATH="$BITS_LINK"
+done
+BITSDIR="$(dirname "$BITS_SELF_PATH")"
 
 # Where the Python package is: under src/ in a checkout, beside bits when installed.
 BITS_PYDIR="$BITSDIR"
