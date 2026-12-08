@@ -40,12 +40,18 @@ _ERROR_PATTERNS = re.compile(
     r"recipe for target|"
     r"Could NOT find|"                # cmake find_package failure reason
     r"missing: |"                     # cmake "(missing: VAR ...)" detail
-    r"Configuring incomplete"         # cmake configure summary
+    r"Configuring incomplete|"        # cmake configure summary
+    r"^(?-i:FAILED): |"               # ninja: the target that failed
+    r"error\[E[0-9]+\]|"              # rustc
+    r"Segmentation fault|"
+    r"No space left on device|"
+    r"Assertion .* failed"            # C assert()
     r")"
 )
 
 
 LOG_TAIL_BYTES = 16 << 20   # what a failure's report reads of a build log, at most
+CMAKE_MESSAGE_LINES = 5     # lines of a CMake Error's message kept in the excerpt, at most
 
 
 def _log_tail(log_path, max_bytes=None):
@@ -66,9 +72,10 @@ def _extract_error_excerpt(log_path, max_match=15, tail=12, scan_limit=20000):
   """Return a short, high-signal excerpt from a build log to speed up triage.
 
   Collects the last `max_match` lines matching known error patterns (scanning
-  only the final `scan_limit` lines, since the proximate cause is near the end)
-  plus the final `tail` lines (the actual failure point). Best-effort only:
-  returns "" if the log is missing/empty/unreadable and never raises.
+  only the final `scan_limit` lines, since the proximate cause is near the end),
+  each `CMake Error` with the first indented lines of its message, plus the final
+  `tail` lines (the actual failure point). Best-effort only: returns "" if the
+  log is missing/empty/unreadable and never raises.
   """
   try:
     lines = _log_tail(log_path)
@@ -78,11 +85,14 @@ def _extract_error_excerpt(log_path, max_match=15, tail=12, scan_limit=20000):
     return ""
   window = lines[-scan_limit:]
   matched = []
+  message_left = 0
   for ln in window:
-    if _ERROR_PATTERNS.search(ln):
-      s = ln.rstrip("\n")
+    s = ln.rstrip("\n")
+    message_line = message_left > 0 and s[:1] in (" ", "\t") and bool(s.strip())
+    if _ERROR_PATTERNS.search(ln) or message_line:
       if not matched or matched[-1] != s:  # drop consecutive duplicates
         matched.append(s)
+    message_left = message_left - 1 if message_line else (CMAKE_MESSAGE_LINES if "CMake Error" in s else 0)
   matched = matched[-max_match:]
   tail_lines = [ln.rstrip("\n") for ln in lines[-tail:]]
   out = []
