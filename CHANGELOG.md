@@ -1,6 +1,9 @@
 Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[Feature]**, **[Fix]**, **[Improvement]**, **[Change]**.
 
 ---
+# Unreleased
+- **[Change]** Packaging: bits is published on PyPI as `build-bits` (`pipx install build-bits`; the name `bits` is another project's), by the release workflow when a GitHub release is published. Its licence is given by its classifier, GPLv3 or later (the package's metadata held the whole licence text, a form setuptools drops in 2027); `LICENSE.md` is still in the package. The release workflow's unfinished Homebrew step is removed, and building bits asks for setuptools 61 or later (the first that reads `pyproject.toml`'s `[project]`).
+
 # 0.8.0 — 2026-12-08
 ## Code reorganisation
 
