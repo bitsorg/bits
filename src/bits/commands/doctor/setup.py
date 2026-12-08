@@ -20,6 +20,7 @@ from bits.commands.doctor.checks import (
   PASS, FAIL, WARN, SKIP, _check_compiler, check_read_store,
   _check_disk_space, _check_host_tool, _check_store)
 from bits import site
+from bits.install_hint import pip_install_hint
 
 # (import name, pip name). yaml/requests/jinja2 are imported at startup, so bits
 # cannot even reach doctor without them; listed for completeness.
@@ -41,13 +42,6 @@ def _run(cmd, timeout=30, stdout_only=False):
     return 127, str(exc)
 
 
-def _pip_hint(names):
-  if os.geteuid() == 0:
-    return ("run bits as your own user (not sudo) and install there with: "
-            "python3 -m pip install --user %s" % " ".join(names))
-  return "install with: %s -m pip install --user %s" % (sys.executable, " ".join(names))
-
-
 def check_python():
   v = "%d.%d.%d" % sys.version_info[:3]
   if sys.version_info < (3, 8):
@@ -60,16 +54,15 @@ def check_modules(modules, missing_status):
   if not missing:
     return PASS, "all present: %s" % ", ".join(mod for mod, _ in modules)
   return missing_status, "missing for %s: %s; %s" % (
-      sys.executable, ", ".join(missing), _pip_hint(missing))
+      sys.executable, ", ".join(missing), pip_install_hint(missing))
 
 
 def check_qrcode():
   """qrcode draws the QR code of bits login and approvals; without it they show the link."""
   if importlib.util.find_spec("qrcode") is not None:
     return PASS, "present: qrcode"
-  return WARN, ("missing for %s: qrcode (optional: the link works without it); install into "
-                "that Python, e.g. apt install python3-qrcode for a Debian/Ubuntu system Python, "
-                "else pip install qrcode" % sys.executable)
+  return WARN, ("missing for %s: qrcode (optional: the link works without it); %s"
+                % (sys.executable, pip_install_hint(["qrcode"])))
 
 
 def check_site():
@@ -201,7 +194,7 @@ def check_s3_store(url, args, label):
                   "AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, --s3-access-key/"
                   "--s3-secret-key or ~/.bits/s3keys for all" % (url, key, key, bucket))
   if importlib.util.find_spec("boto3") is None:
-    return FAIL, "%s: boto3 missing; %s" % (url, _pip_hint(["boto3"]))
+    return FAIL, "%s: boto3 missing; %s" % (url, pip_install_hint(["boto3"]))
   try:
     # Short timeouts and a single retry: this is a check, not a transfer.
     s3_client(settings, connect_timeout=10, read_timeout=10,

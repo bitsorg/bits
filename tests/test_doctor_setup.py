@@ -11,7 +11,10 @@ class ModulesTest(unittest.TestCase):
   def test_missing_module_gives_pip_hint_for_this_python(self):
     with patch("bits.commands.doctor.setup.importlib.util.find_spec",
                side_effect=lambda m: None if m == "boto3" else object()), \
-         patch("bits.commands.doctor.setup.os.geteuid", return_value=1000):
+         patch("bits.install_hint.os.geteuid", return_value=1000), \
+         patch("bits.install_hint.sys.base_prefix", ds.sys.prefix), \
+         patch("bits.install_hint.os.path.isfile", return_value=False), \
+         patch("bits.install_hint.os.path.isdir", return_value=False):
       status, detail = ds.check_modules(ds._B3_MODULES, FAIL)
     self.assertEqual(status, FAIL)
     self.assertIn("boto3", detail)
@@ -26,7 +29,7 @@ class ModulesTest(unittest.TestCase):
     with patch("bits.commands.doctor.setup.importlib.util.find_spec", return_value=None):
       status, detail = ds.check_qrcode()
     self.assertEqual(status, WARN)
-    self.assertIn("python3-qrcode", detail)
+    self.assertIn("qrcode (optional", detail)
     with patch("bits.commands.doctor.setup.importlib.util.find_spec", return_value=object()):
       self.assertEqual(ds.check_qrcode()[0], PASS)
 
@@ -101,8 +104,11 @@ class S3StoreTest(unittest.TestCase):
 
 class RootHintTest(unittest.TestCase):
   def test_pip_hint_under_sudo_says_not_root(self):
-    with patch("bits.commands.doctor.setup.os.geteuid", return_value=0):
-      self.assertIn("not sudo", ds._pip_hint(["boto3"]))
+    with patch("bits.install_hint.os.geteuid", return_value=0), \
+         patch("bits.install_hint.sys.base_prefix", ds.sys.prefix), \
+         patch("bits.install_hint.os.path.isfile", return_value=False), \
+         patch("bits.install_hint.os.path.isdir", return_value=False):
+      self.assertIn("not sudo", ds.pip_install_hint(["boto3"]))
 
 
 class S3cmdStoreTest(unittest.TestCase):

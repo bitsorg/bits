@@ -9,7 +9,6 @@
 import atexit
 import logging
 import os
-import shlex
 import sys
 import time
 import traceback
@@ -19,21 +18,33 @@ def _missing_module(exc):
   """Exit with how to install bits' Python requirements: a module missing here
   stops every sub-command, doctor too, before it can say so itself."""
   mod = (exc.name or "").split(".")[0]
+  pip = {"yaml": "pyyaml"}.get(mod, mod)
   from bits.paths import bits_dir
+  from bits.install_hint import pip_install_hint
   req = os.path.join(bits_dir(), "requirements.txt")
-  try:
+  try:                                        # a checkout
     with open(req) as f:
-      wanted = f.read().split()
-  except OSError:
-    wanted = []
-  if {"yaml": "pyyaml"}.get(mod, mod) not in wanted:   # not one of ours: as before
+      wanted, args = f.read().split(), ["-r", req]
+  except OSError:                             # installed: its requirements are its metadata
+    wanted = _installed_requirements()
+    args = wanted or [pip]                    # all of them: one run says what is missing
+  if pip not in wanted:                       # not one of ours: as before
     raise exc
-  py = shlex.quote(sys.executable or "python3")
-  user = "" if sys.prefix != sys.base_prefix or sys.flags.no_user_site else " --user"
-  sys.exit("bits: Python module '%s' is missing for %s. As the user that runs bits, "
-           "install its requirements with:\n  %s -m pip install%s -r %s\n"
-           "(no pip: install python3-pip with the system's package manager), then run: bits doctor"
-           % (mod, py, py, user, shlex.quote(req)))
+  sys.exit("bits: Python module '%s' is missing for %s; %s. Then run: bits doctor"
+           % (mod, sys.executable or "python3", pip_install_hint(args)))
+
+
+def _installed_requirements():
+  """The names of the installed bits' requirements (pyyaml, requests, ...); [] if not known."""
+  import re
+  from importlib import metadata
+  from bits.install_hint import DIST
+  try:
+    names = metadata.requires(DIST) or ()
+  except metadata.PackageNotFoundError:
+    return []
+  return [re.split(r"[ ;<>=!~\[]", r, maxsplit=1)[0].lower() for r in names
+          if "extra" not in r.partition(";")[2]]      # not the docs' and tests' extras
 
 
 # Internal

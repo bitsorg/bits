@@ -77,6 +77,14 @@ With no package, `bits doctor` checks that this machine is set up to run bits: P
 
 See: [bits doctor](REFERENCE.md#bits-doctor), [Building natively: what to install](USERGUIDE.md#building-natively-what-to-install), [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [bits doctor](REFERENCE.md#bits-doctor).
 
+### bits says a Python module is missing. How do I install it?
+
+Also asked as: *ModuleNotFoundError: No module named 'yaml'*
+
+Run what bits prints: it fits how bits was installed. With pipx, `pipx reinstall build-bits` (with uv, `uv tool upgrade --reinstall build-bits`) installs its requirements again. In a virtual environment (a checkout's `.venv`, say), install them with that environment's pip, `python -m pip install -r requirements.txt` in a checkout. A Python the system manages (Ubuntu 24.04, Debian 12) refuses `pip install`, also with `--user`: install the module's system package (`apt install python3-qrcode`, say), or bits with pipx or in a virtual environment. Then run `bits doctor`.
+
+See: [Installation](https://github.com/bitsorg/bits#installation), [bits doctor](REFERENCE.md#bits-doctor).
+
 ### Build stops before starting and complains about a missing system requirement
 
 When a recipe's system requirement is missing, bits stops before building and lists it. Run `bits doctor <package>` to see that package's system requirements with each recipe's install hint, and install the native packages listed in the guide for your platform. Building with `--docker` avoids the need for host `-devel` packages.
