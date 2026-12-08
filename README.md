@@ -28,7 +28,14 @@ It installs `bits`, `bitsBuild` and `aliBuild`. `pipx upgrade build-bits` update
 environment shared with other packages: its Python package is `bits`, as is that of
 PyPI's `bits`.
 
-To follow the development, or to change bits, run it from a checkout instead:
+From the sources on GitHub, not bits' PyPI release (a release's source archive from 0.8.1 on):
+
+```bash
+pipx install git+https://github.com/bitsorg/bits.git@0.8.1   # a tag, branch or commit
+pipx install https://github.com/bitsorg/bits/archive/refs/tags/0.8.1.tar.gz   # a release's source archive
+```
+
+To follow the development, or to change bits, run it from a git checkout instead:
 
 ```bash
 git clone https://github.com/bitsorg/bits.git

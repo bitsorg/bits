@@ -26,8 +26,8 @@ pipx install build-bits
 ```
 
 ([pipx](https://pipx.pypa.io/) installs a Python command in an environment of its own;
-`uv tool install build-bits` does the same.) To run bits from a checkout instead, see the
-[README](https://github.com/bitsorg/bits#installation).
+`uv tool install build-bits` does the same.) To install it from the sources, or run it
+from a git checkout, see the [README](https://github.com/bitsorg/bits#installation).
 
 ## 2. Check the machine
 

@@ -311,7 +311,14 @@ This installs `bits`, `bitsBuild` and `aliBuild` with an environment of their ow
 with `pip install` into an environment shared with other packages: bits' Python package
 is `bits`, as is that of PyPI's `bits`, another project.
 
-From a checkout, to follow the development or change bits:
+From the sources on GitHub, not bits' PyPI release (a release's source archive from 0.8.1 on):
+
+```bash
+pipx install git+https://github.com/bitsorg/bits.git@0.8.1   # a tag, branch or commit
+pipx install https://github.com/bitsorg/bits/archive/refs/tags/0.8.1.tar.gz   # a release's source archive
+```
+
+From a git checkout, to follow the development or change bits:
 
 ```bash
 git clone https://github.com/bitsorg/bits.git
