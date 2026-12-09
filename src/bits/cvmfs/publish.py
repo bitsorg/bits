@@ -18,6 +18,7 @@ import glob
 import json
 import os
 import re
+import atexit
 import shutil
 import subprocess
 import sys
@@ -1956,6 +1957,20 @@ def stage_tar(repo, tar_path, path, job_id, stratum0_url,
   return prefix, catalog
 
 
+def _scratch_dir():
+  """Where a publish run keeps its tars: <work dir>/tmp, else a directory of this
+  run alone, removed at exit. Never a fixed name in /tmp, which another user of
+  the host could own, and with it what is about to be published."""
+  work = os.environ.get("BITS_WORK_DIR")
+  if work:
+    path = os.path.join(work, "tmp")
+    os.makedirs(path, exist_ok=True)
+    return path
+  path = tempfile.mkdtemp(prefix="bits-publish-")
+  atexit.register(shutil.rmtree, path, ignore_errors=True)
+  return path
+
+
 def main(argv=None, token=None):
   ap = argparse.ArgumentParser(prog="bits cvmfs publish")
   ap.add_argument("--fingerprint", default="",
@@ -2093,9 +2108,7 @@ def main(argv=None, token=None):
            "replace_on_conflict": a.replace_on_conflict,
            "publish_path": a.publish_path, "direct_s3": a.direct_s3,
            "object_list": a.object_list, "prewarm": a.prewarm,
-           "submit": not a.dry_run,
-           "tmp_dir": os.path.join(os.environ.get("BITS_WORK_DIR", "/tmp"), "tmp")}
-    os.makedirs(ctx["tmp_dir"], exist_ok=True)
+           "submit": not a.dry_run, "tmp_dir": _scratch_dir()}
     for tar, jid in zip(a.tar, publish_overlay_tars(ctx, a.tar)):
       print("published overlay %s -> %s" % (tar, jid))
     return 0
@@ -2139,9 +2152,7 @@ def main(argv=None, token=None):
          "require_signed_installed": a.require_signed_installed
                                      and not (templates or {}).get("day"),
          "dated": bool((templates or {}).get("day")),
-         "submit": not a.dry_run, "tmp_dir": os.path.join(
-             os.environ.get("BITS_WORK_DIR", "/tmp"), "tmp")}
-  os.makedirs(ctx["tmp_dir"], exist_ok=True)
+         "submit": not a.dry_run, "tmp_dir": _scratch_dir()}
   if a.trust_manifest != "none":   # what the signed manifests certify overrides the file's
     ctx["signed"] = signed_index(a.store, os.path.dirname(os.path.abspath(a.tars_root)),
                                  sorted({p.get("effective_architecture") or a.arch

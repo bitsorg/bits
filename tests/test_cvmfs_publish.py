@@ -2483,3 +2483,26 @@ class JobIdBaseTest(unittest.TestCase):
         self.assertTrue(all(b.startswith("local-") for b in seen[:2]), seen)
         self.assertNotEqual(seen[0], seen[1])
         self.assertEqual(seen[2], "99")
+
+
+class TestScratchDir(unittest.TestCase):
+    """Where a publish run keeps its tars (_scratch_dir)."""
+
+    def test_under_the_work_dir(self):
+        from unittest import mock
+        import bits.cvmfs.publish as cp
+        with tempfile.TemporaryDirectory() as work, mock.patch.dict(os.environ, {"BITS_WORK_DIR": work}):
+            self.assertEqual(cp._scratch_dir(), os.path.join(work, "tmp"))
+            self.assertTrue(os.path.isdir(os.path.join(work, "tmp")))
+
+    def test_without_a_work_dir_it_is_this_run_s_own(self):
+        from unittest import mock
+        import bits.cvmfs.publish as cp
+        env = {k: v for k, v in os.environ.items() if k != "BITS_WORK_DIR"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch("atexit.register") as at_exit:
+            first, second = cp._scratch_dir(), cp._scratch_dir()
+        self.addCleanup(shutil.rmtree, first, True)
+        self.addCleanup(shutil.rmtree, second, True)
+        self.assertNotEqual(first, second)                       # not a fixed name
+        self.assertEqual(os.stat(first).st_mode & 0o777, 0o700)  # nobody else's
+        self.assertEqual(at_exit.call_args[0][:2], (shutil.rmtree, second))
