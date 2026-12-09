@@ -111,7 +111,8 @@ def monitor_progress(popen, printer=debug, timeout=None):
   return popen.returncode
 
 
-BASH = "bash" if getstatusoutput("/bin/bash --version")[0] else "/bin/bash"
+# Looked up, not run: importing this module must not start a process.
+BASH = "/bin/bash" if os.access("/bin/bash", os.X_OK) else "bash"
 
 
 class DockerRunner:

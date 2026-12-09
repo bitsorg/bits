@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Assuming you are using the mock library to ... mock things
+import subprocess
+import sys
 from unittest import mock
 
 from bits.cmd import execute, DockerRunner
@@ -95,6 +97,17 @@ class CmdTestCase(unittest.TestCase):
             mock_getoutput.assert_not_called()
             getstatusoutput_docker("echo test")
             mock_getstatusoutput.assert_called_with("env SEMICOLON_VAR='value1;value2;value3' /bin/bash -c 'echo test'", cwd=None, env=mock.ANY)
+
+
+class ImportTest(unittest.TestCase):
+    def test_importing_starts_no_process(self):
+        # bits itself is imported first: in a checkout it asks git for its version.
+        code = ("import bits, subprocess, sys\n"
+                "assert 'bits.cmd' not in sys.modules\n"
+                "def refuse(*a, **k): raise SystemExit('a process was started')\n"
+                "subprocess.Popen = refuse\n"
+                "import bits.cmd\n")
+        self.assertEqual(subprocess.run([sys.executable, "-c", code]).returncode, 0)
 
 
 if __name__ == '__main__':
