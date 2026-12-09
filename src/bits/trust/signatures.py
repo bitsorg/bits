@@ -520,6 +520,8 @@ def _verified_entries(manifest_path, sig_path, dirs, accept_groups, now):
   except Exception:
     # A signed manifest that is not JSON certifies nothing.
     return None, []
+  if not isinstance(data, dict):         # nor one that is JSON, but not a manifest
+    return None, []
   if is_expired(data, now):
     return None, []
   if not data.get("expires") and manifest_path not in _NO_EXPIRY_WARNED:
@@ -539,7 +541,10 @@ def _verified_entries(manifest_path, sig_path, dirs, accept_groups, now):
   # authorised for (policy file opt-in; absent = no restriction).
   policy = load_key_policy(dirs)
   entries, denied = [], {}
-  for e in data.get("packages", []):
+  packages = data.get("packages")
+  for e in packages if isinstance(packages, list) else []:
+    if not isinstance(e, dict) or not isinstance(e.get("group"), (str, type(None))):
+      continue
     if not accepts_group(e.get("group"), accept_groups):
       continue
     if key_authorized(kid, e.get("group"), policy):

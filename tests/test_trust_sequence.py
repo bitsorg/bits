@@ -147,3 +147,34 @@ class SequenceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignedButNotAManifest(unittest.TestCase):
+    """Signed JSON of another shape certifies nothing; it does not stop bits."""
+    setUp = SequenceTest.setUp
+
+    def signed(self, name, doc):
+        path = os.path.join(self.tmp, name)
+        raw = json.dumps(doc).encode()
+        with open(path, "wb") as fh:
+            fh.write(raw)
+        trust.write_atomic(path + ".sig", json.dumps(trust.sign_bytes(raw, self.priv)))
+        return path
+
+    def test_a_list_or_a_string_is_not_trusted(self):
+        for doc in ([1, 2], "text", 7, None):
+            self.assertEqual(trust.trusted_index(self.signed("odd.json", doc)), (None, {}))
+
+    def test_entries_that_are_not_objects_are_passed_over(self):
+        good = {"hash": "h1", "tarball_sha256": "sha256:h1", "effective_architecture": "el9"}
+        for packages, kept in (([good, "text", 3, None], {"h1": "sha256:h1"}), ("text", {}), ({"a": 1}, {})):
+            path = self.signed("mixed.json", {"expires": "2999-01-01T00:00:00Z", "packages": packages})
+            self.assertEqual(trust.trusted_index(path)[1], kept)
+
+    def test_a_group_that_is_not_a_name_is_passed_over(self):
+        with open(os.path.join(os.environ["BITS_TRUST_KEYS"], "key-policy.json"), "w") as fh:
+            fh.write('{"default": []}\n')
+        entry = {"hash": "h1", "tarball_sha256": "sha256:h1", "effective_architecture": "el9"}
+        for group in (["lcg"], {"a": 1}, 5):
+            path = self.signed("group.json", {"packages": [dict(entry, group=group)]})
+            self.assertEqual(trust.trusted_index(path)[1], {})
