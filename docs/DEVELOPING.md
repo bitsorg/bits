@@ -150,10 +150,10 @@ A selection of the main test files (`tests/` holds over 100):
 
 ### Workflow
 
-- Open an issue at `https://github.com/bitsorg/bits/issues` before starting non-trivial work so effort isn't duplicated.
-- Fork the repository, create a feature branch from `main`, and open a pull request when ready.
+- Before starting, open an issue at `https://github.com/bitsorg/bits/issues` describing the problem you are trying to solve, so effort isn't duplicated and the change has its reason on record.
+- Fork the repository, create a feature branch from `dev`, and open a pull request against `dev` that references the issue when ready.
 - All tests must pass (`tox -e py3XX` on Linux, `tox -e darwin` on macOS) before a PR is merged.
-- The main development branch is `main`; do not target `stable` or release branches directly.
+- The development branch is `dev`; `main` is the latest working version and is only moved forward to `dev` (see [CONTRIBUTING](https://github.com/bitsorg/bits/blob/main/CONTRIBUTING.md)).
 
 ### Code style
 
