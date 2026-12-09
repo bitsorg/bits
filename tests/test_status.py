@@ -218,6 +218,64 @@ class TestPrepareHashInputs(unittest.TestCase):
         self._prepare(spec)
         self.assertEqual(spec["commit_hash"], "v1.0")
 
+    # One commit under three names: a branch, a lightweight tag and an annotated one
+    # (whose refs/tags/<name> is the tag object, its commit under <name>^{}).
+    _REFS = {"refs/heads/LCG_110": "c0" * 20, "refs/tags/LCG_110d": "c0" * 20,
+             "refs/tags/LCG_110e": "f6" * 20, "refs/tags/LCG_110e^{}": "c0" * 20}
+
+    def _provider_and_view(self, name, provider=True):
+        pool = _make_spec(pkg="lcg.bits", version="1", tag=name)
+        pool["scm_refs"] = dict(self._REFS)
+        if provider:
+            pool["provides_repository"] = True
+        view = _make_spec(pkg="lcg-view", version="LCG_110d", tag="LCG_110d")
+        del view["source"]
+        view["requires"] = ["lcg.bits"]
+        specs = {"lcg.bits": pool, "lcg-view": view}
+        for p in ("lcg.bits", "lcg-view"):
+            for k in ("remote_revision_hash", "local_revision_hash", "hash"):
+                specs[p].pop(k, None)
+            self._prepare(specs[p], specs)
+            store_hashes(p, specs, consider_relocation=False)
+            specs[p]["hash"] = specs[p]["remote_revision_hash"]
+        return pool, view
+
+    def test_provider_is_its_commit_under_a_branch_or_a_tag(self):
+        """A release's tag gives what requires the provider the hashes of the branch."""
+        by_branch = self._provider_and_view("LCG_110")
+        self.assertEqual(by_branch[0]["commit_hash"], "c0" * 20)
+        for name in ("LCG_110d", "LCG_110e"):
+            pool, view = self._provider_and_view(name)
+            self.assertEqual(pool["commit_hash"], "c0" * 20, name)
+            self.assertEqual(view["hash"], by_branch[1]["hash"], name)
+
+        # and it is the commit that is hashed: another one gives another hash
+        moved = dict(self._REFS, **{"refs/heads/LCG_110": "d1" * 20})
+        with patch.object(TestPrepareHashInputs, "_REFS", moved):
+            self.assertNotEqual(self._provider_and_view("LCG_110")[1]["hash"], by_branch[1]["hash"])
+
+    def test_provider_named_by_a_commit_keeps_it(self):
+        with patch("bits.build.run.warning") as warn:
+            self.assertEqual(self._provider_and_view("ab" * 20)[0]["commit_hash"], "ab" * 20)
+            self.assertEqual(self._provider_and_view("LCG_110d")[0]["commit_hash"], "c0" * 20)
+        warn.assert_not_called()
+
+    def test_provider_whose_name_is_not_among_the_refs_warns(self):
+        """Refs not listed (offline, a stale mirror): hashed by name, and said so."""
+        for refs in ({}, self._REFS):
+            with patch.object(TestPrepareHashInputs, "_REFS", refs), \
+                 patch("bits.build.run.warning") as warn:
+                self.assertEqual(self._provider_and_view("LCG_112")[0]["commit_hash"], "LCG_112")
+            warn.assert_called_once()
+            self.assertIn("not among the refs", warn.call_args[0][0])
+
+    def test_package_built_from_a_tag_keeps_the_tag_name(self):
+        """Only providers: every other package's hash has its tag's name in it."""
+        for name in ("LCG_110d", "LCG_110e"):
+            self.assertEqual(self._provider_and_view(name, provider=False)[0]["commit_hash"], name)
+        self.assertNotEqual(self._provider_and_view("LCG_110d", provider=False)[1]["hash"],
+                            self._provider_and_view("LCG_110", provider=False)[1]["hash"])
+
     def test_no_source_sets_zero(self):
         spec = _make_spec()
         del spec["source"]

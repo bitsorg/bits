@@ -170,6 +170,16 @@ def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
     # hash, so we use it directly. A development package then takes its
     # commit from the checkout (devel).
     spec["commit_hash"] = spec["scm_refs"].get("refs/heads/" + spec["tag"], spec["tag"])
+
+    # A provider is the commit its branch or tag resolves to: under a tag it hashes as
+    # the branch at that commit does, so a release reuses the nightly's builds.
+    if spec.get("provides_repository"):
+      _refs, _name = spec["scm_refs"], spec["tag"]
+      spec["commit_hash"] = (_refs.get("refs/heads/" + _name) or _refs.get("refs/tags/%s^{}" % _name)
+                             or _refs.get("refs/tags/" + _name) or _name)
+      if spec["commit_hash"] == _name and _name != "HEAD" and not re.fullmatch("[0-9a-fA-F]{7,64}", _name):
+        warning("%s: '%s' is not among the refs of %s, so it is hashed by that name: what requires "
+                "it will not match the builds that resolved it", spec["package"], _name, spec["source"])
     if spec.get("is_devel_pkg") and devel is not None:
       devel(spec)
 
