@@ -89,7 +89,7 @@ class TestProvenanceRecord(unittest.TestCase):
     OLD_KEYS = ("comment", "bits_version", "dist", "architecture",
                 "defaults", "package", "dependencies")
     NEW_KEYS = ("build_id", "abi_tag", "reuse_policy", "provenance", "repro",
-                "cvmfs_layout")
+                "cvmfs_layout", "hash_inputs", "recipe_source")
 
     def setUp(self):
         p = patch.dict(os.environ)       # what bits sets in os.environ ends with the test

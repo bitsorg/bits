@@ -206,6 +206,9 @@ def create_provenance_info(package, specs, args):
       "defaults": args.defaults,
     },
     "package": spec_info(specs[package]),
+    # What went into the hash, and where the recipe came from: for `bits status --why`.
+    "hash_inputs": specs[package].get("hash_inputs"),
+    "recipe_source": specs[package].get("recipe_source"),
     "dependencies": {
       "direct": {
         "build": dependency_list("build_requires"),
