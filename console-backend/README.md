@@ -43,7 +43,8 @@ uses only the public functions of those modules (no `_private` helpers).
 
 ## Run / test (dev)
 
-    # from bits/console-backend, with the bits package (../src) on the path:
+    # from bits/console-backend, with the bits package (../src) on the path
+    # (the tests' own dependency: pip install '.[test]'):
     PYTHONPATH=.:../src python3 -m unittest discover -s tests
     PYTHONPATH=.:../src uvicorn console_backend.main:app --port 8080   # /healthz
 

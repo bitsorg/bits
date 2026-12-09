@@ -21,6 +21,10 @@ dependencies = [
     # bits' site configuration (site.py) reads YAML.
     "pyyaml",
 ]
+
+[project.optional-dependencies]
+# What the tests need besides: a software passkey.
+test = ["soft-webauthn==0.1.4"]
 # The bits package comes from the bits checkout this lives in (the commit bits-console
 # pins as a submodule): the backend is part of bits, not released on its own.
 
