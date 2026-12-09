@@ -73,8 +73,10 @@ def _load_trusted_index(src, work_dir, accept_groups, fetched=None):
     # A broken trust setup, not a missing manifest: it must stop the build.
     raise
   except Exception as exc:
-    warning("--require-signed-reuse: could not fetch/verify %s (%s); those "
-            "entries will not be reused.", src, exc)
+    # Not there (404): the caller warns, unless the name was only guessed.
+    say = debug if isinstance(exc, FileNotFoundError) else warning
+    say("--require-signed-reuse: could not fetch/verify %s (%s); those "
+        "entries will not be reused.", src, exc)
     return None, {}
 
 

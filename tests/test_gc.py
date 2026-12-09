@@ -263,6 +263,27 @@ class TestLocalizeManifest(unittest.TestCase):
                    side_effect=AssertionError("the cached copy was verified")):
             self.assertEqual(build_trust._load_trusted_index(url, self.tmp, None), (None, {}))
 
+    def test_an_absent_manifest_is_left_to_the_caller_to_report(self):
+        """A 404 is not warned of here: the name may be a guess (-shared), and the
+        caller warns of one the user named. Any other failure is."""
+        from unittest.mock import patch
+        url = "https://s3.example/MANIFESTS/common-manifest-shared.json"
+        import urllib.error
+        import bits.build.download as dl
+
+        def answers(missing):            # a store where *missing* is a 404, the rest is there
+            def urlopen(req, timeout=None):
+                if req.full_url == missing:
+                    raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+                raise urllib.error.HTTPError(req.full_url, 304, "Not Modified", {}, None)
+            return urlopen
+        for missing, warned in ((url, False), (url + ".sig", True)):   # absent; there, unsigned
+            dl._SIGNED.clear()
+            with patch("bits.build.download.urlopen", side_effect=answers(missing)), \
+                 patch("bits.build.trusted_reuse.warning") as warn:
+                self.assertEqual(build_trust._load_trusted_index(url, self.tmp, None), (None, {}))
+                self.assertEqual(warn.called, warned, missing)
+
     def test_local_path_passes_through(self):
         p = os.path.join(self.tmp, "common-manifest-shared.json")
         open(p, "w").close()

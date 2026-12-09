@@ -232,7 +232,7 @@ def _http_get(url, headers, timeout=60):
   except HTTPError as e:
     if e.code == 304:
       return 304, None, headers.get("If-None-Match")
-    raise OSError("HTTP %s for %s" % (e.code, url))
+    raise (FileNotFoundError if e.code == 404 else OSError)("HTTP %s for %s" % (e.code, url))
   except (URLError, ValueError, HTTPException) as e:   # (a truncated body too)
     raise OSError("could not fetch %s: %s" % (url, e))
 
@@ -305,7 +305,10 @@ def fetch_signed_manifest(src, dest_dir, work_dir=None):
     try:
       # (Re-signed in between, the pair does not match: it fails closed.)
       got = fetch_current(src, dest_dir, name, work_dir)
-      fetch_current(src + ".sig", dest_dir, name + ".sig", work_dir)
+      try:
+        fetch_current(src + ".sig", dest_dir, name + ".sig", work_dir)
+      except FileNotFoundError as exc:     # the manifest is there: unsigned, not absent
+        raise OSError(str(exc))
     except OSError as exc:
       got = exc
     _SIGNED[key] = got
