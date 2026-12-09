@@ -195,3 +195,16 @@ class MalformedUrlTest(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class GitUrlParameters(unittest.TestCase):
+  """The parameters of a git source URL (parse_url, parse_git_url)."""
+
+  def test_a_value_may_hold_an_equals_sign_and_amp_is_an_ampersand(self):
+    _, _, args = dl.parse_url("git://example.org/x?obj=a=b/t&amp;export=e")
+    self.assertEqual((args["obj"], args["export"]), ("a=b/t", "e"))
+
+  def test_a_parameter_without_its_value_is_a_malformed_url(self):
+    for url in ("git://example.org/x?obj", "git://example.org/x?obj=m/t&output"):
+      with self.assertRaises(dl.MalformedUrl):
+        dl.parse_git_url(url)

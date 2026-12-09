@@ -384,6 +384,8 @@ def download_git(source, dest, work_dir):
 def parse_git_url(url):
   protocol, gitroot, args = parse_url(url, requested_kind="git",
                                      defaults={"obj": "master/HEAD"})
+  if any(not isinstance(args.get(k, ""), str) for k in ("obj", "export", "output", "filter")):
+    raise MalformedUrl(url)                # e.g. "?obj" with no value
   parts = args["obj"].rsplit("/", 1)
   if len(parts) != 2:
     parts += ["HEAD"]
@@ -438,10 +440,10 @@ def parse_url(url, requested_kind=None, defaults={}, required=[]):
     raise MalformedUrl(url)
   if delivery_protocol:
     protocol = delivery_protocol.strip("+")
-  arguments.replace("&amp;", "&")
+  arguments = arguments.replace("&amp;", "&")
   args = list(defaults.items())
   parsed_args = re.split("&", arguments)
-  parsed_args = [x.split("=") for x in parsed_args]
+  parsed_args = [x.split("=", 1) for x in parsed_args]     # a value may hold "="
   parsed_args = [(len(x) != 2 and [x[0], True]) or x for x in parsed_args]
   args.extend(parsed_args)
   args_dict = dict(args)
