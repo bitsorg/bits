@@ -900,6 +900,8 @@ A checkout is reused (cache hit) when `.bits_provider_ok` already exists for the
 
 A provider's commit does **not** enter the build hash. Each package is hashed from its own inputs (recipe text, sources, patches and its dependencies' hashes), so a new provider commit rebuilds only the packages whose recipes changed (and their dependents), not every package from that repository. The provider name and commit used for each package are still recorded in the build manifest for provenance.
 
+The exception is a package that lists the provider itself in its `requires` (a list of the whole pool, such as `lcg-externals`): it depends on the provider package, which is hashed by the commit its `tag` resolves to. That commit is the same whether `tag` names a branch or a tag on it, lightweight or annotated, so as far as the provider goes a release built from a tag has the hashes of a build of the branch at that commit. A provider whose `tag` is a commit id, or a name that could not be found among the repository's refs (bits warns), is hashed by that name instead.
+
 ---
 
 # Part II — Technical Reference

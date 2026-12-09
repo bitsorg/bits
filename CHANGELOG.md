@@ -1,6 +1,9 @@
 Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[Feature]**, **[Fix]**, **[Improvement]**, **[Change]**.
 
 ---
+# Unreleased
+- **[Fix]** A repository provider (`provides_repository`) named by a tag is hashed by the commit the tag is on, as one named by a branch is by its tip: a build with `--set release=<tag>` reuses what a build of the branch at that commit made. It was hashed by the tag's name, so the packages that require the provider itself (`lcg-externals`, and what is built on it) were built again for a release, and an annotated tag gave a third hash. Providers named by a branch, and packages built from a tag, are hashed as before. A provider that is named by a tag today changes its hash once, and what requires it is built again. bits warns when a provider's branch or tag is not among the refs it could list (offline, a stale mirror): it is then hashed by name, as before.
+
 # 0.8.1 — 2026-12-08
 - **[Fix]** bits installed with pipx or `uv tool install`: `bits store`, `use`, `trace`, `login`, `view`, `overlay`, `preload` and the cvmfs inspection stopped with "No module named 'bits'". The script found itself through the symbolic link pipx and uv put on PATH, so it ran the system's `python3`; it now follows the link to its own environment.
 - **[Fix]** A release's source archive from GitHub (`archive/refs/tags/<tag>.tar.gz`) builds: it has `.git_archival.txt`, from which setuptools_scm takes the version without git. The README, user guide and FAQ say how to install bits from the sources (a tag, branch or commit, or a release's archive) and from a git checkout.
