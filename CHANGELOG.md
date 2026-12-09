@@ -1,6 +1,9 @@
 Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[Feature]**, **[Fix]**, **[Improvement]**, **[Change]**.
 
 ---
+# Unreleased
+- **[Feature]** `bits status --why PACKAGE`: why `bits build` builds a package instead of reusing an earlier build of it, beyond the reuse summary's `not found in the store`. It compares the package's hash with an earlier build's `.meta.json`, in the work directory or a deployment (`--against ROOT`, e.g. a nightly's CVMFS `Packages/`), names the input that changed (recipe, version, sources, patches, environment, `BUILD_EPOCH`, a dependency), follows a changed dependency down to where the change started and lists the commits to a recipe that changed; with `--json`, in the report's `why`. A package's `.meta.json` now records the inputs of its hash (`hash_inputs`) and its recipe's repository and commit (`recipe_source`); the hashes are unchanged.
+
 # 0.8.1 — 2026-12-08
 - **[Fix]** bits installed with pipx or `uv tool install`: `bits store`, `use`, `trace`, `login`, `view`, `overlay`, `preload` and the cvmfs inspection stopped with "No module named 'bits'". The script found itself through the symbolic link pipx and uv put on PATH, so it ran the system's `python3`; it now follows the link to its own environment.
 - **[Fix]** A release's source archive from GitHub (`archive/refs/tags/<tag>.tar.gz`) builds: it has `.git_archival.txt`, from which setuptools_scm takes the version without git. The README, user guide and FAQ say how to install bits from the sources (a tag, branch or commit, or a release's archive) and from a git checkout.

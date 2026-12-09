@@ -1435,6 +1435,8 @@ this matters when some dependencies are absent from the deployment root.
 | `--symlink-policy {strict,relaxed}` | `strict` | Strict requires the deployed `.build-hash` to match the computed remote hash; relaxed matches the package path. The signed manifest is not checked here. |
 | `--build-local PKG[,PKG...]` | _(none)_ | Exclude these packages from symlink selection. |
 | `--json` | off | Emit a machine-readable JSON report. |
+| `--why` | off | For each `PACKAGE`, say why its hash is not an earlier build's: see "Why a package is rebuilt" below. |
+| `--against ROOT` | _(none)_ | Implies `--why`: compare with the builds in `ROOT`, a deployment laid out `ROOT/ARCH/PACKAGE/VERSION` (a work directory, `--symlink-packages-from`) or `ROOT/PACKAGE/VERSION` (CVMFS `Packages/`), or one package's directory. May be repeated; the earlier ones are searched first. |
 | `--docker`, `--docker-image IMAGE`, `--docker-extra-args ARGS` | off | As for `bits build --docker`: the system packages are checked in the image, and `own_hash` packages (the toolchain) hash its container fingerprint. Use the build's image to get the hashes of a `--docker` build; without it, every package is built. |
 
 **Package states:**
@@ -1462,6 +1464,24 @@ this matters when some dependencies are absent from the deployment root.
   ]
 }
 ```
+
+**Why a package is rebuilt** (`--why`): for each `PACKAGE`, why `bits build` builds it instead of reusing an earlier build. Its hash is compared with the `.meta.json` of an earlier build: in each `--against ROOT`, then in the work directory. For each input that differs it says which; a dependency that changed is explained in turn, down to the package where the change started. When the recipe changed, the commits to it since the earlier build are listed, from git in the recipe's repository. This says more than the build's reuse summary (`rebuilt_because`, e.g. `not found in the store`): which input made the hash new.
+
+```
+$ bits status -a x86_64-el9 --defaults dev3 --against $NIGHTLY/Packages ROOT
+...
+Why:
+ROOT 6.36.00: hash 66126365f6, not a1631f8921 as in $NIGHTLY/Packages/ROOT/6.36.00-1, because:
+  - dependency hepmc3 changed
+  hepmc3 3.3.1: hash 61b341205c, not 63d7a2c236 as in $NIGHTLY/Packages/hepmc3/3.3.1-1, because:
+    - recipe changed
+      commits to its recipe since then:
+        0cf64a2 hepmc3: install the Python bindings to sitearch
+```
+
+(Illustrative: the hashes and commit are from a test.) With `--json` the explanation is the report's `why` list: per package its `hash`, the `reference` directory and its `reference_hash`, whether it is `reused`, the `reasons`, `recipe_commits` and the `dependencies` explained.
+
+Of the builds found, the one a dependent was built with is taken first, then the same version, then the newest. The inputs a hash is made of are recorded per package in `.meta.json` (`hash_inputs`) from this version of bits on; an earlier build without them is compared by version, tag, source, `BUILD_EPOCH` and its dependencies' hashes, and when those are the same its own inputs (recipe, sources, patches, environment) are named together.
 
 ---
 

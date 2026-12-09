@@ -52,9 +52,11 @@ See: [Previewing a build: --dry-run](USERGUIDE.md#previewing-a-build---dry-run),
 
 ### Understand why a package is rebuilt (or reused)
 A package is reused when its hash matches: the hash covers its recipe, sources,
-dependencies and settings.
+dependencies and settings. `bits status --why PACKAGE` says which of them
+changed since an earlier build.
 See: [How bits works](USERGUIDE.md#how-bits-works),
-[Hashing and reproducibility](REFERENCE.md#hashing-and-reproducibility).
+[Hashing and reproducibility](REFERENCE.md#hashing-and-reproducibility),
+[bits status](REFERENCE.md#bits-status).
 
 ### Build faster, or several packages at once
 See: [Building several packages at once](USERGUIDE.md#building-several-packages-at-once),

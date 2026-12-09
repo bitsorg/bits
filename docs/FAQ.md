@@ -275,7 +275,9 @@ See: [Content-addressable tarball layout](REFERENCE.md#content-addressable-tarba
 
 At the end of a build bits prints a reuse summary from the build manifest: how many packages were already installed, taken from the store and built, and the built ones by name with the reason. The same reason is stored per package in the manifest field `rebuilt_because` (for example `store tarball not certified`), when it is known.
 
-See: [25. Build Manifest](REFERENCE.md#25-build-manifest), [What is recorded](REFERENCE.md#what-is-recorded).
+To see why its hash is not the one of an earlier build, run `bits status --why PACKAGE` with the build's options, and `--against ROOT` for a deployment (e.g. a nightly's CVMFS `Packages/`). It names the input that changed (recipe, version, sources, patches, environment, `BUILD_EPOCH`, a dependency), follows a changed dependency down to where the change started, and lists the commits to a recipe that changed.
+
+See: [25. Build Manifest](REFERENCE.md#25-build-manifest), [What is recorded](REFERENCE.md#what-is-recorded), [bits status](REFERENCE.md#bits-status).
 
 ### bits builds my packages one after another, how do I build several at once?
 

@@ -250,3 +250,36 @@ def format_text(node, indent=0):
   for dep in node["dependencies"]:
     lines += format_text(dep, indent + 1)
   return lines
+
+
+def _roots(args):
+  """The directories searched for earlier builds: --against, then the work dir. For a
+  package's own directory, the tree holding it too, for its dependencies."""
+  roots = []
+  for root in args.against:
+    root = os.path.abspath(os.path.expanduser(root))
+    roots.append(root)
+    if os.path.isfile(os.path.join(root, ".meta.json")):
+      roots.append(os.path.dirname(os.path.dirname(root)))
+  if getattr(args, "symlinkPackagesFrom", None):
+    roots.append(os.path.abspath(args.symlinkPackagesFrom))
+  roots.append(os.path.abspath(args.workDir))
+  return roots
+
+
+def why(args, specs):
+  """For each package asked for, the tree saying why its hash is not an earlier
+  build's (from `bits status --why`, its hashes computed in *specs*)."""
+  roots = _roots(args)
+  explicit = {os.path.abspath(os.path.expanduser(r)) for r in args.against
+              if os.path.isfile(os.path.join(os.path.expanduser(r), ".meta.json"))}
+
+  def find(spec, want):
+    if not want:   # a package's own directory, for the package it holds
+      for d in explicit:
+        meta = read_meta(os.path.join(d, ".meta.json")) or {}
+        if (meta.get("package") or {}).get("name") == spec["package"]:
+          return d, meta
+    return find_reference(spec, roots, args.architecture, want)
+
+  return [explain(name, specs, find) for name in args.pkgname if name in specs]

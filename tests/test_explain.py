@@ -163,6 +163,35 @@ class FindReferenceTest(unittest.TestCase):
                      ["package"]["hash"], "h1")
 
 
+class StatusWhyTest(unittest.TestCase):
+  """`bits status --why`: the packages asked for, against --against then the work dir."""
+
+  def test_against_one_package_directory_and_its_tree(self):
+    root, work = tempfile.mkdtemp(), tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, root)
+    self.addCleanup(shutil.rmtree, work)
+    old = {"hepmc3": _spec("hepmc3"), "ROOT": _spec("ROOT", requires=["hepmc3"])}
+    _hash(old, "hepmc3", "ROOT")
+    _install(root, old["hepmc3"])
+    pkg, _ = _install(root, old["ROOT"], deps=[old["hepmc3"]])
+    new = {"hepmc3": _spec("hepmc3", recipe="make install"), "ROOT": _spec("ROOT", requires=["hepmc3"])}
+    _hash(new, "hepmc3", "ROOT")
+    from argparse import Namespace
+    from bits.explain import why
+    args = Namespace(pkgname=["ROOT", "absent"], against=[pkg], workDir=work, architecture="arch")
+    trees = why(args, new)
+    self.assertEqual([t["reference"] for t in trees], [pkg])
+    self.assertEqual(trees[0]["dependencies"][0]["reasons"], ["recipe changed"])
+
+  def test_the_json_report_has_why_only_when_asked(self):
+    from bits.commands.status import _emit_json
+    rows = [{"package": "a", "version": "1", "hash": "h", "state": "build_from_source"}]
+    for why, keys in ((None, ["architecture", "packages"]), ([], ["architecture", "packages", "why"])):
+      with mock.patch("builtins.print") as out:
+        _emit_json(rows, "arch", why)
+      self.assertEqual(list(json.loads(out.call_args[0][0])), keys)
+
+
 @unittest.skipUnless(shutil.which("git"), "needs git")
 class RecipeCommitsTest(unittest.TestCase):
   def test_the_commits_to_the_recipe_since_the_earlier_build(self):

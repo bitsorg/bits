@@ -77,6 +77,8 @@ bits status mylib
 
 This runs the full resolver without building anything. Packages already installed show as `already_installed`; those that need compiling show as `build_from_source`; `mylib` itself shows as `local_checkout` because a matching directory was found.
 
+To see why a package is rebuilt rather than reused, add `--why` (and `--against ROOT` to compare with a deployment, e.g. a nightly on CVMFS): it names the input that changed since an earlier build, such as a recipe or a dependency. See [bits status](REFERENCE.md#bits-status).
+
 ### Build with the local checkout
 
 ```bash
