@@ -261,10 +261,10 @@ def resolve_includes(body, recipe_url, repo_dir=None, _visited=None, _depth=0):
     angle, quoted = m.group(1), m.group(2)
     rel = (angle if angle is not None else quoted).strip()
     base = repo_dir if angle is not None else recipe_dir
-    base_abs = os.path.abspath(base)
-    path_abs = os.path.abspath(os.path.join(base_abs, rel))
+    base_abs = os.path.realpath(base)
+    path_abs = os.path.realpath(os.path.join(base_abs, rel))
 
-    # Path safety: reject absolute references and any `..` escape outside base.
+    # Path safety: reject absolute references and any escape outside base, by `..` or a link.
     if os.path.isabs(rel) or not (path_abs == base_abs or path_abs.startswith(base_abs + os.sep)):
       raise RuntimeError("#!include: unsafe path %r in %s" % (rel, recipe_url or "?"))
     if path_abs in _visited:

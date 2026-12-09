@@ -105,6 +105,20 @@ class TestRecipeInclude(unittest.TestCase):
             resolve_includes('#!include "../../etc/passwd"\n', recipe_url)
         self.assertIn("unsafe path", str(cm.exception))
 
+    def test_a_link_out_of_the_base_is_rejected(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        with open(os.path.join(outside, "secret.sh"), "w") as f:
+            f.write("secret\n")
+        os.symlink(os.path.join(outside, "secret.sh"), os.path.join(self.tmp, "out.sh"))
+        self._write("real.sh", "inside\n")
+        os.symlink("real.sh", os.path.join(self.tmp, "in.sh"))            # a link that stays: fine
+        recipe_url = os.path.join(self.tmp, "pkg.sh")
+        self.assertEqual(resolve_includes('#!include "in.sh"\n', recipe_url), "inside\n\n")
+        with self.assertRaises(RuntimeError) as cm:
+            resolve_includes('#!include "out.sh"\n', recipe_url)
+        self.assertIn("unsafe path", str(cm.exception))
+
     def test_absolute_path_rejected(self):
         recipe_url = os.path.join(self.tmp, "pkg.sh")
         with self.assertRaises(RuntimeError) as cm:
