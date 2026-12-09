@@ -128,6 +128,22 @@ class TestCache(unittest.TestCase):
         self.assertEqual(gget.call_args.kwargs["headers"].get("Authorization"), "Bearer ght")
 
 
+class TestCacheSize(unittest.TestCase):
+    @patch("console_backend.catalog.requests.get")
+    def test_the_bodies_kept_fit_a_total(self, gget):
+        c = catalog.CatalogCache(max_total_bytes=250)
+        for i in range(5):                          # 100 bytes each: two fit, the oldest go
+            gget.return_value = FakeResp(200, b"x" * 100)
+            with patch("console_backend.catalog.time.time", return_value=1000 + i):
+                c.fetch("/repos/o/r%d" % i)
+        self.assertEqual(sorted(c._store), ["/repos/o/r3", "/repos/o/r4"])
+        self.assertEqual(c._total, 200)
+        gget.return_value = FakeResp(200, b"y" * 40)                  # one kept is replaced
+        with patch("console_backend.catalog.time.time", return_value=5000):
+            c.fetch("/repos/o/r3")
+        self.assertEqual((len(c._store), c._total), (2, 140))
+
+
 class TestGhEndpoint(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)

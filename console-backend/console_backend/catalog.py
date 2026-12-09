@@ -63,7 +63,8 @@ def query(raw):
 
 class CatalogCache:
   def __init__(self, token="", owners=(), ttl=300, timeout=10,
-               max_entries=2048, max_bytes=32 * 1024 * 1024, github=None):
+               max_entries=2048, max_bytes=32 * 1024 * 1024, github=None,
+               max_total_bytes=256 * 1024 * 1024):
     # github: () -> (api_url, Authorization value or ""), e.g. through the
     # credentials proxy (credproxy.github); else straight, with *token*.
     self._github = github or (lambda: (_GITHUB, "Bearer " + token if token else ""))
@@ -72,6 +73,7 @@ class CatalogCache:
     self._timeout = timeout
     self._max = max_entries
     self._max_bytes = max_bytes
+    self._max_total, self._total = max_total_bytes, 0     # all the bodies kept, together
     self._lock = threading.Lock()
     self._store = {}   # full-path(+query) -> {etag, body(bytes), ctype, ts}
     if not github and not token:
@@ -141,8 +143,11 @@ class CatalogCache:
       if code == 200:
         entry = {"etag": r.headers.get("ETag"), "body": body, "ctype": ctype, "ts": now}
         with self._lock:
-          if full not in self._store and len(self._store) >= self._max:
-            self._store.pop(min(self._store, key=lambda k: self._store[k]["ts"]), None)
+          self._total += len(body) - len(self._store.pop(full, {"body": b""})["body"])
+          # The oldest go, until this one fits in the number and in the bytes kept.
+          while self._store and (len(self._store) >= self._max or self._total > self._max_total):
+            oldest = min(self._store, key=lambda k: self._store[k]["ts"])
+            self._total -= len(self._store.pop(oldest)["body"])
           self._store[full] = entry
         return 200, body, ctype
       if ent:
