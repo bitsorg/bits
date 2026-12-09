@@ -6,7 +6,7 @@ import subprocess
 import sys
 from unittest import mock
 
-from bits.cmd import execute, DockerRunner
+from bits.cmd import execute, monitor_progress, DockerRunner
 
 import unittest
 
@@ -97,6 +97,20 @@ class CmdTestCase(unittest.TestCase):
             mock_getoutput.assert_not_called()
             getstatusoutput_docker("echo test")
             mock_getstatusoutput.assert_called_with("env SEMICOLON_VAR='value1;value2;value3' /bin/bash -c 'echo test'", cwd=None, env=mock.ANY)
+
+
+class PrinterRaisesTest(unittest.TestCase):
+    def test_the_command_is_stopped_and_waited_for(self):
+        def refuse(msg, *args):
+            raise ValueError("enough")
+        for command in ("echo one; sleep 3; true", "echo one"):
+            popen = subprocess.Popen(command, shell=True,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            self.addCleanup(popen.kill)
+            with self.assertRaises(ValueError):
+                monitor_progress(popen, refuse)
+            self.assertIsNotNone(popen.returncode)
+            self.assertTrue(popen.stdout.closed)
 
 
 class ImportTest(unittest.TestCase):
