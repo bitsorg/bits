@@ -186,9 +186,9 @@ def approve_page():
 @app.get("/gh/{path:path}")
 async def gh_proxy(path: str, request: Request):
   """Cached, authenticated passthrough for the console's GitHub package/recipe
-  reads (repo trees, tags, branches, blobs). Public data, no bearer: the browser
-  would otherwise hit GitHub unauthenticated at 60/hr per IP and run out. Locked
-  to GET /repos/<allowed-owner>/... so it is never an open proxy."""
+  reads (repo trees, tags, branches, blobs, two commits compared). Public data, no
+  bearer: the browser would otherwise hit GitHub unauthenticated at 60/hr per IP and
+  run out. Locked to GET /repos/<allowed-owner>/... so it is never an open proxy."""
   full = "/" + path
   if not catalog_cache.allowed(full):
     raise HTTPException(status_code=403, detail="path not allowed")

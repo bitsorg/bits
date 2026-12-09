@@ -39,6 +39,11 @@ class TestAllowlist(unittest.TestCase):
         self.assertTrue(c.allowed("/repos/o/r/git/blobs/abc123"))     # blob
         self.assertTrue(c.allowed("/repos/o/r/tags"))
         self.assertTrue(c.allowed("/repos/o/r/branches"))
+        self.assertTrue(c.allowed("/repos/o/r/compare/fa0c7d2...e4cacd1b2d06"))   # two commits
+        self.assertFalse(c.allowed("/repos/o/r/compare/main...dev"))        # by id only
+        self.assertFalse(c.allowed("/repos/o/r/compare/fa0c7d2...e4cacd1/commits"))
+        self.assertFalse(c.allowed("/repos/o/r/compare/fa0c7d2abce4cacd1"))  # the dots are dots
+        self.assertFalse(c.allowed("/repos/o/r/compare/fa0c7d2..e4cacd1"))
         self.assertFalse(c.allowed("/repos/o/r/issues"))              # not a console read
         self.assertFalse(c.allowed("/repos/o/r/pulls"))
         self.assertFalse(c.allowed("/repos/o/r/actions/secrets"))

@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Cached, authenticated read-through proxy for the GitHub REST reads the console
-does when browsing packages (repo trees, tags, branches, blob metadata, repo meta).
+does when browsing packages (repo trees, tags, branches, blob metadata, repo meta,
+two commits compared).
 
 The browser hits these UNAUTHENTICATED — 60 req/hr per user IP — and runs out,
 which is what makes package browsing fail on busy days. Here one shared read-only
@@ -34,7 +35,9 @@ _log = logging.getLogger("console_backend.catalog")
 #   /repos/{o}/{r}/git/blobs/...   recipe file blob
 #   /repos/{o}/{r}/tags            tags
 #   /repos/{o}/{r}/branches        branches
-_SHAPES = re.compile(r"^/repos/[^/]+/[^/]+(?:|/git/trees/.+|/git/blobs/.+|/tags|/branches)$")
+#   /repos/{o}/{r}/compare/A...B   two commits, by their ids: how far apart they are
+_SHAPES = re.compile(r"^/repos/[^/]+/[^/]+(?:|/git/trees/.+|/git/blobs/.+|/tags|/branches"
+                     r"|/compare/[0-9a-f]{7,40}\.\.\.[0-9a-f]{7,40})$")
 
 # Every segment as GitHub names it: no "%" (requests decodes it, then urllib3 drops
 # "%2e%2e" segments: CG1), no empty, "." or ".." segment, which would move the path.
