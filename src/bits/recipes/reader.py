@@ -142,7 +142,7 @@ def yaml_load(s, root=None):
   """Load YAML from a string or an open file. *root*: the directory a relative
   ``!include`` of a string is read from; every include must stay in it (default:
   the file's own directory, else the current one)."""
-  base = []     # the directory the includes are held in, once the first is met
+  base = []     # the directory the includes are held in, then the files being included
 
   class YamlSafeOrderedLoader(yaml.SafeLoader):
     """YAML Loader with `!include` constructor."""
@@ -168,6 +168,11 @@ def yaml_load(s, root=None):
     try:
       with open(filename) as f:
         if extension in ('yaml', 'yml'):
+          if len(base) > MAX_INCLUDE_DEPTH:          # a file that includes itself
+            raise yaml.constructor.ConstructorError(
+              None, None, "!include: nesting too deep (>%d) at %r" % (MAX_INCLUDE_DEPTH, filename),
+              node.start_mark)
+          base.append(filename)
           try:
             return yaml.load(f, YamlSafeOrderedLoader)
           except (yaml.scanner.ScannerError, yaml.parser.ParserError) as e:
@@ -175,6 +180,8 @@ def yaml_load(s, root=None):
               None, None,
               "!include: failed to parse YAML file %r: %s" % (filename, e),
               node.start_mark)
+          finally:
+            base.pop()
         elif extension in ('json', ):
           try:
             return json.load(f)

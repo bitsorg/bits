@@ -210,3 +210,11 @@ class IncludeStaysInItsDirectory(unittest.TestCase):
                 f.write("package: pkg\nversion: v1\nnote: !include %s\n---\n" % header)
             err, spec, _ = parse_recipe(FileReader(recipe, self.repo))
             self.assertEqual((spec or {}).get("note") if ok else bool(err), "data" if ok else True)
+
+    def test_a_file_that_includes_itself_is_an_error_not_a_crash(self):
+        loop = os.path.join(self.repo, "loop.yaml")
+        with open(loop, "w") as f:
+            f.write("again: !include loop.yaml\n")
+        with self.assertRaises(yaml.YAMLError) as ctx:
+            yaml_load("k: !include loop.yaml", root=self.repo)
+        self.assertIn("nesting too deep", str(ctx.exception))
