@@ -2716,7 +2716,8 @@ substitution and hashing, exactly as if it were written inline. Includes may nes
 cycles, absolute paths and paths escaping their base with `..` are rejected. Ordinary
 `#include` lines (e.g. C code in a heredoc) are left alone. In the YAML header,
 `key: !include file` inserts a file's content (`.yaml`/`.yml` parsed as YAML, `.json`
-as JSON, anything else as text); the path is relative to the directory bits runs in.
+as JSON, anything else as text); the path is relative to the recipe's repository and
+must stay inside it.
 
 ### YAML header fields
 

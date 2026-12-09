@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
+import shutil
 import tempfile
 
 import unittest
+
+import yaml
 from bits.recipes.defaults import merge_dicts
 from bits.recipes.reader import yaml_load
 
@@ -176,3 +179,34 @@ class TestYamlLoadIncludes(unittest.TestCase):
             self.assertIn("AliPhysics", merged["packages"])
             self.assertEqual(merged["packages"]["ROOT"]["tag"], "v6-32-02")
             self.assertIn("Boost", merged["disable"])
+
+
+class IncludeStaysInItsDirectory(unittest.TestCase):
+    """A header's !include reads only under its root (yaml_load, parse_recipe)."""
+
+    def setUp(self):
+        self.top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.top, True)
+        self.repo = os.path.join(self.top, "repo")
+        os.makedirs(os.path.join(self.repo, "recipes"))
+        for path, text in (("secret.txt", "s3cr3t"), ("repo/data.txt", "data")):
+            with open(os.path.join(self.top, path), "w") as f:
+                f.write(text)
+
+    def test_a_path_out_of_the_root_is_refused(self):
+        secret = os.path.join(self.top, "secret.txt")
+        os.symlink(secret, os.path.join(self.repo, "link.txt"))
+        for path in ("../secret.txt", secret, "link.txt"):
+            with self.assertRaises(yaml.YAMLError) as ctx:
+                yaml_load("k: !include %s" % path, root=self.repo)
+            self.assertIn("is outside", str(ctx.exception))
+        self.assertEqual(yaml_load("k: !include data.txt", root=self.repo)["k"], "data")
+
+    def test_a_recipe_includes_from_its_repository_wherever_bits_runs(self):
+        from bits.recipes.reader import FileReader, parse_recipe
+        recipe = os.path.join(self.repo, "recipes", "pkg.sh")
+        for header, ok in (("data.txt", True), ("../secret.txt", False)):
+            with open(recipe, "w") as f:
+                f.write("package: pkg\nversion: v1\nnote: !include %s\n---\n" % header)
+            err, spec, _ = parse_recipe(FileReader(recipe, self.repo))
+            self.assertEqual((spec or {}).get("note") if ok else bool(err), "data" if ok else True)

@@ -138,7 +138,12 @@ def yaml_dump(s):
   return yaml.dump(s, Dumper=YamlOrderedDumper)
 
 
-def yaml_load(s):
+def yaml_load(s, root=None):
+  """Load YAML from a string or an open file. *root*: the directory a relative
+  ``!include`` of a string is read from; every include must stay in it (default:
+  the file's own directory, else the current one)."""
+  base = []     # the directory the includes are held in, once the first is met
+
   class YamlSafeOrderedLoader(yaml.SafeLoader):
     """YAML Loader with `!include` constructor."""
 
@@ -147,12 +152,18 @@ def yaml_load(s):
       try:
         self._root = os.path.split(stream.name)[0]
       except AttributeError:
-        self._root = os.path.curdir
+        self._root = root or os.path.curdir
       super().__init__(stream)
 
   def construct_include(loader: YamlSafeOrderedLoader, node: yaml.Node) -> Any:
     """Include file referenced at node."""
-    filename = os.path.abspath(os.path.join(loader._root, loader.construct_scalar(node)))
+    if not base:
+      base.append(os.path.realpath(root or loader._root or os.path.curdir))
+    filename = os.path.realpath(os.path.join(loader._root, loader.construct_scalar(node)))
+    if not filename.startswith(base[0].rstrip(os.sep) + os.sep):   # (links followed)
+      raise yaml.constructor.ConstructorError(
+        None, None, "!include: %r is outside %s" % (loader.construct_scalar(node), base[0]),
+        node.start_mark)
     extension = os.path.splitext(filename)[1].lstrip('.')
     try:
       with open(filename) as f:
@@ -307,7 +318,9 @@ def parse_recipe(reader, generate_packages=None, visited=None):
       header,
       flags=re.MULTILINE,
     )
-    spec = yaml_load(header)
+    # A header's !include: under the recipe's repository (its own directory at the root).
+    _dir = repo_dir or os.path.dirname(getattr(reader, "url", "") or "")
+    spec = yaml_load(header, root=_dir if os.path.isdir(_dir) else None)
     if spec and "from" in spec:
       basename = os.path.basename(getattr(reader, "url", "") or "")
       filename = basename[:-3] if basename.endswith(".sh") else basename
