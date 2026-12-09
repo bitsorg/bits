@@ -20,7 +20,7 @@ from time import time, sleep
 from bits.errors import InvalidValue
 from bits.log import warning, debug, info
 from bits.checksum import check_file
-from bits.files import write_atomic
+from bits.files import safe_relpath, write_atomic
 import json
 import subprocess
 from http.client import HTTPException
@@ -338,6 +338,10 @@ def fetch_signed_manifest(src, dest_dir, work_dir=None):
 
 def download_git(source, dest, work_dir):
   protocol, gitroot, args = parse_git_url(source)
+  # Both name files here: the checkout under the temp dir, the tarball under dest.
+  if not (safe_relpath(args["export"]) and safe_relpath(args["output"].lstrip("/"))):
+    warning("Refusing git source %s: its export or output leaves the download directory", source)
+    return False
   tempdir = create_temp_dir(work_dir, "tmp")
 
   exportpath = join(tempdir, args["export"])

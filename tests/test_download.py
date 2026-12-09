@@ -60,6 +60,18 @@ class NoShellTest(unittest.TestCase):
         self.assertFalse(dl.download_git("git+file://%s?obj=%s" % (repo, bad), out, self.work))
     self.assertFalse(os.path.exists(os.path.join(self.work, "pwned")))
 
+  def test_a_git_source_writes_nowhere_but_its_download_directory(self):
+    repo, out = self.git_repo(), os.path.join(self.work, "out")
+    os.makedirs(out)
+    for bad in ("export=../../escaped", "output=/../escaped.tar.gz", "export=/abs",
+                "obj=../../up/HEAD"):
+      with patch("bits.build.download.warning") as warn:
+        self.assertFalse(dl.download_git("git+file://%s?obj=main/v1&%s" % (repo, bad), out, self.work), bad)
+      self.assertIn("leaves the download directory", warn.call_args[0][0])
+    self.assertEqual(os.listdir(out), [])
+    self.assertEqual(sorted(os.listdir(self.work)), ["out", "up"])     # no temp dir was made
+    self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.work), "escaped")))
+
 
   def test_the_pypi_lookup_of_a_pip_source_has_a_timeout(self):
     asked = []
