@@ -189,6 +189,25 @@ class RsyncRemoteSyncSourceTest(unittest.TestCase):
             workdir="/sw",
         )
 
+    def test_fetched_symlinks_that_leave_the_store_are_dropped(self):
+        from bits.utilities import resolve_links_path
+        spec = {"package": "zlib", "version": "1", "remote_hashes": []}
+        with tempfile.TemporaryDirectory() as work:
+            syncer = sync.RsyncRemoteSync("rsync://host/store", "", "slc9_x86-64", work)
+            links = os.path.join(work, resolve_links_path("slc9_x86-64", "zlib"))
+
+            def rsync(_cmd):          # what a store may send
+                os.symlink("../../slc9_x86-64/store/ab/abc/zlib-1-1.slc9_x86-64.tar.gz",
+                           os.path.join(links, "good.tar.gz"))
+                os.symlink("/etc/passwd", os.path.join(links, "absolute"))
+                os.symlink("../../../../../etc", os.path.join(links, "climbing"))
+                return 0
+            with patch("bits.store.sync.execute", side_effect=rsync), \
+                 patch("bits.store.sync.warning") as warn:
+                syncer.fetch_symlinks(spec)
+            self.assertEqual(os.listdir(links), ["good.tar.gz"])
+            self.assertEqual(warn.call_count, 2)
+
     @patch("os.makedirs")
     @patch("os.path.exists", return_value=True)
     @patch("bits.store.sync.execute", return_value=0)

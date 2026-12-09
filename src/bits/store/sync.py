@@ -1151,6 +1151,18 @@ class RsyncRemoteSync(RemoteSync):
       workdir=self.workdir,
     ))
     die_on_error(err, "Unable to fetch symlinks from specified store.")
+    # rsync copied the store's links as they are: drop any that safe_link_pair refuses.
+    links_dir = os.path.join(self.workdir, links_path)
+    for name in os.listdir(links_dir):
+      link = os.path.join(links_dir, name)
+      try:
+        target = os.readlink(link)
+        if safe_link_pair(name, target) is None:
+          warning("ignoring store symlink with unsafe target %r -> %r under %s",
+                  name, target, links_path)
+          os.unlink(link)
+      except OSError:          # not a link, or gone: another build fetched meanwhile
+        pass
 
   def _upload_script(self, spec) -> str:
     """Return the formatted rsync shell script for uploading *spec*'s artifacts."""
