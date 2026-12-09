@@ -141,6 +141,20 @@ def add_status_arguments(subparsers, ctx):
       "--json", dest="json_output", action="store_true", default=False,
       help="Emit a machine-readable JSON report instead of the human-readable table.",
   )
+  status_parser.add_argument(
+      "--why", dest="why", action="store_true", default=False,
+      help=("For each PACKAGE, say why its hash is not the one of an earlier build "
+            "(from its .meta.json): which input changed (recipe, version, sources, "
+            "patches, environment, BUILD_EPOCH, a dependency), following a changed "
+            "dependency down, with the commits to a recipe that changed."),
+  )
+  status_parser.add_argument(
+      "--against", dest="against", metavar="ROOT", action="append", default=[],
+      help=("With --why, compare with the builds in ROOT: a deployment "
+            "(ROOT/ARCH/PACKAGE/VERSION or ROOT/PACKAGE/VERSION, as CVMFS Packages/) "
+            "or one package's directory. May be repeated; the work directory is "
+            "searched after them. Implies --why."),
+  )
   status_docker = status_parser.add_argument_group(
       title="Use a Docker container",
       description="As bits build --docker: the system packages and the container "
@@ -213,7 +227,7 @@ def _emit_table(rows: List[dict], architecture: str) -> None:
   print("Summary: " + ", ".join(parts))
 
 
-def _emit_json(rows: List[dict], architecture: str) -> None:
+def _emit_json(rows: List[dict], architecture: str, why=None) -> None:
   """Print a machine-readable JSON report."""
   report = {
       "architecture": architecture,
@@ -227,6 +241,7 @@ def _emit_json(rows: List[dict], architecture: str) -> None:
           }
           for r in rows
       ],
+      **({"why": why} if why is not None else {}),
   }
   print(json.dumps(report, indent=2))
 
@@ -479,7 +494,14 @@ def bits_status(args, parser) -> None:
         len(hash_error_pkgs), ", ".join(hash_error_pkgs), HASH_UNKNOWN,
     )
 
+  why = None
+  if getattr(args, "why", False) or getattr(args, "against", None):
+    from bits.explain import why as explain_why
+    why = explain_why(args, specs)
   if getattr(args, "json_output", False):
-    _emit_json(rows, args.architecture)
+    _emit_json(rows, args.architecture, why)
   else:
     _emit_table(rows, args.architecture)
+    if why:
+      from bits.explain import format_text
+      print("\nWhy:\n" +"\n".join(line for tree in why for line in format_text(tree)))

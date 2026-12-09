@@ -141,6 +141,13 @@ def apply_local_hash_fallback(spec, write_store, reusable):
   return False
 
 
+def _short(data):
+  """A short digest of a hash input, for spec["hash_inputs"]."""
+  h = Hasher()
+  h(data)
+  return h.hexdigest()[:12]
+
+
 def store_hashes(package, specs, consider_relocation):
   """Calculate various hashes for package, and store them in specs[package].
 
@@ -160,9 +167,12 @@ def store_hashes(package, specs, consider_relocation):
 
   # For now, all the hashers share data -- they'll be split below.
   h_all = Hasher()
+  # What went into the hash, by input, for `bits status --why` (recorded in .meta.json).
+  inputs = {}
 
   if spec.get("force_rebuild", False):
     h_all(str(time.time()))
+    inputs["force_rebuild"] = True
 
   for key in ("recipe", "version", "package"):
     val = spec.get(key, "none")
@@ -171,6 +181,9 @@ def store_hashes(package, specs, consider_relocation):
     # documentation-only edits do not change the hash and force a rebuild.
     if key == "recipe":
       val = normalize_recipe_for_hash(val)
+      inputs["recipe"] = _short(val)
+    elif key == "version":
+      inputs["version"] = val
     h_all(val)
 
   # pkg_family changes the installation path (ARCH/FAMILY/PKG/VER vs
@@ -181,16 +194,19 @@ def store_hashes(package, specs, consider_relocation):
   # Empty string is used when no family is set, preserving backward
   # compatibility with existing tarballs.
   h_all(spec.get("pkg_family", ""))
+  inputs["pkg_family"] = spec.get("pkg_family", "")
 
   # What bits itself puts into a build (src/bits/build/epoch.py). Only when
   # set, so the hashes from before it existed stay the same at 0.
   if BUILD_EPOCH:
     h_all("build_epoch:%d" % BUILD_EPOCH)
+  inputs["build_epoch"] = BUILD_EPOCH
 
   # A pip package built from source (system.pip_build, --pip-build): only when set,
   # so wheel builds keep their hashes.
   if spec.get("pip_build"):
     h_all("pip_build:" + spec["pip_build"])
+    inputs["pip_build"] = spec["pip_build"]
 
   # commit_hash could be a commit hash (if we're not building a tag, but
   # instead e.g. a branch or particular commit specified by its hash), or it
@@ -201,6 +217,7 @@ def store_hashes(package, specs, consider_relocation):
   debug("Base git ref is %s", spec["commit_hash"])
   h_default = h_all.copy()
   h_default(spec["commit_hash"])
+  inputs["commit"] = spec["commit_hash"]
   try:
     # If spec["commit_hash"] is a tag, get the actual git commit hash.
     real_commit_hash = spec["scm_refs"]["refs/tags/" + spec["commit_hash"]]
@@ -250,6 +267,7 @@ def store_hashes(package, specs, consider_relocation):
   for key in modifies_full_hash_dicts:
     if key not in spec:
       h_all("none")
+      inputs[key] = "none"
     else:
       # spec["env"] is of type OrderedDict[str, str].
       # spec["*_path"] are of type OrderedDict[str, list[str]].
@@ -259,14 +277,14 @@ def store_hashes(package, specs, consider_relocation):
       # Python 3.12 changed the string representation of OrderedDicts from
       # OrderedDict([(key, value)]) to OrderedDict({key: value}), so to remain
       # compatible, we need to emulate the previous string representation.
-      h_all("OrderedDict([")
-      h_all(", ".join(
+      text = "OrderedDict([" + ", ".join(
         # XXX: We still rely on repr("str") being "'str'",
         # and on repr(["a", "b"]) being "['a', 'b']".
         "({!r}, {!r})".format(key, value)
         for key, value in spec[key].items()
-      ))
-      h_all("])")
+      ) + "])"
+      h_all(text)
+      inputs[key] = _short(text)
 
   for tag, commit_hash, hasher in h_alternatives:
     # If the commit hash is a real hash, and not a tag, we can safely assume
@@ -276,21 +294,32 @@ def store_hashes(package, specs, consider_relocation):
       hasher(spec.get("source", "none"))
       if "source" in spec:
         hasher(tag)
+      if hasher is h_default and "source" in spec:
+        inputs["source"] = spec["source"]
   if "sources" in spec:
     from bits.checksum import parse_entry   # a ",algo:hex" is not in the path
+    inputs["sources"] = []
     for src in spec["sources"]:
       if src.startswith("file://"):
+        file_hash = Hasher()
         with open(parse_entry(src)[0][len("file:/"):], "rb") as ref:  # keeps the leading "/"
           for chunk in iter(lambda: ref.read(1 << 20), b""):   # bytes: an archive is not text
             h_all(chunk)
+            file_hash(chunk)
+        inputs["sources"].append("%s (%s)" % (src, file_hash.hexdigest()[:12]))
       else:
         h_all(src)
+        inputs["sources"].append(src)
   if "patches" in spec:
+    inputs["patches"] = {}
     for patch in spec["patches"]:
       h_all(patch)
+      patch_hash = Hasher()
       with open(os.path.join(spec["pkgdir"], "patches", patch), "rb") as ref:
         for chunk in iter(lambda: ref.read(1 << 20), b""):
           h_all(chunk)
+          patch_hash(chunk)
+      inputs["patches"][patch] = patch_hash.hexdigest()[:12]
 
   # A declared non-default patch strip level changes how a patch is applied
   # (which files), so fold it into the identity. Only when set, so recipes that
@@ -298,14 +327,17 @@ def store_hashes(package, specs, consider_relocation):
   _patch_strip = spec.get("patch_strip") or {}
   for _pn in sorted(_patch_strip):
     h_all("patch_strip:%s=%s" % (_pn, _patch_strip[_pn]))
+    inputs.setdefault("patch_strip", {})[_pn] = _patch_strip[_pn]
 
   if not package.startswith("defaults-"):
     for hook_name in sorted(spec.get("hook", {})):
       if hook_name == "SYMLINK_STAGE":   # runs on reuse only: no part of the build
         continue
       h_all("hook:" + hook_name + "=" + str(spec["hook"][hook_name]))
+      inputs.setdefault("hooks", {})[hook_name] = _short(str(spec["hook"][hook_name]))
     for hook_name in sorted(spec.get("hook_params", {})):
       h_all("hook_params:" + hook_name + "=" + str(spec["hook_params"][hook_name]))
+      inputs.setdefault("hook_params", {})[hook_name] = _short(str(spec["hook_params"][hook_name]))
 
   # untracked_requires: dependencies the user controls and links at runtime but
   # has chosen NOT to fold into this package's identity hash, so that editing one
@@ -316,6 +348,7 @@ def store_hashes(package, specs, consider_relocation):
   # system_requirements hide are captured. "none" off-container.
   if spec.get("own_hash"):
     h_all("container-fingerprint:" + (spec.get("container_fingerprint") or "none"))
+    inputs["container_fingerprint"] = spec.get("container_fingerprint") or "none"
   untracked = set(spec.get("untracked_requires", ()))
 
   # own_hash: a recipe whose output is invariant to the ambient (community) defaults
@@ -326,6 +359,7 @@ def store_hashes(package, specs, consider_relocation):
   if spec.get("own_hash"):
     untracked = untracked | {"defaults-release"}
   dh = Hasher()
+  inputs["requires"] = {}
   for dep in spec.get("requires", []):
     # At this point, our dependencies have a single hash, local or remote, in
     # specs[dep]["hash"].
@@ -343,9 +377,11 @@ def store_hashes(package, specs, consider_relocation):
     # this package's hash shouldn't change if the other dev package was
     # changed, so that we can just rebuild this one incrementally.
     if specs[dep].get("_consumer_hash"):
-      h_all(specs[dep]["_consumer_hash"])
+      fed = specs[dep]["_consumer_hash"]
     else:
-      h_all(specs[dep]["hash"] if spec["is_devel_pkg"] else hash_and_devel_hash)
+      fed = specs[dep]["hash"] if spec["is_devel_pkg"] else hash_and_devel_hash
+    h_all(fed)
+    inputs["requires"][dep] = fed
 
     # The deps_hash should always change, however, so we actually rebuild the
     # dependent package (even if incrementally).
@@ -353,17 +389,21 @@ def store_hashes(package, specs, consider_relocation):
 
   if spec["is_devel_pkg"] and "incremental_recipe" in spec:
     h_all(spec["incremental_recipe"])
+    inputs["incremental_recipe"] = _short(spec["incremental_recipe"])
     ih = Hasher()
     ih(spec["incremental_recipe"])
     spec["incremental_hash"] = ih.hexdigest()
   elif spec["is_devel_pkg"]:
     h_all(spec["devel_hash"])
+    inputs["devel_hash"] = spec["devel_hash"]
 
   if consider_relocation and "relocate_paths" in spec:
     h_all("relocate:"+" ".join(sorted(spec["relocate_paths"])))
+    inputs["relocate"] = sorted(spec["relocate_paths"])
 
   spec["deps_hash"] = dh.hexdigest()
   spec["remote_revision_hash"] = h_default.hexdigest()
+  spec["hash_inputs"] = inputs
 
   # Store hypothetical hashes of this spec if we were building it using other
   # tags that refer to the same commit that we're actually building. These are
