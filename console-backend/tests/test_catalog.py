@@ -168,6 +168,18 @@ class TestGhEndpoint(unittest.TestCase):
         self.assertEqual(r.content, b'[{"name":"v1"}]')
         self.assertIn("/repos/bitsorg/bits/tags?per_page=99", gget.call_args.args[0])
 
+    @patch("console_backend.catalog.requests.get")
+    def test_only_the_console_s_queries_and_one_entry_for_each(self, gget):
+        gget.return_value = FakeResp(200, b"[]")
+        for refused in ("x=1", "per_page=100&cachebust=7", "per_page=1000", "per_page=5&per_page=6",
+                        "recursive=true", "page=2"):
+            self.assertEqual(self.client.get("/gh/repos/bitsorg/bits/tags?" + refused).status_code, 403)
+        gget.assert_not_called()
+        for same in ("recursive=1&per_page=100", "per_page=100&recursive=1"):   # one spelling, one entry
+            self.assertEqual(self.client.get("/gh/repos/bitsorg/q/git/trees/main?" + same).status_code, 200)
+        self.assertEqual(gget.call_count, 1)
+        self.assertTrue(gget.call_args.args[0].endswith("/repos/bitsorg/q/git/trees/main?per_page=100&recursive=1"))
+
 
 if __name__ == "__main__":
     unittest.main()

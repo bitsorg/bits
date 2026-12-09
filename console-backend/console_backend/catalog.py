@@ -23,6 +23,7 @@ import logging
 import re
 import threading
 import time
+import urllib.parse
 
 import requests
 
@@ -42,6 +43,22 @@ _SHAPES = re.compile(r"^/repos/[^/]+/[^/]+(?:|/git/trees/.+|/git/blobs/.+|/tags|
 # Every segment as GitHub names it: no "%" (requests decodes it, then urllib3 drops
 # "%2e%2e" segments: CG1), no empty, "." or ".." segment, which would move the path.
 _SEGMENT = re.compile(r"[A-Za-z0-9._~:@+-]+")
+
+
+# The query parameters the console sends, and their values: anything else would be
+# another cache entry and another call to GitHub for the same answer.
+_QUERY = {"recursive": re.compile(r"1"), "per_page": re.compile(r"[1-9][0-9]?|100")}
+
+
+def query(raw):
+  """The query of a read in one spelling ("" for none); None when *raw* holds a
+  parameter or a value the console does not send, or one twice."""
+  pairs = urllib.parse.parse_qsl(raw, keep_blank_values=True)
+  names = [k for k, _v in pairs]
+  if len(set(names)) != len(names) or any(
+          k not in _QUERY or not _QUERY[k].fullmatch(v) for k, v in pairs):
+    return None
+  return urllib.parse.urlencode(sorted(pairs))
 
 
 class CatalogCache:

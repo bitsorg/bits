@@ -192,8 +192,11 @@ async def gh_proxy(path: str, request: Request):
   full = "/" + path
   if not catalog_cache.allowed(full):
     raise HTTPException(status_code=403, detail="path not allowed")
-  if request.url.query:
-    full += "?" + request.url.query
+  asked = catalog.query(request.url.query)
+  if asked is None:
+    raise HTTPException(status_code=403, detail="query not allowed")
+  if asked:
+    full += "?" + asked
   status, body, ctype = await run_in_threadpool(catalog_cache.fetch, full)
   return Response(content=body, status_code=status, media_type=ctype)
 
