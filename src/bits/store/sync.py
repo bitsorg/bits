@@ -1178,7 +1178,7 @@ done
 rsync -avR --ignore-existing "{store_path}/$tarball" {remote}/
 """.format(
       workdir=self.workdir,
-      remote=self.remote_store,
+      remote=self.write_store,
       store_path=resolve_store_path(arch, spec["hash"]),
       links_path=resolve_links_path(arch, spec["package"]),
       eff_arch=arch,

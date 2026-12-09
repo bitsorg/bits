@@ -73,6 +73,11 @@ class RsyncRemoteSyncUploadCmdTest(unittest.TestCase):
     def test_no_write_store_returns_none(self):
         self.assertIsNone(self._make_sync(write="").upload_shell_command(GOOD_SPEC))
 
+    def test_uploads_go_to_the_write_store(self):
+        cmd = self._make_sync(write="rsync://other/write").upload_shell_command(GOOD_SPEC)
+        self.assertIn("rsync://other/write/", cmd)
+        self.assertNotIn("rsync://server/repo", cmd)
+
     def test_returns_bash_command(self):
         cmd = self._make_sync().upload_shell_command(GOOD_SPEC)
         self.assertIsNotNone(cmd)
