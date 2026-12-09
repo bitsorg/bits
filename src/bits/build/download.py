@@ -343,7 +343,14 @@ def download_git(source, dest, work_dir):
     warning("Refusing git source %s: its export or output leaves the download directory", source)
     return False
   tempdir = create_temp_dir(work_dir, "tmp")
+  try:
+    return _git_export(source, protocol, gitroot, args, dest, tempdir)
+  finally:
+    shutil.rmtree(tempdir, ignore_errors=True)       # the checkout: the tarball is in dest
 
+
+def _git_export(source, protocol, gitroot, args, dest, tempdir):
+  """Check out the git source into *tempdir* and pack it into *dest*."""
   exportpath = join(tempdir, args["export"])
   if protocol=="git": protocol="https"
   if protocol:

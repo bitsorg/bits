@@ -55,6 +55,7 @@ class NoShellTest(unittest.TestCase):
     self.assertTrue(dl.download_git("git+file://%s?obj=main/v1" % repo, out, self.work))
     with tarfile.open(os.path.join(out, "repov1.tar.gz")) as tf:
       self.assertEqual(sorted(tf.getnames()), ["repov1", "repov1/hello.txt"])
+    self.assertEqual(os.listdir(os.path.join(self.work, "tmp")), [])     # the checkout is gone
     for bad in ("main/v1;touch pwned", "main/v1$(touch pwned)", "main/--help"):
       with patch("bits.build.download.warning"):
         self.assertFalse(dl.download_git("git+file://%s?obj=%s" % (repo, bad), out, self.work))
