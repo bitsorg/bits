@@ -143,6 +143,20 @@ class TestSignViaProxy(unittest.TestCase):
         self.assertEqual(trust._pub_bytes(pub),
                          trust._pub_bytes(self.priv.public_key()))
 
+    def test_a_failed_write_leaves_the_old_signature(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        mp = os.path.join(d, "common.json")
+        with open(mp, "wb") as fh:
+            fh.write(b'{"packages":[]}')
+        with open(mp + ".sig", "w") as fh:
+            fh.write("old")
+        with patch("os.replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                trust.sign_manifest_via_proxy(mp, self.url, "gate-token")
+        with open(mp + ".sig") as fh:
+            self.assertEqual(fh.read(), "old")
+
     def test_sign_manifest_via_proxy_writes_verifiable_sig(self):
         d = tempfile.mkdtemp()
         try:

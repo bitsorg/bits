@@ -1339,6 +1339,14 @@ class TestKeyGroupBinding(unittest.TestCase):
         trust.sign_manifest(out, self.key_pem)
         return out
 
+    def test_a_failed_signing_leaves_the_old_signature(self):
+        out = self._sign_raw([])
+        before = Path(out + ".sig").read_text()
+        with patch("os.replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                trust.sign_manifest(out, self.key_pem)
+        self.assertEqual(Path(out + ".sig").read_text(), before)
+
     def test_producer_refuses_unauthorised_group(self):
         out = os.path.join(self.tmp, "o.json")
         with self.assertRaises(certify.CertifyError):

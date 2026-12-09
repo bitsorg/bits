@@ -55,6 +55,20 @@ class TestSignConsole(unittest.TestCase):
             out = sign_console.sign_via_console("http://x", self.mp, timeout=10)
         self.assertEqual(json.loads(Path(out).read_text())["key_id"], "k")
 
+    def test_a_failed_write_leaves_the_old_signature(self):
+        Path(self.mp + ".sig").write_text("old")
+        signed = {"status": "signed", "envelope": {"alg": "ed25519", "key_id": "k", "sig": "s"},
+                  "signed_by": "alice", "groups": ["lcg"]}
+        with patch.object(sign_console, "_post", lambda url, data, ctype="": self._req()), \
+             patch.object(sign_console, "_json_call", lambda url, *a, **k: (200, signed)), \
+             patch.object(sign_console.trust, "load_trusted_keys", lambda: {}), \
+             patch.object(sign_console.trust, "verify_bytes", lambda b, e, t: "kid1234"), \
+             patch("os.replace", side_effect=OSError("disk full")), \
+             patch("sys.stdout", new_callable=io.StringIO):
+            with self.assertRaises(OSError):
+                sign_console.sign_via_console("http://x", self.mp, timeout=10)
+        self.assertEqual(Path(self.mp + ".sig").read_text(), "old")
+
     def test_a_transient_error_keeps_waiting_another_stops(self):
         signed = {"status": "signed", "envelope": {"alg": "ed25519", "key_id": "k", "sig": "s"},
                   "signed_by": "alice"}

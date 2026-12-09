@@ -164,8 +164,7 @@ def sign_manifest(manifest_path: str, key_pem_path: str, sig_path=None) -> str:
     data = fh.read()
   envelope = sign_bytes(data, priv)
   sig_path = sig_path or (manifest_path + ".sig")
-  with open(sig_path, "w") as fh:
-    json.dump(envelope, fh)
+  write_atomic(sig_path, json.dumps(envelope))
   return sig_path
 
 
@@ -265,8 +264,7 @@ def sign_manifest_via_proxy(manifest_path: str, url: str, token: str,
     data = fh.read()
   envelope = sign_bytes_via_proxy(data, url, token)
   sig_path = sig_path or (manifest_path + ".sig")
-  with open(sig_path, "w") as fh:
-    json.dump(envelope, fh)
+  write_atomic(sig_path, json.dumps(envelope))
   return sig_path
 
 

@@ -19,6 +19,7 @@ import urllib.request
 
 from bits.trust import signatures as trust
 from bits.errors import BitsError, Refused
+from bits.files import write_atomic
 from bits.log import warning
 import getpass
 import socket
@@ -116,8 +117,7 @@ def sign_via_console(backend, manifest_path, sig_path=None, timeout=300,
       if not kid:
         raise Refused("signature does not verify against the trust anchor")
       out = sig_path or (manifest_path + ".sig")
-      with open(out, "w") as fh:
-        json.dump(env, fh)
+      write_atomic(out, json.dumps(env))
       print("signed by %s (key %s) -> %s" % (res.get("signed_by"), kid, out))
       return out
     if status in ("denied", "refused"):
