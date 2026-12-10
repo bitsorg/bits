@@ -100,14 +100,22 @@ def execute(command, printer=debug, timeout=None, env=None):
 
 def monitor_progress(popen, printer=debug, timeout=None):
   start_time = time.time()
-  for line in iter(popen.stdout.readline, b""):
-    printer("%s", decode_with_fallback(line).strip("\n"))
-    if timeout is not None and time.time() > start_time + timeout:
-      popen.terminate()
-      break
-  out = decode_with_fallback(popen.communicate()[0]).strip("\n")
-  if out:
-    printer("%s", out)
+  try:
+    for line in iter(popen.stdout.readline, b""):
+      printer("%s", decode_with_fallback(line).strip("\n"))
+      if timeout is not None and time.time() > start_time + timeout:
+        popen.terminate()
+        break
+    out = decode_with_fallback(popen.communicate()[0]).strip("\n")
+    if out:
+      printer("%s", out)
+  except Exception:
+    # The printer raised: stop the command we started and collect it. Not
+    # communicate(): a grandchild may hold the pipe open for long.
+    popen.kill()
+    popen.stdout.close()
+    popen.wait()
+    raise
   return popen.returncode
 
 

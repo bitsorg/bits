@@ -109,7 +109,8 @@ def add_status_arguments(subparsers, ctx):
   )
   status_parser.add_argument(
       "--remote-store", dest="remote_store", metavar="STORE", default="",
-      help="Remote binary store URL. Used only when --check-store is given.",
+      help=("Remote binary store URL. Used only when --check-store is given. "
+            "Default: as for bits build, the site configuration's read store."),
   )
   status_parser.add_argument(
       "--write-store", dest="write_store", metavar="STORE", default="",
@@ -363,6 +364,9 @@ def bits_status(args, parser) -> None:
     remote_store_url, defaults_rw = defaults_store_url(defaults_meta)
     if defaults_rw and not write_store_url:
       write_store_url = remote_store_url
+  if not remote_store_url and not getattr(args, "no_remote_store", False):
+    from bits import site
+    remote_store_url = site.read_store(raw_architecture, fallback=not write_store_url)
   if "::rw" in remote_store_url and "," in remote_store_url:
     parser.error("::rw takes one store; give several write stores with --write-store")
   if remote_store_url.endswith("::rw"):

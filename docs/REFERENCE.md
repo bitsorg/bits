@@ -1430,7 +1430,7 @@ this matters when some dependencies are absent from the deployment root.
 | `--force-rebuild PACKAGE` | _(none)_ | Report the named package as needing a rebuild regardless of its hash. |
 | `-u`, `--fetch-repos` | on | Clone / fetch reference repos to populate the git ref cache before computing hashes. Requires network access. |
 | `--no-fetch-repos` | off | Use only the refs already cached (offline). |
-| `--remote-store URL` | _(none)_ | Remote binary store URL(s), comma-separated, looked up in order. Only consulted when `--check-store` is given. |
+| `--remote-store URL` | as `bits build` | Remote binary store URL(s), comma-separated, looked up in order. Only consulted when `--check-store` is given. Without it, as for `bits build`: `$BITS_REMOTE_STORE`, the defaults' `system: remote_store`, else the site configuration's read store for the architecture (`store.read_by_arch`, `store.read`). |
 | `--no-remote-store` | off | Disable any remote store, even a configured default. |
 | `--check-store` | off | Probe the remote store to detect tarballs not mirrored locally. Adds a network round-trip per uncached package. |
 | `--symlink-packages-from ROOT` | off | Report packages that `bits build` would link from `ROOT`. Uses the same architecture, family, version and hash selection. |
