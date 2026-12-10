@@ -1136,6 +1136,92 @@ class TestDoStatus(unittest.TestCase):
         self.assertIn("rpm -q zlib", ran)
         self.assertEqual((seen["fp"], seen["arch"]), ("fp123", "neutral-arch"))
 
+    def test_system_checks_run_on_the_host_as_in_build(self):
+        """Without --docker the checks run on this host, as bits build without --docker."""
+        seen = self._system_check_status()
+        self.assertIsNone(seen["image"])
+        self.assertEqual((seen["noSystem"], seen["preferSystem"]), (None, False))
+        self.assertEqual(seen["check"], (1, ""))
+        self.assertIn("rpm -q zlib", seen["ran"])
+
+    def test_no_system_and_prefer_system_as_in_build(self):
+        self.assertEqual(self._system_check_status(noSystem="*")["noSystem"], "*")
+        self.assertTrue(self._system_check_status(preferSystem=True)["preferSystem"])
+
+    def test_upgrade_runs_no_system_checks(self):
+        """resolve_specs without host_checks (bits upgrade) checks nothing: all built."""
+        from bits.status import resolve_specs
+        seen = self._system_check_status(resolve=resolve_specs)
+        self.assertEqual((seen["noSystem"], seen["check"], seen["ran"]), ("*", (0, ""), []))
+
+    def test_table_leaves_out_defaults(self):
+        """The table, like bits build --dry-run, leaves out defaults-*; --json keeps it."""
+        out = self._system_check_status(json_output=False)["out"]
+        self.assertNotIn("defaults-release", out)
+        self.assertIn("zlib", out)
+        out = self._system_check_status()["out"]
+        self.assertIn("defaults-release", out)
+
+    def _system_check_status(self, resolve=None, json_output=True, **options):
+        """What get_package_list was given, and what ran, for bits status zlib."""
+        rh = "abcdef" + "0" * 34
+        ran, seen = [], {"ran": []}
+        specs = {"zlib": _make_spec(pkg="zlib", version="1.3", remote_revision_hash=rh,
+                                    remote_hashes=[rh]),
+                 "defaults-release": _make_spec(pkg="defaults-release", version="v1",
+                                                remote_revision_hash=rh, remote_hashes=[rh])}
+
+        class FakeRunner:
+            def __init__(self, image, *a, **kw):
+                seen["image"] = image
+            def __enter__(self):
+                def run(cmd, cwd=None):
+                    if "container-fingerprint" not in cmd:
+                        ran.append(cmd)
+                    return (1, "")
+                return run
+            def __exit__(self, *exc):
+                return False
+
+        def fake_get_pkg_list(*args, **kwargs):
+            seen["noSystem"] = kwargs["no_system"]
+            seen["preferSystem"] = kwargs["prefer_system"]
+            seen["check"] = kwargs["perform_prefer_check"](specs["zlib"], "rpm -q zlib")
+            kwargs["specs"].update(specs)
+            return ([], list(specs), set(), None)
+
+        def fake_store_hashes(p, specs, consider_relocation):
+            specs[p].update(remote_revision_hash=rh, local_revision_hash="l" + rh,
+                            remote_hashes=[rh], local_hashes=["l" + rh], deps_hash="")
+
+        import argparse
+        import bits.commands.status as status_mod
+        args = self._make_args(["zlib"], json_output=json_output)
+        args.docker, args.dockerImage, args.docker_extra_args = False, None, []
+        for k, v in options.items():
+            setattr(args, k, v)
+        parser = argparse.ArgumentParser()
+        parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
+        with patch("sys.stdout", new_callable=StringIO) as mock_out, \
+             patch("bits.status.DockerRunner", FakeRunner), \
+             patch("bits.status.get_package_list", side_effect=fake_get_pkg_list), \
+             patch("bits.status.parse_defaults", return_value=(None, {}, {}, {})), \
+             patch("bits.status.read_defaults", return_value=None), \
+             patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
+             patch("bits.build.run.store_hook"), \
+             patch("bits.commands.status.topological_sort",
+                   return_value=["defaults-release", "zlib"]), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.compute_own_hash_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"):
+            if resolve:
+                resolve(args, parser)
+            else:
+                status_mod.bits_status(args, parser)
+            seen["out"] = mock_out.getvalue()
+        seen["ran"] = ran
+        return seen
+
     @patch("bits.status.get_package_list")
     @patch("bits.status.parse_defaults")
     @patch("bits.status.read_defaults")

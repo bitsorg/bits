@@ -155,10 +155,22 @@ def add_status_arguments(subparsers, ctx):
             "or one package's directory. May be repeated; the work directory is "
             "searched after them. Implies --why."),
   )
+  status_system = status_parser.add_mutually_exclusive_group()
+  status_system.add_argument(
+      "--prefer-system", "--always-prefer-system", dest="preferSystem",
+      action="store_true", default=False,
+      help="As bits build: always use system packages when compatible.")
+  status_system.add_argument(
+      "--no-system", dest="noSystem", nargs="?", const="*", default=None,
+      metavar="PACKAGES",
+      help=("As bits build: never use system packages for the given, comma-separated, "
+            "PACKAGES (all without a value), even if compatible."))
   status_docker = status_parser.add_argument_group(
       title="Use a Docker container",
       description="As bits build --docker: the system packages and the container "
-                  "fingerprint (in the toolchain's hash) come from the container.")
+                  "fingerprint (in the toolchain's hash) come from the container. "
+                  "Without --docker, the system packages are checked on this host, "
+                  "as bits build does.")
   _add_container_engine(status_docker)
   status_docker.add_argument("--docker", dest="docker", action="store_true",
                              help="Check for system packages inside a Docker container.")
@@ -265,7 +277,7 @@ def bits_status(args, parser) -> None:
                    args.symlinkPackagesFrom)
   symlink_cfg = BuildConfig.from_args(args)
 
-  r = resolve_specs(args, parser)
+  r = resolve_specs(args, parser, host_checks=True)
   specs, work_dir, failed = r["specs"], r["work_dir"], r["failed"]
   branch_basename, branch_stream = r["branch_basename"], r["branch_stream"]
   raw_architecture, defaults_meta = r["raw_architecture"], r["defaults_meta"]
@@ -501,7 +513,8 @@ def bits_status(args, parser) -> None:
   if getattr(args, "json_output", False):
     _emit_json(rows, args.architecture, why)
   else:
-    _emit_table(rows, args.architecture)
+    _emit_table([r for r in rows if not r["package"].startswith("defaults-")],
+                args.architecture)
     if why:
       from bits.explain import format_text
       print("\nWhy:\n" +"\n".join(line for tree in why for line in format_text(tree)))

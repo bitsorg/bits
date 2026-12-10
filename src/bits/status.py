@@ -292,10 +292,12 @@ def _classify(spec: dict, work_dir: str, architecture: str,
 
 # ── Main entry point ───────────────────────────────────────────────────────────
 
-def resolve_specs(args, parser):
+def resolve_specs(args, parser, host_checks=False):
   """The specs of *args.pkgname* resolved exactly as ``bits build`` resolves them
-  (providers, defaults, overrides, pins; system checks only with --docker), and
-  the context that came with them. Also used by ``bits upgrade``."""
+  (providers, defaults, overrides, pins), and the context that came with them.
+  The system checks run in the container with --docker, on this host with
+  *host_checks* (as bits build without --docker), else not at all: every package
+  is then built. Also used by ``bits upgrade``."""
   # Deferred heavy imports (build/run.py pulls in jinja2, analytics, etc.)
   from bits.build.run import (
       add_initdotsh_hash_marker, apply_defaults_legacy_initdotsh,
@@ -351,10 +353,10 @@ def resolve_specs(args, parser):
   own_hash_arch = compute_own_hash_arch(defaults_meta, args.defaults, raw_architecture)
 
   # ── Package list resolution ────────────────────────────────────────────────
-  # Without --docker no system checks run: every package is built. With it, as
-  # bits build --docker: the system packages and the container fingerprint
-  # (own_hash packages hash it) come from the build image.
+  # With --docker, as bits build --docker: the system packages and the container
+  # fingerprint (own_hash packages hash it) come from the build image.
   docker = bool(getattr(args, "docker", False))
+  checks = docker or host_checks
   os.makedirs(join(work_dir, "SPECS"), exist_ok=True)
 
   config_dir = abspath(args.configDir)
@@ -364,7 +366,7 @@ def resolve_specs(args, parser):
                     extra_volumes=[config_dir + ":/pkgdist.bits:ro"] if docker else [],
                     platform=getattr(args, "dockerPlatform", None)) as run:
     def _check(pkg, cmd):
-      if not docker:
+      if not checks:
         return 0, ""
       with tempfile.TemporaryDirectory(prefix="bits_status_check_") as tmp:
         return run(cmd, cwd=tmp)
@@ -373,8 +375,8 @@ def resolve_specs(args, parser):
         packages                = packages,
         specs                   = specs,
         config_dir               = args.configDir,
-        prefer_system            = False,
-        no_system                = None if docker else "*",
+        prefer_system            = bool(getattr(args, "preferSystem", False)) and checks,
+        no_system                = getattr(args, "noSystem", None) if checks else "*",
         architecture            = raw_architecture,
         disable                 = args.disable,
         force_rebuild           = args.force_rebuild,
