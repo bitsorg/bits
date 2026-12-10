@@ -156,6 +156,147 @@ bits build libfoo           # rebuilds only libfoo (devel mode)
 eval "$(bits load libfoo/latest)"
 ```
 
+### Develop two packages of a stack together
+
+Work on one package of a stack while the rest comes from the shared recipes, and check with `bits status` at each step what `bits build` will do, before anything is compiled. The example works on Python under ROOT, with the LCG recipes of `stacks.bits` (release `LCG_110`).
+
+**Set up once.** Keep the recipes and your source checkouts side by side in one directory, and save the options in a [`bits use` profile](REFERENCE.md#config-mode--record-persistent-settings-with-bits-use) so that every command gets the same ones:
+
+```bash
+mkdir work && cd work
+bits init stacks.bits                          # the recipes, in ./stacks.bits
+bits use -c stacks.bits --defaults gcc14::opt
+bits use build --set release=LCG_110
+bits use status --set release=LCG_110          # the build's values, for the build's hashes
+```
+
+The output below comes from a machine that starts with no earlier builds and no store with these packages (Ubuntu 24.04, building on the host). To reuse what the LCG CI built instead, give both `build` and `status` the CI's platform and `--docker`, as in the [stacks.bits README](https://github.com/bitsorg/stacks.bits#prerequisites); the reusable packages then show as `from store`.
+
+**1. Before changing anything**, see the plan:
+
+```
+$ bits status ROOT
+...
+Taken from the system: OpenSSL, freetype, libxml2, uuid, zlib
+
+Build plan for architecture: x86_64-ubuntu2404-gcc14-opt
+
+  Package            Version         State
+  ----------------------------------------------------
+  GCC-Toolchain      v14.2.0-alice2  build from source
+  ...
+  Python             3.13.11         build from source
+  ...
+  ROOT               v6.40.02        build from source
+
+Summary: 33 build
+```
+
+`bits build --dry-run ROOT` gives the same plan (`33 to build`). Build it once with `bits build ROOT`; then the plan is:
+
+```
+$ bits status ROOT
+...
+  GCC-Toolchain      v14.2.0-alice2  already installed
+  ...
+  Python             3.13.11         already installed
+  ...
+  ROOT               v6.40.02        already installed
+
+Summary: 33 already
+```
+
+**2. Check out the package you want to change** beside the recipes, in a directory named like the package, at the tag its recipe builds:
+
+```bash
+git clone -b v3.13.11 https://github.com/python/cpython Python
+```
+
+`bits status`, `bits build` and `bits build --dry-run` now take Python from `./Python`, as a development package, with no option to pass:
+
+```
+$ bits status ROOT
+...
+  GCC-Toolchain      v14.2.0-alice2  already installed
+  ...
+  Python             3.13.11 (dev)   local checkout   (will rebuild)
+  ...
+  ROOT               v6.40.02        build from source
+
+Summary: 24 already, 1 local, 8 build
+```
+
+The checkout gives Python a new hash, and with it every package built on Python: here 9 of the 33 (Python, numpy, xxHash, vdt, Boost, protobuf, Davix, xrootd and ROOT). Those are rebuilt. The other 24 keep the hashes of step 1, so what is installed or in the store for them is reused. `bits status --json ROOT` lists each package's hash, to compare.
+
+**3. Edit and rebuild.**
+
+```bash
+# … edit the sources under Python/ …
+bits build ROOT
+```
+
+The build ends with a reuse summary, which says for each package whether it was reused or built, and why:
+
+```
+Reuse: 33 package(s) — 24 already installed, 0 from the store, 9 built
+  built: Python (development package), xxHash (not found in the store), numpy (not found in the store), …
+  built, by reason: 8 not found in the store; 1 development package
+```
+
+Afterwards `bits status ROOT` shows Python as up to date until you change it again:
+
+```
+$ bits status ROOT
+...
+  Python             3.13.11 (dev)   local checkout   (up to date)
+  ...
+  ROOT               v6.40.02        already installed
+
+Summary: 32 already, 1 local
+```
+
+After the next change, `bits status --why ROOT` says why ROOT would be rebuilt. It compares each package with its last build in the work directory, follows the changed dependencies down to Python and names its `local checkout` (a hash of the commit and the uncommitted changes):
+
+```
+$ bits status --why ROOT
+...
+Why:
+ROOT v6.40.02: hash 0d8753f9db, not 4c117bad93 as in …/ROOT/v6.40.02-local2, because:
+  - dependency Python changed
+  - dependency xrootd changed
+  ...
+  Python 3.13.11: hash bad9c90aed, not 31f3658c66 as in …/Python/3.13.11-local2, because:
+    - local checkout: 627894459a…8f62e2e9d565014 → 627894459a…01890afd80709
+  ...
+```
+
+A development package's builds get `local` revisions (`local1`, `local2`, …) and are never uploaded. Every edit gives Python a new hash, so the 9 packages are built again each time; to rebuild only the dependency, see [Iterate on a dependency without rebuilding the stack above it](#iterate-on-a-dependency-without-rebuilding-the-stack-above-it).
+
+**4. Compare with a nightly.** On the platform the nightly was built for, `--against` compares with its builds on CVMFS instead of the work directory:
+
+```bash
+bits status --against /cvmfs/bits.cern.ch/lcg/x86_64-el9-gcc14-opt/Packages ROOT
+```
+
+For each package that would be rebuilt, it separates the changes that come from your checkout from those in the recipes since that nightly, and lists the commits to a recipe that changed.
+
+**5. Go back to the shared builds.** Move the checkout out of the directory, or keep it and leave it out with `--no-local Python` (`--force-tracked` leaves out every checkout):
+
+```
+$ mv Python ../Python.wip
+$ bits status ROOT
+...
+  Python             3.13.11         already installed
+  ...
+  ROOT               v6.40.02        already installed
+
+Summary: 33 already
+```
+
+The plan is the one of step 1 again: the packages have their shared hashes back, and the builds of step 1 are reused.
+
+See also: [bits status](REFERENCE.md#bits-status) (the states, `--why`, `--against`), [bits build: directories, recipe repositories and local checkouts](REFERENCE.md#bits-build-directories-recipe-repositories-and-local-checkouts).
+
 ### Iterate on a dependency without rebuilding the stack above it
 
 Editing a low-level dependency normally re-hashes every package that depends on it, forcing a full rebuild of the stack. To rebuild **only the dependency** and reuse its consumers, list it under `untracked_requires:` instead of `requires:` in each consumer that can tolerate it:

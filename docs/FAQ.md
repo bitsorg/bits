@@ -349,13 +349,13 @@ See: [bits build](REFERENCE.md#bits-build), [Work Directory Layout](REFERENCE.md
 
 Run `bits init PACKAGE[@VERSION]` (several comma-separated): it clones the upstream source repository into a writable local directory, under `-z` / `--devel-prefix` (default `.`). Subsequent `bits build` invocations of that package then use that directory as its source automatically.
 
-See: [Clone mode — create a writable source checkout](REFERENCE.md#clone-mode--create-a-writable-source-checkout).
+See: [Clone mode — create a writable source checkout](REFERENCE.md#clone-mode--create-a-writable-source-checkout), [Develop two packages of a stack together](COOKBOOK.md#develop-two-packages-of-a-stack-together).
 
 ### I cloned mylib next to my alice.bits checkout. What flag tells bits build to use my local copy?
 
 None is needed. `bits build mylib` scans for directories adjacent to (or below) the recipe checkout that share a name with a package and uses such a directory as that package's source instead of the upstream remote; there is no flag to pass, no environment variable to set and no copy of the recipe to edit. All other packages still resolve from the recipe repository, so `mylib` is compiled against the same dependency versions CI uses.
 
-See: [Build with the local checkout](WORKFLOWS.md#build-with-the-local-checkout).
+See: [Build with the local checkout](WORKFLOWS.md#build-with-the-local-checkout), [Develop two packages of a stack together](COOKBOOK.md#develop-two-packages-of-a-stack-together).
 
 ### Every time I change libfoo the whole stack above it rebuilds. Can I avoid that while iterating?
 

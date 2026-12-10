@@ -75,6 +75,7 @@ See: [Debug a failed build](COOKBOOK.md#debug-a-failed-build),
 
 ### Work on a package's source, or on a local copy of recipes
 See: [Develop and iterate on a single package](COOKBOOK.md#develop-and-iterate-on-a-single-package),
+[Develop two packages of a stack together](COOKBOOK.md#develop-two-packages-of-a-stack-together),
 [Build with the local checkout](WORKFLOWS.md#build-with-the-local-checkout),
 [Check out a recipe repository and develop against it](COOKBOOK.md#check-out-a-recipe-repository-and-develop-against-it).
 
