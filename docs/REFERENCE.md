@@ -1439,7 +1439,8 @@ this matters when some dependencies are absent from the deployment root.
 | `--json` | off | Emit a machine-readable JSON report. |
 | `--why` | off | For each `PACKAGE`, say why its hash is not an earlier build's: see "Why a package is rebuilt" below. |
 | `--against ROOT` | _(none)_ | Implies `--why`: compare with the builds in `ROOT`, a deployment laid out `ROOT/ARCH/PACKAGE/VERSION` (a work directory, `--symlink-packages-from`) or `ROOT/PACKAGE/VERSION` (CVMFS `Packages/`), or one package's directory. May be repeated; the earlier ones are searched first. |
-| `--docker`, `--docker-image IMAGE`, `--docker-extra-args ARGS` | off | As for `bits build --docker`: the system packages are checked in the image, and `own_hash` packages (the toolchain) hash its container fingerprint. Use the build's image to get the hashes of a `--docker` build; without it, every package is built. |
+| `--docker`, `--docker-image IMAGE`, `--docker-extra-args ARGS` | off | As for `bits build --docker`: the system packages are checked in the image, and `own_hash` packages (the toolchain) hash its container fingerprint. Use the build's image to get the hashes of a `--docker` build; without it, the system packages are checked on this host, as `bits build` does. |
+| `--prefer-system`, `--no-system [PACKAGES]` | off | As for `bits build`: always take compatible system packages, or never (for PACKAGES, or all). |
 
 **Package states:**
 
