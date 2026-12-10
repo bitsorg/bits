@@ -977,6 +977,64 @@ class TestDoStatus(unittest.TestCase):
         self.assertEqual(
             self._hash_policy_status(defaults_meta=meta, no_remote_store=True), self.LH)
 
+    def test_check_store_reads_the_site_store(self):
+        """--check-store without a store given looks in the site's read store, as build reads."""
+        self.assertEqual(self._checked_store(), "https://site.example/store")
+
+    def test_check_store_prefers_a_store_given(self):
+        """A store on the command line, or named by the defaults, wins over the site's."""
+        self.assertEqual(self._checked_store(remote_store="b3://cli"), "b3://cli")
+        meta = {"system": {"remote_store": "b3://from-defaults"}}
+        self.assertEqual(self._checked_store(defaults_meta=meta), "b3://from-defaults")
+
+    def test_no_remote_store_skips_the_site_store(self):
+        self.assertIsNone(self._checked_store(no_remote_store=True))
+
+    def _checked_store(self, remote_store="", defaults_meta=None, no_remote_store=False):
+        """The store URL bits status --check-store opens (None: none)."""
+        spec = _make_spec(pkg="mylib", version="1.0", remote_revision_hash=self.RH,
+                          remote_hashes=[self.RH])
+
+        def fake_get_pkg_list(*args, **kwargs):
+            kwargs["specs"]["mylib"] = spec
+            return ([], ["mylib"], set(), None)
+
+        def fake_store_hashes(p, specs, consider_relocation):
+            specs[p].update(remote_revision_hash=self.RH, local_revision_hash=self.LH,
+                            remote_hashes=[self.RH], local_hashes=[self.LH], deps_hash="")
+
+        opened = []
+
+        def fake_remote(url, *args):
+            opened.append(url)
+            return MagicMock(fetch_tarball=MagicMock(return_value=None))
+
+        args = self._make_args(["mylib"], json_output=True, check_store=True)
+        args.remote_store = remote_store
+        args.no_remote_store = no_remote_store
+        import argparse
+        import bits.commands.status as status_mod
+        parser = argparse.ArgumentParser()
+        parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
+        with patch("bits.status.get_package_list", side_effect=fake_get_pkg_list), \
+             patch("bits.status.parse_defaults",
+                   return_value=(None, {}, {}, defaults_meta or {})), \
+             patch("bits.status.read_defaults", return_value=None), \
+             patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
+             patch("bits.build.run.store_hook"), \
+             patch("bits.commands.status.topological_sort", return_value=["mylib"]), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"), \
+             patch("bits.site.get", side_effect=lambda key: {
+                 "store.read": "https://site.example/store"}.get(key)), \
+             patch("bits.store.sync.remote_from_url", side_effect=fake_remote), \
+             patch.dict(os.environ), \
+             patch("sys.stdout", new_callable=StringIO):
+            for v in ("BITS_REMOTE_STORE", "REMOTE_STORE", "BITS_WRITE_STORE", "WRITE_STORE"):
+                os.environ.pop(v, None)
+            status_mod.bits_status(args, parser)
+        return opened[0] if opened else None
+
     RH = "aabbcc" + "0" * 34
     LH = "ddeeff" + "0" * 34
 
