@@ -208,6 +208,54 @@ def _scan_local_tars(spec: dict, work_dir: str, architecture: str) -> bool:
   return False
 
 
+def _local_build(spec: dict, work_dir: str, architecture: str):
+  """The (revision, hash) of a local build in TARS that bits build would reuse,
+  or None. A build there with a remote hash is preferred, as the build does."""
+  spec_arch = effective_arch(spec, architecture)
+  links_regex = re.compile(
+      r"{package}-{version}-(local[0-9]+)\.{arch}\.tar\.gz".format(
+          package=re.escape(spec["package"]),
+          version=re.escape(spec["version"]),
+          arch=re.escape(spec_arch),
+      )
+  )
+  remote_regex = re.compile(
+      r"{package}-{version}(?:-{revision})?\.{arch}\.tar\.gz".format(
+          package=re.escape(spec["package"]),
+          version=re.escape(spec["version"]),
+          revision=REVISION_TOKEN_PATTERN,
+          arch=re.escape(spec_arch),
+      )
+  )
+  target_regex = re.compile(
+      r"\.\./\.\./{arch}/store/[0-9a-f]{{2}}/([0-9a-f]+)/".format(
+          arch=re.escape(spec_arch)))
+  symlink_dir = join(work_dir, resolve_links_path(spec_arch, spec["package"]))
+  try:
+    entries = sorted(os.listdir(symlink_dir))
+  except OSError:
+    return None
+  local_hashes = spec.get("local_hashes", [])
+  best = None
+  for name in entries:
+    full = join(symlink_dir, name)
+    if not remote_regex.fullmatch(name) or not os.path.isfile(full):
+      continue
+    match = target_regex.match(os.readlink(full))
+    if not match:
+      continue
+    rev_hash = match.group(1)
+    local = links_regex.fullmatch(name)
+    if not local:
+      if rev_hash in spec.get("remote_hashes", []):
+        return None
+      continue
+    if rev_hash in local_hashes and (
+        best is None or local_hashes.index(rev_hash) < local_hashes.index(best[1])):
+      best = (local.group(1), rev_hash)
+  return best
+
+
 def _is_already_installed(spec: dict, work_dir: str, architecture: str) -> bool:
   """Return True if the package's install path already has the expected hash."""
   hash_path = _pkg_install_path_local(work_dir, effective_arch(spec, architecture), spec)
