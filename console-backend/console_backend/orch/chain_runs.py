@@ -7,13 +7,17 @@ has at most one running run; starting one checks its version again."""
 import datetime as dt
 import logging
 
-from . import approvals, chains, db, events, nightlies, schedules, watches
+from . import approvals, chains, db, events, nightlies, reconcile, schedules, watches
 
 log = logging.getLogger("bits_orchestrator.chains")
 
 MODES = ("test", "release")
 TRIGGERS = ("manual",)                       # time and watch come with the triggers
-RUNNING, WAITING, FIRED, NOT_RUN = "running", "waiting", "fired", "not_run"
+RUNNING, FINISHED = "running", "finished"                   # a run's states
+WAITING, FIRED, NOT_RUN, STOPPED = "waiting", "fired", "not_run", "stopped"
+DONE = ("passed", "failed", NOT_RUN, STOPPED)                # a row's last states, for the chain
+_FROM_RUN = {"queued": FIRED, "running": "running", "passed": "passed", "failed": "failed",
+             "not_run": NOT_RUN}                             # a fired row's, from its schedule run
 
 
 def cell(key):
@@ -189,31 +193,97 @@ def listing(conn, cid, limit=50):
 
 # --- firing, the worker step ------------------------------------------------------
 
-def _reached(conn, row, when, mode):
-  """Whether the fired step *row* reached *when* on its cell: published is in the
-  store, cvmfs its pipeline passed (a test publishes nothing: in the store)."""
-  r = conn.execute("SELECT state, build_id FROM schedule_runs WHERE id = ?",
-                   (row["schedule_run_id"] or 0,)).fetchone()
-  if r is None:
+def _outcome(conn, row, when, mode, now):
+  """Whether step *row* reached *when* on its cell: True, False (it never will) or
+  None (not yet). Published is in the store, even if its pipeline then failed; cvmfs
+  its pipeline passed (a test publishes nothing: in the store). Failed stays failed."""
+  if row["state"] == STOPPED:
     return False
-  if when == "succeeded" or (when == "cvmfs" and mode == "release"):
-    return r["state"] == "passed"
-  return r["state"] == "passed" or bool(r["build_id"])
+  r = conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (row["schedule_run_id"] or 0,)).fetchone()
+  if r is None:
+    return False if row["state"] == NOT_RUN else None
+  store = when == "published" or (when == "cvmfs" and mode != "release")
+  if store and (r["build_id"] or conn.execute("SELECT 1 FROM builds WHERE pipeline_id = ?",
+                                              (r["pipeline_id"] or 0,)).fetchone()):
+    return True
+  ended = row["state"] in ("failed", NOT_RUN) or r["state"] in ("failed", "not_run")
+  if not ended:
+    return True if r["state"] == "passed" else None
+  if store and r["pipeline_id"] and now - r["updated_ms"] < reconcile.INDEX_GIVE_UP_MS:
+    return None                                 # its build may yet be found in the store, as reconcile looks
+  return False
 
 
-def _ready(conn, run, steps):
+def _latest(conn, rid):
+  """{(step, platform, variant): the row of its latest attempt} of run *rid*."""
+  out = {}
+  for r in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ? ORDER BY attempt", (rid,)):
+    out[r["step"], r["platform"], r["variant"]] = dict(r)
+  return out
+
+
+def _ready(conn, run, steps, now):
   """The waiting rows of *run* whose steps before them reached their condition on
   the same cell, by step name."""
-  latest = {}
-  for r in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ? ORDER BY attempt", (run["id"],)):
-    latest[r["step"], r["platform"], r["variant"]] = r
-  out = {}
+  latest, out = _latest(conn, run["id"]), {}
   for (name, platform, variant), r in latest.items():
     before = [(latest.get((a["step"], platform, variant)), a["when"]) for a in steps[name]["after"]]
-    if r["state"] == WAITING and all(b is not None and _reached(conn, b, when, run["mode"])
+    if r["state"] == WAITING and all(b is not None and _outcome(conn, b, when, run["mode"], now)
                                      for b, when in before):
       out.setdefault(name, []).append(r)
   return out
+
+
+def settle(conn, now=None):
+  """Each running run's fired rows take their schedule runs' states, a waiting row
+  whose step before it never will reach its condition is stopped, and a run with
+  every row done is finished. Returns how many runs finished."""
+  now, finished = now or db.now_ms(), 0
+  for rid, in conn.execute("SELECT id FROM chain_runs WHERE state = ? ORDER BY id", (RUNNING,)).fetchall():
+    with db.transaction(conn):
+      run = conn.execute("SELECT * FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone()
+      if run is None:
+        continue
+      steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
+      latest, changed = _latest(conn, rid), {}
+      for r in latest.values():
+        sr = conn.execute("SELECT state, reason, failed_at FROM schedule_runs WHERE id = ?",
+                          (r["schedule_run_id"] or 0,)).fetchone()
+        new = _FROM_RUN.get(sr["state"], r["state"]) if sr and r["state"] in (FIRED, "running") else r["state"]
+        if new != r["state"]:
+          why = (sr["failed_at"] or sr["reason"]) if new == "failed" else sr["reason"] if new == NOT_RUN else ""
+          r.update(state=new, reason=why)
+          changed[r["id"]] = r
+
+      stopping = True                            # until a stop has gone down the whole lane
+      while stopping:
+        stopping = False
+        for (name, platform, variant), r in latest.items():
+          for a in steps[name]["after"] if r["state"] == WAITING else ():
+            b = latest.get((a["step"], platform, variant))
+            if b is not None and _outcome(conn, b, a["when"], run["mode"], now) is False:
+              r.update(state=STOPPED, reason="%s %s here" % (a["step"], b["state"].replace("_", " ")))
+              changed[r["id"]], stopping = r, True
+              break
+      for r in changed.values():
+        conn.execute("UPDATE chain_run_steps SET state = ?, reason = ?, updated_ms = ? WHERE id = ?",
+                     (r["state"], r["reason"][:500], now, r["id"]))
+      if all(r["state"] in DONE for r in latest.values()):
+        counts = {k: sum(r["state"] == k for r in latest.values()) for k in DONE}
+        why = ", ".join("%d %s" % (n, k.replace("_", " ")) for k, n in counts.items() if n)
+        conn.execute("UPDATE chain_runs SET state = ?, reason = ?, finished_ms = ? WHERE id = ?",
+                     (FINISHED, why, now, rid))
+        events.append(conn, "chain.run_finished", "chain:%d" % run["chain_id"], events.WORKER,
+                      dict(counts, run=rid, version=run["version"], mode=run["mode"],
+                           for_communities=chains.communities(conn, list(steps.values()))))
+        finished += 1
+  return finished
+
+
+def step(conn, reader, ref, tz, now=None):
+  """The worker step: settle the running runs, then fire what became ready."""
+  settle(conn, now)
+  return fire(conn, reader, ref, tz, now)
 
 
 def _not_run(conn, rid, rows, why, now):
@@ -233,7 +303,7 @@ def fire(conn, reader, ref, tz, now=None):
   fired, cfgs, unread = 0, {}, set()
   for run in conn.execute("SELECT * FROM chain_runs WHERE state = ? ORDER BY id", (RUNNING,)).fetchall():
     steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
-    for name, rows in _ready(conn, run, steps).items():
+    for name, rows in _ready(conn, run, steps, now).items():
       s = schedules.get(conn, steps[name]["schedule"])
       if s is None:
         _not_run(conn, run["id"], rows, "its schedule is gone", now)

@@ -497,6 +497,130 @@ class FireTest(unittest.TestCase):
                           (self._run_of(run, "lcg", "x86_64-el9"),)).fetchone()
     self.assertEqual(tuple(r), ("not_run", "waited 12 hours behind other builds"))
 
+  def _three(self):
+    ship = self._schedule("SHiP", "ship")
+    self.reader.files["communities/SHiP/ui-config.yaml"] = COMMUNITY.replace("LCG", "SHiP")
+    cid = chains.create(self.conn, "Three", [                # named and listed last first
+        {"name": "a-ship", "schedule": ship, "after": [{"step": "b-k4h", "when": "published"}]},
+        {"name": "b-k4h", "schedule": self.k4h, "after": [{"step": "c-lcg", "when": "succeeded"}]},
+        {"name": "c-lcg", "schedule": self.lcg}], "carol")["id"]
+    return chain_runs.start(self.conn, cid, "carol")
+
+  def _step(self):
+    return chain_runs.step(self.conn, self.reader, "main", UTC, now=NOW)
+
+  def _rows(self, run):
+    return {(r["step"], r["platform"]): (r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"]}
+
+  def test_states_follow_the_schedule_runs(self):
+    run = self._chain()
+    self._step()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._set(srid, state="running")
+    self._step()
+    self.assertEqual(self._rows(run)["lcg", "x86_64-el9"], ("running", ""))
+    self._set(srid, state="passed")
+    self._step()
+    self.assertEqual(self._rows(run)["lcg", "x86_64-el9"], ("passed", ""))
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"][0], "fired")
+
+  def test_a_failure_stops_its_lane_down_to_the_last_step(self):
+    run = self._three()
+    self._step()
+    self._set(self._run_of(run, "c-lcg", "x86_64-el9"), state="failed", failed_at="ROOT (build)")
+    self._step()
+    rows = self._rows(run)
+    self.assertEqual((rows["c-lcg", "x86_64-el9"], rows["b-k4h", "x86_64-el9"], rows["a-ship", "x86_64-el9"]),
+                     (("failed", "ROOT (build)"), ("stopped", "c-lcg failed here"),
+                      ("stopped", "b-k4h stopped here")))
+    self.assertEqual((rows["c-lcg", "aarch64-el9"][0], rows["b-k4h", "aarch64-el9"][0]), ("fired", "waiting"))
+
+  def test_in_the_store_is_published_even_if_the_pipeline_then_failed(self):
+    run = self._three()
+    self._step()
+    for c in ("x86_64-el9", "aarch64-el9"):
+      self._set(self._run_of(run, "c-lcg", c), state="passed")
+    self._step()
+    self._set(self._run_of(run, "b-k4h", "x86_64-el9"), state="failed", build_id="b1")   # CVMFS failed
+    self._step()
+    self.assertEqual(self._rows(run)["a-ship", "x86_64-el9"][0], "fired")
+
+  def _pipeline(self, srid, pid):
+    with db.transaction(self.conn):
+      self.conn.execute("INSERT INTO pipelines (id, is_build, outcome, first_seen_ms) VALUES (?, 1, 'failed', 0)",
+                        (pid,))
+      self.conn.execute("UPDATE schedule_runs SET pipeline_id = ? WHERE id = ?", (pid, srid))
+
+  def test_a_failure_waits_for_its_build_to_reach_the_store(self):
+    run = self._chain("published")
+    self._step()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._pipeline(srid, 7)
+    self._set(srid, state="failed")                         # its build not found yet
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"][0], "waiting")
+    with db.transaction(self.conn):
+      self.conn.execute("INSERT INTO builds (pipeline_id, build_id, community, arches, bom_keys, top_level,"
+                        " packages, published_at, recorded_ms) VALUES (7, 'b1', 'lcg', '[]', '[]', '[]', 1, '', 0)")
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"][0], "fired")
+
+  def test_a_failure_with_no_build_in_the_store_for_six_hours_stops(self):
+    run = self._chain("published")
+    self._step()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._pipeline(srid, 7)
+    self._set(srid, state="failed", updated_ms=NOW - 6 * 3600 * 1000 - 1)
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"], ("stopped", "lcg failed here"))
+
+  def test_a_canceled_pipeline_with_its_build_in_the_store_published(self):
+    run = self._chain("published")
+    self._step()
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="not_run", build_id="b1", reason="canceled")
+    self._step()
+    rows = self._rows(run)
+    self.assertEqual((rows["lcg", "x86_64-el9"], rows["k4h", "x86_64-el9"][0]), (("not_run", "canceled"), "fired"))
+
+  def test_failed_stays_failed(self):
+    run = self._chain()                                     # succeeded
+    self._step()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._set(srid, state="failed", build_id="b1")
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"], ("stopped", "lcg failed here"))
+    self._set(srid, state="passed")                         # retried in GitLab: a retry is the chain's
+    self._step()
+    self.assertEqual(self._rows(run)["lcg", "x86_64-el9"][0], "failed")
+    other = self._run_of(run, "lcg", "aarch64-el9")           # recorded failed, its run passed since
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_run_steps SET state = 'failed' WHERE schedule_run_id = ?", (other,))
+    self._set(other, state="passed")
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "aarch64-el9"], ("stopped", "lcg failed here"))
+
+  def test_a_run_with_a_build_going_is_not_finished(self):
+    run = self._chain()
+    self._step()
+    self.assertEqual(chain_runs.settle(self.conn, now=NOW), 0)
+    self.assertEqual(chain_runs.get(self.conn, run["id"])["state"], "running")
+
+  def test_a_run_finishes_when_every_row_is_done(self):
+    run = self._chain()
+    self._step()
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="passed")
+    self._set(self._run_of(run, "lcg", "aarch64-el9"), state="not_run", reason="canceled")
+    self._step()
+    self._set(self._run_of(run, "k4h", "x86_64-el9"), state="passed")
+    self.assertEqual(chain_runs.settle(self.conn, now=NOW), 1)
+    r = chain_runs.get(self.conn, run["id"])
+    self.assertEqual((r["state"], r["reason"], r["finished_ms"]), ("finished", "2 passed, 1 not run, 1 stopped", NOW))
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.run_finished"][0]["payload"]
+    self.assertEqual((e["passed"], e["not_run"], e["stopped"], e["mode"], e["for_communities"]),
+                     (2, 1, 1, "test", ["key4hep", "lcg"]))
+    self.assertEqual(chain_runs.settle(self.conn, now=NOW), 0)    # finished: not settled again
+    chain_runs.start(self.conn, run["chain_id"], "carol")       # the next run may start
+
   def test_the_worker_fires_chains_after_the_nights(self):
     w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"}))
     names = [n for n, _ in w.steps]

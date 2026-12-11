@@ -177,7 +177,7 @@ class Worker:
 
   def _chains(self):
     refs = self.settings.forge_refs
-    chain_runs.fire(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
+    chain_runs.step(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
                     schedules.time_zone())
 
   def _watches(self):
