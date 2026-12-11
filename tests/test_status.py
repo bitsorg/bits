@@ -24,6 +24,7 @@ from bits.status import (
     SYMLINK_FROM_DEPLOYMENT,
     _classify,
     _is_already_installed,
+    _local_build,
     _scan_local_tars,
     _try_populate_refs,
 )
@@ -495,6 +496,41 @@ class TestScanLocalTars(unittest.TestCase):
         self.assertFalse(_scan_local_tars(spec, self.tmp, self.arch))
 
 
+# ── _local_build ──────────────────────────────────────────────────────────────
+
+class TestLocalBuild(unittest.TestCase):
+    RH = "aabbccddeeff" + "0" * 28
+    LH = "ddeeff112233" + "0" * 28
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.arch = "slc9_x86-64"
+        self.spec = _make_spec(pkg="mylib", version="1.0",
+                               remote_revision_hash=self.RH, local_revision_hash=self.LH)
+
+    def test_local_build_of_the_local_hash(self):
+        _write_tars_symlink(self.tmp, self.arch, "mylib", "1.0", "local1", self.LH)
+        self.assertEqual(_local_build(self.spec, self.tmp, self.arch), ("local1", self.LH))
+
+    def test_nothing_built(self):
+        self.assertIsNone(_local_build(self.spec, self.tmp, self.arch))
+
+    def test_local_build_of_another_hash(self):
+        _write_tars_symlink(self.tmp, self.arch, "mylib", "1.0", "local1", "99" * 20)
+        self.assertIsNone(_local_build(self.spec, self.tmp, self.arch))
+
+    def test_remote_build_is_preferred(self):
+        _write_tars_symlink(self.tmp, self.arch, "mylib", "1.0", "local1", self.LH)
+        _write_tars_symlink(self.tmp, self.arch, "mylib", "1.0", "1", self.RH)
+        self.assertIsNone(_local_build(self.spec, self.tmp, self.arch))
+
+    def test_later_local_revision_of_the_same_hash(self):
+        _write_tars_symlink(self.tmp, self.arch, "mylib", "1.0", "local1", "99" * 20)
+        _write_tars_symlink(self.tmp, self.arch, "mylib", "1.0", "local2", self.LH)
+        self.assertEqual(_local_build(self.spec, self.tmp, self.arch), ("local2", self.LH))
+
+
 # ── _classify ─────────────────────────────────────────────────────────────────
 
 class TestClassify(unittest.TestCase):
@@ -950,6 +986,57 @@ class TestDoStatus(unittest.TestCase):
                         status_mod.bits_status(args, parser)
             data = json.loads(mock_out.getvalue())
         self.assertEqual(data["packages"][0]["state"], BUILD_FROM_SOURCE)
+
+    def test_dependency_built_locally_hashes_what_needs_it(self):
+        """Without a write store the build names its builds localN and hashes the
+        packages that need one with its local hash; status must do the same."""
+        import argparse
+        import hashlib
+        import bits.commands.status as status_mod
+
+        def h(*parts):
+            return hashlib.sha1("/".join(parts).encode()).hexdigest()
+
+        dep = _make_spec(pkg="dep", version="1.0")
+        top = _make_spec(pkg="top", version="2.0")
+        top["requires"] = ["dep"]
+
+        def fake_get_pkg_list(*args, **kwargs):
+            kwargs["specs"].update({"dep": dep, "top": top})
+            return ([], ["dep", "top"], set(), None)
+
+        def fake_store_hashes(p, specs, consider_relocation):
+            spec = specs[p]
+            seed = "".join(specs[d]["hash"] for d in spec["requires"])
+            spec["remote_revision_hash"] = h(p, seed, "remote")
+            spec["local_revision_hash"] = h(p, seed, "local")
+            spec["remote_hashes"] = [spec["remote_revision_hash"]]
+            spec["local_hashes"] = [spec["local_revision_hash"]]
+            spec["deps_hash"] = ""
+
+        dep_local = h("dep", "", "local")
+        top_local = h("top", dep_local, "local")
+        for pkg, version, built in (("dep", "1.0", dep_local), ("top", "2.0", top_local)):
+            _write_tars_symlink(self.work_dir, self.arch, pkg, version, "local1", built)
+            _write_build_hash(self.work_dir, self.arch, pkg, version, "local1", built)
+
+        args = self._make_args(["top"], json_output=True)
+        with patch("bits.status.get_package_list", side_effect=fake_get_pkg_list), \
+             patch("bits.status.parse_defaults", return_value=(None, {}, {}, {})), \
+             patch("bits.status.read_defaults", return_value=None), \
+             patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
+             patch("bits.build.run.store_hook"), \
+             patch("bits.commands.status.topological_sort", return_value=["dep", "top"]), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"), \
+             patch("sys.stdout", new_callable=StringIO) as out:
+            parser = argparse.ArgumentParser()
+            parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
+            status_mod.bits_status(args, parser)
+        rows = {r["package"]: r for r in json.loads(out.getvalue())["packages"]}
+        self.assertEqual(rows["dep"]["state"], ALREADY_INSTALLED)
+        self.assertEqual(rows["top"]["state"], ALREADY_INSTALLED)
+        self.assertEqual(rows["top"]["hash"], top_local)
 
     def test_write_store_keeps_hash_policy_on_remote_hash(self):
         """A writable store means a missing hash-policy package keeps remote identity."""

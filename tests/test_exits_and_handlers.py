@@ -35,7 +35,7 @@ BROAD = {
   "build/scheduling/memory.py": 5, "build/scheduling/nice_ladder.py": 3,
   "build/scheduling/scheduler.py": 3, "build/stats.py": 1, "build/test_results.py": 1,
   "build/trusted_reuse.py": 5, "build/workarea.py": 4, "cdash.py": 2, "cleanup.py": 2, "cli.py": 2,
-  "commands/checksums.py": 1, "commands/deps.py": 1, "commands/doctor/checks.py": 5,
+  "cmd.py": 1, "commands/checksums.py": 1, "commands/deps.py": 1, "commands/doctor/checks.py": 5,
   "commands/doctor/setup.py": 1, "commands/init.py": 1, "commands/sign.py": 1,
   "commands/status.py": 4, "commands/upgrade.py": 2, "commands/verify.py": 1,
   "commands/view_publish.py": 1, "compliance/audit.py": 7, "compliance/notice.py": 3,
