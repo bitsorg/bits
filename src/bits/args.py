@@ -425,6 +425,19 @@ def parse_args():
       _init_explicit_flags.add(_tok[1:])
 
   parsed = parser.parse_args()
+
+  # bits init PACKAGE follows the bits use profile, as bits build does (#179).
+  # Decided here, once PACKAGE is known: without one init writes the profile,
+  # and a recipe repository (stacks.bits) is checked out whatever it says.
+  if parsed.action == "init" and getattr(parsed, "pkgname", ""):
+    from bits.commands import use as bits_use
+    from bits.commands.init import is_group_checkout
+    saved = [] if is_group_checkout(parsed.pkgname) else bits_use.init_args()
+    if saved:
+      at = sys.argv.index("init") + 1
+      sys.argv[at:at] = saved              # before the user's own, which win
+      bits_use.announce(len(saved))
+      parsed = parser.parse_args()
   from bits.log import warn_secret_option
   for dest, option, env in (("s3SecretKey", "--s3-secret-key", "AWS_SECRET_ACCESS_KEY"),
                             ("prepubToken", "--prepub-token", "PREPUB_API_TOKEN"),

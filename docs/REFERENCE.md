@@ -1942,6 +1942,11 @@ Clones the upstream source repository for each named package into a writable loc
 | `--reference-sources DIR` | Mirror directory to speed up cloning. Default: `<work-dir>/MIRROR`. |
 | `-a ARCH`, `--architecture ARCH` | Architecture used to read the defaults. Default: detected. |
 | `--defaults PROFILE` | Defaults profile(s); use `::` to combine (e.g. `release::myproject`). Default: `release`. |
+| `--set NAME[=VALUE]` | As for `bits build`: e.g. `--set release=LCG_110` for the recipes of that release. Default: the release of the recipes' checkout. |
+
+`bits init PACKAGE` follows the `bits use` profile of the directory: `[common]`, an `[init]` section if there is one, and from `[build]` the options it shares with `bits build` (`-c`, `-w`, `--reference-sources`, `--set`). Options on the command line win.
+
+The recipe is found as `bits build` finds it: in the config dir and the recipe repositories it requires, at the branches the defaults name. The source is cloned at the recipe's tag, with its variables expanded (`tag: "v%(version)s"`), or at `@VERSION` when given. A tag or `@VERSION` that is a commit id is checked out after the clone, leaving a detached HEAD: make a branch there before committing.
 
 #### Config mode — record persistent settings with `bits use`
 
