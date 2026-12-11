@@ -578,7 +578,7 @@ exit   # return to your normal shell
 Add the shell helper to your `.bashrc` or `.zshrc` once so that `bits load` and `bits unload` modify the current shell's environment without requiring an explicit `eval`:
 
 ```bash
-BITS_WORK_DIR=/path/to/sw
+export BITS_WORK_DIR=/path/to/sw
 eval "$(bits shell-helper)"
 ```
 

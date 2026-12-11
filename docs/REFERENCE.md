@@ -2181,7 +2181,7 @@ Emit a shell function definition to be `eval`'d in a shell rc file. Once active,
 
 ```bash
 # Add to ~/.bashrc, ~/.zshrc, or ~/.kshrc:
-BITS_WORK_DIR=/path/to/sw
+export BITS_WORK_DIR=/path/to/sw
 eval "$(bits shell-helper)"
 ```
 
