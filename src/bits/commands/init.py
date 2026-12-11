@@ -17,6 +17,7 @@ from bits.recipes.packages import get_package_list
 from bits.build.workarea import update_reference_repo_spec
 from bits.commands.shared_options import add_dry_run_help
 from bits.commands import use as bits_use
+from bits.utilities import apply_version_from, resolve_tag
 import copy
 import tempfile
 
@@ -360,7 +361,11 @@ def bits_init(args):
     if path.exists(dest):
       warning("not cloning %s since it already exists", spec["package"])
       continue
-    p["ver"] = p["ver"] if p["ver"] else spec.get("tag", spec["version"])
+    if not p["ver"]:
+      # The recipe's tag as bits build reads it: "v%(version)s" is v3.13.1 (#179).
+      apply_version_from(spec, _defaults_meta.get("variables"))
+      spec.setdefault("tag", spec["version"])
+      p["ver"] = resolve_tag(spec, _defaults_meta.get("variables"))
     debug("cloning %s%s for development", spec["package"], " version "+p["ver"] if p["ver"] else "")
 
     update_reference_repo_spec(args.referenceSources, spec["package"], spec, True, False)

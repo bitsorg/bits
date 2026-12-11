@@ -199,6 +199,53 @@ class InitTestCase(unittest.TestCase):
       mock_path.exists.assert_has_calls([call('.'), call('/sw/MIRROR'), call('/alidist'), call('./AliRoot')])
 
 
+class CloneTagTest(unittest.TestCase):
+    """bits init PACKAGE clones the tag bits build would build (#179)."""
+
+    def _cloned(self, recipe, variables=None, pkgname="Python"):
+        """The `-b` value of the source clone for *recipe*."""
+        files = {"/r/defaults-release.sh": "package: defaults-release\nversion: v1\n---",
+                 "/r/python.sh": recipe}
+        meta = OrderedDict({"package": "defaults-release", "disable": []})
+        if variables:
+            meta["variables"] = variables
+        args = Namespace(develPrefix=".", configDir="/r", pkgname=pkgname,
+                         referenceSources="/sw/MIRROR", dist={"repo": "x/y", "ver": ""},
+                         defaults=["release"], dryRun=False, fetchRepos=False,
+                         architecture="x86_64-el9", environment={})
+        with patch("bits.commands.init.path") as mock_path, \
+             patch("bits.paths.exists", side_effect=lambda x: x in files), \
+             patch("bits.commands.init.os"), \
+             patch("bits.commands.init.git", return_value="") as mock_git, \
+             patch("bits.commands.init.update_reference_repo_spec"), \
+             patch("bits.recipes.reader.open", side_effect=lambda x: StringIO(files[x])), \
+             patch("bits.commands.init.read_defaults_with_variables", return_value=(meta, "")), \
+             patch("bits.commands.init.banner"), patch("bits.commands.init.warning"):
+            mock_path.exists.side_effect = lambda x: x == "/r"
+            mock_path.join.side_effect = path.join
+            bits_init(args)
+        clone = mock_git.mock_calls[0].args[0]
+        return clone[clone.index("-b") + 1]
+
+    RECIPE = "package: Python\nversion: %s\ntag: %s\nsource: https://example.org/cpython\n---"
+
+    def test_the_version_in_the_tag_is_expanded(self):
+        self.assertEqual(self._cloned(self.RECIPE % ("3.13.1", '"v%(version)s"')), "v3.13.1")
+
+    def test_a_variable_of_the_defaults_in_the_tag(self):
+        self.assertEqual(self._cloned(self.RECIPE % ("v1", '"%(release)s"'),
+                                      variables={"release": "LCG_110"}), "LCG_110")
+
+    def test_a_plain_tag_and_no_tag(self):
+        self.assertEqual(self._cloned(self.RECIPE % ("v1", "v5-08-00")), "v5-08-00")
+        self.assertEqual(self._cloned("package: Python\nversion: master\n"
+                                      "source: https://example.org/cpython\n---"), "master")
+
+    def test_a_version_given_wins(self):
+        self.assertEqual(self._cloned(self.RECIPE % ("3.13.1", '"v%(version)s"'),
+                                      pkgname="Python@mine"), "mine")
+
+
 def _cfg_args(**kwargs):
     """Build a minimal Namespace for init_config tests."""
     defaults = dict(
