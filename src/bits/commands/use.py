@@ -279,6 +279,36 @@ def rewrite_argv(argv, path=None):
   return argv[:ai + 1] + inject + argv[ai + 1:]
 
 
+# What bits init PACKAGE has in common with bits build: where the recipes and
+# the work directory are, and the build's --set values (#179).
+INIT_FROM_BUILD = {"-c", "--config-dir", "-w", "--work-dir", "--reference-sources",
+                   "--set", "--flavour", "--flavor"}
+
+
+def init_args(path=None):
+  """The profile's arguments for ``bits init PACKAGE``: ``[common]``, those
+  options of ``[build]`` that init takes too, then ``[init]``."""
+  if path is None:
+    path = _read_path()
+  sec = read_all(path)
+  build, shared, i = sec.get("build", []), [], 0
+  while i < len(build):
+    if build[i].split("=", 1)[0] in INIT_FROM_BUILD:
+      shared.append(build[i])
+      if "=" not in build[i] and i + 1 < len(build):
+        i += 1
+        shared.append(build[i])
+    i += 1
+  return sec.get(COMMON, []) + shared + sec.get("init", [])
+
+
+def announce(n):
+  """Tell the user, on stderr, that *n* saved arguments were inserted."""
+  path = _read_path() or PROFILE
+  label = path if _is_home_path(path) else os.path.basename(path)
+  sys.stderr.write("using %s (+%d arg%s)\n" % (label, n, "" if n == 1 else "s"))
+
+
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
 USAGE = """\
@@ -316,12 +346,7 @@ def main(argv=None):
     rest = argv[2:] if len(argv) > 1 and argv[1] == "--" else argv[1:]
     out = rewrite_argv(rest)
     if out != rest:                        # injection happened → tell the user
-      n = len(out) - len(rest)
-      path = _read_path() or PROFILE
-      label = path if _is_home_path(path) else os.path.basename(path)
-
-      # output: stdout carries the arguments for the launcher
-      sys.stderr.write("using %s (+%d arg%s)\n" % (label, n, "" if n == 1 else "s"))
+      announce(len(out) - len(rest))       # on stderr: stdout carries the arguments
 
     # NUL-terminate EVERY token (trailing NUL included) so the wrapper's
     # `while read -d ''` loop captures the final token.

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits init PACKAGE` follows the `bits use` profile, as `bits build` does: `[common]`, an `[init]` section, and from `[build]` the options the two share (`-c`, `-w`, `--reference-sources`, `--set`). It ignored the profile, so after `bits use build -c stacks.bits` it still looked for the package in `alidist`. `bits init` without a package (which writes the profile) and `bits init <group>.bits` are as before (#179).
 - **[Feature]** `bits init PACKAGE` takes `--set NAME=VALUE` (`--flavour`), as `bits build` does: `bits init -c stacks.bits --set release=LCG_110 Python` checks out the Python of that release. Without it the release is that of the recipes' checkout, as for a build (#179).
 - **[Fix]** `bits init PACKAGE` loads the recipe repositories a group requires as `bits build` does: at the branch the defaults' overrides name (`lcg.bits` at `%(lcg_branch)s`), with the release taken from the branch of the recipes' checkout. It ignored the overrides and loaded them at their default branch, so beside a `stacks.bits` checkout of a release it found `main`'s recipe of a package (#179).
 - **[Fix]** `bits init PACKAGE` clones the tag `bits build` would build: variables in the recipe's `tag:` (`"v%(version)s"`, a variable of the defaults) are expanded, and `version_from` is applied. It passed the tag to `git clone -b` as written, which failed with `Remote branch v%(version)s not found` (#179).

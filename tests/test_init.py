@@ -303,6 +303,40 @@ class ProvidersAsBuildTest(unittest.TestCase):
         self.assertEqual(self._fetched("main")["default_vars"]["release"], "main")
 
 
+class ProfileTest(unittest.TestCase):
+    """bits init PACKAGE follows the bits use profile; the other forms do not (#179)."""
+
+    SAVED = ["--defaults", "gcc14::opt", "-c", "stacks.bits", "--set", "release=LCG_110"]
+
+    def _parsed(self, *argv):
+        import sys
+        from bits.args import parse_args
+        with patch.object(sys, "argv", ["bits", "init"] + list(argv)), \
+             patch("bits.commands.use.init_args", return_value=list(self.SAVED)), \
+             patch("bits.commands.use.announce") as announce, \
+             patch("bits.args.cleanup_git_log"):
+            args, _ = parse_args()
+        return args, announce.called
+
+    def test_a_package_takes_the_profile(self):
+        args, told = self._parsed("Python")
+        self.assertEqual((args.configDir, args.flavours, args.defaults[-2:]),
+                         ("stacks.bits", {"release": "LCG_110"}, ["gcc14", "opt"]))
+        self.assertTrue(told)
+
+    def test_the_command_line_wins(self):
+        args, _ = self._parsed("-c", "mine.bits", "--set", "release=LCG_111", "Python")
+        self.assertEqual((args.configDir, args.flavours),
+                         ("mine.bits", {"release": "LCG_111"}))
+
+    def test_saving_the_profile_and_a_recipe_repository_do_not(self):
+        for argv in (["--defaults", "gcc15"], [], ["stacks.bits"]):
+            args, told = self._parsed(*argv)
+            self.assertNotEqual(args.configDir, "stacks.bits", argv)
+            self.assertFalse(told, argv)
+            self.assertNotIn("config_dir", _explicit_rc_keys(args._init_explicit), argv)
+
+
 def _cfg_args(**kwargs):
     """Build a minimal Namespace for init_config tests."""
     defaults = dict(

@@ -150,6 +150,22 @@ class BitsUseTest(unittest.TestCase):
         self.assertEqual(toks[0], "build")
         self.assertEqual(toks[-1], "xrootd")
 
+    def test_init_takes_common_init_and_what_it_shares_with_build(self):
+        U.write_section("common", ["--architecture", "x86_64-el9", "--defaults", "gcc14::opt"], self.p)
+        U.write_section("build", ["--remote-store", "b3://x", "-c", "stacks.bits", "--builders", "4",
+                                  "--set", "release=LCG_110", "--work-dir=/w", "--debug"], self.p)
+        U.write_section("init", ["-z", "dev"], self.p)
+        self.assertEqual(U.init_args(self.p),
+                         ["--architecture", "x86_64-el9", "--defaults", "gcc14::opt",
+                          "-c", "stacks.bits", "--set", "release=LCG_110", "--work-dir=/w",
+                          "-z", "dev"])
+        self.assertEqual(U.init_args(os.path.join(self.tmp, "none")), [])
+
+    def test_init_is_not_rewritten_by_the_wrapper(self):
+        """Without PACKAGE bits init writes the profile: args.py decides, not the wrapper."""
+        U.write_section("common", ["--defaults", "gcc14::opt"], self.p)
+        self.assertEqual(U.rewrite_argv(["init", "Python"], self.p), ["init", "Python"])
+
     def test_malformed_profile_ignored_not_crash(self):
         with open(self.p, "w") as fh:
             fh.write('[build]\n--foo "unbalanced\n')     # bad quoting
