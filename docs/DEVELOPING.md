@@ -46,27 +46,27 @@ with `tools/shellcheck.sh`; `tools/shellcheck.sh -S warning` shows the warnings 
 | `bitsBuild` | Python entry point; calls `main()` of `src/bits/cli.py`, which dispatches all build sub-commands |
 | `aliBuild` | Backward-compatible wrapper: sets the ALICE defaults and execs `bits` |
 | `src/bits/args.py` | Argument parsing for all sub-commands |
-| `src/bits/build/run.py` | Core build orchestration (~4 000 lines); `bits_build` |
+| `src/bits/build/run.py` | Core build orchestration (~2 700 lines); `bits_build` |
 | `src/bits/hashing.py` | Build-hash computation (`store_hashes`) and the hash-excluded recipe keys |
 | `src/bits/recipes/` (`reader.py`, `packages.py`, `defaults.py`) | Recipe parsing (`parse_recipe`), dependency resolution (`get_package_list`), defaults loading and merging |
 | `src/bits/arch.py`, `recipes/matchers.py`, `paths.py` | Architecture detection and effective arch; conditional `requires`/`patches:` matchers; recipe/defaults file lookup (`get_config_paths`) |
 | `src/bits/utilities.py` | Small shared helpers (topological sort, version/tag resolution, `version_from`); re-exports `yaml_load` and `yaml_dump` of `recipes/reader.py` |
 | `src/bits/recipes/repo_provider.py` | Iterative repository-provider discovery and caching |
-| `src/bits/deps.py` | DOT/PDF dependency graph generation via Graphviz |
+| `src/bits/deps.py` | A package's dependency graph as data (`deps_graph`); `commands/deps.py` is `bits deps` (DOT/PDF via Graphviz, Makefile rules) |
 | `bits_helpers/` (repository root) | The one name recipe repositories may import: `bits_helpers.utilities` with `yamlLoad` and `yamlDump`, the old names of `yaml_load` and `yaml_dump` (the generators of `cms.bits`). The package itself is `bits`, in `src/` |
-| `src/bits/commands/` | One module per command: `bits NAME` is `commands/NAME.py`; `shared_options.py` holds the options several commands share. The commands of `cvmfs/` and `compliance/` are in those packages |
+| `src/bits/commands/` | One module per command: `bits NAME` is `commands/NAME.py`; `shared_options.py` holds the options several commands share. The commands of `cvmfs/` and `compliance/` are in those packages; `build` is `build/run.py`, `store`, `login` and `logout` are in `store/`, `overlay` in `overlay/` |
 | `src/bits/commands/init.py` | `bits init` — writable development checkouts |
 | `src/bits/commands/doctor/` (`command.py`, `checks.py`, `setup.py`) | `bits doctor` — system-requirements checking |
 | `src/bits/commands/clean.py` | `bits clean` — stale artifact removal from temporary build area |
 | `src/bits/cleanup.py` | `bits prune` — LRU + disk-pressure eviction from persistent workDir; sentinel management |
-| `src/bits/publish.py` | `bits publish` — copy, relocate and hand a package to cvmfs-prepub; bulk manifest upload to the S3 store; `bits certify` |
+| `src/bits/publish.py` | What `bits publish` and `bits certify` share: publishing a build from its manifest to the store (tarballs, BOM). The commands are `commands/publish.py` (relocate a package and hand it to cvmfs-prepub) and `commands/certify.py` |
 | `src/bits/trust/certify.py` | `bits sign` — merge BOMs, validate against the store, sign the common manifest |
 | `src/bits/trust/signatures.py` | Manifest signing and verification, trust-key directories, key policy (`trusted_index`) |
 | `src/bits/manifest.py` | Build manifest (`MANIFESTS/bits-manifest-*.json`) |
 | `src/bits/store/gc.py` | `bits store gc` — reachability garbage collection of the S3 store |
 | `src/bits/compliance/` (`audit.py`, `sbom.py`, `notice.py`) | `bits compliance`, `bits sbom` (CycloneDX / SPDX), NOTICE and source-offer generation |
 | `src/bits/commands/verify.py` | `bits verify` — check a deployment against a build manifest |
-| `src/bits/cvmfs/inspection.py` | `bits cvmfs` group — `platforms`/`show`/`summary`; dispatches `stage`/`publish` |
+| `src/bits/cvmfs/inspection.py` | `bits cvmfs` group — `platforms`/`show`/`summary`; dispatches `stage`/`publish`/`release` |
 | `src/bits/cvmfs/publish.py` | `bits cvmfs publish` — place a build's packages, release view and merged view on CVMFS |
 | `src/bits/cvmfs/modulefile_env.py` | What a release's bits modulefiles set, read without Tcl, for the merged view's `setup.sh` |
 | `src/bits/commands/upgrade.py` | `bits upgrade`: new package versions set in the recipes |
@@ -85,6 +85,7 @@ with `tools/shellcheck.sh`; `tools/shellcheck.sh -S warning` shows the warnings 
 | `src/bits/build/scheduling/resource_manager.py` | Resource-aware build scheduling |
 | `src/bits/templates/` | Example Jinja2 templates for the templating plugin (`bits build … --plugin templating < template`); the generated build script itself comes from `src/bits/build/scripts/build_template.sh` |
 | `tests/` | Full test suite |
+| `console-backend/` | The console's backend and the orchestrator (`console_backend/orch/`); its own tests are in `console-backend/tests` |
 | `docs/` | MkDocs documentation source |
 
 ---
@@ -95,15 +96,21 @@ Tests live in the `tests/` directory and use Python's built-in `unittest` framew
 They import the `bits` package: install the checkout once with `pip install -e .`,
 or put `src` on the path as below. `pytest` finds `src` by itself.
 
+tox and pytest (`tests/conftest.py`) run the tests with bits' own site configuration
+and without CERN's git mirror and source stores; with plain unittest, set the same first:
+
 ```bash
+export BITS_SITE_ISOLATED=1 BITS_SITE_DIR=$PWD/src/bits/etc/site.d \
+       BITS_GIT_MIRROR= BITS_SOURCE_STORE= BITS_SOURCE_STORE_RESTRICTED= BITS_CRATES_REGISTRY=
+
 # Run the full suite
 PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py" -v
 
 # Run a single test file
-python -m unittest tests/test_repo_provider.py -v
+PYTHONPATH=src python -m unittest tests/test_repo_provider.py -v
 
 # Run a single test class or method
-python -m unittest tests.test_build.BuildTestCase.test_hashing -v
+PYTHONPATH=src python -m unittest tests.test_build.BuildTestCase.test_hashing -v
 ```
 
 If `pytest` is available:
@@ -112,8 +119,18 @@ If `pytest` is available:
 pytest tests/ -v
 tox -e py312   # one Python version on Linux (envlist: py38–py314)
 tox -e darwin  # the macOS environment
-# tox also runs bitsBuild integration commands that clone alidist from GitHub (needs network)
+# tox also runs bitsBuild integration commands that clone alidist from GitHub (needs network),
+# build zlib and need Environment Modules; py311 also builds in Docker (ALICE's slc7 image)
 ```
+
+The console backend has its own suite, which tox does not run:
+
+```bash
+pip install './console-backend[test]' -r requirements.txt
+cd console-backend && PYTHONPATH=.:../src python -m unittest discover -s tests
+```
+
+CI also runs `tox -e check-readme` and ShellCheck.
 
 ### Test file overview
 
@@ -124,7 +141,7 @@ A selection of the main test files (`tests/` holds over 100):
 | `test_args.py` | CLI argument parsing (legacy tests) |
 | `test_new_args.py` | New CLI arguments: `bits prune`/`cleanup` subparser; store/publish group renames; backward-compatibility assertions |
 | `test_cleanup.py` | `src/bits/cleanup.py`: sentinel paths, LRU eviction, age-based eviction, disk-pressure mode, flock concurrency safety |
-| `test_container_workdir.py` | `container_workDir` / `cachedTarball` path rewriting logic in `build/run.py`; all four flag combinations; `re.escape()` correctness for paths with regex metacharacters |
+| `test_container_workdir.py` | `container_workDir` / `cachedTarball` path rewriting logic of `build/package.py` (a copy of it in the test); the three flag combinations; `re.escape()` correctness for paths with regex metacharacters |
 | `test_always_on_providers.py` | `_parse_provider_url`, `_make_bits_providers_spec`, `load_always_on_providers` (BITS_PROVIDERS path, `always_load` scan, double-clone prevention, failure isolation) |
 | `test_defaults_requires_provider.py` | `parse_defaults` propagating top-level `requires`; defaults-provider seed construction; provider discovery seeded from defaults requires; backward compatibility |
 | `test_build.py` | `bits_build` integration, hash computation, build script generation |
@@ -152,7 +169,7 @@ A selection of the main test files (`tests/` holds over 100):
 
 - Before starting, open an issue at `https://github.com/bitsorg/bits/issues` describing the problem you are trying to solve, so effort isn't duplicated and the change has its reason on record.
 - Fork the repository, create a feature branch from `dev`, and open a pull request against `dev` that references the issue when ready.
-- All tests must pass (`tox -e py3XX` on Linux, `tox -e darwin` on macOS) before a PR is merged.
+- All tests must pass (`tox -e py3XX` on Linux, `tox -e darwin` on macOS, and the console backend's own tests) before a PR is merged.
 - The development branch is `dev`; `main` is the latest working version and is only moved forward to `dev` (see [CONTRIBUTING](https://github.com/bitsorg/bits/blob/main/CONTRIBUTING.md)).
 
 ### Code style

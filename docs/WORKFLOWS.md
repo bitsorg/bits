@@ -27,13 +27,12 @@ This document describes the complete bits development-to-deployment workflow —
  update recipe tag: ──────────→ MR → peer review → merge
  bits build --write-checksums <pkg>
 
- [Phase 4 — Publish]                        Build → Production ───→ /cvmfs/.../releases/
-                                            Build → Personal   ───→ /cvmfs/.../user/me/
+ [Phase 4 — Publish]                        Trigger Build      ───→ /cvmfs/<cvmfs_prefix>/...
                                             Nightly slot       ───→ /cvmfs/.../nightlies/<day>/
  git push <recipe or source branch> ──────→ CI build of the slot (store only)
 
  [Phase 5 — Verify]
- bits verify --from-manifest <manifest.json> --cvmfs-root /cvmfs/alice.cern.ch
+ bits verify --from-manifest sw/MANIFESTS/bits-manifest-latest.json
 ```
 
 The key insight is that **a single, shared toolchain connects every developer's laptop to the experiment's CVMFS software repository**. There is no separate "local build system" and "CI build system". Every phase of a package's lifecycle — from the first `./configure` on your workstation to the CVMFS transaction that makes the software available to thousands of grid jobs — runs the same `bits build` command against the same recipes.
@@ -46,10 +45,11 @@ Everything starts by cloning the community recipe repository and letting bits bu
 
 ```bash
 git clone https://github.com/bitsorg/alice.bits.git
-cd alice.bits
-bits build ROOT        # resolves the dependency graph and builds everything
-bits enter ROOT/latest # opens a sub-shell with the environment loaded
+bits build -c alice.bits ROOT   # resolves the dependency graph and builds everything
+bits enter ROOT/latest          # opens a sub-shell with the environment loaded
 ```
+
+Run bits from the directory that holds the recipe checkout: `-c alice.bits` says where the recipes are, and the work directory `sw/` is made beside it. The later phases work from the same directory.
 
 Bits resolves the complete dependency graph, downloads sources, and compiles in the right topological order. Because the recipe repository is shared across the whole group, every developer and every CI runner starts from the same definition of "the full stack". There is no per-person or per-machine configuration that can silently diverge.
 
@@ -61,7 +61,7 @@ Multiple recipe repositories can be composed. For example, `alice.bits` builds t
 
 ## Phase 2 — Local development and validation
 
-Suppose you want to modify `mylib`. Clone the source repository next to your recipe checkout:
+Suppose you want to modify `mylib`. Clone its source repository next to your recipe checkout, in the directory bits runs in:
 
 ```bash
 git clone https://github.com/example/mylib.git
@@ -72,7 +72,7 @@ git clone https://github.com/example/mylib.git
 Before committing to a build, use `bits status` to see how bits will classify every package in the dependency tree — what comes from the store, what will be rebuilt from source, and what will use your local checkout:
 
 ```bash
-bits status mylib
+bits status -c alice.bits mylib
 ```
 
 This runs the full resolver without building anything. Packages already installed show as `already_installed`; those that need compiling show as `build_from_source`; `mylib` itself shows as `local_checkout` because a matching directory was found.
@@ -82,19 +82,19 @@ To see why a package is rebuilt rather than reused, add `--why` (and `--against 
 ### Build with the local checkout
 
 ```bash
-bits build mylib
+bits build -c alice.bits mylib
 ```
 
-When `bits build` resolves the dependency graph it scans for directories adjacent to (or below) the recipe checkout that share a name with a package. If it finds one, it treats that directory as the source for that package instead of fetching from the upstream remote. All other packages in the graph continue to resolve from the recipe repository, so `mylib` is compiled against the exact same versions of ROOT, Geant4, and everything else that CI uses. The local override is transparent: there is no flag to pass, no environment variable to set, and no copy of the recipe to edit.
+When `bits build` resolves the dependency graph it looks in the directory it runs in (after `-C`) for sub-directories named exactly as a package of the build; the recipe checkout's own directory is not searched. If it finds one, it treats that directory as the source for that package instead of fetching from the upstream remote. All other packages in the graph continue to resolve from the recipe repository, so `mylib` is compiled against the exact same versions of ROOT, Geant4, and everything else that CI uses. The local override is transparent: there is no flag to pass, no environment variable to set, and no copy of the recipe to edit (`--no-local mylib` or `--force-tracked` ignores the checkout).
 
 ```
-alice.bits/       ← recipe repo (bits looks here for recipes)
+alice.bits/       ← recipe repo (-c alice.bits: bits looks here for recipes)
 mylib/            ← local source checkout (bits detects and uses this automatically)
 sw/               ← bits workDir (output of all builds)
   slc9_x86-64/
-    ROOT/6.30.00/
-    Geant4/11.2.0/
-    mylib/local/  ← your build, overrides any upstream version
+    ROOT/6.30.00-1/
+    Geant4/11.2.0-1/
+    mylib/<version>-local1/  ← your build, overrides any upstream version
 ```
 
 Because the build environment — compiler, flags, dependency versions — is identical to CI, a package that builds and passes tests locally will behave the same in CI. **"Works on my machine" is a meaningful guarantee**, not a lucky coincidence.
@@ -105,7 +105,7 @@ To be sure a change will build in CI before you push it, build it inside the sam
 
 ```bash
 bits build --docker --architecture slc9_x86-64 \
-           --docker-image registry.cern.ch/alisw/slc9-builder mylib
+           --docker-image registry.cern.ch/alisw/slc9-builder -c alice.bits mylib
 ```
 
 This spins up the official builder container, bind-mounts the current directory (including the local `mylib/` checkout), and runs the build inside it. If this succeeds, CI will succeed for the same reason.
@@ -120,12 +120,14 @@ exit
 
 ### Clean up the workDir
 
-After iterating on several packages, the workDir accumulates stale build directories and source mirrors. Reclaim disk space with:
+After iterating on several packages, the workDir accumulates stale build directories and old installed versions. Reclaim disk space with:
 
 ```bash
-bits clean            # remove stale BUILD/ directories and TMP/ staging area
+bits clean                # remove TMP/, INSTALLROOT/, stale BUILD/ directories and installed versions no `latest` link points to
 bits prune --max-age 14   # evict packages not used in the last 14 days
 ```
+
+`bits clean -n` lists what it would remove; `--aggressive-cleanup` also removes the local tarballs and `SOURCES/`. The git mirrors are kept.
 
 ---
 
@@ -139,19 +141,22 @@ cd mylib
 git commit -am "Fix the covariance matrix initialisation"
 git push origin my-fix-branch
 
-# Back in alice.bits/ — update the recipe tag/commit
+# In alice.bits/ — update the recipe tag
 cd ../alice.bits
-# Edit mylib.sh: update `tag:` or `commit:` field to the new revision
+# Edit mylib.sh: set `tag:` to the new tag, branch or commit
 
-# Recompute and record checksums for the new source
-bits build --write-checksums mylib
+# Back in the directory holding both: recompute and record checksums for the
+# new source (--no-local: from the new tag, not from your checkout)
+cd ..
+bits build -c alice.bits --no-local mylib --write-checksums mylib
 
-bits doctor mylib                  # verify the recipe is consistent
+bits doctor -c alice.bits mylib    # check that this machine has what mylib and its dependencies need from the system
+cd alice.bits
 git commit -am "mylib: bump to my-fix-branch"
 git push
 ```
 
-Opening a merge request on the recipe repository initiates the standard peer-review cycle. Other developers can check out your recipe branch and run `bits build mylib` to reproduce the build themselves before approving.
+Opening a merge request on the recipe repository initiates the standard peer-review cycle. Other developers can check out your recipe branch and run `bits build -c alice.bits mylib` to reproduce the build themselves before approving.
 
 ---
 
@@ -159,7 +164,7 @@ Opening a merge request on the recipe repository initiates the standard peer-rev
 
 Once the recipe MR is merged, publication is driven entirely through **[bits-console](https://bits-console.web.cern.ch)** — a browser-based interface that triggers GitLab CI pipelines on registered build runners. There are no CLI commands to run at this stage.
 
-The distinction between a group-wide production build and a personal-area build is **not a command-line flag**. It is determined by your role in the project, enforced server-side by the pipeline based on your GitLab identity, and surfaced in the UI as two separate buttons.
+Who may build is **not a command-line flag**. The console backend decides it for the person signed in with CERN SSO, from its admin policy: only the community's admins and the bits admins can start a build, and the backend answers 403 ("not an admin for community") to anyone else. The backend also fixes the community and the variables a build may carry; the pipeline itself runs as the console's bot. The `GROUP_ADMINS_*` CI variables are no longer used.
 
 ### Step 1 — Connect to bits-console
 
@@ -167,28 +172,22 @@ To log in, open **[bits-console.web.cern.ch](https://bits-console.web.cern.ch)**
 
 ### Step 2 — Browse and trigger a build
 
-The **Package Browser** lists all packages from the community's configured recipe repos, with current version, build status, and CVMFS publication status. Click any package to open the build modal, then choose a target platform and click one of the two build buttons:
+The **Packages** page lists the packages of the community's recipe repositories, with their version, build status and CVMFS publication status. Click **Build & Publish** on a package to open the Build dialog, choose the platform and defaults, and click **🔨 Trigger Build**. It is the dialog's one build button, and only the community's admins and bits admins can use it: for anyone else the backend refuses the build (403, "not an admin for community").
 
-| Button | Who sees it | Where the result lands |
-|--------|-------------|------------------------|
-| **Build → Production** | `bits-admin` and `group-admin` only | Production CVMFS namespace, e.g. `/cvmfs/sft.cern.ch/lcg/releases/ROOT/6.30/x86_64-el9` |
-| **Build → Personal area** | All users with Developer access | Personal CVMFS namespace, e.g. `/cvmfs/sft.cern.ch/lcg/user/jsmith/ROOT/6.30/x86_64-el9` |
-
-The pipeline enforces this independently of the UI. Even a manually crafted API call for a production build is rejected unless `GITLAB_USER_LOGIN` matches an entry in the `GROUP_ADMINS_<NAME>` CI variable on the GitLab project.
-
-**Personal-area builds** are the natural path for patch testing and hotfixes that need to be shared with a specific analysis team before a production release. Any user with Developer access can publish here without waiting for a group-admin to approve a full stack rebuild.
+By default a build goes to the binary store only, where others reuse it at once. Tick **Publish to CVMFS** to publish it too. It is published under the community's `cvmfs_prefix` (e.g. `/cvmfs/bits.cern.ch/lcg`), at the path its defaults' CVMFS templates give; the dialog shows it as *CVMFS target path*. There is no personal area. A successful build can also be published later, without rebuilding, with **⤴ CVMFS…** on the Builds page. Such a build is what the slots below call a Production build.
 
 ### Step 3 — Monitor progress
 
-The **Builds** tab in bits-console shows a live pipeline list with log streaming. The **CVMFS Status** tab updates once ingestion completes and the stratum-0 transaction is published. Production builds become available experiment-wide — to all developers' `bits enter` sessions, to batch grid jobs at WLCG sites, and to downstream CI pipelines. Stratum-1 replicas propagate the change automatically.
+The **Builds** page in bits-console lists the pipelines and updates them every 8 seconds while builds run (every 30 seconds otherwise). A build's log opens with **Logs** and is reloaded with **↻ Refresh**. A build that published carries the tag *on CVMFS* there (with *copy path*), once the stratum-0 transaction is published. Published builds become available experiment-wide — to all developers' `bits enter` sessions, to batch grid jobs at WLCG sites, and to downstream CI pipelines. Stratum-1 replicas propagate the change automatically.
 
 ### Step 4 — Schedule nightly builds
 
 To define a schedule, make a **slot**: a build defined once, run by the
 orchestrator without anyone clicking, and approved in advance. Slots are on the
-console's **Schedules** tab; everyone signed in sees them, the community's admins
-make, change and approve them (a certifying slot: admins of every group it
-certifies for). A slot has three scenarios, each on or off:
+console's **Schedules** tab, which only the community's admins see; they make,
+change and approve them (a certifying slot: admins of every group it certifies
+for). Everyone signed in sees the results on the **Nightlies** and **CI builds**
+pages. A slot has three scenarios, each on or off:
 
 - **Nightly**: it builds on given days at a given time (this step); with
   *Publish to CVMFS* it publishes by its templates, `{day}` being the night's weekday.
@@ -293,8 +292,11 @@ the CVMFS entry point runs from `/cvmfs/bits.cern.ch/bits/views/current/<arch>`.
   left*). After approving, use **⇪ Publish now** or wait for its time.
 - *Create release view* makes every build the slot publishes (here, and its
   nightly with *Publish to CVMFS*) publish the release view too, as the Build
-  dialog's option does; a view at a fixed path (bits' `views/current`) is replaced
-  when the community allows it (`replace_on_conflict`).
+  dialog's option does. The merged view at a fixed path (bits' `views/current`) is
+  replaced by one that differs when the prepub node runs with
+  `replace_on_conflict`; release views are never replaced. The community's
+  `replace_on_conflict` (or the slot's *Replace a package at the same path*)
+  decides the same for packages.
 - An unchanged build has the same hash, so publishing it again changes nothing.
   Publishing runs, nightlies and CI builds do not wait for each other.
 - Its runs are on the console's **CI builds** page, under *Publishing to the
@@ -316,10 +318,7 @@ See *Nightly schedules* and *Commit CI* in `console-backend/README.md`.
 
 The following is relevant to teams setting up or maintaining build runners, not to developers triggering builds through the UI.
 
-Clicking **Build → Production** queues the build; with the orchestrator's build queue on, it waits there (not in GitLab) for a free build host, and then starts a GitLab CI pipeline pinned to that host. The pipeline runs `bits build --docker` on a registered runner, with the workDir bind-mounted at the community's `cvmfs_prefix` path inside the container so binaries compile with their final deployment paths already embedded. The resulting tarballs are then ingested into CVMFS via one of two paths depending on the community's `publish_pipeline` setting:
-
-- **cvmfs-prepub path** (`publish_pipeline: .gitlab/cvmfs-prepub-publish.yml`): the build host POSTs a tar directly to the `cvmfs-prepub` REST API, which handles CAS ingestion and the CVMFS gateway transaction. No dedicated ingest runners are required.
-- **Legacy spool path** (`publish_pipeline: .gitlab/cvmfs-publish.yml`): tarballs are spooled to a staging area, a CVMFS transaction is opened on the stratum-0, and `cvmfs_server publish` is run on a dedicated publisher runner. This path is retained for communities that have not yet migrated to cvmfs-prepub.
+Clicking **Trigger Build** queues the build; with the orchestrator's build queue on, it waits there (not in GitLab) for a free build host, and then starts a GitLab CI pipeline pinned to that host. The pipeline runs `bits build --docker --docker-image <the platform's image>` on the build host and uploads the result to the binary store. Packages are built relocatable in the work directory; `cvmfs_prefix` is where they are published, and each package is relocated to its CVMFS path when it is published. With **Publish to CVMFS**, the packages are then published through cvmfs-prepub (`publish_pipeline: .gitlab/cvmfs-prepub-publish.yml`, the only value accepted): the build host hands each package to the `cvmfs-prepub` REST API, which commits it through the CVMFS gateway. No ingest or publisher runners are needed.
 
 See the [bits-console repository](https://gitlab.cern.ch/buncic/bits-console) for the full `ui-config.yaml` reference, runner registration guide, and scheduled build configuration.
 
@@ -327,14 +326,13 @@ See the [bits-console repository](https://gitlab.cern.ch/buncic/bits-console) fo
 
 ## Phase 5 — Verify the deployment
 
-After a production build completes, confirm that what is deployed on CVMFS matches what was built:
+After a build completes, confirm that its package tarballs match what was built:
 
 ```bash
-bits verify --from-manifest alice-o2-20260411.json \
-            --cvmfs-root /cvmfs/alice.cern.ch
+bits verify --from-manifest sw/MANIFESTS/bits-manifest-latest.json -w sw
 ```
 
-`bits verify` reads the SHA-256 digests and provider commit SHAs recorded in the manifest (written automatically to `$WORK_DIR/MANIFESTS/` during the build) and checks them: each package tarball in the store under `--cvmfs-root` (then the work directory) is hashed again, and each provider's commit is compared with its local checkout, when there is one. Any mismatch is reported with PASS/FAIL/MISS status and a non-zero exit code. This is particularly useful for:
+`bits verify` reads the SHA-256 digests and provider commit SHAs recorded in the manifest (written automatically to `$WORK_DIR/MANIFESTS/` during the build) and checks them: each package tarball is looked for in a tarball store (`<root>/TARS/<arch>/store/…`) under `--cvmfs-root`, then under the work directory, and hashed again, and each provider's commit is compared with its local checkout, when there is one. Run it where the tarballs are: on the build host, or with `--cvmfs-root` pointing at a tarball store. A CVMFS repository published through bits-console holds installed packages, not tarballs, so against it every package is reported MISS. Any mismatch is reported with PASS/FAIL/MISS status and a non-zero exit code. This is particularly useful for:
 
 - physics analyses that must demonstrate reproducibility for a journal submission,
 - audit trails required by experiment computing boards,
@@ -357,10 +355,10 @@ git clone <pkg-source>
 bits status <pkg>
 bits build <pkg>
 
-bits build --docker <pkg>        open build modal
-git push + recipe MR ──────────→ merge; click ────→ [Build → Production] → /releases/…
-bits build --write-checksums                       [Build → Personal]   → /user/me/…
-                                 Monitor: Builds + CVMFS Status tabs
+bits build --docker <pkg>        open the Build dialog
+git push + recipe MR ──────────→ merge; click ────→ [Trigger Build] (admins) → <cvmfs_prefix>/…
+bits build --write-checksums
+                                 Monitor: Builds page (tag: on CVMFS)
                                  Schedules: a slot ──────────────→ nightlies/<day>/…
 git push (a followed branch) ──→ the slot's CI build ─→ store only
 

@@ -2,7 +2,7 @@
 
 - Before you start, open an issue at <https://github.com/bitsorg/bits/issues> that describes the problem you are trying to solve.
 - Branch from `dev` and open a pull request against `dev` that references the issue (for example `Fixes #123`).
-- Run `ruff check .` and the tests (`pytest`, or `tox` for the full suite).
+- Run `ruff check .` and the tests (`pytest`, or for the full suite `tox -e py312` on Linux or `tox -e darwin` on macOS, which need the network).
 - Sign off your commits: `git commit -s` (Developer Certificate of Origin).
 
 ## Branches and releases
