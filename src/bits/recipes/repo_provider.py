@@ -650,7 +650,7 @@ def resolve_config_dir(args):
   ``status``/``cvmfs-path``; the ``build`` path additionally network-bootstraps a
   config dir before the same final check."""
   if not exists(args.configDir):
-    _default = os.environ.get("BITS_REPO_DIR", "alidist")
+    _default = os.environ.get("BITS_REPO_DIR", ".")   # as args.py's default
     if args.configDir == _default and cwd_is_recipe_dir():
       debug("Recipe files detected in current directory; using '.' as config dir")
       args.configDir = "."

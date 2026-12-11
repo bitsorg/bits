@@ -1479,7 +1479,7 @@ def locate_recipes(args, work_dir):
   when there is none. Returns its branch and the branch's stream ("" for neither)."""
   if not exists(args.configDir):
     from bits.recipes.repo_provider import bootstrap_default_config, cwd_is_recipe_dir
-    _default_config_dir = os.environ.get("BITS_REPO_DIR", "alidist")
+    _default_config_dir = os.environ.get("BITS_REPO_DIR", ".")   # as args.py's default
 
     # Step 1 — CWD detection: if the user is sitting inside a checked-out
     # recipe repository (e.g. they did "git clone …/lhcb.bits && cd lhcb.bits")

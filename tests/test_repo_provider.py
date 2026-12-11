@@ -855,6 +855,22 @@ class TestCwdIsRecipeDir(unittest.TestCase):
     def test_empty_directory_returns_false(self):
         self.assertFalse(cwd_is_recipe_dir())
 
+    def test_a_named_config_dir_that_is_missing_is_not_swapped_for_this_one(self):
+        # NEGATIVE CONTROL: with "alidist" as the fallback default, -c alidist (no such
+        # directory) silently built from the recipes in the current directory.
+        from argparse import Namespace
+        from bits.recipes.repo_provider import resolve_config_dir
+        self._write("defaults-release.sh", "package: defaults-release\nversion: v1\n---\n")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("BITS_REPO_DIR", None)
+            with self.assertRaises(SystemExit):
+                resolve_config_dir(Namespace(configDir="alidist"))
+            # aliBuild exports BITS_REPO_DIR=alidist: its default is still swapped
+            os.environ["BITS_REPO_DIR"] = "alidist"
+            args = Namespace(configDir="alidist")
+            resolve_config_dir(args)
+            self.assertEqual(args.configDir, ".")
+
     def test_only_package_recipes_without_defaults_returns_false(self):
         """Random recipe files are not enough — defaults-release.sh is required."""
         self._write("ROOT.sh", "package: ROOT\nversion: v6\n---\n: build\n")
