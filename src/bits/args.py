@@ -853,7 +853,8 @@ def finalise_args(args, parser):
   # literal string or a %(os)s / %(machine)s / %(_machine)s template -- the
   # architecture is recomputed from it against the locally detected platform.
   # With neither, the auto-detected string already in args.architecture stands.
-  if args.action in ["build", "clean"] and getattr(args, "architecture", None) \
+  # Not for clean: it reads no defaults file (no -c); its --defaults is archDefaults.
+  if args.action == "build" and getattr(args, "architecture", None) \
      and hasattr(args, "defaults") and not _architecture_given_on_cmdline(sys.argv):
     tmpl = _defaults_architecture_template(args)
     if tmpl:

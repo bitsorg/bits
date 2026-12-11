@@ -93,10 +93,11 @@ architecture: "%(os)s_%(_machine)s"     # -> ubuntu2510_x86_64
 # architecture: ubuntu2510_x86-64       # literal, no substitution
 ```
 
-Precedence (for `bits build` and `bits clean`): an explicit `--architecture`
+Precedence (for `bits build`): an explicit `--architecture`
 always wins and the template is ignored; otherwise a template set by any defaults
 file in the chain is rendered against the detected platform; with neither, the
-auto-detected default stands. When bits checks whether an architecture is
+auto-detected default stands. `bits clean` reads no defaults file: with a templated
+architecture give it the rendered name, `bits clean -a ubuntu2510_x86_64`. When bits checks whether an architecture is
 supported, picks the Docker builder image, or decides whether the default public
 store applies, it looks only at the distro and CPU tokens — whatever their order
 and whether the CPU is spelled `x86-64` or `x86_64` — so custom layouts work
