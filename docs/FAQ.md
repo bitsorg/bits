@@ -1177,7 +1177,7 @@ See: [Notes for ATLAS users](https://github.com/bitsorg/atlas.bits/blob/main/REA
 
 ### How do I build the Key4hep stack with bits?
 
-Run `bits init key4hep.bits && cd key4hep.bits`, then `bits use --architecture x86_64-el9 --defaults key4hep::gcc15::opt` and `bits use build --docker --set release=LCG_110`, and `bits build key4hep` for the complete stack (`bits build --dry-run key4hep` first shows what would be reused). `bits enter DD4hep/latest` (a package of the stack) opens a shell with it, and `bits q` lists the modules; `key4hep` itself has no modulefile yet. A single package builds the same way, e.g. `bits build DD4hep`.
+Run `bits init key4hep.bits && cd key4hep.bits`, then `bits use --architecture x86_64-el9 --defaults key4hep::gcc15::opt` and `bits use build --docker --set release=LCG_110`, and `bits build key4hep` for the complete stack (`bits build --dry-run key4hep` first shows what would be reused). `bits enter key4hep/latest` opens a shell with the whole stack. A single package builds the same way, e.g. `bits build DD4hep`.
 
 See: [Getting started](https://github.com/bitsorg/key4hep.bits/blob/main/README.md#getting-started).
 
