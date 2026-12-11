@@ -2447,13 +2447,16 @@
   must:
   - the Build dialog has one button, Trigger Build
   - only the community's admins and bits admins can build; others get 403
-  - no personal-area build; every console build publishes under the community's prefix
+  - no personal-area build; a build goes to the community's binary store, and to CVMFS under the community's
+    prefix only with Publish to CVMFS
   - GROUP_ADMINS_* variables are no longer used
   must_not:
   - Personal area is available to all users with Developer access
+  - every console build publishes to CVMFS
   answer: 'The Build dialog has one button, Trigger Build, and only the community''s admins and bits admins
     can use it: the console backend checks you against its admin policy and answers 403 "not an admin
-    for community" otherwise. There is no personal-area build any more: every console build publishes
+    for community" otherwise. There is no personal-area build any more: a console build goes to the community''s
+    binary store, and with Publish to CVMFS ticked (or later with ⤴ CVMFS… on the Builds page) it is published
     under the community''s prefix, e.g. `/cvmfs/bits.cern.ch/lcg`. The `GROUP_ADMINS_*` CI variables are
     no longer used.'
 - id: monitor-build-and-cvmfs-status

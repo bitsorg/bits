@@ -1001,7 +1001,7 @@ See: [Step 1 — Connect to bits-console](WORKFLOWS.md#step-1--connect-to-bits-c
 
 ### Who can build from the console's Build dialog? Where are Build → Production and Personal area?
 
-The Build dialog has one button, Trigger Build, and only the community's admins and bits admins can use it: the console backend checks you against its admin policy and answers 403 "not an admin for community" otherwise. There is no personal-area build any more: every console build publishes under the community's prefix, e.g. `/cvmfs/bits.cern.ch/lcg`. The `GROUP_ADMINS_*` CI variables are no longer used.
+The Build dialog has one button, Trigger Build, and only the community's admins and bits admins can use it: the console backend checks you against its admin policy and answers 403 "not an admin for community" otherwise. There is no personal-area build any more: a console build goes to the community's binary store, and with Publish to CVMFS ticked (or later with ⤴ CVMFS… on the Builds page) it is published under the community's prefix, e.g. `/cvmfs/bits.cern.ch/lcg`. The `GROUP_ADMINS_*` CI variables are no longer used.
 
 See: [Step 2 — Browse and trigger a build](WORKFLOWS.md#step-2--browse-and-trigger-a-build), [Phase 4 — CI build and CVMFS publication via bits-console](WORKFLOWS.md#phase-4--ci-build-and-cvmfs-publication-via-bits-console).
 
