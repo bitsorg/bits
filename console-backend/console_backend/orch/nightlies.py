@@ -22,7 +22,9 @@ under the schedule's standing approval in force, covering its groups, with a run
 left for each build (taken when it fires, not given back if it is canceled; a
 certifying build's when it starts);
 without one it only builds.
-Nights, commit runs and publishing runs do not hold each other.
+A chain's step (fired_by chain; its trigger: test or release) builds as a commit run
+does or publishes as a publishing run does. Nights, commit runs, publishing runs
+and chain steps do not hold each other.
 """
 
 import datetime as dt
@@ -42,7 +44,7 @@ GRACE_MS = 6 * 3600 * 1000
 SUFFIX = " [nightly]"              # the pipeline name's, as the GitLab fan-out's
 PUBLISH_SUFFIX = " [publish]"      # ... of a publishing run
 _KINDS = {"time": ("time", "manual"), "manual": ("time", "manual"),   # what holds what
-          "commit": ("commit",), "publish": ("publish",)}
+          "commit": ("commit",), "publish": ("publish",), "chain": ("chain",)}
 _OPEN = ("queued", "running")
 _RESOLVED = re.compile(r"[A-Za-z0-9._:/@+-]{1,300}", re.ASCII)   # an image, a directory, an arch
 
@@ -206,8 +208,8 @@ def _attempt(conn, sid, night, cell):
   return (r["a"] or 0) + 1
 
 
-def _still_open(conn, sid, cell, fired_by):
-  # Nights, commit runs and publishing runs do not hold each other: none is lost to another.
+def still_open(conn, sid, cell, fired_by):
+  # Nights, commit runs, publishing runs and chain steps do not hold each other.
   kinds = _KINDS[fired_by]
   return conn.execute("SELECT 1 FROM schedule_runs WHERE schedule_id = ? AND platform = ? AND variant = ?"
                       " AND state IN ('queued', 'running') AND fired_by IN (%s) LIMIT 1"
@@ -242,20 +244,22 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
                by=""):
   """Within the caller's transaction: queue *night*'s builds of *cells*
   [(platform, variant)] (a cell still waiting or building skips it, one that
-  cannot be built is not run). *fired_by*: time, manual, commit or publish; a
+  cannot be built is not run). *fired_by*: time, manual, commit, publish or chain; a
   commit run certifies and publishes nothing, a publishing run (*trigger*: time
   or manual) publishes to the final destination under the standing
-  approval; *commits*: the heads when it fired, JSON; *by*: who asked (Run now).
+  approval, a chain step as one of them (*trigger*: test or release);
+  *commits*: the heads when it fired, JSON; *by*: who asked (Run now).
   Returns the runs' states by cell_key."""
   note = ""
-  if fired_by == "commit":
+  publishing = fired_by == "publish" or (fired_by == "chain" and trigger == "release")
+  if fired_by == "commit" or (fired_by == "chain" and not publishing):
     s = dict(s, certify=False, cvmfs=False)
   run = lambda c, attempt, state, reason="", entry=None: _run(  # noqa: E731
       conn, s, night, c, attempt, state, reason, entry, now, fired_by, commits, trigger)
   go, states = [], {}
   for c in cells:
     key, attempt = schedules.cell_key(*c), _attempt(conn, s["id"], night, c)
-    if _still_open(conn, s["id"], c, fired_by):
+    if still_open(conn, s["id"], c, fired_by):
       if why == "scheduled":                 # Run now records nothing: its run still goes on
         run(c, attempt, "skipped", "the previous night still runs")
       states[key] = "skipped"
@@ -268,26 +272,32 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
       states[key] = "not_run"
       continue
     go.append((c, attempt))
-  if fired_by == "publish" and go:
+  if publishing and go:
     a, why_not = _standing(conn, s, len(go))
 
     # A certifying build takes its run when it starts, one that only publishes now.
     if a and not s["certify"] and not approvals.take_runs(
             conn, a["id"], len(go), {"schedule": subject(s["id"]), "night": night, "trigger": trigger}):
       a, why_not = None, "the standing approval has no runs left"
+    if not a and fired_by == "chain":              # a release step that cannot publish is not built
+      for c, attempt in go:
+        run(c, attempt, "not_run", "not published: " + why_not)
+        states[schedules.cell_key(*c)] = "not_run"
+      go = []
     s, note = (dict(s, cvmfs=True), note) if a else \
         (dict(s, cvmfs=False, certify=False), "built, not published: " + why_not)
   certifier, why_not = _certifier(conn, s, len(go))
-  note = note or why_not
+  note = note or why_not or ("a commit build: not certified, not published" if fired_by == "commit" else
+                             "a test: not certified, not published" if fired_by == "chain" and not publishing
+                             else "")
   if go:
     builds = [("%s%s (%s)" % (s["package"], " " + s["version"] if s["version"] else "", ", ".join(filter(None, c))),
-               variables(s, c[0], cfg, certifier, night, c[1], final=fired_by == "publish")) for c, _a in go]
+               variables(s, c[0], cfg, certifier, night, c[1], final=publishing)) for c, _a in go]
     batch, ids = build_queue.add_in(conn, s["community"], subject(s["id"]), ref, builds,
                                     events.WORKER, batch="%s:%s:%s" % (subject(s["id"]), night,
                                                                        secrets.token_hex(4)))
     for (c, attempt), entry in zip(go, ids):
-      run(c, attempt, "queued", note or ("a commit build: not certified, not published"
-                                         if fired_by == "commit" else ""), entry)
+      run(c, attempt, "queued", note, entry)
       states[schedules.cell_key(*c)] = "queued"
   events.append(conn, "schedule.fired", subject(s["id"]), events.WORKER,
                 {"night": night, "why": why, "runs": states, "certifier": certifier,

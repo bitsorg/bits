@@ -32,7 +32,8 @@ import threading
 import time
 
 from .. import config, store_admin
-from . import (actions, approvals, authority, build_queue, certified, certifier, chat, cvmfs_status, db, events,
+from . import (actions, approvals, authority, build_queue, certified, certifier, chain_runs, chat, cvmfs_status,
+               db, events,
                failures, kinds, mirror, nightlies, outside, phases, reconcile, sbom_history,
                sbom_scan, schedules, shadow, store_problems, trace, watches)
 
@@ -116,6 +117,7 @@ class Worker:
       # The nightly schedules that are due queue their builds, for this dispatch,
       # and those whose followed branches moved their commit builds.
       self.steps.insert(at, ("watches", self._watches))
+      self.steps.insert(at, ("chains", self._chains))       # after the nights: they go first
       self.steps.insert(at, ("schedules", self._schedules))
 
       # What became of their runs, once pipelines and failures are recorded.
@@ -172,6 +174,11 @@ class Worker:
     refs = self.settings.forge_refs
     nightlies.step(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
                    schedules.time_zone())
+
+  def _chains(self):
+    refs = self.settings.forge_refs
+    chain_runs.fire(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
+                    schedules.time_zone())
 
   def _watches(self):
     refs = self.settings.forge_refs

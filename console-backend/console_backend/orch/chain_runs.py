@@ -4,11 +4,16 @@
 publish under a standing approval and build tags), a row per step and cell. A chain
 has at most one running run; starting one checks its version again."""
 
-from . import approvals, chains, db, events, schedules, watches
+import datetime as dt
+import logging
+
+from . import approvals, chains, db, events, nightlies, schedules, watches
+
+log = logging.getLogger("bits_orchestrator.chains")
 
 MODES = ("test", "release")
 TRIGGERS = ("manual",)                       # time and watch come with the triggers
-RUNNING, WAITING = "running", "waiting"
+RUNNING, WAITING, FIRED, NOT_RUN = "running", "waiting", "fired", "not_run"
 
 
 def cell(key):
@@ -180,3 +185,128 @@ def listing(conn, cid, limit=50):
   rows = conn.execute("SELECT * FROM chain_runs WHERE chain_id = ? ORDER BY id DESC LIMIT ?",
                       (int(cid), max(1, min(int(limit), 500))))
   return [dict(r, overwrite=bool(r["overwrite"])) for r in rows]
+
+
+# --- firing, the worker step ------------------------------------------------------
+
+def _reached(conn, row, when, mode):
+  """Whether the fired step *row* reached *when* on its cell: published is in the
+  store, cvmfs its pipeline passed (a test publishes nothing: in the store)."""
+  r = conn.execute("SELECT state, build_id FROM schedule_runs WHERE id = ?",
+                   (row["schedule_run_id"] or 0,)).fetchone()
+  if r is None:
+    return False
+  if when == "succeeded" or (when == "cvmfs" and mode == "release"):
+    return r["state"] == "passed"
+  return r["state"] == "passed" or bool(r["build_id"])
+
+
+def _ready(conn, run, steps):
+  """The waiting rows of *run* whose steps before them reached their condition on
+  the same cell, by step name."""
+  latest = {}
+  for r in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ? ORDER BY attempt", (run["id"],)):
+    latest[r["step"], r["platform"], r["variant"]] = r
+  out = {}
+  for (name, platform, variant), r in latest.items():
+    before = [(latest.get((a["step"], platform, variant)), a["when"]) for a in steps[name]["after"]]
+    if r["state"] == WAITING and all(b is not None and _reached(conn, b, when, run["mode"])
+                                     for b, when in before):
+      out.setdefault(name, []).append(r)
+  return out
+
+
+def _not_run(conn, rid, rows, why, now):
+  with db.transaction(conn):
+    if not conn.execute("SELECT 1 FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone():
+      return
+    for r in rows:
+      conn.execute("UPDATE chain_run_steps SET state = ?, reason = ?, updated_ms = ? WHERE id = ?"
+                   " AND state = ?", (NOT_RUN, why[:500], now, r["id"], WAITING))
+
+
+def fire(conn, reader, ref, tz, now=None):
+  """The worker step: each running run's steps whose steps before them reached
+  their condition, cell by cell, fired as chain runs of their schedules (a release
+  step only on the content it started with). Returns how many steps fired."""
+  now = now or db.now_ms()
+  fired, cfgs, unread = 0, {}, set()
+  for run in conn.execute("SELECT * FROM chain_runs WHERE state = ? ORDER BY id", (RUNNING,)).fetchall():
+    steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
+    for name, rows in _ready(conn, run, steps).items():
+      s = schedules.get(conn, steps[name]["schedule"])
+      if s is None:
+        _not_run(conn, run["id"], rows, "its schedule is gone", now)
+        continue
+      # A cell where a chain build of this schedule still runs waits for it.
+      rows = [r for r in rows if not nightlies.still_open(conn, s["id"], (r["platform"], r["variant"]), "chain")]
+      if not rows or s["community_dir"] in unread:
+        continue
+      if s["community_dir"] not in cfgs:            # read before the write lock
+        try:
+          cfgs[s["community_dir"]] = nightlies.config(reader, s["community_dir"], ref)
+        except nightlies.Unbuildable as e:
+          cfgs[s["community_dir"]] = e
+        except Exception as e:                      # GitLab: fired on a later pass
+          log.warning("chain run %s: the console's configuration: %s", run["id"], e)
+          unread.add(s["community_dir"])
+          continue
+      fired += _fire(conn, run["id"], name, rows, s["id"], s["revision"], cfgs[s["community_dir"]], ref, tz, now)
+  if unread:
+    raise RuntimeError("the console's configuration could not be read for %s" % ", ".join(sorted(unread)))
+  return fired
+
+
+def _why_not(run, s, row):
+  """Why a release step cannot fire on schedule *s* as it is now, or ''."""
+  if run["mode"] != "release":
+    return ""
+  if s["content_sha256"] != row["schedule_sha256"]:
+    return "its schedule changed since the run started"
+  if run["overwrite"] and s["publish_path"] == "staged":
+    return "its schedule publishes on the staged path, which cannot replace"
+  return ""
+
+
+def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
+  with db.transaction(conn):
+    run = conn.execute("SELECT * FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone()
+    s = schedules.get(conn, sid)
+    if run is None or s is None or s["revision"] != revision:
+      return 0                                       # changed while the configuration was read
+    waiting = {r["id"] for r in conn.execute("SELECT id FROM chain_run_steps WHERE run_id = ? AND"
+                                             " state = ?", (rid, WAITING))}
+    rows = [r for r in rows if r["id"] in waiting]
+    why = _why_not(run, s, rows[0]) if rows else ""
+    if isinstance(cfg, nightlies.Unbuildable) or why:
+      for r in rows:
+        conn.execute("UPDATE chain_run_steps SET state = ?, reason = ?, updated_ms = ? WHERE id = ?",
+                     (NOT_RUN, (why or str(cfg))[:500], now, r["id"]))
+      return 0
+    if not rows:
+      return 0
+    night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
+    nightlies.fire_night(
+        conn, dict(s, replace_on_conflict="true") if run["overwrite"] else s, night,
+        [(r["platform"], r["variant"]) for r in rows], cfg, ref,
+        "chain %d run %d: %s" % (run["chain_id"], rid, name), now,
+        fired_by="chain", trigger=run["mode"], by=run["started_by"])
+    cells = []
+    for r in rows:
+      sr = conn.execute("SELECT id, state, reason FROM schedule_runs WHERE schedule_id = ? AND night = ? AND"
+                        " platform = ? AND variant = ? AND fired_by = 'chain' AND created_ms = ?"
+                        " ORDER BY attempt DESC LIMIT 1", (s["id"], night, r["platform"], r["variant"], now)
+                        ).fetchone()
+      if sr is None:                                 # not fired: tried again on a later pass
+        continue
+      state, reason = (FIRED, "") if sr["state"] != "not_run" else (NOT_RUN, sr["reason"])
+      conn.execute("UPDATE chain_run_steps SET state = ?, reason = ?, schedule_run_id = ?,"
+                   " schedule_revision = ?, schedule_sha256 = ?, fired_ms = ?, updated_ms = ? WHERE id = ?",
+                   (state, reason[:500], sr["id"], s["revision"], s["content_sha256"], now, now, r["id"]))
+      if state == FIRED:
+        cells.append(schedules.cell_key(r["platform"], r["variant"]))
+    if cells:
+      events.append(conn, "chain.step_fired", "chain:%d" % run["chain_id"], events.WORKER,
+                    {"run": rid, "step": name, "schedule": s["id"], "cells": cells,
+                     "for_communities": [s["community"]]})
+  return 1 if cells else 0

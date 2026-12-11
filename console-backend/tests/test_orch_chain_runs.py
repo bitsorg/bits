@@ -2,14 +2,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A chain's runs: started from its latest version, one at a time."""
 
+import datetime as dt
+import json
 import os
 import shutil
 import sqlite3
 import tempfile
 import unittest
 
-from console_backend.orch import approvals, chain_runs, chains, db, events, schedules as sch, watches
+from console_backend import config
+from console_backend.orch import (approvals, chain_runs, chains, db, events, schedules as sch, watches,
+                                   worker)
 from test_orch_chains import _schedule
+from test_orch_nightlies import COMMUNITY, Reader
 
 
 class ChainRunsTest(unittest.TestCase):
@@ -260,6 +265,235 @@ class ReleaseTest(unittest.TestCase):
     with self.assertRaises(chains.Invalid) as e:
       chain_runs.start(self.conn, self.chain, "carol", mode="release", checked=checked)
     self.assertIn("no standing approval in force", str(e.exception))
+
+
+UTC = dt.timezone.utc
+NOW = int(dt.datetime(2026, 12, 11, 12, 0, tzinfo=UTC).timestamp() * 1000)
+
+
+class FireTest(unittest.TestCase):
+
+  def setUp(self):
+    d = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, d, True)
+    self.conn = db.connect(os.path.join(d, "orch.db"))
+    self.addCleanup(self.conn.close)
+    db.migrate(self.conn)
+    self.reader = Reader()
+    self.reader.files["communities/Key4hep/ui-config.yaml"] = COMMUNITY.replace("LCG", "Key4hep")
+    self.lcg = self._schedule("LCG", "LCG", version="110")
+    self.k4h = self._schedule("Key4hep", "key4hep", version="1.0")
+
+  def _schedule(self, community, name, **more):
+    p = dict({"name": name, "package": name, "platforms": ["x86_64-el9", "aarch64-el9"], "time": "02:00",
+              "publish": True, "certify": True, "cvmfs": True}, **more)
+    s = sch.create(self.conn, sch.check(p, community), "carol")
+    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], s["certify_groups"],
+                             "alice", 9, 30, {"id": "x"}, b"\0" * 16)
+    return s["id"]
+
+  def _chain(self, when="succeeded", mode="test", overwrite=False):
+    cid = chains.create(self.conn, "Upgrade", [
+        {"name": "lcg", "schedule": self.lcg},
+        {"name": "k4h", "schedule": self.k4h, "after": [{"step": "lcg", "when": when}]}], "carol")["id"]
+    checked = chain_runs.release_check(self.conn, cid, lambda s: "r", overwrite, lambda u, n: "t",
+                                       lambda u, n: "")[1] if mode == "release" else None
+    return chain_runs.start(self.conn, cid, "carol", mode=mode, overwrite=overwrite, checked=checked)
+
+  def _fire(self):
+    return chain_runs.fire(self.conn, self.reader, "main", UTC, now=NOW)
+
+  def _states(self, run):
+    return [(r["step"], r["platform"], r["state"]) for r in chain_runs.get(self.conn, run["id"])["steps"]]
+
+  def _run_of(self, run, step, platform):
+    r = next(r for r in chain_runs.get(self.conn, run["id"])["steps"]
+             if (r["step"], r["platform"]) == (step, platform))
+    return r["schedule_run_id"]
+
+  def _set(self, srid, **cols):
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE schedule_runs SET %s WHERE id = ?" % ", ".join("%s = ?" % c for c in cols),
+                        tuple(cols.values()) + (srid,))
+
+  def _variables(self, srid):
+    q = self.conn.execute("SELECT q.variables FROM schedule_runs r JOIN build_queue q ON q.id = r.queue_entry"
+                          " WHERE r.id = ?", (srid,)).fetchone()
+    return {v["key"]: v["value"] for v in json.loads(q["variables"])}
+
+  def test_a_test_run_fires_lane_by_lane(self):
+    run = self._chain()
+    self.assertEqual(self._fire(), 1)
+    self.assertEqual(self._states(run), [("lcg", "aarch64-el9", "fired"), ("lcg", "x86_64-el9", "fired"),
+                                         ("k4h", "aarch64-el9", "waiting"), ("k4h", "x86_64-el9", "waiting")])
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    r = self.conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (srid,)).fetchone()
+    self.assertEqual((r["fired_by"], r["trigger"], r["state"], r["schedule_id"]), ("chain", "test", "queued", self.lcg))
+    v = self._variables(srid)
+    self.assertNotIn("CERTIFY", v)
+    self.assertNotIn("PUBLISH_CVMFS", v)
+    self.assertEqual(self._fire(), 0)                       # nothing more until lcg is done
+    self._set(srid, state="passed")
+    self.assertEqual(self._fire(), 1)
+    self.assertEqual(self._states(run)[2:], [("k4h", "aarch64-el9", "waiting"), ("k4h", "x86_64-el9", "fired")])
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.step_fired"]
+    self.assertEqual([(x["payload"]["step"], x["payload"]["cells"], x["payload"]["for_communities"]) for x in e],
+                     [("lcg", ["aarch64-el9", "x86_64-el9"], ["lcg"]), ("k4h", ["x86_64-el9"], ["key4hep"])])
+
+  def test_a_failed_cell_holds_its_lane_only(self):
+    run = self._chain()
+    self._fire()
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="failed")
+    self._set(self._run_of(run, "lcg", "aarch64-el9"), state="passed")
+    self._fire()
+    self.assertEqual(self._states(run)[2:], [("k4h", "aarch64-el9", "fired"), ("k4h", "x86_64-el9", "waiting")])
+
+  def _in_the_store_fires(self, when, mode="test"):
+    run = self._chain(when, mode=mode)
+    self._fire()
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="running", build_id="b1")
+    self._fire()
+    return self._states(run)[3][2] == "fired"
+
+  def test_published_is_in_the_store(self):
+    self.assertTrue(self._in_the_store_fires("published"))
+
+  def test_a_test_run_takes_cvmfs_as_in_the_store(self):
+    self.assertTrue(self._in_the_store_fires("cvmfs"))
+
+  def test_a_release_takes_published_as_in_the_store(self):
+    self.assertTrue(self._in_the_store_fires("published", mode="release"))
+
+  def test_a_release(self):
+    run = self._chain("cvmfs", mode="release", overwrite=True)
+    self._fire()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    v = self._variables(srid)
+    self.assertEqual((v["CERTIFY"], v["PUBLISH_CVMFS"], v["PREPUB_REPLACE_ON_CONFLICT"], v["NIGHTLY_SUFFIX"]),
+                     ("true", "true", "true", " [publish]"))
+    self.assertEqual(self.conn.execute("SELECT trigger FROM schedule_runs WHERE id = ?", (srid,)).fetchone()[0],
+                     "release")
+    self._set(srid, state="running", build_id="b1")         # in the store, not yet on CVMFS
+    self._fire()
+    self.assertEqual(self._states(run)[3], ("k4h", "x86_64-el9", "waiting"))
+    self._set(srid, state="passed")
+    self._fire()
+    self.assertEqual(self._states(run)[3], ("k4h", "x86_64-el9", "fired"))
+
+  def test_a_release_without_its_approval_builds_nothing(self):
+    run = self._chain(mode="release")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE approvals SET runs_left = 1")
+    self._fire()
+    got = {(r["step"], r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"]}
+    self.assertEqual({g for g in got if g[0] == "lcg"},
+                     {("lcg", "not_run", "not published: the standing approval has 1 runs left")})
+    self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM build_queue").fetchone()[0], 0)
+    self.assertEqual([e for e in events.since(self.conn, 0) if e["kind"] == "chain.step_fired"], [])
+
+  def test_a_cell_that_cannot_be_built(self):
+    self.reader.files["communities/LCG/ui-config.yaml"] = COMMUNITY.replace("aarch64-el9", "aarch64-el9|bad image")
+    run = self._chain()
+    self._fire()
+    got = [(r["platform"], r["state"]) for r in chain_runs.get(self.conn, run["id"])["steps"][:2]]
+    self.assertEqual(got, [("aarch64-el9", "not_run"), ("x86_64-el9", "fired")])
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.step_fired"]
+    self.assertEqual(e[0]["payload"]["cells"], ["x86_64-el9"])
+
+  def test_a_schedule_gone(self):
+    run = self._chain()
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE schedules SET deleted_ms = 1 WHERE id = ?", (self.lcg,))
+    self._fire()
+    self.assertEqual({(r["step"], r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"]
+                      if r["step"] == "lcg"}, {("lcg", "not_run", "its schedule is gone")})
+
+  def test_a_release_step_holds_the_content_it_started_with(self):
+    run = self._chain(mode="release")
+    s = sch.get(self.conn, self.k4h)
+    p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "03:00",
+         "publish": True, "certify": True, "cvmfs": True, "version": "2.0"}
+    sch.update(self.conn, self.k4h, sch.check(p, "Key4hep"), "carol", s["revision"])
+    self._fire()
+    for c in ("aarch64-el9", "x86_64-el9"):
+      self._set(self._run_of(run, "lcg", c), state="passed")
+    self._fire()
+    got = [(r["step"], r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"]][2:]
+    self.assertEqual(got, [("k4h", "not_run", "its schedule changed since the run started")] * 2)
+
+  def test_the_configuration(self):
+    del self.reader.files["communities/Key4hep/ui-config.yaml"]
+    run = self._chain()
+    self._fire()
+    for c in ("aarch64-el9", "x86_64-el9"):
+      self._set(self._run_of(run, "lcg", c), state="passed")
+    self._fire()
+    self.assertEqual({(r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"][2:]},
+                     {("not_run", "communities/Key4hep/ui-config.yaml is not in the console project")})
+
+    class Down:
+      def file_raw(self, path, ref, max_bytes=None):
+        raise OSError("GitLab is down")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_run_steps SET state = 'waiting', reason = '' WHERE step = 'k4h'")
+    with self.assertRaises(RuntimeError):                  # the worker records the step's error
+      chain_runs.fire(self.conn, Down(), "main", UTC, now=NOW)
+    self.assertEqual({r["state"] for r in chain_runs.get(self.conn, run["id"])["steps"][2:]}, {"waiting"})
+
+  def test_a_cell_still_building_for_another_chain_waits(self):
+    first = self._chain()
+    self._fire()
+    other = chains.create(self.conn, "Other", [{"name": "lcg", "schedule": self.lcg}], "carol")["id"]
+    second = chain_runs.start(self.conn, other, "carol")
+    fired = len([e for e in events.since(self.conn, 0) if e["kind"] == "schedule.fired"])
+    self.assertEqual((self._fire(), self._fire()), (0, 0))
+    self.assertEqual(len([e for e in events.since(self.conn, 0) if e["kind"] == "schedule.fired"]), fired)
+    self.assertEqual({r["state"] for r in chain_runs.get(self.conn, second["id"])["steps"]}, {"waiting"})
+    self._set(self._run_of(first, "lcg", "x86_64-el9"), state="passed")
+    self.assertEqual(self._fire(), 2)                       # k4h of the first, lcg of the second
+    self.assertEqual(self._states(second), [("lcg", "aarch64-el9", "waiting"), ("lcg", "x86_64-el9", "fired")])
+
+  def _while_reading(self, change):
+    """A reader that runs *change* (SQL) once, as another writer would meanwhile."""
+    reader, conn = self.reader, self.conn
+
+    class Meanwhile:
+      done = False
+
+      def file_raw(self, path, ref, max_bytes=None):
+        if not Meanwhile.done:
+          Meanwhile.done = True
+          with db.transaction(conn):
+            conn.execute(change)
+        return reader.file_raw(path, ref, max_bytes)
+    return Meanwhile()
+
+  def test_a_schedule_changed_while_the_configuration_is_read_waits(self):
+    run = self._chain()
+    r = self._while_reading("UPDATE schedules SET revision = revision + 1")
+    self.assertEqual(chain_runs.fire(self.conn, r, "main", UTC, now=NOW), 0)
+    self.assertEqual({x["state"] for x in chain_runs.get(self.conn, run["id"])["steps"]}, {"waiting"})
+    self.assertEqual(self._fire(), 1)                       # the next pass
+
+  def test_a_run_stopped_while_the_configuration_is_read_fires_nothing(self):
+    self._chain()
+    r = self._while_reading("UPDATE chain_runs SET state = 'canceled'")
+    self.assertEqual(chain_runs.fire(self.conn, r, "main", UTC, now=NOW), 0)
+    self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM schedule_runs").fetchone()[0], 0)
+
+  def test_an_overwrite_release_cannot_go_staged_later(self):
+    run = self._chain(mode="release", overwrite=True)
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE schedules SET publish_path = 'staged'")   # not in the content hash
+    self._fire()
+    self.assertEqual({(r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"][:2]},
+                     {("not_run", "its schedule publishes on the staged path, which cannot replace")})
+
+  def test_the_worker_fires_chains_after_the_nights(self):
+    w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"}))
+    names = [n for n, _ in w.steps]
+    self.assertEqual(names[names.index("schedules"):names.index("schedules") + 3],
+                     ["schedules", "chains", "watches"])
 
 
 if __name__ == "__main__":
