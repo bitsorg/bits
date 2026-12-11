@@ -9,6 +9,7 @@ import os.path as path
 # Internal
 from bits.cmd import credential_free_env, getstatusoutput
 from bits.errors import BitsError
+from bits.scm import SCMError
 from bits.scm.git import git, Git
 from bits.log import banner, debug, die_on_error, error, info, warning
 from bits.recipes.defaults import (
@@ -19,6 +20,8 @@ from bits.commands.shared_options import add_dry_run_help
 from bits.commands import use as bits_use
 from bits.utilities import apply_version_from, resolve_tag
 import copy
+import re
+import shutil
 import tempfile
 
 
@@ -247,6 +250,24 @@ def _branch_of(directory):
   return out.strip() if err == 0 else ""
 
 
+def _clone_at(cmd, ver, dest):
+  """Clone with *cmd* into *dest*, at *ver*: a branch or a tag, else a commit id.
+  git clone -b takes only the first two, and 20261106 can be a tag or the start
+  of an id: the commit is tried when no ref has that name (#179)."""
+  try:
+    git(cmd + (["-b", ver] if ver else []) + [dest])
+    return
+  except SCMError:
+    if not re.fullmatch("[0-9a-f]{7,64}", ver or ""):
+      raise
+  git(cmd + [dest])
+  try:
+    git(("checkout", "-q", "--detach", ver), directory=dest)
+  except SCMError:
+    shutil.rmtree(dest, ignore_errors=True)   # not a checkout of something else
+    raise
+
+
 def bits_init(args):
   if args.pkgname is None:
     raise ValueError("bits_init: args.pkgname must not be None")
@@ -385,10 +406,7 @@ def bits_init(args):
 
     cmd = ["clone", "--origin", "upstream", spec["source"],
            "--reference", join(args.referenceSources, spec["package"].lower())]
-    if p["ver"]:
-      cmd.extend(["-b", p["ver"]])
-    cmd.append(dest)
-    git(cmd)
+    _clone_at(cmd, p["ver"], dest)
     git(("remote", "set-url", "--push", "upstream", write_repo), directory=dest)
 
     # Make it point relatively to the mirrors for relocation: as per Git specifics, the path has to

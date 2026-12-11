@@ -246,6 +246,62 @@ class CloneTagTest(unittest.TestCase):
                                       pkgname="Python@mine"), "mine")
 
 
+class CloneCommitTest(unittest.TestCase):
+    """A tag that is a commit id is cloned and then checked out (#179): real git, no network."""
+
+    def setUp(self):
+        import subprocess
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        self.src = os.path.join(self.tmp, "upstream")
+        run = lambda *a: subprocess.run(("git", "-C", self.src) + a, check=True,
+                                        capture_output=True, text=True).stdout.strip()
+        subprocess.run(["git", "init", "-q", "-b", "main", self.src], check=True)
+        for name in ("one", "two"):
+            run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", name)
+        self.first, self.head = run("rev-parse", "HEAD~1"), run("rev-parse", "HEAD")
+        run("tag", "20261106", self.first)          # a tag that could be the start of an id
+        subprocess.run(["git", "clone", "-q", "--bare", self.src,
+                        os.path.join(self.tmp, "MIRROR", "pkg")], check=True)
+        self.recipes = os.path.join(self.tmp, "r.bits")
+        os.mkdir(self.recipes)
+        with open(os.path.join(self.recipes, "defaults-release.sh"), "w") as fh:
+            fh.write("package: defaults-release\nversion: v1\n---\n")
+
+    def _checked_out(self, tag, pkgname="Pkg"):
+        import subprocess
+        with open(os.path.join(self.recipes, "pkg.sh"), "w") as fh:
+            fh.write('package: Pkg\nversion: v1\ntag: "%s"\nsource: %s\n---\n' % (tag, self.src))
+        dev = tempfile.mkdtemp(dir=self.tmp)
+        args = Namespace(pkgname=pkgname, configDir=self.recipes, dist={"repo": "x/y", "ver": ""},
+                         develPrefix=dev, referenceSources=os.path.join(self.tmp, "MIRROR"),
+                         defaults=["release"], architecture="x86_64-el9", dryRun=False,
+                         fetchRepos=False)
+        with patch("bits.commands.init.update_reference_repo_spec"), \
+             patch("bits.commands.init.warning"), patch("bits.commands.init.banner"):
+            bits_init(args)
+        return subprocess.run(["git", "-C", os.path.join(dev, "Pkg"), "rev-parse", "HEAD"],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def test_a_full_and_a_short_commit_id(self):
+        self.assertEqual(self._checked_out(self.first), self.first)
+        self.assertEqual(self._checked_out(self.first[:10]), self.first)
+
+    def test_a_commit_id_given_after_the_package(self):
+        self.assertEqual(self._checked_out("main", pkgname="Pkg@" + self.first), self.first)
+
+    def test_a_name_that_is_neither_leaves_no_checkout(self):
+        from bits.scm import SCMError
+        with self.assertRaises(SCMError):
+            self._checked_out("0123456789abcdef")
+        self.assertEqual([d for d in os.listdir(self.tmp) if d.startswith("tmp")
+                          and os.listdir(os.path.join(self.tmp, d))], [])
+
+    def test_a_tag_of_digits_and_a_branch_are_cloned_as_before(self):
+        self.assertEqual(self._checked_out("20261106"), self.first)
+        self.assertEqual(self._checked_out("main"), self.head)
+
+
 class ProvidersAsBuildTest(unittest.TestCase):
     """bits init PACKAGE loads the providers at the branches bits build would (#179)."""
 
