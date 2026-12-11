@@ -20,6 +20,7 @@ from bits.commands.doctor.checks import (
     _check_compiler,
     _check_cvmfs_repo,
     _check_disk_space,
+    _check_work_dir,
     _check_host_tool,
     _check_qemu_binfmt,
     _check_store,
@@ -199,12 +200,13 @@ class DoctorProvidersTestCase(unittest.TestCase):
             defaults=["release"], environment=[], runner=False, checkStore=False,
             remote_store="", insecure=False, json_output=False,
             workDir=work_dir, configDir=config_dir)
-        said = []
+        said, self.warned = [], []
         with patch("bits.commands.doctor.command._load_providers", side_effect=load), \
              patch("bits.commands.doctor.command.error",
                    side_effect=lambda m, *a: said.append(m % a)), \
              patch("bits.commands.doctor.command.banner"), \
-             patch("bits.commands.doctor.command.warning"), \
+             patch("bits.commands.doctor.command.warning",
+                   side_effect=lambda m, *a: self.warned.append(m % a)), \
              patch.dict(os.environ, {"BITS_PATH": ""}):
             with _Ends() as end:
                 bits_doctor(args, MagicMock())
@@ -230,6 +232,29 @@ class DoctorProvidersTestCase(unittest.TestCase):
             code, said = self._doctor(config, os.path.join(tmp, "sw"), lambda a, r, d, o, t, m: (o, t, m))
             self.assertEqual(code, 1)
             self.assertIn("Cannot find recipe", said)
+
+    def test_a_work_dir_that_is_not_there_is_said(self):
+        # NEGATIVE CONTROL: without the check, bits doctor PACKAGE says nothing
+        # about a work directory that is not where the user thinks it is.
+        with tempfile.TemporaryDirectory() as tmp:
+            config, work_dir = os.path.join(tmp, "stack"), os.path.join(tmp, "sw")
+            os.makedirs(config)
+            with open(os.path.join(config, "defaults-release.sh"), "w") as fh:
+                fh.write(RECIPE_DEFAULTS_RELEASE)
+            with open(os.path.join(config, "zlib.sh"), "w") as fh:
+                fh.write("package: zlib\nversion: v1\n---\n")
+            nothing = lambda a, r, d, o, t, m: (o, t, m)
+            self.assertEqual(self._doctor(config, work_dir, nothing)[0], 0)
+            self.assertIn("Work directory: %s does not exist" % work_dir, "\n".join(self.warned))
+            os.makedirs(work_dir)
+            self.assertEqual(self._doctor(config, work_dir, nothing)[0], 0)
+            self.assertNotIn("Work directory", "\n".join(self.warned))
+            # one that no build can use is an error, and exit code 1
+            os.rmdir(work_dir)
+            with open(work_dir, "w"):
+                pass
+            code, said = self._doctor(config, work_dir, nothing)
+            self.assertEqual((code, said), (1, "Work directory: %s is not a directory." % work_dir))
 
     def test_the_providers_are_loaded_as_the_build_loads_them(self):
         from bits.commands.doctor import command
@@ -385,7 +410,44 @@ class TestCheckCvmfsRepo(unittest.TestCase):
         self.assertIn("empty", detail)
 
 
+# ── _check_work_dir ────────────────────────────────────────────────────────────
+
+class TestCheckWorkDir(unittest.TestCase):
+    def test_a_work_dir_that_is_not_there_is_a_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = os.path.join(tmp, "sw")
+            status, detail = _check_work_dir(missing)
+            self.assertEqual(status, WARN)
+            self.assertIn(missing + " does not exist", detail)
+            self.assertIn("BITS_WORK_DIR", detail)
+            self.assertFalse(os.path.exists(missing))        # looked at, not made
+            self.assertEqual(_check_work_dir(tmp), (PASS, os.path.abspath(tmp)))
+            with open(missing, "w"):
+                pass
+            self.assertEqual(_check_work_dir(missing), (FAIL, missing + " is not a directory"))
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    def test_a_work_dir_that_cannot_be_written_is_a_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chmod(tmp, 0o555)
+            try:
+                status, detail = _check_work_dir(tmp)
+            finally:
+                os.chmod(tmp, 0o755)
+            self.assertEqual((status, detail), (FAIL, os.path.abspath(tmp) + " cannot be written by this user"))
+
+
 # ── _check_disk_space ──────────────────────────────────────────────────────────
+
+class TestDiskSpaceOfAMissingWorkDir(unittest.TestCase):
+    def test_it_is_the_space_where_the_work_dir_will_be_made(self):
+        # NEGATIVE CONTROL: looking one level up only, -w a/b/sw with no a/ is
+        # "cannot determine disk usage" (bits doctor no longer creates the path).
+        with tempfile.TemporaryDirectory() as tmp:
+            status, detail = _check_disk_space(os.path.join(tmp, "a", "b", "sw"), min_free_gib=0.0)
+            self.assertEqual(status, PASS)
+            self.assertTrue(detail.endswith(" on " + os.path.abspath(tmp)), detail)
+
 
 class TestCheckDiskSpace(unittest.TestCase):
     def test_pass_when_ample_space(self):
@@ -515,6 +577,15 @@ class TestRunRunnerChecks(unittest.TestCase):
             self.assertIsInstance(name, str)
             self.assertIn(status, (PASS, FAIL, WARN, SKIP))
             self.assertIsInstance(detail, str)
+
+    def test_the_work_dir_is_checked(self):
+        # NEGATIVE CONTROL: without the row, a runner started in the wrong
+        # directory reports only the disk space of where it happens to be.
+        with tempfile.TemporaryDirectory() as tmp:
+            checks = {n: s for n, s, _ in _run_runner_checks(self._args(workDir=os.path.join(tmp, "sw")))}
+            self.assertEqual(checks["work directory"], WARN)
+            checks = {n: s for n, s, _ in _run_runner_checks(self._args(workDir=tmp))}
+            self.assertEqual(checks["work directory"], PASS)
 
     def test_git_check_present(self):
         checks = _run_runner_checks(self._args())

@@ -47,9 +47,11 @@ cd stacks.bits
 bits doctor
 ```
 
-It checks Python, git, patch, the container engine, disk space and the stores, and says what
-to fix. Go on when it reports no failure and the container engine line is not SKIP (SKIP:
-the engine was not found). It does not check for Environment Modules.
+It checks Python, git, patch, the container engine, the work directory, disk space and the
+stores, and says what to fix. Go on when it reports no failure and the container engine line
+is not SKIP (SKIP: the engine was not found). Before the first build the work directory line
+is a WARN: `sw` is not there yet, and the build creates it. It does not check for
+Environment Modules.
 
 <!-- TODO(real run): the last lines of `bits doctor` on a machine that passes -->
 

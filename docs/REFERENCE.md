@@ -1268,9 +1268,9 @@ bits doctor --runner [options]               # runner environment validation
 bits doctor --check-store PACKAGE ...        # pre-build store availability report
 ```
 
-**Setup mode** (no `PACKAGE`) checks the machine itself: the Python bits runs with and its modules (boto3 is required when a `b3://` store is given; qrcode, for the QR code `bits login` shows, is optional), running as root, git and `patch` (bits applies recipe patches on the host, also for `--docker` builds), a C++ compiler (WARN when missing: only a build on this machine needs one), the container engine (`--container-engine`, else `docker`; for rootless podman: delegated cgroup controllers, `/etc/subuid`/`/etc/subgid` ranges, storage not on AFS/NFS, SELinux), disk space, and each `--remote-store`/`--write-store` (reachability; for `b3://`, credentials and bucket access; for `s3://`, s3cmd and `~/.s3cfg`). Each check is PASS / WARN / FAIL / SKIP with a one-line fix; any FAIL gives exit code 1. `--json` is supported. A missing git, patch or compiler is named with its install command (`dnf`, `yum`, `zypper` or `apt-get`; on macOS `xcode-select --install`). The fix for a missing Python module fits how bits was installed: `pipx reinstall build-bits`, `uv tool upgrade --reinstall build-bits`, the virtual environment's `python -m pip install`, or `python3 -m pip install --user`; for a Python the system manages (pip refuses to install into it, PEP 668), the module's system package (e.g. `apt install python3-qrcode`), or bits with pipx or in a virtual environment. bits says the same when a module it needs at startup is missing, before any command runs.
+**Setup mode** (no `PACKAGE`) checks the machine itself: the Python bits runs with and its modules (boto3 is required when a `b3://` store is given; qrcode, for the QR code `bits login` shows, is optional), running as root, git and `patch` (bits applies recipe patches on the host, also for `--docker` builds), a C++ compiler (WARN when missing: only a build on this machine needs one), the container engine (`--container-engine`, else `docker`; for rootless podman: delegated cgroup controllers, `/etc/subuid`/`/etc/subgid` ranges, storage not on AFS/NFS, SELinux), the work directory (WARN when it does not exist: `bits doctor` does not create it, a build does; FAIL when it is not a directory or cannot be written), disk space, and each `--remote-store`/`--write-store` (reachability; for `b3://`, credentials and bucket access; for `s3://`, s3cmd and `~/.s3cfg`). Each check is PASS / WARN / FAIL / SKIP with a one-line fix; any FAIL gives exit code 1. `--json` is supported. A missing git, patch or compiler is named with its install command (`dnf`, `yum`, `zypper` or `apt-get`; on macOS `xcode-select --install`). The fix for a missing Python module fits how bits was installed: `pipx reinstall build-bits`, `uv tool upgrade --reinstall build-bits`, the virtual environment's `python -m pip install`, or `python3 -m pip install --user`; for a Python the system manages (pip refuses to install into it, PEP 668), the module's system package (e.g. `apt install python3-qrcode`), or bits with pipx or in a virtual environment. bits says the same when a module it needs at startup is missing, before any command runs.
 
-**Recipe-check mode** (with `PACKAGE`) evaluates each package's `system_requirement` and `prefer_system` snippets in the dependency tree and reports which packages can be satisfied by the host and which will be built by bits. The `PACKAGE` positional argument is required in this mode.
+**Recipe-check mode** (with `PACKAGE`) evaluates each package's `system_requirement` and `prefer_system` snippets in the dependency tree and reports which packages can be satisfied by the host and which will be built by bits. The `PACKAGE` positional argument is required in this mode. A work directory that does not exist is a warning (builds made in another directory are not seen); the provider repositories are then cloned into it. One that is not a directory or cannot be written is an error (exit code 1; with `--check-store` it is printed and the exit code stays 0).
 
 **`--runner` mode** skips the recipe scan and instead runs a structured checklist of the build-runner environment. Each check returns PASS / FAIL / WARN / SKIP. WARN is advisory; only FAIL affects the exit code. It is meant for CI build hosts: a missing Docker daemon is a FAIL, and it does not check Python modules or the write store, so on a workstation use setup mode instead.
 
@@ -1284,6 +1284,7 @@ bits doctor --check-store PACKAGE ...        # pre-build store availability repo
 | Xcode Command Line Tools, XQuartz, Homebrew Brewfile | macOS only |
 | podman availability and user-namespace support | always |
 | CVMFS repository path(s) accessible and non-empty | `--cvmfs-repos` / `$BITS_CVMFS_REPOS` |
+| Work directory (`--work-dir`): WARN when it does not exist (it is not created), FAIL when it is not a directory or cannot be written | always |
 | Free disk space in `--work-dir` ≥ `--min-disk` GiB | always |
 | Remote store reachable (`https://`: HEAD request; `s3://`: `~/.s3cfg` present; `b3://`: an access key for its bucket set: `BITS_S3_<BUCKET>_ACCESS_KEY_ID`, its `~/.bits/s3keys` section, else `AWS_ACCESS_KEY_ID`) | when a remote store is configured (including the default store) |
 | cvmfs-prepub service healthy (`GET <URL>/api/v1/health`) | `--prepub-url` |
@@ -1334,7 +1335,7 @@ bits doctor --check-store  —  architecture: slc9_x86-64
 | `--min-disk GIB` | `10.0` | Minimum free disk in `--work-dir` (setup and `--runner` modes). Less triggers WARN, not FAIL. |
 | `-a ARCH`, `--architecture ARCH` | auto-detected | Target architecture. |
 | `--defaults PROFILE` | `release` | Defaults profile for dependency resolution. |
-| `-w DIR`, `--work-dir DIR` | `sw` | Work directory checked for disk space (setup and `--runner` modes). |
+| `-w DIR`, `--work-dir DIR` | `sw` | Work directory: checked for being there and for disk space (setup and `--runner` modes); with `PACKAGE`, where the provider repositories are cloned. `bits doctor` warns when it does not exist and does not create it; one that no build can use is a failure. |
 | `--docker` | off | Run recipe checks inside a Docker container, as `bits build --docker` would. |
 | `--remote-store URL` | _(none)_ | Remote binary store URL(s), comma-separated; each is checked for reachability (and, for `b3://`, its bucket's credentials) in setup and `--runner` mode, and packages are looked up in all of them in `--check-store` mode. |
 | `--write-store URL` | _(none)_ | Write store(s); each checked in setup mode like `--remote-store`. |
@@ -1346,7 +1347,7 @@ bits doctor --check-store  —  architecture: slc9_x86-64
 | `--docker-image IMAGE`, `--docker-extra-args ARGS` | — | Image and `docker run` arguments for `--docker`. |
 | `-c DIR`, `--config-dir DIR`, `--search-path NAMES`, `-C DIR` | `.` | Recipe directory, extra recipe sub-repos, and directory to change to first. |
 
-**Exit codes (recipe-check mode):** 0 = all requirements satisfied; 1 = missing system packages or compiler/git absent; 2 = no valid defaults combination; 3 = no valid defaults for the package set at all.
+**Exit codes (recipe-check mode):** 0 = all requirements satisfied; 1 = missing system packages, compiler/git absent, or a work directory that is not a directory or cannot be written; 2 = no valid defaults combination; 3 = no valid defaults for the package set at all.
 
 **Exit codes (`--runner` mode):** 0 = all checks PASS or WARN; 1 = one or more checks FAIL.
 

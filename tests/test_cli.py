@@ -2,6 +2,7 @@
 import argparse
 import os
 import sys
+import tempfile
 import unittest
 from argparse import Namespace
 from unittest import mock
@@ -47,6 +48,18 @@ class DispatchTest(unittest.TestCase):
          self.assertRaises(BitsError) as failed:
       self.run_main(action="stats")
     self.assertEqual(failed.exception.exit_code, 3)
+
+  def test_doctor_gets_no_work_dir_made_for_it(self):
+    # NEGATIVE CONTROL: created for every command, bits doctor finds an empty sw/
+    # that it made itself and cannot say that there was none.
+    with tempfile.TemporaryDirectory() as tmp:
+      ran = mock.Mock(return_value=None)
+      with mock.patch.dict(cli.COMMANDS, {"doctor": ran, "stats": ran}):
+        for action, made in (("doctor", False), ("stats", True)):
+          work_dir = os.path.join(tmp, action, "sw")
+          with self.assertRaises(SystemExit):
+            self.run_main(action=action, workDir=work_dir)
+          self.assertEqual(os.path.isdir(work_dir), made, action)
 
   def test_no_such_command_is_a_usage_error(self):
     with self.assertRaisesRegex(UsageError, "no such command: frobnicate") as failed:

@@ -18,7 +18,7 @@ import sys
 
 from bits.commands.doctor.checks import (
   PASS, FAIL, WARN, SKIP, _check_compiler, check_read_store,
-  _check_disk_space, _check_host_tool, _check_store)
+  _check_disk_space, _check_host_tool, _check_store, _check_work_dir)
 from bits import site
 from bits.install_hint import pip_install_hint
 
@@ -231,6 +231,7 @@ def run_setup_checks(args):
   ]
   checks += check_container_engine()
   work_dir = getattr(args, "workDir", "sw") or "sw"
+  checks.append(("work directory", *_check_work_dir(work_dir)))
   checks.append(("disk space (%s)" % work_dir,
                  *_check_disk_space(work_dir, float(getattr(args, "minDisk", None) or 10.0))))
   stores = [(u, "read store") for u in reads] + \

@@ -46,6 +46,7 @@ class HostToolsTest(unittest.TestCase):
          patch("bits.commands.doctor.setup.check_read_store", return_value=(PASS, "")):
       names = [c[0] for c in ds.run_setup_checks(type("A", (), {})())]
     self.assertIn("patch", names)
+    self.assertIn("work directory", names)     # ./sw of the directory the tests run in
 
 
 class RootTest(unittest.TestCase):

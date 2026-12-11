@@ -133,8 +133,9 @@ def build_main(args, parser):
 
   # The work directory (-w, $BITS_WORK_DIR), created once a command runs, in the
   # directory it runs in (-C): not for --help, which exits while parsing, nor for
-  # `bits init <group>.bits`, whose work dir belongs inside the checkout.
-  if getattr(args, "workDir", None) and not (
+  # `bits init <group>.bits`, whose work dir belongs inside the checkout, nor for
+  # `bits doctor`, which says when there is none.
+  if getattr(args, "workDir", None) and args.action != "doctor" and not (
       args.action == "init" and is_group_checkout(getattr(args, "pkgname", ""))):
     try:
       os.makedirs(args.workDir, exist_ok=True)

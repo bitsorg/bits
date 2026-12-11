@@ -24,7 +24,8 @@ report which packages are pre-built and which will need compilation.
 Exit codes (recipe-check mode)
 -------------------------------
 0  All system requirements satisfied; build can proceed.
-1  One or more required system packages are missing or the compiler/git is absent.
+1  One or more required system packages are missing, the compiler/git is absent,
+   or the work directory is not a directory or cannot be written.
 2  No valid defaults combination was found for the requested packages.
 3  No valid defaults at all for the given package set.
 
@@ -344,10 +345,28 @@ def _check_cvmfs_repo(repo_path: str) -> Tuple[str, str]:
   return WARN, "%s is mounted but appears empty" % repo_path
 
 
+def _check_work_dir(work_dir: str) -> Tuple[str, str]:
+  """WARN when *work_dir* is not there, FAIL when it is not a directory or cannot be
+  written. It is not created for bits doctor (with PACKAGE, loading the provider
+  repositories then makes it)."""
+  path = os.path.abspath(work_dir)
+  if not os.path.exists(path):
+    return WARN, ("%s does not exist: a build creates it. If your builds are in another "
+                  "directory, name it with -w or BITS_WORK_DIR" % path)
+  if not os.path.isdir(path):
+    return FAIL, "%s is not a directory" % path
+  if not os.access(path, os.W_OK | os.X_OK):
+    return FAIL, "%s cannot be written by this user" % path
+  return PASS, path
+
+
 def _check_disk_space(work_dir: str, min_free_gib: float = 10.0) -> Tuple[str, str]:
   """WARN if free space in *work_dir* is below *min_free_gib* GiB."""
   try:
-    target = work_dir if os.path.isdir(work_dir) else os.path.dirname(os.path.abspath(work_dir))
+    # A work directory that is not there yet: the space where it will be made.
+    target = os.path.abspath(work_dir)
+    while not os.path.isdir(target) and target != os.path.dirname(target):
+      target = os.path.dirname(target)
     usage = shutil.disk_usage(target)
     free_gib  = usage.free  / (1024 ** 3)
     total_gib = usage.total / (1024 ** 3)
@@ -646,6 +665,7 @@ def _run_runner_checks(args) -> List[CheckResult]:
   # ── Disk space ───────────────────────────────────────────────────────────
   min_disk = float(getattr(args, "minDisk", None) or 10.0)
   work_dir = getattr(args, "workDir", "sw") or "sw"
+  checks.append(("work directory", *_check_work_dir(work_dir)))
   disk_status, disk_detail = _check_disk_space(work_dir, min_disk)
   checks.append(("disk space (%s)" % work_dir, disk_status, disk_detail))
 

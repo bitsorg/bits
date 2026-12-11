@@ -18,8 +18,9 @@ from bits.recipes.defaults import (
     incompatible_flavor_defaults, parse_defaults, read_defaults_with_variables, validate_defaults)
 from bits.errors import BitsError
 from bits.commands.doctor.checks import (
-    CheckResult, FAIL, PASS, SKIP, WARN, _COLOUR, _RESET, _run_check_store_checks,
-    _run_runner_checks, check_prefer_system, check_requirements, prune_paths, system_info)
+    CheckResult, FAIL, PASS, SKIP, WARN, _COLOUR, _RESET, _check_work_dir,
+    _run_check_store_checks, _run_runner_checks, check_prefer_system, check_requirements,
+    prune_paths, system_info)
 from bits.log import banner, error, info, logger, warning
 from bits.recipes.packages import get_package_list
 from bits.paths import check_for_filename, get_config_paths
@@ -281,7 +282,8 @@ def _load_providers(args, defaults_reader, cli_disable, overrides, taps, default
 
 def bits_doctor(args, parser):
   """`bits doctor`. Raises BitsError when a check failed; for recipes its exit
-  code is 1 (system packages), 2 (defaults do not fit) or 3 (no valid defaults)."""
+  code is 1 (system packages, the work directory), 2 (defaults do not fit) or 3 (no
+  valid defaults)."""
     # ── --runner mode: full environment checklist ────────────────────────────
   if getattr(args, "runner", False):
     arch = getattr(args, "architecture", "")
@@ -333,6 +335,13 @@ def bits_doctor(args, parser):
   extra_env.update(dict([e.partition("=")[::2] for e in args.environment]))
 
   exitcode = 0
+
+  work_dir_status, work_dir_detail = _check_work_dir(args.workDir)
+  if work_dir_status == FAIL:
+    error("Work directory: %s.", work_dir_detail)
+    exitcode = 1
+  elif work_dir_status == WARN:
+    warning("Work directory: %s.", work_dir_detail)
 
   # ── Single DockerRunner keeps the container alive for all checks ─────────
   with DockerRunner(args.dockerImage, args.docker_extra_args,
