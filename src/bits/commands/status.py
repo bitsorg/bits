@@ -41,8 +41,8 @@ def add_status_arguments(subparsers, ctx):
           "--check-store), local_checkout (development package, will rebuild), "
           "local_checkout_unchanged (development package, nothing changed), "
           "symlink_from_deployment (matching deployed package), "
-          "build_from_source (will compile), or hash_unknown (git refs not cached; "
-          "e.g. with --no-fetch-repos)."
+          "build_from_source (will compile), or hash_unknown (the hash could not be "
+          "computed; run with --debug to see why)."
       ),
   )
 
@@ -103,9 +103,9 @@ def add_status_arguments(subparsers, ctx):
   )
   status_parser.add_argument(
       "--no-fetch-repos", dest="fetchRepos", action="store_false",
-      help=("Use only already-cached refs (offline): a branch is its commit in "
-            "the local mirror, and packages whose refs are not cached are "
-            "reported as hash_unknown."),
+      help=("Use only the refs in the local mirrors (offline): a branch is its "
+            "commit in the local mirror, and a package without a mirror is hashed "
+            "by its tag or branch name (for a branch, maybe not a build's commit)."),
   )
   status_parser.add_argument(
       "--remote-store", dest="remote_store", metavar="STORE", default="",
@@ -513,8 +513,7 @@ def bits_status(args, parser) -> None:
   if hash_error_pkgs:
     warning(
         "Hash computation failed for %d package(s): %s\n"
-        "These packages are listed as '%s'.\n"
-        "Re-run without --no-fetch-repos to populate the ref cache.",
+        "These packages are listed as '%s'; run with --debug to see why.",
         len(hash_error_pkgs), ", ".join(hash_error_pkgs), HASH_UNKNOWN,
     )
 

@@ -20,8 +20,8 @@ from_remote_store         Tarball only in the remote store; will be downloaded
 symlink_from_deployment   A deployed package matches --symlink-packages-from;
                           its payload will be linked into the work directory.
 build_from_source         Nothing found; will compile from scratch.
-hash_unknown              Git refs unavailable; state cannot be determined
-                          accurately (e.g. with --no-fetch-repos).
+hash_unknown              The hash could not be computed (an error while
+                          hashing); state cannot be determined.
 """
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ _STATE_LABEL: Dict[str, str] = {
     FROM_REMOTE_STORE:        "from store       (remote tarball)",
     SYMLINK_FROM_DEPLOYMENT:  "symlink from deployment",
     BUILD_FROM_SOURCE:        "build from source",
-    HASH_UNKNOWN:             "unknown          (no ref cache)",
+    HASH_UNKNOWN:             "unknown          (hash failed)",
 }
 
 _ANSI: Dict[str, str] = {
