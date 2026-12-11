@@ -724,7 +724,7 @@ MIGRATIONS = [
         "ALTER TABLE schedules ADD COLUMN head INTEGER NOT NULL DEFAULT 0",
     ],
     # 31: bits-store's problems (store_problems.py), each folded into an issue as a
-    # failure is; an issue's source says which: 'build' or 'store'.
+    # failure is; an issue's source says which: 'build' or 'store' (later 'certify', 'chain').
     [
         "ALTER TABLE issues ADD COLUMN source TEXT NOT NULL DEFAULT 'build'",
         """CREATE TABLE store_problems (
@@ -885,6 +885,12 @@ MIGRATIONS = [
         "ALTER TABLE chains ADD COLUMN mode TEXT NOT NULL DEFAULT 'test'",
         "ALTER TABLE chains ADD COLUMN time_by TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE chains ADD COLUMN last_fired_ms INTEGER NOT NULL DEFAULT 0",
+    ],
+    # 47: a chain step not run is a failure (chain_runs.report), recorded once; those
+    # before it are not.
+    [
+        "ALTER TABLE chain_run_steps ADD COLUMN reported_ms INTEGER NOT NULL DEFAULT 0",
+        "UPDATE chain_run_steps SET reported_ms = 1 WHERE state = 'not_run'",
     ],
 ]
 

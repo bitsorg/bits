@@ -9,7 +9,7 @@ import json
 import logging
 import time
 
-from . import approvals, chains, db, events, nightlies, reconcile, schedules, watches
+from . import approvals, chains, db, events, failures, nightlies, reconcile, schedules, watches
 
 log = logging.getLogger("bits_orchestrator.chains")
 
@@ -279,7 +279,7 @@ def get(conn, rid):
     return None
   order = {st["name"]: i for i, st in enumerate(chains.version(conn, r["chain_id"], r["version"])["steps"])}
   rows = [dict(s, cell=schedules.cell_key(s["platform"], s["variant"]), drift=json.loads(s["drift"] or "null"),
-               build_id=s["build_id"] or _build_of(conn, s))
+               build_id=s["build_id"] or _build_of(conn, s), failures=failures_of(conn, s))
           for s in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ?", (r["id"],))]
   rows.sort(key=lambda s: (order[s["step"]], s["cell"], s["attempt"]))
   return dict(r, overwrite=bool(r["overwrite"]), steps=rows)
@@ -388,7 +388,10 @@ def step(conn, reader, ref, tz, now=None):
   try:
     timed(conn, reader, ref, tz, now)
   finally:
-    fired = fire(conn, reader, ref, tz, now)
+    try:
+      fired = fire(conn, reader, ref, tz, now)
+    finally:
+      report(conn, now)
   return fired
 
 
@@ -409,13 +412,22 @@ def _group_recipes(conn, ch, reader, ref, cfgs):
 
 
 def _not_started(conn, ch, at_ms, why, now):
-  """The time *at_ms* of chain *ch* went by without a run, and why (once)."""
+  """The time *at_ms* of chain *ch* went by without a run, and why (once): a failure (first:
+  it is recorded once per time), then an event."""
+  if conn.execute("SELECT 1 FROM chains WHERE id = ? AND last_fired_ms = ?", (ch["id"], ch["last_fired_ms"])).fetchone():
+    try:
+      failures.record_chain(conn, "chain:%d:%d" % (ch["id"], at_ms), "chain " + ch["name"], "", "",
+                            "chain %s: not started at its time (%s): %s" % (ch["name"], ch["mode"], why),
+                            "chain:not_started", at_ms)
+    except Exception as e:                         # the event still says it
+      log.warning("chain %s: recording its failure: %s", ch["id"], e)
   with db.transaction(conn):
     if conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ?",
-                    (now, ch["id"], ch["last_fired_ms"])).rowcount == 1:
-      events.append(conn, "chain.not_started", "chain:%d" % ch["id"], events.Actor("schedule", "chain:%d" % ch["id"]),
-                    {"why": why[:2000], "at_ms": at_ms, "mode": ch["mode"],
-                     "for_communities": chains.communities(conn, ch["latest"]["steps"])})
+                    (now, ch["id"], ch["last_fired_ms"])).rowcount != 1:
+      return
+    events.append(conn, "chain.not_started", "chain:%d" % ch["id"], events.Actor("schedule", "chain:%d" % ch["id"]),
+                  {"why": why[:2000], "at_ms": at_ms, "mode": ch["mode"],
+                   "for_communities": chains.communities(conn, ch["latest"]["steps"])})
 
 
 def timed(conn, reader, ref, tz, now=None, get_tag=watches.tag, get_head=watches.head):
@@ -676,3 +688,43 @@ def _record(conn, row, build_id, drift, now):
   with db.transaction(conn):
     conn.execute("UPDATE chain_run_steps SET build_id = ?, drift = ?, recorded_ms = ? WHERE id = ?"
                  " AND recorded_ms = 0", (build_id, json.dumps(drift), now, row["id"]))
+
+
+# --- failures, for debugging -------------------------------------------------------
+
+def _key(row):
+  return "chain-step:%d" % row["id"]
+
+
+def report(conn, now=None):
+  """Each step not run (refused, not built, canceled, its schedule changed or gone...) is
+  a failure once (failures.record_chain), beside those its build pipeline has. Stopped
+  ones follow from the step before: not. Returns how many were recorded."""
+  now, n = now or db.now_ms(), 0
+  for r in conn.execute(
+          "SELECT s.*, r.chain_id, r.mode, c.name AS chain, p.pipeline_id AS pipeline FROM chain_run_steps s"
+          " JOIN chain_runs r ON r.id = s.run_id JOIN chains c ON c.id = r.chain_id"
+          " LEFT JOIN schedule_runs p ON p.id = s.schedule_run_id"
+          " WHERE s.state = ? AND s.reported_ms = 0 ORDER BY s.id", (NOT_RUN,)).fetchall():
+    sch = schedules.get(conn, r["schedule_id"]) or {"package": "", "version": ""}
+    # The cell is the failure's platform, not in the excerpt: one cause, one issue.
+    excerpt = "chain %s run %d (%s), step %s, attempt %d: not run: %s" % (
+        r["chain"], r["run_id"], r["mode"], r["step"], r["attempt"], r["reason"])
+    try:
+      n += failures.record_chain(conn, _key(r), sch["package"] or "chain " + r["chain"], sch["version"],
+                                 schedules.cell_key(r["platform"], r["variant"]), excerpt, "chain:not_run",
+                                 r["updated_ms"], r["pipeline"] or 0)[0] is not None
+      with db.transaction(conn):
+        conn.execute("UPDATE chain_run_steps SET reported_ms = ? WHERE id = ?", (now, r["id"]))
+    except Exception as e:                         # tried again on the next pass
+      log.warning("chain run %s step %s: recording its failure: %s", r["run_id"], r["step"], e)
+  return n
+
+
+def failures_of(conn, row):
+  """The failures recorded for step *row*: its build pipeline's and its own."""
+  sr = conn.execute("SELECT pipeline_id FROM schedule_runs WHERE id = ?", (row["schedule_run_id"] or 0,)).fetchone()
+  return [f["id"] for f in conn.execute("SELECT id FROM failures WHERE job_id = ? OR (pipeline_id = ? AND ? != 0)"
+                                        " ORDER BY id", (failures.certify_job_id(_key(row)),
+                                                         (sr and sr["pipeline_id"]) or 0,
+                                                         (sr and sr["pipeline_id"]) or 0))]

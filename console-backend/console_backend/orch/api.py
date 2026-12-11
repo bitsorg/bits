@@ -1273,7 +1273,7 @@ async def list_issues(request: Request, community: str = "", package: str = "", 
   mine = await _communities(data, community, debug=True)
   overall = await _debug_scope(data) is None
   if community and overall:
-    mine = mine | {""}       # an overall admin's: also what is no community's (certified set)
+    mine = mine | {""}       # an overall admin's: also what is no community's (certified set, chains)
   out = await run_in_threadpool(_read, failures.list_issues, communities=mine,
                                 package=package or None, limit=limit, reasons=overall)
   return JSONResponse({"issues": out}, headers={"Cache-Control": "no-store"})
@@ -1301,7 +1301,7 @@ async def list_failures(request: Request, pipeline: int = 0, community: str = ""
     raise HTTPException(403, "%s is neither an admin nor a developer of %s"
                         % (data["user"], community.strip()))
   if community.strip() and scope is None:
-    mine = mine | {""}       # an overall admin's: also what is no community's (certified set)
+    mine = mine | {""}       # an overall admin's: also what is no community's (certified set, chains)
   out = {"failures": await run_in_threadpool(_read, failures.list_failures, communities=mine,
                                              pipeline=pipeline or None, limit=limit,
                                              reasons=scope is None)}

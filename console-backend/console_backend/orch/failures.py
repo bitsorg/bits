@@ -19,6 +19,8 @@ backfill- with BITS_ORCH_BACKFILL_DAYS, a few of the older failed pipelines
           GitLab still has are recorded on every pass, newest first, until done.
 certify - what goes wrong in certifying (certifier.report_failures) is a failure too,
           source 'certify', of the build's pipeline or of pipeline 0 (certified-set).
+chain   - a chain step not run, or a chain's time not started (chain_runs.report), source
+          'chain', of its pipeline if it had one, else of pipeline 0; no community's.
 
 Excerpts are untrusted text: stored capped, shown as text, never interpreted.
 Whole logs stay in GitLab and are linked.
@@ -353,7 +355,7 @@ def match(signatures, excerpt, reason):
 
 # --- recording ------------------------------------------------------------------
 
-def _record(conn, row, job, failure, signatures, issue_source="build"):
+def _record(conn, row, job, failure, signatures, issue_source="build", subject=None):
   """Insert one failure and fold it into its issue; returns (issue_id, new)."""
   package, version, excerpt, bits_version, source = failure
   reason = job.get("failure_reason") or ""
@@ -392,7 +394,7 @@ def _record(conn, row, job, failure, signatures, issue_source="build"):
       events.append(conn, "issue.opened", "issue:%d" % issue["id"], events.WORKER,
                     {"issue": issue["id"], "package": package, "community": row["community"],
                      "title": issue["title"], "signature": issue["signature_id"]})
-    events.append(conn, "failure.recorded", "pipeline:%d" % row["id"], events.WORKER,
+    events.append(conn, "failure.recorded", subject or "pipeline:%d" % row["id"], events.WORKER,
                   {"pipeline": row["id"], "job": job["id"], "package": package,
                    "community": row["community"], "issue": issue["id"], "source": source})
   return issue["id"], new
@@ -431,6 +433,22 @@ def record_certification(conn, key, pipeline, package, excerpt, reason, platform
          "finished_at": when, "web_url": p["web_url"]}
   return _record(conn, row, job, (package, p["version"] if pid else "", excerpt, "", "certify"),
                  _compiled(conn), "certify")
+
+
+def record_chain(conn, key, package, version, platform, excerpt, reason, when_ms=None, pipeline=0):
+  """A chain's problem (*reason* chain:<what>) as a failure of its *pipeline* (0: none)
+  for overall admins (no community), once per *key*; its issue's source is 'chain'.
+  Returns (issue_id, new), (None, False) when recorded already."""
+  if conn.execute("SELECT 1 FROM failures WHERE job_id = ?", (certify_job_id(key),)).fetchone():
+    return None, False
+  at = datetime.datetime.fromtimestamp((when_ms or db.now_ms()) / 1000, tz=datetime.timezone.utc)
+  when = at.strftime("%Y-%m-%dT%H:%M:%SZ")
+  row = {"id": pipeline or 0, "community": "", "platform": platform, "finished_at": when, "updated_at": when}
+  job = {"id": certify_job_id(key), "name": "chain", "failure_reason": reason, "finished_at": when,
+         "web_url": ""}
+  # Not under the pipeline's subject: its community's admins see its events.
+  return _record(conn, row, job, (package, version, excerpt, "", "chain"), _compiled(conn), "chain",
+                 "chains:failures")
 
 
 def shown_excerpt(f, reasons):

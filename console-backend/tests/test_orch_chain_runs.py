@@ -13,8 +13,8 @@ from unittest import mock
 from zoneinfo import ZoneInfo
 
 from console_backend import config
-from console_backend.orch import (approvals, chain_runs, chains, db, events, nightlies, schedules as sch,
-                                   watches, worker)
+from console_backend.orch import (approvals, chain_runs, chains, db, events, failures, nightlies,
+                                   schedules as sch, watches, worker)
 from test_orch_chains import _schedule
 from test_orch_nightlies import COMMUNITY, Reader
 
@@ -1127,6 +1127,88 @@ class FireTest(unittest.TestCase):
       chain_runs.timed(self.conn, Down(), "main", UTC, now=NOW)
     self.assertEqual(self._not_started(), [])                           # tried again next pass
     self.assertEqual(self._time(get_tag=lambda u, n: "t", get_head=lambda u, n: ""), 1)
+
+  def _failures(self, source="chain"):
+    return [dict(f) for f in self.conn.execute("SELECT * FROM failures WHERE source = ? ORDER BY id", (source,))]
+
+  def test_a_step_not_built_is_a_failure(self):
+    run = self._chain(mode="release")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE approvals SET runs_left = 1")       # lcg cannot publish both cells
+    self._step()
+    got = self._failures()
+    self.assertEqual(len(got), 2)
+    f = got[0]
+    self.assertEqual((f["pipeline_id"], f["package"], f["version"], f["community"], f["failure_reason"]),
+                     (0, "LCG", "110", "", "chain:not_run"))
+    self.assertIn("chain Upgrade run %d (release), step lcg, attempt 1" % run["id"], f["excerpt"])
+    self.assertEqual({g["platform"] for g in got}, {"x86_64-el9", "aarch64-el9"})
+    self.assertIn("not published: the standing approval has 1 runs left", f["excerpt"])
+    issue = self.conn.execute("SELECT * FROM issues WHERE id = ?", (f["issue_id"],)).fetchone()
+    self.assertEqual((issue["source"], issue["count"]), ("chain", 2))   # one cause, one issue
+    rows = {(r["step"], r["platform"]): r for r in chain_runs.get(self.conn, run["id"])["steps"]}
+    self.assertEqual(len(rows["lcg", "x86_64-el9"]["failures"]), 1)
+    self.assertEqual(chain_runs.report(self.conn, now=NOW), 0)          # once
+
+  def test_a_canceled_step_is_a_failure_of_its_pipeline(self):
+    run = self._chain()
+    self._fire()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    with db.transaction(self.conn):
+      self.conn.execute("INSERT INTO pipelines (id, is_build, outcome, first_seen_ms) VALUES (77, 1, 'canceled', 0)")
+      self.conn.execute("UPDATE schedule_runs SET pipeline_id = 77, state = 'not_run', reason = 'the pipeline"
+                        " was canceled' WHERE id = ?", (srid,))
+    failures.record_certification(self.conn, "k", 77, "ROOT", "boom", "certify:x")   # another of its failures
+    self._step()
+    f = self._failures()
+    self.assertEqual((len(f), f[0]["pipeline_id"]), (1, 77))
+    self.assertIn("not run: the pipeline was canceled", f[0]["excerpt"])
+    row = next(r for r in chain_runs.get(self.conn, run["id"])["steps"] if r["schedule_run_id"] == srid)
+    self.assertEqual(len(row["failures"]), 2)                           # the pipeline's and its own
+    self.assertEqual([e["kind"] for e in events.since(self.conn, 0, subject="pipeline:77")],
+                     ["failure.recorded"])                              # the certify one; not the chain's
+
+  def test_a_stopped_step_is_not_a_failure(self):
+    run = self._chain(mode="release")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE approvals SET runs_left = 1")
+    self._step()
+    self._step()                                                        # k4h stopped after lcg
+    self.assertEqual({r["state"] for r in chain_runs.get(self.conn, run["id"])["steps"] if r["step"] == "k4h"},
+                     {"stopped"})
+    self.assertEqual({f["package"] for f in self._failures()}, {"LCG"})
+
+  def test_recorded_once_even_if_its_schedule_changed_meanwhile(self):
+    run = self._chain(mode="release")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE approvals SET runs_left = 1")
+    self._step()
+    with db.transaction(self.conn):                                     # a crash before it was marked
+      self.conn.execute("UPDATE chain_run_steps SET reported_ms = 0 WHERE run_id = ?", (run["id"],))
+      self.conn.execute("UPDATE schedules SET package = 'LCG2' WHERE id = ?", (self.lcg,))
+    chain_runs.report(self.conn, now=NOW)
+    self.assertEqual(len(self._failures()), 2)
+
+  def test_failures_are_reported_even_when_firing_raises(self):
+    run = self._chain(mode="release")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE approvals SET runs_left = 1")
+    self._step()
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_run_steps SET reported_ms = 0 WHERE run_id = ?", (run["id"],))
+      self.conn.execute("DELETE FROM failures")
+    with mock.patch.object(chain_runs, "fire", side_effect=RuntimeError("GitLab")):
+      with self.assertRaises(RuntimeError):
+        self._step()
+    self.assertEqual(len(self._failures()), 2)
+
+  def test_a_time_that_could_not_start_is_a_failure(self):
+    cid = self._timed()
+    chain_runs.start(self.conn, cid, "carol")
+    self._time()
+    f = self._failures()
+    self.assertEqual((len(f), f[0]["package"], f[0]["failure_reason"]), (1, "chain Nightly", "chain:not_started"))
+    self.assertIn("not started at its time (test): run", f[0]["excerpt"])
 
   def test_the_worker_fires_chains_after_the_nights(self):
     w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"}))
