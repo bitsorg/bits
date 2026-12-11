@@ -47,10 +47,13 @@ pip install -e .
 ```
 
 bits needs Python 3.8+, git and patch (bits applies recipes' patches on this machine, also
-for a container build). A build needs one of:
+for a container build). `bits enter` and `bits load` also need
+[Environment Modules](https://modules.readthedocs.io/) (`modulecmd`), which `bits doctor`
+does not check. A build needs one of:
 
 - **docker or rootless podman** (recommended on Linux): bits builds in a builder image
-  that has the compilers and system libraries. See
+  that has the compilers and system libraries. With podman and no `docker` command, add
+  `--container-engine podman` or set `BITS_CONTAINER_ENGINE=podman`. See
   [Building in a container](docs/USERGUIDE.md#building-in-a-container).
 - **the build tools and system libraries on this machine**. See
   [Building natively](docs/USERGUIDE.md#building-natively-what-to-install) for
@@ -100,7 +103,7 @@ ALICE's `aliBuild` workflow keeps working through the `aliBuild` wrapper.
 | `bits load <pkg>` | Print the commands that load it into this shell (use with `eval`). |
 | `bits q [regex]` | List what is built. |
 | `bits doctor [<pkg>]` | Check this machine, or a package's system requirements. |
-| `bits deps <pkg>` | Show the dependency graph. |
+| `bits deps <pkg> --outgraph deps.pdf` | Write the dependency graph as a PDF (needs Graphviz); `--outmake FILE` writes it as Makefile rules. |
 | `bits use` | Save options for this directory, or show them. |
 | `bits clean` | Remove temporary build directories. |
 | `bits prune` | Remove packages not used recently, to free disk space. |
@@ -121,10 +124,15 @@ tag: v1.0
 requires:
   - zlib
 ---
-./configure --prefix="$INSTALLROOT"
+"$SOURCEDIR"/configure --prefix="$INSTALLROOT"
 make -j${JOBS:-1}
 make install
 ```
+
+The script runs in an empty build directory (`$BUILDDIR`); the sources are in
+`$SOURCEDIR`. This recipe writes no modulefile, so `bits enter` and `bits load` do not
+find the package: [bits-recipe-tools](docs/COOKBOOK.md#writing-recipes-with-bits-recipe-tools)
+writes one.
 
 See [Writing recipes](docs/REFERENCE.md#12-writing-recipes) and the
 [recipe format](docs/REFERENCE.md#17-recipe-format-reference).
@@ -139,8 +147,8 @@ walks through it.
 
 ```bash
 pip install -e .[test]
-pytest                  # fast unit tests
-tox                     # full suite on Linux (tox -e darwin on macOS)
+python -m unittest discover -s tests   # the unit tests
+tox -e py312            # as CI runs them, for one Python (tox -e darwin on macOS); needs the network
 ```
 
 Sign off your commits (`git commit -s`). See the
@@ -194,8 +202,8 @@ repository-level `LICENSE`/`COPYRIGHT` instead:
 
 - the `bits-recipe-tools` recipe snippets (sourced and hashed by bits); and
 - the `bits` build harness sourced into per-package builds or copied into
-  tarballs (`src/bits/build/scripts/build_template.sh`, `tar_template.sh`,
-  `relocate-me.sh`) and the Jinja scaffolding templates (`src/bits/templates/*.jnj`).
+  tarballs (`src/bits/build/scripts/build_template.sh`, `relocate-me.sh`,
+  `relativize-configs.sh`, `view-list.sh`) and the Jinja scaffolding templates (`src/bits/templates/*.jnj`).
 
 The recipe repositories (`lcg.bits`, `common.bits`, `stacks.bits`) and the
 `bits-providers` data repository are likewise covered by their repository-level
