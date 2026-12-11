@@ -152,6 +152,13 @@ class TestAddToBitsPath(unittest.TestCase):
         _add_to_bits_path("/new/dir", "prepend")
         self.assertEqual(os.environ["BITS_PATH"], "/new/dir,alice")
 
+    def test_the_policy_matches_a_provider_whatever_the_case(self):
+        # NEGATIVE CONTROL: looked up as written, "MyOrg-Extras" is never found in
+        # the lower-cased policy, and its prepend falls back to append.
+        os.environ["BITS_PATH"] = "alice"
+        _add_to_bits_path("/new/dir", "prepend", "MyOrg-Extras", {"myorg-extras": "prepend"})
+        self.assertEqual(os.environ["BITS_PATH"], "/new/dir,alice")
+
     def test_no_duplicate(self):
         os.environ["BITS_PATH"] = "/new/dir,alice"
         _add_to_bits_path("/new/dir")

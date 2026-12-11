@@ -171,9 +171,9 @@ def _add_to_bits_path(
   """
   policy = policy or {}
 
-  # Determine effective position
-  if provider_name and provider_name in policy:
-    position = policy[provider_name]
+  # Determine effective position. The policy's names are lower-cased (args.py).
+  if provider_name and provider_name.lower() in policy:
+    position = policy[provider_name.lower()]
     if position != recipe_position:
       debug(
           "Provider %r: policy overrides recipe position %r → %r",
