@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits list` works without a work directory: it only asks `modulecmd` what is loaded, and `bits enter` and `bits load` point to it also when they ran on a community's CVMFS modules alone. It stopped with "no work dir".
 - **[Fix]** On an ARM64 Ubuntu or Fedora host bits accepts the architecture it detects (`aarch64-ubuntu2204`): it refused it as unknown, so `bits build` needed `--force-unknown-architecture`. The check accepted ARM on these systems only spelt `arm64`, which the detection produces on macOS alone.
 - **[Fix]** `bits verify --from-manifest FILE` with a FILE that is JSON but not an object (a list, a string) ends with exit code 3 and "is not a build manifest", as the reference says, not with a traceback.
 - **[Fix]** `--provider-policy NAME:prepend` grants prepend to a provider whose name has capital letters. The policy's names are lower-cased but the provider was looked up as written, so it was never found: its prepend fell back to append, with a warning telling the user to pass the flag just given.

@@ -977,10 +977,10 @@ else
 fi
 
 # The environment commands work on a community's CVMFS modules alone (e.g. in a
-# grid job): then no work dir is needed.
+# grid job): then no work dir is needed. list only asks modulecmd what is loaded.
 NO_WORK_DIR=
 if [[ -z "$WORK_DIR" ]]; then
-  if [[ -n "$_tree" ]] && { isModuleAction || [[ $ACTION == unload ]]; }; then
+  if [[ $ACTION == list ]] || { [[ -n "$_tree" ]] && { isModuleAction || [[ $ACTION == unload ]]; }; }; then
     NO_WORK_DIR=1
     [[ $DEVOPT != 1 ]] || { printf "${ER}ERROR: --dev needs a work dir${EZ}\n" >&2; exit 1; }
   else
@@ -1050,7 +1050,7 @@ if [[ -z "$_ARCH_GIVEN" ]]; then
     # Nothing installed: the community's, for this host (an install dir is no
     # arch to build for: then only without a work dir).
     ARCHITECTURE=$_a; [[ -n "$CVMFS_SLOT" ]] || ARCHITECTURE+=-opt
-  elif [[ -n "$NO_WORK_DIR" ]]; then
+  elif [[ -n "$NO_WORK_DIR" && $ACTION != list ]]; then   # list needs no tree
     _p=$(publishedArchs "$_tree" | tr '\n' ' ' | sed 's/ $//')
     _s=${CVMFS_SLOT:-arch}; _d=${_tree//"{arch}"/"{$_s}"}
     printf "${ER}ERROR: no single %s published for this host in %s; published: %s. Choose one: bits -a <%s> %s${EZ}\n" \

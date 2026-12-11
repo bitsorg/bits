@@ -350,6 +350,19 @@ class WithoutModulecmdTest(unittest.TestCase):
     r = self._bits("q")
     self.assertEqual((r.returncode, r.stdout.split()), (0, ["A/1-1"]), r.stderr)
 
+  def test_list_needs_no_work_dir(self):
+    # NEGATIVE CONTROL: without a work dir list stopped with "no work dir", though
+    # it only asks modulecmd what is loaded (and enter and load point to it).
+    fake = os.path.join(self.tmp, "fake")
+    os.makedirs(fake)
+    _write(os.path.join(fake, "modulecmd"), '#!/bin/sh\necho "listed: $*"\n')
+    os.chmod(os.path.join(fake, "modulecmd"), 0o755)
+    nowhere = os.path.join(self.tmp, "nowhere")
+    os.makedirs(nowhere)
+    r = subprocess.run([self.bits, "-a", ARCH, "list"], cwd=nowhere, capture_output=True, text=True,
+                       env={"HOME": self.tmp, "PATH": fake + os.pathsep + os.environ["PATH"]})
+    self.assertEqual((r.returncode, r.stdout.strip()), (0, "listed: bash list"), r.stderr)
+
   def test_a_command_that_runs_it_still_says_what_to_install(self):
     r = self._bits("load", "A/1-1")
     self.assertEqual(r.returncode, 1)
