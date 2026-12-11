@@ -575,6 +575,18 @@ class TestStartManifest(unittest.TestCase):
     args.manifest.add_providers.assert_called_once_with(["/p1"])
     at_exit.assert_called_once_with(build._flush_manifest, args.manifest)
 
+  def test_a_dry_run_leaves_the_manifests_as_they_are(self):
+    # NEGATIVE CONTROL: started under --dry-run, MANIFESTS/ gets an empty manifest that
+    # stays "in_progress", and bits-manifest-latest.json is moved to it.
+    import os
+    import tempfile
+    with tempfile.TemporaryDirectory() as work:
+      args = Namespace(architecture="a", defaults=["release"], configDir="/recipes",
+                       cvmfsTemplates=None, dryRun=True)
+      build.start_manifest(args, ["ROOT"], {}, work)
+      self.assertEqual(os.listdir(work), [])
+      self.assertFalse(hasattr(args, "manifest"))
+
 
 class TestAnnounceBuild(unittest.TestCase):
   def said(self, meta=None, **given):

@@ -373,7 +373,7 @@ See: [bits deps](REFERENCE.md#bits-deps).
 
 ### Where does bits build write its manifest?
 
-Every `bits build` writes a JSON manifest to `$WORK_DIR/MANIFESTS/` as `bits-manifest-<package>-<UTC timestamp>.json`, and keeps the symlink `bits-manifest-latest.json` pointing at the newest one; the file name is also printed in the success banner. It is written incrementally, so a failed build still leaves a partial manifest with `status: failed` and the `failed_package`.
+Every `bits build` (not a `--dry-run`) writes a JSON manifest to `$WORK_DIR/MANIFESTS/` as `bits-manifest-<package>-<UTC timestamp>.json`, and keeps the symlink `bits-manifest-latest.json` pointing at the newest one; the file name is also printed in the success banner. It is written incrementally, so a failed build still leaves a partial manifest with `status: failed` and the `failed_package`.
 
 See: [25. Build Manifest](REFERENCE.md#25-build-manifest), [Manifest location and naming](REFERENCE.md#manifest-location-and-naming), [Manifest schema reference](REFERENCE.md#manifest-schema-reference).
 

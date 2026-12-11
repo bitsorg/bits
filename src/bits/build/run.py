@@ -1608,9 +1608,13 @@ def prepare_environment(args, cfg, work_dir):
 def start_manifest(args, packages, provider_dirs, work_dir):
   """Start the build manifest as args.manifest, with the providers in it, and make
   sure what a build recorded is written even when it is aborted."""
+  # A dry run builds nothing: no manifest, and bits-manifest-latest.json must
+  # stay on the last build.
+  if getattr(args, "dryRun", False):
+    return
   # ── Build manifest initialisation ─────────────────────────────────────────
-  # The manifest is always written; it records every package, provider, and
-  # checksum so the build can be reproduced later with --from-manifest.
+  # Every build writes one (not a dry run); it records every package, provider,
+  # and checksum so the build can be reproduced later with --from-manifest.
   from bits.manifest import BuildManifest
   args.manifest = BuildManifest(
     work_dir          = work_dir,
