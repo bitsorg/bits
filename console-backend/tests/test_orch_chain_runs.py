@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from console_backend.orch import chain_runs, chains, db, events, schedules as sch
+from console_backend.orch import approvals, chain_runs, chains, db, events, schedules as sch, watches
 from test_orch_chains import _schedule
 
 
@@ -43,7 +43,7 @@ class ChainRunsTest(unittest.TestCase):
     e = events.since(self.conn, 0, subject="chain:%d" % self.chain)[-1]
     self.assertEqual((e["kind"], e["actor"]["id"], e["payload"]),
                      ("chain.run_started", "carol", {"run": run["id"], "version": 1, "mode": "test",
-                                                     "trigger": "manual",
+                                                     "overwrite": False, "trigger": "manual",
                                                      "for_communities": ["key4hep", "lcg"]}))
 
   def test_one_run_at_a_time(self):
@@ -76,13 +76,190 @@ class ChainRunsTest(unittest.TestCase):
     self.assertEqual((chain_runs.cell("el9 opt"), chain_runs.cell("el9")), (("el9", "opt"), ("el9", "")))
 
   def test_what_cannot_start(self):
-    for bad in (dict(mode="release"), dict(mode="x"), dict(trigger="time"), dict(trigger="cron")):
+    for bad in (dict(mode="release"), dict(mode="x"), dict(trigger="time"), dict(trigger="cron"),
+                dict(overwrite=True), dict(overwrite="yes")):
       with self.assertRaises(chains.Invalid, msg=bad):
         chain_runs.start(self.conn, self.chain, "carol", **bad)
     self.assertIsNone(chain_runs.start(self.conn, 999, "carol"))
     chains.delete(self.conn, self.chain, "carol")
     self.assertIsNone(chain_runs.start(self.conn, self.chain, "carol"))
     self.assertIsNone(chain_runs.get(self.conn, 999))
+
+
+REPOS = {"lcg": "https://github.com/bitsorg/stacks.bits", "key4hep": "https://github.com/bitsorg/key4hep.bits"}
+TAGS = {(REPOS["lcg"], "LCG-110"), (REPOS["key4hep"], "v1.0"),
+        ("https://github.com/bitsorg/lcg.bits", "LCG_110")}
+
+
+def _tag(url, name):
+  return "f" * 40 if (url, name) in TAGS else ""
+
+
+def _no_branch(url, name):
+  return ""
+
+
+class ReleaseTest(unittest.TestCase):
+
+  def setUp(self):
+    d = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, d, True)
+    self.conn = db.connect(os.path.join(d, "orch.db"))
+    self.addCleanup(self.conn.close)
+    db.migrate(self.conn)
+    self.base = {}
+    self.lcg = self._schedule("lcg", "LCG", version="110")
+    self.k4h = self._schedule("key4hep", "key4hep", version="1.0",
+                              extra_repos="https://github.com/bitsorg/lcg.bits@LCG_110")
+    self.chain = chains.create(self.conn, "Release", [
+        {"name": "lcg", "schedule": self.lcg},
+        {"name": "k4h", "schedule": self.k4h, "after": [{"step": "lcg", "when": "published"}]}],
+        "carol")["id"]
+
+  def _schedule(self, community, name, approve=True, **more):
+    p = dict({"name": name, "package": name, "platforms": ["el9"], "time": "02:00", "publish": True,
+              "certify": True}, **more)
+    s = sch.create(self.conn, sch.check(p, community), "carol")
+    self.base[s["id"]] = p
+    if approve:
+      self._approve(s)
+    return s["id"]
+
+  def _approve(self, s):
+    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], s["certify_groups"],
+                             "alice", 5, 30, {"id": "x"}, b"\0" * 16)
+
+  def _check(self, get_tag=_tag, get_head=_no_branch, group_recipes=lambda s: REPOS.get(s["community"]),
+             overwrite=False):
+    return chain_runs.release_check(self.conn, self.chain, group_recipes, overwrite, get_tag, get_head)
+
+  def _change(self, sid, **more):
+    s = sch.get(self.conn, sid)
+    p = dict(self.base[sid], **more)                  # each change from the schedule as created
+    sch.update(self.conn, sid, sch.check(p, s["community"]), "carol", s["revision"])
+    return sch.get(self.conn, sid)
+
+  def test_a_release_run(self):
+    problems, checked = self._check()
+    self.assertEqual(problems, [])
+    run = chain_runs.start(self.conn, self.chain, "carol", mode="release", overwrite=True, checked=checked)
+    self.assertEqual((run["mode"], run["overwrite"]), ("release", True))
+    self.assertEqual({(st["schedule_id"], st["schedule_sha256"]) for st in run["steps"]},
+                     set(checked.items()))                  # what firing holds them to
+    e = events.since(self.conn, 0, subject="chain:%d" % self.chain)[-1]
+    self.assertEqual((e["payload"]["mode"], e["payload"]["overwrite"]), ("release", True))
+
+  def test_what_a_release_needs(self):
+    for more, why in ((dict(version=""), "LCG (lcg) builds its recipes' default branch"),
+                      (dict(version="111"), "LCG (lcg): no tag LCG-111 or v111 or 111 in "),
+                      (dict(publish=False), "LCG (lcg) does not publish"),
+                      (dict(extra_repos="https://github.com/bitsorg/lcg.bits"), "has no tag (its default branch)"),
+                      (dict(extra_repos="https://github.com/bitsorg/lcg.bits@main"),
+                       "LCG (lcg): main is not a tag of https://github.com/bitsorg/lcg.bits")):
+      s = self._change(self.lcg, **more)
+      self._approve(s)                               # a new content needs its own approval
+      problems, checked = self._check()
+      self.assertEqual(len(problems), 1, more)
+      self.assertIn(why, problems[0])
+      self.assertNotIn(self.lcg, checked)
+      self.assertIn(self.k4h, checked)
+    self._change(self.lcg, platforms=["el9", "el10"])   # a new content, not approved
+    self.assertEqual(self._check()[0], ["LCG (lcg) has no standing approval in force for its groups"])
+    s = self._change(self.lcg, version="LCG-110")       # the third form: the version is the tag
+    self._approve(s)
+    self.assertEqual(self._check()[0], [])
+    s = self._change(self.lcg, version="LCG-110", platforms=["el9", "el10"])
+    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], ["other"],
+                             "alice", 5, 30, {"id": "x"}, b"\0" * 16)
+    self.assertEqual(self._check()[0], ["LCG (lcg) has no standing approval in force for its groups"])
+
+  def test_runs_left_for_every_build(self):
+    s = self._change(self.k4h, platforms=["el9", "el10"])
+    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], ["key4hep"],
+                             "alice", 1, 30, {"id": "x"}, b"\0" * 16)
+    chains.save(self.conn, self.chain, [
+        {"name": "lcg", "schedule": self.lcg},
+        {"name": "k4h", "schedule": self.k4h, "cells": ["el9"],
+         "after": [{"step": "lcg", "when": "published"}]},
+        {"name": "again", "schedule": self.k4h, "cells": ["el9"],
+         "after": [{"step": "k4h", "when": "succeeded"}]}], "carol", based_on=1)
+    self.assertEqual(self._check()[0], ["key4hep (key4hep): its standing approval has 1 runs left,"
+                                        " the chain builds it 2 times"])
+
+  def test_a_branch_of_the_tags_name(self):
+    problems, _ = self._check(get_head=lambda url, name: "e" * 40)
+    self.assertEqual(problems, ["key4hep (key4hep): LCG_110 is a branch of"
+                                " https://github.com/bitsorg/lcg.bits as well as a tag"])
+
+  def test_the_recipe_repository(self):
+    problems, _ = self._check(group_recipes=lambda s: "")
+    self.assertEqual(problems, ["LCG (lcg): its community has no group_recipes",
+                                "key4hep (key4hep): its community has no group_recipes"])
+
+    def fails(s):
+      raise KeyError("ui-config")
+    problems, _ = self._check(group_recipes=fails)
+    self.assertEqual(problems[0], "LCG (lcg): cannot read its community's group_recipes: 'ui-config'")
+
+  def test_gone(self):
+    self.assertEqual(chain_runs.release_check(self.conn, 999, None), (["no such chain"], {}))
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE schedules SET deleted_ms = 1 WHERE id = ?", (self.lcg,))
+    self.assertEqual(self._check()[0], ["schedule %d is gone" % self.lcg])
+
+  def test_overwrite_cannot_go_staged(self):
+    s = self._change(self.lcg, publish_path="staged")
+    self._approve(s)
+    problems, checked = self._check()
+    self.assertEqual(problems, [])
+    self.assertEqual(self._check(overwrite=True)[0],
+                     ["LCG (lcg) publishes on the staged path, which cannot replace"])
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.start(self.conn, self.chain, "carol", mode="release", overwrite=True, checked=checked)
+    self.assertIn("LCG (lcg) publishes on the staged path, which cannot replace", str(e.exception))
+    chain_runs.start(self.conn, self.chain, "carol", mode="release", checked=checked)
+
+  def test_each_tag_is_read_once(self):
+    calls = []
+
+    def read(url, name):
+      calls.append((url, name))
+      if url == "dead":
+        raise watches.WatchError("dead: HTTP 503")
+      return name
+    once = chain_runs._memo(read)
+    self.assertEqual([once("u", "a"), once("u", "a"), once("u", "b")], ["a", "a", "b"])
+    for name in ("a", "b"):
+      with self.assertRaises(watches.WatchError):
+        once("dead", name)
+    self.assertEqual(calls, [("u", "a"), ("u", "b"), ("dead", "a")])
+
+  def test_a_tag_that_cannot_be_read(self):
+    def fails(url, name):
+      raise watches.WatchError("%s: HTTP 503" % url)
+    problems, _ = self._check(fails)
+    self.assertEqual(problems, ["LCG (lcg): cannot read the tags: %s: HTTP 503" % REPOS["lcg"],
+                                "key4hep (key4hep): cannot read the tags: %s: HTTP 503" % REPOS["key4hep"]])
+
+  def test_start_holds_what_was_checked(self):
+    _, checked = self._check()
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.start(self.conn, self.chain, "carol", mode="release")
+    self.assertIn("LCG (lcg) was not checked for release: check again", str(e.exception))
+    s = self._change(self.k4h, version="2.0")         # changed between the check and the start
+    self._approve(s)
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.start(self.conn, self.chain, "carol", mode="release", checked=checked)
+    self.assertIn("key4hep (key4hep) changed since it was checked for release", str(e.exception))
+    self.assertEqual(chain_runs.listing(self.conn, self.chain), [])
+
+  def test_an_approval_revoked_after_the_check(self):
+    _, checked = self._check()
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE approvals SET revoked_ms = 1")
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.start(self.conn, self.chain, "carol", mode="release", checked=checked)
+    self.assertIn("no standing approval in force", str(e.exception))
 
 
 if __name__ == "__main__":

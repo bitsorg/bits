@@ -858,6 +858,12 @@ MIGRATIONS = [
         )""",
         "CREATE INDEX chain_run_steps_schedule_run ON chain_run_steps (schedule_run_id)",
     ],
+    # 43: a release run (chain_runs.py) may replace what other builds published, and
+    # each step holds the schedule content it was started with (checked for a release).
+    [
+        "ALTER TABLE chain_runs ADD COLUMN overwrite INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE chain_run_steps ADD COLUMN schedule_sha256 TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

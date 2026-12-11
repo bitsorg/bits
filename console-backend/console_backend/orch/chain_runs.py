@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A chain's runs: one version of its steps, in test mode (build and report) or
-release mode, with a row per step and cell saying what it waits for or became.
-A chain has at most one running run; starting one checks its version again."""
+"""A chain's runs of one version, test (build and report) or release (schedules that
+publish under a standing approval and build tags), a row per step and cell. A chain
+has at most one running run; starting one checks its version again."""
 
-from . import chains, db, events, schedules
+from . import approvals, chains, db, events, schedules, watches
 
-MODES = ("test",)                            # release comes with its checks
+MODES = ("test", "release")
 TRIGGERS = ("manual",)                       # time and watch come with the triggers
 RUNNING, WAITING = "running", "waiting"
 
@@ -17,13 +17,110 @@ def cell(key):
   return platform, variant
 
 
-def start(conn, cid, user, mode="test", trigger="manual"):
+def _who(s):
+  return "%s (%s)" % (s["name"], s["community"])
+
+
+def _builds(steps):
+  """{schedule id: how many builds the steps make of it}."""
+  n = {}
+  for st in steps:
+    n[st["schedule"]] = n.get(st["schedule"], 0) + len(st["cells"])
+  return n
+
+
+def _approved(conn, s, n, overwrite):
+  """Why schedule *s* cannot publish *n* builds now, or ''."""
+  if not schedules.publishes(s):
+    return "%s does not publish (its publishing is off)" % _who(s)
+  if overwrite and s["publish_path"] == "staged":
+    return "%s publishes on the staged path, which cannot replace" % _who(s)
+  a = approvals.standing_in_force(conn, "schedule:%d" % s["id"], s["content_sha256"])
+  if not a or not set(s["certify_groups"]) <= set(a["groups"]):
+    return "%s has no standing approval in force for its groups" % _who(s)
+  if a["runs_left"] < n:
+    return "%s: its standing approval has %d runs left, the chain builds it %d times" % (
+        _who(s), a["runs_left"], n)
+  return ""
+
+
+def _tagged(s, group_recipes, get_tag, get_head):
+  """Why schedule *s* does not build from tags, or ''; providers chosen by --set
+  are not seen here (its manifest records them)."""
+  if not s["version"]:
+    return "%s builds its recipes' default branch: it has no version" % _who(s)
+  try:
+    url = group_recipes(s)
+  except Exception as e:                       # anything: the other schedules are checked
+    return "%s: cannot read its community's group_recipes: %s" % (_who(s), str(e)[:200])
+  if not url:
+    return "%s: its community has no group_recipes" % _who(s)
+  try:
+    names = ("%s-%s" % (s["package"], s["version"]), "v" + s["version"], s["version"])
+    if not any(get_tag(url, n) for n in names):          # as bits-setup.sh looks for it
+      return "%s: no tag %s in %s" % (_who(s), " or ".join(names), url)
+    for r in filter(None, s["extra_repos"].split(";")):
+      repo, at, ref = r.rpartition("@")
+      if not at:
+        return "%s: extra repository %s has no tag (its default branch)" % (_who(s), r)
+      if not get_tag(repo, ref):
+        return "%s: %s is not a tag of %s" % (_who(s), ref, repo)
+      if get_head(repo, ref):
+        return "%s: %s is a branch of %s as well as a tag" % (_who(s), ref, repo)
+  except watches.WatchError as e:
+    return "%s: cannot read the tags: %s" % (_who(s), e)
+  return ""
+
+
+def _memo(f):
+  """*f*(url, name), each read once per check; a repository that failed fails again."""
+  seen, failed = {}, {}
+
+  def read(url, name):
+    if url in failed:
+      raise failed[url]
+    if (url, name) not in seen:
+      try:
+        seen[url, name] = f(url, name)
+      except watches.WatchError as e:
+        failed[url] = e
+        raise
+    return seen[url, name]
+  return read
+
+
+def release_check(conn, cid, group_recipes, overwrite=False, get_tag=watches.tag, get_head=watches.head):
+  """(why the chain's latest version cannot run as a release: [str], {schedule id:
+  content sha256} checked) for start(), in the same request. Reads tags over the
+  network: outside a transaction. *group_recipes*: a schedule's recipe repository URL."""
+  ch = chains.get(conn, cid)
+  if ch is None:
+    return ["no such chain"], {}
+  get_tag, get_head = _memo(get_tag), _memo(get_head)
+  problems, checked = [], {}
+  for sid, n in sorted(_builds(ch["latest"]["steps"]).items()):
+    s = schedules.get(conn, sid)
+    if s is None:
+      problems.append("schedule %d is gone" % sid)
+      continue
+    why = _approved(conn, s, n, overwrite) or _tagged(s, group_recipes, get_tag, get_head)
+    if why:
+      problems.append(why)
+    else:
+      checked[sid] = s["content_sha256"]
+  return problems, checked
+
+
+def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, checked=None):
   """A new run of the chain's latest version, every step and cell waiting; None
-  when there is no chain, Invalid when it cannot run now."""
+  when there is no chain, Invalid when it cannot run now. *checked*: release_check's,
+  never a client's; *overwrite* (release only): replace what other builds published."""
   if mode not in MODES:
     raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
   if trigger not in TRIGGERS:
     raise chains.Invalid("trigger: one of %s" % ", ".join(TRIGGERS))
+  if not isinstance(overwrite, bool) or (overwrite and mode != "release"):
+    raise chains.Invalid("overwrite: true or false, true only for a release")
   now = db.now_ms()
   with db.transaction(conn):
     ch = chains.get(conn, cid)
@@ -38,17 +135,31 @@ def start(conn, cid, user, mode="test", trigger="manual"):
       chains.check(conn, v["steps"])             # a schedule may have changed since
     except chains.Invalid as e:
       raise chains.Invalid("version %d no longer holds: %s" % (v["version"], e))
-    rid = conn.execute("INSERT INTO chain_runs (chain_id, version, mode, trigger, started_by,"
-                       " created_ms) VALUES (?, ?, ?, ?, ?, ?)",
-                       (ch["id"], v["version"], mode, trigger, user, now)).lastrowid
+    found = {sid: schedules.get(conn, sid) for sid in _builds(v["steps"])}
+    if mode == "release":                        # what release_check saw, still so
+      for sid, n in sorted(_builds(v["steps"]).items()):
+        s = found[sid]
+        if sid not in (checked or {}):
+          raise chains.Invalid("%s was not checked for release: check again" % _who(s))
+        if checked[sid] != s["content_sha256"]:
+          raise chains.Invalid("%s changed since it was checked for release" % _who(s))
+        why = _approved(conn, s, n, overwrite)
+        if why:
+          raise chains.Invalid(why)
+    rid = conn.execute("INSERT INTO chain_runs (chain_id, version, mode, overwrite, trigger,"
+                       " started_by, created_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (ch["id"], v["version"], mode, int(overwrite), trigger, user, now)).lastrowid
     for st in v["steps"]:
-      for key in st["cells"]:
+      s = found[st["schedule"]]
+      for key in st["cells"]:                    # firing a release step holds it to this content
         conn.execute("INSERT INTO chain_run_steps (run_id, step, platform, variant, state, schedule_id,"
-                     " created_ms, updated_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                     (rid, st["name"]) + cell(key) + (WAITING, st["schedule"], now, now))
+                     " schedule_revision, schedule_sha256, created_ms, updated_ms)"
+                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (rid, st["name"]) + cell(key) + (WAITING, s["id"], s["revision"],
+                                                      s["content_sha256"], now, now))
     events.append(conn, "chain.run_started", "chain:%d" % ch["id"], events.Actor("person", user),
-                  {"run": rid, "version": v["version"], "mode": mode, "trigger": trigger,
-                   "for_communities": chains.communities(conn, v["steps"])})
+                  {"run": rid, "version": v["version"], "mode": mode, "overwrite": overwrite,
+                   "trigger": trigger, "for_communities": chains.communities(conn, v["steps"])})
   return get(conn, rid)
 
 
@@ -61,11 +172,11 @@ def get(conn, rid):
   rows = [dict(s, cell=schedules.cell_key(s["platform"], s["variant"]))
           for s in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ?", (r["id"],))]
   rows.sort(key=lambda s: (order[s["step"]], s["cell"], s["attempt"]))
-  return dict(r, steps=rows)
+  return dict(r, overwrite=bool(r["overwrite"]), steps=rows)
 
 
 def listing(conn, cid, limit=50):
   """A chain's runs, newest first, without their steps."""
   rows = conn.execute("SELECT * FROM chain_runs WHERE chain_id = ? ORDER BY id DESC LIMIT ?",
                       (int(cid), max(1, min(int(limit), 500))))
-  return [dict(r) for r in rows]
+  return [dict(r, overwrite=bool(r["overwrite"])) for r in rows]

@@ -135,7 +135,17 @@ def _refs(data, url):
 def head(url, branch):
   """The commit at the head of *branch* of the repository at *url* (https, a
   public host), or '' when it has no such branch."""
-  (target, addrs), ref = _public(url), "refs/heads/" + branch
+  return _ls_ref(url, "refs/heads/" + branch)
+
+
+def tag(url, name):
+  """What tag *name* points at in the repository at *url* (https, a public host): a
+  commit, or an annotated tag's object; '' when it has no such tag."""
+  return _ls_ref(url, "refs/tags/" + name)
+
+
+def _ls_ref(url, ref):
+  target, addrs = _public(url)
   body = _pkt("command=ls-refs\n") + b"0001" + _pkt("ref-prefix %s\n" % ref) + b"0000"
   for i, addr in enumerate(addrs):       # each checked address, as a socket would try them
     s = _session(addr, target)

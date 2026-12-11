@@ -65,6 +65,14 @@ class HeadTest(unittest.TestCase):
         self.assertEqual(post.call_args.args[0], "https://gitlab.cern.ch/atlas/athena.git/git-upload-pack")
 
     @patch("console_backend.orch.watches.requests.Session.post")
+    def test_a_tag_is_its_own_line_too(self, post):
+        post.return_value = Resp(200, _pkt("%s refs/tags/v1\n" % ("3" * 40)) + b"0000")
+        self.assertEqual(w.tag(REPO, "v1"), "3" * 40)
+        self.assertIn(b"ref-prefix refs/tags/v1\n", post.call_args.kwargs["data"])
+        post.return_value = Resp(200, _pkt("%s refs/tags/v1.2\n" % ("3" * 40)) + b"0000")
+        self.assertEqual(w.tag(REPO, "v1"), "")                    # a prefix is not the tag
+
+    @patch("console_backend.orch.watches.requests.Session.post")
     def test_it_connects_to_the_address_it_checked(self, post):
         post.return_value = Resp(200, ANSWER)
         w.head(REPO, "main")
