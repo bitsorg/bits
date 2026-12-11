@@ -281,7 +281,7 @@ def resolve_includes(body, recipe_url, repo_dir=None, _visited=None, _depth=0):
   return INCLUDE_RE.sub(_splice, body)
 
 
-def parse_recipe(reader, generate_packages=None, visited=None):
+def parse_recipe(reader, generate_packages=None, visited=None, from_root=None):
   assert(reader.__call__)
   err, spec, recipe = (None, None, None)
   try:
@@ -331,7 +331,10 @@ def parse_recipe(reader, generate_packages=None, visited=None):
     if spec and "from" in spec:
       basename = os.path.basename(getattr(reader, "url", "") or "")
       filename = basename[:-3] if basename.endswith(".sh") else basename
-      base_repo_dir = repo_dir or os.environ.get("BITS_REPO_DIR")
+      # As for #!include: a recipe at the repository root has no repo_dir, and its
+      # directory is the root; a parent's from: is under that same root (from_root).
+      base_repo_dir = (repo_dir or os.environ.get("BITS_REPO_DIR") or from_root
+                       or os.path.dirname(getattr(reader, "url", "") or "") or ".")
       if visited is None:
         visited = []
       if spec["from"] in visited:
@@ -340,7 +343,8 @@ def parse_recipe(reader, generate_packages=None, visited=None):
       parent_dir = os.path.join(base_repo_dir, spec["from"])
       base_filename, pkgdir = resolve_filename({}, filename, parent_dir, generate_packages or {})
       base_reader = get_recipe_reader(base_filename, base_repo_dir, (generate_packages or {}).get(pkgdir, {}), pkgdir)
-      err, base_spec, base_recipe = parse_recipe(base_reader, generate_packages, visited)
+      err, base_spec, base_recipe = parse_recipe(base_reader, generate_packages, visited,
+                                                 base_repo_dir)
       spec, recipe_append = handle_merge_policy(spec, base_spec)
       recipe = recipe + base_recipe if recipe_append else recipe
     validate_spec(spec)

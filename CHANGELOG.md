@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `from:` (recipe inheritance) works in a recipe at the repository root: the parent's directory is looked up beside the recipe, as `#!include` does. Without `$BITS_REPO_DIR` such a recipe stopped with "expected str, bytes or os.PathLike object, not NoneType"; only one under `recipes/` worked.
 - **[Fix]** `bits deps`, `bits doctor`, `bits init` and `bits compliance` read the architecture's own defaults file (`defaults-<architecture>.sh`) as `bits build` does, so its `disable`, `overrides` and `env` are in what they show. They skipped it, and their dependency graph could differ from the build's.
 - **[Fix]** `--defaults` is refused when the packages' `valid_defaults` lists have no profile in common, as the reference says. Each package's list is intersected with the others'; an empty intersection was taken for "no restriction", so a package that did not accept the chosen profile was built with it. (No recipe repository has such lists today: ALICE's all share `o2`.) `bits deps` and `bits init` stopped with a traceback in that case (`TypeError`); the message now says the lists have no profile in common.
 - **[Fix]** `bits build --dry-run` writes no build manifest and leaves `bits-manifest-latest.json` where it was. It wrote an empty manifest that stayed `in_progress` and moved the `latest` link to it, so whatever took the newest manifest (`bits publish`, `--from-manifest .../bits-manifest-latest.json`) got that one instead of the last build's.

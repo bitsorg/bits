@@ -239,6 +239,41 @@ class TestRecipes(unittest.TestCase):
     self.assertEqual(ok, False)
     self.assertEqual(out, 'valid_defaults needs to be a string or a list of strings. Found [{}].')
 
+  def test_from_in_a_recipe_at_the_repository_root(self) -> None:
+    # NEGATIVE CONTROL: without the recipe's own directory as the fallback, this is
+    # "expected str, bytes or os.PathLike object, not NoneType" (no BITS_REPO_DIR).
+    import os
+    import tempfile
+    with tempfile.TemporaryDirectory() as repo, patch.dict(os.environ):
+      os.environ.pop("BITS_REPO_DIR", None)
+      os.makedirs(os.path.join(repo, "base"))
+      with open(os.path.join(repo, "base", "foo.sh"), "w") as fh:
+        fh.write("package: foo\nversion: '1'\nrequires: [a]\n---\necho parent\n")
+      with open(os.path.join(repo, "foo.sh"), "w") as fh:
+        fh.write("package: foo\nversion: '2'\nfrom: base\nrequires: [b]\n"
+                 "merge_policy: {merge: [requires]}\n---\necho child\n")
+      err, spec, body = parse_recipe(get_recipe_reader(os.path.join(repo, "foo.sh")))
+    self.assertIsNone(err)
+    self.assertEqual((spec["version"], sorted(spec["requires"])), ("2", ["a", "b"]))
+    self.assertEqual(body.split(), ["echo", "child", "echo", "parent"])
+
+  def test_from_twice_at_the_repository_root(self) -> None:
+    # NEGATIVE CONTROL: the parent's own from: was looked up under the parent's
+    # directory (base/base0/), not under the repository root.
+    import os
+    import tempfile
+    with tempfile.TemporaryDirectory() as repo, patch.dict(os.environ):
+      os.environ.pop("BITS_REPO_DIR", None)
+      for d, text in (("base0", "package: foo\nversion: '0'\n---\necho grandparent\n"),
+                      ("base", "package: foo\nversion: '1'\nfrom: base0\n---\necho parent\n"),
+                      ("", "package: foo\nversion: '2'\nfrom: base\n---\necho child\n")):
+        os.makedirs(os.path.join(repo, d), exist_ok=True)
+        with open(os.path.join(repo, d, "foo.sh"), "w") as fh:
+          fh.write(text)
+      err, spec, body = parse_recipe(get_recipe_reader(os.path.join(repo, "foo.sh")))
+    self.assertIsNone(err)
+    self.assertEqual(body.split(), ["echo", "child", "echo", "parent", "echo", "grandparent"])
+
   def test_incompatibleFlavorDefaults(self) -> None:
     # No package restricts defaults -> always compatible.
     self.assertEqual(incompatible_flavor_defaults([], ["release", "o2"]), ([], False))
