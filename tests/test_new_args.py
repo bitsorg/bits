@@ -174,6 +174,25 @@ class BuildCvmfsPrefixRemovedTest(unittest.TestCase):
         self.assertFalse(hasattr(args, "cvmfsPrefix"))
         self.assertTrue(args.docker)
 
+class OptionsThatDidNothingRemovedTest(unittest.TestCase):
+    """bits deps --docker/-e and bits brew --defaults were accepted and ignored."""
+
+    def test_they_are_refused(self):
+        # NEGATIVE CONTROL: they parsed, and the checks still ran on this host.
+        import contextlib, io
+        for argv in (["deps", "--docker", "ROOT"], ["deps", "-e", "A=1", "ROOT"],
+                     ["deps", "--docker-image", "img", "ROOT"], ["brew", "--defaults", "o2"]):
+            err = io.StringIO()
+            with self.subTest(argv=argv), self.assertRaises(SystemExit), \
+                 contextlib.redirect_stderr(err):
+                _parse(argv + ["-a", _ARCH])
+            self.assertIn("unrecognized arguments", err.getvalue())
+
+    def test_what_they_take_still_parses(self):
+        self.assertEqual(_parse(["deps", "-a", _ARCH, "--defaults", "o2", "ROOT"]).package, "ROOT")
+        self.assertEqual(_parse(["brew", "-a", _ARCH, "-o", "-"]).output, "-")
+
+
 class PublishNoRelocateRemovedTest(unittest.TestCase):
     """bits publish --no-relocate is gone: a --cvmfs-prefix build is relocated too."""
 

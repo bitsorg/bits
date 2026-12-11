@@ -36,6 +36,8 @@ passkey and certified by the store's orchestrator. See
 | `--manifests-remote`, `--ref`, `--gitlab-token`, `--certifier` | nothing: certification no longer goes through a merge request | `bits certify` | accepted with a warning, ignored |
 | `--gitlab-token` | nothing: `bits login` gives the session | `bits compliance` | ignored |
 | `--check-store` | `bits status --check-store PACKAGE` | `bits doctor` | no: it stops and names the command |
+| `--docker`, `--docker-image`, `--docker-extra-args`, `--container-engine`, `-e` | nothing: the system checks always ran on this host; `bits doctor --docker PACKAGE` or `bits status --docker` check in a container | `bits deps` | no, removed |
+| `--defaults` | nothing: every recipe is scanned, whatever the profile | `bits brew` | no, removed |
 
 ## Environment, files and recipe fields
 

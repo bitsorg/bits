@@ -608,7 +608,7 @@ def _with_release_base(defaults):
 
 
 def _finalise_docker(args, parser):
-  """The container options of build, doctor, deps and status: --docker implied by
+  """The container options of build, doctor and status: --docker implied by
   an image or extra args, the docker run arguments, the image and the platform."""
   if args.dockerImage or args.docker_extra_args:
     args.docker = True
@@ -887,7 +887,7 @@ def finalise_args(args, parser):
     # stale git logs from previous invocations.
     cleanup_git_log(args.referenceSources)
 
-  if args.action in ("build", "doctor", "deps"):
+  if args.action in ("build", "doctor"):
     _finalise_docker(args, parser)
 
   if "annotate" in args:

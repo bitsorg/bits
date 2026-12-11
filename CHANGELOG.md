@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** Options that were accepted and did nothing are removed: `bits deps --docker`, `--docker-image`, `--docker-extra-args`, `--container-engine` and `-e` (the system checks always ran on this host; for a container use `bits doctor --docker PACKAGE` or `bits status --docker`), and `bits brew --defaults` (every recipe is scanned, whatever the profile). A command line that still gives one stops with "unrecognized arguments".
 - **[Fix]** With `--store-integrity`, a `b3://` store or bits-store that already held the hash (it keeps its own object, which may differ from this host's tarball: a `.tar.gz` is not byte-reproducible) no longer leads to an always-fatal "INTEGRITY FAILURE" when the stored object is recalled later. The ledger recorded this host's tarball; it now records nothing in that case (the first verification records what it finds, with a warning), and the store's digest when the local tarball is gone.
 - **[Fix]** `bits list` works without a work directory: it only asks `modulecmd` what is loaded, and `bits enter` and `bits load` point to it also when they ran on a community's CVMFS modules alone. It stopped with "no work dir".
 - **[Fix]** On an ARM64 Ubuntu or Fedora host bits accepts the architecture it detects (`aarch64-ubuntu2204`): it refused it as unknown, so `bits build` needed `--force-unknown-architecture`. The check accepted ARM on these systems only spelt `arm64`, which the detection produces on macOS alone.

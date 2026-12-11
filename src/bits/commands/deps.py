@@ -9,7 +9,7 @@ from heapq import heapify, heappop, heappush
 from os import remove
 from tempfile import NamedTemporaryFile
 
-from bits.commands.shared_options import _WarnAliasAction, _add_container_engine
+from bits.commands.shared_options import _WarnAliasAction
 from bits.cmd import credential_free_env, execute, getstatusoutput
 from bits.recipes.defaults import (
     incompatible_flavor_defaults, parse_defaults, read_defaults_with_variables, validate_defaults,
@@ -30,8 +30,7 @@ def add_deps_arguments(subparsers, ctx):
                            help="Calculate dependency tree for %(metavar)s.")
 
   ctx.architecture(deps_parser,
-                   help=("Resolve dependencies as if on the specified architecture. When used with "
-                         "--docker, use a Docker image for the specified architecture. Default is "
+                   help=("Resolve dependencies as if on the specified architecture. Default is "
                          "the current system architecture, which is '%(default)s'."))
   ctx.defaults(deps_parser,
                help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
@@ -39,9 +38,6 @@ def add_deps_arguments(subparsers, ctx):
                            help=("Assume we're not building %(metavar)s and all its (unique) dependencies. "
                                  "You can specify this option multiple times or separate multiple arguments "
                                  "with commas."))
-  deps_parser.add_argument("-e", dest="environment", action="append", default=[],
-                           help="KEY=VALUE binding to add to the environment. May be specified multiple times.")
-
   deps_graph = deps_parser.add_argument_group(title="Customise graph output")
   deps_graph.add_argument("--neat", dest="neat", action="store_true",
                           help="Produce a graph with transitive reduction.")
@@ -58,22 +54,7 @@ def add_deps_arguments(subparsers, ctx):
                                 "untracked_requires) and skip build_requires, so build-only packages "
                                 "are left out."))
 
-  deps_docker = deps_parser.add_argument_group(title="Use a Docker container", description="""\
-  If you're planning to build inside a Docker container, e.g. using bits
-  build's --docker option, it may be useful to resolve dependencies inside that
-  container as well, as which system packages are picked up may differ.
-  """)
-  _add_container_engine(deps_docker)
-  deps_docker.add_argument("--docker", dest="docker", action="store_true",
-                           help="Check for available system packages inside a Docker container.")
-  deps_docker.add_argument("--docker-image", dest="dockerImage", metavar="IMAGE", default=None,
-                           help=("The Docker image to use. Implies --docker. By default, an image "
-                                 "is chosen based on the current or selected architecture."))
-  deps_docker.add_argument("--docker-extra-args", default="", metavar="ARGLIST",
-                           help=("Command-line arguments to pass to 'docker run'. "
-                                 "Passed through verbatim -- separate multiple arguments "
-                                 "with spaces, and make sure quoting is correct! Implies --docker."))
-
+  # No --docker, -e: the system checks run on this host (bits doctor or status for a container).
   ctx.config_dir(deps_parser.add_argument_group(title="Customise bits directories"),
                  help="The directory containing build recipes. Default '%(default)s'.")
   ctx.search_path(deps_parser)

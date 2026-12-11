@@ -1062,7 +1062,7 @@ Build in a container with your own image, for another Linux or CPU, and isolate 
 | Option | Description |
 |--------|-------------|
 | `--docker` | Build inside a Docker container. |
-| `--container-engine docker\|podman` | The engine containers run with (default: `$BITS_CONTAINER_ENGINE`, else `docker`). `podman` runs them rootless (see [Rootless podman](#22-docker-support)); also for `bits deps`, `bits doctor` and `bits status`. |
+| `--container-engine docker\|podman` | The engine containers run with (default: `$BITS_CONTAINER_ENGINE`, else `docker`). `podman` runs them rootless (see [Rootless podman](#22-docker-support)); also for `bits doctor` and `bits status`. |
 | `--docker-image IMAGE` | Docker image to use. Implies `--docker`. Default: derived from the architecture and registry (see [§22](#22-docker-support)). |
 | `--docker-extra-args ARGS` | Extra arguments for `docker run`. Implies `--docker`. bits adds, unless given, `--network=host` and `--cpuset-cpus=<host CPUs>`. |
 | `-v VOLUME` | Additional volume to mount in the container (repeatable; passed to `docker run`). |
@@ -1237,8 +1237,6 @@ bits deps [options] PACKAGE
 | `--no-system [PACKAGES]` | Never use system packages for PACKAGES (bare: any). |
 | `--neat` | Graph with transitive reduction. |
 | `--outdot FILE` | Keep the intermediate Graphviz dot file. |
-| `-e KEY=VALUE` | Extra environment binding (repeatable). |
-| `--docker`, `--docker-image IMAGE`, `--docker-extra-args ARGS` | Check for system packages inside a Docker container, as `bits build --docker` would. |
 | `-c DIR`, `--config-dir DIR`, `--search-path NAMES` | Recipe directory and extra recipe sub-repos, as for `bits build`. |
 
 Colour coding in the generated graph: **gold** = requested top-level package; **green-yellow** = runtime-only dependency; **plum** = build-only dependency; **tomato** = both runtime and build dependency. Build-dependency edges are grey, runtime edges blue.
@@ -2217,7 +2215,7 @@ normally lists nothing). Scan the recipes (config dir and provider repositories)
 (see [macOS Homebrew system layer](#macos-homebrew-system-layer)).
 
 ```bash
-bits brew [-a ARCH] [--defaults PROFILE] [-o FILE|-] [--check] [-c DIR] [-w DIR]
+bits brew [-a ARCH] [-o FILE|-] [--check] [-c DIR] [-w DIR]
 ```
 
 | Option | Default | Description |
@@ -2225,7 +2223,6 @@ bits brew [-a ARCH] [--defaults PROFILE] [-o FILE|-] [--check] [-c DIR] [-w DIR]
 | `-o FILE`, `--output FILE` | `<work-dir>/<arch>/Brewfile` | Where to write; `-` prints to stdout. A local per-arch build artifact, not committed next to the recipes. |
 | `--check` | off | Do not write; exit non-zero if the file is missing or differs from what would be generated now. |
 | `-a ARCH`, `--architecture ARCH` | detected | Only recipes whose `prefer_system` matches this architecture are included. |
-| `--defaults PROFILE` | `release` | Defaults profile. |
 | `-c DIR`, `--config-dir DIR` | `.` | Recipe directory. |
 | `-w DIR`, `--work-dir DIR` | `sw` | Work area: the Brewfile is written under it and the providers cloned under `<work-dir>/REPOS` are scanned. |
 | `-C DIR`, `--chdir DIR` | `.` | Change to DIR first. |

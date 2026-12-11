@@ -26,8 +26,6 @@ def add_brew_arguments(subparsers, ctx):
   ctx.architecture(brew_parser,
                    help=("Generate the Brewfile for the specified architecture. Only recipes whose "
                          "prefer_system matches this architecture are included. Default '%(default)s'."))
-  ctx.defaults(brew_parser,
-               help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
   brew_parser.add_argument("-o", "--output", dest="output", metavar="FILE", default=None,
                            help=("Write the Brewfile to %(metavar)s. Use '-' for stdout. "
                                  "Default: <WORKDIR>/<arch>/Brewfile (a local per-arch build "
