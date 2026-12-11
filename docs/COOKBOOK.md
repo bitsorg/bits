@@ -170,7 +170,7 @@ bits use build --set release=LCG_110
 bits use status --set release=LCG_110          # the build's values, for the build's hashes
 ```
 
-The output below comes from a machine that starts with no earlier builds and no store with these packages (Ubuntu 24.04, building on the host). To reuse what the LCG CI built instead, give both `build` and `status` the CI's platform and `--docker`, as in the [stacks.bits README](https://github.com/bitsorg/stacks.bits#prerequisites); the reusable packages then show as `from store`.
+The output below comes from a machine that starts with no earlier builds and no store with these packages (Ubuntu 24.04, building on the host); step 4's comes from an EL9 machine with CVMFS. To reuse what the LCG CI built instead, give both `build` and `status` the CI's platform and `--docker`, as in the [stacks.bits README](https://github.com/bitsorg/stacks.bits#prerequisites); the reusable packages then show as `from store`.
 
 **1. Before changing anything**, see the plan:
 
@@ -272,13 +272,39 @@ ROOT v6.40.02: hash 0d8753f9db, not 4c117bad93 as in …/ROOT/v6.40.02-local2, b
 
 A development package's builds get `local` revisions (`local1`, `local2`, …) and are never uploaded. Every edit gives Python a new hash, so the 9 packages are built again each time; to rebuild only the dependency, see [Iterate on a dependency without rebuilding the stack above it](#iterate-on-a-dependency-without-rebuilding-the-stack-above-it).
 
-**4. Compare with a nightly.** On the platform the nightly was built for, `--against` compares with its builds on CVMFS instead of the work directory:
+**4. Compare with the release on CVMFS.** `--against` compares with the deployed builds instead of the work directory. Run it on the platform they were built for, with `--docker`: the CI builds in a container, and the container is part of each hash. `Packages/` holds the builds of every release, and without more it compares with the newest, which is the `dev` nightly's. Give the release's ROOT first, and `Packages/` for the rest; each build's `.meta.json` names its release:
 
-```bash
-bits status --against /cvmfs/bits.cern.ch/lcg/x86_64-el9-gcc14-opt/Packages ROOT
+```
+$ P=/cvmfs/bits.cern.ch/lcg/x86_64-el9-gcc14-opt/Packages
+$ grep -o '"release": "[^"]*"' $P/ROOT/v6.40.02-*/.meta.json
+…/ROOT/v6.40.02-1/.meta.json:"release": "LCG_110"
+…
+$ bits status --docker --against $P/ROOT/v6.40.02-1 --against $P ROOT
+...
+Summary: 1 local, 32 build
+
+Why:
+ROOT v6.40.02: hash 54b40b4e53, not 457f826161 as in …/Packages/ROOT/v6.40.02-1, because:
+  - dependency CMake changed
+  - dependency Python changed
+  ...
+  - dependency bits-recipe-tools changed
+  - the defaults (defaults-release) changed
+  CMake 3.30.6: hash 9d2a543242, not a615aa8d4b as in …/Packages/CMake/3.30.6-1, because:
+    - dependency bits-recipe-tools changed
+    - the defaults (defaults-release) changed
+    bits-recipe-tools 0.0.36: hash 785a21587c, not 5a5d670ed4 as in …/Packages/bits-recipe-tools/0.0.35-1, because:
+      - version: 0.0.35 → 0.0.36
+      - tag: v0.0.35 → v0.0.36
+      ...
+  Python 3.13.11: hash 001e52321d, not 5e60ae67f7 as in …/Packages/Python/3.13.11-1, because:
+    - tag: 3.13.11 → 627894459a
+    - source repository: None → …/work/Python
+    - dependency bits-recipe-tools changed
+    ...
 ```
 
-For each package that would be rebuilt, it separates the changes that come from your checkout from those in the recipes since that nightly, and lists the commits to a recipe that changed.
+For each package it separates the changes that come from your checkout from those in the recipes since the release was built. Here Python's own changes are the checkout: the commit it is at and its directory. The rest comes from the recipes: since LCG_110 was deployed, its branch moved to bits-recipe-tools 0.0.36, which every package is built with, so all of them would be rebuilt anyway. When the earlier build was made by a recent bits, it also lists the commits to a recipe that changed.
 
 **5. Go back to the shared builds.** Move the checkout out of the directory, or keep it and leave it out with `--no-local Python` (`--force-tracked` leaves out every checkout):
 
