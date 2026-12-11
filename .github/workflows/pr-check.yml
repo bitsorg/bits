@@ -18,6 +18,12 @@ name: Check PR
 permissions:
   contents: read
 
+concurrency:
+  # Cancel superseded runs of the same ref so stale jobs stop holding scarce
+  # (esp. macOS) runners.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   unittest:
     name: python${{ matrix.python-version }}
@@ -112,11 +118,12 @@ jobs:
 
       - name: Install test dependencies
         run: |
-          # Only if the image actually ships it: it conflicts with the one in
-          # o2-full-deps [O2-5580], but macos-15 ships pkgconf instead and an
-          # uninstall of a keg that is not there fails the step under bash -e.
-          brew uninstall --ignore-dependencies --force pkg-config@0.29.2 || true
-          brew install modules alisw/system-deps/o2-full-deps sapling
+          # Minimal set the darwin tox path needs: `modules` so the modulecmd
+          # tests run (not skip), and `sapling` for the `sl clone` steps. The O2
+          # build toolchain (o2-full-deps) is not installed: the mac job skips real
+          # compilation and only builds tiny shell recipes, so it is never used —
+          # and dropping it removes the pkg-config@0.29.2 conflict it caused.
+          brew install modules sapling
           # tox -e darwin names its env: tox-gh-actions would only warn.
           python3 -m pip install --upgrade tox coverage
 
