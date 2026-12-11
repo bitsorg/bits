@@ -62,7 +62,13 @@ class EnvironmentModulesTest(unittest.TestCase):
           self.assertEqual(got, (PASS, os.path.normpath(want)))
     self.assertEqual(got[0], WARN)
     self.assertIn("the module commands (bits enter, load, setenv, ...) need it", got[1])
-    self.assertIn("environment-modules", got[1])
+
+    # The install hint is the host's: Homebrew's package on a Mac, the distribution's elsewhere.
+    for platform, hint in (("darwin", "brew install modules"), ("linux", "environment-modules")):
+      with patch.dict(os.environ, {"PATH": empty}), \
+           patch("bits.commands.doctor.setup.os.access", side_effect=not_runtime), \
+           patch("bits.commands.doctor.checks.sys.platform", platform):
+        self.assertIn(hint, ds.check_environment_modules()[1], platform)
 
 
 class HostToolsTest(unittest.TestCase):
