@@ -107,15 +107,15 @@ def _version(conn, cid, n=None):
   return chains.version(conn, cid, n) if chains.get(conn, cid) else None
 
 
-def release_check(conn, cid, group_recipes, overwrite=False, get_tag=watches.tag, get_head=watches.head,
-                  version=None, steps=None):
+def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_head=None, version=None,
+                  steps=None):
   """(why the chain's *version* (None: latest), or those of its *steps*, cannot run as a
   release: [str], {schedule id: content sha256}) for start, rerun or retry in the same
   request. Reads tags: outside a transaction. *group_recipes*: a schedule's repository URL."""
   v = _version(conn, cid, version)
   if v is None:
     return ["no such chain or version"], {}
-  get_tag, get_head = _memo(get_tag), _memo(get_head)
+  get_tag, get_head = _memo(get_tag or watches.tag), _memo(get_head or watches.head)
   problems, checked = [], {}
   for sid, n in sorted(_builds(steps if steps is not None else v["steps"]).items()):
     s = schedules.get(conn, sid)
@@ -153,14 +153,16 @@ def _checked_now(conn, v):
   return {sid: schedules.get(conn, sid) for sid in _builds(v["steps"])}
 
 
-class Busy(chains.Invalid):
-  """A run of the chain is still running."""
+def running(conn, cid):
+  """The id of the chain's running run, or None."""
+  r = conn.execute("SELECT id FROM chain_runs WHERE chain_id = ? AND state = ?", (int(cid), RUNNING)).fetchone()
+  return r["id"] if r else None
 
 
 def _not_busy(conn, cid):
-  busy = conn.execute("SELECT id FROM chain_runs WHERE chain_id = ? AND state = ?", (cid, RUNNING)).fetchone()
+  busy = running(conn, cid)
   if busy:
-    raise Busy("run %d of this chain is still running" % busy["id"])
+    raise chains.Busy("run %d of this chain is still running" % busy)
 
 
 def _add_row(conn, rid, step, key, s, attempt, user, now):
@@ -280,12 +282,13 @@ def get(conn, rid):
   r = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
   if r is None:
     return None
-  order = {st["name"]: i for i, st in enumerate(chains.version(conn, r["chain_id"], r["version"])["steps"])}
+  v = chains.version(conn, r["chain_id"], r["version"])
+  order = {st["name"]: i for i, st in enumerate(v["steps"])}
   rows = [dict(s, cell=schedules.cell_key(s["platform"], s["variant"]), drift=json.loads(s["drift"] or "null"),
                build_id=s["build_id"] or _build_of(conn, s), failures=failures_of(conn, s))
           for s in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ?", (r["id"],))]
   rows.sort(key=lambda s: (order[s["step"]], s["cell"], s["attempt"]))
-  return dict(r, overwrite=bool(r["overwrite"]), steps=rows)
+  return dict(r, overwrite=bool(r["overwrite"]), steps=rows, for_communities=chains.communities(conn, v["steps"]))
 
 
 def listing(conn, cid, limit=50):
@@ -408,18 +411,33 @@ def step(conn, reader, ref, tz, now=None, every_s=120):
 
 # --- by time or by the branches it follows --------------------------------------------
 
+def recipes_reader(reader, ref, cfgs):
+  """For release_check: a schedule's community group_recipes (its ui-config), each
+  community read once into *cfgs* (Unbuildable: ''); another error is kept and raised."""
+  def read(s):
+    d = s["community_dir"]
+    if d not in cfgs:
+      try:
+        cfgs[d] = str(nightlies.config(reader, d, ref)["community"].get("group_recipes") or "")
+      except nightlies.Unbuildable:
+        cfgs[d] = ""
+      except Exception as e:                       # GitLab: not read again for its other schedules
+        cfgs[d] = e
+    if isinstance(cfgs[d], Exception):
+      raise cfgs[d]
+    return cfgs[d]
+  return read
+
+
 def _group_recipes(conn, ch, reader, ref, cfgs):
-  """{community dir: its ui-config's group_recipes} of the chain's schedules, read once
-  per pass (Unbuildable: ''); another error raises: the chain is started on a later pass."""
+  """recipes_reader with the chain's communities read now: an error raises, and the
+  chain is started on a later pass."""
+  read = recipes_reader(reader, ref, cfgs)
   for sid in _builds(ch["latest"]["steps"]):
     s = schedules.get(conn, sid)
-    if s is not None and s["community_dir"] not in cfgs:
-      try:
-        cfgs[s["community_dir"]] = str(nightlies.config(reader, s["community_dir"], ref)["community"]
-                                       .get("group_recipes") or "")
-      except nightlies.Unbuildable:
-        cfgs[s["community_dir"]] = ""
-  return lambda s: cfgs[s["community_dir"]]
+    if s is not None:
+      read(s)
+  return read
 
 
 class _Claim:
@@ -481,12 +499,12 @@ class _Starter:
       if time.monotonic() - self.t0 > PASS_S:
         return None
       try:
-        group_recipes = _group_recipes(conn, ch, self.reader, self.ref, self.cfgs)
+        recipes = _group_recipes(conn, ch, self.reader, self.ref, self.cfgs)
       except Exception as e:                       # GitLab: a later pass
         self.unread.append("chain %d: %s" % (ch["id"], e))
         return None
       self.failed.clear()
-      problems, checked = release_check(conn, ch["id"], group_recipes, False, self.get_tag, self.get_head)
+      problems, checked = release_check(conn, ch["id"], recipes, False, self.get_tag, self.get_head)
       if self.failed:
         self.unread.append("chain %d: the tags: %s" % (ch["id"], "; ".join(sorted(self.failed.values()))[:500]))
         return None
@@ -497,7 +515,7 @@ class _Starter:
       return start(conn, ch["id"], by, mode=mode, trigger=what["trigger"], checked=checked,
                    actor=events.Actor("schedule", "chain:%d" % ch["id"]), claim=claim, heads=heads) is not None
     except chains.Invalid as e:
-      if wait_busy and isinstance(e, Busy):
+      if wait_busy and isinstance(e, chains.Busy):
         return None
       _not_started(conn, ch, claim, key, what, str(e), now)
       return False
@@ -598,6 +616,12 @@ def read_heads(conn, now=None, every_s=120, get_head=None):
   if failed:
     raise watches.WatchError("; ".join(failed[:5]))
   return moved
+
+
+def heads(conn, cid):
+  """What a chain follows, as last read: [{repo, branch, sha, built_sha, changed_ms}]."""
+  return [{k: r[k] for k in ("repo", "branch", "sha", "built_sha", "changed_ms")} for r in conn.execute(
+      "SELECT * FROM chain_watches WHERE chain_id = ? ORDER BY repo, branch", (int(cid),))]
 
 
 def _moved(conn, ch, now):

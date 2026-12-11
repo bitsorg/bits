@@ -22,6 +22,10 @@ class Invalid(ValueError):
   """Steps that cannot be stored: why, for the person editing them."""
 
 
+class Busy(Invalid):
+  """A run of the chain is still running."""
+
+
 class Conflict(Exception):
   """A newer version was saved since the one the change was made to."""
 
@@ -136,6 +140,12 @@ def version(conn, cid, n=None):
   return dict(r, steps=json.loads(r["steps"])) if r else None
 
 
+def versions(conn, cid):
+  """A chain's versions, newest first, without their steps."""
+  return [dict(r) for r in conn.execute("SELECT version, content_sha256, created_by, created_ms FROM chain_versions"
+                                        " WHERE chain_id = ? ORDER BY version DESC", (int(cid),))]
+
+
 def listing(conn):
   return [get(conn, r["id"]) for r in
           conn.execute("SELECT id FROM chains WHERE deleted_ms = 0 ORDER BY name COLLATE NOCASE, id")]
@@ -195,7 +205,7 @@ def delete(conn, cid, user):
     busy = conn.execute("SELECT id FROM chain_runs WHERE chain_id = ? AND state = 'running'",
                         (ch["id"],)).fetchone()
     if busy:
-      raise Invalid("run %d of this chain is still running" % busy["id"])
+      raise Busy("run %d of this chain is still running" % busy["id"])
     conn.execute("UPDATE chains SET deleted_ms = ? WHERE id = ?", (db.now_ms(), ch["id"]))
     events.append(conn, "chain.deleted", "chain:%d" % ch["id"], events.Actor("person", user),
                   {"name": ch["name"], "version": ch["latest"]["version"],

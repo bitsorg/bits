@@ -8,7 +8,7 @@
     GET  /ops/actions/{id}
     POST /ops/actions/{id}/approve
     POST /ops/actions/{id}/reject      {reason?}
-    GET  /ops/events?after=&limit=&wait=   the event log (overall admins), long-polled
+    GET  /ops/events?after=&limit=&wait=&subject=   the event log (overall admins), long-polled
     GET  /ops/builds?community=&outcome=&pipelines=&limit=&progress=
                                        build pipelines, their jobs and builds (and phases:
                                        what each job spent its time on; with progress=1,
@@ -95,6 +95,22 @@
                                        again (some), today's night, each cell's next attempt;
                                        with publish: true, Publish now (to the final destination)
     GET  /ops/nightlies?community=&nights=   the nightly matrix (as /ops/builds)
+    GET  /ops/chains                   the chains, each with the communities it acts for, its
+                                       next time, the heads it follows, its running run
+                                       (all /ops/chains: overall admins only)
+    POST /ops/chains                   {name, steps[]} (chains.check): version 1
+    GET  /ops/chains/{id}              one, with its versions
+    GET  /ops/chains/{id}/versions/{n}  one version, its steps
+    PUT  /ops/chains/{id}              {steps[], based_on}: its next version
+    DELETE /ops/chains/{id}
+    PUT  /ops/chains/{id}/time         {days, time, mode}: when it runs by itself
+    PUT  /ops/chains/{id}/watch        {watch, mode}: the branches whose moves start it
+    GET  /ops/chains/{id}/runs?limit=  its runs, newest first
+    POST /ops/chains/{id}/runs         {mode, overwrite?}: run its latest version now; a
+                                       release is checked first (409 with why not)
+    GET  /ops/chains/{id}/runs/{run}   one, a row per step, cell and attempt, with failures
+    POST /ops/chains/{id}/runs/{run}/rerun   {overwrite?}: its version again, in its mode
+    POST /ops/chains/{id}/runs/{run}/retry   {cells?[]}: its failed lanes again
     POST /approvals/standing/request   {schedule, sha256, groups[], runs, days}: a passkey
                                        challenge bound to them
     POST /approvals/standing/approve   {request_id, assertion}
@@ -121,7 +137,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .. import audit, authz, ci_auth, session, store_series, store_token
 from . import (actions, approvals, build_progress, build_queue, canary, certified, certifier,
-               ci_logs, cvmfs_status, db, events, failures, hosts, kinds, monitoring, nightlies,
+               chain_runs, chains, ci_logs, cvmfs_status, db, events, failures, hosts, kinds, monitoring, nightlies,
                outside, phases, read_tokens, reconcile, replay, sbom_history, sbom_licences,
                sbom_plan, sbom_scan, schedules, shadow, trace, vuln_triage, watches)
 
@@ -322,8 +338,9 @@ async def reject_action(action_id: int, request: Request):
 
 
 @router.get("/ops/events")
-async def list_events(request: Request, after: int = 0, limit: int = 200, wait: int = 0):
-  """Events after *after*. With wait (seconds, at most 25) and nothing new yet,
+async def list_events(request: Request, after: int = 0, limit: int = 200, wait: int = 0,
+                      subject: str = ""):
+  """Events after *after* (of *subject*, e.g. chain:1). With wait (seconds, at most 25) and nothing new yet,
   answer as soon as an event arrives or the wait ends. Overall admins only until
   events carry their community (M1)."""
   data = await _caller(request)
@@ -332,7 +349,7 @@ async def list_events(request: Request, after: int = 0, limit: int = 200, wait: 
 
   def read():
     with _open() as conn:
-      return events.since(conn, after, limit)
+      return events.since(conn, after, limit, subject or None)
   deadline = asyncio.get_running_loop().time() + max(0, min(int(wait), 25))
   while True:
     out = await run_in_threadpool(read)
@@ -1826,6 +1843,211 @@ async def pause_schedule(sid: int, what: str, request: Request):
     audit.record("schedule_" + ("resumed" if what == "resume" else "paused"), user=data["user"],
              community=old["community"], schedule=sid)
   return out
+
+
+# --- chains -----------------------------------------------------------------------
+
+def _chain_out(conn, ch, tz, now):
+  """A chain as the API shows it: also the communities it acts for, its next time, the
+  heads of the branches it follows and its running run."""
+  out = {k: v for k, v in ch.items() if k != "deleted_ms"}
+  found = schedules.occurrences(ch, now, now + 8 * 86400 * 1000, tz)
+  out.update(for_communities=chains.communities(conn, ch["latest"]["steps"]),
+             next_run_ms=found[0][1] if found else None, watching=chain_runs.heads(conn, ch["id"]),
+             running=chain_runs.running(conn, ch["id"]))
+  return out
+
+
+def _shown(fn, tz):
+  """*fn* returning the chain as the API shows it (None as it is)."""
+  def call(conn, *args):
+    ch = fn(conn, *args)
+    return ch and _chain_out(conn, ch, tz, db.now_ms())
+  return call
+
+
+async def _chain_call(fn, *args, **kw):
+  """*fn(conn, *args)*, its refusals as HTTP errors; None or False: 404."""
+  try:
+    out = await run_in_threadpool(_read, fn, *args, **kw)
+  except (chains.Busy, chains.Conflict) as e:
+    raise HTTPException(409, str(e))
+  except chains.Invalid as e:
+    raise HTTPException(400, str(e))
+  if out is None or out is False:
+    raise HTTPException(404, "no such chain or run")
+  return out
+
+
+def _run_of(conn, cid, rid):
+  """Run *rid* of chain *cid*, not deleted, or None."""
+  run = chain_runs.get(conn, rid) if chains.get(conn, cid) else None
+  return run if run and run["chain_id"] == cid else None
+
+
+async def _release_checked(check):
+  """*check(conn, recipes)*'s checked (release_check), the configuration read once;
+  409 with why it cannot run as a release, 503 when the configuration cannot be read."""
+  m = _m()
+  refs = m.settings.forge_refs
+  ref, cfgs = "main" if "main" in refs else sorted(refs)[0], {}
+  try:
+    reader = await run_in_threadpool(kinds.Deps(m.settings).reader)
+  except kinds.NotConfigured as e:
+    raise HTTPException(503, str(e))
+  problems, checked = await _chain_call(lambda conn: check(conn, chain_runs.recipes_reader(reader, ref, cfgs)))
+  unread = sorted({str(e) for e in cfgs.values() if isinstance(e, Exception)})
+  if unread:
+    raise HTTPException(503, "the console's configuration cannot be read: %s"
+                        % failures.redact("; ".join(unread))[:500])
+  if problems:
+    raise HTTPException(409, "cannot run as a release: " + "; ".join(problems))
+  return checked
+
+
+def _bool(p, key):
+  v = p.get(key, False)
+  if not isinstance(v, bool):
+    raise HTTPException(400, "%s: true or false" % key)
+  return v
+
+
+@router.get("/ops/chains")
+async def list_chains(request: Request):
+  await _overall(request)
+  tz = _tz()
+
+  def read():
+    with _open() as conn:
+      now = db.now_ms()
+      return [_chain_out(conn, ch, tz, now) for ch in chains.listing(conn)]
+  return JSONResponse({"time_zone": tz.key, "chains": await run_in_threadpool(read)},
+                      headers={"Cache-Control": "no-store"})
+
+
+@router.post("/ops/chains")
+async def create_chain(request: Request):
+  data = await _overall(request)
+  p = await _body(request)
+  out = await _chain_call(_shown(chains.create, _tz()), p.get("name"), p.get("steps"), data["user"])
+  audit.record("chain_created", user=data["user"], chain=out["id"])
+  return out
+
+
+@router.get("/ops/chains/{cid}")
+async def get_chain(cid: int, request: Request):
+  await _overall(request)
+  tz = _tz()
+
+  def read(conn):
+    ch = chains.get(conn, cid)
+    return ch and dict(_chain_out(conn, ch, tz, db.now_ms()), versions=chains.versions(conn, cid))
+  return JSONResponse(await _chain_call(read), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/ops/chains/{cid}/versions/{n}")
+async def get_chain_version(cid: int, n: int, request: Request):
+  await _overall(request)
+  return await _chain_call(lambda conn: chains.get(conn, cid) and chains.version(conn, cid, n))
+
+
+@router.put("/ops/chains/{cid}")
+async def save_chain(cid: int, request: Request):
+  data = await _overall(request)
+  p = await _body(request)
+  out = await _chain_call(_shown(chains.save, _tz()), cid, p.get("steps"), data["user"], p.get("based_on"))
+  audit.record("chain_saved", user=data["user"], chain=cid, version=out["latest"]["version"])
+  return out
+
+
+@router.delete("/ops/chains/{cid}")
+async def delete_chain(cid: int, request: Request):
+  data = await _overall(request)
+  await _chain_call(chains.delete, cid, data["user"])
+  audit.record("chain_deleted", user=data["user"], chain=cid)
+  return {"deleted": cid}
+
+
+@router.put("/ops/chains/{cid}/time")
+async def set_chain_time(cid: int, request: Request):
+  data = await _overall(request)
+  p = await _body(request)
+  out = await _chain_call(_shown(chains.set_time, _tz()), cid, p.get("days"), p.get("time"), p.get("mode"),
+                          data["user"])
+  audit.record("chain_time_set", user=data["user"], chain=cid)
+  return out
+
+
+@router.put("/ops/chains/{cid}/watch")
+async def set_chain_watch(cid: int, request: Request):
+  data = await _overall(request)
+  p = await _body(request)
+  out = await _chain_call(_shown(chains.set_watch, _tz()), cid, p.get("watch"), p.get("mode"), data["user"])
+  audit.record("chain_watch_set", user=data["user"], chain=cid)
+  return out
+
+
+@router.get("/ops/chains/{cid}/runs")
+async def list_chain_runs(cid: int, request: Request, limit: int = 50):
+  await _overall(request)
+  runs = await _chain_call(lambda conn: chains.get(conn, cid) and chain_runs.listing(conn, cid, limit))
+  return JSONResponse({"runs": runs}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/ops/chains/{cid}/runs")
+async def start_chain_run(cid: int, request: Request):
+  """Run the latest version now: a release is checked (approvals, tags) and that
+  version started here, on what the check saw; its builds go after the nightlies."""
+  data = await _overall(request)
+  p = await _body(request)
+  mode, overwrite = p.get("mode", "test"), _bool(p, "overwrite")
+  _queue_on()
+  version, checked = (await _chain_call(chains.get, cid))["latest"]["version"], None
+  if mode == "release":
+    checked = await _release_checked(lambda conn, recipes: chain_runs.release_check(
+        conn, cid, recipes, overwrite, version=version))
+  run = await _chain_call(chain_runs.start, cid, data["user"], mode=mode, overwrite=overwrite, checked=checked,
+                          version=version)
+  audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], mode=mode)
+  return run
+
+
+@router.get("/ops/chains/{cid}/runs/{rid}")
+async def get_chain_run(cid: int, rid: int, request: Request):
+  await _overall(request)
+  return JSONResponse(await _chain_call(_run_of, cid, rid), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/ops/chains/{cid}/runs/{rid}/rerun")
+async def rerun_chain_run(cid: int, rid: int, request: Request):
+  """Run again the version a run ran, in its mode (overwrite: a release replaces)."""
+  data = await _overall(request)
+  p = await _body(request)
+  overwrite = _bool(p, "overwrite")
+  _queue_on()
+  old, checked = await _chain_call(_run_of, cid, rid), None
+  if old["mode"] == "release":
+    checked = await _release_checked(lambda conn, recipes: chain_runs.release_check(
+        conn, cid, recipes, overwrite, version=old["version"]))
+  run = await _chain_call(chain_runs.rerun, rid, data["user"], overwrite=overwrite, checked=checked)
+  audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], rerun_of=rid)
+  return run
+
+
+@router.post("/ops/chains/{cid}/runs/{rid}/retry")
+async def retry_chain_run(cid: int, rid: int, request: Request):
+  """Run a run's failed lanes again: on *cells* (all when not given), every step that
+  failed, was not run or was stopped."""
+  data = await _overall(request)
+  p = await _body(request)
+  cells = p.get("cells")
+  _queue_on()
+  old, checked = await _chain_call(_run_of, cid, rid), None
+  if old["mode"] == "release":
+    checked = await _release_checked(lambda conn, recipes: chain_runs.retry_check(conn, rid, recipes, cells))
+  run = await _chain_call(chain_runs.retry, rid, data["user"], cells=cells, checked=checked)
+  audit.record("chain_run_retried", user=data["user"], chain=cid, run=rid)
+  return run
 
 
 @router.post("/approvals/standing/request")
