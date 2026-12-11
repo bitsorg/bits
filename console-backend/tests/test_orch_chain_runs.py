@@ -11,8 +11,8 @@ import tempfile
 import unittest
 
 from console_backend import config
-from console_backend.orch import (approvals, chain_runs, chains, db, events, schedules as sch, watches,
-                                   worker)
+from console_backend.orch import (approvals, chain_runs, chains, db, events, nightlies, schedules as sch,
+                                   watches, worker)
 from test_orch_chains import _schedule
 from test_orch_nightlies import COMMUNITY, Reader
 
@@ -488,6 +488,14 @@ class FireTest(unittest.TestCase):
     self._fire()
     self.assertEqual({(r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"][:2]},
                      {("not_run", "its schedule publishes on the staged path, which cannot replace")})
+
+  def test_a_chain_build_kept_waiting_says_why(self):
+    run = self._chain()
+    self._fire()
+    nightlies.results(self.conn, now=NOW + 13 * 3600 * 1000)
+    r = self.conn.execute("SELECT state, reason FROM schedule_runs WHERE id = ?",
+                          (self._run_of(run, "lcg", "x86_64-el9"),)).fetchone()
+    self.assertEqual(tuple(r), ("not_run", "waited 12 hours behind other builds"))
 
   def test_the_worker_fires_chains_after_the_nights(self):
     w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"}))

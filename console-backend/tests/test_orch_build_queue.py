@@ -175,6 +175,28 @@ class QueueTest(_Queue):
         b = self._queue(*[_build(pkg="B%d" % i) for i in (0, 1, 2)], community="lhcb")
         self.assertEqual([r["id"] for r in bq.in_turn(self.conn)], [b[0], a[0], b[1], a[1], b[2]])
 
+    def _chain_build(self, entry, community):
+        from console_backend.orch import schedules as sch
+        sid = sch.create(self.conn, sch.check({"name": "n%d" % entry, "package": "ROOT", "platforms": ["el9"],
+                                               "time": "02:00"}, community), "alice")["id"]
+        with db.transaction(self.conn):
+            self.conn.execute("INSERT INTO schedule_runs (schedule_id, night, platform, attempt, state,"
+                              " content_sha256, queue_entry, created_ms, updated_ms, fired_by)"
+                              " VALUES (?, '2026-12-11', 'el9', 1, 'queued', '', ?, 0, 0, 'chain')", (sid, entry))
+
+    def test_a_chain_build_waits_for_the_others(self):
+        chain, = self._queue(_build(pkg="C"), community="atlas")      # the oldest, its community's turn 0
+        night, other = self._queue(_build(pkg="N"), _build(pkg="O"))
+        self._chain_build(chain, "atlas")
+        self.assertEqual([r["id"] for r in bq.in_turn(self.conn)], [night, other, chain])
+        self.assertEqual({x["id"]: x["ahead"] for x in bq.listing(self.conn)}, {night: 0, other: 1, chain: 2})
+
+    def test_a_chain_build_takes_no_turn_from_its_community(self):
+        chain, night = self._queue(_build(pkg="C"), _build(pkg="N"))
+        atlas, = self._queue(_build(pkg="A"), community="atlas")
+        self._chain_build(chain, "lcg")
+        self.assertEqual([r["id"] for r in bq.in_turn(self.conn)], [night, atlas, chain])
+
     def test_the_community_with_fewest_builds_running_goes_next(self):
         a, b, c = self._queue(*[_build(pkg=p) for p in "ABC"])
         self._known(4242, "atlas")

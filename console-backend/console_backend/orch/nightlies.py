@@ -448,7 +448,8 @@ def results(conn, now=None):
     elif r["q_state"] == "refused":
       new.update(state="not_run", reason=r["q_reason"] or "refused by the queue")
     elif r["q_state"] == "queued" and now - r["created_ms"] > NO_HOST_MS:
-      new.update(state="not_run", reason="no free build host for 12 hours")
+      new.update(state="not_run", reason="waited 12 hours behind other builds" if r["fired_by"] == "chain"
+                 else "no free build host for 12 hours")
       cancel = True
     elif r["q_pipeline"] is not None:
       got = _outcome(conn, r["q_pipeline"])

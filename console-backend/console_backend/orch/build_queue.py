@@ -201,7 +201,7 @@ def refused(conn, communities=None, days=7, limit=100):
 def in_turn(conn):
   """The queued builds in the order they start: the community with the fewest
   builds running goes next (the older build on a tie), each with its re-runs
-  first, then its oldest."""
+  first, then its oldest; chain builds last, taking no turn while queued."""
   turns = {r["c"]: r["n"] for r in conn.execute(
       "SELECT lower(trim(q.community)) AS c, count(*) AS n" + _RUNNING + " GROUP BY 1",
       (db.now_ms() - UNRECORDED_MS,))}
@@ -211,9 +211,10 @@ def in_turn(conn):
     n = turns.get(c, 0)
     turns[c] = n + 1
     return n, r["id"]
-  rows = conn.execute("SELECT * FROM build_queue WHERE state = 'queued'"
-                      " ORDER BY rerun_of IS NULL, id").fetchall()
-  return [r for _, r in sorted(((turn(r), r) for r in rows), key=lambda t: t[0])]
+  rows = conn.execute("SELECT q.*, EXISTS (SELECT 1 FROM schedule_runs r WHERE r.queue_entry = q.id AND"
+                      " r.fired_by = 'chain') AS chain FROM build_queue q WHERE q.state = 'queued'"
+                      " ORDER BY chain, q.rerun_of IS NULL, q.id").fetchall()
+  return [r for _, r in sorted((((r["chain"],) + turn(r), r) for r in rows), key=lambda t: t[0])]
 
 
 def listing(conn, communities=None, limit=200):
