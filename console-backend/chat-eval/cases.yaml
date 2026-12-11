@@ -834,15 +834,16 @@
   sources:
   - docs/REFERENCE.md#bits-cvmfs-path
   must:
-  - '`bits cvmfs-path --package NAME`'
-  - resolved from the defaults `system:` templates
+  - '`bits cvmfs-path --admin --package NAME --version VER` (or `--login USER`)'
+  - resolved from the defaults `system:` templates, providers loaded as by the build
   - pass the same `--day` as the build
   must_not: []
-  answer: 'Yes: `bits cvmfs-path --package NAME` (required) prints the absolute `/cvmfs/<repo>/<path>`
-    the package will be published to, resolved from the path templates in the defaults `system:` block,
-    without building. Add `--version VER`, `--kind {releases,packages,modules,shared}` and the same `--defaults`,
-    `-a` and `--set` as the build; `--day` defaults to the current UTC weekday, so pass the same `--day`
-    as the build.'
+  answer: 'Yes: `bits cvmfs-path --admin --package NAME --version VER` prints the absolute `/cvmfs/<repo>/<path>`
+    the package will be published to under the community''s prefix, resolved from the path templates in
+    the defaults `system:` block, without building (`--login USER` instead of `--admin` gives the path
+    under `<user prefix>/USER`; one of the two is required). It loads the provider repositories as the
+    build does. Add `--kind {releases,packages,modules,shared}` and the same `--defaults`, `-a` and `--set`
+    as the build; `--day` defaults to the current UTC weekday, so pass the same `--day` as the build.'
 - id: publish-vs-cvmfs-publish
   kind: docs
   question: Should I use bits publish or bits cvmfs publish?
@@ -1454,8 +1455,8 @@
   - pair with a writable --write-store
   must_not: []
   answer: 'No. The HTTP/HTTPS backend is read-only: bits downloads tarballs from it with automatic retries
-    (up to four attempts) but cannot upload. Pair it with a writable `--write-store` (rsync, `s3://` or
-    `b3://`) if you need uploads.'
+    (up to four attempts) but cannot upload. Pair it with a writable `--write-store` (rsync, `s3://`,
+    `b3://` or a `bits-store+https://` service) if you need uploads.'
 - id: cvmfs-remote-store-rejected
   kind: docs
   question: bits build --remote-store cvmfs://... fails with an error. How do I reuse what's already on
@@ -1482,8 +1483,9 @@
   must_not: []
   answer: 'Use `bits publish`: with no package name it reads the latest build manifest and uploads each
     package''s tarball to the S3 store. Choose the bucket with `--remote-store` (e.g. `bits publish --remote-store
-    https://s3.cern.ch/lcgapp-bits-testing`) or a specific manifest with `--from-manifest`. Rebuilding
-    does not help, because nothing re-uploads on a cached rebuild.'
+    https://s3.cern.ch/lcgapp-bits-testing`) or a specific manifest with `--from-manifest`. Running the
+    build again with `--write-store` also uploads the installed packages whose tarballs are still in the
+    work directory.'
 - id: publish-dry-run
   kind: docs
   question: Can I see what bits publish would upload before actually pushing?
@@ -1527,12 +1529,16 @@
   sources:
   - docs/REFERENCE.md#build-lifecycle-with-a-store
   must:
-  - packages recalled from a store are not uploaded
-  - local revisions are not uploaded
+  - local revisions and repository providers are not uploaded
   - 'redistributable: can forbid upload'
-  must_not: []
-  answer: Packages recalled from a store, packages with `local` revisions, and packages whose `redistributable:`
-    forbids binary redistribution are not uploaded. Only packages built from source in this run are uploaded.
+  - an installed package is uploaded from its local tarball when the store lacks it
+  must_not:
+  - packages recalled from a store are never uploaded
+  answer: Packages with `local` revisions, repository providers and packages whose `redistributable:`
+    forbids binary redistribution are not uploaded (the last go to a bits-store write store only, into
+    its private `/restricted`). A package that is already installed is uploaded too when the write store
+    lacks it and its tarball is still in the work directory ("uploaded from local cache"); without that
+    tarball bits warns that it must be rebuilt to be published.
 - id: local-revision-meaning
   kind: docs
   question: Why do my packages get revisions like local1 instead of 1?
@@ -1619,10 +1625,10 @@
   - relaxed has loose provenance and cannot be published
   - strict (default) needs an exact hash match
   must_not: []
-  answer: Relaxed reuse takes any version present in the release overlay, so the result has loose provenance
-    and is not reproducible from the hash alone; the publish path therefore refuses it. The default `--reuse-policy
-    strict` reuses a component only on an exact content-hash match, which keeps the build reproducible
-    and publishable.
+  answer: Relaxed reuse takes any deployed build of the recipe's version, whatever its hash, so the result
+    has loose provenance and is not reproducible from the hash alone; the publish path therefore refuses
+    it. The default `--reuse-policy strict` reuses a component only on an exact content-hash match, which
+    keeps the build reproducible and publishable.
 - id: reuse-from-result-needs-cvmfs
   kind: docs
   question: A package I built with --reuse-from doesn't work when moved to another machine or prefix.
@@ -2128,10 +2134,11 @@
   - release is always the base
   - gcc15::opt means GCC 15 optimised
   must_not: []
-  answer: Build settings such as compiler, build type and publish location come from `defaults-<name>.sh`
+  answer: 'Build settings such as compiler, build type and publish location come from `defaults-<name>.sh`
     files, chained with `::`. `--defaults gcc15::opt` is GCC 15, optimised; `release` is always the base
-    and comes first (`--defaults gcc15` means `release::gcc15`), and the default is `release`. A few values
-    are set with `--set`, e.g. `--set release=LCG_110`.
+    and comes first (`--defaults gcc15` means `release::gcc15`, and with the stacks.bits profiles `release::gcc15::opt`:
+    `opt` is added when no build type is named), and the default is `release`. A few values are set with
+    `--set`, e.g. `--set release=LCG_110`.'
 - id: bits-use-profile
   kind: docs
   question: I'm tired of typing --docker --architecture ... on every command. Is there a config file?
@@ -2434,30 +2441,32 @@
   - docs/WORKFLOWS.md#step-2--browse-and-trigger-a-build
   - docs/WORKFLOWS.md#phase-4--ci-build-and-cvmfs-publication-via-bits-console
   must:
-  - Production is only for bits-admin and group-admin
-  - Personal area is available to all users with Developer access
-  - decided by role and enforced server-side, not by a flag
-  - GITLAB_USER_LOGIN must be in GROUP_ADMINS_<NAME>
+  - the Build dialog has one button, Trigger Build
+  - only the community's admins and bits admins can build; others get 403
+  - no personal-area build; every console build publishes under the community's prefix
+  - GROUP_ADMINS_* variables are no longer used
   must_not:
-  - a command-line flag chooses production or personal
-  answer: 'Build → Production is shown only to `bits-admin` and `group-admin` users; everyone with Developer
-    access gets Build → Personal area, which publishes to a personal CVMFS namespace such as `/cvmfs/sft.cern.ch/lcg/user/jsmith/ROOT/6.30/x86_64-el9`.
-    The choice is not a command-line flag but your role in the project, enforced server-side: even a crafted
-    API call is rejected unless your `GITLAB_USER_LOGIN` is listed in the project''s `GROUP_ADMINS_<NAME>`
-    CI variable.'
+  - Personal area is available to all users with Developer access
+  answer: 'The Build dialog has one button, Trigger Build, and only the community''s admins and bits admins
+    can use it: the console backend checks you against its admin policy and answers 403 "not an admin
+    for community" otherwise. There is no personal-area build any more: every console build publishes
+    under the community''s prefix, e.g. `/cvmfs/bits.cern.ch/lcg`. The `GROUP_ADMINS_*` CI variables are
+    no longer used.'
 - id: monitor-build-and-cvmfs-status
   kind: docs
   question: Where can I follow my console build and know when it's on CVMFS?
   sources:
   - docs/WORKFLOWS.md#step-3--monitor-progress
   must:
-  - Builds tab with live log streaming
-  - CVMFS Status tab updates after the stratum-0 transaction is published
-  - stratum-1 replicas propagate automatically
-  must_not: []
-  answer: The Builds tab in bits-console shows a live pipeline list with log streaming. The CVMFS Status
-    tab updates once ingestion completes and the stratum-0 transaction is published; stratum-1 replicas
-    then propagate the change automatically.
+  - the Builds page lists the pipelines and updates running ones
+  - a build that published is tagged 'on CVMFS'
+  - stratum-1 replicas pick up the change automatically
+  must_not:
+  - a CVMFS Status tab
+  answer: The Builds page in bits-console lists the pipelines and updates the running ones; a build's
+    log opens on a click and is reloaded with Refresh. A build that published carries the tag "on CVMFS"
+    there (with "copy path"), once the stratum-0 transaction is published; stratum-1 replicas then pick
+    up the change automatically.
 - id: create-nightly-slot
   kind: docs
   question: How do I set up a nightly build in the console?
@@ -2479,14 +2488,15 @@
   sources:
   - docs/WORKFLOWS.md#step-4--schedule-nightly-builds
   must:
-  - everyone signed in can see slots
+  - the Schedules tab is shown only to the community's admins
   - community admins make, change and approve slots
   - 'certifying slot: admins of every group it certifies for'
   must_not:
   - any user with Developer access can create slots
-  answer: No. Everyone signed in can see the slots on the Schedules tab, but only the community's admins
-    make, change and approve them; for a certifying slot, that means the admins of every group it certifies
-    for.
+  answer: No. In the console the Schedules tab is shown only to the community's admins, who make, change
+    and approve slots there; for a certifying slot, that means the admins of every group it certifies
+    for. Everyone signed in sees the results on the Nightlies and CI builds pages, and the slots in the
+    phone app.
 - id: nightly-build-output-location
   kind: docs
   question: where do nightly builds with dev3 end up? and what if one starts after midnight?
@@ -2526,14 +2536,15 @@
   sources:
   - docs/WORKFLOWS.md#step-4--schedule-nightly-builds
   must:
-  - a cell whose last build still runs skips the night
+  - a cell whose last build still runs skips the night ('skipped')
   - no free host for 12 hours means not run
   - a night missed by less than 6 hours still runs
   must_not: []
   answer: At its time the orchestrator queues a build per cell, and they start as build hosts become free.
     A cell whose last build is still running skips the night, and a build that finds no free host for
-    12 hours is not run; a night missed by less than 6 hours still runs. The nightly matrix shows 'not
-    run' together with the reason.
+    12 hours is not run; a night missed by less than 6 hours still runs. The nightly matrix shows a cell
+    skipped because the previous night still runs as 'skipped', and the others as 'not run' together with
+    the reason.
 - id: where-to-see-nightly-results
   kind: docs
   question: Where do I see last night's nightly results?
@@ -2982,13 +2993,13 @@
   - alice.bits/README.md#notes-for-alice-users
   must:
   - change them in alidist (e.g. defaults-o2.sh)
-  - alice.bits holds only the CVMFS layout and bits-specific build settings
+  - alice.bits holds the CVMFS layout, bits-specific settings and its own grpc.sh and vecgeom.sh
   must_not:
   - delete defaults-release.sh from alice.bits
   answer: No. Compiler flags, disabled packages and version pins come from the alidist flavour (`defaults-o2.sh`,
-    ...), so change them in alidist. alice.bits holds only the CVMFS layout and the bits-specific build
-    settings; its `defaults-release.sh` must stay, because it hides alidist's legacy ROOT 5 file of the
-    same name.
+    ...), so change them in alidist. alice.bits holds the CVMFS layout and the bits-specific build settings,
+    and its own `grpc.sh` and `vecgeom.sh`, which hide alidist's (change those two in alice.bits); its
+    `defaults-release.sh` must stay, because it hides alidist's legacy ROOT 5 file of the same name.
 - id: alice-alibuild-or-bits
   kind: docs
   question: Should I use aliBuild or native bits to build ALICE software?
@@ -3057,12 +3068,13 @@
   - atlas.bits/README.md#notes-for-atlas-users
   must:
   - lcg-view fails on the default main
-  - pass --set release=LCG_110
-  must_not: []
+  - pass --set release=LCG_110 (on the LCG_110_ATLAS_10 branch, that name)
+  must_not:
+  - a release given another way hashes differently
   answer: 'Most likely no release was given: `lcg-view` stops with an error on the default `main`, because
-    the ATLAS manifest needs an LCG release number. Always pass the release on the command line, `--set
-    release=LCG_110`, or record it with `bits use`; a release chosen any other way hashes differently,
-    so nothing built by the other groups is reused.'
+    the ATLAS manifest needs an LCG release number. Always pass the release, `--set release=LCG_110`,
+    or record it with `bits use`: it selects the lcg.bits branch every group builds from and is lcg-view''s
+    version. (On the atlas.bits branch `LCG_110_ATLAS_10` the release names the ATLAS LCG, `--set release=LCG_110_ATLAS_10`.)'
 - id: atlas-athena-version
   kind: docs
   question: How do I pick which Athena release is built for ATLAS, and can I build an older one?
@@ -3071,13 +3083,15 @@
   - atlas.bits/README.md#getting-started
   must:
   - athena_release, default main
-  - ref must be 25.0.71 or later (LCG_110_ATLAS_5)
+  - on atlas.bits main the ref must be 25.0.71 to 25.0.75 (LCG_110_ATLAS_5); 25.0.81 needs the LCG_110_ATLAS_10
+    branch
   - 25.0.74 and later need gcc15; older refs e.g. with atlas::gcc14::opt
   must_not: []
   answer: 'Set `athena_release` (default `main`) to the athena ref, e.g. `--set athena_release=release/25.0.75`;
     it is used by both `Athena` and `atlasexternals`. The ref must use the LCG that `lcg-view` provides
-    (`LCG_110_ATLAS_5`: 25.0.71 and later), or the build stops. Athena 25.0.74 and later need gcc15; build
-    an older ref with the compiler it was released with, e.g. `--defaults atlas::gcc14::opt`.'
+    (`LCG_110_ATLAS_5` on atlas.bits `main`: Athena 25.0.71 to 25.0.75; Athena 25.0.81 needs `LCG_110_ATLAS_10`,
+    which is on the atlas.bits branch of that name), or the build stops. Athena 25.0.74 and later need
+    gcc15; build an older ref with the compiler it was released with, e.g. `--defaults atlas::gcc14::opt`.'
 - id: key4hep-build-stack
   kind: docs
   question: How do I build the Key4hep stack with bits?
@@ -3087,12 +3101,13 @@
   - --defaults key4hep::gcc15::opt
   - --set release=LCG_110
   - bits build key4hep
-  - bits enter key4hep/latest
+  - bits enter a package of the stack, e.g. DD4hep/latest
   must_not: []
   answer: Run `bits init key4hep.bits && cd key4hep.bits`, then `bits use --architecture x86_64-el9 --defaults
     key4hep::gcc15::opt` and `bits use build --docker --set release=LCG_110`, and `bits build key4hep`
     for the complete stack (`bits build --dry-run key4hep` first shows what would be reused). `bits enter
-    key4hep/latest` opens a shell with it. A single package builds the same way, e.g. `bits build DD4hep`.
+    DD4hep/latest` (a package of the stack) opens a shell with it, and `bits q` lists the modules; `key4hep`
+    itself has no modulefile yet. A single package builds the same way, e.g. `bits build DD4hep`.
 - id: key4hep-platforms-reuse
   kind: docs
   question: I build Key4hep on my EL9 machine but nothing is reused from CI. Which platforms have binaries?
@@ -3224,7 +3239,7 @@
   answer: Under `/cvmfs/bits.cern.ch/ship`, with the packages and modulefiles templates of the shared
     stacks.bits layout. SHiP has no release views (the release and view templates are empty), so the path
     does not depend on the release. Preview a path with `bits cvmfs-path -c . --defaults ship::gcc15::opt
-    --admin --package <pkg> --version <v> --platform <arch>`.
+    -a x86_64-el9 --admin --package <pkg> --version <version>-<revision>`.
 - id: lcg-build-root
   kind: docs
   question: How do I build ROOT from the LCG stack with bits?
@@ -3264,14 +3279,16 @@
   - stacks.bits/README.md#choosing-a-release
   must:
   - --set release=LCG_110
-  - branches main, LCG_110, LCG_110b and devel
+  - branches main, dev, LCG_108c, LCG_110, LCG_110b, LCG_110c and devel
+  - the release names the {release} level and the lcg.bits branch; it is not itself in the hashes
+  must_not:
   - the --set value enters the package hashes
-  must_not: []
-  answer: 'Pass `--set release=LCG_110`; this is preferred because the value enters the package hashes
-    and matches what the other groups build. Otherwise bits takes a `release:` from a chosen profile,
-    else the branch of the stacks.bits checkout (`LCG_110-patches` gives `LCG_110`), else `main`. The
-    release must exist as an lcg.bits branch: currently `main`, `LCG_110`, `LCG_110b` (LCG_110 with security
-    upgrades of some packages) and `devel`.'
+  answer: 'Pass `--set release=LCG_110`: the value names the CVMFS `{release}` level and the lcg.bits
+    branch, and matches what the other groups build; it is not itself part of the package hashes. Otherwise
+    bits takes a `release:` from a chosen profile, else the branch of the stacks.bits checkout (`LCG_110-patches`
+    gives `LCG_110`), else `main`. The release must exist as an lcg.bits branch: currently `main`, `dev`,
+    `LCG_108c`, `LCG_110`, `LCG_110b` (LCG_110 with security upgrades of some packages), `LCG_110c` and
+    `devel`.'
 - id: lcg-cvmfs-layout
   kind: docs
   question: Where is the LCG stack published on CVMFS?
@@ -3340,15 +3357,16 @@
   - bits-providers/README.md#adding-a-provider
   - bits-providers/README.md#how-bits-uses-this-repository
   must:
-  - BITS_COMMUNITY=<NAME>
-  - bits --community <NAME>
+  - check out the community's repository (bits init <name>.bits) and run bits in it
   - 'requires: are followed to the shared pools'
+  - BITS_COMMUNITY / --community fetch a repository only when -c names a missing directory
   must_not: []
-  answer: Select the community with `BITS_COMMUNITY=<NAME> bits build <pkg>` or `bits --community <NAME>
-    build <pkg>` (`BITS_ORGANISATION`, its former name, still works), or by having your stack `requires:`
-    it. bits then reads the matching provider recipe in bits-providers (e.g. `ALICE` gives `alice.bits`),
-    clones it into `sw/REPOS/` and follows its `requires:` to the shared pools, e.g. `lhcb.bits → stacks.bits
-    → lcg.bits`.
+  answer: 'Check out the community''s recipe repository and run bits in it: `bits init <name>.bits &&
+    cd <name>.bits` (bits-providers maps the name to the repository), or point `-c` at a checkout. bits
+    follows its `requires:` to the shared pools (e.g. `lhcb.bits → stacks.bits → lcg.bits`) and clones
+    them into `sw/REPOS/`. `BITS_COMMUNITY=<NAME>` or `bits --community <NAME>` (`BITS_ORGANISATION`,
+    its former name, still works) fetches a repository only when `-c` names a directory that does not
+    exist; through the CVMFS entry point it turns on that community''s CVMFS reuse and modules.'
 - id: testbed-try-publish
   kind: docs
   question: How can I test publishing an LHCb or ALICE build without touching the production CVMFS repository?

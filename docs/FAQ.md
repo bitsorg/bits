@@ -649,7 +649,7 @@ See: [bits upgrade](REFERENCE.md#bits-upgrade).
 
 ### What does --defaults gcc15::opt mean?
 
-Build settings such as compiler, build type and publish location come from `defaults-<name>.sh` files, chained with `::`. `--defaults gcc15::opt` is GCC 15, optimised; `release` is always the base and comes first (`--defaults gcc15` means `release::gcc15`), and the default is `release`. A few values are set with `--set`, e.g. `--set release=LCG_110`.
+Build settings such as compiler, build type and publish location come from `defaults-<name>.sh` files, chained with `::`. `--defaults gcc15::opt` is GCC 15, optimised; `release` is always the base and comes first (`--defaults gcc15` means `release::gcc15`, and with the stacks.bits profiles `release::gcc15::opt`: `opt` is added when no build type is named), and the default is `release`. A few values are set with `--set`, e.g. `--set release=LCG_110`.
 
 See: [How bits works](USERGUIDE.md#how-bits-works), [Common options](USERGUIDE.md#common-options).
 
@@ -701,7 +701,7 @@ See: [Defining a repository provider](REFERENCE.md#defining-a-repository-provide
 
 ### How do I check out the alice recipes to work on them and build ROOT?
 
-Name the recipe repository on `bits init`: `bits init alice.bits` resolves it in the registry and clones it into `./alice.bits`. Then `bits init -c alice.bits ROOT` checks out a package for development beside it (even one whose recipe lives in a required provider repo such as `alidist.bits`), and `bits build -c alice.bits ROOT` builds it.
+Name the recipe repository on `bits init`: `bits init alice.bits` resolves it in the registry and clones it into `./alice.bits`. Then `bits init -c alice.bits ROOT` checks out a package for development beside it (even one whose recipe lives in a required provider repo such as `alidist.bits`), and `bits build -c alice.bits --architecture slc9_x86-64 --defaults alidist::o2 ROOT` builds it (or record these once with `bits use`, see [How do I build O2Physics for ALICE](#how-do-i-build-o2physics-for-alice-with-bits)).
 
 See: [Bootstrapping a recipe repository from the registry](REFERENCE.md#bootstrapping-a-recipe-repository-from-the-registry).
 
@@ -807,7 +807,7 @@ See: [rsync / local filesystem](REFERENCE.md#rsync--local-filesystem), [Local fi
 
 ### I built with --write-store but some packages were not uploaded. Which packages does bits skip?
 
-Packages recalled from a store, packages with `local` revisions, and packages whose `redistributable:` forbids binary redistribution are not uploaded; the last go to a bits-store write store only, into its private `/restricted`. Only packages built from source in this run are uploaded.
+Packages with `local` revisions, repository providers and packages whose `redistributable:` forbids binary redistribution are not uploaded (the last go to a bits-store write store only, into its private `/restricted`). A package that is already installed is uploaded too when the write store lacks it and its tarball is still in the work directory ("uploaded from local cache"); without that tarball bits warns that it must be rebuilt to be published.
 
 See: [Build lifecycle with a store](REFERENCE.md#build-lifecycle-with-a-store).
 
@@ -849,13 +849,13 @@ See: [S3 store: common CI/CD config with per-runner overrides](REFERENCE.md#s3-s
 
 ### Can I upload build tarballs to an https:// store?
 
-No. The HTTP/HTTPS backend is read-only: bits downloads tarballs from it with automatic retries (up to four attempts) but cannot upload. Pair it with a writable `--write-store` (rsync, `s3://` or `b3://`) if you need uploads.
+No. The HTTP/HTTPS backend is read-only: bits downloads tarballs from it with automatic retries (up to four attempts) but cannot upload. Pair it with a writable `--write-store` (rsync, `s3://`, `b3://` or a `bits-store+https://` service) if you need uploads.
 
 See: [HTTP / HTTPS](REFERENCE.md#http--https).
 
 ### I already built my stack locally without --write-store. How do I push it to the S3 store now?
 
-Use `bits publish`: with no package name it reads the latest build manifest and uploads each package's tarball to the S3 store. Choose the bucket with `--remote-store` (e.g. `bits publish --remote-store https://s3.cern.ch/lcgapp-bits-testing`) or a specific manifest with `--from-manifest`. Rebuilding does not help, because nothing re-uploads on a cached rebuild.
+Use `bits publish`: with no package name it reads the latest build manifest and uploads each package's tarball to the S3 store. Choose the bucket with `--remote-store` (e.g. `bits publish --remote-store https://s3.cern.ch/lcgapp-bits-testing`) or a specific manifest with `--from-manifest`. Running the build again with `--write-store` also uploads the installed packages whose tarballs are still in the work directory.
 
 See: [Publishing an existing local build to S3 (`bits publish`)](REFERENCE.md#publishing-an-existing-local-build-to-s3-bits-publish).
 
@@ -873,7 +873,7 @@ See: [Publishing an existing local build to S3 (`bits publish`)](REFERENCE.md#pu
 
 ### After bits publish, I don't see a manifest under MANIFESTS/ in the bucket, and some packages are missing. Why?
 
-A bulk publish uploads a trimmed copy of the manifest (one per architecture) under `MANIFESTS/` only if every package uploaded, so any failed upload leaves it out. Packages whose `redistributable:` forbids binary redistribution are skipped.
+A bulk publish uploads a trimmed copy of the manifest (one per architecture) under `MANIFESTS/` only if every package uploaded, so any failed upload leaves it out. Packages whose `redistributable:` forbids binary redistribution are skipped, and so are packages whose tarball is no longer in the work directory (`skip ... no local store tarball`).
 
 See: [Publishing an existing local build to S3 (`bits publish`)](REFERENCE.md#publishing-an-existing-local-build-to-s3-bits-publish).
 
@@ -897,7 +897,7 @@ See: [bits certify / bits sign](REFERENCE.md#bits-certify--bits-sign), [bits pub
 
 ### How do I sign a build from the command line (CLI)?
 
-Run `bits certify` where the build was made (`bits sign` is for a store without bits-orchestrator, which `bits certify` refuses). It needs the store's write keys (`~/.bits/s3keys`), the group (`--group` or `system: certify_group:`), the bits-console URL (`https://bits.cern.ch` at CERN; `--console-cafile` if the host does not trust its CA), and a passkey enrolled on bits-console's Signing tab whose owner is an admin of the group. bits prints a code, a QR code and a link; open the link on your phone, type the code the terminal shows, and approve with the passkey within 10 minutes. bits-orchestrator, which owns the store's certified set, then signs the build (see the Certifications tab). A store without it is refused: the certification merge request is retired.
+Run `bits certify` where the build was made (`bits sign` is for a store without bits-orchestrator, which `bits certify` refuses). It needs the store's write keys (`~/.bits/s3keys`), the group (`--group` or `system: certify_group:`), the bits-console URL (`https://bits.cern.ch` at CERN; `--console-cafile` if the host does not trust its CA), and a passkey enrolled on bits-console's Signing tab whose owner is an admin of the group. bits prints a code, a QR code and a link; open the link on your phone, type the code the terminal shows, and approve with the passkey within 10 minutes. bits-orchestrator, which owns the store's certified set, then signs the build. A store without it is refused: the certification merge request is retired.
 
 ```bash
 bits certify --group lhcb
@@ -915,7 +915,7 @@ See: [Confusing command pairs](REFERENCE.md#confusing-command-pairs), [bits publ
 
 ### Can I find out where on CVMFS a package will be published before building it?
 
-Yes: `bits cvmfs-path --package NAME` (required) prints the absolute `/cvmfs/<repo>/<path>` the package will be published to, resolved from the path templates in the defaults `system:` block, without building. Add `--version VER`, `--kind {releases,packages,modules,shared}` and the same `--defaults`, `-a` and `--set` as the build; `--day` defaults to the current UTC weekday, so pass the same `--day` as the build.
+Yes: `bits cvmfs-path --admin --package NAME --version VER` prints the absolute `/cvmfs/<repo>/<path>` the package will be published to under the community's prefix, resolved from the path templates in the defaults `system:` block, without building (`--login USER` instead of `--admin` gives the path under `<user prefix>/USER`; one of the two is required). It loads the provider repositories as the build does. Add `--kind {releases,packages,modules,shared}` and the same `--defaults`, `-a` and `--set` as the build; `--day` defaults to the current UTC weekday, so pass the same `--day` as the build.
 
 See: [bits cvmfs-path](REFERENCE.md#bits-cvmfs-path).
 
@@ -929,7 +929,7 @@ See: [Reusing deployed components (`--reuse-from`)](REFERENCE.md#reusing-deploye
 
 ### Why is --reuse-policy relaxed rejected when I also pass --write-store?
 
-Relaxed reuse takes any version present in the release overlay, so the result has loose provenance and is not reproducible from the hash alone; the publish path therefore refuses it. The default `--reuse-policy strict` reuses a component only on an exact content-hash match, which keeps the build reproducible and publishable.
+Relaxed reuse takes any deployed build of the recipe's version, whatever its hash, so the result has loose provenance and is not reproducible from the hash alone; the publish path therefore refuses it. The default `--reuse-policy strict` reuses a component only on an exact content-hash match, which keeps the build reproducible and publishable.
 
 See: [Reusing deployed components (`--reuse-from`)](REFERENCE.md#reusing-deployed-components---reuse-from).
 
@@ -999,15 +999,15 @@ Go to bits-console.web.cern.ch, select your community, and click Sign in: you si
 
 See: [Step 1 — Connect to bits-console](WORKFLOWS.md#step-1--connect-to-bits-console).
 
-### I only see 'Build → Personal area' in the build dialog, where is Build → Production?
+### Who can build from the console's Build dialog? Where are Build → Production and Personal area?
 
-Build → Production is shown only to `bits-admin` and `group-admin` users; everyone with Developer access gets Build → Personal area, which publishes to a personal CVMFS namespace such as `/cvmfs/sft.cern.ch/lcg/user/jsmith/ROOT/6.30/x86_64-el9`. The choice is not a command-line flag but your role in the project, enforced server-side: even a crafted API call is rejected unless your `GITLAB_USER_LOGIN` is listed in the project's `GROUP_ADMINS_<NAME>` CI variable.
+The Build dialog has one button, Trigger Build, and only the community's admins and bits admins can use it: the console backend checks you against its admin policy and answers 403 "not an admin for community" otherwise. There is no personal-area build any more: every console build publishes under the community's prefix, e.g. `/cvmfs/bits.cern.ch/lcg`. The `GROUP_ADMINS_*` CI variables are no longer used.
 
 See: [Step 2 — Browse and trigger a build](WORKFLOWS.md#step-2--browse-and-trigger-a-build), [Phase 4 — CI build and CVMFS publication via bits-console](WORKFLOWS.md#phase-4--ci-build-and-cvmfs-publication-via-bits-console).
 
 ### Where can I follow my console build and know when it's on CVMFS?
 
-The Builds tab in bits-console shows a live pipeline list with log streaming. The CVMFS Status tab updates once ingestion completes and the stratum-0 transaction is published; stratum-1 replicas then propagate the change automatically.
+The Builds page in bits-console lists the pipelines and updates the running ones; a build's log opens on a click and is reloaded with Refresh. A build that published carries the tag "on CVMFS" there (with "copy path"), once the stratum-0 transaction is published; stratum-1 replicas then pick up the change automatically.
 
 See: [Step 3 — Monitor progress](WORKFLOWS.md#step-3--monitor-progress).
 
@@ -1025,13 +1025,13 @@ See: [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-
 
 ### Can any user create or approve a nightly slot?
 
-No. Everyone signed in can see the slots on the Schedules tab, but only the community's admins make, change and approve them; for a certifying slot, that means the admins of every group it certifies for.
+No. In the console the Schedules tab is shown only to the community's admins, who make, change and approve slots there; for a certifying slot, that means the admins of every group it certifies for. Everyone signed in sees the results on the Nightlies and CI builds pages, and the slots in the phone app.
 
 See: [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 
 ### How long does approving a certifying nightly slot last? Do I have to re-approve after changing it?
 
-An approval covers 30 nights of every cell, but at most 100 builds (so fewer nights for a slot of more than 3 cells), or 30 days, whichever ends first; ▶ Run now uses it up too. A night it cannot cover whole, or a slot without an approval, still builds but certifies nothing. Changing what the slot builds or where needs a new approval; changing its time, days or followed branches does not.
+An approval covers 30 nights of every cell, but at most 100 builds (so fewer nights for a slot of more than 3 cells), or 30 days, whichever ends first; ▶ Run now uses it up too. A night it cannot cover whole, or a slot without an approval, still builds but certifies nothing. Changing what the slot builds or where needs a new approval (so do Force rebuild, Debug output, Jobs, extra build arguments, its groups, and turning on the release view or replacing); changing its time, days or followed branches does not.
 
 See: [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 
@@ -1043,7 +1043,7 @@ See: [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-
 
 ### My nightly cell says 'not run' - why would a nightly be skipped?
 
-At its time the orchestrator queues a build per cell, and they start as build hosts become free. A cell whose last build is still running skips the night, and a build that finds no free host for 12 hours is not run; a night missed by less than 6 hours still runs. The nightly matrix shows 'not run' together with the reason.
+At its time the orchestrator queues a build per cell, and they start as build hosts become free. A cell whose last build is still running skips the night, and a build that finds no free host for 12 hours is not run; a night missed by less than 6 hours still runs. The nightly matrix shows a cell skipped because the previous night still runs as 'skipped', and the others as 'not run' together with the reason.
 
 See: [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 
@@ -1085,7 +1085,7 @@ See: [Step 6 — Publish the latest version to its final destination](WORKFLOWS.
 
 ### My slot's publishing run says 'built, not published: no standing approval'. What do I do?
 
-A slot publishes to its final destination only under its standing approval in force. An admin of the community (of every group it certifies for) clicks Approve on its row on the Schedules tab, then Use your passkey. The approval lasts 30 days and a number of builds (at most 100; each build that publishes or certifies takes one), and a change of what the slot builds or where, or publishing turned on, needs a new one; a new time, days or followed branches do not. Then Publish now, or wait for the next publishing time. When it says the approval has too few runs left instead, its builds have used it up: approve it again.
+A slot publishes to its final destination only under its standing approval in force. An admin of the community (of every group it certifies for) clicks Approve on its row on the Schedules tab, then Use your passkey. The approval lasts 30 days and a number of builds (at most 100; each build that publishes or certifies takes one), and a change of what the slot builds or where, or publishing turned on, needs a new one; a new time, days or followed branches do not. Then Publish now, or wait for the next publishing time. When it says "the standing approval has N runs left", fewer runs are left than the slot has cells, so the night builds without publishing. Approve is offered again only when the approval is used up or its 30 days are over.
 
 See: [Step 6 — Publish the latest version to its final destination](WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination), [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 
@@ -1097,7 +1097,7 @@ See: [Validate in the CI image](WORKFLOWS.md#validate-in-the-ci-image).
 
 ### We run our own console instance. What has to be configured for nightly slots and commit CI?
 
-Slots need the orchestrator's build queue, `BITS_ORCH_QUEUE=1`. The instance's time zone is the site setting `console.time_zone`, `BITS_ORCH_WATCH_S` (120 s, at least 30) sets how often branch heads are read, and the worker must reach the repositories' hosts over HTTPS. Details are in the Nightly schedules and Commit CI sections of `console-backend/README.md`.
+Slots need the orchestrator's build queue, `BITS_ORCH_QUEUE=1`, its database (`BITS_ORCH_DB`), the console's `ops_backend_url`, and WebAuthn for Approve. The instance's time zone is the site setting `console.time_zone`, `BITS_ORCH_WATCH_S` (120 s, at least 30) sets how often branch heads are read, and the worker must reach the repositories' hosts over HTTPS. Details are under "Nightly schedules" and "Commit CI" in `console-backend/README.md`.
 
 See: [Step 5 — Build on each push (CI)](WORKFLOWS.md#step-5--build-on-each-push-ci).
 
@@ -1105,7 +1105,7 @@ See: [Step 5 — Build on each push (CI)](WORKFLOWS.md#step-5--build-on-each-pus
 
 ### How do I tell bits which experiment's recipes to use?
 
-Select the community with `BITS_COMMUNITY=<NAME> bits build <pkg>` or `bits --community <NAME> build <pkg>` (`BITS_ORGANISATION`, its former name, still works), or by having your stack `requires:` it. bits then reads the matching provider recipe in bits-providers (e.g. `ALICE` gives `alice.bits`), clones it into `sw/REPOS/` and follows its `requires:` to the shared pools, e.g. `lhcb.bits → stacks.bits → lcg.bits`.
+Check out the community's recipe repository and run bits in it: `bits init <name>.bits && cd <name>.bits` (bits-providers maps the name to the repository), or point `-c` at a checkout. bits follows its `requires:` to the shared pools (e.g. `lhcb.bits → stacks.bits → lcg.bits`) and clones them into `sw/REPOS/`. `BITS_COMMUNITY=<NAME>` or `bits --community <NAME>` (`BITS_ORGANISATION`, its former name, still works) fetches a repository only when `-c` names a directory that does not exist; through the CVMFS entry point it turns on that community's CVMFS reuse and modules.
 
 See: [Adding a provider](https://github.com/bitsorg/bits-providers/blob/main/README.md#adding-a-provider), [How bits uses this repository](https://github.com/bitsorg/bits-providers/blob/main/README.md#how-bits-uses-this-repository).
 
@@ -1135,19 +1135,19 @@ See: [Getting started with native bits](https://github.com/bitsorg/alice.bits/bl
 
 ### I want to change compiler flags or a version pin for ALICE O2. Do I edit alice.bits?
 
-No. Compiler flags, disabled packages and version pins come from the alidist flavour (`defaults-o2.sh`, ...), so change them in alidist. alice.bits holds only the CVMFS layout and the bits-specific build settings; its `defaults-release.sh` must stay, because it hides alidist's legacy ROOT 5 file of the same name.
+No. Compiler flags, disabled packages and version pins come from the alidist flavour (`defaults-o2.sh`, ...), so change them in alidist. alice.bits holds the CVMFS layout and the bits-specific build settings, and its own `grpc.sh` and `vecgeom.sh`, which hide alidist's (change those two in alice.bits); its `defaults-release.sh` must stay, because it hides alidist's legacy ROOT 5 file of the same name.
 
 See: [Notes for ALICE users](https://github.com/bitsorg/alice.bits/blob/main/README.md#notes-for-alice-users).
 
 ### Where do ALICE packages end up on CVMFS?
 
-Under `/cvmfs/bits.cern.ch/alice/<install-dir>/Packages/<pkg>/<version>`, with modulefiles in `/cvmfs/bits.cern.ch/alice/<install-dir>/Modules/modulefiles/<pkg>` and architecture-independent packages under `/cvmfs/bits.cern.ch/alice/noarch/`. The install directory follows the OS-first ALICE convention (`el9-x86_64`, `el9-aarch64`, `ubuntu2404_x86_64`), not the architecture string. To check where a package would land, use `bits cvmfs-path`.
+Under `/cvmfs/bits.cern.ch/alice/<install-dir>/Packages/<pkg>/<version>`, with modulefiles in `/cvmfs/bits.cern.ch/alice/<install-dir>/Modules/modulefiles/<pkg>` and architecture-independent packages under `/cvmfs/bits.cern.ch/alice/noarch/`. The install directory follows the OS-first ALICE convention (`el9-x86_64`, `el9-aarch64`, `ubuntu2404_x86_64`), not the architecture string. To check where a package would land, use `bits cvmfs-path -c alice.bits --admin --install-dir <install-dir> --package <pkg> --version <version>-<revision>`.
 
 See: [Notes for ALICE users](https://github.com/bitsorg/alice.bits/blob/main/README.md#notes-for-alice-users).
 
 ### Why doesn't the CVMFS bits reuse published ALICE packages? I get a warning that reuse is skipped.
 
-Reuse from CVMFS, and the published CVMFS modules, do not work yet for `alice` (nor for `cms`): the hand-written community table has no prefix for them. For alice, bits cannot expand the `{install_dir}` in alice.bits' modules template (cms.bits declares no CVMFS layout), so their builds skip reuse with a warning.
+Reuse from CVMFS, and the published CVMFS modules, do not work yet for `alice` (nor for `cms`): the hand-written community table has no prefix for them. For alice, bits cannot expand the `{install_dir}` in alice.bits' modules template (cms.bits declares no CVMFS layout), so their builds skip reuse with a warning. (In an alice.bits checkout `bits q` and `bits enter` do find the published ALICE modules, through its `cvmfs.yaml`.)
 
 See: [Open points](https://github.com/bitsorg/bits.bits/blob/main/README.md#open-points).
 
@@ -1165,19 +1165,19 @@ See: [Prerequisites](https://github.com/bitsorg/atlas.bits/blob/main/README.md#p
 
 ### How do I pick which Athena release is built for ATLAS, and can I build an older one?
 
-Set `athena_release` (default `main`) to the athena ref, e.g. `--set athena_release=release/25.0.75`; it is used by both `Athena` and `atlasexternals`. The ref must use the LCG that `lcg-view` provides (`LCG_110_ATLAS_5`: 25.0.71 and later), or the build stops. Athena 25.0.74 and later need gcc15; build an older ref with the compiler it was released with, e.g. `--defaults atlas::gcc14::opt`.
+Set `athena_release` (default `main`) to the athena ref, e.g. `--set athena_release=release/25.0.75`; it is used by both `Athena` and `atlasexternals`. The ref must use the LCG that `lcg-view` provides (`LCG_110_ATLAS_5` on atlas.bits `main`: Athena 25.0.71 to 25.0.75; Athena 25.0.81 needs `LCG_110_ATLAS_10`, which is on the atlas.bits branch of that name), or the build stops. Athena 25.0.74 and later need gcc15; build an older ref with the compiler it was released with, e.g. `--defaults atlas::gcc14::opt`.
 
 See: [Notes for ATLAS users](https://github.com/bitsorg/atlas.bits/blob/main/README.md#notes-for-atlas-users), [Getting started](https://github.com/bitsorg/atlas.bits/blob/main/README.md#getting-started).
 
 ### Building Athena for ATLAS, lcg-view stops with an error. What's wrong?
 
-Most likely no release was given: `lcg-view` stops with an error on the default `main`, because the ATLAS manifest needs an LCG release number. Always pass the release on the command line, `--set release=LCG_110`, or record it with `bits use`; a release chosen any other way hashes differently, so nothing built by the other groups is reused.
+Most likely no release was given: `lcg-view` stops with an error on the default `main`, because the ATLAS manifest needs an LCG release number. Always pass the release, `--set release=LCG_110`, or record it with `bits use`: it selects the lcg.bits branch every group builds from and is lcg-view's version. (On the atlas.bits branch `LCG_110_ATLAS_10` the release names the ATLAS LCG, `--set release=LCG_110_ATLAS_10`.)
 
 See: [Notes for ATLAS users](https://github.com/bitsorg/atlas.bits/blob/main/README.md#notes-for-atlas-users).
 
 ### How do I build the Key4hep stack with bits?
 
-Run `bits init key4hep.bits && cd key4hep.bits`, then `bits use --architecture x86_64-el9 --defaults key4hep::gcc15::opt` and `bits use build --docker --set release=LCG_110`, and `bits build key4hep` for the complete stack (`bits build --dry-run key4hep` first shows what would be reused). `bits enter key4hep/latest` opens a shell with it. A single package builds the same way, e.g. `bits build DD4hep`.
+Run `bits init key4hep.bits && cd key4hep.bits`, then `bits use --architecture x86_64-el9 --defaults key4hep::gcc15::opt` and `bits use build --docker --set release=LCG_110`, and `bits build key4hep` for the complete stack (`bits build --dry-run key4hep` first shows what would be reused). `bits enter DD4hep/latest` (a package of the stack) opens a shell with it, and `bits q` lists the modules; `key4hep` itself has no modulefile yet. A single package builds the same way, e.g. `bits build DD4hep`.
 
 See: [Getting started](https://github.com/bitsorg/key4hep.bits/blob/main/README.md#getting-started).
 
@@ -1231,7 +1231,7 @@ See: [Notes for SHiP users](https://github.com/bitsorg/ship.bits/blob/main/READM
 
 ### Where is SHiP software published on CVMFS? Is there a release view?
 
-Under `/cvmfs/bits.cern.ch/ship`, with the packages and modulefiles templates of the shared stacks.bits layout. SHiP has no release views (the release and view templates are empty), so the path does not depend on the release. Preview a path with `bits cvmfs-path -c . --defaults ship::gcc15::opt --admin --package <pkg> --version <v> --platform <arch>`.
+Under `/cvmfs/bits.cern.ch/ship`, with the packages and modulefiles templates of the shared stacks.bits layout. SHiP has no release views (the release and view templates are empty), so the path does not depend on the release. Preview a path with `bits cvmfs-path -c . --defaults ship::gcc15::opt -a x86_64-el9 --admin --package <pkg> --version <version>-<revision>`.
 
 See: [Notes for SHiP users](https://github.com/bitsorg/ship.bits/blob/main/README.md#notes-for-ship-users).
 
@@ -1249,13 +1249,13 @@ See: [Composing profiles](https://github.com/bitsorg/stacks.bits/blob/main/READM
 
 ### Which LCG releases can I build with bits, and how do I select one?
 
-Pass `--set release=LCG_110`; this is preferred because the value enters the package hashes and matches what the other groups build. Otherwise bits takes a `release:` from a chosen profile, else the branch of the stacks.bits checkout (`LCG_110-patches` gives `LCG_110`), else `main`. The release must exist as an lcg.bits branch: currently `main`, `LCG_110`, `LCG_110b` (LCG_110 with security upgrades of some packages) and `devel`.
+Pass `--set release=LCG_110`: the value names the CVMFS `{release}` level and the lcg.bits branch, and matches what the other groups build; it is not itself part of the package hashes. Otherwise bits takes a `release:` from a chosen profile, else the branch of the stacks.bits checkout (`LCG_110-patches` gives `LCG_110`), else `main`. The release must exist as an lcg.bits branch: currently `main`, `dev`, `LCG_108c`, `LCG_110`, `LCG_110b` (LCG_110 with security upgrades of some packages), `LCG_110c` and `devel`.
 
 See: [Choosing a release](https://github.com/bitsorg/stacks.bits/blob/main/README.md#choosing-a-release).
 
 ### Where is the LCG stack published on CVMFS?
 
-Under the prefix `/cvmfs/bits.cern.ch/lcg`: packages in `{prefix}/{arch}/Packages/{pkg}/{tag}`, modulefiles in `{prefix}/{arch}/Modules/modulefiles/{pkg}`, release symlink trees in `{prefix}/releases/{release}/{family}{pkg}/{version}/{arch}` and merged views in `{prefix}/views/{release}/{arch}`. `{release}` collapses for `main`, and MC generators get an `MCGenerators/` family level. Preview a path with `bits cvmfs-path --defaults gcc14::opt --set release=LCG_110 --admin --kind releases --package ROOT --version v6.40.02`.
+Under the prefix `/cvmfs/bits.cern.ch/lcg`: packages in `{prefix}/{arch}/Packages/{pkg}/{tag}`, modulefiles in `{prefix}/{arch}/Modules/modulefiles/{pkg}`, release symlink trees in `{prefix}/releases/{release}/{family}{pkg}/{version}/{arch}` and merged views in `{prefix}/views/{release}/{arch}`. `{release}` collapses for `main`, and MC generators get an `MCGenerators/` family level. Preview a path with `bits cvmfs-path --defaults gcc14::opt -a x86_64-el9 --set release=LCG_110 --admin --kind releases --package ROOT --version v6.40.02` (the preview leaves out the family level).
 
 See: [CVMFS layout](https://github.com/bitsorg/stacks.bits/blob/main/README.md#cvmfs-layout), [Mapping to lcgcmake](https://github.com/bitsorg/stacks.bits/blob/main/README.md#mapping-to-lcgcmake).
 
