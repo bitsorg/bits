@@ -116,7 +116,26 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Cache Homebrew downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-${{ runner.os }}-modules-sapling-v1
+
+      - name: Cache pip downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/pip
+          key: pip-${{ runner.os }}-py${{ matrix.python-version }}-${{ hashFiles('tox.ini', 'pyproject.toml') }}
+          restore-keys: |
+            pip-${{ runner.os }}-py${{ matrix.python-version }}-
+
       - name: Install test dependencies
+        env:
+          # Skip Homebrew's slow metadata refresh and post-install cleanup; the
+          # cache above keeps the downloaded bottles between runs.
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           # Minimal set the darwin tox path needs: `modules` so the modulecmd
           # tests run (not skip), and `sapling` for the `sl clone` steps. The O2
