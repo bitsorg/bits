@@ -18,7 +18,7 @@ import sys
 
 from bits.commands.doctor.checks import (
   PASS, FAIL, WARN, SKIP, _check_compiler, check_read_store,
-  _check_disk_space, _check_host_tool, _check_store, _check_work_dir)
+  _check_disk_space, _check_host_tool, _check_store, _check_work_dir, install_hint)
 from bits import site
 from bits.install_hint import pip_install_hint
 
@@ -83,6 +83,43 @@ def check_compiler():
   if status == FAIL:
     return WARN, detail + " (needed to build on this machine, not with --docker)"
   return status, detail
+
+
+def _modulecmd_candidates():
+  """Where the launcher looks for modulecmd, in its order: bits' own runtime,
+  PATH, beside envml (Environment Modules >= 4), Homebrew's."""
+  pkg = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # .../bits
+  bits_dir = os.path.dirname(pkg)                     # installed: the package is beside bits
+  if os.path.basename(bits_dir) == "src":
+    bits_dir = os.path.dirname(bits_dir)              # a checkout: src/bits
+  yield os.path.join(bits_dir, "runtime", "bin", "modulecmd")
+  yield shutil.which("modulecmd")
+  envml = shutil.which("envml")
+  if envml:
+    yield os.path.join(os.path.dirname(envml), "..", "libexec", "modulecmd-compat")
+  if shutil.which("brew"):                            # slow: only when nothing else is found
+    try:
+      p = subprocess.run(["brew", "--prefix", "modules"], capture_output=True, text=True, timeout=30)
+      if p.returncode == 0 and p.stdout.strip():
+        yield os.path.join(p.stdout.strip(), "libexec", "modulecmd-compat")
+    except (OSError, subprocess.TimeoutExpired):
+      pass
+
+
+def find_modulecmd():
+  """modulecmd as the launcher finds it, or None."""
+  return next((f for f in _modulecmd_candidates()
+               if f and os.path.isfile(f) and os.access(f, os.X_OK)), None)
+
+
+def check_environment_modules():
+  """modulecmd: the module commands (enter, load, setenv, ...) need it; a build and q do not."""
+  found = find_modulecmd()
+  if found:
+    return PASS, os.path.normpath(found)
+  return WARN, ("Environment Modules (modulecmd) not found: the module commands (bits enter, "
+                "load, setenv, ...) need it, a build and bits q do not; %s"
+                % install_hint("modulecmd"))
 
 
 def check_root():
@@ -228,6 +265,7 @@ def run_setup_checks(args):
     ("git", *_check_host_tool("git")),
     ("patch", *_check_host_tool("patch")),          # bits patches sources on the host, also for --docker
     ("C++ compiler", *check_compiler()),
+    ("Environment Modules", *check_environment_modules()),
   ]
   checks += check_container_engine()
   work_dir = getattr(args, "workDir", "sw") or "sw"

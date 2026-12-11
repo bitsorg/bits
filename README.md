@@ -48,8 +48,8 @@ pip install -e .
 
 bits needs Python 3.8+, git and patch (bits applies recipes' patches on this machine, also
 for a container build). `bits enter` and `bits load` also need
-[Environment Modules](https://modules.readthedocs.io/) (`modulecmd`), which `bits doctor`
-does not check. A build needs one of:
+[Environment Modules](https://modules.readthedocs.io/) (`modulecmd`); `bits doctor` says
+when it is missing. A build needs one of:
 
 - **docker or rootless podman** (recommended on Linux): bits builds in a builder image
   that has the compilers and system libraries. With podman and no `docker` command, add

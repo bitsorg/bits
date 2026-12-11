@@ -34,6 +34,37 @@ class ModulesTest(unittest.TestCase):
       self.assertEqual(ds.check_qrcode()[0], PASS)
 
 
+class EnvironmentModulesTest(unittest.TestCase):
+  def test_modulecmd_is_looked_for_as_the_launcher_does(self):
+    # NEGATIVE CONTROL: without the row, bits doctor says nothing and the first
+    # bits enter stops with "Environment Modules was not found".
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+      for name in ("modulecmd", "envml"):
+        os.makedirs(os.path.join(tmp, name, "bin"))
+      plain = os.path.join(tmp, "modulecmd", "bin", "modulecmd")
+      os.makedirs(os.path.join(tmp, "envml", "libexec"))
+      compat = os.path.join(tmp, "envml", "libexec", "modulecmd-compat")
+      for f in (plain, compat, os.path.join(tmp, "envml", "bin", "envml")):
+        with open(f, "w") as fh:
+          fh.write("#!/bin/sh\n")
+        os.chmod(f, 0o755)
+      empty = os.path.join(tmp, "empty")
+      os.makedirs(empty)
+      real_access = os.access
+      not_runtime = lambda p, m: not p.endswith("runtime/bin/modulecmd") and real_access(p, m)
+      for path, want in ((os.path.join(tmp, "modulecmd", "bin"), plain),
+                         (os.path.join(tmp, "envml", "bin"), compat), (empty, None)):
+        with patch.dict(os.environ, {"PATH": path}), \
+             patch("bits.commands.doctor.setup.os.access", side_effect=not_runtime):
+          got = ds.check_environment_modules()
+        if want:
+          self.assertEqual(got, (PASS, os.path.normpath(want)))
+    self.assertEqual(got[0], WARN)
+    self.assertIn("the module commands (bits enter, load, setenv, ...) need it", got[1])
+    self.assertIn("environment-modules", got[1])
+
+
 class HostToolsTest(unittest.TestCase):
   def test_patch_is_checked_and_a_missing_compiler_only_warns(self):
     with patch("bits.commands.doctor.setup._check_compiler", return_value=(FAIL, "no C++ compiler")):
@@ -46,6 +77,7 @@ class HostToolsTest(unittest.TestCase):
          patch("bits.commands.doctor.setup.check_read_store", return_value=(PASS, "")):
       names = [c[0] for c in ds.run_setup_checks(type("A", (), {})())]
     self.assertIn("patch", names)
+    self.assertIn("Environment Modules", names)
     self.assertIn("work directory", names)     # ./sw of the directory the tests run in
 
 

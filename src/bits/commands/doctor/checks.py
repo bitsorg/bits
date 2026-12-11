@@ -133,19 +133,23 @@ def system_info() -> None:
 # ── Runner environment checks ──────────────────────────────────────────────────
 
 # The system package of a host tool bits uses: (rpm-based, Debian-based) names.
-_HOST_PACKAGES = {"git": ("git", "git"), "patch": ("patch", "patch"), "c++": ("gcc-c++", "g++")}
+_HOST_PACKAGES = {"git": ("git", "git"), "patch": ("patch", "patch"), "c++": ("gcc-c++", "g++"),
+                  "modulecmd": ("environment-modules", "environment-modules")}
 
 
 def install_hint(tool: str) -> str:
-  """How to install the host tool *tool* (git, patch, c++) with this system's packages."""
+  """How to install the host tool *tool* (git, patch, c++, modulecmd) with this system's packages."""
   if sys.platform == "darwin":
+    if tool == "modulecmd":
+      return "install it with: brew install modules"
     return "install the Xcode Command Line Tools: xcode-select --install"
   rpm, deb = _HOST_PACKAGES.get(tool, (tool, tool))
   sudo = "sudo " if os.geteuid() else ""
   for manager, name in (("dnf", rpm), ("yum", rpm), ("zypper", rpm), ("apt-get", deb)):
     if shutil.which(manager):
       return "install it with: %s%s install %s" % (sudo, manager, name)
-  return "install %s with the system's package manager" % ("a C++ compiler" if tool == "c++" else tool)
+  return "install %s with the system's package manager" % (
+      {"c++": "a C++ compiler", "modulecmd": "environment-modules"}.get(tool, tool))
 
 
 def _check_host_tool(tool: str) -> Tuple[str, str]:

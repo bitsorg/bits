@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** `bits doctor` (setup mode) has an "Environment Modules" line: it looks for `modulecmd` as the module commands do (bits' own runtime, `PATH`, Environment Modules 4 or later), and is a WARN with the install command when there is none. The Tutorial and the README said that doctor did not check it, so the first `bits enter` was where a newcomer found out.
 - **[Fix]** `bits q` works without Environment Modules, as the reference says: it lists the install tree and never runs `modulecmd`, but the launcher stopped every module command with "Environment Modules was not found" before looking at which one it was. `enter`, `load`, `setenv` and the others still need it and say so.
 - **[Fix]** `bits rpm` takes `--defaults`, as `clean`, `prune`, `publish`, `import`, `certify` and `sign` do: with a platform as `-a`, the work dir's tree built with those defaults. A `bits use` profile with `--defaults` in `[common]` made every `bits rpm` stop with "unrecognized arguments: --defaults".
 - **[Fix]** `bits stats` reads the most recent `LOGS/*/bits_build_stats.json`, as the reference says. It read only `LOGS/<host architecture>/`, so a build made for `x86_64-el9-gcc14-opt` (the defaults qualify the architecture) gave "No resource stats found", or an older file of the host's architecture was reported instead. When there are several, it says which file it read.

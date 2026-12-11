@@ -1267,7 +1267,7 @@ bits doctor [options] PACKAGE ...            # recipe system-requirement check
 bits doctor --runner [options]               # runner environment validation
 ```
 
-**Setup mode** (no `PACKAGE`) checks the machine itself: the Python bits runs with and its modules (boto3 is required when a `b3://` store is given; qrcode, for the QR code `bits login` shows, is optional), running as root, git and `patch` (bits applies recipe patches on the host, also for `--docker` builds), a C++ compiler (WARN when missing: only a build on this machine needs one), the container engine (`--container-engine`, else `docker`; for rootless podman: delegated cgroup controllers, `/etc/subuid`/`/etc/subgid` ranges, storage not on AFS/NFS, SELinux), the work directory (WARN when it does not exist: `bits doctor` does not create it, a build does; FAIL when it is not a directory or cannot be written), disk space, and each `--remote-store`/`--write-store` (reachability; for `b3://`, credentials and bucket access; for `s3://`, s3cmd and `~/.s3cfg`). Each check is PASS / WARN / FAIL / SKIP with a one-line fix; any FAIL gives exit code 1. `--json` is supported. A missing git, patch or compiler is named with its install command (`dnf`, `yum`, `zypper` or `apt-get`; on macOS `xcode-select --install`). The fix for a missing Python module fits how bits was installed: `pipx reinstall build-bits`, `uv tool upgrade --reinstall build-bits`, the virtual environment's `python -m pip install`, or `python3 -m pip install --user`; for a Python the system manages (pip refuses to install into it, PEP 668), the module's system package (e.g. `apt install python3-qrcode`), or bits with pipx or in a virtual environment. bits says the same when a module it needs at startup is missing, before any command runs.
+**Setup mode** (no `PACKAGE`) checks the machine itself: the Python bits runs with and its modules (boto3 is required when a `b3://` store is given; qrcode, for the QR code `bits login` shows, is optional), running as root, git and `patch` (bits applies recipe patches on the host, also for `--docker` builds), a C++ compiler (WARN when missing: only a build on this machine needs one), Environment Modules (`modulecmd`, looked for as the module commands look for it; WARN when missing: `bits enter`, `load` and `setenv` need it, a build and `bits q` do not), the container engine (`--container-engine`, else `docker`; for rootless podman: delegated cgroup controllers, `/etc/subuid`/`/etc/subgid` ranges, storage not on AFS/NFS, SELinux), the work directory (WARN when it does not exist: `bits doctor` does not create it, a build does; FAIL when it is not a directory or cannot be written), disk space, and each `--remote-store`/`--write-store` (reachability; for `b3://`, credentials and bucket access; for `s3://`, s3cmd and `~/.s3cfg`). Each check is PASS / WARN / FAIL / SKIP with a one-line fix; any FAIL gives exit code 1. `--json` is supported. A missing git, patch or compiler is named with its install command (`dnf`, `yum`, `zypper` or `apt-get`; on macOS `xcode-select --install`). The fix for a missing Python module fits how bits was installed: `pipx reinstall build-bits`, `uv tool upgrade --reinstall build-bits`, the virtual environment's `python -m pip install`, or `python3 -m pip install --user`; for a Python the system manages (pip refuses to install into it, PEP 668), the module's system package (e.g. `apt install python3-qrcode`), or bits with pipx or in a virtual environment. bits says the same when a module it needs at startup is missing, before any command runs.
 
 **Recipe-check mode** (with `PACKAGE`) evaluates each package's `system_requirement` and `prefer_system` snippets in the dependency tree and reports which packages can be satisfied by the host and which will be built by bits. The `PACKAGE` positional argument is required in this mode. A work directory that does not exist is a warning (builds made in another directory are not seen); the provider repositories are then cloned into it. One that is not a directory or cannot be written is an error (exit code 1).
 
@@ -3980,13 +3980,14 @@ More on these variables:
 
 ### `modulecmd` discovery
 
-The `bits` script locates `modulecmd` by trying three paths in order:
+The `bits` script locates `modulecmd` by trying these paths in order:
 
-1. `modulecmd` on `$PATH` — Environment Modules v3.
-2. `$(dirname $(which envml))/../libexec/modulecmd-compat` — Environment Modules v4+.
-3. `$(brew --prefix modules)/libexec/modulecmd-compat` — Homebrew on macOS.
+1. `runtime/bin/modulecmd` beside the `bits` script — an install that brings its own runtime (the CVMFS one).
+2. `modulecmd` on `$PATH` — Environment Modules v3.
+3. `$(dirname $(which envml))/../libexec/modulecmd-compat` — Environment Modules v4+.
+4. `$(brew --prefix modules)/libexec/modulecmd-compat` — Homebrew on macOS.
 
-If none is executable, bits prints an install hint and exits with an error.
+If none is executable, the module commands print an install hint and exit with an error; `bits q` does not run `modulecmd` and works without it. `bits doctor` looks for it the same way.
 
 ---
 
