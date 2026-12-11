@@ -17,7 +17,12 @@ Practical recipes for common bits tasks. Each entry is self-contained; refer to 
 
 ### Build a complete stack from scratch
 
+bits builds from a community recipe repository: check yours out and run bits inside it.
+The recipes below assume you are there (a `bits build` elsewhere stops with "No recipe
+repository in ...").
+
 ```bash
+bits init stacks.bits && cd stacks.bits   # or: git clone <your community's repository> && cd it
 bits doctor ROOT            # verify system requirements first
 bits build ROOT             # build everything
 bits enter ROOT/latest      # drop into the built environment
@@ -97,7 +102,7 @@ bits build --parallel 4 \
            my_large_stack
 ```
 
-The `--parallel` scheduler also overlaps uploads with downstream builds.
+With `--parallel` a package's upload runs while other, independent packages build; the packages that depend on it start after it.
 
 **Parallel source downloads** — fetch multiple source archives concurrently within each package:
 
@@ -119,7 +124,7 @@ bits build --jobs 8 my_stack
 bits build --parallel 4 --resources my_resources.json my_stack
 ```
 
-Where `my_resources.json` has the format of the build statistics a monitored run writes to `sw/LOGS/<arch>/bits_build_stats.json`: `cpu` is about 100 per core, `rss` is in bytes, `time` is in seconds, `resources` is the machine total and `defaults` applies to packages not listed. Package names are matched case-insensitively. `--auto-resources` reuses a previous run's statistics instead of a file you write. The example is for a 16-core, 64 GiB machine:
+Where `my_resources.json` has the format of the build statistics a `--parallel` build (resource monitoring is on by default there) writes to `sw/LOGS/<arch>/bits_build_stats.json`: `cpu` is about 100 per core, `rss` is in bytes, `time` is in seconds, `resources` is the machine total and `defaults` applies to packages not listed. Package names are matched case-insensitively. `--auto-resources` reuses a previous run's statistics instead of a file you write. The example is for a 16-core, 64 GiB machine:
 
 ```json
 {
@@ -397,7 +402,7 @@ build_requires:
 ---
 ```
 
-The optional `:matcher` suffix is the same architecture / `defaults=` condition used for conditional dependencies, so a pin can be made arch- or profile-specific. Only **one** version pin per dependency is allowed across the whole graph — two recipes pinning the same package to different versions is a fatal error. For most cases prefer the defaults `overrides:` block above; the in-recipe pin is handy when the constraint logically belongs to the consuming package.
+The optional `:matcher` suffix is the same architecture / `defaults=` condition used for conditional dependencies, so a pin can be made arch- or profile-specific. Only **one** version pin per dependency is allowed across the whole graph — two recipes pinning the same package to different versions is a fatal error. It is also fatal when the pinned package was already resolved, with another version, before the recipe carrying the pin was read (for example because an earlier package requires it): build the pinning package first, or pin with `overrides:`. For most cases prefer the defaults `overrides:` block above; the in-recipe pin is handy when the constraint logically belongs to the consuming package.
 
 ### Pin the repository-provider (recipe-repo) version
 
@@ -458,7 +463,7 @@ BITS_PATH=myorg bits build MyPackage
 Or record it for this directory (`--search-path` is the flag form of `BITS_PATH`; an exported `BITS_PATH` takes precedence):
 
 ```bash
-bits use build --search-path myorg
+bits use build --search-path myorg   # replaces what was saved for build: give all its options at once
 ```
 
 Useful for building private packages that depend on public recipes without modifying the main recipe repository. Because the main recipe directory is searched first, a recipe it already has (e.g. `gcc`) is not replaced this way; a defaults `overrides:` block can change its fields (`version`, `tag`, `source`, …) but not its build script.
@@ -471,7 +476,7 @@ First, compute and write checksums for all sources:
 bits build --write-checksums MyPackage
 ```
 
-This creates or updates `checksums/mypackage.checksum` (lower-case package name) in the recipe directory. To record a whole recipe repository without building, run `bits checksums -c lcg.bits --write` (and `bits checksums -c stacks.bits --write --defaults all --recipes lcg.bits` for a repository of defaults profiles, for the sources their overrides introduce). Then enforce them on all future builds:
+This creates or updates `checksums/mypackage.checksum` (lower-case package name) in the recipe directory, for the packages this run builds from source: one already installed, or taken from a store, is not recorded. To record a whole recipe repository without building, run `bits checksums -c lcg.bits --write` (and `bits checksums -c stacks.bits --write --defaults all --recipes lcg.bits` for a repository of defaults profiles, for the sources their overrides introduce). Then enforce them on all future builds:
 
 ```bash
 bits build --enforce-checksums MyPackage
@@ -515,6 +520,17 @@ bits build --remote-store b3://mybucket/bits-cache::rw ROOT
 bits build --remote-store b3://mybucket/bits-cache ROOT
 ```
 
+Reuse from a store is signed by default: a tarball fetched from it is reused only when a
+signed manifest of the store vouches for it, and otherwise rebuilt ("no signed manifest
+found in the store"). For a bucket of your own either sign its manifest (`bits build
+--sign-manifest KEY.pem`, or `bits sign`, with the public key in a directory named by
+`$BITS_TRUST_KEYS`), or turn the gate off with `--no-require-signed-reuse` (or `system:
+require_signed_reuse: false` in the defaults), accepting that anyone who can write to the
+bucket can run code on the build host. This holds for the two recipes below as well.
+
+The bucket is looked for at the site's S3 endpoint (CERN S3 with the shipped
+configuration); for another provider add `--s3-endpoint URL` or set `S3_ENDPOINT_URL`.
+
 See [§21 Remote binary store backends](REFERENCE.md#21-remote-binary-store-backends) for the full list of backends (HTTP, S3 via s3cmd, S3-compatible via boto3, rsync or a local path; reuse from CVMFS is `--reuse-from`) and detailed CI/CD patterns.
 
 ### CI/CD: build and publish only on the main branch
@@ -549,8 +565,9 @@ Nothing is submitted without `--cdash`. Each failed package's log (its last 16 M
 ### Evict old packages to free disk space
 
 ```bash
-# Evict packages not used in the last 14 days
-bits prune --max-age 14
+# Evict packages not used in the last 14 days, of every platform's tree
+# (without --all-architectures only this machine's platform, e.g. x86_64-el9, not x86_64-el9-gcc14-opt)
+bits prune --all-architectures --max-age 14
 
 # Free space until at least 50 GiB is available, removing the packages used longest ago first,
 # of every platform on the host; never those used in the last 2 days (--keep-recent)
@@ -572,7 +589,7 @@ bits verify --from-manifest alice-o2-20260411.json \
             --cvmfs-root /cvmfs/alice.cern.ch
 ```
 
-`bits verify` recomputes the SHA-256 of each package tarball in the store under `--cvmfs-root` (then `--work-dir`) and compares it with the manifest; each provider's recorded commit is compared with its local checkout, when there is one. A mismatch is reported as FAIL (exit code 1) and a missing tarball as MISS (exit code 2); running it on a machine of a different architecture than the manifest's is also a FAIL. The manifest is written automatically during `bits build` to `$WORK_DIR/MANIFESTS/`. See [§23 bits verify](REFERENCE.md#23-bits-verify--deployment-verification) for full options.
+`bits verify` recomputes the SHA-256 of each package tarball in a store layout under `--cvmfs-root` (`<root>/TARS/<arch>/store/<h2>/<hash>/`, then the same under `--work-dir`) and compares it with the manifest; it does not read the unpacked packages of a CVMFS repository, which holds no `TARS/` tree, so give `--cvmfs-root` a path that does (packages with no tarball there are MISS); each provider's recorded commit is compared with its local checkout, when there is one. A mismatch is reported as FAIL (exit code 1) and a missing tarball as MISS (exit code 2); running it on a machine of a different architecture than the manifest's is also a FAIL. The manifest is written automatically during `bits build` to `$WORK_DIR/MANIFESTS/`. See [§23 bits verify](REFERENCE.md#23-bits-verify--deployment-verification) for full options.
 
 ---
 
@@ -593,7 +610,7 @@ Run() {
 }
 ```
 
-After sourcing the recipe, `build_template.sh` calls `Run "$@"`; a recipe without `Run()` gets a do-nothing default.
+After sourcing the recipe, `build_template.sh` calls `Run "$@"`; a recipe without `Run()` gets a do-nothing default. Such a recipe must also write its modulefile to `$INSTALLROOT/etc/modulefiles/$PKGNAME`: without it `bits enter`, `bits load` and `bits q` do not see the package (other packages can still build against it). bits-recipe-tools writes it in its `MakeModule` step.
 
 ### How bits-recipe-tools works
 
@@ -604,7 +621,7 @@ After sourcing the recipe, `build_template.sh` calls `Run "$@"`; a recipe withou
 | `Prepare()` | Copies the source into a private build directory (the shared source tree is never modified). |
 | `Configure()` | Runs `cmake` (or `./configure`) with standard flags. |
 | `Make()` | Runs `make -j$JOBS` (or `cmake --build`). |
-| `UnitTest()` | Does nothing. |
+| `UnitTest()` | Does nothing; with `bits build --run-tests`, CMakeRecipe runs `ctest` for the top package. |
 | `MakeInstall()` | Runs `make install` (or `cmake --install`). |
 | `MakeModule()` | Writes the modulefile (see `MODULE_OPTIONS` below). |
 | `PostInstall()` | Does nothing; override it for post-install fixups. |
@@ -682,10 +699,10 @@ build_requires:
 . $(bits-include AutoToolsRecipe)
 MODULE_OPTIONS="--bin --lib --root"
 
-# Default Configure() runs ./autogen.sh (if present), then ./configure --prefix="$INSTALLROOT",
+# Default Configure() runs ./autogen.sh only when there is no configure (and an autogen.sh), then ./configure --prefix="$INSTALLROOT",
 # in the private copy of the source. Override to add custom options.
 Configure() {
-  if [ -f autogen.sh ]; then ./autogen.sh || return 1; fi
+  if [ ! -f configure ] && [ -f autogen.sh ]; then ./autogen.sh || return 1; fi
   ./configure \
     --prefix="$INSTALLROOT" \
     --enable-shared \
