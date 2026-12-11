@@ -799,6 +799,27 @@ MIGRATIONS = [
     [
         "ALTER TABLE schedules ADD COLUMN replace_on_conflict TEXT NOT NULL DEFAULT ''",
     ],
+    # 41: chains (chains.py): community schedules combined into steps that follow
+    # each other, cell by cell. A chain's versions are never changed, only added.
+    [
+        """CREATE TABLE chains (
+            id          INTEGER PRIMARY KEY,
+            name        TEXT NOT NULL,
+            created_by  TEXT NOT NULL,
+            created_ms  INTEGER NOT NULL,
+            deleted_ms  INTEGER NOT NULL DEFAULT 0
+        )""",
+        "CREATE UNIQUE INDEX chains_name ON chains (name COLLATE NOCASE) WHERE deleted_ms = 0",
+        """CREATE TABLE chain_versions (
+            chain_id       INTEGER NOT NULL REFERENCES chains(id),
+            version        INTEGER NOT NULL,
+            steps          TEXT NOT NULL,
+            content_sha256 TEXT NOT NULL,
+            created_by     TEXT NOT NULL,
+            created_ms     INTEGER NOT NULL,
+            PRIMARY KEY (chain_id, version)
+        )""",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -1,0 +1,197 @@
+# SPDX-FileCopyrightText: 2026 CERN
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Chains, for the overall admins: steps, each building cells (platform + variant)
+of a community schedule after the steps before it on the same cells. Steps are kept
+as versions, only ever added; each change is an event naming the communities acted for.
+"""
+
+import hashlib
+import json
+import re
+
+from . import db, events, schedules
+
+_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9 ._+()-]{0,98}[A-Za-z0-9._+()-])?", re.ASCII)
+_STEP = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", re.ASCII)
+CONDITIONS = ("succeeded", "published", "cvmfs")
+MAX_STEPS = 32
+
+
+class Invalid(ValueError):
+  """Steps that cannot be stored: why, for the person editing them."""
+
+
+class Conflict(Exception):
+  """A newer version was saved since the one the change was made to."""
+
+
+def check(conn, p):
+  """The steps to store from the request *p* (a list), or Invalid. Steps keep
+  their order; cells and dependencies are sorted."""
+  if not isinstance(p, list) or not 1 <= len(p) <= MAX_STEPS:
+    raise Invalid("steps: a list of 1-%d steps" % MAX_STEPS)
+  steps, cells, found = [], {}, {}
+  for i, q in enumerate(p):
+    where = "step %d" % (i + 1)
+    if not isinstance(q, dict) or set(q) - {"name", "schedule", "cells", "after"}:
+      raise Invalid("%s: an object with name, schedule, cells and after" % where)
+    name = q.get("name")
+    if not isinstance(name, str) or not _STEP.fullmatch(name):
+      raise Invalid("%s: name: 1-64 letters, digits and ._-" % where)
+    if name in cells:
+      raise Invalid("%s: name: %r is already a step" % (where, name))
+    sid = q.get("schedule")
+    ok = isinstance(sid, int) and not isinstance(sid, bool) and 0 < sid < 2 ** 63
+    s = schedules.get(conn, sid) if ok else None
+    if s is None:
+      raise Invalid("%s: schedule: %r is not a schedule" % (name, sid))
+    builds = {schedules.cell_key(*c) for c in schedules.cells(s)}
+    want = q.get("cells")
+    if want is None:
+      want = sorted(builds)
+    if (not isinstance(want, list) or not want or not all(isinstance(c, str) for c in want)
+            or len(set(want)) != len(want)):
+      raise Invalid("%s: cells: a list of different cells of the schedule" % name)
+    if set(want) - builds:
+      raise Invalid("%s: cells: %s not built by schedule %r"
+                    % (name, ", ".join(sorted(set(want) - builds)), s["name"]))
+    after = q.get("after", [])
+    if not isinstance(after, list) or not all(
+            isinstance(a, dict) and set(a) == {"step", "when"} for a in after):
+      raise Invalid("%s: after: a list of {step, when}" % name)
+    for a in after:
+      if a["when"] not in CONDITIONS:
+        raise Invalid("%s: after: when is one of %s" % (name, ", ".join(CONDITIONS)))
+      if not isinstance(a["step"], str):
+        raise Invalid("%s: after: step: a step's name" % name)
+    if len({a["step"] for a in after}) != len(after):
+      raise Invalid("%s: after: each step once" % name)
+    cells[name], found[name] = set(want), s
+    steps.append({"name": name, "schedule": sid, "cells": sorted(want),
+                  "after": sorted((dict(a) for a in after), key=lambda a: a["step"])})
+
+  # A dependency names a step of the chain that builds every cell of this one.
+  for st in steps:
+    for a in st["after"]:
+      if a["step"] not in cells or a["step"] == st["name"]:
+        raise Invalid("%s: after: %r is not another step" % (st["name"], a["step"]))
+      missing = cells[st["name"]] - cells[a["step"]]
+      if missing:
+        raise Invalid("%s: after %s: %s not built by %s" % (
+            st["name"], a["step"], ", ".join(sorted(missing)), a["step"]))
+      if a["when"] == "cvmfs" and not found[a["step"]]["cvmfs"]:
+        raise Invalid("%s: after %s: cvmfs, but schedule %r does not publish to CVMFS" % (
+            st["name"], a["step"], found[a["step"]]["name"]))
+  _no_cycle(steps)
+  return steps
+
+
+def _no_cycle(steps):
+  before = {st["name"]: [a["step"] for a in st["after"]] for st in steps}
+  done, path = set(), []
+
+  def visit(name):
+    if name in path:
+      raise Invalid("after: a cycle: %s" % " after ".join(path[path.index(name):] + [name]))
+    if name not in done:
+      path.append(name)
+      for b in before[name]:
+        visit(b)
+      path.pop()
+      done.add(name)
+  for name in before:
+    visit(name)
+
+
+def content_sha256(steps):
+  text = json.dumps(steps, sort_keys=True, separators=(",", ":"))
+  return hashlib.sha256(text.encode()).hexdigest()
+
+
+def communities(conn, steps):
+  """The communities whose schedules *steps* use (a deleted schedule's too)."""
+  ids = sorted({st["schedule"] for st in steps})
+  rows = conn.execute("SELECT DISTINCT community FROM schedules WHERE id IN (%s)"
+                      % ",".join("?" * len(ids)), ids)
+  return sorted(r["community"] for r in rows)
+
+
+# --- the rows -------------------------------------------------------------------
+
+def get(conn, cid):
+  """A chain with its latest version, or None."""
+  r = conn.execute("SELECT * FROM chains WHERE id = ? AND deleted_ms = 0", (int(cid),)).fetchone()
+  if r is None:
+    return None
+  return dict(r, latest=version(conn, cid))
+
+
+def version(conn, cid, n=None):
+  """Version *n* of a chain (None: the latest), or None."""
+  q, args = "SELECT * FROM chain_versions WHERE chain_id = ?", [int(cid)]
+  if n is not None:
+    q, args = q + " AND version = ?", args + [int(n)]
+  r = conn.execute(q + " ORDER BY version DESC LIMIT 1", args).fetchone()
+  return dict(r, steps=json.loads(r["steps"])) if r else None
+
+
+def listing(conn):
+  return [get(conn, r["id"]) for r in
+          conn.execute("SELECT id FROM chains WHERE deleted_ms = 0 ORDER BY name COLLATE NOCASE, id")]
+
+
+def _add_version(conn, cid, n, steps, user):
+  conn.execute("INSERT INTO chain_versions (chain_id, version, steps, content_sha256, created_by,"
+               " created_ms) VALUES (?, ?, ?, ?, ?, ?)",
+               (cid, n, json.dumps(steps), content_sha256(steps), user, db.now_ms()))
+  events.append(conn, "chain.version_saved", "chain:%d" % cid, events.Actor("person", user),
+                {"version": n, "steps": steps, "for_communities": communities(conn, steps)})
+
+
+def create(conn, name, p, user):
+  """A new chain with the steps of the request *p* as its version 1."""
+  if not isinstance(name, str) or not _NAME.fullmatch(name):
+    raise Invalid("name: 1-100 letters, digits, spaces and ._+()-, not ending in a space")
+  with db.transaction(conn):              # checked here: a schedule may change meanwhile
+    steps = check(conn, p)
+    if conn.execute("SELECT 1 FROM chains WHERE name = ? COLLATE NOCASE AND deleted_ms = 0",
+                    (name,)).fetchone():
+      raise Invalid("name: there is a chain %r already" % name)
+    cid = conn.execute("INSERT INTO chains (name, created_by, created_ms) VALUES (?, ?, ?)",
+                       (name, user, db.now_ms())).lastrowid
+    events.append(conn, "chain.created", "chain:%d" % cid, events.Actor("person", user),
+                  {"name": name, "for_communities": communities(conn, steps)})
+    _add_version(conn, cid, 1, steps, user)
+  return get(conn, cid)
+
+
+def save(conn, cid, p, user, based_on):
+  """Add the steps of the request *p* as the chain's next version; Conflict when
+  *based_on* is no longer its latest, Invalid when unchanged. None: no chain."""
+  if isinstance(based_on, bool) or not isinstance(based_on, int):
+    raise Invalid("based_on: the version the change is made to")
+  with db.transaction(conn):
+    ch = get(conn, cid)
+    if ch is None:
+      return None
+    steps = check(conn, p)
+    latest = ch["latest"]
+    if based_on != latest["version"]:
+      raise Conflict("a version %d was saved since version %d" % (latest["version"], based_on))
+    if content_sha256(steps) == latest["content_sha256"]:
+      raise Invalid("steps: the same as version %d" % latest["version"])
+    _add_version(conn, ch["id"], latest["version"] + 1, steps, user)
+  return get(conn, cid)
+
+
+def delete(conn, cid, user):
+  """Gone from the list; its versions stay. False when there is none."""
+  with db.transaction(conn):
+    ch = get(conn, cid)
+    if ch is None:
+      return False
+    conn.execute("UPDATE chains SET deleted_ms = ? WHERE id = ?", (db.now_ms(), ch["id"]))
+    events.append(conn, "chain.deleted", "chain:%d" % ch["id"], events.Actor("person", user),
+                  {"name": ch["name"], "version": ch["latest"]["version"],
+                   "for_communities": communities(conn, ch["latest"]["steps"])})
+  return True
