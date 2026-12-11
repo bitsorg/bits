@@ -12,7 +12,7 @@ from bits.errors import BitsError
 from bits.scm.git import git, Git
 from bits.log import banner, debug, die_on_error, error, info, warning
 from bits.recipes.defaults import (
-    parse_defaults, read_defaults_with_variables, validate_defaults, incompatible_flavor_defaults)
+    parse_defaults, read_defaults, validate_defaults, incompatible_flavor_defaults)
 from bits.recipes.packages import get_package_list
 from bits.build.workarea import update_reference_repo_spec
 from bits.commands.shared_options import add_dry_run_help
@@ -237,6 +237,16 @@ def _checkout_group_repo(args, group):
          group, dest, dest, dest)
 
 
+def _branch_of(directory):
+  """The branch checked out in *directory*: "" for none, or outside a repository."""
+  try:
+    err, out = Git().exec(("symbolic-ref", "-q", "--short", "HEAD"), directory=directory,
+                          check=False)
+  except OSError:
+    return ""
+  return out.strip() if err == 0 else ""
+
+
 def bits_init(args):
   if args.pkgname is None:
     raise ValueError("bits_init: args.pkgname must not be None")
@@ -293,38 +303,36 @@ def bits_init(args):
   # Use standard functions supporting overrides and taps. Ignore all disables
   # and system packages as they are irrelevant in this context
   specs = {}
-  defaults_reader = lambda: read_defaults_with_variables(
-    args.configDir, args.defaults, lambda msg: error("%s", msg), args.architecture,
-    getattr(args, "flavours", None))
+  # The defaults as bits build reads them: the release is the recipes' branch
+  # unless set, and it names the branch of the providers (#179).
+  from bits.build.run import providers_and_defaults, resolve_defaults_variables
+  branch = _branch_of(args.configDir)
+
+  def defaults_reader():
+    meta, body = read_defaults(args.configDir, args.defaults,
+                               lambda msg: error("%s", msg), args.architecture)
+    resolve_defaults_variables(meta, args, branch)
+    return meta, body
   (err, overrides, taps, _defaults_meta) = parse_defaults([], defaults_reader, debug)
 
-  # Native (provider) mode: make recipes in repository-providers reachable so a
-  # package living in a *required* provider repo (e.g. ROOT in alidist.bits,
-  # required by alice.bits) can be found and developed side-by-side. The configDir
-  # is the checked-out group (e.g. alice.bits); we seed provider discovery with
-  # that group's own registry `requires`, since those repos aren't dependencies of
-  # the package being developed. Best-effort — a registry hiccup must not block a
-  # dev checkout, and aliBuild's legacy path (no registry) is unaffected.
+  # Native (provider) mode: the providers as bits build clones them, at the
+  # branches the defaults' overrides name, so that a package of a required
+  # repository (Python of lcg.bits, for stacks.bits) is found at the release's
+  # version. Discovery is seeded with the group's own registry `requires`, which
+  # are not dependencies of the package. Best-effort: a registry hiccup must not
+  # block a checkout, and aliBuild's legacy path (no registry) is unaffected.
   if getattr(args, "bits_providers", None):
     try:
-      from bits.recipes.repo_provider import (
-        load_always_on_providers, fetch_repo_providers_iteratively,
-        resolve_registry_repo)
+      from bits.recipes.repo_provider import resolve_registry_repo
       _wd = getattr(args, "workDir", "sw")
-      load_always_on_providers(
-        config_dir=args.configDir, work_dir=_wd,
-        reference_sources=args.referenceSources,
-        fetch_repos=getattr(args, "fetchRepos", True),
-        bits_providers=args.bits_providers, taps=taps)
       _group = os.path.basename(os.path.normpath(args.configDir))
       _reg = (resolve_registry_repo(args, _group, _wd, quiet=True)
               if _group.endswith(".bits") else None)
-      _seed = list((_reg or {}).get("requires", []))
-      fetch_repo_providers_iteratively(
-        packages=[p["name"] for p in pkgs] + _seed, config_dir=args.configDir,
-        work_dir=_wd, reference_sources=args.referenceSources,
-        fetch_repos=getattr(args, "fetchRepos", True), taps=taps,
-        default_vars=_defaults_meta.get("variables"))
+      args._bootstrap_provider_requires = list((_reg or {}).get("requires", []))
+      args.disable = []
+      overrides, taps, _defaults_meta, _, _ = providers_and_defaults(
+        args, [p["name"] for p in pkgs], _wd, defaults_reader, [], overrides, taps,
+        _defaults_meta, parse=parse_defaults)
     except Exception as _e:  # pylint: disable=broad-except
       debug("init: provider loading skipped (%r)", _e)
 

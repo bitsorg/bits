@@ -92,8 +92,8 @@ class InitTestCase(unittest.TestCase):
     @patch("bits.commands.init.path")
     @patch("bits.commands.init.get_package_list")
     @patch("bits.commands.init.parse_defaults")
-    @patch("bits.recipes.repo_provider.fetch_repo_providers_iteratively")
-    @patch("bits.recipes.repo_provider.load_always_on_providers")
+    @patch("bits.build.run.fetch_repo_providers_iteratively")
+    @patch("bits.build.run.load_always_on_providers")
     @patch("bits.recipes.repo_provider.resolve_registry_repo")
     def test_package_init_seeds_group_requires(self, mock_resolve, mock_always, mock_fetch,
                                                mock_parsedefaults, mock_getpkglist,
@@ -153,7 +153,7 @@ class InitTestCase(unittest.TestCase):
     @patch("bits.commands.init.git")
     @patch("bits.commands.init.update_reference_repo_spec")
     @patch("bits.recipes.reader.open")
-    @patch("bits.commands.init.read_defaults_with_variables")
+    @patch("bits.commands.init.read_defaults")
     def test_doRealInit(self, mock_read_defaults, mock_open, mock_update_reference, mock_git, mock_os, mock_exists, mock_path,  mock_info, mock_banner) -> None:
       fake_dist = {"repo": "alisw/alidist", "ver": "master"}
       mock_open.side_effect = lambda x: {
@@ -219,7 +219,7 @@ class CloneTagTest(unittest.TestCase):
              patch("bits.commands.init.git", return_value="") as mock_git, \
              patch("bits.commands.init.update_reference_repo_spec"), \
              patch("bits.recipes.reader.open", side_effect=lambda x: StringIO(files[x])), \
-             patch("bits.commands.init.read_defaults_with_variables", return_value=(meta, "")), \
+             patch("bits.commands.init.read_defaults", return_value=(meta, "")), \
              patch("bits.commands.init.banner"), patch("bits.commands.init.warning"):
             mock_path.exists.side_effect = lambda x: x == "/r"
             mock_path.join.side_effect = path.join
@@ -244,6 +244,49 @@ class CloneTagTest(unittest.TestCase):
     def test_a_version_given_wins(self):
         self.assertEqual(self._cloned(self.RECIPE % ("3.13.1", '"v%(version)s"'),
                                       pkgname="Python@mine"), "mine")
+
+
+class ProvidersAsBuildTest(unittest.TestCase):
+    """bits init PACKAGE loads the providers at the branches bits build would (#179)."""
+
+    DEFAULTS = ("package: defaults-release\nversion: v1\n"
+                "variables:\n  release:\n    value: main\n    export: false\n"
+                "  lcg_branch:\n    value: \"%(release)s\"\n    export: false\n"
+                "requires:\n  - lcg.bits\n"
+                "overrides:\n  lcg.bits:\n    tag: \"%(lcg_branch)s\"\n---\n")
+
+    def _fetched(self, branch, **more):
+        """What provider discovery was given, for recipes checked out on *branch*."""
+        import subprocess
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        recipes = os.path.join(tmp, "stacks.bits")
+        os.mkdir(recipes)
+        with open(os.path.join(recipes, "defaults-release.sh"), "w") as fh:
+            fh.write(self.DEFAULTS)
+        subprocess.run(["git", "init", "-q", "-b", branch, recipes], check=True)
+        args = Namespace(pkgname="Python", configDir=recipes, bits_providers="https://example/p",
+                         dist={"repo": "x/y", "ver": ""}, develPrefix=tmp,
+                         referenceSources=os.path.join(tmp, "sw", "MIRROR"),
+                         workDir=os.path.join(tmp, "sw"), defaults=["release"],
+                         architecture="x86_64-el9", dryRun=False, fetchRepos=False, **more)
+        with patch("bits.build.run.fetch_repo_providers_iteratively", return_value={}) as fetch, \
+             patch("bits.build.run.load_always_on_providers", return_value={}), \
+             patch("bits.recipes.repo_provider.resolve_registry_repo", return_value=None), \
+             patch("bits.commands.init.get_package_list", side_effect=SystemExit(0)), \
+             patch("bits.commands.init.warning"):
+            with self.assertRaises(SystemExit):
+                bits_init(args)
+        return fetch.call_args.kwargs
+
+    def test_the_overrides_and_the_recipes_branch_reach_discovery(self):
+        got = self._fetched("LCG_110")
+        self.assertEqual(got["overrides"]["lcg.bits"]["tag"], "%(lcg_branch)s")
+        self.assertEqual(got["default_vars"]["release"], "LCG_110")
+        self.assertIn("lcg.bits", got["packages"])
+
+    def test_on_the_trunk_the_release_is_main(self):
+        self.assertEqual(self._fetched("main")["default_vars"]["release"], "main")
 
 
 def _cfg_args(**kwargs):
