@@ -1078,12 +1078,13 @@ fi
 _bt_mark archdetect         # arch autodetect (python spawn only when needed)
 [[ -z "$ARCHITECTURE" ]] && { usageError "cannot detect the architecture: give it with -a ARCH"; false; }
 
-# Look for modulecmd (v3) or modulecmd-compat (>= v4): bits' own runtime first
+# Look for modulecmd (v3) or modulecmd-compat (>= v4): bits' own runtime first.
+# q lists the install tree and never runs it, so it does not need one.
 MODULECMD="$BITSDIR/runtime/bin/modulecmd"
 [[ -x "$MODULECMD" ]] || MODULECMD=$(command -v modulecmd 2> /dev/null || true)
 [[ -x "$MODULECMD" ]] || MODULECMD="$(dirname $(command -v envml 2> /dev/null || true) 2> /dev/null || true)/../libexec/modulecmd-compat"
 [[ -x "$MODULECMD" ]] || MODULECMD="$(brew --prefix modules 2> /dev/null || true)/libexec/modulecmd-compat"
-[[ -x "$MODULECMD" ]] || { installHint; false; }
+[[ -x "$MODULECMD" || $ACTION == q || $ACTION == query ]] || { installHint; false; }
 
 if [[ -z "$NO_WORK_DIR" && -d "${WORK_DIR}/MODULES/${ARCHITECTURE}" ]]; then
   touch "${WORK_DIR}/MODULES/${ARCHITECTURE}/.testwrite" 2> /dev/null || NO_REFRESH=1

@@ -317,5 +317,43 @@ class CvmfsModulesTest(unittest.TestCase):
     r = self._bits("q")
     self.assertEqual((r.stdout.split(), r.stderr), (["A/1-1"], ""))
 
+
+class WithoutModulecmdTest(unittest.TestCase):
+  """bits q reads the install tree only: it works where Environment Modules is missing."""
+  def setUp(self):
+    self.tmp = os.path.realpath(tempfile.mkdtemp())
+    self.addCleanup(shutil.rmtree, self.tmp, True)
+    inst = os.path.join(self.tmp, "inst")
+    os.makedirs(inst)
+    for f in ("bits", "bitsBuild"):
+      shutil.copy2(os.path.join(ROOT, f), inst)
+    self.bits = os.path.join(inst, "bits")
+    self.work = os.path.join(self.tmp, "work")
+    _write(os.path.join(self.work, "sw", ARCH, "A", "1-1", "etc", "modulefiles", "A"),
+           _modulefile("A", "1-1"))
+    # A PATH with no modulecmd, envml or brew: bash and coreutils only.
+    self.bin = os.path.join(self.tmp, "bin")
+    os.makedirs(self.bin)
+    for tool in ("bash", "env", "uname", "sort", "grep", "sed", "cat", "dirname", "basename",
+                 "readlink", "ls", "find", "head", "tr", "cut", "touch", "rm", "mkdir", "awk"):
+      where = shutil.which(tool)
+      if where:
+        os.symlink(where, os.path.join(self.bin, tool))
+
+  def _bits(self, *args):
+    return subprocess.run([self.bits, "-a", ARCH] + list(args), cwd=self.work,
+                          env={"HOME": self.tmp, "PATH": self.bin}, capture_output=True, text=True)
+
+  def test_q_lists_without_modulecmd(self):
+    # NEGATIVE CONTROL: with the launcher's check for every module command, this is
+    # "Environment Modules was not found on your system." and exit 1.
+    r = self._bits("q")
+    self.assertEqual((r.returncode, r.stdout.split()), (0, ["A/1-1"]), r.stderr)
+
+  def test_a_command_that_runs_it_still_says_what_to_install(self):
+    r = self._bits("load", "A/1-1")
+    self.assertEqual(r.returncode, 1)
+    self.assertIn("Environment Modules was not found", r.stderr)
+
 if __name__ == "__main__":
   unittest.main()
