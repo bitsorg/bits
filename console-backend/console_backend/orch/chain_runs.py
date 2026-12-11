@@ -284,9 +284,12 @@ def get(conn, rid):
     return None
   v = chains.version(conn, r["chain_id"], r["version"])
   order = {st["name"]: i for i, st in enumerate(v["steps"])}
-  rows = [dict(s, cell=schedules.cell_key(s["platform"], s["variant"]), drift=json.loads(s["drift"] or "null"),
-               build_id=s["build_id"] or _build_of(conn, s), failures=failures_of(conn, s))
-          for s in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ?", (r["id"],))]
+  rows = []
+  for s in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ?", (r["id"],)).fetchall():
+    pid = _pipeline_of(conn, s)
+    rows.append(dict(s, cell=schedules.cell_key(s["platform"], s["variant"]), drift=json.loads(s["drift"] or "null"),
+                     build_id=s["build_id"] or _build_of(conn, s), pipeline_id=pid or None,
+                     failures=failures_of(conn, s, pid)))
   rows.sort(key=lambda s: (order[s["step"]], s["cell"], s["attempt"]))
   return dict(r, overwrite=bool(r["overwrite"]), steps=rows, for_communities=chains.communities(conn, v["steps"]))
 
@@ -916,10 +919,14 @@ def report(conn, now=None):
   return n
 
 
-def failures_of(conn, row):
-  """The failures recorded for step *row*: its build pipeline's and its own."""
+def _pipeline_of(conn, row):
   sr = conn.execute("SELECT pipeline_id FROM schedule_runs WHERE id = ?", (row["schedule_run_id"] or 0,)).fetchone()
-  return [f["id"] for f in conn.execute("SELECT id FROM failures WHERE job_id = ? OR (pipeline_id = ? AND ? != 0)"
-                                        " ORDER BY id", (failures.certify_job_id(_key(row)),
-                                                         (sr and sr["pipeline_id"]) or 0,
-                                                         (sr and sr["pipeline_id"]) or 0))]
+  return (sr and sr["pipeline_id"]) or 0
+
+
+def failures_of(conn, row, pid):
+  """The failures recorded for step *row*, its build pipeline's (*pid*) and its own:
+  what failed and the issue it is."""
+  return [dict(f) for f in conn.execute(
+      "SELECT id, package, version, failure_reason, issue_id FROM failures WHERE job_id = ? OR"
+      " (pipeline_id = ? AND ? != 0) ORDER BY id", (failures.certify_job_id(_key(row)), pid, pid))]

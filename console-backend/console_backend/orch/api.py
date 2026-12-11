@@ -8,7 +8,8 @@
     GET  /ops/actions/{id}
     POST /ops/actions/{id}/approve
     POST /ops/actions/{id}/reject      {reason?}
-    GET  /ops/events?after=&limit=&wait=&subject=   the event log (overall admins), long-polled
+    GET  /ops/events?after=&limit=&wait=&subject=&newest=   the event log (overall admins),
+                                       long-polled; newest=1: the last *limit* events
     GET  /ops/builds?community=&outcome=&pipelines=&limit=&progress=
                                        build pipelines, their jobs and builds (and phases:
                                        what each job spent its time on; with progress=1,
@@ -96,7 +97,7 @@
                                        with publish: true, Publish now (to the final destination)
     GET  /ops/nightlies?community=&nights=   the nightly matrix (as /ops/builds)
     GET  /ops/chains                   the chains, each with the communities it acts for, its
-                                       next time, the heads it follows, its running run
+                                       next time, the heads it follows, its running and last run
                                        (all /ops/chains: overall admins only)
     POST /ops/chains                   {name, steps[]} (chains.check): version 1
     GET  /ops/chains/{id}              one, with its versions
@@ -108,7 +109,8 @@
     GET  /ops/chains/{id}/runs?limit=  its runs, newest first
     POST /ops/chains/{id}/runs         {mode, overwrite?}: run its latest version now; a
                                        release is checked first (409 with why not)
-    GET  /ops/chains/{id}/runs/{run}   one, a row per step, cell and attempt, with failures
+    GET  /ops/chains/{id}/runs/{run}   one, a row per step, cell and attempt, with its pipeline
+                                       and failures
     POST /ops/chains/{id}/runs/{run}/rerun   {overwrite?}: its version again, in its mode
     POST /ops/chains/{id}/runs/{run}/retry   {cells?[]}: its failed lanes again
     POST /approvals/standing/request   {schedule, sha256, groups[], runs, days}: a passkey
@@ -339,17 +341,17 @@ async def reject_action(action_id: int, request: Request):
 
 @router.get("/ops/events")
 async def list_events(request: Request, after: int = 0, limit: int = 200, wait: int = 0,
-                      subject: str = ""):
-  """Events after *after* (of *subject*, e.g. chain:1). With wait (seconds, at most 25) and nothing new yet,
-  answer as soon as an event arrives or the wait ends. Overall admins only until
-  events carry their community (M1)."""
+                      subject: str = "", newest: int = 0):
+  """Events after *after* (of *subject*, e.g. chain:1; newest=1: the last *limit*). With
+  wait (seconds, at most 25) and nothing new yet, answer as soon as an event arrives or
+  the wait ends. Overall admins only until events carry their community (M1)."""
   data = await _caller(request)
   if not await run_in_threadpool(lambda: authz.admin_groups(data["user"], _policy(data))[0]):
     raise HTTPException(403, "%s is not an overall admin" % data["user"])
 
   def read():
     with _open() as conn:
-      return events.since(conn, after, limit, subject or None)
+      return events.since(conn, after, limit, subject or None, bool(newest))
   deadline = asyncio.get_running_loop().time() + max(0, min(int(wait), 25))
   while True:
     out = await run_in_threadpool(read)
@@ -1849,12 +1851,13 @@ async def pause_schedule(sid: int, what: str, request: Request):
 
 def _chain_out(conn, ch, tz, now):
   """A chain as the API shows it: also the communities it acts for, its next time, the
-  heads of the branches it follows and its running run."""
+  heads of the branches it follows, its running run and its last run."""
   out = {k: v for k, v in ch.items() if k != "deleted_ms"}
   found = schedules.occurrences(ch, now, now + 8 * 86400 * 1000, tz)
   out.update(for_communities=chains.communities(conn, ch["latest"]["steps"]),
              next_run_ms=found[0][1] if found else None, watching=chain_runs.heads(conn, ch["id"]),
-             running=chain_runs.running(conn, ch["id"]))
+             running=chain_runs.running(conn, ch["id"]),
+             last_run=next(iter(chain_runs.listing(conn, ch["id"], 1)), None))
   return out
 
 

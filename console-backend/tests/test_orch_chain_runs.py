@@ -1164,7 +1164,9 @@ class FireTest(unittest.TestCase):
     self.assertEqual((len(f), f[0]["pipeline_id"]), (1, 77))
     self.assertIn("not run: the pipeline was canceled", f[0]["excerpt"])
     row = next(r for r in chain_runs.get(self.conn, run["id"])["steps"] if r["schedule_run_id"] == srid)
-    self.assertEqual(len(row["failures"]), 2)                           # the pipeline's and its own
+    self.assertEqual([(f["package"], f["failure_reason"]) for f in row["failures"]],
+                     [("ROOT", "certify:x"), ("LCG", "chain:not_run")])  # the pipeline's and its own
+    self.assertEqual(row["pipeline_id"], 77)
     self.assertEqual([e["kind"] for e in events.since(self.conn, 0, subject="pipeline:77")],
                      ["failure.recorded"])                              # the certify one; not the chain's
 

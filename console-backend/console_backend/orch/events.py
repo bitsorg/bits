@@ -79,16 +79,13 @@ def _public(r):
           "cause": r["cause"], "payload": json.loads(r["payload"]), "hash": r["hash"]}
 
 
-def since(conn, after=0, limit=200, subject=None):
-  """Events after *after*, oldest first."""
+def since(conn, after=0, limit=200, subject=None, newest=False):
+  """Events after *after*, oldest first (*newest*: the last *limit* of them)."""
   limit = max(1, min(int(limit), 1000))
-  if subject:
-    rows = conn.execute("SELECT * FROM events WHERE seq > ? AND subject = ?"
-                        " ORDER BY seq LIMIT ?", (int(after), subject, limit))
-  else:
-    rows = conn.execute("SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?",
-                        (int(after), limit))
-  return [_public(r) for r in rows]
+  where, args = ("seq > ? AND subject = ?", [int(after), subject]) if subject else ("seq > ?", [int(after)])
+  rows = conn.execute("SELECT * FROM events WHERE %s ORDER BY seq %s LIMIT ?"
+                      % (where, "DESC" if newest else "ASC"), args + [limit]).fetchall()
+  return [_public(r) for r in (rows[::-1] if newest else rows)]
 
 
 def failing_steps(conn):

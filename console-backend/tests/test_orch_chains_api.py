@@ -88,8 +88,8 @@ class ChainsApiTest(unittest.TestCase):
 
   def test_a_chain_its_versions_and_events(self):
     ch = self._chain()
-    self.assertEqual((ch["for_communities"], ch["running"], ch["next_run_ms"], ch["watching"]),
-                     (["key4hep", "lcg"], None, None, []))
+    self.assertEqual((ch["for_communities"], ch["running"], ch["last_run"], ch["next_run_ms"], ch["watching"]),
+                     (["key4hep", "lcg"], None, None, None, []))
     self.assertNotIn("deleted_ms", ch)
     u = "/ops/chains/%d" % ch["id"]
     self.assertEqual(self._do("POST", "/ops/chains", {"name": "Upgrade", "steps": self.steps}).status_code, 400)
@@ -103,6 +103,8 @@ class ChainsApiTest(unittest.TestCase):
     self.assertEqual([c["id"] for c in self._ok("GET", "/ops/chains")["chains"]], [ch["id"]])
     kinds = [e["kind"] for e in self._ok("GET", "/ops/events?subject=chain:%d" % ch["id"])["events"]]
     self.assertEqual(kinds, ["chain.created", "chain.version_saved", "chain.version_saved"])
+    last = self._ok("GET", "/ops/events?subject=chain:%d&limit=2&newest=1" % ch["id"])["events"]
+    self.assertEqual([e["payload"]["version"] for e in last], [1, 2])                # the last two, in order
     self.assertEqual(self._ok("DELETE", u), {"deleted": ch["id"]})
     for path in (u, u + "/runs", u + "/versions/1"):
       self.assertEqual(self._do("GET", path).status_code, 404, path)
@@ -128,7 +130,9 @@ class ChainsApiTest(unittest.TestCase):
     self.assertEqual((run["mode"], run["started_by"], run["trigger"], run["for_communities"]),
                      ("test", "carol", "manual", ["key4hep", "lcg"]))
     self.assertEqual(self._do("POST", u + "/runs", {}).status_code, 409)            # one at a time
-    self.assertEqual(self._ok("GET", u)["running"], run["id"])
+    got = self._ok("GET", u)
+    self.assertEqual((got["running"], got["last_run"]["id"], got["last_run"]["state"]), (run["id"], run["id"], "running"))
+    self.assertEqual({s["pipeline_id"] for s in run["steps"]}, {None})                 # not fired yet
     self.assertEqual([r["id"] for r in self._ok("GET", u + "/runs")["runs"]], [run["id"]])
     self.assertEqual(len(self._ok("GET", u + "/runs/%d" % run["id"])["steps"]), 2)
     other = self._ok("POST", "/ops/chains", {"name": "Other", "steps": self.steps[:1]})["id"]
