@@ -429,6 +429,19 @@ class TestAddPackage(unittest.TestCase):
         ])
         self.assertEqual(pkg["variables"], {"foo": "bar", "ver": "1.2"})
 
+    def test_a_patch_with_an_inline_checksum_is_recorded_by_its_file_name(self):
+        # NEGATIVE CONTROL: with the entry taken whole, the name is
+        # "fix.patch,sha256:<hex>" and the checksum null.
+        spec = _make_spec()
+        spec["patches"] = ["fix.patch,sha256:" + "a" * 64, "other.patch,md5:" + "b" * 32]
+        spec["patch_checksums"] = {"other.patch": "sha256:" + "c" * 64}   # the store's wins
+        m = _make_manifest(self.tmp)
+        m.add_package(spec, "built_from_source")
+        self.assertEqual(self._load(m)["packages"][0]["patches"], [
+            {"name": "fix.patch", "checksum": "sha256:" + "a" * 64},
+            {"name": "other.patch", "checksum": "sha256:" + "c" * 64},
+        ])
+
     def test_patches_and_variables_default_empty(self):
         # A package with no patches/variables gets empty list / empty dict.
         m = _make_manifest(self.tmp)

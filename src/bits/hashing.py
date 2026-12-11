@@ -296,8 +296,8 @@ def store_hashes(package, specs, consider_relocation):
         hasher(tag)
       if hasher is h_default and "source" in spec:
         inputs["source"] = spec["source"]
+  from bits.checksum import parse_entry   # a ",algo:hex" is not in a path or a file name
   if "sources" in spec:
-    from bits.checksum import parse_entry   # a ",algo:hex" is not in the path
     inputs["sources"] = []
     for src in spec["sources"]:
       if src.startswith("file://"):
@@ -315,7 +315,7 @@ def store_hashes(package, specs, consider_relocation):
     for patch in spec["patches"]:
       h_all(patch)
       patch_hash = Hasher()
-      with open(os.path.join(spec["pkgdir"], "patches", patch), "rb") as ref:
+      with open(os.path.join(spec["pkgdir"], "patches", parse_entry(patch)[0]), "rb") as ref:
         for chunk in iter(lambda: ref.read(1 << 20), b""):
           h_all(chunk)
           patch_hash(chunk)

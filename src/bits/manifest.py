@@ -370,18 +370,21 @@ def _patch_entries(spec: dict) -> list:
   """Return ``[{name, checksum}]`` for each patch the recipe applied.
 
   ``name`` is the filename from the recipe's ``patches:`` list; ``checksum`` is
-  the digest recorded for it in ``spec['patch_checksums']`` (``algo:hex``) or
-  ``None`` when none was declared.  No file I/O: the checksum is exactly what
+  the digest recorded for it in ``spec['patch_checksums']`` (``algo:hex``), else
+  the one written after the name in the recipe, or ``None`` when none was declared.  No file I/O: the checksum is exactly what
   the checksum system already recorded for the build.  Empty list when the
   package applies no patches.
   """
+  from bits.checksum import parse_entry
   patches = spec.get("patches") or []
   checks = spec.get("patch_checksums") or {}
   result = []
-  for name in patches:
-    if not isinstance(name, str):
+  for entry in patches:
+    if not isinstance(entry, str):
       continue
-    result.append({"name": name, "checksum": checks.get(name)})
+    # "fix.patch,sha256:<hex>": the file's name, and the checksum the build checked.
+    name, inline = parse_entry(entry)
+    result.append({"name": name, "checksum": checks.get(name) or inline})
   return result
 
 

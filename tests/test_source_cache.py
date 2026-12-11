@@ -650,6 +650,15 @@ class FileContentHashTest(unittest.TestCase):
             self.assertEqual(self._hash(tmp, patches=["fix.patch"]),
                              "4beb70c09935f3e8008761c5fa597f5c81f6baa4")
 
+    def test_a_patch_with_an_inline_checksum_is_read_by_its_file_name(self):
+        # NEGATIVE CONTROL: with the entry as the file name this is FileNotFoundError.
+        entry = "fix.patch,md5:d41d8cd98f00b204e9800998ecf8427e"
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write(os.path.join(tmp, "patches", "fix.patch"), b"--- a/x\n+++ b/x\n")
+            first = self._hash(tmp, patches=[entry])
+            self._write(os.path.join(tmp, "patches", "fix.patch"), b"--- a/x\n+++ b/y\n")
+            self.assertNotEqual(first, self._hash(tmp, patches=[entry]))   # its content counts
+
     def test_an_archive_source_is_hashed_and_an_edit_changes_it(self):
         import gzip
         with tempfile.TemporaryDirectory() as tmp:
