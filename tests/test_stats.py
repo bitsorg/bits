@@ -10,6 +10,7 @@ import sys
 import tempfile
 import shutil
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -156,6 +157,31 @@ class CommandTest(unittest.TestCase):
             with self.assertRaisesRegex(BitsError, "^No resource stats found under") as failed:
                 stats.bits_stats(args, None)
             self.assertIn(work + "/LOGS/", failed.exception.message)
+
+    def test_the_newest_stats_are_read_whatever_the_host(self):
+        # NEGATIVE CONTROL: with the host's architecture (cli.py sets one for
+        # every command), a build under x86_64-el9-gcc14-opt is not found.
+        from argparse import Namespace
+        import contextlib, io, time
+        with tempfile.TemporaryDirectory() as work:
+            def write(arch, pkg, when):
+                os.makedirs(os.path.join(work, "LOGS", arch))
+                path = os.path.join(work, "LOGS", arch, stats.STATS_FILENAME)
+                with open(path, "w") as fh:
+                    json.dump({"packages": {"build": {pkg: {"rss": 1, "cpu": 100, "time": 5}}}}, fh)
+                os.utime(path, (when, when))
+            now = time.time()
+            write("x86_64-el9", "OldOnHost", now - 3600)
+            write("x86_64-el9-gcc14-opt", "NewBuild", now)
+            args = Namespace(workDir=work, architecture="x86_64-el9", json_output=True,
+                             package=None)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), \
+                 unittest.mock.patch.object(stats, "info") as said:
+                stats.bits_stats(args, None)
+            self.assertEqual([p["package"] for p in json.loads(out.getvalue())["packages"]],
+                             ["NewBuild"])
+            self.assertIn("x86_64-el9-gcc14-opt", said.call_args_list[0].args[1])   # which one
 
 
 if __name__ == "__main__":

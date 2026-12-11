@@ -65,6 +65,8 @@ def load_build_stats(work_dir, arch=""):
     if not candidates:
       return None
     path = max(candidates, key=os.path.getmtime)
+    if len(candidates) > 1:   # several architectures: say which one this is
+      info("Reading %s (the most recent of %d).", path, len(candidates))
   if not isfile(path):
     return None
   try:
@@ -293,7 +295,9 @@ def render_package(work_dir, package):
 
 def bits_stats(args, parser):
   work_dir = getattr(args, "workDir", "sw")
-  arch = getattr(args, "architecture", "") or ""
+  # Not args.architecture: stats has no -a, so that is the host's, and a build
+  # writes under its own (x86_64-el9-gcc14-opt). The newest LOGS/*/ file is read.
+  arch = ""
   as_json = getattr(args, "json_output", False)
 
   if getattr(args, "package", None):
@@ -333,7 +337,7 @@ def add_stats_arguments(subparsers, ctx):
       help="show a human-readable resource report from a monitored build",
       description=(
           "Summarise the resource usage recorded when a build ran with "
-          "--resource-monitoring. Reads <work-dir>/LOGS/<arch>/bits_build_stats.json and the "
+          "--resource-monitoring. Reads the most recent <work-dir>/LOGS/<arch>/bits_build_stats.json and the "
           "per-package traces under SPECS/, leads with the heaviest/slowest "
           "packages, and flags likely memory or parallelism problems."
       ),

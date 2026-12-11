@@ -1783,8 +1783,9 @@ copied files to a branch of the repositories they belong to.
 Summarise the resource data recorded when a build ran with `--resource-monitoring`
 (on by default for `--parallel > 1`). Reads `<work-dir>/LOGS/<arch>/bits_build_stats.json`
 (per-package peaks; one file per architecture) and the per-package traces
-under `SPECS/` (for average CPU and thread counts). When the architecture isn't
-specified, `bits stats` reads the most recent `LOGS/*/bits_build_stats.json`.
+under `SPECS/` (for average CPU and thread counts). `bits stats` has no `-a`: it reads
+the most recent `LOGS/*/bits_build_stats.json`, whichever architecture (for example
+`x86_64-el9-gcc14-opt`) the last monitored build was made for.
 
 **CPU-utilisation tuning hint.** At the end of a `--parallel` run, bits estimates
 the whole-run CPU utilisation (useful core-seconds ÷ cores × wall-clock) and the
