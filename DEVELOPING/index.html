@@ -1,0 +1,1271 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The bits build system — documentation">
+      
+      
+      
+      
+        <link rel="prev" href="../REFERENCE/">
+      
+      
+        <link rel="next" href="../RENAMED/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Developing bits - bits</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#developing-bits" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="bits" class="md-header__button md-logo" aria-label="bits" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            bits
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Developing bits
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="bits" class="md-nav__button md-logo" aria-label="bits" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    bits
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../TUTORIAL/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first build
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../TASKS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Find what you need
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../USERGUIDE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../COOKBOOK/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cookbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../WORKFLOWS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../FAQ/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../GLOSSARY/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../REFERENCE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developing bits
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developing bits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#setting-up-a-development-environment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting up a development environment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#key-source-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Key source files
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#writing-and-running-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing and running tests
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Writing and running tests">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#test-file-overview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test file overview
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#guidelines-for-new-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Guidelines for new tests
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#contributing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contributing
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Contributing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#workflow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#code-style" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Code style
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#which-document-to-update" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which document to update
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#license" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        License
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../RENAMED/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Renamed and removed
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#setting-up-a-development-environment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setting up a development environment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#key-source-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Key source files
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#writing-and-running-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing and running tests
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Writing and running tests">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#test-file-overview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test file overview
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#guidelines-for-new-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Guidelines for new tests
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#contributing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contributing
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Contributing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#workflow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workflow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#code-style" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Code style
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#which-document-to-update" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which document to update
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#license" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        License
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="developing-bits">Developing bits<a class="headerlink" href="#developing-bits" title="Permanent link">&para;</a></h1>
+<p>For people who change bits itself: how to set up, where the code is, how to test and
+how to contribute. Recipe authors want <a href="../REFERENCE/#12-writing-recipes">Writing recipes</a>;
+how bits works inside is in the <a href="../REFERENCE/#9-architecture-overview">Architecture overview</a>.</p>
+<h2 id="setting-up-a-development-environment">Setting up a development environment<a class="headerlink" href="#setting-up-a-development-environment" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/bitsorg/bits.git
+<span class="nb">cd</span><span class="w"> </span>bits
+
+<span class="c1"># Create and activate a virtual environment</span>
+python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>.venv
+<span class="nb">source</span><span class="w"> </span>.venv/bin/activate
+
+<span class="c1"># Install in editable mode with development extras</span>
+pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.[test,docs]'</span><span class="w">   </span><span class="c1"># quotes needed in zsh</span>
+</code></pre></div>
+<p>CI lints with ruff in check-only mode (<code>ruff check .</code>), configured under
+<code>[tool.ruff]</code> in <code>pyproject.toml</code> and limited to real-bug rules (E9, F63, F7,
+F82), unused imports (F401) unused variables (F841) and naming (N802, N803, N806, N812, N814, N815, N816). Run the same check before submitting a patch:</p>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>ruff
+ruff<span class="w"> </span>check<span class="w"> </span>.
+</code></pre></div>
+<p>Do not run <code>ruff format</code> or <code>ruff check --fix</code> on the tree: the hand-aligned
+2-space style is kept on purpose, and <code>--fix</code> would strip deliberate
+import-availability probes. <code>.flake8</code> and <code>.pylintrc</code> are still in the repository
+but are not enforced by CI.</p>
+<p>CI also checks the shell scripts (<code>build_template.sh</code>, the relocation scripts,
+the <code>bits</code> wrapper) with ShellCheck, failing on errors only. Run the same check
+with <code>tools/shellcheck.sh</code>; <code>tools/shellcheck.sh -S warning</code> shows the warnings too.</p>
+<hr />
+<h2 id="key-source-files">Key source files<a class="headerlink" href="#key-source-files" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bits</code></td>
+<td>Bash entry point; handles environment sub-commands, delegates build to <code>bitsBuild</code></td>
+</tr>
+<tr>
+<td><code>bitsBuild</code></td>
+<td>Python entry point; calls <code>main()</code> of <code>src/bits/cli.py</code>, which dispatches all build sub-commands</td>
+</tr>
+<tr>
+<td><code>aliBuild</code></td>
+<td>Backward-compatible wrapper: sets the ALICE defaults and execs <code>bits</code></td>
+</tr>
+<tr>
+<td><code>src/bits/args.py</code></td>
+<td>Argument parsing for all sub-commands</td>
+</tr>
+<tr>
+<td><code>src/bits/build/run.py</code></td>
+<td>Core build orchestration (~4 000 lines); <code>bits_build</code></td>
+</tr>
+<tr>
+<td><code>src/bits/hashing.py</code></td>
+<td>Build-hash computation (<code>store_hashes</code>) and the hash-excluded recipe keys</td>
+</tr>
+<tr>
+<td><code>src/bits/recipes/</code> (<code>reader.py</code>, <code>packages.py</code>, <code>defaults.py</code>)</td>
+<td>Recipe parsing (<code>parse_recipe</code>), dependency resolution (<code>get_package_list</code>), defaults loading and merging</td>
+</tr>
+<tr>
+<td><code>src/bits/arch.py</code>, <code>recipes/matchers.py</code>, <code>paths.py</code></td>
+<td>Architecture detection and effective arch; conditional <code>requires</code>/<code>patches:</code> matchers; recipe/defaults file lookup (<code>get_config_paths</code>)</td>
+</tr>
+<tr>
+<td><code>src/bits/utilities.py</code></td>
+<td>Small shared helpers (topological sort, version/tag resolution, <code>version_from</code>); re-exports <code>yaml_load</code> and <code>yaml_dump</code> of <code>recipes/reader.py</code></td>
+</tr>
+<tr>
+<td><code>src/bits/recipes/repo_provider.py</code></td>
+<td>Iterative repository-provider discovery and caching</td>
+</tr>
+<tr>
+<td><code>src/bits/deps.py</code></td>
+<td>DOT/PDF dependency graph generation via Graphviz</td>
+</tr>
+<tr>
+<td><code>bits_helpers/</code> (repository root)</td>
+<td>The one name recipe repositories may import: <code>bits_helpers.utilities</code> with <code>yamlLoad</code> and <code>yamlDump</code>, the old names of <code>yaml_load</code> and <code>yaml_dump</code> (the generators of <code>cms.bits</code>). The package itself is <code>bits</code>, in <code>src/</code></td>
+</tr>
+<tr>
+<td><code>src/bits/commands/</code></td>
+<td>One module per command: <code>bits NAME</code> is <code>commands/NAME.py</code>; <code>shared_options.py</code> holds the options several commands share. The commands of <code>cvmfs/</code> and <code>compliance/</code> are in those packages</td>
+</tr>
+<tr>
+<td><code>src/bits/commands/init.py</code></td>
+<td><code>bits init</code> — writable development checkouts</td>
+</tr>
+<tr>
+<td><code>src/bits/commands/doctor/</code> (<code>command.py</code>, <code>checks.py</code>, <code>setup.py</code>)</td>
+<td><code>bits doctor</code> — system-requirements checking</td>
+</tr>
+<tr>
+<td><code>src/bits/commands/clean.py</code></td>
+<td><code>bits clean</code> — stale artifact removal from temporary build area</td>
+</tr>
+<tr>
+<td><code>src/bits/cleanup.py</code></td>
+<td><code>bits prune</code> — LRU + disk-pressure eviction from persistent workDir; sentinel management</td>
+</tr>
+<tr>
+<td><code>src/bits/publish.py</code></td>
+<td><code>bits publish</code> — copy, relocate and hand a package to cvmfs-prepub; bulk manifest upload to the S3 store; <code>bits certify</code></td>
+</tr>
+<tr>
+<td><code>src/bits/trust/certify.py</code></td>
+<td><code>bits sign</code> — merge BOMs, validate against the store, sign the common manifest</td>
+</tr>
+<tr>
+<td><code>src/bits/trust/signatures.py</code></td>
+<td>Manifest signing and verification, trust-key directories, key policy (<code>trusted_index</code>)</td>
+</tr>
+<tr>
+<td><code>src/bits/manifest.py</code></td>
+<td>Build manifest (<code>MANIFESTS/bits-manifest-*.json</code>)</td>
+</tr>
+<tr>
+<td><code>src/bits/store/gc.py</code></td>
+<td><code>bits store gc</code> — reachability garbage collection of the S3 store</td>
+</tr>
+<tr>
+<td><code>src/bits/compliance/</code> (<code>audit.py</code>, <code>sbom.py</code>, <code>notice.py</code>)</td>
+<td><code>bits compliance</code>, <code>bits sbom</code> (CycloneDX / SPDX), NOTICE and source-offer generation</td>
+</tr>
+<tr>
+<td><code>src/bits/commands/verify.py</code></td>
+<td><code>bits verify</code> — check a deployment against a build manifest</td>
+</tr>
+<tr>
+<td><code>src/bits/cvmfs/inspection.py</code></td>
+<td><code>bits cvmfs</code> group — <code>platforms</code>/<code>show</code>/<code>summary</code>; dispatches <code>stage</code>/<code>publish</code></td>
+</tr>
+<tr>
+<td><code>src/bits/cvmfs/publish.py</code></td>
+<td><code>bits cvmfs publish</code> — place a build's packages, release view and merged view on CVMFS</td>
+</tr>
+<tr>
+<td><code>src/bits/cvmfs/modulefile_env.py</code></td>
+<td>What a release's bits modulefiles set, read without Tcl, for the merged view's <code>setup.sh</code></td>
+</tr>
+<tr>
+<td><code>src/bits/commands/upgrade.py</code></td>
+<td><code>bits upgrade</code>: new package versions set in the recipes</td>
+</tr>
+<tr>
+<td><code>src/bits/plan.py</code></td>
+<td>The build plan (<code>bits build</code>, <code>--dry-run</code>): per-package reuse and what is not needed</td>
+</tr>
+<tr>
+<td><code>src/bits/brew.py</code></td>
+<td><code>bits brew</code> — macOS Brewfile from the recipes</td>
+</tr>
+<tr>
+<td><code>src/bits/overlay/lcg.py</code></td>
+<td><code>bits overlay lcg</code> — LCG release view over a built closure</td>
+</tr>
+<tr>
+<td><code>src/bits/commands/use.py</code></td>
+<td><code>bits use</code> — per-directory saved-argument profiles</td>
+</tr>
+<tr>
+<td><code>src/bits/build/scheduling/scheduler.py</code></td>
+<td>Multi-threaded parallel build scheduler</td>
+</tr>
+<tr>
+<td><code>src/bits/store/sync.py</code></td>
+<td>Remote binary store backends (HTTP, S3, Boto3, rsync; <code>cvmfs://</code> is rejected)</td>
+</tr>
+<tr>
+<td><code>src/bits/scm/git.py</code></td>
+<td>Git SCM wrapper</td>
+</tr>
+<tr>
+<td><code>src/bits/scm/sl.py</code></td>
+<td>Sapling (<code>sl</code>) SCM wrapper</td>
+</tr>
+<tr>
+<td><code>src/bits/build/workarea.py</code></td>
+<td>Source-checkout and reference-mirror management</td>
+</tr>
+<tr>
+<td><code>src/bits/build/download.py</code></td>
+<td>Tarball download helpers</td>
+</tr>
+<tr>
+<td><code>src/bits/log.py</code></td>
+<td>Logging and progress output</td>
+</tr>
+<tr>
+<td><code>src/bits/cmd.py</code></td>
+<td>Subprocess execution helpers; <code>DockerRunner</code></td>
+</tr>
+<tr>
+<td><code>src/bits/build/scheduling/resource_manager.py</code></td>
+<td>Resource-aware build scheduling</td>
+</tr>
+<tr>
+<td><code>src/bits/templates/</code></td>
+<td>Example Jinja2 templates for the templating plugin (<code>bits build … --plugin templating &lt; template</code>); the generated build script itself comes from <code>src/bits/build/scripts/build_template.sh</code></td>
+</tr>
+<tr>
+<td><code>tests/</code></td>
+<td>Full test suite</td>
+</tr>
+<tr>
+<td><code>docs/</code></td>
+<td>MkDocs documentation source</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="writing-and-running-tests">Writing and running tests<a class="headerlink" href="#writing-and-running-tests" title="Permanent link">&para;</a></h2>
+<p>Tests live in the <code>tests/</code> directory and use Python's built-in <code>unittest</code> framework.
+They import the <code>bits</code> package: install the checkout once with <code>pip install -e .</code>,
+or put <code>src</code> on the path as below. <code>pytest</code> finds <code>src</code> by itself.</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># Run the full suite</span>
+<span class="nv">PYTHONPATH</span><span class="o">=</span>src<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>unittest<span class="w"> </span>discover<span class="w"> </span>-s<span class="w"> </span>tests<span class="w"> </span>-p<span class="w"> </span><span class="s2">"test_*.py"</span><span class="w"> </span>-v
+
+<span class="c1"># Run a single test file</span>
+python<span class="w"> </span>-m<span class="w"> </span>unittest<span class="w"> </span>tests/test_repo_provider.py<span class="w"> </span>-v
+
+<span class="c1"># Run a single test class or method</span>
+python<span class="w"> </span>-m<span class="w"> </span>unittest<span class="w"> </span>tests.test_build.BuildTestCase.test_hashing<span class="w"> </span>-v
+</code></pre></div>
+<p>If <code>pytest</code> is available:</p>
+<div class="highlight"><pre><span></span><code>pytest<span class="w"> </span>tests/<span class="w"> </span>-v
+tox<span class="w"> </span>-e<span class="w"> </span>py312<span class="w">   </span><span class="c1"># one Python version on Linux (envlist: py38–py314)</span>
+tox<span class="w"> </span>-e<span class="w"> </span>darwin<span class="w">  </span><span class="c1"># the macOS environment</span>
+<span class="c1"># tox also runs bitsBuild integration commands that clone alidist from GitHub (needs network)</span>
+</code></pre></div>
+<h3 id="test-file-overview">Test file overview<a class="headerlink" href="#test-file-overview" title="Permanent link">&para;</a></h3>
+<p>A selection of the main test files (<code>tests/</code> holds over 100):</p>
+<table>
+<thead>
+<tr>
+<th>Test file</th>
+<th>What it covers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>test_args.py</code></td>
+<td>CLI argument parsing (legacy tests)</td>
+</tr>
+<tr>
+<td><code>test_new_args.py</code></td>
+<td>New CLI arguments: <code>bits prune</code>/<code>cleanup</code> subparser; store/publish group renames; backward-compatibility assertions</td>
+</tr>
+<tr>
+<td><code>test_cleanup.py</code></td>
+<td><code>src/bits/cleanup.py</code>: sentinel paths, LRU eviction, age-based eviction, disk-pressure mode, flock concurrency safety</td>
+</tr>
+<tr>
+<td><code>test_container_workdir.py</code></td>
+<td><code>container_workDir</code> / <code>cachedTarball</code> path rewriting logic in <code>build/run.py</code>; all four flag combinations; <code>re.escape()</code> correctness for paths with regex metacharacters</td>
+</tr>
+<tr>
+<td><code>test_always_on_providers.py</code></td>
+<td><code>_parse_provider_url</code>, <code>_make_bits_providers_spec</code>, <code>load_always_on_providers</code> (BITS_PROVIDERS path, <code>always_load</code> scan, double-clone prevention, failure isolation)</td>
+</tr>
+<tr>
+<td><code>test_defaults_requires_provider.py</code></td>
+<td><code>parse_defaults</code> propagating top-level <code>requires</code>; defaults-provider seed construction; provider discovery seeded from defaults requires; backward compatibility</td>
+</tr>
+<tr>
+<td><code>test_build.py</code></td>
+<td><code>bits_build</code> integration, hash computation, build script generation</td>
+</tr>
+<tr>
+<td><code>test_clean.py</code></td>
+<td>Stale-artifact detection and removal</td>
+</tr>
+<tr>
+<td><code>test_cmd.py</code></td>
+<td><code>DockerRunner</code> and subprocess helpers</td>
+</tr>
+<tr>
+<td><code>test_deps.py</code></td>
+<td>Dependency graph generation</td>
+</tr>
+<tr>
+<td><code>test_git.py</code></td>
+<td>Git SCM wrapper</td>
+</tr>
+<tr>
+<td><code>test_pkg_to_shell_id.py</code></td>
+<td><code>pkg_to_shell_id</code> sanitisation (dots, dashes, <code>@</code>, <code>+</code>); <code>generate_initdotsh</code> export correctness for dot-in-package-name</td>
+</tr>
+<tr>
+<td><code>test_provider_staleness.py</code></td>
+<td>Mirror always refreshed when cache exists; upstream tag advances detected; <code>fetch_repos=False</code> respected on first run</td>
+</tr>
+<tr>
+<td><code>test_qualify_arch.py</code></td>
+<td><code>compute_combined_arch</code>: legacy <code>qualify_arch</code> and new per-default <code>append_arch</code>; end-to-end through <code>effective_arch</code>, install path, and <code>init.sh</code> generation</td>
+</tr>
+<tr>
+<td><code>test_repo_provider.py</code></td>
+<td>Repository provider: <code>get_config_paths</code> absolute paths, <code>_add_to_bits_path</code>, <code>clone_or_update_provider</code> caching, iterative discovery, nested providers, provider commit recorded on specs but kept out of the build hash</td>
+</tr>
+<tr>
+<td><code>test_sync.py</code></td>
+<td>Remote store backends (requires <code>botocore</code> for S3 tests)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="guidelines-for-new-tests">Guidelines for new tests<a class="headerlink" href="#guidelines-for-new-tests" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Mock all network and filesystem side-effects; tests must pass offline.</li>
+<li>Place provider/SCM fixtures in <code>tempfile.mkdtemp()</code> directories cleaned up in <code>tearDown</code>.</li>
+<li>Use <code>unittest.mock.patch.object</code> to replace module-level functions (not <code>assertLogs</code> when the bits <code>LogFormatter</code> is active — patch <code>warning</code> directly instead).</li>
+</ul>
+<hr />
+<h2 id="contributing">Contributing<a class="headerlink" href="#contributing" title="Permanent link">&para;</a></h2>
+<h3 id="workflow">Workflow<a class="headerlink" href="#workflow" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Before starting, open an issue at <code>https://github.com/bitsorg/bits/issues</code> describing the problem you are trying to solve, so effort isn't duplicated and the change has its reason on record.</li>
+<li>Fork the repository, create a feature branch from <code>dev</code>, and open a pull request against <code>dev</code> that references the issue when ready.</li>
+<li>All tests must pass (<code>tox -e py3XX</code> on Linux, <code>tox -e darwin</code> on macOS) before a PR is merged.</li>
+<li>The development branch is <code>dev</code>; <code>main</code> is the latest working version and is only moved forward to <code>dev</code> (see <a href="https://github.com/bitsorg/bits/blob/main/CONTRIBUTING.md">CONTRIBUTING</a>).</li>
+</ul>
+<h3 id="code-style">Code style<a class="headerlink" href="#code-style" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Run <code>ruff check .</code> before pushing, as CI does (see <a href="#setting-up-a-development-environment">Setting up a development environment</a>); keep the hand-aligned 2-space style.</li>
+<li>Write docstrings for all new public functions and classes.</li>
+<li>Keep the code Python 3.8 compatible (e.g. no <code>str.removeprefix</code>, no <code>ast.unparse</code>).</li>
+<li>Prefer small, focused commits; each commit should leave the test suite green.</li>
+</ul>
+<h3 id="which-document-to-update">Which document to update<a class="headerlink" href="#which-document-to-update" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>What changed</th>
+<th>Update</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Installation, quick start, configuration, <code>bits enter/load/clean</code> usage</td>
+<td><code>docs/USERGUIDE.md</code></td>
+</tr>
+<tr>
+<td>The steps or output of a first build</td>
+<td><code>docs/TUTORIAL.md</code></td>
+</tr>
+<tr>
+<td>Practical how-to examples for common tasks</td>
+<td><code>docs/COOKBOOK.md</code></td>
+</tr>
+<tr>
+<td>CLI flags, recipe YAML fields, environment variables, architecture/store/Docker internals</td>
+<td><code>docs/REFERENCE.md</code></td>
+</tr>
+<tr>
+<td>End-to-end development-to-CVMFS workflow</td>
+<td><code>docs/WORKFLOWS.md</code></td>
+</tr>
+<tr>
+<td>A command, option or file renamed or removed</td>
+<td><code>docs/RENAMED.md</code> (not the page of the new name)</td>
+</tr>
+<tr>
+<td>A new term</td>
+<td><code>docs/GLOSSARY.md</code></td>
+</tr>
+<tr>
+<td>A section added, renamed or moved</td>
+<td>the links to it in <code>docs/TASKS.md</code> and <code>docs/FAQ.md</code>, and the <code>sources:</code> in <code>console-backend/chat-eval/cases.yaml</code></td>
+</tr>
+<tr>
+<td>How to develop, test or contribute to bits</td>
+<td><code>docs/DEVELOPING.md</code> (this file)</td>
+</tr>
+</tbody>
+</table>
+<p>When a change affects the public CLI (new flag, renamed option, changed default), also update the relevant entry in <a href="../REFERENCE/#16-command-line-reference">§16 Command-Line Reference</a> and the short description in README.md.</p>
+<h3 id="license">License<a class="headerlink" href="#license" title="Permanent link">&para;</a></h3>
+<p>The project is licensed under the terms in <code>LICENSE.md</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
