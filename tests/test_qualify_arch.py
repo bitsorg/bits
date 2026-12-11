@@ -441,6 +441,23 @@ class QualifiedArchTest(unittest.TestCase):
         parsed = parsed[0] if isinstance(parsed, tuple) else parsed
         self.assertEqual(parsed.architecture, "x86_64-el9-gcc15-opt")
 
+    def test_rpm_takes_defaults_as_the_other_tree_commands(self):
+        # NEGATIVE CONTROL: with no --defaults option on its parser, "bits rpm" stops with
+        # "unrecognized arguments: --defaults", also when a bits use [common] profile adds it.
+        import os
+        import sys
+        import tempfile
+        from unittest import mock
+        from bits import args as bits_args
+        with tempfile.TemporaryDirectory() as wd:
+            for t in self.TREES:
+                os.makedirs(os.path.join(wd, t))
+            argv = ["bits", "rpm", "zlib", "-w", wd, "-a", "x86_64-el9", "--defaults", "gcc15::opt"]
+            with mock.patch.object(sys, "argv", argv):
+                parsed = bits_args.parse_args()
+        parsed = parsed[0] if isinstance(parsed, tuple) else parsed
+        self.assertEqual(parsed.architecture, "x86_64-el9-gcc15-opt")
+
 
 if __name__ == "__main__":
     unittest.main()

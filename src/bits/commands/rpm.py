@@ -347,6 +347,7 @@ def add_rpm_arguments(subparsers, ctx):
   rpm_parser.add_argument("version", metavar="VERSION", nargs="?", default=None)
   ctx.work_dir(rpm_parser, help="Default: %(default)s.")
   ctx.architecture(rpm_parser, help="Default: %(default)s.")
+  ctx.arch_defaults(rpm_parser)
   rpm_parser.add_argument("--prefix", dest="rpmPrefix", metavar="PATH", default="/opt/bits",
                           help="Default: %(default)s.")
   rpm_parser.add_argument("-o", "--output-dir", dest="rpmOutputDir", metavar="DIR",

@@ -730,7 +730,7 @@ def _finalise_docker(args, parser):
 
 def finalise_args(args, parser):
   # --defaults beside a platform -a, for commands that work on an install tree
-  # (clean, prune, import, publish, certify, sign): the tree it builds into.
+  # (clean, prune, import, publish, certify, sign, rpm): the tree it builds into.
   if getattr(args, "archDefaults", None) and _architecture_given_on_cmdline(sys.argv):
     args.architecture = _tree_architecture(args)
 
