@@ -470,8 +470,10 @@ def match_valid_arch(architecture):
   family = re.match(r"[a-z]+", distro).group(0)  # strip trailing version digits
   if family == "slc":
     return machine in ("x86-64", "ppc64", "ppc64le", "aarch64")
-  if family in ("ubuntu", "ubt", "osx", "fedora"):
+  if family == "osx":
     return machine in ("x86-64", "arm64")
+  if family in ("ubuntu", "ubt", "fedora"):
+    return machine in ("x86-64", "arm64", "aarch64")   # Linux on ARM is detected as aarch64
 
   # Other recognised distros (alma, centos, rocky, rhel, el, debian): accept the
   # common server CPUs.

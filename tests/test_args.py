@@ -40,8 +40,11 @@ PARSER_ERRORS = {
 }
 
 # A few valid archs
-VALID_ARCHS = ["osx_x86-64", "slc7_x86-64", "slc8_x86-64"]
-INVALID_ARCHS = ["osx_ppc64", "sl8_x86-64"]
+# NEGATIVE CONTROL: aarch64-ubuntu2204 is what bits detects on an ARM64 Ubuntu
+# host; it was refused, so bits build stopped on its own architecture.
+VALID_ARCHS = ["osx_x86-64", "slc7_x86-64", "slc8_x86-64", "aarch64-ubuntu2204",
+               "ubuntu2404_aarch64", "aarch64-fedora40"]
+INVALID_ARCHS = ["osx_ppc64", "sl8_x86-64", "osx_aarch64", "ubuntu2204_ppc64le"]
 
 class FakeExit(Exception):
   pass
