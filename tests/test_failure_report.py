@@ -4,6 +4,7 @@
 when the build failed: a successful package costs none of it."""
 
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -36,8 +37,9 @@ class FailureReportTest(unittest.TestCase):
   def test_only_a_failure_is_reported(self):
     self.assertEqual(self.run_build(0), (None, 0, 0, []))
     message, arch, xcode, failures = self.run_build(2)
-    self.assertIn("BUILD FAILED: zlib@v1.3.1", message)
-    self.assertIn("XCode: Xcode 16 (Build 1)", message)
+    plain = re.sub(r"\033\[[0-9;]*m", "", message)   # the report colours its header on a tty
+    self.assertIn("BUILD FAILED: zlib@v1.3.1", plain)
+    self.assertIn("XCode: Xcode 16 (Build 1)", plain)
     self.assertEqual((arch, xcode, len(failures)), (1, 1, 1))     # each gathered once
 
 
