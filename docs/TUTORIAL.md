@@ -14,8 +14,11 @@ choices made here and the alternatives (a native build, macOS, another community
   EL9 runs on EL9. `bits architecture` prints your machine's platform; if it is one of
   `x86_64-el8`, `x86_64-el10`, `x86_64-ubuntu2204`, `x86_64-ubuntu2404` or
   `x86_64-ubuntu2604`, use that name wherever this page says `x86_64-el9`.
-- docker, or podman run by your user.
-- Python 3.8 or later, and git.
+- docker, or podman run by your user. With podman and no `docker` command, first
+  `export BITS_CONTAINER_ENGINE=podman`.
+- Python 3.8 or later, git and patch.
+- Environment Modules (`dnf install environment-modules`): `bits enter` in step 6 uses
+  its `modulecmd`.
 - Disk space and network for the builder image and the packages.
   <!-- TODO(real run): size of the image and of sw/ after the build -->
 
@@ -29,18 +32,7 @@ pipx install build-bits
 `uv tool install build-bits` does the same.) To install it from the sources, or run it
 from a git checkout, see the [README](https://github.com/bitsorg/bits#installation).
 
-## 2. Check the machine
-
-```bash
-bits doctor
-```
-
-It checks Python, git, patch, the container engine, disk space and the stores, and says what
-to fix. Go on when it reports no failure.
-
-<!-- TODO(real run): the last lines of `bits doctor` on a machine that passes -->
-
-## 3. Get the recipes
+## 2. Get the recipes
 
 bits builds from a community's recipe repository and is run inside it:
 
@@ -48,6 +40,18 @@ bits builds from a community's recipe repository and is run inside it:
 git clone https://github.com/bitsorg/stacks.bits
 cd stacks.bits
 ```
+
+## 3. Check the machine
+
+```bash
+bits doctor
+```
+
+It checks Python, git, patch, the container engine, disk space and the stores, and says what
+to fix. Go on when it reports no failure and the container engine line is not SKIP (SKIP:
+the engine was not found). It does not check for Environment Modules.
+
+<!-- TODO(real run): the last lines of `bits doctor` on a machine that passes -->
 
 ## 4. Say once what to build for
 
@@ -67,9 +71,13 @@ saved in `.bitsuse` in this directory, so the commands below need no options.
 bits build --dry-run ROOT
 ```
 
-Nothing is built or downloaded yet, except the builder image the first time. For each
+Nothing is built and no package is downloaded yet. The first dry run does fetch what the
+plan needs: the builder image, the recipe repositories (`sw/REPOS/`) and the git mirrors
+of the sources (`sw/MIRROR/`). For each
 package ROOT needs, the plan says where it will come from: **from store** (downloaded,
 the CI built it), **build** (compiled here), or **installed** (already in `sw/`).
+**not needed** marks a package that only serves to build one that is reused, and
+**build (unsigned)** one the store has but no signed manifest vouches for.
 A summary line counts them.
 
 <!-- TODO(real run): the summary lines of the dry run -->
