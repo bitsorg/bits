@@ -457,9 +457,8 @@ def update_git_repos(args, specs, build_order):
   # type their username and password without multiple prompts interfering.
   for package in requires_auth:
     banner("If prompted now, enter your username and password for %s below\n"
-           "If you are prompted too often, see: "
-           "https://github.com/bitsorg/bits/blob/main/docs/troubleshooting.markdown"
-           "#bits-keeps-asking-for-my-password",
+           "If you are prompted too often, let git keep them: "
+           "git config --global credential.helper cache",
            specs[package]["source"])
     update_repo(package, git_prompt=True)
     debug("%r package updated: %d refs found", package,
@@ -1335,8 +1334,8 @@ def import_reuse_overlay(args, _cvmfs, work_dir):
       _install_base = args.reuseFrom.replace("Modules/modulefiles", "Packages")
     die_on_error(not _install_base,
                "--reuse-from needs the deployment's Packages root; declare "
-               "install_dir / cvmfs_dir in the defaults system: layout, or point "
-               "--reuse-from at a .../Modules/modulefiles tree.")
+               "install_dir / cvmfs_dir (top-level fields of a defaults file), or "
+               "point --reuse-from at a .../Modules/modulefiles tree.")
     from bits.cvmfs.importer import import_trusted_release
     _res = import_trusted_release(args.reuseFrom, _install_base, args.architecture,
                                   os.path.join(work_dir, "MODULES"))
@@ -1975,7 +1974,7 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
              "Valid defaults:\n\n- %s" % ("::".join(args.defaults), valid_defaults_text(valid_defaults)))
   die_on_error(failed,
              "The following packages are system requirements and could not be found:\n\n- %s\n\n"
-             "Please run:\n\n\tbitsDoctor --defaults %s %s\n\nto get a full diagnosis." %
+             "Please run:\n\n\tbits doctor --defaults %s %s\n\nto get a full diagnosis." %
              ("\n- ".join(sorted(failed)), "::".join(args.defaults), " ".join(args.pkgname)))
   return system_packages, own_packages, _satisfied_reqs, _system_info
 

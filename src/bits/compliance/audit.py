@@ -864,7 +864,7 @@ def add_compliance_arguments(subparsers, ctx):
                                        "per-build BOMs without them, and (with --key) sign the signed manifests "
                                        "again without them; in a store whose certified set bits-orchestrator owns, "
                                        "ask it to take the packages out of the set's BOMs instead (--console, "
-                                       "a GitLab token). Requires S3 write credentials. Combine with --dry-run "
+                                       "your bits login session). Requires S3 write credentials. Combine with --dry-run "
                                        "to preview every action first."))
   compliance_parser.add_argument("--dry-run", dest="dryRun", action="store_true", default=False,
                                  help="With --enforce: print every deletion/rewrite without touching anything.")

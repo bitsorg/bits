@@ -87,9 +87,9 @@ def resolve_reuse_from(reuse_from, layout):
     module_path = layout.get("module_path") if layout else None
     if not module_path:
       raise ValueError(
-          "--reuse-from cvmfs needs the modules location in the defaults "
-          "system: section — either a layout (module_dir/cvmfs_dir) or a "
-          "cvmfs_modules_template; none is configured.")
+          "--reuse-from cvmfs needs the modules location in the defaults: "
+          "either the layout (module_dir/cvmfs_dir, top-level fields of a "
+          "defaults file) or system: cvmfs_modules_template; none is configured.")
     return module_path
   if not os.path.isabs(reuse_from):
     raise ValueError(

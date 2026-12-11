@@ -737,7 +737,7 @@ def add_build_arguments(subparsers, ctx):
                             help=("Reuse deployed components via their published modulefiles at this "
                                   "absolute modules-tree path (distinct from --remote-store, which is the "
                                   "tarball store). The literal 'cvmfs' resolves the exact location from the "
-                                  "defaults `system:` layout (module_dir under cvmfs_dir); fails if that is "
+                                  "defaults' layout (module_dir under cvmfs_dir, top-level fields); fails if that is "
                                   "not configured. A trailing '::relaxed' or '::strict' also sets the reuse "
                                   "policy (e.g. 'cvmfs::relaxed'); it must agree with --reuse-policy if both "
                                   "are given. Defaults to $BITS_REUSE_FROM; an empty value turns reuse off."))

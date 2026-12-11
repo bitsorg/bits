@@ -14,16 +14,16 @@ from bits.log import warning
 
 
 def add_sign_arguments(subparsers, ctx):
-  """`bits sign` — merge build manifests into a signed common manifest (manifests CI)."""
+  """`bits sign` — merge build manifests into a common manifest signed with your key."""
   certify_parser = subparsers.add_parser(
       "sign",
-      help="merge build manifests into a signed common manifest (run by the manifests CI)",
+      help="merge build manifests into a common manifest signed with your own key",
       description=(
           "Merge one or more published build manifests into a single common "
           "manifest, validate every content hash against the S3 store, and sign "
           "the result with the release Ed25519 key. The signed common manifest "
-          "is what clients trust for binary reuse. Normally "
-          "run by the manifests-repo CI after `bits certify` opened the MR."
+          "is what clients trust for binary reuse. bits-orchestrator certifies "
+          "a release (bits certify); this signs with a key of your own."
       ),
   )
 

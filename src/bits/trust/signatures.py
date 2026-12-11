@@ -527,7 +527,7 @@ def _verified_entries(manifest_path, sig_path, dirs, accept_groups, now):
     from bits.log import warning
     warning("trust: %s never expires: where no sequence is remembered (a fresh home, see "
             "BITS_TRUST_SEQUENCE_STATE) an older signed copy put back is accepted. "
-            "Sign it with a validity period (bits certify --valid-days).",
+            "Sign it with a validity period (bits sign --valid-days).",
             os.path.basename(manifest_path))
   rolled_back = check_sequence(data, raw, kid)
   if rolled_back:

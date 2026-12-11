@@ -86,7 +86,7 @@ def add_publish_arguments(subparsers, ctx):
                                     "This is the default when no PACKAGE is given, so bare "
                                     "'bits publish' uploads the latest manifest. Optionally give a "
                                     "manifest file path; 'latest' (default) uses the newest under "
-                                    "WORKDIR/MANIFESTS. Use --store to pick the target."))
+                                    "WORKDIR/MANIFESTS. Use --remote-store to pick the target."))
   ctx.remote_store(publish_parser, dest="publishStore",
                    help=("S3 store URL/bucket for --from-manifest, and where PACKAGE's "
                          "tarball is fetched from when the work dir has none. Accepts an https URL "
