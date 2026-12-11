@@ -502,7 +502,7 @@ Bits resolves the full transitive dependency graph of each requested package, co
 | `--build-nice-step N` | Priority spread between concurrent build slots for `--build-nice` (slot *k* → nice `min(k×N, 19)`). `N=1` is a gentle ladder; larger separates slots more. Default: 5. |
 | `--prefetch-workers N` | Background threads that fetch remote tarballs and sources ahead of the build loop. Default: auto (`min(builders, 4)`); `0` disables. |
 | `--fetch-build-requires` | Also fetch or build the build-only dependencies of reused packages (by default they are not needed and skipped). |
-| `-u`, `--fetch-repos` | Update the source mirrors before building (the default). A mirror fetched within the last 8 hours is left alone unless it lacks a tag the build needs, so a branch can build a commit up to 8 hours old: `--force-fetch` fetches now, `$BITS_FETCH_TTL` (seconds, 0 = always) changes the window. |
+| `-u`, `--fetch-repos` | Update the source mirrors before building (the default), so a branch builds its current commit. A mirror fetched within the last 8 hours is not fetched again when the tags the build needs are already in it (a branch is always fetched): `--force-fetch` fetches now, `$BITS_FETCH_TTL` (seconds, 0 = always) changes the window. |
 | `--no-fetch-repos` | Build what the mirrors already have (offline). |
 | `-w DIR`, `--work-dir DIR` | Work/output directory. Default: `sw`. |
 | `--remote-store URL` | Binary store to pull pre-built tarballs from. Append `::rw` to also upload to it. |

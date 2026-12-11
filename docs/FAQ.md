@@ -249,7 +249,7 @@ See: [Sharing binaries through a store](USERGUIDE.md#sharing-binaries-through-a-
 
 ### bits status reports hash_unknown for some packages
 
-`hash_unknown` means the git refs are unavailable because the mirror is not populated yet, e.g. with `--no-fetch-repos`, which uses only the refs already cached. Run `bits status` without `--no-fetch-repos`: the default `-u` / `--fetch-repos` fetches the mirrors first (it needs network access).
+`hash_unknown` means the hash could not be computed: an error while hashing, which a warning after the table names (run with `--debug` to see it). A missing mirror does not give it: with `--no-fetch-repos` a package without a mirror is hashed by its tag or branch name, right for a tag but, for a branch, not the commit a build would use. Run `bits status` without `--no-fetch-repos` to fetch the mirrors first (it needs network access).
 
 See: [bits status](REFERENCE.md#bits-status).
 
