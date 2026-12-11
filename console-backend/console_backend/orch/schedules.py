@@ -98,6 +98,17 @@ def _port_ok(url):
   return not m or 1 <= int(m.group(1)) <= 65535
 
 
+def watch_list(text):
+  """A watch list url@branch;... checked and sorted, or Invalid (chains follow branches too)."""
+  watch = [w for w in text.split(";") if w]
+  for w in watch:
+    if not _REPO.fullmatch(w) or "@" not in w.split("/", 3)[-1] or not _port_ok(w):
+      raise Invalid("watch: %r is not https://host/path@branch" % w)
+  if len(watch) > MAX_WATCHES or len(set(watch)) != len(watch):
+    raise Invalid("watch: up to %d different branches" % MAX_WATCHES)
+  return ";".join(sorted(watch))
+
+
 def check(p, community):
   """The stored fields of a schedule from the request *p*, or Invalid."""
   if not isinstance(p, dict):
@@ -117,13 +128,7 @@ def check(p, community):
       raise Invalid("extra_repos: %r is not https://github.com|gitlab.cern.ch|gitlab.com"
                     "/path[@branch]" % r)
   s["extra_repos"] = ";".join(repos)
-  watch = [w for w in _text(p, "watch", _REPOS, "url@branch;...").split(";") if w]
-  for w in watch:
-    if not _REPO.fullmatch(w) or "@" not in w.split("/", 3)[-1] or not _port_ok(w):
-      raise Invalid("watch: %r is not https://host/path@branch" % w)
-  if len(watch) > MAX_WATCHES or len(set(watch)) != len(watch):
-    raise Invalid("watch: up to %d different branches" % MAX_WATCHES)
-  s["watch"] = ";".join(sorted(watch))
+  s["watch"] = watch_list(_text(p, "watch", _REPOS, "url@branch;..."))
   sv = p.get("set") or {}
   if not isinstance(sv, dict) or len(sv) > 32 or not all(
           isinstance(k, str) and _SET_KEY.fullmatch(k) and isinstance(v, str) and _SET_VALUE.fullmatch(v)

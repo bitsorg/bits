@@ -50,7 +50,7 @@ class ChainRunsTest(unittest.TestCase):
     e = events.since(self.conn, 0, subject="chain:%d" % self.chain)[-1]
     self.assertEqual((e["kind"], e["actor"]["id"], e["payload"]),
                      ("chain.run_started", "carol", {"run": run["id"], "version": 1, "mode": "test",
-                                                     "overwrite": False, "trigger": "manual", "rerun_of": None,
+                                                     "overwrite": False, "trigger": "manual", "rerun_of": None, "heads": None,
                                                      "for_communities": ["key4hep", "lcg"]}))
 
   def test_one_run_at_a_time(self):
@@ -83,7 +83,7 @@ class ChainRunsTest(unittest.TestCase):
     self.assertEqual((chain_runs.cell("el9 opt"), chain_runs.cell("el9")), (("el9", "opt"), ("el9", "")))
 
   def test_what_cannot_start(self):
-    for bad in (dict(mode="release"), dict(mode="x"), dict(trigger="watch"), dict(trigger="cron"),
+    for bad in (dict(mode="release"), dict(mode="x"), dict(trigger="push"), dict(trigger="cron"),
                 dict(overwrite=True), dict(overwrite="yes")):
       with self.assertRaises(chains.Invalid, msg=bad):
         chain_runs.start(self.conn, self.chain, "carol", **bad)
@@ -1026,17 +1026,17 @@ class FireTest(unittest.TestCase):
     ch = chains.get(self.conn, cid)
     with db.transaction(self.conn):
       self.conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ?", (NOW, cid))   # set_time meanwhile
-    chain_runs._not_started(self.conn, ch, NOW, "late", NOW)
+    chain_runs._not_started(self.conn, ch, chain_runs._time_claim(ch, NOW), "k", {"trigger": "time"}, "late", NOW)
     self.assertEqual(self._not_started(), [])
 
   def test_the_claim_is_taken_once(self):
     cid = self._timed()
     ch = chains.get(self.conn, cid)
-    seen = lambda **c: tuple(dict(ch, **c)[k] for k in ("last_fired_ms", "days", "time", "mode", "time_by"))
+    claim = lambda **c: chain_runs._time_claim(dict(ch, **c), NOW)
     for changed in (dict(last_fired_ms=ch["last_fired_ms"] - 1), dict(mode="release"), dict(time_by="frank")):
-      self.assertIsNone(chain_runs.start(self.conn, cid, "erin", trigger="time", claim=(seen(**changed), NOW)),
+      self.assertIsNone(chain_runs.start(self.conn, cid, "erin", trigger="time", claim=claim(**changed)),
                         changed)                                       # changed meanwhile
-    self.assertIsNotNone(chain_runs.start(self.conn, cid, "erin", trigger="time", claim=(seen(), NOW)))
+    self.assertIsNotNone(chain_runs.start(self.conn, cid, "erin", trigger="time", claim=claim()))
     self.assertEqual(self._time(), 0)                                  # its time taken
 
   def test_a_start_that_raises_loses_nothing(self):
@@ -1208,7 +1208,181 @@ class FireTest(unittest.TestCase):
     self._time()
     f = self._failures()
     self.assertEqual((len(f), f[0]["package"], f[0]["failure_reason"]), (1, "chain Nightly", "chain:not_started"))
-    self.assertIn("not started at its time (test): run", f[0]["excerpt"])
+    self.assertIn("not started by time (test): run", f[0]["excerpt"])
+
+  LCG_BITS = "https://github.com/bitsorg/lcg.bits"
+
+  def _watching(self, mode="test", name="Followed"):
+    cid = chains.create(self.conn, name, [
+        {"name": "lcg", "schedule": self.lcg},
+        {"name": "k4h", "schedule": self.k4h, "after": [{"step": "lcg", "when": "succeeded"}]}], "carol")["id"]
+    chains.set_watch(self.conn, cid, self.LCG_BITS + "@LCG_110", mode, "erin")
+    return cid
+
+  def _watch(self, sha, now=NOW, **kw):
+    return chain_runs.watched(self.conn, self.reader, "main", now=now, every_s=0,
+                              get_head=lambda url, branch: sha, **kw)
+
+  def test_setting_the_branches_a_chain_follows(self):
+    cid = chains.create(self.conn, "C", [{"name": "lcg", "schedule": self.lcg}], "carol")["id"]
+    for bad, mode in (("http://x/y@main", "test"), ("https://github.com/x/y", "test"), (7, "test"),
+                      (";".join("https://g.com/x/y@b%d" % i for i in range(9)), "test"),
+                      ("https://github.com/x/y@main", "publish")):
+      with self.assertRaises(chains.Invalid, msg=bad):
+        chains.set_watch(self.conn, cid, bad, mode, "erin")
+    ch = chains.set_watch(self.conn, cid, "https://github.com/b/z@main;https://github.com/a/y@dev", "release", "erin")
+    self.assertEqual((ch["watch"], ch["watch_mode"], ch["watch_by"], ch["mode"]),
+                     ("https://github.com/a/y@dev;https://github.com/b/z@main", "release", "erin", "test"))
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.watch_set"][0]["payload"]
+    self.assertEqual((e["before"]["watch"], e["for_communities"]), ("", ["lcg"]))
+    self.assertEqual(chains.set_watch(self.conn, cid, "", "test", "frank")["watch_by"], "")
+
+  def test_a_chain_starts_when_a_branch_it_follows_moved(self):
+    cid = self._watching()
+    self.assertEqual(self._watch("a" * 40), 0)                           # first seen: not built
+    self.assertEqual(self._watch("b" * 40, now=NOW + 60000), 0)          # moved: held still?
+    later = NOW + 60000 + 5 * 60 * 1000
+    self.assertEqual(self._watch("b" * 40, now=later), 1)
+    run = chain_runs.listing(self.conn, cid)[0]
+    self.assertEqual((run["trigger"], run["started_by"], json.loads(run["heads"])),
+                     ("watch", "erin", {self.LCG_BITS + "@LCG_110": "b" * 40}))
+    self.assertEqual(self._watch("b" * 40, now=later + 1), 0)            # once
+
+  def test_a_move_waits_for_the_run_going_on(self):
+    cid = self._watching()
+    self._watch("a" * 40)
+    run = chain_runs.start(self.conn, cid, "carol")
+    later = NOW + 10 * 60 * 1000
+    self.assertEqual((self._watch("b" * 40, now=NOW + 1), self._watch("b" * 40, now=later)), (0, 0))
+    self.assertEqual(self._not_started(), [])                           # it waits, says nothing
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET state = 'finished' WHERE id = ?", (run["id"],))
+    self.assertEqual(self._watch("b" * 40, now=later + 1), 1)
+
+  def test_a_release_on_a_move_that_cannot_start(self):
+    self._group_recipes()
+    cid = self._watching(mode="release")
+    self._watch("a" * 40)
+    self._watch("b" * 40, now=NOW + 1)
+    later = NOW + 10 * 60 * 1000
+    self.assertEqual(self._watch("b" * 40, now=later, get_tag=lambda u, n: ""), 0)
+    self.assertIn("no tag LCG-110", self._not_started()[0])
+    self.assertEqual(self._failures()[0]["failure_reason"], "chain:not_started")
+    self.assertEqual(self._watch("b" * 40, now=later + 1, get_tag=lambda u, n: "t"), 0)   # that move went
+    self.assertEqual(chain_runs.listing(self.conn, cid), [])
+
+  def test_a_setting_changed_while_starting(self):
+    cid = self._watching()
+    self._watch("a" * 40)
+    self._watch("b" * 40, now=NOW + 1)
+    ch = chains.get(self.conn, cid)
+    heads = chain_runs._moved(self.conn, ch, NOW + 10 * 60 * 1000)
+    chains.set_time(self.conn, cid, 0, "", "release", "frank")         # the time's mode: not the watch's
+    claim = chain_runs._watch_claim(ch, heads)
+    self.assertTrue(claim.free(self.conn))
+    chains.set_watch(self.conn, cid, ch["watch"], "test", "frank")      # meanwhile: who
+    self.assertIsNone(chain_runs.start(self.conn, cid, "erin", trigger="watch", claim=claim))
+    run = chain_runs.start(self.conn, cid, "frank", trigger="watch",
+                           claim=chain_runs._watch_claim(chains.get(self.conn, cid), heads))
+    self.assertIsNotNone(run)
+    self.assertFalse(chain_runs._watch_claim(chains.get(self.conn, cid), heads).free(self.conn))   # taken
+
+  def test_a_release_watch_is_not_the_time_s_mode(self):
+    cid = self._watching()                                              # test on a move
+    chains.set_time(self.conn, cid, 0, "", "release", "frank")
+    self._watch("a" * 40)
+    self._watch("b" * 40, now=NOW + 1)
+    self._watch("b" * 40, now=NOW + 10 * 60 * 1000)
+    self.assertEqual(chain_runs.listing(self.conn, cid)[0]["mode"], "test")
+
+  def test_a_branch_moving_all_the_time_still_starts(self):
+    cid = self._watching()
+    self._watch("a" * 40)
+    t = NOW
+    for i in range(40):                                                  # a push a minute
+      t += 60000
+      self._watch("%040x" % (i + 1), now=t)
+      if chain_runs.listing(self.conn, cid):
+        break
+    self.assertEqual(len(chain_runs.listing(self.conn, cid)), 1)
+    self.assertGreaterEqual(t - NOW, 30 * 60 * 1000)
+
+  def test_a_branch_gone_and_back_is_not_a_move(self):
+    cid = self._watching()
+    self._watch("a" * 40)
+    self._watch("", now=NOW + 1)
+    self._watch("c" * 40, now=NOW + 2)
+    self.assertEqual(self._watch("c" * 40, now=NOW + 10 * 60 * 1000), 0)
+    self.assertEqual(chain_runs.listing(self.conn, cid), [])
+
+  def test_a_branch_dropped_or_a_chain_deleted(self):
+    cid = self._watching()
+    self._watch("a" * 40)
+    chains.set_watch(self.conn, cid, "https://github.com/bitsorg/other.bits@main", "test", "erin")
+    self._watch("b" * 40, now=NOW + 1)
+    rows = [tuple(r) for r in self.conn.execute("SELECT repo, branch FROM chain_watches")]
+    self.assertEqual(rows, [("https://github.com/bitsorg/other.bits", "main")])
+    chains.delete(self.conn, cid, "carol")
+    self._watch("c" * 40, now=NOW + 2)
+    self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM chain_watches").fetchone()[0], 0)
+
+  def test_a_run_started_while_the_tags_are_read_keeps_the_move(self):
+    self._group_recipes()
+    cid = self._watching(mode="release")
+    self._watch("a" * 40)
+    self._watch("b" * 40, now=NOW + 1)
+
+    def tag(url, name):
+      if not chain_runs.listing(self.conn, cid):
+        chain_runs.start(self.conn, cid, "carol")                       # meanwhile, by hand
+      return "t"
+    self.assertEqual(self._watch("b" * 40, now=NOW + 10 * 60 * 1000, get_tag=tag), 0)
+    self.assertEqual(self._not_started(), [])
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET state = 'finished'")
+    self.assertEqual(self._watch("b" * 40, now=NOW + 10 * 60 * 1000 + 1, get_tag=lambda u, n: "t"), 1)
+
+  def test_back_to_the_head_it_was_built_at_is_no_move(self):
+    self._group_recipes()
+    cid = self._watching(mode="release")
+    self._watch("a" * 40)
+    self._watch("b" * 40, now=NOW + 1)
+    self._watch("b" * 40, now=NOW + 10 * 60 * 1000, get_tag=lambda u, n: "")   # not started: b taken
+    self._watch("a" * 40, now=NOW + 11 * 60 * 1000)
+    self._watch("b" * 40, now=NOW + 12 * 60 * 1000)                     # back to b
+    self._watch("b" * 40, now=NOW + 30 * 60 * 1000, get_tag=lambda u, n: "t")
+    self.assertEqual((len(self._failures()), len(self._not_started()), chain_runs.listing(self.conn, cid)),
+                     (1, 1, []))
+
+  def test_the_step_says_every_trigger_s_error(self):
+    self._watching()
+    self._timed(mode="release", name="Timed")
+
+    class Down:
+      def file_raw(self, path, ref, max_bytes=None):
+        raise OSError("GitLab is down")
+    with mock.patch.object(watches, "head", side_effect=watches.WatchError("lcg.bits: HTTP 503")):
+      with self.assertRaises(RuntimeError) as e:
+        chain_runs.step(self.conn, Down(), "main", UTC, now=NOW, every_s=0)
+    self.assertIn("GitLab is down", str(e.exception))
+    self.assertIn("HTTP 503", str(e.exception))
+
+  def test_branches_that_cannot_be_read(self):
+    self._watching()
+    def down(url, branch):
+      raise watches.WatchError("%s: HTTP 503" % url)
+    with self.assertRaises(RuntimeError) as e:
+      chain_runs.watched(self.conn, self.reader, "main", now=NOW, every_s=0, get_head=down)
+    self.assertIn("HTTP 503", str(e.exception))
+    self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM chain_watches").fetchone()[0], 0)
+
+  def test_the_heads_are_read_at_most_every_so_often(self):
+    self._watching()
+    reads = []
+    head = lambda url, branch: reads.append(url) or "a" * 40
+    chain_runs.watched(self.conn, self.reader, "main", now=NOW, every_s=120, get_head=head)
+    chain_runs.watched(self.conn, self.reader, "main", now=NOW + 60000, every_s=120, get_head=head)
+    self.assertEqual(len(reads), 1)
 
   def test_the_worker_fires_chains_after_the_nights(self):
     w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"}))

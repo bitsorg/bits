@@ -892,6 +892,24 @@ MIGRATIONS = [
         "ALTER TABLE chain_run_steps ADD COLUMN reported_ms INTEGER NOT NULL DEFAULT 0",
         "UPDATE chain_run_steps SET reported_ms = 1 WHERE state = 'not_run'",
     ],
+    # 48: a chain may start when a branch it follows moved (chain_runs.watched), as by the
+    # admin who set the list, in the mode set with it; a run says the heads it started on.
+    [
+        "ALTER TABLE chains ADD COLUMN watch TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE chains ADD COLUMN watch_by TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE chains ADD COLUMN watch_mode TEXT NOT NULL DEFAULT 'test'",
+        """CREATE TABLE chain_watches (
+            chain_id    INTEGER NOT NULL REFERENCES chains(id),
+            repo        TEXT NOT NULL,
+            branch      TEXT NOT NULL,
+            sha         TEXT NOT NULL DEFAULT '',
+            built_sha   TEXT NOT NULL DEFAULT '',
+            changed_ms  INTEGER NOT NULL,
+            moved_ms    INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (chain_id, repo, branch)
+        )""",
+        "ALTER TABLE chain_runs ADD COLUMN heads TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

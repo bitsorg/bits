@@ -227,3 +227,27 @@ def set_time(conn, cid, days, time, mode, user):
                   {"before": {k: ch[k] for k in after}, "after": after,
                    "for_communities": communities(conn, ch["latest"]["steps"])})
   return get(conn, cid)
+
+
+def set_watch(conn, cid, watch, mode, user):
+  """The branches the chain follows (url@branch;..., '' none): when one moved and they
+  held still, it runs in *mode* as by *user*. The chain, or None when there is none."""
+  if not isinstance(watch, str) or len(watch) > 2000:
+    raise Invalid("watch: url@branch;..., up to %d" % schedules.MAX_WATCHES)
+  if mode not in ("test", "release"):
+    raise Invalid("mode: test or release")
+  try:
+    watch = schedules.watch_list(watch)
+  except schedules.Invalid as e:
+    raise Invalid(str(e))
+  with db.transaction(conn):
+    ch = get(conn, cid)
+    if ch is None:
+      return None
+    after = {"watch": watch, "watch_mode": mode, "watch_by": user if watch else ""}
+    conn.execute("UPDATE chains SET watch = ?, watch_mode = ?, watch_by = ? WHERE id = ?",
+                 (watch, mode, after["watch_by"], ch["id"]))
+    events.append(conn, "chain.watch_set", "chain:%d" % ch["id"], events.Actor("person", user),
+                  {"before": {k: ch[k] for k in after}, "after": after,
+                   "for_communities": communities(conn, ch["latest"]["steps"])})
+  return get(conn, cid)

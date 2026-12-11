@@ -5,6 +5,7 @@ publish under a standing approval and build tags), a row per step and cell. A ch
 has at most one running run; starting one checks its version again."""
 
 import datetime as dt
+import hashlib
 import json
 import logging
 import time
@@ -14,11 +15,11 @@ from . import approvals, chains, db, events, failures, nightlies, reconcile, sch
 log = logging.getLogger("bits_orchestrator.chains")
 
 MODES = ("test", "release")
-TRIGGERS = ("manual", "time")               # watch comes with following branches
+TRIGGERS = ("manual", "time", "watch")
 RUNNING, FINISHED = "running", "finished"                   # a run's states
 WAITING, FIRED, NOT_RUN, STOPPED = "waiting", "fired", "not_run", "stopped"
 DONE = ("passed", "failed", NOT_RUN, STOPPED)                # a row's last states, for the chain
-PASS_S = 120                       # starting releases by time reads tags this long a pass
+PASS_S = 120                       # starting releases by time or watch reads tags this long a pass
 _FROM_RUN = {"queued": FIRED, "running": "running", "passed": "passed", "failed": "failed",
              "not_run": NOT_RUN}                             # a fired row's, from its schedule run
 
@@ -152,10 +153,14 @@ def _checked_now(conn, v):
   return {sid: schedules.get(conn, sid) for sid in _builds(v["steps"])}
 
 
+class Busy(chains.Invalid):
+  """A run of the chain is still running."""
+
+
 def _not_busy(conn, cid):
   busy = conn.execute("SELECT id FROM chain_runs WHERE chain_id = ? AND state = ?", (cid, RUNNING)).fetchone()
   if busy:
-    raise chains.Invalid("run %d of this chain is still running" % busy["id"])
+    raise Busy("run %d of this chain is still running" % busy["id"])
 
 
 def _add_row(conn, rid, step, key, s, attempt, user, now):
@@ -168,11 +173,11 @@ def _add_row(conn, rid, step, key, s, attempt, user, now):
 
 
 def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, checked=None, version=None,
-          rerun_of=None, actor=None, claim=None):
+          rerun_of=None, actor=None, claim=None, heads=""):
   """A new run of the chain's *version* (None: latest), every step and cell waiting;
   None when there is no such chain or version, Invalid when it cannot run now.
   *checked*: release_check's, never a client's; *overwrite* (release only); *claim*:
-  ((last_fired_ms, days, time, mode, time_by) read, now) of a start by time: once."""
+  a start by time or watch takes its trigger once (_Claim); *heads*: what it started on."""
   if mode not in MODES:
     raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
   if trigger not in TRIGGERS:
@@ -184,23 +189,21 @@ def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, check
     v = _version(conn, cid, version)
     if v is None:
       return None
-    if claim and conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ? AND"
-                              " days = ? AND time = ? AND mode = ? AND time_by = ?",
-                              (claim[1], cid) + tuple(claim[0])).rowcount != 1:
-      return None                                # by time: its time changed meanwhile
+    if claim and not (claim.free(conn) and claim.take(conn)):
+      return None                                # its trigger changed meanwhile
     _not_busy(conn, cid)
     found = _checked_now(conn, v)
     if mode == "release":                        # what release_check saw, still so
       _holds(conn, v["steps"], found, checked, overwrite)
     rid = conn.execute("INSERT INTO chain_runs (chain_id, version, mode, overwrite, trigger,"
-                       " started_by, created_ms, rerun_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                       (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of)).lastrowid
+                       " started_by, created_ms, rerun_of, heads) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of, heads)).lastrowid
     for st in v["steps"]:
       for key in st["cells"]:
         _add_row(conn, rid, st["name"], key, found[st["schedule"]], 1, user, now)
     events.append(conn, "chain.run_started", "chain:%d" % cid, actor or events.Actor("person", user),
                   {"run": rid, "version": v["version"], "mode": mode, "overwrite": overwrite,
-                   "trigger": trigger, "rerun_of": rerun_of,
+                   "trigger": trigger, "rerun_of": rerun_of, "heads": json.loads(heads) if heads else None,
                    "for_communities": chains.communities(conn, v["steps"])})
   return get(conn, rid)
 
@@ -381,21 +384,29 @@ def settle(conn, now=None):
   return finished
 
 
-def step(conn, reader, ref, tz, now=None):
+def step(conn, reader, ref, tz, now=None, every_s=120):
   """The worker step: settle the running runs (a finished one frees its chain), start
-  the chains whose time came, then fire what became ready, even when starting raised."""
+  the chains whose time came or whose branches moved, then fire what became ready."""
   settle(conn, now)
-  try:
-    timed(conn, reader, ref, tz, now)
-  finally:
+  errors, starter = [], _Starter(reader, ref, lambda u, n: watches.tag(u, n),   # one reading budget
+                                 lambda u, n: watches.head(u, n))
+  for starting in (lambda: timed(conn, reader, ref, tz, now, starter=starter),
+                   lambda: watched(conn, reader, ref, now, every_s, starter=starter), starter.done):
     try:
-      fired = fire(conn, reader, ref, tz, now)
-    finally:
-      report(conn, now)
+      starting()
+    except Exception as e:                         # said after firing, which goes on
+      log.warning("chains: starting: %s", e, exc_info=not isinstance(e, (RuntimeError, watches.WatchError)))
+      errors.append(str(e))
+  try:
+    fired = fire(conn, reader, ref, tz, now)
+  finally:
+    report(conn, now)
+  if errors:
+    raise RuntimeError("; ".join(errors)[:2000])
   return fired
 
 
-# --- by time ----------------------------------------------------------------------
+# --- by time or by the branches it follows --------------------------------------------
 
 def _group_recipes(conn, ch, reader, ref, cfgs):
   """{community dir: its ui-config's group_recipes} of the chain's schedules, read once
@@ -411,78 +422,238 @@ def _group_recipes(conn, ch, reader, ref, cfgs):
   return lambda s: cfgs[s["community_dir"]]
 
 
-def _not_started(conn, ch, at_ms, why, now):
-  """The time *at_ms* of chain *ch* went by without a run, and why (once): a failure (first:
-  it is recorded once per time), then an event."""
-  if conn.execute("SELECT 1 FROM chains WHERE id = ? AND last_fired_ms = ?", (ch["id"], ch["last_fired_ms"])).fetchone():
+class _Claim:
+  """A chain's trigger, taken once: *still* (SQL, args) says it is as read, *take*
+  (SQL, args) takes it, every statement one row."""
+
+  def __init__(self, still, take):
+    self.still, self.take_sql = still, take
+
+  def free(self, conn):
+    return all(conn.execute(q, a).fetchone() for q, a in self.still)
+
+  def take(self, conn):
+    return all(conn.execute(q, a).rowcount == 1 for q, a in self.take_sql)
+
+
+def _not_started(conn, ch, claim, key, what, why, now):
+  """Chain *ch*'s trigger (*what*: trigger, mode, and when or on what) went by without
+  a run, and why, once: a failure (first: once per *key*), then an event."""
+  if claim.free(conn):
     try:
-      failures.record_chain(conn, "chain:%d:%d" % (ch["id"], at_ms), "chain " + ch["name"], "", "",
-                            "chain %s: not started at its time (%s): %s" % (ch["name"], ch["mode"], why),
-                            "chain:not_started", at_ms)
+      failures.record_chain(conn, key, "chain " + ch["name"], "", "", "chain %s: not started by %s (%s): %s"
+                            % (ch["name"], what["trigger"], what["mode"], why), "chain:not_started",
+                            what.get("at_ms") or now)
     except Exception as e:                         # the event still says it
       log.warning("chain %s: recording its failure: %s", ch["id"], e)
   with db.transaction(conn):
-    if conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ?",
-                    (now, ch["id"], ch["last_fired_ms"])).rowcount != 1:
+    if not (claim.free(conn) and claim.take(conn)):
       return
     events.append(conn, "chain.not_started", "chain:%d" % ch["id"], events.Actor("schedule", "chain:%d" % ch["id"]),
-                  {"why": why[:2000], "at_ms": at_ms, "mode": ch["mode"],
-                   "for_communities": chains.communities(conn, ch["latest"]["steps"])})
+                  dict(what, why=why[:2000], for_communities=chains.communities(conn, ch["latest"]["steps"])))
 
 
-def timed(conn, reader, ref, tz, now=None, get_tag=watches.tag, get_head=watches.head):
+class _Starter:
+  """Starting chains by time or watch in one worker pass: the console's configuration
+  and the tags read once, PASS_S of reading for releases, and what could not be read."""
+
+  def __init__(self, reader, ref, get_tag, get_head):
+    self.reader, self.ref, self.cfgs, self.unread, self.t0 = reader, ref, {}, [], time.monotonic()
+    self.failed = {}                               # repositories whose tags could not be read: why
+
+    def read(f):
+      once = _memo(f)
+
+      def g(url, name):
+        try:
+          return once(url, name)
+        except watches.WatchError as e:
+          self.failed[url] = str(e)                # each chain that needs it sees it
+          raise
+      return g
+    self.get_tag, self.get_head = read(get_tag), read(get_head)
+
+  def start(self, conn, ch, by, claim, key, what, now, heads="", wait_busy=False):
+    """True started, False not (said why, or its trigger changed), None: on a later pass
+    (*wait_busy*: also while a run of it runs). *what*: trigger, mode and more."""
+    checked, mode = None, what["mode"]
+    if mode == "release":                          # reads tags: before the write lock
+      if time.monotonic() - self.t0 > PASS_S:
+        return None
+      try:
+        group_recipes = _group_recipes(conn, ch, self.reader, self.ref, self.cfgs)
+      except Exception as e:                       # GitLab: a later pass
+        self.unread.append("chain %d: %s" % (ch["id"], e))
+        return None
+      self.failed.clear()
+      problems, checked = release_check(conn, ch["id"], group_recipes, False, self.get_tag, self.get_head)
+      if self.failed:
+        self.unread.append("chain %d: the tags: %s" % (ch["id"], "; ".join(sorted(self.failed.values()))[:500]))
+        return None
+      if problems:
+        _not_started(conn, ch, claim, key, what, "; ".join(problems), now)
+        return False
+    try:
+      return start(conn, ch["id"], by, mode=mode, trigger=what["trigger"], checked=checked,
+                   actor=events.Actor("schedule", "chain:%d" % ch["id"]), claim=claim, heads=heads) is not None
+    except chains.Invalid as e:
+      if wait_busy and isinstance(e, Busy):
+        return None
+      _not_started(conn, ch, claim, key, what, str(e), now)
+      return False
+
+  def done(self):
+    if self.unread:
+      raise RuntimeError("chains not started yet, their configuration or tags unread: %s" % "; ".join(self.unread))
+
+
+def _time_claim(ch, now):
+  """Chain *ch*'s time, as read with its whole setting (mode, admin): taken once."""
+  seen = tuple(ch[k] for k in ("last_fired_ms", "days", "time", "mode", "time_by"))
+  return _Claim([("SELECT 1 FROM chains WHERE id = ? AND last_fired_ms = ?", (ch["id"], ch["last_fired_ms"]))],
+                [("UPDATE chains SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ? AND days = ? AND"
+                  " time = ? AND mode = ? AND time_by = ?", (now, ch["id"]) + seen)])
+
+
+def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=None):
   """Start each chain whose time came since it last did, as by the admin who set its
   time; one missed for longer than nightlies.GRACE_MS, or that cannot start, is a
-  chain.not_started event. Returns how many started; raises when GitLab could not be read."""
-  now, started, cfgs, unread, t0 = now or db.now_ms(), 0, {}, [], time.monotonic()
-  failed = {}                                      # repositories whose tags could not be read: why
-
-  def read(f):
-    once = _memo(f)                                # each tag read once in the pass
-
-    def g(url, name):
-      try:
-        return once(url, name)
-      except watches.WatchError as e:
-        failed[url] = str(e)                       # each chain that needs it sees it
-        raise
-    return g
-  get_tag, get_head = read(get_tag), read(get_head)
+  chain.not_started event. Returns how many started; *starter*'s done() says what was unread."""
+  now, started, own = now or db.now_ms(), 0, starter is None
+  starter = starter or _Starter(reader, ref, get_tag or watches.tag, get_head or watches.head)
   for ch in chains.listing(conn):
     occ = schedules.occurrences(ch, ch["last_fired_ms"], now, tz) if ch["days"] else []
     if not occ:
       continue
-    at = occ[-1][1]
+    at, claim = occ[-1][1], _time_claim(ch, now)
+    key, what = "chain:%d:%d" % (ch["id"], at), {"trigger": "time", "mode": ch["mode"], "at_ms": at}
     if now - at > nightlies.GRACE_MS:
-      _not_started(conn, ch, at, "not started in time: the orchestrator was not running, or the"
-                                 " console's configuration or the tags could not be read", now)
+      _not_started(conn, ch, claim, key, what, "not started in time: the orchestrator was not running, or the"
+                                               " console's configuration or the tags could not be read", now)
+    elif starter.start(conn, ch, ch["time_by"], claim, key, what, now):
+      started += 1
+  if own:
+    starter.done()
+  return started
+
+
+# --- by the branches a chain follows -----------------------------------------------
+
+_CHECKED, _FAILED = "chain_watches.checked_ms", "chain_watches.failed"
+
+
+def _kv(conn, key):
+  r = conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+  return r["value"] if r else None
+
+
+def read_heads(conn, now=None, every_s=120, get_head=None):
+  """Read the heads of the branches every chain follows, at most every *every_s*, as
+  watches.read does for schedules: a branch first seen is not built, only a move.
+  Returns how many heads moved; WatchError after the others when some could not be read."""
+  now, get_head = now or db.now_ms(), get_head or watches.head
+  last = _kv(conn, _CHECKED)
+  if last is not None and now - int(last) < every_s * 1000:
+    if _kv(conn, _FAILED):                         # a step failing until the next read
+      raise watches.WatchError(_kv(conn, _FAILED))
+    return 0
+  want = {ch["id"]: [tuple(w.rsplit("@", 1)) for w in ch["watch"].split(";")]
+          for ch in chains.listing(conn) if ch["watch"]}
+  seen, failed, bad, moved, until = {}, [], set(), 0, time.monotonic() + watches._PASS_S
+  for w in sorted({w for ws in want.values() for w in ws}):
+    seen[w] = None                                 # not read now: as it was
+    if w[0] in bad or time.monotonic() > until:
       continue
-    checked = None
-    if ch["mode"] == "release":                    # reads tags: before the write lock
-      if time.monotonic() - t0 > PASS_S:
-        continue                                   # its turn on the next pass, within the grace
-      try:
-        group_recipes = _group_recipes(conn, ch, reader, ref, cfgs)
-      except Exception as e:                       # GitLab: a later pass
-        unread.append("chain %d: %s" % (ch["id"], e))
-        continue
-      failed.clear()
-      problems, checked = release_check(conn, ch["id"], group_recipes, False, get_tag, get_head)
-      if failed:                                   # a tag could not be read: a later pass
-        unread.append("chain %d: the tags: %s" % (ch["id"], "; ".join(sorted(failed.values()))[:500]))
-        continue
-      if problems:
-        _not_started(conn, ch, at, "; ".join(problems), now)
-        continue
     try:
-      seen = tuple(ch[k] for k in ("last_fired_ms", "days", "time", "mode", "time_by"))
-      if start(conn, ch["id"], ch["time_by"], mode=ch["mode"], trigger="time", checked=checked,
-               actor=events.Actor("schedule", "chain:%d" % ch["id"]), claim=(seen, now)):
-        started += 1
-    except chains.Invalid as e:
-      _not_started(conn, ch, at, str(e), now)
-  if unread:
-    raise RuntimeError("chains not started yet, their configuration or tags unread: %s" % "; ".join(unread))
+      seen[w] = get_head(*w)
+    except Exception as e:                         # anything: the other repositories are read
+      bad.add(w[0])
+      failed.append(str(e) if isinstance(e, watches.WatchError) else "%s: %r" % (w[0], e))
+  if time.monotonic() > until:
+    failed.append("not all branches chains follow read in %ds: the rest on the next read" % watches._PASS_S)
+  with db.transaction(conn):
+    conn.execute("DELETE FROM chain_watches WHERE chain_id NOT IN (%s)" % ",".join("?" * len(want)), tuple(want))
+    for cid, ws in want.items():
+      have = {(r["repo"], r["branch"]): r for r in conn.execute("SELECT * FROM chain_watches WHERE chain_id = ?",
+                                                                (cid,))}
+      for w in set(have) - set(ws):
+        conn.execute("DELETE FROM chain_watches WHERE chain_id = ? AND repo = ? AND branch = ?", (cid,) + w)
+      for w in ws:
+        sha, old = seen[w], have.get(w)
+        if sha is None or (old is not None and old["sha"] == sha):
+          continue
+        if old is None:                            # first seen: its head counts as built
+          conn.execute("INSERT INTO chain_watches (chain_id, repo, branch, sha, built_sha, changed_ms)"
+                       " VALUES (?, ?, ?, ?, ?, ?)", (cid,) + w + (sha, sha, now))
+          continue
+        moved += 1
+        again = not old["sha"]                     # gone and back: seen again, not built
+        since = old["moved_ms"] if old["sha"] != old["built_sha"] and old["moved_ms"] else now
+        conn.execute("UPDATE chain_watches SET sha = ?, built_sha = ?, changed_ms = ?, moved_ms = ?"
+                     " WHERE chain_id = ? AND repo = ? AND branch = ?",
+                     (sha, sha if again else old["built_sha"], now, since, cid) + w)
+    for k, v in ((_CHECKED, str(now)), (_FAILED, "; ".join(failed[:5]))):
+      conn.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE"
+                   " SET value = excluded.value", (k, v))
+  if failed:
+    raise watches.WatchError("; ".join(failed[:5]))
+  return moved
+
+
+def _moved(conn, ch, now):
+  """{repo@branch: (sha, moved)} of chain *ch*'s branches when one moved and they held
+  still (watches.SETTLE_MS, or watches.MAX_WAIT_MS of moving), else None."""
+  want = {tuple(w.rsplit("@", 1)) for w in ch["watch"].split(";") if w}
+  rows = [r for r in conn.execute("SELECT * FROM chain_watches WHERE chain_id = ?", (ch["id"],))
+          if (r["repo"], r["branch"]) in want and r["sha"]]
+  moved = [r for r in rows if r["sha"] != r["built_sha"]]
+  if not moved or (any(now - r["changed_ms"] < watches.SETTLE_MS for r in moved)
+                   and now - min(r["moved_ms"] for r in moved) < watches.MAX_WAIT_MS):
+    return None
+  return {"%s@%s" % (r["repo"], r["branch"]): (r["sha"], r["sha"] != r["built_sha"]) for r in rows}
+
+
+def _watch_claim(ch, heads):
+  """Chain *ch*'s *heads* (_moved), as read with its list, admin and mode: taken once,
+  each branch then built at its head (a moved one not yet)."""
+  setting = ("SELECT 1 FROM chains WHERE id = ? AND watch = ? AND watch_by = ? AND watch_mode = ?",
+             (ch["id"], ch["watch"], ch["watch_by"], ch["watch_mode"]))
+  rows = [((ch["id"],) + tuple(w.rsplit("@", 1)) + (sha,), moved) for w, (sha, moved) in sorted(heads.items())]
+  return _Claim([setting] + [("SELECT 1 FROM chain_watches WHERE chain_id = ? AND repo = ? AND branch = ?"
+                              " AND sha = ?" + (" AND built_sha != sha" if moved else ""), r) for r, moved in rows],
+                [("UPDATE chain_watches SET built_sha = sha, moved_ms = 0 WHERE chain_id = ? AND repo = ? AND"
+                  " branch = ? AND sha = ?", r) for r, _m in rows])
+
+
+def watched(conn, reader, ref, now=None, every_s=120, get_head=None, get_tag=None, starter=None):
+  """Read the branches chains follow, then start each chain whose branches moved, as by
+  the admin who set its list, once the run going on (if any) ended. One that cannot start
+  is a chain.not_started event and failure. Returns how many started."""
+  now, errors, started = now or db.now_ms(), [], 0
+  try:
+    read_heads(conn, now, every_s, get_head)
+  except watches.WatchError as e:
+    errors.append(str(e))                          # start on what was read; say so after
+  own = starter is None
+  starter = starter or _Starter(reader, ref, get_tag or watches.tag, get_head or watches.head)
+  for ch in chains.listing(conn):
+    heads = _moved(conn, ch, now) if ch["watch"] else None
+    if heads is None or conn.execute("SELECT 1 FROM chain_runs WHERE chain_id = ? AND state = ?",
+                                     (ch["id"], RUNNING)).fetchone():
+      continue                                     # still moving, or after the run going on
+    claim, shas = _watch_claim(ch, heads), {w: sha for w, (sha, _m) in heads.items()}
+    text = json.dumps(shas, sort_keys=True)
+    key = "chain-watch:%d:%s" % (ch["id"], hashlib.sha256(text.encode()).hexdigest()[:16])
+    if starter.start(conn, ch, ch["watch_by"], claim, key, {"trigger": "watch", "mode": ch["watch_mode"],
+                                                            "heads": shas}, now, text, wait_busy=True):
+      started += 1
+  try:
+    if own:
+      starter.done()
+  except RuntimeError as e:
+    errors.append(str(e))
+  if errors:
+    raise RuntimeError("; ".join(errors[:5]))
   return started
 
 
