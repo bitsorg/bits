@@ -60,20 +60,31 @@ def incompatible_flavor_defaults(valid_defaults, defaults, defaults_meta=None):
 
   * ``bad``     – chosen flavor defaults the packages do not accept;
   * ``missing`` – ``True`` when the packages require a flavor
-    (``valid_defaults`` is non-empty) but only structural layers were selected.
+    (``valid_defaults`` is non-empty, or None) but only structural layers were selected.
 
-  When *valid_defaults* is falsy (no package restricts defaults, e.g. a plain
-  LCG build) the build is always compatible and ``([], False)`` is returned.
+  When *valid_defaults* is an empty list (no package restricts defaults, e.g. a
+  plain LCG build) the build is always compatible and ``([], False)`` is returned.
+  ``None`` (get_package_list: the packages' lists have no profile in common)
+  accepts no flavor: every chosen one is bad.
   """
-  if not valid_defaults:
-    return ([], False)
   exempt = set((defaults_meta or {}).get("_valid_defaults_exempt", ()))
   exempt.add("release")
   flavors = [d for d in defaults if d not in exempt]
+  if valid_defaults is None:
+    return (flavors, not flavors)
+  if not valid_defaults:
+    return ([], False)
   bad = [d for d in flavors if d not in valid_defaults]
   return (bad, not flavors)
 
 
+
+
+def valid_defaults_text(valid_defaults):
+  """The profiles the packages accept, for a message; None: they have none in common."""
+  if valid_defaults is None:
+    return "none: the packages' valid_defaults lists have no profile in common"
+  return "\n- ".join(sorted(valid_defaults))
 
 
 def merge_dicts(dict1, dict2, skip_keys=None) -> OrderedDict:

@@ -388,7 +388,7 @@ def bits_doctor(args, parser):
            "\n- ".join(sorted(failed)))
     exitcode = 1
   _bad_defaults, _missing_flavor = incompatible_flavor_defaults(valid_defaults, args.defaults, _defaults_meta)
-  if _bad_defaults or _missing_flavor:
+  if (_bad_defaults or _missing_flavor) and valid_defaults is not None:   # None: just below
     banner("The list of packages cannot be built with the defaults you have specified.\n"
            "List of valid defaults:\n\n- %s\n\n"
            "Use the `--defaults' switch to specify one of them.",

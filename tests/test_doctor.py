@@ -749,7 +749,7 @@ class TestRecipeCheck(unittest.TestCase):
             for pkg in ("zlib", "ROOT", "boost"):
                 kw["specs"][pkg] = {"package": pkg, "version": "1", "revision": "1",
                                     "tag": "v1", "recipe": "", "requires": []}
-            return (Backwards(), Backwards({"zlib", "ROOT", "boost"}), Backwards(), None)
+            return (Backwards(), Backwards({"zlib", "ROOT", "boost"}), Backwards(), [])
 
         args = Namespace(
             packages=["ROOT"], architecture="slc9_x86-64", docker=False, dockerImage=None,

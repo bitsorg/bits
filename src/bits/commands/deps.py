@@ -12,7 +12,8 @@ from tempfile import NamedTemporaryFile
 from bits.commands.shared_options import _WarnAliasAction, _add_container_engine
 from bits.cmd import credential_free_env, execute, getstatusoutput
 from bits.recipes.defaults import (
-    incompatible_flavor_defaults, parse_defaults, read_defaults_with_variables, validate_defaults)
+    incompatible_flavor_defaults, parse_defaults, read_defaults_with_variables, validate_defaults,
+    valid_defaults_text)
 from bits.deps import deps_graph
 from bits.log import debug, die_on_error, error, info
 from bits.recipes.packages import get_package_list
@@ -202,7 +203,7 @@ def bits_deps(args, parser):
   die_on_error(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
              "Valid defaults:\n\n- " +
-             "\n- ".join(sorted(valid_defaults)))
+             valid_defaults_text(valid_defaults))
 
   for s in specs.values():
     # Remove disabled packages

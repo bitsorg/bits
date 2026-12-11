@@ -13,7 +13,8 @@ from bits.scm import SCMError
 from bits.scm.git import git, Git
 from bits.log import banner, debug, die_on_error, error, info, warning
 from bits.recipes.defaults import (
-    parse_defaults, read_defaults, validate_defaults, incompatible_flavor_defaults)
+    parse_defaults, read_defaults, validate_defaults, incompatible_flavor_defaults,
+    valid_defaults_text)
 from bits.recipes.packages import get_package_list
 from bits.build.workarea import update_reference_repo_spec
 from bits.commands.shared_options import add_dry_run_help
@@ -382,7 +383,7 @@ def bits_init(args):
   die_on_error(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n" % "::".join(args.defaults) +
              "Valid defaults:\n\n- " +
-             "\n- ".join(sorted(valid_defaults)))
+             valid_defaults_text(valid_defaults))
 
   for p in pkgs:
     spec = specs.get(p["name"])

@@ -794,7 +794,7 @@ class TestPlanWhatToBuild(unittest.TestCase):
 
 
 class TestResolvePackages(unittest.TestCase):
-  def resolve(self, listed=((), (), (), None), fingerprint=(0, "fp1\n"), **given):
+  def resolve(self, listed=((), (), (), []), fingerprint=(0, "fp1\n"), **given):
     args = Namespace(**dict(dict(dockerImage=None, docker_extra_args=[], docker=False,
                                  configDir="/recipes", preferSystem=None, noSystem=None,
                                  disable=[], force_rebuild=[], defaults=["release"],
@@ -809,7 +809,7 @@ class TestResolvePackages(unittest.TestCase):
     return got, args, asked, runner
 
   def test_what_the_list_says_is_handed_on(self):
-    got, args, asked, runner = self.resolve((["zlib"], ["ROOT"], [], None))
+    got, args, asked, runner = self.resolve((["zlib"], ["ROOT"], [], []))
     self.assertEqual(got[:2], (["zlib"], ["ROOT"]))
     self.assertEqual(got[2:], (set(), {}))
     told = asked.call_args[1]
@@ -825,7 +825,7 @@ class TestResolvePackages(unittest.TestCase):
 
   def test_a_missing_system_requirement_stops_the_build(self):
     with self.assertRaises(SystemExit):
-      self.resolve(([], [], ["yacc-like"], None))
+      self.resolve(([], [], ["yacc-like"], []))
 
   def test_defaults_that_do_not_fit_stop_the_build(self):
     with mock.patch.object(build, "incompatible_flavor_defaults", return_value=(["o2"], False)), \

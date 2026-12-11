@@ -242,7 +242,13 @@ class TestRecipes(unittest.TestCase):
   def test_incompatibleFlavorDefaults(self) -> None:
     # No package restricts defaults -> always compatible.
     self.assertEqual(incompatible_flavor_defaults([], ["release", "o2"]), ([], False))
-    self.assertEqual(incompatible_flavor_defaults(None, ["release", "o2"]), ([], False))
+    # NEGATIVE CONTROL: None was taken for "no restriction" too. It is what
+    # get_package_list returns when the packages' lists have no profile in common.
+    self.assertEqual(incompatible_flavor_defaults(None, ["release", "o2"]), (["o2"], False))
+    self.assertEqual(incompatible_flavor_defaults(None, ["release"]), ([], True))
+    from bits.recipes.defaults import valid_defaults_text
+    self.assertEqual(valid_defaults_text(["o2", "ali"]), "ali\n- o2")
+    self.assertIn("no profile in common", valid_defaults_text(None))
 
     valid = ["ali", "alo", "o2", "o2-acts"]
     meta = {"_valid_defaults_exempt": ["alidist", "release"]}

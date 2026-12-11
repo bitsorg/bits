@@ -25,7 +25,7 @@ from bits.recipes.defaults import parse_defaults, read_defaults
 from bits.recipes.matchers import resolve_variables, exported_flavours
 from bits.recipes.packages import get_package_list
 from bits.hashing import store_hashes
-from bits.recipes.defaults import validate_defaults, incompatible_flavor_defaults
+from bits.recipes.defaults import validate_defaults, incompatible_flavor_defaults, valid_defaults_text
 from bits.utilities import Hasher
 from bits.utilities import resolve_tag, resolve_version, resolve_spec_data
 from bits.utilities import apply_version_from
@@ -1972,7 +1972,7 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
   _bad_defaults, _missing_flavor = incompatible_flavor_defaults(valid_defaults, args.defaults, defaults_meta)
   die_on_error(bool(_bad_defaults) or _missing_flavor,
              "Specified default `%s' is not compatible with the packages you want to build.\n"
-             "Valid defaults:\n\n- %s" % ("::".join(args.defaults), "\n- ".join(sorted(valid_defaults or []))))
+             "Valid defaults:\n\n- %s" % ("::".join(args.defaults), valid_defaults_text(valid_defaults)))
   die_on_error(failed,
              "The following packages are system requirements and could not be found:\n\n- %s\n\n"
              "Please run:\n\n\tbitsDoctor --defaults %s %s\n\nto get a full diagnosis." %
