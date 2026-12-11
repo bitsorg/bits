@@ -330,6 +330,19 @@ class TestDoVerify(unittest.TestCase):
         self.assertEqual((ctx.code, ctx.message),
                          (3, "Manifest not found: /nonexistent/manifest.json"))
 
+    def test_exits_3_for_json_that_is_not_a_manifest(self):
+        # NEGATIVE CONTROL: without the check, [1] is AttributeError: 'list' object
+        # has no attribute 'get', a traceback.
+        from bits.commands.verify import bits_verify
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "m.json")
+            with open(path, "w") as fh:
+                fh.write("[1]")
+            with _Ends() as ctx:
+                bits_verify(self._args(path), None)
+        self.assertEqual((ctx.code, ctx.message),
+                         (3, "%s is not a build manifest (not a JSON object)" % path))
+
     def test_exits_3_for_malformed_manifest(self):
         from bits.commands.verify import bits_verify
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as fh:

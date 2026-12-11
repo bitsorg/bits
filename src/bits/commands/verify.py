@@ -198,6 +198,9 @@ def bits_verify(args, parser) -> None:  # noqa: N802
   except (ValueError, OSError) as exc:
     raise BitsError("Cannot read manifest %s: %s" % (manifest_path, exc),
                     exit_code=3) from exc
+  if not isinstance(manifest, dict):   # valid JSON, but a list or a string
+    raise BitsError("%s is not a build manifest (not a JSON object)" % manifest_path,
+                    exit_code=3)
 
   arch = manifest.get("architecture", "")
   packages = manifest.get("packages", [])
