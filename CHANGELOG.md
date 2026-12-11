@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** REFERENCE has a section on `bits rpm`: its options, where the RPMs install, how they are named and what they require, the view and the yum repository, and signing.
 - **[Fix]** `bits doctor --help` no longer says it uses the defaults' `system: remote_store`, which it does not read (only `bits build` does); it names `$BITS_REMOTE_STORE` and `$REMOTE_STORE`, which it does.
 - **[Fix]** `bits status`: its help, its warning and the `hash_unknown` label say what that state means, a hash that could not be computed (run with `--debug` to see why). They said it came from refs not cached and to re-run without `--no-fetch-repos`; a package without a mirror is in fact hashed by its tag or branch name.
 - **[Improvement]** FAQ: `bits enter key4hep/latest` opens the Key4hep stack again, now that key4hep.bits' meta-package writes its modulefile.

@@ -959,7 +959,7 @@ A command's own options come after it (`bits build -a ARCH PKG`, not `bits -a AR
 | Group | Commands |
 |-------|----------|
 | Using software (the module commands) | [`q`, `query`, `list`, `avail`](#bits-query--list--avail), [`enter`](#bits-enter), [`setenv`](#bits-setenv), [`load`, `printenv`](#bits-load--printenv), [`unload`](#bits-unload), [`modulecmd`](#bits-modulecmd), [`shell-helper`](#bits-shell-helper) |
-| Building | [`build`](#bits-build), [`status`](#bits-status), [`deps`](#bits-deps), [`doctor`](#bits-doctor), [`init`](#bits-init), `use` (in [bits init](#bits-init)), [`checksums`](#bits-checksums), [`upgrade`](#bits-upgrade), [`stats`](#bits-stats), [`brew`](#bits-brew), `rpm` (`bits rpm --help`), [`clean`](#bits-clean), [`prune`](#bits-prune), [`architecture`, `version`](#bits-version--architecture) |
+| Building | [`build`](#bits-build), [`status`](#bits-status), [`deps`](#bits-deps), [`doctor`](#bits-doctor), [`init`](#bits-init), `use` (in [bits init](#bits-init)), [`checksums`](#bits-checksums), [`upgrade`](#bits-upgrade), [`stats`](#bits-stats), [`brew`](#bits-brew), [`rpm`](#bits-rpm), [`clean`](#bits-clean), [`prune`](#bits-prune), [`architecture`, `version`](#bits-version--architecture) |
 | CVMFS | [`cvmfs`](#bits-store--bits-cvmfs-admin--ci-groups), [`publish`](#bits-publish), [`cvmfs-path`](#bits-cvmfs-path), [`import`](#bits-import), [`overlay`](#bits-overlay-lcg), `preload` (`bits preload --help`) |
 | Trust and compliance | [`certify`, `sign`](#bits-certify--bits-sign), [`verify`](#bits-verify), [`sbom`](#bits-sbom), [`trace`](#bits-trace), [`compliance`](#bits-compliance) |
 | Binary store | [`store`](#bits-store--bits-cvmfs-admin--ci-groups), [`login`, `logout`](#bits-login) |
@@ -2276,6 +2276,37 @@ bits brew [-a ARCH] [-o FILE|-] [--check] [-c DIR] [-w DIR]
 
 On macOS `gnu-tar` is always listed: package tarballs are packed with GNU tar so that
 they are byte-reproducible (see [Build lifecycle with a store](#build-lifecycle-with-a-store)).
+
+---
+
+### bits rpm
+
+Make RPMs of a package built in the work directory and of everything it needs at
+run time, one RPM per package, for machines that install software with `dnf`
+rather than from CVMFS. The packages must be installed in the work directory (build
+them here first); nothing is built.
+
+```bash
+bits rpm [-a ARCH] [--defaults DEFAULTS] [-w DIR] [--prefix PATH] [-o DIR]
+         [--view NAME] [--repo DIR [--repo-url URL]] [--sign KEY] PACKAGE [VERSION]
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `PACKAGE [VERSION]` | the `latest` build | The package, and the version (`<version>-<revision>`, or its start) to take. |
+| `-a ARCH`, `--defaults DEFAULTS` | detected, none | The tree it was built into; with a platform as `-a`, `--defaults` picks the tree for those defaults, as for `bits clean`. A package not found there is taken from `share/`. |
+| `-w DIR`, `--work-dir DIR` | `$BITS_WORK_DIR`, else `sw` | The work directory. |
+| `--prefix PATH` | `/opt/bits` | Where the RPMs install. Each package goes to `PATH/[<family>/]<package>/<version>-<12 characters of its hash>/<arch>`, relocated to it; an RPM is relocatable (`rpm --prefix`). |
+| `-o DIR`, `--output-dir DIR` | `WORKDIR/RPMS/<the top package's RPM name>` | Where the RPMs are written. |
+| `--view NAME` | — | Also make `bits-view-NAME_<arch>`, which requires them all and links `PREFIX/NAME/[<family>/]<package>/<version>/<arch>` to each. |
+| `--repo DIR` | — | Also add them to the yum repository in DIR (`createrepo_c`), with `DIR/bits.repo` to copy to `/etc/yum.repos.d/`. An RPM already there with another prefix stops it. |
+| `--repo-url URL` | `file://DIR` | Where users reach DIR, for `bits.repo`. Needs `--repo`. |
+| `--sign KEY` | — | Sign the RPMs, and with `--repo` the repository metadata, with this GPG key of your keyring; its public key goes to `DIR/RPM-GPG-KEY-bits`. A repository signed before must be signed with the same key, one not signed before is not signed later. |
+
+An RPM is named `<package>-<12 characters of the hash>_<version>_<arch>` and requires
+the RPMs of the package's direct run-time dependencies. To use a package, source
+`PREFIX/<its path>/etc/profile.d/init.sh`. It needs `rpmbuild` (`dnf install
+rpm-build`; `createrepo_c` for `--repo`, `rpm-sign` and `gnupg2` for `--sign`).
 
 ---
 
