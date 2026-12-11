@@ -340,7 +340,8 @@ def bits_init(args):
                                lambda msg: error("%s", msg), args.architecture)
     resolve_defaults_variables(meta, args, branch)
     return meta, body
-  (err, overrides, taps, _defaults_meta) = parse_defaults([], defaults_reader, debug)
+  (err, overrides, taps, _defaults_meta) = parse_defaults([], defaults_reader, debug,
+                                                         args.architecture, args.configDir)
 
   # Native (provider) mode: the providers as bits build clones them, at the
   # branches the defaults' overrides name, so that a package of a required

@@ -133,7 +133,8 @@ def resolve_group_specs(args, parser):
                                         args.architecture)
 
   err, overrides, taps, defaults_meta = parse_defaults(args.disable,
-                                                     defaults_reader, debug)
+                                                     defaults_reader, debug,
+                                                     args.architecture, config_dir)
   if err:
     parser.error(err)
 

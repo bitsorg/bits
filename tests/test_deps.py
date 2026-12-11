@@ -208,5 +208,28 @@ print(json.dumps(deps_graph(specs, "app", runtime_only=True)))
                          ["GCC-Toolchain:", "ROOT:", "AliRoot: GCC-Toolchain ROOT"])
         mockExecute.assert_not_called()
 
+    @patch("bits.commands.deps.execute")
+    def test_the_architecture_overlay_is_read_as_the_build_reads_it(self, mockExecute):
+        # NEGATIVE CONTROL: without the architecture and config dir, parse_defaults
+        # skips defaults-<arch>.sh and GCC-Toolchain, which it disables, is still listed.
+        recipes = dict(RECIPES)
+        recipes["/dist/defaults-slc7_x86-64.sh"] = (
+            "package: defaults-slc7_x86-64\nversion: v1\ndisable:\n  - GCC-Toolchain\n---\n")
+        out = StringIO()
+        out.close = lambda: None
+        args = Namespace(workDir="/work", configDir="/dist", debug=False,
+                         docker=False, dockerImage=None, docker_extra_args=[],
+                         preferSystem=False, noSystem="*", architecture="slc7_x86-64",
+                         disable=[], neat=False, outdot=None, outgraph=None,
+                         outmake="/tmp/Makefile", runtimeOnly=False,
+                         package="ROOT", defaults=["release"], environment=[])
+        with patch("bits.recipes.reader.open", new=lambda f: StringIO(recipes[f])), \
+             patch("bits.paths.exists", new=lambda f: f in recipes), \
+             patch("bits.recipes.defaults.exists", new=lambda f: f in recipes), \
+             patch.object(os.path, "exists", lambda n: n in recipes), \
+             patch("bits.commands.deps.open", return_value=out):
+            bits_deps(args, MagicMock())
+        self.assertEqual(out.getvalue().splitlines()[1:], ["ROOT:"])
+
 if __name__ == '__main__':
     unittest.main()

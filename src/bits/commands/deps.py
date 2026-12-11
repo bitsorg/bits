@@ -140,7 +140,8 @@ def bits_deps(args, parser):
     # gated entries (and the predefined arch vars) are materialised into a flat
     # map for the (?NAME) matchers rather than leaking raw {value, when} dicts.
     return read_defaults_with_variables(args.configDir, args.defaults, parser.error, args.architecture)
-  (err, overrides, taps, defaults_meta) = parse_defaults(args.disable, defaults_reader, debug)
+  (err, overrides, taps, defaults_meta) = parse_defaults(args.disable, defaults_reader, debug,
+                                                         args.architecture, args.configDir)
 
   # Repository-provider discovery — mirror the build path (bits_build). Without it,
   # packages provided by repository providers are not on BITS_PATH and resolution

@@ -326,7 +326,8 @@ def bits_doctor(args, parser):
     defaults_reader = lambda: read_defaults_with_variables(
       args.configDir, args.defaults, parser.error, args.architecture, getattr(args, "flavours", None))
     cli_disable = list(args.disable)   # parse_defaults adds those of the defaults
-    (err_def, overrides, taps, _defaults_meta) = parse_defaults(args.disable, defaults_reader, info)
+    (err_def, overrides, taps, _defaults_meta) = parse_defaults(
+      args.disable, defaults_reader, info, args.architecture, args.configDir)
     if err_def:
       raise BitsError(str(err_def))
 
