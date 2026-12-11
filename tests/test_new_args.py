@@ -128,6 +128,35 @@ class PercentAndManifestShapeTest(unittest.TestCase):
                     "--from-manifest", fh.name, "ROOT"])
         self.assertIn("not a build manifest", err.getvalue())
 
+    def _manifest(self, data):
+        import json, tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump(data, fh)
+        self.addCleanup(os.unlink, fh.name)
+        return fh.name
+
+    def test_from_manifest_names_the_packages(self):
+        # NEGATIVE CONTROL: with PACKAGE required by argparse (nargs="+") this is
+        # "the following arguments are required: PACKAGE" before the manifest is read.
+        base = ["build", "--force-unknown-architecture", "-a", _ARCH]
+        name = self._manifest({"requested_packages": ["ROOT", "Geant4"]})
+        self.assertEqual(_parse(base + ["--from-manifest", name]).pkgname, ["ROOT", "Geant4"])
+        # a PACKAGE given replaces the manifest's
+        self.assertEqual(_parse(base + ["--from-manifest", name, "zlib"]).pkgname, ["zlib"])
+
+    def test_build_without_a_package_is_refused(self):
+        import contextlib, io
+        err = io.StringIO()
+        with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(err):
+            _parse(["build", "--force-unknown-architecture", "-a", _ARCH])
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("required: PACKAGE", err.getvalue())
+        err = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
+            _parse(["build", "--force-unknown-architecture", "-a", _ARCH,
+                    "--from-manifest", self._manifest({"requested_packages": []})])
+        self.assertIn("no 'requested_packages'", err.getvalue())
+
 
 class BuildCvmfsPrefixRemovedTest(unittest.TestCase):
     """bits build --cvmfs-prefix is gone; system: cvmfs_prefix (the CVMFS layout) is not."""

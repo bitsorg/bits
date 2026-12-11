@@ -373,8 +373,10 @@ def add_build_arguments(subparsers, ctx):
                                        description="Build a package.")
 
   # Options for the build command
-  build_parser.add_argument("pkgname", metavar="PACKAGE", nargs="+",
-                            help="One of the packages in CONFIGDIR. May be specified multiple times.")
+  # Optional for argparse: --from-manifest names the packages too (finalise_args asks for one).
+  build_parser.add_argument("pkgname", metavar="PACKAGE", nargs="*",
+                            help=("One of the packages in CONFIGDIR. May be specified multiple times. "
+                                  "Required unless --from-manifest names them."))
 
   ctx.defaults(build_parser,
                help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")

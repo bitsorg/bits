@@ -835,6 +835,10 @@ def finalise_args(args, parser):
     # Keep the loaded manifest on args (currently only requested_packages is used).
     args.fromManifestData = _manifest_data
 
+  # PACKAGE is optional for argparse so that --from-manifest can name the packages.
+  if args.action == "build" and not getattr(args, "pkgname", None):
+    parser.error("the following arguments are required: PACKAGE (or --from-manifest FILE)")
+
   # ── architecture template (defaults-release.sh) ──────────────────────────
   # Precedence: an explicit --architecture wins and any template is ignored.
   # Otherwise, if a defaults file in the chain defines `architecture:` -- a
