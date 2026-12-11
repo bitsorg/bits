@@ -93,7 +93,7 @@ See: [Building natively: what to install](USERGUIDE.md#building-natively-what-to
 
 ### bits doctor --runner fails on my workstation because there's no Docker daemon
 
-`--runner` mode is meant for CI build hosts: a missing Docker daemon is a FAIL there, and it does not check Python modules or the write store. On a workstation use setup mode, i.e. `bits doctor` without `--runner`.
+`--runner` mode is meant for CI build hosts: a missing Docker daemon is a FAIL there, and it does not check Python modules, and of a write store only that it answers or has credentials, not that its bucket is accessible. On a workstation use setup mode, i.e. `bits doctor` without `--runner`.
 
 See: [bits doctor](REFERENCE.md#bits-doctor).
 
@@ -209,7 +209,7 @@ See: [16. Command-Line Reference](REFERENCE.md#16-command-line-reference).
 
 Also asked as: *We're not at CERN. How do I stop bits using CERN's stores and console?*
 
-CERN's values live in the site file `10-CERN.yaml`, in the `site.d/` shipped in bits' package (`src/bits/etc/site.d/`). bits reads one site directory: copy the shipped `site.d/` to `/etc/bits/site.d/` without `10-CERN.yaml` and add a file of your own, e.g. `10-mylab.yaml` with `store:` (`read`, `operations`, `s3_endpoint`) and `console:` (`backend_url`) keys. A host or a person can override single keys in a later file of that directory (`50-...` or `90-...`), and `bits doctor` lists the files in effect.
+CERN's values live in the site file `10-CERN.yaml`, in the `site.d/` shipped in bits' package (`src/bits/etc/site.d/`). bits reads one site directory, the first that exists of `$BITS_SITE_DIR`, `~/.bits/site.d`, `/etc/bits/site.d` and the shipped one: copy the shipped `site.d/` to `/etc/bits/site.d/` without `10-CERN.yaml` and add a file of your own, e.g. `10-mylab.yaml` with `store:` (`read`, `operations`, `s3_endpoint`) and `console:` (`backend_url`) keys. A host overrides single keys in a later file of that directory (`50-...`). A person's `~/.bits/site.d` is read *instead of* the host's, so it must be a complete copy (with `00-bits.yaml`) plus the person's own `90-...` file. `bits doctor` lists the files in effect.
 
 See: [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [Site configuration](REFERENCE.md#site-configuration).
 
@@ -217,7 +217,7 @@ See: [Where defaults come from](USERGUIDE.md#where-defaults-come-from), [Site co
 
 ### What are the steps for a first build of ROOT?
 
-Inside the community repository, run `bits doctor`, then `bits build --dry-run --docker --architecture x86_64-el9 --defaults gcc15::opt ROOT` and `bits build --docker --architecture x86_64-el9 --defaults gcc15::opt ROOT`, which in a container on the CI's platform reuses what the CI built. Natively, with the system packages installed, use `bits doctor --defaults gcc15 ROOT` and `bits build --defaults gcc15 ROOT`. Then `bits enter ROOT/latest`, run `root -b`, and `exit`.
+Inside the community repository, run `bits doctor`, then `bits build --dry-run --docker --architecture x86_64-el9 --defaults gcc15::opt ROOT` and `bits build --docker --architecture x86_64-el9 --defaults gcc15::opt ROOT`, which in a container on the CI's platform reuses what the CI built. Natively, with the system packages installed, use `bits doctor --defaults gcc15 ROOT` and `bits build --defaults gcc15 ROOT`. Then `bits enter ROOT/latest`, run `root -b`, and `exit`; after a `--docker` build do that on an EL9 host or inside the builder image, since the build is for the container's system, not the host's.
 
 See: [2. Check, then build](USERGUIDE.md#2-check-then-build).
 
@@ -237,7 +237,7 @@ See: [Phase 1 — Local setup from shared recipes](WORKFLOWS.md#phase-1--local-s
 
 Also asked as: *Can I see what bits build is going to do before it starts compiling?*; *Can I see what bits is going to rebuild before actually starting a build?*
 
-Run a dry run with the same options as the build, in the recipe repository, e.g. `bits build --dry-run --docker --architecture x86_64-el9 --defaults gcc15::opt ROOT`. It computes every hash and prints per package installed, local tarball, from store, from overlay, or build, followed by a summary; nothing is downloaded or installed. With `--docker` it needs docker and pulls the builder image the first time, to read its fingerprint. `bits status PACKAGE` also shows what `bits build` would do for each package without building.
+Run a dry run with the same options as the build, in the recipe repository, e.g. `bits build --dry-run --docker --architecture x86_64-el9 --defaults gcc15::opt ROOT`. It computes every hash and prints per package installed, local tarball, from store, from overlay, or build, followed by a summary. No package tarball or source archive is downloaded, nothing is installed and no build manifest is written; the git mirrors are cloned or fetched as for a build (add `--no-fetch-repos` to use them as they are). With `--docker` it needs docker and pulls the builder image the first time, to read its fingerprint. `bits status PACKAGE` also shows what `bits build` would do for each package without building.
 
 See: [Previewing a build: `--dry-run`](USERGUIDE.md#previewing-a-build---dry-run), [Finding a platform with pre-built binaries](USERGUIDE.md#finding-a-platform-with-pre-built-binaries), [16. Command-Line Reference](REFERENCE.md#16-command-line-reference), [bits status](REFERENCE.md#bits-status), [Preview what will rebuild](WORKFLOWS.md#preview-what-will-rebuild).
 
@@ -295,7 +295,7 @@ See: [Memory-aware parallelism](REFERENCE.md#memory-aware-parallelism).
 
 ### Which packages took longest or used most memory in my last parallel build?
 
-Run `bits stats`; it summarises the data recorded with `--resource-monitoring` (on by default for `--parallel > 1`). `--sort time|rss|cpu` sorts by wall time, peak memory or peak CPU, `--top N` sets the number of packages (default 10), and `--package NAME` shows one package's timeline.
+Run `bits stats`; it summarises the data recorded with `--resource-monitoring` (on by default for `--parallel > 1`). Recording needs the Python module `psutil`, which bits does not install: `pipx inject build-bits psutil` (in a virtual environment, `pip install psutil`). Without it bits warns `Unable to use psutil. Disabling resource monitoring` and `bits stats` has nothing to show. `--sort time|rss|cpu` sorts by wall time, peak memory or peak CPU, `--top N` sets the number of packages (default 10), and `--package NAME` shows one package's timeline.
 
 See: [bits stats](REFERENCE.md#bits-stats).
 
@@ -307,7 +307,7 @@ See: [bits build](REFERENCE.md#bits-build).
 
 ### Fetching a git repo over SSH fails inside the --docker build. Are my SSH keys available in the container?
 
-No: `~/.ssh` is not mounted into the container. bits mounts the work directory (with `SOURCES/` read-only), the recipe directory (read-only), the bits installation and any `-v` volumes, plus `/cvmfs` read-only when `--reuse-from` is used.
+No: `~/.ssh` is not mounted into the container. But a recipe's `source:` repository is cloned by bits on the host, with your keys, before the container starts; only git commands in the recipe body run in the container. So declare the repository as `source:` rather than cloning it in the body. bits mounts the work directory (with `SOURCES/` read-only), the recipe directory (read-only), the bits installation and any `-v` volumes, plus `/cvmfs` read-only when `--reuse-from` is used.
 
 See: [22. Docker Support](REFERENCE.md#22-docker-support).
 
@@ -347,13 +347,13 @@ See: [bits build](REFERENCE.md#bits-build), [Work Directory Layout](REFERENCE.md
 
 ### How do I get an editable checkout of a package's source to develop on?
 
-Run `bits init PACKAGE[@VERSION]` (several comma-separated): it clones the upstream source repository into a writable local directory, under `-z` / `--devel-prefix` (default `.`). Subsequent `bits build` invocations of that package then use that directory as its source automatically.
+Inside the recipe repository run `bits init -c . PACKAGE[@VERSION]` (several comma-separated; from its parent directory, `bits init -c alice.bits PACKAGE`, or with the `-c` saved by `bits use`): it clones the upstream source repository into a writable local directory, `<devel-prefix>/PACKAGE` (`-z` / `--devel-prefix`, default `.`). Without `-c` or a saved one, `bits init` takes the recipes from `./alidist` and, when that is missing, clones ALICE's `alisw/alidist` there (it says so). A `bits build` run in that same directory then uses the checkout as the package's source.
 
 See: [Clone mode — create a writable source checkout](REFERENCE.md#clone-mode--create-a-writable-source-checkout), [Develop two packages of a stack together](COOKBOOK.md#develop-two-packages-of-a-stack-together).
 
 ### I cloned mylib next to my alice.bits checkout. What flag tells bits build to use my local copy?
 
-None is needed. `bits build mylib` scans for directories adjacent to (or below) the recipe checkout that share a name with a package and uses such a directory as that package's source instead of the upstream remote; there is no flag to pass, no environment variable to set and no copy of the recipe to edit. All other packages still resolve from the recipe repository, so `mylib` is compiled against the same dependency versions CI uses.
+None is needed, but the checkout must be in the directory bits runs in: `bits build` takes every sub-directory of the current directory (after `-C`) that is named exactly as a package in the build as that package's source instead of the upstream remote; there is no flag to pass, no environment variable to set and no copy of the recipe to edit. Running inside `alice.bits`, clone (or link) it there as `alice.bits/mylib`; with `mylib` next to `alice.bits`, run bits from their parent directory, `bits build -c alice.bits mylib`. `bits status mylib` shows `local_checkout` when it is picked up; `--no-local mylib` or `--force-tracked` ignores it. All other packages still resolve from the recipe repository, so `mylib` is compiled against the same dependency versions CI uses.
 
 See: [Build with the local checkout](WORKFLOWS.md#build-with-the-local-checkout), [Develop two packages of a stack together](COOKBOOK.md#develop-two-packages-of-a-stack-together).
 
@@ -431,7 +431,7 @@ See: [bits query / list / avail](REFERENCE.md#bits-query--list--avail).
 
 ### bits enter can't find my package built with a gcc13 profile. What should I do?
 
-The module frontend auto-detects only the raw architecture, so give it the platform and the defaults the package was built with, e.g. `bits enter -a slc7_x86-64 --defaults dev::gcc13 MyPackage/1.2.3-1`, or record them for the directory with `bits use --architecture slc7_x86-64 --defaults dev::gcc13`; the combined architecture works too (`bits -a slc7_x86-64-dev-gcc13 enter ...`), and the success banner prints that command. To clean such a tree, use `bits clean -a slc7_x86-64 --defaults dev::gcc13`.
+With several trees in the work directory the module commands may pick another one (the host's, else the one that has the package, else the newest, with a NOTE), so name the tree: give it the platform and the defaults the package was built with, e.g. `bits enter -a slc7_x86-64 --defaults dev::gcc13 MyPackage/1.2.3-1`, or record them for the directory with `bits use --architecture slc7_x86-64 --defaults dev::gcc13`; the combined architecture works too (`bits -a slc7_x86-64-dev-gcc13 enter ...`), and the success banner prints that command. To clean such a tree, use `bits clean -a slc7_x86-64 --defaults dev::gcc13`.
 
 See: [Entering a qualified-architecture build](REFERENCE.md#entering-a-qualified-architecture-build), [Cleaning up](REFERENCE.md#cleaning-up), [bits enter](REFERENCE.md#bits-enter).
 
@@ -453,7 +453,7 @@ See: [File layout](REFERENCE.md#file-layout).
 
 ### Where should my recipe install files, and where is the source?
 
-Install everything into `$INSTALLROOT`, the final installation prefix that bits creates before the recipe runs. The source is in `$SOURCEDIR`, and `$BUILDDIR` is a temporary build directory created automatically. Use `$JOBS` for parallelism, e.g. `make -j$JOBS`.
+Install everything into `$INSTALLROOT`, a staging prefix that bits creates before the recipe runs and then packs and relocates to the package's final directory (so do not keep its path in installed files). The source is in `$SOURCEDIR`, and `$BUILDDIR` is a temporary build directory created automatically. Use `$JOBS` for parallelism, e.g. `make -j$JOBS`.
 
 See: [Core build paths](REFERENCE.md#core-build-paths).
 
@@ -573,7 +573,7 @@ See: [Annotated Boost recipe (showing environment fields)](REFERENCE.md#annotate
 
 ### My --flavour use-openloops gate never fires. Why?
 
-Flavour and defaults `variables:` names must be plain identifiers (`[A-Za-z_][A-Za-z0-9_]*`); hyphens are not allowed. A hyphenated name is silently treated as an architecture regex, so its gate never fires, and it could not be exported as an env var either. Use `use_openloops` instead.
+Flavour and defaults `variables:` names must be plain identifiers (`[A-Za-z_][A-Za-z0-9_]*`); hyphens are not allowed. A gate with a hyphenated name, `(?use-openloops)`, is not recognised as a variable and is taken as a regular expression, which it is not: bits stops with `re.error: unknown flag ...`. Such a name could not be exported as an env var either. Use `use_openloops` instead.
 
 See: [Flavours](REFERENCE.md#flavours).
 
@@ -629,13 +629,13 @@ See: [19. Architecture-Independent (Shared) Packages](REFERENCE.md#19-architectu
 
 ### How do I mark a package whose licence forbids redistribution so it never gets uploaded?
 
-Set `redistributable:` in the recipe front-matter to `all` (default), `binaries`, `sources` or `none`; with `none` neither binaries nor source archives leave the host, but the package is still built and usable locally. Licence fields (`license:`, `acknowledgment:`, `redistributable:`) are hash-excluded, so editing them causes no rebuilds. An unrecognised value fails closed as `none` with a warning.
+Set `redistributable:` in the recipe front-matter to `all` (default), `binaries`, `sources` or `none`; with `none` the binaries go to no public store (only to a bits-store that keeps them in its restricted area, for build jobs and admins) and source archives are never uploaded; the package is still built and usable locally. Licence fields (`license:`, `acknowledgment:`, `redistributable:`) are hash-excluded, so editing them causes no rebuilds. An unrecognised value fails closed as `none` with a warning.
 
 See: [Licence compliance and redistribution policy](REFERENCE.md#licence-compliance-and-redistribution-policy).
 
 ### I pushed a fix to mylib's repo. What do I do in the recipe repo so everyone gets it?
 
-In the recipe repository edit `mylib.sh` and update its `tag:` or `commit:` field to the new revision, run `bits build --write-checksums mylib` to recompute the checksums, and `bits doctor mylib` to check the recipe is consistent. Then commit, push and open a merge request on the recipe repository for peer review; reviewers can check out your branch and run `bits build mylib` to reproduce the build.
+In the recipe repository edit `mylib.sh` and set its `tag:` (a tag, or a commit hash) to the new revision, run `bits build --write-checksums mylib` to recompute the checksums, and `bits doctor mylib` to check the recipe is consistent. Then commit, push and open a merge request on the recipe repository for peer review; reviewers can check out your branch and run `bits build mylib` to reproduce the build.
 
 See: [Phase 3 — Commit and share](WORKFLOWS.md#phase-3--commit-and-share).
 

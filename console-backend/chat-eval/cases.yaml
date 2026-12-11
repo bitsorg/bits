@@ -741,12 +741,16 @@
   sources:
   - docs/REFERENCE.md#clone-mode--create-a-writable-source-checkout
   must:
-  - '`bits init PACKAGE[@VERSION]`'
-  - later `bits build` uses the checkout automatically
+  - '`bits init -c . PACKAGE[@VERSION]` in the recipe repository (or a saved `-c`)'
+  - without -c it takes ./alidist, cloning alisw/alidist there when missing
+  - a `bits build` in the same directory uses the checkout
   must_not: []
-  answer: 'Run `bits init PACKAGE[@VERSION]` (several comma-separated): it clones the upstream source
-    repository into a writable local directory, under `-z` / `--devel-prefix` (default `.`). Subsequent
-    `bits build` invocations of that package then use that directory as its source automatically.'
+  answer: 'Inside the recipe repository run `bits init -c . PACKAGE[@VERSION]` (several comma-separated;
+    from its parent directory, `bits init -c alice.bits PACKAGE`, or with the `-c` saved by `bits use`):
+    it clones the upstream source repository into a writable local directory, `<devel-prefix>/PACKAGE`
+    (`-z` / `--devel-prefix`, default `.`). Without `-c` or a saved one, `bits init` takes the recipes
+    from `./alidist` and, when that is missing, clones ALICE''s `alisw/alidist` there (it says so). A
+    `bits build` run in that same directory then uses the checkout as the package''s source.'
 - id: b-clean-vs-prune
   kind: docs
   question: What's the difference between bits clean and bits prune?
@@ -1013,12 +1017,13 @@
   - docs/REFERENCE.md#flavours
   must:
   - hyphens are not allowed in flavour names
-  - a hyphenated name is treated as an architecture regex
+  - a hyphenated gate is taken as a regular expression and bits stops with re.error
   - use use_openloops
   must_not: []
-  answer: Flavour and defaults `variables:` names must be plain identifiers (`[A-Za-z_][A-Za-z0-9_]*`);
-    hyphens are not allowed. A hyphenated name is silently treated as an architecture regex, so its gate
-    never fires, and it could not be exported as an env var either. Use `use_openloops` instead.
+  answer: 'Flavour and defaults `variables:` names must be plain identifiers (`[A-Za-z_][A-Za-z0-9_]*`);
+    hyphens are not allowed. A gate with a hyphenated name, `(?use-openloops)`, is not recognised as a
+    variable and is taken as a regular expression, which it is not: bits stops with `re.error: unknown
+    flag ...`. Such a name could not be exported as an env var either. Use `use_openloops` instead.'
 - id: macos-only-dependency
   kind: docs
   question: How do I add a dependency only on macOS, and its Linux counterpart?
@@ -2022,14 +2027,17 @@
   must:
   - '`bits build --dry-run` with the same options'
   - prints per package where it comes from or build
-  - nothing is downloaded or installed
+  - no tarball is downloaded and nothing is installed
   must_not:
   - the dry run downloads the tarballs
   answer: Run a dry run with the same options as the build, in the recipe repository, e.g. `bits build
     --dry-run --docker --architecture x86_64-el9 --defaults gcc15::opt ROOT`. It computes every hash and
-    prints per package installed, local tarball, from store, from overlay, or build, followed by a summary;
-    nothing is downloaded or installed. With `--docker` it needs docker and pulls the builder image the
-    first time, to read its fingerprint.
+    prints per package installed, local tarball, from store, from overlay, or build, followed by a summary.
+    No package tarball or source archive is downloaded, nothing is installed and no build manifest is
+    written; the git mirrors are cloned or fetched as for a build (add `--no-fetch-repos` to use them
+    as they are). With `--docker` it needs docker and pulls the builder image the first time, to read
+    its fingerprint. `bits status PACKAGE` also shows what `bits build` would do for each package without
+    building.
 - id: build-unsigned
   kind: docs
   question: dry run shows "build (unsigned)" for packages that are in the store - why won't it reuse them?
@@ -2360,16 +2368,21 @@
   - docs/WORKFLOWS.md#build-with-the-local-checkout
   must:
   - no flag or environment variable is needed
-  - a directory with the package's name next to or below the recipe checkout is used as source
+  - a sub-directory of the directory bits runs in, named as the package, is used as its source
+  - with mylib next to alice.bits, run bits from their parent directory (`-c alice.bits`)
   - other packages still come from the recipe repository
   must_not:
   - you must pass a flag to use the local checkout
   - you must copy or edit the recipe
-  answer: None is needed. `bits build mylib` scans for directories adjacent to (or below) the recipe checkout
-    that share a name with a package and uses such a directory as that package's source instead of the
-    upstream remote; there is no flag to pass, no environment variable to set and no copy of the recipe
-    to edit. All other packages still resolve from the recipe repository, so `mylib` is compiled against
-    the same dependency versions CI uses.
+  - a directory next to the recipe checkout is found from inside it
+  answer: 'None is needed, but the checkout must be in the directory bits runs in: `bits build` takes
+    every sub-directory of the current directory (after `-C`) that is named exactly as a package in the
+    build as that package''s source instead of the upstream remote; there is no flag to pass, no environment
+    variable to set and no copy of the recipe to edit. Running inside `alice.bits`, clone (or link) it
+    there as `alice.bits/mylib`; with `mylib` next to `alice.bits`, run bits from their parent directory,
+    `bits build -c alice.bits mylib`. `bits status mylib` shows `local_checkout` when it is picked up;
+    `--no-local mylib` or `--force-tracked` ignores it. All other packages still resolve from the recipe
+    repository, so `mylib` is compiled against the same dependency versions CI uses.'
 - id: validate-in-ci-docker-image
   kind: docs
   question: how can I be sure my change will build in CI before I push it?
@@ -2391,15 +2404,17 @@
   sources:
   - docs/WORKFLOWS.md#phase-3--commit-and-share
   must:
-  - update `tag:` or `commit:` in the recipe
+  - set `tag:` (a tag or a commit hash) in the recipe
   - '`bits build --write-checksums mylib`'
   - '`bits doctor mylib`'
   - open a merge request for peer review
-  must_not: []
-  answer: In the recipe repository edit `mylib.sh` and update its `tag:` or `commit:` field to the new
-    revision, run `bits build --write-checksums mylib` to recompute the checksums, and `bits doctor mylib`
-    to check the recipe is consistent. Then commit, push and open a merge request on the recipe repository
-    for peer review; reviewers can check out your branch and run `bits build mylib` to reproduce the build.
+  must_not:
+  - a `commit:` field selects the revision
+  answer: In the recipe repository edit `mylib.sh` and set its `tag:` (a tag, or a commit hash) to the
+    new revision, run `bits build --write-checksums mylib` to recompute the checksums, and `bits doctor
+    mylib` to check the recipe is consistent. Then commit, push and open a merge request on the recipe
+    repository for peer review; reviewers can check out your branch and run `bits build mylib` to reproduce
+    the build.
 - id: sign-in-to-bits-console
   kind: docs
   question: How do I log in to bits-console?
