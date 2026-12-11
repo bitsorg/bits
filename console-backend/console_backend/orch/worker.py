@@ -41,7 +41,7 @@ log = logging.getLogger("bits_orchestrator")
 
 # Steps that record what the outside world says, and the nightly results read from them:
 # no other step waits for them.
-COLLECTORS = ("collect", "nightly_results", "backfill", "store_problems", "phases", "trace", "scan",
+COLLECTORS = ("collect", "nightly_results", "chain_record", "backfill", "store_problems", "phases", "trace", "scan",
               "history", "store_match")
 STALE_S = 3600                     # the collectors with no step ended this long: a failing step
 RESTARTS = 3                       # their thread stopped this often in an hour: not started again
@@ -123,6 +123,7 @@ class Worker:
       # What became of their runs, once pipelines and failures are recorded.
       at = [n for n, _ in self.steps].index("collect") + 1
       self.steps.insert(at, ("nightly_results", lambda: nightlies.results(self._c())))
+      self.steps.insert(at + 1, ("chain_record", lambda: chain_runs.record(self._c(), self.deps.store())))
     if settings.orch_scanner_url:
       # The published builds' SBOMs against the scanner's vulnerability database.
       at = [n for n, _ in self.steps].index("trace") + 1

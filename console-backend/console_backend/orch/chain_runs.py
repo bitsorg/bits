@@ -5,6 +5,7 @@ publish under a standing approval and build tags), a row per step and cell. A ch
 has at most one running run; starting one checks its version again."""
 
 import datetime as dt
+import json
 import logging
 
 from . import approvals, chains, db, events, nightlies, reconcile, schedules, watches
@@ -178,7 +179,8 @@ def get(conn, rid):
   if r is None:
     return None
   order = {st["name"]: i for i, st in enumerate(chains.version(conn, r["chain_id"], r["version"])["steps"])}
-  rows = [dict(s, cell=schedules.cell_key(s["platform"], s["variant"]))
+  rows = [dict(s, cell=schedules.cell_key(s["platform"], s["variant"]), drift=json.loads(s["drift"] or "null"),
+               build_id=s["build_id"] or _build_of(conn, s))
           for s in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ?", (r["id"],))]
   rows.sort(key=lambda s: (order[s["step"]], s["cell"], s["attempt"]))
   return dict(r, overwrite=bool(r["overwrite"]), steps=rows)
@@ -380,3 +382,103 @@ def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
                     {"run": rid, "step": name, "schedule": s["id"], "cells": cells,
                      "for_communities": [s["community"]]})
   return 1 if cells else 0
+
+
+# --- the record, a collector ------------------------------------------------------
+
+MAX_DRIFT = 50                     # packages listed per step; the count says how many in all
+
+
+def _build_of(conn, row):
+  """The build step *row* made (its schedule run's, else its pipeline's first in
+  the store, as nightlies.results takes it), or ''."""
+  r = conn.execute("SELECT build_id, pipeline_id FROM schedule_runs WHERE id = ?",
+                   (row["schedule_run_id"] or 0,)).fetchone()
+  if r is None:
+    return ""
+  if r["build_id"]:
+    return r["build_id"]
+  b = conn.execute("SELECT build_id FROM builds WHERE pipeline_id = ? ORDER BY build_id LIMIT 1",
+                   (r["pipeline_id"] or 0,)).fetchone()
+  return b["build_id"] if b else ""
+
+
+def _packages(conn, s3, bucket, build_id):
+  """{package: (version, hash)} of a build's BOMs in the store (one per architecture,
+  'shared' too); ValueError when none of them reads as a BOM."""
+  from bits.cvmfs.release import get_json, is_bom
+  b = conn.execute("SELECT bom_keys FROM builds WHERE build_id = ? ORDER BY pipeline_id DESC LIMIT 1",
+                   (build_id,)).fetchone()
+  boms = [bom for bom in (get_json(s3, bucket, k) for k in json.loads(b["bom_keys"])) if is_bom(bom)]
+  if not boms:
+    raise ValueError("build %s has no readable BOM" % build_id)
+  return {p["package"]: (str(p.get("version", "")), p["hash"])
+          for bom in boms for p in bom["packages"] if p.get("hash")}
+
+
+def record(conn, store, now=None):
+  """The worker collector: each fired step, once its build and those of the steps
+  before it on its cell are in the store, records its build and the packages both
+  BOMs list with other hashes (it did not build on theirs). Returns how many."""
+  if store is None:
+    return 0
+  s3, bucket = store
+  now, n, read = now or db.now_ms(), 0, {}
+
+  def packages(build_id):
+    if build_id not in read:
+      try:
+        read[build_id] = _packages(conn, s3, bucket, build_id)
+      except Exception as e:                       # the store: tried again on a later pass
+        read[build_id] = e
+    return read[build_id]
+
+  late = lambda r: now - r["updated_ms"] >= reconcile.INDEX_GIVE_UP_MS   # noqa: E731
+  runs = {}
+  for row in conn.execute("SELECT * FROM chain_run_steps WHERE schedule_run_id IS NOT NULL AND recorded_ms = 0"
+                          " ORDER BY id").fetchall():
+    if row["run_id"] not in runs:
+      run = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (row["run_id"],)).fetchone()
+      runs[row["run_id"]] = ({st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]},
+                             _latest(conn, row["run_id"]))
+    steps, latest = runs[row["run_id"]]
+    mine = _build_of(conn, row)
+    if not mine:
+      if row["state"] in DONE and late(row):       # it never reached the store
+        why = "no build in the store" if row["state"] == "passed" else "no build: it %s" % row["state"].replace("_", " ")
+        _record(conn, row, "", {"against": {}, "count": None, "error": why}, now)
+        n += 1
+      continue
+    against, theirs, wait = {}, [], False
+    for a in steps[row["step"]]["after"]:
+      b = latest.get((a["step"], row["platform"], row["variant"]))
+      build = _build_of(conn, b) if b is not None else ""
+      if not build and b is not None and not late(b):
+        wait = True                                # its build may yet be in the store
+      against[a["step"]] = build or None
+      if build:
+        theirs.append((a["step"], build))
+    if wait:
+      continue
+    got = [packages(mine)] + [packages(b) for _, b in theirs]
+    failed = next((g for g in got if isinstance(g, Exception)), None)
+    if failed is not None:
+      if not (row["state"] in DONE and late(row)):
+        log.warning("chain run %s step %s: its BOMs: %s", row["run_id"], row["step"], failed)
+        continue
+      drift = {"against": against, "count": None, "error": str(failed)[:300]}
+    else:
+      mine_p, found = got[0], []
+      for (step, _b), t in zip(theirs, got[1:]):
+        found += [{"package": p, "version": v, "hash": h, "step": step, "theirs_version": t[p][0],
+                   "theirs": t[p][1]} for p, (v, h) in sorted(mine_p.items()) if p in t and t[p][1] != h]
+      drift = {"against": against, "count": len(found), "packages": found[:MAX_DRIFT]}
+    _record(conn, row, mine, drift, now)
+    n += 1
+  return n
+
+
+def _record(conn, row, build_id, drift, now):
+  with db.transaction(conn):
+    conn.execute("UPDATE chain_run_steps SET build_id = ?, drift = ?, recorded_ms = ? WHERE id = ?"
+                 " AND recorded_ms = 0", (build_id, json.dumps(drift), now, row["id"]))

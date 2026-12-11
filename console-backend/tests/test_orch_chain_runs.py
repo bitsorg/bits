@@ -621,6 +621,167 @@ class FireTest(unittest.TestCase):
     self.assertEqual(chain_runs.settle(self.conn, now=NOW), 0)    # finished: not settled again
     chain_runs.start(self.conn, run["chain_id"], "carol")       # the next run may start
 
+  def _build(self, srid, build_id, hashes, set_build_id=True, boms=None):
+    """Build *build_id* of schedule run *srid* in the store, its BOM listing *hashes*
+    ({package: hash}, version 1); its schedule run passed."""
+    boms = boms or [("el9", hashes)]
+    keys = []
+    for arch, packages in boms:
+      key = "MANIFESTS/%s/%s.json" % (build_id, arch)
+      self.store[key] = {"build_id": build_id, "effective_architecture": arch,
+                         "packages": [{"package": p, "version": "1", "hash": h} for p, h in packages.items()]}
+      keys.append(key)
+    pid = 1000 + srid
+    with db.transaction(self.conn):
+      self.conn.execute("INSERT INTO pipelines (id, is_build, outcome, first_seen_ms) VALUES (?, 1, 'success', 0)",
+                        (pid,))
+      self.conn.execute("INSERT INTO builds (pipeline_id, build_id, community, arches, bom_keys, top_level,"
+                        " packages, published_at, recorded_ms) VALUES (?, ?, 'x', '[]', ?, '[]', 1, '', 0)",
+                        (pid, build_id, json.dumps(keys)))
+      self.conn.execute("UPDATE schedule_runs SET build_id = ?, pipeline_id = ?, state = 'passed' WHERE id = ?",
+                        (build_id if set_build_id else "", pid, srid))
+
+  def _s3(self):
+    store = self.store
+
+    class S3:
+      def get_object(self, Bucket, Key):
+        if Key not in store:
+          raise KeyError("NoSuchKey: %s" % Key)
+
+        class Body:
+          def read(self):
+            return store[Key] if isinstance(store[Key], bytes) else json.dumps(store[Key]).encode()
+        return {"Body": Body()}
+    return S3(), "bucket"
+
+  def _record(self, now=NOW):
+    return chain_runs.record(self.conn, self._s3(), now=now)
+
+  def _row(self, run, step, platform="x86_64-el9"):
+    return next(r for r in chain_runs.get(self.conn, run["id"])["steps"] if (r["step"], r["platform"]) == (step, platform))
+
+  def _built(self, lcg, k4h, **more):
+    """A run whose lcg and k4h steps built *lcg* and *k4h* ({package: hash}) on x86_64-el9."""
+    self.store = {}
+    run = self._chain()
+    self._step()
+    self._build(self._run_of(run, "lcg", "x86_64-el9"), "lcg-x", lcg, **more)
+    self._step()
+    self._build(self._run_of(run, "k4h", "x86_64-el9"), "k4h-x", k4h)
+    self._step()
+    return run
+
+  def test_a_step_records_its_build_and_what_it_built_differently(self):
+    run = self._built({"ROOT": "r1", "zlib": "z1"}, {"ROOT": "r2", "zlib": "z1", "k4h": "k"})
+    self.assertEqual(self._record(), 2)
+    self.assertEqual(self._row(run, "lcg")["drift"], {"against": {}, "count": 0, "packages": []})
+    k4h = self._row(run, "k4h")
+    self.assertEqual(k4h["build_id"], "k4h-x")
+    self.assertEqual(k4h["drift"], {"against": {"lcg": "lcg-x"}, "count": 1, "packages": [
+        {"package": "ROOT", "version": "1", "hash": "r2", "step": "lcg", "theirs_version": "1", "theirs": "r1"}]})
+    self.assertIsNone(self._row(run, "k4h", "aarch64-el9")["drift"])       # not fired
+    self.assertEqual(self._record(), 0)                                   # each once
+    self.assertEqual(chain_runs.record(self.conn, None, now=NOW), 0)
+
+  def test_a_build_found_by_its_pipeline(self):
+    run = self._built({"ROOT": "r1"}, {"ROOT": "r1"}, set_build_id=False)  # results read it before the index
+    self._record()
+    self.assertEqual(self._row(run, "k4h")["drift"]["against"], {"lcg": "lcg-x"})
+
+  def test_every_architecture_of_a_build(self):
+    self.store = {}
+    run = self._chain()
+    self._step()
+    self._build(self._run_of(run, "lcg", "x86_64-el9"), "lcg-x", None,
+                boms=[("el9", {"ROOT": "r1"}), ("shared", {"cmake-data": "c1"})])
+    self._step()
+    self._build(self._run_of(run, "k4h", "x86_64-el9"), "k4h-x", {"ROOT": "r1", "cmake-data": "c2"})
+    self._step()
+    self._record()
+    self.assertEqual([p["package"] for p in self._row(run, "k4h")["drift"]["packages"]], ["cmake-data"])
+
+  def test_the_count_and_the_first_packages(self):
+    run = self._built({"p%03d" % i: "a" for i in range(60)}, {"p%03d" % i: "b" for i in range(60)})
+    self._record()
+    d = self._row(run, "k4h")["drift"]
+    self.assertEqual((d["count"], len(d["packages"])), (60, chain_runs.MAX_DRIFT))
+
+  def test_a_package_with_no_hash_is_not_drift(self):
+    run = self._built({"ROOT": "r1"}, {"ROOT": "r1"})
+    self.store["MANIFESTS/lcg-x/el9.json"]["packages"].append({"package": "zlib"})
+    self.store["MANIFESTS/k4h-x/el9.json"]["packages"].append({"package": "zlib", "hash": "z"})
+    self._record()
+    self.assertEqual(self._row(run, "k4h")["drift"]["count"], 0)
+
+  def test_a_store_error_is_tried_again_then_given_up(self):
+    run = self._built({"ROOT": "r1"}, {"ROOT": "r2"})
+    del self.store["MANIFESTS/lcg-x/el9.json"]
+    with self.assertLogs("bits_orchestrator.chains", "WARNING"):
+      self._record()
+    self.assertIsNone(self._row(run, "k4h")["drift"])
+    self._record(now=NOW + 6 * 3600 * 1000)
+    d = self._row(run, "k4h")["drift"]
+    self.assertEqual((d["count"], d["against"]), (None, {"lcg": "lcg-x"}))
+    self.assertIn("NoSuchKey", d["error"])
+
+  def test_a_long_build_is_not_given_up_on_one_store_error(self):
+    self.store = {}
+    run = self._chain()
+    self._step()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._build(srid, "lcg-x", {"ROOT": "r1"})
+    self._set(srid, state="running")                               # in the store, still on CVMFS
+    del self.store["MANIFESTS/lcg-x/el9.json"]
+    with self.assertLogs("bits_orchestrator.chains", "WARNING"):
+      self._record(now=NOW + 8 * 3600 * 1000)
+    self.assertIsNone(self._row(run, "lcg")["drift"])
+    self.assertEqual(self._row(run, "lcg")["build_id"], "lcg-x")             # shown before it is recorded
+
+  def test_an_unreadable_bom(self):
+    run = self._built({"ROOT": "r1"}, {"ROOT": "r2"})
+    self.store["MANIFESTS/lcg-x/el9.json"] = {"not": "a BOM"}
+    self._record(now=NOW + 6 * 3600 * 1000)
+    self.assertIn("no readable BOM", self._row(run, "k4h")["drift"]["error"])
+
+  def test_the_record_waits_for_the_builds_before_it(self):
+    self.store = {}
+    run = self._chain()
+    self._step()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._set(srid, state="passed")                                # its build not found yet
+    self._step()
+    self._build(self._run_of(run, "k4h", "x86_64-el9"), "k4h-x", {"ROOT": "r2"})
+    self._step()
+    with self.assertNoLogs("bits_orchestrator.chains", "WARNING"):
+      self._record()
+    self.assertIsNone(self._row(run, "k4h")["drift"])
+    self._build(srid, "lcg-x", {"ROOT": "r1"})                     # in the store now
+    self._record()
+    self.assertEqual(self._row(run, "k4h")["drift"]["count"], 1)
+
+  def test_a_build_before_it_never_found_is_not_waited_for_ever(self):
+    self.store = {}
+    run = self._chain()
+    self._step()
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="passed")
+    self._step()
+    self._build(self._run_of(run, "k4h", "x86_64-el9"), "k4h-x", {"ROOT": "r2"})
+    self._step()
+    self._record(now=NOW + 6 * 3600 * 1000)
+    self.assertEqual(self._row(run, "k4h")["drift"], {"against": {"lcg": None}, "count": 0, "packages": []})
+    self.assertEqual(self._row(run, "lcg")["drift"], {"against": {}, "count": None, "error": "no build in the store"})
+    self._set(self._run_of(run, "lcg", "aarch64-el9"), state="failed")
+    self._step()
+    self._record(now=NOW + 13 * 3600 * 1000)
+    self.assertEqual(self._row(run, "lcg", "aarch64-el9")["drift"]["error"], "no build: it failed")
+
+  def test_the_worker_records_in_its_own_thread(self):
+    names = [n for n, _ in worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"})).steps]
+    self.assertEqual(names[names.index("nightly_results") + 1], "chain_record")
+    self.assertIn("chain_record", worker.COLLECTORS)
+    self.assertNotIn("chain_record", [n for n, _ in worker.Worker(self.conn, config.Settings(env={})).steps])
+
   def test_the_worker_fires_chains_after_the_nights(self):
     w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"}))
     names = [n for n, _ in w.steps]

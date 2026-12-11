@@ -864,6 +864,13 @@ MIGRATIONS = [
         "ALTER TABLE chain_runs ADD COLUMN overwrite INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE chain_run_steps ADD COLUMN schedule_sha256 TEXT NOT NULL DEFAULT ''",
     ],
+    # 44: what a chain step built (chain_runs.record): its build, and the packages its
+    # BOMs have with another hash than the steps before it built on the same cell.
+    [
+        "ALTER TABLE chain_run_steps ADD COLUMN build_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE chain_run_steps ADD COLUMN drift TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE chain_run_steps ADD COLUMN recorded_ms INTEGER NOT NULL DEFAULT 0",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
