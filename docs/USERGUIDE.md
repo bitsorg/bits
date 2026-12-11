@@ -127,7 +127,7 @@ things for a platform:
 
 | | Where it is listed | Platforms today |
 |---|---|---|
-| **bits runs there** | the architectures `bits build` accepts (others need `--force-unknown-architecture`; it prints examples) | RHEL/AlmaLinux/Rocky, any version, on x86-64, aarch64 and ppc64le; Ubuntu, Debian and Fedora on x86-64; macOS on Intel and Apple silicon |
+| **bits runs there** | the architectures `bits build` accepts (others need `--force-unknown-architecture`; it prints examples) | RHEL/AlmaLinux/Rocky and Debian, any version, on x86-64, aarch64 and ppc64le; Ubuntu and Fedora on x86-64 and aarch64; macOS on Intel and Apple silicon |
 | **a builder image exists** | [bits-containers](https://github.com/bitsorg/bits-containers) `platforms.yaml` (images `gitlab-registry.cern.ch/bits/containers/<platform>`) | `x86_64-el8`, `x86_64-el9`, `x86_64-el10`, `aarch64-el9`, `x86_64-ubuntu2204`, `x86_64-ubuntu2404`, `x86_64-ubuntu2604` |
 | **pre-built binaries exist** | the community's platforms: its console's Build dialog, or `platforms:` in its bits-console `ui-config.yaml` | the seven above for LCG, CMS, Key4hep, LHCb and SHiP; ATLAS: the four EL ones; ALICE: five, under its own names (below) |
 
@@ -168,7 +168,9 @@ bits build --docker --architecture x86_64-el9 --defaults gcc15::opt ROOT
 - The host needs Python 3.8+, git, patch, and docker, or podman run by your user
   (`podman-docker` provides the `docker` command); bits adapts its container options to
   rootless podman, and `bits doctor` says which cgroup controllers to delegate. No
-  compiler or `-devel` packages are needed on the host.
+  compiler or `-devel` packages are needed on the host. To use what was built on the
+  host (`bits enter`, `bits load`) it also needs Environment Modules
+  (`environment-modules`), which `bits doctor` checks; `bits q` works without it.
 - The image is chosen from the platform: `x86_64-el9` builds in
   `gitlab-registry.cern.ch/bits/containers/x86_64-el9:latest`, pulled when missing;
   `--docker-image` names another. See [REFERENCE §22](REFERENCE.md#22-docker-support).
@@ -247,8 +249,12 @@ brew bundle --file sw/<arch>/Brewfile        # install the listed formulae
 bits build ROOT                              # now builds
 
 bits build --brew ROOT                       # alternative: install missing formulae on demand
-bits brew                                    # write the Brewfile without resolving a build
+bits brew                                    # the Brewfile of this checkout's recipes and of the repositories an earlier build cloned (sw/REPOS)
 ```
+
+In a fresh checkout of a community repository (its recipes in `lcg.bits`, not cloned yet),
+`bits brew` lists only what the checkout's own recipes need; `bits build --dry-run ROOT`
+writes the Brewfile of the whole build.
 
 See [REFERENCE.md — macOS Homebrew system layer](REFERENCE.md#macos-homebrew-system-layer).
 
@@ -425,7 +431,7 @@ Global settings come from environment variables:
 |----------|--------------|-------------|
 | `$BITS_COMMUNITY` | — | Community name (uppercase), e.g. `LHCB`. Used only when `-c`/`--config-dir` names a directory that does not exist: bits then clones that community's recipe repository from the registry and uses it. The `aliBuild` wrapper sets `ALICE`; `bits --community NAME <sub-command>` sets it too. |
 | `$BITS_WORK_DIR` | `-w` / `--work-dir` | Output directory for built packages (default: `sw`). |
-| `$BITS_REPO_DIR` | `-c` / `--config-dir` | Root directory for recipe repositories. |
+| `$BITS_REPO_DIR` | `-c` / `--config-dir` | The recipe directory, when it is not the current one (the default of `-c`; the `aliBuild` wrapper sets `alidist`). |
 | `$BITS_PROVIDERS` | — | URL of the bits-providers registry, optionally `@tag` (default `https://github.com/bitsorg/bits-providers`; off under the `aliBuild` wrapper). |
 | `$BITS_PATH` | `--search-path` | Recipe search path. |
 | `$BITS_S3_STORE` | `--remote-store` (store ops) | Default S3 store for `bits store` (`gc`/`stats`/`upload`), `certify`, `publish`, `compliance`. |
@@ -478,7 +484,7 @@ Bits resolves the full transitive dependency graph of each requested package, co
 ### How a build proceeds
 
 1. **Recipe discovery** — Bits searches the main checkout, then each `BITS_PATH` entry (`--search-path`; a relative NAME means `<config-dir>/NAME.bits`, an absolute path is used as is). In each checkout it looks at the root first, then in `recipes/` if the recipe is not at the root. Defaults profiles stay at the root. Repository-provider packages (see [§13](REFERENCE.md#13-repository-provider-feature)) are cloned first to extend the search path before the main resolution pass.
-2. **Dependency resolution** — `requires`, `build_requires`, and `runtime_requires` fields are read recursively, forming a DAG. Cycles are reported as errors.
+2. **Dependency resolution** — `requires`, `build_requires` and `untracked_requires` fields are read recursively, forming a DAG (`runtime_requires` is not a recipe field: bits fills it from `requires`). Cycles are reported as errors.
 3. **Hash computation** — A hash is computed for each package from its recipe text, source commit, dependency hashes, and environment. Packages with a matching hash in a store are downloaded instead of rebuilt.
 4. **Source fetching** — Source repositories are cloned into a local mirror and then checked out into a build area. Up to 8 repositories are fetched in parallel.
 5. **Build execution** — Each package's Bash script runs in an isolated environment with sanitised locale and only its declared dependencies visible.
@@ -496,13 +502,13 @@ Bits resolves the full transitive dependency graph of each requested package, co
 | `--build-nice-step N` | Priority spread between concurrent build slots for `--build-nice` (slot *k* → nice `min(k×N, 19)`). `N=1` is a gentle ladder; larger separates slots more. Default: 5. |
 | `--prefetch-workers N` | Background threads that fetch remote tarballs and sources ahead of the build loop. Default: auto (`min(builders, 4)`); `0` disables. |
 | `--fetch-build-requires` | Also fetch or build the build-only dependencies of reused packages (by default they are not needed and skipped). |
-| `-u`, `--fetch-repos` | Update all source mirrors before building (the default), so a branch builds its current commit. |
+| `-u`, `--fetch-repos` | Update the source mirrors before building (the default). A mirror fetched within the last 8 hours is left alone unless it lacks a tag the build needs, so a branch can build a commit up to 8 hours old: `--force-fetch` fetches now, `$BITS_FETCH_TTL` (seconds, 0 = always) changes the window. |
 | `--no-fetch-repos` | Build what the mirrors already have (offline). |
 | `-w DIR`, `--work-dir DIR` | Work/output directory. Default: `sw`. |
 | `--remote-store URL` | Binary store to pull pre-built tarballs from. Append `::rw` to also upload to it. |
 | `--write-store URL` | Binary store to push newly-built tarballs to. Given alone (no `--remote-store`), it is also the store reused from, except where a default remote store applies (slc7/8/9, ubuntu x86-64, slc9_aarch64); use `--remote-store URL::rw` there. |
 | `--force-rebuild PKG` | Rebuild these packages from scratch even if they were built before (repeatable or comma-separated). |
-| `--prefer-system` | Always use a compatible system package instead of building it (`--always-prefer-system` is the older spelling). `--no-system [PKGS]` does the opposite. |
+| `--prefer-system` | Always use a compatible system package instead of building it (`--always-prefer-system` is the older spelling). `--no-system [PKGS]` does the opposite. With it the site's default store is not read: give `--remote-store` to reuse binaries as well. |
 | `--brew` | macOS only: `brew install` missing Homebrew formulae on demand (see [Installation](#2-installation--prerequisites)). |
 | `--docker` | Build inside a Docker container. |
 | `-d`, `--debug` | Verbose debug output. |
@@ -623,7 +629,8 @@ bits clean [options]
 |--------|-------------|
 | `-w DIR` | Work directory to clean. Default: `$BITS_WORK_DIR` (or `$ALICE_WORK_DIR`), else `sw`. |
 | `-C DIR`, `--chdir DIR` | Change to DIR first (or `$BITS_CHDIR`). |
-| `-a ARCH` | Restrict to this architecture. |
+| `-a ARCH` | The tree to clean. Default: this machine's platform (`x86_64-el9`), which is not the tree a build with `--defaults gcc15::opt` installs into (`x86_64-el9-gcc15-opt`): give that name, or `-a x86_64-el9 --defaults gcc15::opt`, or record them with `bits use` (section 4). |
+| `--defaults CHAIN` | With a platform as `-a`, the defaults the tree was built with. |
 | `--aggressive-cleanup` | Also remove `SOURCES/` (source checkouts and download cache) and the tarballs under `TARS/<arch>/store` and `TARS/share/store`. Git mirrors (`MIRROR/`) are kept. |
 | `-n`, `--dry-run` | Show what would be removed without deleting. |
 
@@ -640,7 +647,8 @@ bits prune [options]
 | Option | Default | Description |
 |--------|---------|-------------|
 | `-w DIR`, `--work-dir DIR` | `$BITS_WORK_DIR` (or `$ALICE_WORK_DIR`), else `sw` | workDir to manage. |
-| `-a ARCH`, `--architecture ARCH` | auto-detected | Architecture to evict packages for. |
+| `-a ARCH`, `--architecture ARCH` | this machine's platform | The tree to evict packages from; as for `bits clean`, a build with `--defaults gcc15::opt` installs into `x86_64-el9-gcc15-opt`: give that name, `-a x86_64-el9 --defaults gcc15::opt`, or `--all-architectures`. |
+| `--defaults CHAIN` | — | With a platform as `-a`, the defaults the tree was built with. |
 | `--max-age DAYS` | `7.0` | Evict packages whose sentinel has not been touched in more than `DAYS` days. Set to `0` to disable age-based eviction. |
 | `--min-free GIB` | _(none)_ | Evict packages until at least `GiB` GiB of free disk space is available: the day last used longest ago first, the biggest first within a day. A package's local store tarball goes with it when the write store has it (bits marks one it uploaded, or found there, `.in-store`). |
 | `--all-architectures` | — | Evict from every architecture under `.packages`, as one list (instead of `-a`'s). A host building for several platforms, `--docker` ones included, needs it: their packages are not under the host's own architecture; neither are shared (`share`) and own-hash packages. |
@@ -662,7 +670,7 @@ bits prune [options]
 bits prune --all-architectures --leftovers --min-free 200 --disk-pressure-only || true
 
 # Nightly cron: evict packages not used in 7 days
-bits prune --max-age 7
+bits prune --all-architectures --max-age 7
 
 # See what would be removed without touching anything
 bits prune --max-age 3 --min-free 100 --dry-run
@@ -695,7 +703,7 @@ See [REFERENCE.md — bits store / bits cvmfs](REFERENCE.md#bits-store--bits-cvm
 
 ### Find where a package will land on CVMFS
 
-`bits cvmfs-path` resolves a package's publish path from the group's templates (in `defaults-release.sh` under `system:`) without building:
+`bits cvmfs-path` resolves a package's publish path from the group's templates (the repository's `cvmfs.yaml`, or `system:` in its `defaults-*.sh`, which wins) without building:
 
 ```bash
 bits cvmfs-path --package ROOT --version 6.32.02 --admin --set release=LCG_110
