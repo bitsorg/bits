@@ -189,6 +189,71 @@ class DoctorTestCase(unittest.TestCase):
         self.assertNotRegex(out["banner"].getvalue(), "- default2")
 
 
+class DoctorProvidersTestCase(unittest.TestCase):
+    """bits doctor PACKAGE reads the recipes as the build does, provider repositories included."""
+
+    def _doctor(self, config_dir, work_dir, load):
+        args = Namespace(
+            packages=["zlib"], architecture="slc9_x86-64", docker=False, dockerImage=None,
+            docker_extra_args=[], debug=False, preferSystem=[], noSystem="*", disable=[],
+            defaults=["release"], environment=[], runner=False, checkStore=False,
+            remote_store="", insecure=False, json_output=False,
+            workDir=work_dir, configDir=config_dir)
+        said = []
+        with patch("bits.commands.doctor.command._load_providers", side_effect=load), \
+             patch("bits.commands.doctor.command.error",
+                   side_effect=lambda m, *a: said.append(m % a)), \
+             patch("bits.commands.doctor.command.banner"), \
+             patch("bits.commands.doctor.command.warning"), \
+             patch.dict(os.environ, {"BITS_PATH": ""}):
+            with _Ends() as end:
+                bits_doctor(args, MagicMock())
+        return end.code, "\n".join(said)
+
+    def test_a_recipe_of_a_provider_repository_is_found(self):
+        # NEGATIVE CONTROL: looked up in the config directory only, this is
+        # "Cannot find recipe .../zlib/latest for package zlib" and exit 1.
+        with tempfile.TemporaryDirectory() as tmp:
+            config, provider = os.path.join(tmp, "stack"), os.path.join(tmp, "provider")
+            os.makedirs(config), os.makedirs(provider)
+            with open(os.path.join(config, "defaults-release.sh"), "w") as fh:
+                fh.write(RECIPE_DEFAULTS_RELEASE)
+            with open(os.path.join(provider, "zlib.sh"), "w") as fh:
+                fh.write("package: zlib\nversion: v1\n---\n")
+
+            def load(a, reader, disable, overrides, taps, meta):   # what the provider loader leaves behind
+                os.environ["BITS_PATH"] = provider
+                return overrides, taps, meta
+            code, said = self._doctor(config, os.path.join(tmp, "sw"), load)
+            self.assertEqual((code, said), (0, ""))
+            # and one that no repository has is still reported
+            code, said = self._doctor(config, os.path.join(tmp, "sw"), lambda a, r, d, o, t, m: (o, t, m))
+            self.assertEqual(code, 1)
+            self.assertIn("Cannot find recipe", said)
+
+    def test_the_providers_are_loaded_as_the_build_loads_them(self):
+        from bits.commands.doctor import command
+        args = Namespace(packages=["ROOT"], workDir="sw", disable=["x"], configDir=".")
+        with patch("bits.build.run.providers_and_defaults",
+                   return_value=("o2", "t2", "m2", {}, {})) as load:
+            self.assertEqual(command._load_providers(args, "reader", ["y"], "o", "t", "m"),
+                             ("o2", "t2", "m2"))
+        self.assertEqual(load.call_args.args[:5],
+                         (args, ["ROOT"], os.path.abspath("sw"), "reader", ["y"]))
+        self.assertEqual(args.referenceSources, os.path.join("sw", "MIRROR"))
+
+    def test_providers_that_cannot_be_loaded_are_a_warning(self):
+        # NEGATIVE CONTROL: without the except, a work directory that cannot be
+        # written ends bits doctor in a PermissionError traceback.
+        from bits.commands.doctor import command
+        args = Namespace(packages=["ROOT"], workDir="sw", disable=[], configDir="stack")
+        with patch("bits.build.run.providers_and_defaults",
+                   side_effect=PermissionError(13, "Permission denied", "sw/REPOS")), \
+             patch("bits.commands.doctor.command.warning") as warned:
+            self.assertEqual(command._load_providers(args, "reader", [], "o", "t", "m"), ("o", "t", "m"))
+        self.assertIn("Cannot load the provider repositories", warned.call_args.args[0])
+
+
 # ── _check_host_tool ───────────────────────────────────────────────────────────
 
 class TestCheckHostTool(unittest.TestCase):
@@ -860,6 +925,8 @@ class TestRunCheckStoreChecks(unittest.TestCase):
              patch("bits.commands.doctor.command.parse_defaults",
                    return_value=(None, {}, [], {})), \
              patch("bits.commands.doctor.command.read_defaults_with_variables", return_value={}), \
+             patch("bits.commands.doctor.command._load_providers",
+                   side_effect=lambda a, r, d, o, t, m: (o, t, m)), \
              patch("bits.commands.doctor.command.validate_defaults",
                    return_value=(True, "", ["release"])), \
              patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
@@ -899,6 +966,8 @@ class TestRunCheckStoreChecks(unittest.TestCase):
              patch("bits.commands.doctor.command.parse_defaults",
                    return_value=(None, {}, [], {})), \
              patch("bits.commands.doctor.command.read_defaults_with_variables", return_value={}), \
+             patch("bits.commands.doctor.command._load_providers",
+                   side_effect=lambda a, r, d, o, t, m: (o, t, m)), \
              patch("bits.commands.doctor.command.validate_defaults",
                    return_value=(True, "", ["release"])), \
              patch("bits.commands.doctor.command.banner") as banner:

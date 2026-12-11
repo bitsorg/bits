@@ -22,7 +22,7 @@ from bits.commands.doctor.checks import (
     _run_runner_checks, check_prefer_system, check_requirements, prune_paths, system_info)
 from bits.log import banner, error, info, logger, warning
 from bits.recipes.packages import get_package_list
-from bits.paths import check_for_filename
+from bits.paths import check_for_filename, get_config_paths
 
 
 def add_doctor_arguments(subparsers, ctx):
@@ -262,6 +262,23 @@ def _emit_runner_json(checks: List[CheckResult], arch: str, exit_code: int,
   print(json.dumps(report, indent=2))
 
 
+def _load_providers(args, defaults_reader, cli_disable, overrides, taps, defaults_meta):
+  """The provider repositories and the defaults they hold, loaded with the build's
+  own loader: in a stack such as stacks.bits the packages' recipes are in one
+  (lcg.bits). Returns (overrides, taps, defaults_meta)."""
+  from bits.build.run import providers_and_defaults   # heavy: only the recipe checks need it
+  if not getattr(args, "referenceSources", None):     # doctor has no --reference-sources
+    args.referenceSources = os.path.join(args.workDir, "MIRROR")
+  try:
+    overrides, taps, defaults_meta, _, _ = providers_and_defaults(
+      args, list(args.packages), abspath(args.workDir), defaults_reader, cli_disable,
+      overrides, taps, defaults_meta, parse=parse_defaults)
+  except OSError as exc:   # e.g. a work directory that cannot be written
+    warning("Cannot load the provider repositories (%s): reading the recipes of %s only.",
+            exc, args.configDir)
+  return overrides, taps, defaults_meta
+
+
 def bits_doctor(args, parser):
   """`bits doctor`. Raises BitsError when a check failed; for recipes its exit
   code is 1 (system packages), 2 (defaults do not fit) or 3 (no valid defaults)."""
@@ -343,22 +360,27 @@ def bits_doctor(args, parser):
     if args.debug:
       logger.setLevel(logging.DEBUG)
 
-    packages = []
-    for p in args.packages:
-      recipe_path = check_for_filename({}, p.lower(), args.configDir)
-      if not exists(recipe_path):
-        error("Cannot find recipe %s for package %s.", recipe_path, p)
-        exitcode = 1
-        continue
-      packages.append(p)
     system_info()
 
     specs = {}
     defaults_reader = lambda: read_defaults_with_variables(
       args.configDir, args.defaults, parser.error, args.architecture, getattr(args, "flavours", None))
+    cli_disable = list(args.disable)   # parse_defaults adds those of the defaults
     (err_def, overrides, taps, _defaults_meta) = parse_defaults(args.disable, defaults_reader, info)
     if err_def:
       raise BitsError(str(err_def))
+
+    overrides, taps, _defaults_meta = _load_providers(
+      args, defaults_reader, cli_disable, overrides, taps, _defaults_meta)
+
+    packages = []
+    for p in args.packages:
+      searched = [check_for_filename(taps, p.lower(), d) for d in get_config_paths(args.configDir)]
+      if not any(exists(f) for f in searched):
+        error("Cannot find recipe %s for package %s.", searched[0], p)
+        exitcode = 1
+        continue
+      packages.append(p)
 
     def perform_validate_defaults(spec):
       (ok, msg, valid) = validate_defaults(spec, args.defaults)
