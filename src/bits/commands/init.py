@@ -293,6 +293,11 @@ def bits_init(args):
   if path.exists(args.configDir):
     warning("using existing recipes from %s", args.configDir)
   else:
+    # Said aloud outside aliBuild: a mistyped -c otherwise gets alidist (#179).
+    if os.environ.get("BITS_BRANDING", "").strip().lower() != "alibuild":
+      warning("no recipes at %s: cloning %s there. For another repository, check it "
+              "out first (bits init <group>.bits) and name it with -c.",
+              args.configDir, args.dist["repo"])
     cmd = ["clone", "--origin", "upstream",
            args.dist["repo"] if ":" in args.dist["repo"] else "https://github.com/" + args.dist["repo"]]
     if args.dist["ver"]:

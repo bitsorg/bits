@@ -303,6 +303,32 @@ class ProvidersAsBuildTest(unittest.TestCase):
         self.assertEqual(self._fetched("main")["default_vars"]["release"], "main")
 
 
+class RecipesFallbackTest(unittest.TestCase):
+    """Cloning the --dist repository because -c has no recipes is said aloud (#179)."""
+
+    def _warnings(self, branding):
+        args = Namespace(develPrefix=".", configDir="/typo.bits", pkgname="Python",
+                         referenceSources="/sw/MIRROR", dist={"repo": "alisw/alidist", "ver": ""},
+                         defaults=["release"], dryRun=False, fetchRepos=False,
+                         architecture="x86_64-el9")
+        with patch.dict(os.environ, {"BITS_BRANDING": branding}), \
+             patch("bits.commands.init.path") as mock_path, \
+             patch("bits.commands.init.os.mkdir"), patch("bits.commands.init.os.makedirs"), \
+             patch("bits.commands.init.git", side_effect=SystemExit(0)), \
+             patch("bits.commands.init.warning") as warn:
+            mock_path.exists.return_value = False
+            with self.assertRaises(SystemExit):
+                bits_init(args)
+        return [c.args[0] % c.args[1:] for c in warn.mock_calls]
+
+    def test_bits_says_what_it_clones_instead(self):
+        (said,) = self._warnings("")
+        self.assertIn("no recipes at /typo.bits: cloning alisw/alidist there", said)
+
+    def test_alibuild_is_as_before(self):
+        self.assertEqual(self._warnings("aliBuild"), [])
+
+
 class ProfileTest(unittest.TestCase):
     """bits init PACKAGE follows the bits use profile; the other forms do not (#179)."""
 

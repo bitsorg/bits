@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits init PACKAGE` warns when the config dir has no recipes and it clones the `--dist` repository (`alisw/alidist`) there instead: a mistyped `-c` gave an alidist checkout under that name without a word. Not under the `aliBuild` wrapper, where that is the expected start (#179).
 - **[Fix]** `bits init PACKAGE` follows the `bits use` profile, as `bits build` does: `[common]`, an `[init]` section, and from `[build]` the options the two share (`-c`, `-w`, `--reference-sources`, `--set`). It ignored the profile, so after `bits use build -c stacks.bits` it still looked for the package in `alidist`. `bits init` without a package (which writes the profile) and `bits init <group>.bits` are as before (#179).
 - **[Feature]** `bits init PACKAGE` takes `--set NAME=VALUE` (`--flavour`), as `bits build` does: `bits init -c stacks.bits --set release=LCG_110 Python` checks out the Python of that release. Without it the release is that of the recipes' checkout, as for a build (#179).
 - **[Fix]** `bits init PACKAGE` loads the recipe repositories a group requires as `bits build` does: at the branch the defaults' overrides name (`lcg.bits` at `%(lcg_branch)s`), with the release taken from the branch of the recipes' checkout. It ignored the overrides and loaded them at their default branch, so beside a `stacks.bits` checkout of a release it found `main`'s recipe of a package (#179).
