@@ -2716,6 +2716,8 @@ sw/
   <package>.sh         normal recipe
   defaults-<name>.sh   defaults profile
   patches/             patch files referenced by the patches: field
+  recipes/<package>.sh recipes may live here instead (a copy at the root wins;
+                       defaults-*.sh, patches/ and checksums/ stay at the root)
 ```
 
 A recipe file consists of a YAML block, a `---` separator, and a Bash script:
@@ -2749,22 +2751,23 @@ must stay inside it.
 | Field | Required | Description |
 |-------|----------|-------------|
 | `package` | Yes | Package name. The file name must be this name in lower case plus `.sh` (`ROOT` → `root.sh`), and dependants must spell it exactly as written here. |
-| `version` | Yes, unless `version_from` is set | Version string (must be a YAML string). May use `%(year)s`, `%(month)s`, `%(day)s`, `%(hour)s`, `%(tag)s`, `%(commit_hash)s`, `%(short_hash)s` and the recipe's own `variables:`. |
+| `version` | Yes, unless `version_from` is set | Version string (must be a YAML string). May use `%(year)s`, `%(month)s`, `%(day)s`, `%(hour)s`, `%(tag)s`, `%(tag_basename)s`, `%(commit_hash)s`, `%(short_hash)s`, `%(name)s` (or `%(package)s`), `%(branch_basename)s` and `%(branch_stream)s` (the recipe repository's branch, and that branch without `-patches`), `%(defaults_upper)s`, `%(root_dir)s`, `%(platform_machine)s`, `%(sys_platform)s`, `%(os_name)s` and the recipe's own `variables:`. The same placeholders, plus `%(version)s`, serve `source`, `sources` and `patches`. |
 | `version_from` | No | Name of a defaults `variables:` entry whose value becomes this package's `version`. For a package without `source:`/`sources:` it also sets `tag` and the commit hash, so a synthetic package (e.g. a release view) can follow a release variable. Fatal if the variable is not defined in the active defaults. |
 
 #### Source
 
 | Field | Description |
 |-------|-------------|
-| `source` | Git or Sapling repository URL. The repository is cloned / updated into `$SOURCEDIR`. |
+| `source` | Git repository URL (or a local path). The repository is cloned / updated into `$SOURCEDIR`. Only a development package's local checkout may be a Sapling one; a URL is always cloned with git. |
 | `tag` | Tag, branch, or commit to check out (default: `version`). May use the date substitutions (`%(year)s`, `%(month)s`, `%(day)s`, `%(hour)s`), other header fields such as `%(version)s`, and defaults or recipe `variables:`, whose values may name other variables (a `variables:` entry `lcg_branch` with value `"%(release)s"`; expanded in up to ten passes). |
-| `sources` | List of source archive URLs (or local `file://` paths) to download before the build. Each file is placed in `$SOURCEDIR` and exposed as `$SOURCE0`, `$SOURCE1`, … |
+| `write_repo` | Push URL set on the clone of `source:`, in the build and in `bits init` (default: `source`). |
+| `sources` | List of source archive URLs to download before the build, or `file://<path>`: a file inside a recipe repository, given relative to its root (the config dir and each `BITS_PATH` repository are searched; an absolute path is looked up there too), whose content is part of the package hash. Each file is placed in `$SOURCEDIR` and exposed as `$SOURCE0`, `$SOURCE1`, … |
 | `patches` | List of patch file names, relative to the `patches/` directory of the recipe repository. They are copied to `$SOURCEDIR`, exposed as `$PATCH0`, `$PATCH1`, …, and by default applied with `patch -p1` before the recipe body runs. Each entry may carry an inline checksum, a `strip=N` level and/or a conditional matcher — see [Conditional patches](#conditional-patches). |
 | `auto_patch` | Whether bits applies the `patches:` itself. Default `true`. With `false`, bits still stages the patch files in `$SOURCEDIR` and exports `$PATCH0`, … and `$PATCH_COUNT`, but the recipe body must apply them. The global `--no-auto-patch` flag or `auto_patch: false` in the active defaults turns it off for **every** package. See [Controlling patch application](#controlling-patch-application). |
 
 More on these fields:
 
-- **`sources`**: an entry may start with `(regex)` to apply only on matching architectures; the outer parentheses only delimit the pattern, so "not macOS" is `((?!osx).*)https://…` and may carry an inline checksum (see [Checksum verification](#checksum-verification)). If a recipe declares both `source:` and `sources:`, the defaults choose which one is built: `source_mode: tar` (default) or `git`, under `system:` or `variables:`; `BITS_SOURCE_MODE` overrides it for one build.
+- **`sources`**: an entry may start with `(regex)` to apply only on matching architectures; the outer parentheses only delimit the pattern, which is matched from the start of the architecture (as a glob if it is not a valid regex), so "not macOS" is `((?!osx).*)https://…`. An entry written `$(…)` is passed to bash as `echo …` with `$ARCHITECTURE` set, and the output is the URL (e.g. `$(https://example.com/tool-${ARCHITECTURE}.tar.gz)`). A plain or `(regex)` entry may carry an inline checksum (see [Checksum verification](#checksum-verification)). If a recipe declares both `source:` and `sources:`, the defaults choose which one is built: `source_mode: tar` (default) or `git`, under `system:` or `variables:`; `BITS_SOURCE_MODE` overrides it for one build. In `tar` mode the recipe's `tag:` is dropped with `source:`, so `%(tag)s` is then the version; a development package always builds from its checkout.
 
 Metadata / publish-policy fields — all **hash-excluded** (editing them never
 rebuilds anything; see [Licence compliance and redistribution policy](#licence-compliance-and-redistribution-policy)):
@@ -2815,7 +2818,11 @@ don't double-apply. Sometimes a recipe needs to patch differently — a non-defa
 strip level, a patch that must be applied *after* an in-tree code generation step, or
 a source tree that has to be rearranged first. For those cases you can turn the
 automatic application **off** and do it yourself; the patch files are still staged in
-`$SOURCEDIR` and named by `$PATCH0..$PATCH_COUNT` either way.
+`$SOURCEDIR` and named by `$PATCH0..$PATCH_COUNT` either way. A development package
+without `sources:` is the exception: its checkout is used as it is, no patch is
+staged or applied, yet
+`$PATCH0`, … are still exported. A package with neither `source:` nor `sources:` has
+its patches staged but never applied.
 
 Three ways to disable automatic application, from most to least targeted:
 
@@ -2845,16 +2852,17 @@ patches:
 auto_patch: false        # bits stages the patches; we apply them ourselves
 ---
 #!/bin/bash -e
-function Configure() {
-  cd "$SOURCEDIR"
-  bits_apply_patches          # apply all staged patches with patch -p1
-  # bits_apply_patches 0      # ...or a different strip level
-  ./configure --prefix="$INSTALLROOT"
-}
+cd "$SOURCEDIR"
+bits_apply_patches          # apply all staged patches with patch -p1
+# bits_apply_patches 0      # ...or a different strip level
+./configure --prefix="$INSTALLROOT"
+make -j"$JOBS" install
 ```
 
-The build hash already includes every patch's content, so toggling `auto_patch` (or
-editing the recipe body that now applies them) triggers a rebuild as expected.
+`auto_patch` itself is not part of the build hash: switching it (in the recipe, the
+defaults or with `--no-auto-patch`) rebuilds nothing, and a package already built is
+reused as it was patched. Editing the recipe body to apply the patches does change the
+hash; when only the switch changes, rebuild with `--force-rebuild <package>`.
 
 **Per-patch strip level.** A patch authored with bare paths (or the `file.orig`
 convention) can keep automatic application by declaring its level on the entry,
@@ -2882,7 +2890,9 @@ patches:
 
 The matcher is evaluated against the **resolved** version (after defaults
 `overrides:` and `requires:` pins), so the same recipe patches correctly whether
-the version comes from the recipe, an override, or a pin. Inactive patches are
+the version comes from the recipe, an override, or a pin. It is the version as
+written, before `%(…)s` placeholders and `version_from` are applied (`"0"` for a
+recipe with `version_from` and no `version`), so gate only on a literal version. Inactive patches are
 dropped *before* hashing, checkout and application, so they never affect the
 build hash.
 
@@ -2924,9 +2934,9 @@ entry of the same name.
 `NAME` must be a plain identifier — `[A-Za-z_][A-Za-z0-9_]*` (a letter or
 underscore, then letters/digits/underscores). **Hyphens are not allowed:** use
 `use_openloops`, not `use-openloops`. The `(?NAME)` matcher only recognises an
-identifier, so a hyphenated name is silently treated as an architecture regex
-(and its gate never fires); names are also exported as `$NAME` env vars, which
-cannot contain `-`. The same rule applies to defaults `variables:` keys.
+identifier, so a hyphenated name is taken for an architecture regex, which it is
+not: the build stops with a Python `re.error` ("unknown flag"). Names are also
+exported as `$NAME` env vars, which cannot contain `-`. The same rule applies to defaults `variables:` keys.
 
 Because flavours enter the shared `defaults-release` environment, they are
 **global** to the build (they gate dependencies anywhere in the DAG, not just on
@@ -3037,9 +3047,9 @@ Only one version pin per dependency is allowed across the whole graph; conflicti
 
 | Field | Description |
 |-------|-------------|
-| `env` | Key-value pairs exported when this package is loaded via `modulecmd`. |
-| `prepend_path` | Variables to prepend to (e.g. `PATH`, `LD_LIBRARY_PATH`). |
-| `append_path` | Variables to append to. |
+| `env` | Variables exported by this package's `etc/profile.d/init.sh`, which the build of every package that depends on it and `bits enter --dev` source; values may use `%(…)s` placeholders. Part of the package hash. bits does not put them in the modulefile that `bits enter` / `bits load` use without `--dev`: the recipe writes that one (e.g. with bits-recipe-tools' `ModuleRecipe`). |
+| `prepend_path` | Variables to prepend to (e.g. `PATH`, `LD_LIBRARY_PATH`), in the same `init.sh` as `env`; values may use `%(…)s` placeholders. |
+| `append_path` | Variables to append to, in the same `init.sh` as `env`. |
 
 #### System-package integration
 
@@ -3047,6 +3057,7 @@ Only one version pin per dependency is allowed across the whole graph; conflicti
 |-------|-------------|
 | `prefer_system` | Architecture regex. When it matches (or with `--always-prefer-system`), bits runs `prefer_system_check`. |
 | `prefer_system_check` | Bash snippet (sees `$REQUESTED_VERSION`). Exit 0 to use the system package instead of building it; non-zero to build it. |
+| `prefer_system_replacement_specs` | Map of regex to replacement spec. When `prefer_system_check` succeeds and prints a line `bits_system_replace: <key>`, the first entry whose regex matches `<key>` takes the package's place: built from its own `recipe:` (`%(key)s` in its `version` is replaced by the key), or taken from the system when it has none. With no matching entry bits warns and builds the package. |
 | `system_package` | Name (or list of names) of the distribution package that provides a package taken from the system, for the SBOM. Default: the recipe's name, lower-case, with `-libs` and `lib` spellings. |
 | `system_requirement` | Architecture regex. When it matches, bits runs `system_requirement_check`; a non-zero exit aborts the build with a missing-requirement error. Such a recipe must have an empty body. |
 | `system_requirement_check` | Bash snippet that checks for the required system package. |
@@ -3147,7 +3158,7 @@ patches:
   - fix-build.patch,md5:d41d8cd98f00b204e9800998ecf8427e
 ```
 
-The `sources` entries are used to populate the `$SOURCE0`, `$SOURCE1`, … environment variables inside the build script. Bits automatically strips the checksum suffix before setting these variables, so the build script always sees a clean filename or URL.
+The `sources` entries are used to populate the `$SOURCE0`, `$SOURCE1`, … environment variables inside the build script. Bits automatically strips the checksum suffix before setting these variables, so the build script always sees the file name (the URL's basename). Entries gated off for the architecture keep their `$SOURCEn` number and count in `$SOURCE_COUNT`.
 
 The enforcement behaviour is controlled by the `--check-checksums`, `--enforce-checksums`, and `--print-checksums` CLI flags (see [§16](#16-command-line-reference)) and by the per-recipe field below:
 
@@ -3168,7 +3179,7 @@ Mode precedence (highest wins): `--print-checksums` > `--enforce-checksums` > `-
 
 As an alternative to embedding checksums inline, a recipe repository may store them in a dedicated sidecar file. This keeps recipes readable and makes automated checksum management simpler.
 
-**File location:** `<recipe-repo>.bits/checksums/<pkgname>.checksum`
+**File location:** `<recipe-repo>.bits/checksums/<package name in lower case>.checksum` (`ROOT` → `checksums/root.checksum`)
 
 The `checksums/` directory is optional. If the file does not exist, bits falls back to any inline comma-suffix values in the recipe.
 
@@ -3206,9 +3217,12 @@ All sections are optional. `commits` maps a git `tag:` to the **pinned commit SH
 |-------|-------------|
 | `valid_defaults` | List of defaults profiles this recipe is compatible with. |
 | `incremental_recipe` | Bash snippet for fast incremental (development) rebuilds. |
-| `relocate_paths` | Paths to rewrite when relocating an installation. |
+| `track_env` | Map of variable name to a Bash snippet, run on the host when the build is planned; its output is exported to the build under that name and is part of the package hash (not for a development package). |
+| `hook`, `hook_params` | Hooks to run, by stage: `hook: {POST_INSTALL: "a,b"}` runs the scripts `hooks/a` and `hooks/b` of the recipe repositories after the install. A recipe without `hook:` takes the defaults profile's; `hook: disable` turns them off. `hook_params` are exported to the hooks as shell variables, merged over the defaults'. Both are part of the package hash. |
+| `force_revision` | Revision label of the installed package (`""` drops the suffix); the defaults' top-level value applies only when neither the recipe nor an override sets one. See [Forcing or dropping the revision suffix](#forcing-or-dropping-the-revision-suffix-force_revision). |
+| `relocate_paths` | Directories, relative to the install root, searched on macOS for binaries and libraries whose install names and rpaths are relocated (default `bin lib lib64`). Not used on Linux; part of the package hash on macOS only. |
 | `variables` | Custom key-value pairs for `%(name)s` substitution in `version`, `tag`, `source`, `sources`, `patches` and the recipe body. Quote values that look like numbers (`"3.10"`): YAML reads `3.10` as 3.1. |
-| `from` | Recipe inheritance: names a recipe directory (relative to the recipes root) whose recipe with the same file name is the parent. The child's header keys replace the parent's and its body is placed before the parent's; `merge_policy:` (`remove`, `inherit`, `merge` key lists) adjusts this. |
+| `from` | Recipe inheritance: names a directory, relative to the recipe repository's root, whose recipe with the same file name is the parent (the parent may itself use `from:`). The child's header keys replace the parent's and its body is placed before the parent's; `merge_policy:` (`remove`, `inherit`, `merge` key lists) adjusts this, and `remove: [recipe]` drops the parent's body. |
 | `architecture` | Set to `share` to mark a package as architecture-independent (see [§19](#19-architecture-independent-shared-packages)). |
 | `own_hash` | Set to `true` for a package whose output does not depend on the community/build-type defaults — the compiler toolchain — so one build is reused across them. See [Shared toolchains](#shared-toolchains-own_hash) below. |
 | `consumer_hash_as` | `{version: "V", tag: "T"}`: packages that depend on this one fold its hash as it was at version `V` and tag `T`, so a new version rebuilds only this package. Only for build-only tools such as bits-recipe-tools. |
@@ -3282,7 +3296,7 @@ A defaults file is a standard bits recipe file. The YAML header supports a super
 
 ```yaml
 package: defaults-release          # must match the file name (without .sh)
-version: v1                        # required; used in the spec but not for building
+version: v1                        # required; the last profile's version is in every package's hash
 
 # ── Global environment ────────────────────────────────────────────────────────
 env:
@@ -3294,11 +3308,6 @@ env:
 disable:
   - alien
   - monalisa
-
-# ── Architecture / defaults compatibility ─────────────────────────────────────
-valid_defaults:
-  - release
-  - o2
 
 # ── Per-package overrides ─────────────────────────────────────────────────────
 overrides:
@@ -3312,9 +3321,6 @@ overrides:
   O2.*:
     env:
       O2_BUILD_TYPE: Release
-
-  # Remote tap — load ROOT from a specific git ref in the recipe repo
-  ROOT@v6-30-06-alice1:
 
 # ── Package families (optional) ───────────────────────────────────────────────
 package_family:
@@ -3337,10 +3343,10 @@ package_family:
 
 | Field | Description |
 |-------|-------------|
-| `env` | Key-value pairs exported into every package's `init.sh` (via `defaults-release` auto-dependency). Equivalent to setting the same `env:` in every recipe. |
+| `env` | Key-value pairs exported into every package's `init.sh` (via `defaults-release` auto-dependency). Equivalent to setting the same `env:` in every recipe. Through `defaults-release`, a change to it changes the hash of every package except `own_hash` ones. |
 | `disable` | List of package names to exclude from the dependency graph. |
-| `overrides` | Map keyed by package name or regex, matched against the whole name case-insensitively. Each field in an entry **replaces** that field of the recipe (lists and maps are not merged with the recipe's). |
-| `valid_defaults` | Restricts which profiles may be used. Each component of the `::` chain is checked, except `release` and profiles marked `valid_defaults_exempt: true`; bits aborts if one is not listed. |
+| `overrides` | Map keyed by package name or regex, matched against the whole name case-insensitively. Each field in an entry **replaces** that field of the recipe (lists and maps are not merged with the recipe's). Two keys that differ only in case (`ROOT`, `root`), in one profile or in two, do not add up: the last one replaces the other. |
+| `valid_defaults` | A recipe field (see [§17](#17-recipe-format-reference)), not a setting of the chain: in a defaults file it is read only when that file is the last profile of the chain, where it acts like a recipe's list. Do not use it in a defaults file. |
 | `package_family` | Optional install grouping; see [Package families](#package-families) below. |
 | `qualify_arch` | Set to `true` to append **all** non-`release` default names to the install architecture string; see [Qualifying the install architecture](#qualifying-the-install-architecture) below. |
 | `append_arch` | String appended **verbatim** to the install architecture string, **only for this defaults file** (include the separator, e.g. `-gcc13`). Unlike `qualify_arch`, which qualifies with every default name in the chain, each file opts in independently and chooses the exact string; see [Selective qualification with append_arch](#selective-qualification-with-append_arch) below. |
@@ -3352,11 +3358,11 @@ package_family:
 | `expand_recipe` | `true` expands every recipe body strictly, as a recipe's own `variables:` or `expand_recipe: true` does: an unknown `%(name)s` in it is an error. |
 | `auto_patch` | `false` turns off automatic patch application for every package; see [Controlling patch application](#controlling-patch-application). |
 | `force_revision`, `revision_policy` | Revision labels for installed packages; see [Forcing or dropping the revision suffix](#forcing-or-dropping-the-revision-suffix-force_revision). |
-| `system` | Build-host and publishing settings, e.g. `remote_store`, `fetch_cache` (the name of the community's cache of downloaded sources, see the recipe field `fetch_cache`), `sandbox_network`, `mem_per_job_default`, `build_oversubscribe`, `build_unleash_final`, `source_mode`, `pip_build` and the CVMFS path templates (see [CVMFS layout](#cvmfs-layout)). |
+| `system` | Build-host and publishing settings, e.g. `remote_store`, `fetch_cache` (the name of the community's cache of downloaded sources, see the recipe field `fetch_cache`), `sandbox_network`, `mem_per_job_default`, `build_oversubscribe`, `build_unleash_final`, `source_mode`, `pip_build` and the CVMFS path templates (see [The CVMFS layout file](#the-cvmfs-layout-file-cvmfsyaml)). |
 
 More on these fields:
 
-- **`overrides`**: a key may carry a `:matcher` suffix to apply only when it holds (e.g. `ROOT:osx`), or an `@ref` suffix to read the recipe from that git ref of the recipe repository. A list item `name = version` is shorthand for setting `version` and `tag`.
+- **`overrides`**: a key may carry a `:matcher` suffix to apply only when it holds (e.g. `ROOT:osx`). A list item `name = version` is shorthand for setting `version` and `tag`.
 
 
 ---
@@ -3439,7 +3445,7 @@ package_family:
     - coral
 ```
 
-`default` is optional. When omitted, any package that does not match any pattern gets an empty family and falls back to the legacy two-level layout. This means you can roll out families incrementally — only packages explicitly listed get a family segment; everything else is unchanged.
+`default` is optional. When omitted, any package that does not match any pattern gets an empty family and falls back to the legacy two-level layout. This means you can roll out families incrementally — only packages explicitly listed get a family segment; packages not listed, and not depending on a listed one, are unchanged.
 
 #### Matching rules
 
@@ -3463,7 +3469,7 @@ Every place that bits constructs a path based on the install location is family-
 | `$PKGFAMILY` env var | _(empty)_ | `lcg` |
 | `bits q`, `enter`, `load`, `printenv`, `setenv` | `ROOT/v6-30-06-1` from `sw/<arch>/ROOT/…` | the same module name, from `sw/<arch>/lcg/ROOT/…` |
 
-The content-addressed tarball store (`TARS/<arch>/store/<h2>/<hash>/`) and the TARS convenience symlinks are **not** family-aware — they are indexed by hash, not by install path.
+The content-addressed tarball store (`TARS/<arch>/store/<h2>/<hash>/`) and the TARS convenience symlinks are **not** family-aware — they are indexed by hash, not by install path. The family is part of a package's hash, though: assigning or changing it rebuilds the package and everything that depends on it, and tarballs built without it are not reused.
 
 Module names stay `<package>/<version>`. A package's modulefile finds it at `$BASEDIR/<package>/<version>`, the layout on CVMFS (whose packages templates have no family); when bits copies the modulefile of a family package into `sw/MODULES/<arch>/` it adds the family to that path, so the same modulefile works locally. It does so for the literal `$::env(BASEDIR)/<package>/` (or `$env(BASEDIR)/<package>/`) that bits-recipe-tools and `alibuild-generate-module` write; a modulefile that builds the path another way (e.g. `set base $::env(BASEDIR)` first) is not adapted. For the same reason a CVMFS `cvmfs_packages_template` should not contain `{family}` (a releases template may).
 
@@ -3497,7 +3503,7 @@ An existing recipe repository with no `package_family` key will produce bit-for-
 
 ### Qualifying the install architecture
 
-By default all packages built with any set of defaults land under the same architecture directory (e.g. `sw/slc7_x86-64/`). If you maintain two profiles that are **incompatible with each other** — for example `gcc12` and `gcc13` — builds from one profile will silently overwrite the install tree of the other.
+By default all packages built with any set of defaults land under the same architecture directory (e.g. `sw/slc7_x86-64/`). If you maintain two profiles that are **incompatible with each other** — for example `gcc12` and `gcc13` — builds from both profiles share one tree: each gets its own revision (e.g. `-1`, `-2`), but `latest` points at whichever was built last and nothing in the path says which profile a revision belongs to.
 
 Bits provides two complementary mechanisms to add a qualifying suffix to the architecture string (e.g. `slc7_x86-64-gcc13`). The combined string is then used for the install tree, tarballs, and `init.sh` generation.
 
@@ -3516,17 +3522,18 @@ Packages that declare `architecture: share` (see [§19](#19-architecture-indepen
 
 ##### Entering a qualified-architecture build
 
-The module frontend (`bits enter`/`q`/`load`) auto-detects only the **raw**
-architecture, so when a build was qualified, give it the platform and the defaults
+Without `-a`, the module frontend (`bits enter`/`q`/`load`) picks one of the installed
+architectures (see below), so with several qualified trees, give it the platform and the defaults
 (`bits enter -a slc7_x86-64 --defaults dev::gcc13 …`, see [bits enter](#bits-enter)),
 or the combined string. After a successful qualified build the success banner prints
 the exact command, e.g. `bits -a slc7_x86-64-dev-gcc13 enter MyPackage/1.2.3-1` (the
 version just built; `MyPackage/latest-<build family>` enters the family's newest), and
 suggests `bits use --architecture slc7_x86-64 --defaults dev::gcc13` to record both
-for the directory. As a convenience, when `-a` is not given and the detected raw
-architecture has no install tree under the work dir, the frontend uses the sole
-architecture present (if there is exactly one) or warns and lists them (if
-several) instead of silently picking one. An explicit `-a` is always respected.
+for the directory. Without `-a`
+the frontend takes the architecture from the install trees under the work dir: the
+only one, if there is one (a qualified tree too); of several, the one for this host's
+CPU and OS, else the host's own, else one that holds the requested package, else the
+most recently built, with a note naming it. An explicit `-a` is always respected.
 
 ---
 
@@ -3626,7 +3633,7 @@ bits clean -a slc7_x86-64-gcc13
 
 ### Architecture-specific overlay
 
-If a file named `defaults-<architecture>.sh` exists in the recipe repository (e.g. `defaults-osx_arm64.sh`), bits also loads it (and says so in the log) and merges its header on top of the already-merged profile, skipping the `package` key to avoid a name clash. This is the mechanism for per-platform tweaks such as disabling packages that do not build on a particular OS.
+If a file named `defaults-<architecture>.sh` exists on the recipe search path (e.g. `defaults-osx_arm64.sh`), bits also loads it (and says so in the log) and merges its header on top of the already-merged profile, skipping the `package` key to avoid a name clash. `<architecture>` is the platform as given with `-a` or detected, not the architecture qualified by the defaults, and an `append_arch` in this file has no effect. This is the mechanism for per-platform tweaks such as disabling packages that do not build on a particular OS.
 
 
 ---
@@ -3662,12 +3669,14 @@ The build phase does not install either (with `--sandbox auto` it runs under
 `sandbox-exec`, without network): `HomebrewRecipe` never installs — it only exposes an installed formula as a bits package by
 symlinking its prefix into `$INSTALLROOT` (so `<PKG>_ROOT`, `PKG_CONFIG_PATH`
 etc. resolve to the Homebrew tree). `bits doctor` runs `brew bundle check`
-against a Brewfile kept next to the recipes (`macos/Brewfile` or `Brewfile`) on
-macOS and reports missing formulae.
+against `<work-dir>/<arch>/Brewfile`, else a `macos/Brewfile` or `Brewfile` next to the
+recipes, on macOS and reports missing formulae.
 
 The Brewfile is a **derived** artifact (the recipes are the source of truth):
 regenerate it whenever a recipe's `homebrew_formula` changes, and use
-`bits brew --check` to detect a stale file before building.
+`bits brew --check` to detect a stale file before building. With defaults that qualify the architecture, the build writes
+`<work-dir>/<qualified-arch>/Brewfile`: give `bits brew` that architecture with `-a`,
+or the file with `-o`; it has no `--defaults`.
 
 
 ---
@@ -3680,7 +3689,7 @@ When the `::` list contains more than one name (e.g. `--defaults release::alice`
 - Lists: concatenated.
 - Dicts: recursively merged.
 
-This lets a project-level profile (`alice`) layer on top of a base profile (`release`) without duplicating common settings. Bits also checks each component of the `::` list (except `release` and profiles marked `valid_defaults_exempt: true`) against the `valid_defaults` lists of the packages being built, and aborts with an error if one is not accepted.
+This lets a project-level profile (`alice`) layer on top of a base profile (`release`) without duplicating common settings. Bits also checks each component of the `::` list (except `release` and profiles marked `valid_defaults_exempt: true`) against the `valid_defaults` lists of the packages being built, and aborts with an error if one is not accepted. When a package being built has a `valid_defaults` list, the chain must also name at least one profile that is not exempt: with `release` alone bits aborts, and listing `release` in `valid_defaults` has no effect.
 
 ---
 
@@ -3744,8 +3753,8 @@ when available; if it must build the package locally, it uses the local hash as
 the label and store path, and its dependents then hash in that local hash. With a
 writable store (`--write-store`, `::rw`, also from the defaults'
 `system: remote_store`) it keeps the remote hash. Uploads keep using the same
-content-addressed store paths. `bits status` and `bits plan` make the same
-choice; without `--check-store`, or for a store that cannot be listed, `bits
+content-addressed store paths. `bits status` and the build plan (`bits build
+--dry-run`) make the same choice; without `--check-store`, or for a store that cannot be listed, `bits
 status` cannot see what the store holds and assumes a local build.
 Omitting `revision_policy` retains the existing revision-counter behavior.
 
@@ -3779,13 +3788,13 @@ To use bits outside CERN, with your own binary stores and bits-console instead o
 3. `/etc/bits/site.d/` (a host, a runner);
 4. bits' own, `src/bits/etc/site.d/` in its package (a pip install too): `00-bits.yaml` (site-neutral) and `10-CERN.yaml` (CERN).
 
-`$BITS_SITE_DIR`, when set, must be a directory; otherwise the first of the others that exists is read. Its files are not merged with those of another directory. So a directory of your own must be complete: start from a copy of the `site.d/` shipped with bits, drop `10-CERN.yaml` and add your file. The files of the directory are merged in name order, the last winning: mappings key by key, other values replaced whole, `null` removing a value. Suggested ranges: `00`–`09` bits, `10`–`49` organisation, `50`–`89` host or runner, `90`–`99` personal. The command line, the environment and the community's `system:` defaults come before all of them. `bits doctor` lists the files in effect and where the main values come from; a file that does not parse stops bits.
+`$BITS_SITE_DIR`, when set, must be a directory; otherwise the first of the others that exists is read. With `BITS_SITE_ISOLATED` set to `1` (or `true`, `yes`, `on`), 2 and 3 are skipped (tests, reproducible runs); `$BITS_SITE_DIR` still wins. Its files are not merged with those of another directory. So a directory of your own must be complete: start from a copy of the `site.d/` shipped with bits, drop `10-CERN.yaml` and add your file. The files of the directory are merged in name order, the last winning: mappings key by key, other values replaced whole, `null` removing a value. Suggested ranges: `00`–`09` bits, `10`–`49` organisation, `50`–`89` host or runner, `90`–`99` personal. The command line, the environment and the community's `system:` defaults come before all of them. `bits doctor` lists the files in effect and where the main values come from; a file that does not parse stops bits.
 
 | Key | Use |
 |-----|-----|
-| `store.read` | Read store of `bits build`/`doctor` without `--remote-store` (after `system: remote_store`). |
+| `store.read` | Read store of `bits build`/`doctor`/`status` without `--remote-store` (after `$BITS_REMOTE_STORE`, `$REMOTE_STORE` and `system: remote_store`); not for a build with `--prefer-system`, and not when a write store is given or under the aliBuild wrapper (`store.read_by_arch` still applies then). |
 | `store.read_by_arch` | Architecture → read store, before `store.read` (the architecture itself, or followed by `-` qualifiers such as `-gcc13`). |
-| `store.operations` | Store of `certify`, `compliance`, `gc`, `store-stats`, `publish` and `bits store` (after `$BITS_S3_STORE`). |
+| `store.operations` | Store of `certify`, `sign`, `compliance`, `publish` and `bits store` (`ls`, `stats`, `gc`, …) (after `--remote-store`, `$BITS_S3_STORE`). |
 | `store.s3_endpoint` | Endpoint of `b3://` stores (after `--s3-endpoint` and the environment); unset: boto3's default. |
 | `store.sources` | bits-store's `sources` binding, asked first for source archives (after `$BITS_SOURCE_STORE`; set empty, none); see [The site's sources store](#the-sites-sources-store-bits-store). |
 | `store.sources_restricted` | bits-store's restricted `sources` binding: archives that may not be passed on, read with a store token only (after `$BITS_SOURCE_STORE_RESTRICTED`; set empty, none); same section. |
@@ -3887,7 +3896,7 @@ When a package depends on a shared package, bits generates the corresponding `in
 
 ### Hashing and reproducibility
 
-The build hash of a shared package is computed from the same inputs as any other package (recipe text, dependency hashes). Because `architecture` is not hashed directly (it enters only through the dependency tree), a shared package whose dependencies are all shared (apart from `defaults-release`) has the **same hash on every platform**. On macOS, relocation paths are also left out of a shared package's hash. This means:
+The build hash of a shared package is computed from the same inputs as any other package (recipe text, dependency hashes). Because `architecture` is not hashed directly (it enters only through the dependency tree), a shared package whose dependencies are all shared (apart from `defaults-release`) has the **same hash on every platform**, as long as the defaults give the same `env:` there (no `env:` in a `defaults-<architecture>.sh`, the same `--defaults` chain). On macOS, relocation paths are also left out of a shared package's hash. This means:
 
 - A shared package built on `slc7_x86-64` can be fetched and reused on `osx_x86-64` or `ubuntu2204_x86-64` without rebuilding.
 - Once uploaded to the remote store, it is a single artifact shared by all build platforms.
