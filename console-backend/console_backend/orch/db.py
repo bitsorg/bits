@@ -877,6 +877,15 @@ MIGRATIONS = [
         "ALTER TABLE chain_runs ADD COLUMN rerun_of INTEGER REFERENCES chain_runs(id)",
         "ALTER TABLE chain_run_steps ADD COLUMN requested_by TEXT NOT NULL DEFAULT ''",
     ],
+    # 46: when a chain runs by itself (chains.set_time): on these weekdays at this time, in
+    # this mode, for the admin who set it; not part of a version.
+    [
+        "ALTER TABLE chains ADD COLUMN days INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE chains ADD COLUMN time TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE chains ADD COLUMN mode TEXT NOT NULL DEFAULT 'test'",
+        "ALTER TABLE chains ADD COLUMN time_by TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE chains ADD COLUMN last_fired_ms INTEGER NOT NULL DEFAULT 0",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

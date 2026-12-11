@@ -7,16 +7,18 @@ has at most one running run; starting one checks its version again."""
 import datetime as dt
 import json
 import logging
+import time
 
 from . import approvals, chains, db, events, nightlies, reconcile, schedules, watches
 
 log = logging.getLogger("bits_orchestrator.chains")
 
 MODES = ("test", "release")
-TRIGGERS = ("manual",)                       # time and watch come with the triggers
+TRIGGERS = ("manual", "time")               # watch comes with following branches
 RUNNING, FINISHED = "running", "finished"                   # a run's states
 WAITING, FIRED, NOT_RUN, STOPPED = "waiting", "fired", "not_run", "stopped"
 DONE = ("passed", "failed", NOT_RUN, STOPPED)                # a row's last states, for the chain
+PASS_S = 120                       # starting releases by time reads tags this long a pass
 _FROM_RUN = {"queued": FIRED, "running": "running", "passed": "passed", "failed": "failed",
              "not_run": NOT_RUN}                             # a fired row's, from its schedule run
 
@@ -166,10 +168,11 @@ def _add_row(conn, rid, step, key, s, attempt, user, now):
 
 
 def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, checked=None, version=None,
-          rerun_of=None):
+          rerun_of=None, actor=None, claim=None):
   """A new run of the chain's *version* (None: latest), every step and cell waiting;
   None when there is no such chain or version, Invalid when it cannot run now.
-  *checked*: release_check's, never a client's; *overwrite* (release only)."""
+  *checked*: release_check's, never a client's; *overwrite* (release only); *claim*:
+  ((last_fired_ms, days, time, mode, time_by) read, now) of a start by time: once."""
   if mode not in MODES:
     raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
   if trigger not in TRIGGERS:
@@ -181,6 +184,10 @@ def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, check
     v = _version(conn, cid, version)
     if v is None:
       return None
+    if claim and conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ? AND"
+                              " days = ? AND time = ? AND mode = ? AND time_by = ?",
+                              (claim[1], cid) + tuple(claim[0])).rowcount != 1:
+      return None                                # by time: its time changed meanwhile
     _not_busy(conn, cid)
     found = _checked_now(conn, v)
     if mode == "release":                        # what release_check saw, still so
@@ -191,7 +198,7 @@ def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, check
     for st in v["steps"]:
       for key in st["cells"]:
         _add_row(conn, rid, st["name"], key, found[st["schedule"]], 1, user, now)
-    events.append(conn, "chain.run_started", "chain:%d" % cid, events.Actor("person", user),
+    events.append(conn, "chain.run_started", "chain:%d" % cid, actor or events.Actor("person", user),
                   {"run": rid, "version": v["version"], "mode": mode, "overwrite": overwrite,
                    "trigger": trigger, "rerun_of": rerun_of,
                    "for_communities": chains.communities(conn, v["steps"])})
@@ -375,9 +382,96 @@ def settle(conn, now=None):
 
 
 def step(conn, reader, ref, tz, now=None):
-  """The worker step: settle the running runs, then fire what became ready."""
+  """The worker step: settle the running runs (a finished one frees its chain), start
+  the chains whose time came, then fire what became ready, even when starting raised."""
   settle(conn, now)
-  return fire(conn, reader, ref, tz, now)
+  try:
+    timed(conn, reader, ref, tz, now)
+  finally:
+    fired = fire(conn, reader, ref, tz, now)
+  return fired
+
+
+# --- by time ----------------------------------------------------------------------
+
+def _group_recipes(conn, ch, reader, ref, cfgs):
+  """{community dir: its ui-config's group_recipes} of the chain's schedules, read once
+  per pass (Unbuildable: ''); another error raises: the chain is started on a later pass."""
+  for sid in _builds(ch["latest"]["steps"]):
+    s = schedules.get(conn, sid)
+    if s is not None and s["community_dir"] not in cfgs:
+      try:
+        cfgs[s["community_dir"]] = str(nightlies.config(reader, s["community_dir"], ref)["community"]
+                                       .get("group_recipes") or "")
+      except nightlies.Unbuildable:
+        cfgs[s["community_dir"]] = ""
+  return lambda s: cfgs[s["community_dir"]]
+
+
+def _not_started(conn, ch, at_ms, why, now):
+  """The time *at_ms* of chain *ch* went by without a run, and why (once)."""
+  with db.transaction(conn):
+    if conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ?",
+                    (now, ch["id"], ch["last_fired_ms"])).rowcount == 1:
+      events.append(conn, "chain.not_started", "chain:%d" % ch["id"], events.Actor("schedule", "chain:%d" % ch["id"]),
+                    {"why": why[:2000], "at_ms": at_ms, "mode": ch["mode"],
+                     "for_communities": chains.communities(conn, ch["latest"]["steps"])})
+
+
+def timed(conn, reader, ref, tz, now=None, get_tag=watches.tag, get_head=watches.head):
+  """Start each chain whose time came since it last did, as by the admin who set its
+  time; one missed for longer than nightlies.GRACE_MS, or that cannot start, is a
+  chain.not_started event. Returns how many started; raises when GitLab could not be read."""
+  now, started, cfgs, unread, t0 = now or db.now_ms(), 0, {}, [], time.monotonic()
+  failed = {}                                      # repositories whose tags could not be read: why
+
+  def read(f):
+    once = _memo(f)                                # each tag read once in the pass
+
+    def g(url, name):
+      try:
+        return once(url, name)
+      except watches.WatchError as e:
+        failed[url] = str(e)                       # each chain that needs it sees it
+        raise
+    return g
+  get_tag, get_head = read(get_tag), read(get_head)
+  for ch in chains.listing(conn):
+    occ = schedules.occurrences(ch, ch["last_fired_ms"], now, tz) if ch["days"] else []
+    if not occ:
+      continue
+    at = occ[-1][1]
+    if now - at > nightlies.GRACE_MS:
+      _not_started(conn, ch, at, "not started in time: the orchestrator was not running, or the"
+                                 " console's configuration or the tags could not be read", now)
+      continue
+    checked = None
+    if ch["mode"] == "release":                    # reads tags: before the write lock
+      if time.monotonic() - t0 > PASS_S:
+        continue                                   # its turn on the next pass, within the grace
+      try:
+        group_recipes = _group_recipes(conn, ch, reader, ref, cfgs)
+      except Exception as e:                       # GitLab: a later pass
+        unread.append("chain %d: %s" % (ch["id"], e))
+        continue
+      failed.clear()
+      problems, checked = release_check(conn, ch["id"], group_recipes, False, get_tag, get_head)
+      if failed:                                   # a tag could not be read: a later pass
+        unread.append("chain %d: the tags: %s" % (ch["id"], "; ".join(sorted(failed.values()))[:500]))
+        continue
+      if problems:
+        _not_started(conn, ch, at, "; ".join(problems), now)
+        continue
+    try:
+      seen = tuple(ch[k] for k in ("last_fired_ms", "days", "time", "mode", "time_by"))
+      if start(conn, ch["id"], ch["time_by"], mode=ch["mode"], trigger="time", checked=checked,
+               actor=events.Actor("schedule", "chain:%d" % ch["id"]), claim=(seen, now)):
+        started += 1
+    except chains.Invalid as e:
+      _not_started(conn, ch, at, str(e), now)
+  if unread:
+    raise RuntimeError("chains not started yet, their configuration or tags unread: %s" % "; ".join(unread))
+  return started
 
 
 def _not_run(conn, rid, rows, why, now):

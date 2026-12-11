@@ -9,6 +9,8 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
+from zoneinfo import ZoneInfo
 
 from console_backend import config
 from console_backend.orch import (approvals, chain_runs, chains, db, events, nightlies, schedules as sch,
@@ -81,7 +83,7 @@ class ChainRunsTest(unittest.TestCase):
     self.assertEqual((chain_runs.cell("el9 opt"), chain_runs.cell("el9")), (("el9", "opt"), ("el9", "")))
 
   def test_what_cannot_start(self):
-    for bad in (dict(mode="release"), dict(mode="x"), dict(trigger="time"), dict(trigger="cron"),
+    for bad in (dict(mode="release"), dict(mode="x"), dict(trigger="watch"), dict(trigger="cron"),
                 dict(overwrite=True), dict(overwrite="yes")):
       with self.assertRaises(chains.Invalid, msg=bad):
         chain_runs.start(self.conn, self.chain, "carol", **bad)
@@ -951,6 +953,180 @@ class FireTest(unittest.TestCase):
     self._finish_with_x86_failed(run)
     with self.assertRaises(chains.Invalid):
       chain_runs.rerun(self.conn, run["id"], "dave", overwrite=True)
+
+  def _timed(self, mode="test", last=NOW - 3600 * 1000, time="11:30", days=sch.EVERY_DAY, name="Nightly",
+             steps=None):
+    cid = chains.create(self.conn, name, steps or [
+        {"name": "lcg", "schedule": self.lcg},
+        {"name": "k4h", "schedule": self.k4h, "after": [{"step": "lcg", "when": "succeeded"}]}], "carol")["id"]
+    chains.set_time(self.conn, cid, days, time, mode, "erin")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ?", (last, cid))
+    return cid
+
+  def _time(self, now=NOW, **kw):
+    return chain_runs.timed(self.conn, self.reader, "main", UTC, now=now, **kw)
+
+  def _not_started(self):
+    return [e["payload"]["why"] for e in events.since(self.conn, 0) if e["kind"] == "chain.not_started"]
+
+  def test_a_chain_starts_at_its_time(self):
+    cid = self._timed()
+    self.assertEqual(self._time(now=NOW - 2 * 3600 * 1000 + 1), 0)      # before 11:30: not yet
+    self.assertEqual(self._time(), 1)
+    self.assertEqual(self._time(), 0)                                    # once
+    run = chain_runs.listing(self.conn, cid)[0]
+    self.assertEqual((run["trigger"], run["started_by"], run["mode"]), ("time", "erin", "test"))
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.run_started"][0]
+    self.assertEqual(e["actor"], {"kind": "schedule", "id": "chain:%d" % cid})
+
+  def test_setting_the_time(self):
+    cid = chains.create(self.conn, "C", [{"name": "lcg", "schedule": self.lcg}], "carol")["id"]
+    for bad in (dict(days=128, time="02:00", mode="test"), dict(days=1, time="25:00", mode="test"),
+                dict(days=1, time="02:00", mode="nightly"), dict(days=True, time="02:00", mode="test")):
+      with self.assertRaises(chains.Invalid, msg=bad):
+        chains.set_time(self.conn, cid, user="erin", **bad)
+    ch = chains.set_time(self.conn, cid, 3, "02:00", "release", "erin")
+    self.assertEqual((ch["days"], ch["time"], ch["mode"], ch["time_by"]), (3, "02:00", "release", "erin"))
+    ch = chains.set_time(self.conn, cid, 0, "02:00", "test", "frank")
+    self.assertEqual((ch["days"], ch["time"], ch["time_by"]), (0, "", ""))
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.time_set"][-1]
+    self.assertEqual((e["payload"]["before"]["days"], e["payload"]["after"]["days"], e["payload"]["for_communities"]),
+                     (3, 0, ["lcg"]))
+    self.assertIsNone(chains.set_time(self.conn, 999, 0, "", "test", "erin"))
+
+  def test_a_time_set_now_does_not_run_what_went_by(self):
+    cid = chains.create(self.conn, "C", [{"name": "lcg", "schedule": self.lcg}], "carol")["id"]
+    with mock.patch.object(db, "now_ms", lambda: NOW):
+      chains.set_time(self.conn, cid, sch.EVERY_DAY, "11:00", "test", "erin")   # an hour ago
+    self.assertEqual((self._time(now=NOW + 60000), self._not_started()), (0, []))
+    with mock.patch.object(db, "now_ms", lambda: NOW + 120000):
+      chains.set_time(self.conn, cid, sch.EVERY_DAY, "11:00", "release", "frank")   # only the mode
+    self.assertEqual(chains.get(self.conn, cid)["last_fired_ms"], NOW)
+
+  def test_days_zero_never(self):
+    self._timed(days=0)
+    self.assertEqual((self._time(), self._not_started()), (0, []))
+
+  def test_a_deleted_chain_or_a_version_that_no_longer_holds(self):
+    self._timed()
+    s = sch.get(self.conn, self.k4h)
+    p = {"name": s["name"], "package": s["package"], "platforms": ["x86_64-el9"], "time": "02:00",
+         "publish": True, "certify": True, "cvmfs": True, "version": "1.0"}
+    sch.update(self.conn, self.k4h, sch.check(p, "Key4hep"), "carol", s["revision"])
+    self.assertEqual(self._time(), 0)
+    self.assertIn("version 1 no longer holds", self._not_started()[0])
+    other = self._timed(name="Other", steps=[{"name": "lcg", "schedule": self.lcg}])
+    chains.delete(self.conn, other, "carol")
+    self.assertEqual(self._time(now=NOW + 86400 * 1000), 0)        # cid: still no longer holds
+    self.assertEqual(chain_runs.listing(self.conn, other), [])
+
+  def test_a_time_changed_meanwhile_is_not_reported_missed(self):
+    cid = self._timed()
+    ch = chains.get(self.conn, cid)
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ?", (NOW, cid))   # set_time meanwhile
+    chain_runs._not_started(self.conn, ch, NOW, "late", NOW)
+    self.assertEqual(self._not_started(), [])
+
+  def test_the_claim_is_taken_once(self):
+    cid = self._timed()
+    ch = chains.get(self.conn, cid)
+    seen = lambda **c: tuple(dict(ch, **c)[k] for k in ("last_fired_ms", "days", "time", "mode", "time_by"))
+    for changed in (dict(last_fired_ms=ch["last_fired_ms"] - 1), dict(mode="release"), dict(time_by="frank")):
+      self.assertIsNone(chain_runs.start(self.conn, cid, "erin", trigger="time", claim=(seen(**changed), NOW)),
+                        changed)                                       # changed meanwhile
+    self.assertIsNotNone(chain_runs.start(self.conn, cid, "erin", trigger="time", claim=(seen(), NOW)))
+    self.assertEqual(self._time(), 0)                                  # its time taken
+
+  def test_a_start_that_raises_loses_nothing(self):
+    cid = self._timed()
+    with mock.patch.object(chain_runs, "_not_busy", side_effect=sqlite3.OperationalError("locked")):
+      with self.assertRaises(sqlite3.OperationalError):
+        self._time()
+    self.assertEqual(self._time(), 1)                                  # its time still to take
+    self.assertEqual(len(chain_runs.listing(self.conn, cid)), 1)
+
+  def test_a_run_finished_in_this_pass_frees_its_chain(self):
+    cid = self._timed()
+    run = chain_runs.start(self.conn, cid, "carol")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_run_steps SET state = 'passed' WHERE run_id = ?", (run["id"],))
+    chain_runs.step(self.conn, self.reader, "main", UTC, now=NOW)
+    self.assertEqual(len(chain_runs.listing(self.conn, cid)), 2)
+
+  def test_daylight_saving(self):
+    zurich = ZoneInfo("Europe/Zurich")
+    spring = int(dt.datetime(2027, 3, 28, 1, 0, tzinfo=zurich).timestamp() * 1000)
+    self._timed(last=spring, time="02:30")                             # 02:30 does not exist that day
+    self.assertEqual(chain_runs.timed(self.conn, self.reader, "main", zurich, now=spring + 3600 * 1000 - 1), 0)
+    self.assertEqual(chain_runs.timed(self.conn, self.reader, "main", zurich, now=spring + 3600 * 1000), 1)
+
+  def test_a_chain_still_running_is_not_started_again(self):
+    cid = self._timed()
+    run = chain_runs.start(self.conn, cid, "carol")
+    self.assertEqual(self._time(), 0)
+    self.assertEqual(self._not_started(), ["run %d of this chain is still running" % run["id"]])
+    self.assertEqual(self._time(), 0)                                    # not tried again
+    self.assertEqual(len(self._not_started()), 1)
+
+  def test_a_time_missed_too_long_ago(self):
+    self._timed(last=NOW - 20 * 3600 * 1000, time="04:00")                # 8 hours ago
+    self.assertEqual(self._time(), 0)
+    self.assertIn("not started in time", self._not_started()[0])
+
+  def _group_recipes(self):
+    self.reader.files["communities/LCG/ui-config.yaml"] += "group_recipes: https://github.com/x/stacks.bits\n"
+    self.reader.files["communities/Key4hep/ui-config.yaml"] += "group_recipes: https://github.com/x/key4hep.bits\n"
+
+  def test_a_release_by_time(self):
+    self._group_recipes()
+    cid = self._timed(mode="release")
+    self.assertEqual(self._time(get_tag=lambda u, n: "", get_head=lambda u, n: ""), 0)
+    self.assertIn("no tag LCG-110", self._not_started()[0])
+    self.assertEqual(self._time(get_tag=lambda u, n: "t", get_head=lambda u, n: ""), 0)   # not until its next time
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chains SET last_fired_ms = ?", (NOW - 3600 * 1000,))
+    self.assertEqual(self._time(get_tag=lambda u, n: "t", get_head=lambda u, n: ""), 1)
+    self.assertEqual(chain_runs.listing(self.conn, cid)[0]["mode"], "release")
+
+  def test_a_release_waits_for_tags_that_cannot_be_read(self):
+    self._group_recipes()
+    self._timed(mode="release")
+    self._timed(mode="release", name="Second")                         # the same repositories
+    calls = []
+
+    def down(url, name):
+      calls.append(url)
+      raise watches.WatchError("%s: HTTP 503" % url)
+    with self.assertRaises(RuntimeError) as e:                         # the worker shows it
+      self._time(get_tag=down, get_head=lambda u, n: "")
+    self.assertIn("HTTP 503", str(e.exception))
+    self.assertEqual(self._not_started(), [])                          # tried again next pass
+    self.assertEqual(len(calls), len(set(calls)))                       # each read once in the pass
+    self.assertEqual(self._time(get_tag=lambda u, n: "t", get_head=lambda u, n: ""), 2)
+
+  def test_a_mode_changed_while_the_tags_are_read(self):
+    self._group_recipes()
+    cid = self._timed(mode="release")
+
+    def tag(url, name):
+      with mock.patch.object(db, "now_ms", lambda: NOW):
+        chains.set_time(self.conn, cid, sch.EVERY_DAY, "11:30", "test", "frank")   # meanwhile
+      return "t"
+    self.assertEqual(self._time(get_tag=tag, get_head=lambda u, n: ""), 0)
+    self.assertEqual(chain_runs.listing(self.conn, cid), [])
+
+  def test_a_release_waits_for_gitlab(self):
+    class Down:
+      def file_raw(self, path, ref, max_bytes=None):
+        raise OSError("GitLab is down")
+    self._group_recipes()
+    self._timed(mode="release")
+    with self.assertRaises(RuntimeError):                              # the worker shows the step failing
+      chain_runs.timed(self.conn, Down(), "main", UTC, now=NOW)
+    self.assertEqual(self._not_started(), [])                           # tried again next pass
+    self.assertEqual(self._time(get_tag=lambda u, n: "t", get_head=lambda u, n: ""), 1)
 
   def test_the_worker_fires_chains_after_the_nights(self):
     w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"}))

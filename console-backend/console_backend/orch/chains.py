@@ -12,6 +12,7 @@ import re
 from . import db, events, schedules
 
 _NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9 ._+()-]{0,98}[A-Za-z0-9._+()-])?", re.ASCII)
+_TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
 _STEP = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", re.ASCII)
 CONDITIONS = ("succeeded", "published", "cvmfs")
 MAX_STEPS = 32
@@ -200,3 +201,29 @@ def delete(conn, cid, user):
                   {"name": ch["name"], "version": ch["latest"]["version"],
                    "for_communities": communities(conn, ch["latest"]["steps"])})
   return True
+
+
+def set_time(conn, cid, days, time, mode, user):
+  """When the chain runs by itself: on *days* (a weekday bitmask, as schedules; 0:
+  never) at *time* (HH:MM, the instance's time zone), in *mode*, started as by *user*
+  (also once removed from the admins). A new time does not run those gone by; a time
+  moved later on a day it ran runs again. The chain, or None when there is none."""
+  if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= schedules.EVERY_DAY:
+    raise Invalid("days: a weekday bitmask, 0 for never")
+  if days and (not isinstance(time, str) or not _TIME.fullmatch(time)):
+    raise Invalid("time: HH:MM")
+  if mode not in ("test", "release"):
+    raise Invalid("mode: test or release")
+  with db.transaction(conn):
+    ch = get(conn, cid)
+    if ch is None:
+      return None
+    after = {"days": days, "time": time if days else "", "mode": mode, "time_by": user if days else ""}
+    same = (days, after["time"]) == (ch["days"], ch["time"])      # only the mode or who: nothing skipped
+    conn.execute("UPDATE chains SET days = ?, time = ?, mode = ?, time_by = ?, last_fired_ms = ? WHERE id = ?",
+                 (after["days"], after["time"], mode, after["time_by"],
+                  ch["last_fired_ms"] if same else db.now_ms(), ch["id"]))
+    events.append(conn, "chain.time_set", "chain:%d" % ch["id"], events.Actor("person", user),
+                  {"before": {k: ch[k] for k in after}, "after": after,
+                   "for_communities": communities(conn, ch["latest"]["steps"])})
+  return get(conn, cid)
