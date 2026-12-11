@@ -4,6 +4,7 @@
 """The `bits doctor` command: run the checks of checks.py and setup.py on this machine, on a
 store or on a package, and print what they found."""
 
+import argparse
 import json
 import logging
 import os
@@ -16,10 +17,10 @@ from bits.commands.shared_options import (
 from bits.cmd import DockerRunner, getstatusoutput
 from bits.recipes.defaults import (
     incompatible_flavor_defaults, parse_defaults, read_defaults_with_variables, validate_defaults)
-from bits.errors import BitsError
+from bits.errors import BitsError, UsageError
 from bits.commands.doctor.checks import (
     CheckResult, FAIL, PASS, SKIP, WARN, _COLOUR, _RESET, _check_work_dir,
-    _run_check_store_checks, _run_runner_checks, check_prefer_system, check_requirements,
+    _run_runner_checks, check_prefer_system, check_requirements,
     prune_paths, system_info)
 from bits.log import banner, error, info, logger, warning
 from bits.recipes.packages import get_package_list
@@ -109,23 +110,15 @@ def add_doctor_arguments(subparsers, ctx):
                  help="The directory containing build recipes. Default '%(default)s'.")
   ctx.search_path(doctor_dirs)
 
-  # Mode flags — apply to --runner, --check-store, and future modes
+  # Mode flags
   doctor_parser.add_argument(
       "--json", dest="json_output", action="store_true", default=False,
       help="Emit a machine-readable JSON report.  "
-           "Applies to setup (no packages), --runner and --check-store modes.",
+           "Applies to setup (no packages) and --runner modes.",
   )
-  doctor_parser.add_argument(
-      "--check-store", dest="checkStore", action="store_true", default=False,
-      help=(
-          "After resolving the dependency tree, probe the remote store to report "
-          "which packages have a pre-built tarball and which will need compilation.  "
-          "Requires --remote-store (or a default store for the architecture).  "
-          "Makes one HTTP HEAD request per package.  "
-          "For branch builds, re-run with 'bits status --check-store' "
-          "for exact hashes."
-      ),
-  )
+  # Gone: it never computed the hashes of a build. Kept to say what to run instead.
+  doctor_parser.add_argument("--check-store", dest="checkStore", action="store_true",
+                             default=False, help=argparse.SUPPRESS)
 
   doctor_runner = doctor_parser.add_argument_group(
       title="Runner environment validation (--runner mode)",
@@ -168,51 +161,6 @@ def _colour(status: str, text: str) -> str:
   if not sys.stdout.isatty():
     return text
   return _COLOUR.get(status, "") + text + _RESET
-
-
-def _emit_check_store_text(checks: List[CheckResult], arch: str,
-                            store_url: str) -> None:
-  from bits.log import banner as _banner
-  _banner("bits doctor --check-store  —  architecture: %s", arch)
-  print("  Store: %s\n" % store_url)
-  print("  %-36s %-6s  %s" % ("package", "status", "detail"))
-  print("  " + "-" * 78)
-  for name, status, detail in checks:
-    first_line, *rest = detail.split("\n")
-    label = _colour(status, "%-6s" % status)
-    print("  %-36s %s  %s" % (name[:36], label, first_line))
-    for extra in rest:
-      if extra.strip():
-        print("  %-36s         %s" % ("", extra))
-  print()
-  n_pass = sum(1 for _, s, _ in checks if s == PASS)
-  n_fail = sum(1 for _, s, _ in checks if s == FAIL)
-  n_skip = sum(1 for _, s, _ in checks if s == SKIP)
-  n_shown = len(checks) - n_skip
-  print("  %d of %d package(s) available in store; %d will build from source." % (
-      n_pass, n_shown, n_fail))
-
-
-def _emit_check_store_json(checks: List[CheckResult], arch: str,
-                            store_url: str) -> None:
-  report = {
-      "mode":         "check-store",
-      "architecture": arch,
-      "store":        store_url,
-      "packages": [
-          {"package": name, "status": status, "detail": detail}
-          for name, status, detail in checks
-          if name != "(note)"
-      ],
-      "summary": {
-          PASS: sum(1 for n, s, _ in checks if s == PASS and n != "(note)"),
-          FAIL: sum(1 for n, s, _ in checks if s == FAIL and n != "(note)"),
-          WARN: sum(1 for n, s, _ in checks if s == WARN and n != "(note)"),
-          SKIP: sum(1 for n, s, _ in checks if s == SKIP and n != "(note)"),
-      },
-      "notes": [d for n, _, d in checks if n == "(note)"],
-  }
-  print(json.dumps(report, indent=2))
 
 
 def _emit_runner_text(checks: List[CheckResult], arch: str,
@@ -284,6 +232,9 @@ def bits_doctor(args, parser):
   """`bits doctor`. Raises BitsError when a check failed; for recipes its exit
   code is 1 (system packages, the work directory), 2 (defaults do not fit) or 3 (no
   valid defaults)."""
+  if getattr(args, "checkStore", False):
+    raise UsageError("bits doctor --check-store is gone: it never computed the hashes of a "
+                     "build. Run: bits status --check-store PACKAGE")
     # ── --runner mode: full environment checklist ────────────────────────────
   if getattr(args, "runner", False):
     arch = getattr(args, "architecture", "")
@@ -299,7 +250,7 @@ def bits_doctor(args, parser):
     return
 
   # ── No packages: check that this machine is set up to run bits ───────────
-  if not args.packages and not getattr(args, "checkStore", False):
+  if not args.packages:
     from bits.commands.doctor.setup import run_setup_checks
     arch = getattr(args, "architecture", "")
     checks = run_setup_checks(args)
@@ -415,16 +366,6 @@ def bits_doctor(args, parser):
                        defaults_meta           = _defaults_meta)
 
   always_built = {x for x in specs} - from_system - own - failed
-
-  # ── --check-store mode: probe remote store for each package bits would build ─
-  if getattr(args, "checkStore", False):
-    store_url = (getattr(args, "remote_store", "") or "").rstrip("/")
-    store_checks = _run_check_store_checks(args, specs, own, always_built)
-    if getattr(args, "json_output", False):
-      _emit_check_store_json(store_checks, args.architecture, store_url)
-    else:
-      _emit_check_store_text(store_checks, args.architecture, store_url)
-    return
 
   # ── Standard recipe-check output ────────────────────────────────────────────
   if always_built:

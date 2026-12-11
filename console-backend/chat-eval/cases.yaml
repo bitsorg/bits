@@ -594,19 +594,17 @@
   kind: docs
   question: Before a long build, how can I see which packages are already pre-built in the store?
   sources:
-  - docs/REFERENCE.md#bits-doctor
+  - docs/REFERENCE.md#bits-status
   must:
-  - '`bits doctor --check-store`'
-  - always exits 0
-  - only http(s):// and local-directory stores are probed
-  - use `bits status --check-store` for branch builds
+  - '`bits status --check-store`'
+  - packages only in the remote store show as `from_remote_store`
+  - same `-a`, `--defaults` (and `--docker-image`) as the build
   must_not:
-  - '`--check-store` works with b3:// stores'
-  answer: '`bits doctor --check-store PACKAGE ...` computes the expected tarball hash of each package
-    bits would build and probes the remote store (it needs `--remote-store` or the architecture''s default);
-    the report is informational and always exits 0. Only `http(s)://` and local-directory stores can be
-    probed, others are SKIP. For branch builds the commit hash is approximated, so if every package shows
-    FAIL, re-run with `bits status --check-store` for accurate hashes.'
+  - '`bits doctor --check-store`'
+  answer: '`bits status --check-store PACKAGE ...` resolves the packages as `bits build` does and says,
+    for each, whether it would be built or reused; with `--check-store` (and `--remote-store` or the
+    default store) the tarballs that are only in the remote store show as `from_remote_store`. Give it
+    the build''s `-a`, `--defaults` and, for a container build, `--docker-image`.'
 - id: status-hash-unknown
   kind: docs
   question: bits status reports hash_unknown for some packages

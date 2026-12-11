@@ -182,17 +182,6 @@ class SystemCheckEnvTest(unittest.TestCase):
     self.assertNotIn("AWS_SESSION_TOKEN", out)
 
 
-class DoctorTest(unittest.TestCase):
-  def test_a_package_is_looked_up_in_every_store(self):
-    from bits.commands.doctor import checks as doctor
-    answers = {"https://a": (doctor.WARN, "not found"), "https://b": (doctor.PASS, "available")}
-    with patch.object(doctor, "_probe_tarball_in_store", side_effect=lambda s, a, u, i: answers[u]):
-      self.assertEqual(doctor._probe_in_stores({}, ARCH, "https://a,https://b"),
-                       (doctor.PASS, "available  in https://b"))
-      self.assertEqual(doctor._probe_in_stores({}, ARCH, "https://a"), (doctor.WARN, "not found"))
-
-
-
 class HttpsStoresTest(unittest.TestCase):
   def test_each_https_store_keeps_its_host(self):
     from bits.publish import _normalize_s3_store

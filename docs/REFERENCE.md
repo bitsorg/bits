@@ -1259,18 +1259,17 @@ checksums do not cover rebuilt tarballs.
 
 ### bits doctor
 
-Check that the system satisfies all requirements for the requested packages, validate the full build-runner environment with `--runner`, or, before a long build, see which packages are already pre-built in the remote binary store with `--check-store`.
+Check that the system satisfies all requirements for the requested packages, or validate the full build-runner environment with `--runner`. To see, before a long build, which packages are already in the remote store, use [`bits status --check-store`](#bits-status).
 
 ```bash
 bits doctor [options]                        # is this machine set up to run bits?
 bits doctor [options] PACKAGE ...            # recipe system-requirement check
 bits doctor --runner [options]               # runner environment validation
-bits doctor --check-store PACKAGE ...        # pre-build store availability report
 ```
 
 **Setup mode** (no `PACKAGE`) checks the machine itself: the Python bits runs with and its modules (boto3 is required when a `b3://` store is given; qrcode, for the QR code `bits login` shows, is optional), running as root, git and `patch` (bits applies recipe patches on the host, also for `--docker` builds), a C++ compiler (WARN when missing: only a build on this machine needs one), the container engine (`--container-engine`, else `docker`; for rootless podman: delegated cgroup controllers, `/etc/subuid`/`/etc/subgid` ranges, storage not on AFS/NFS, SELinux), the work directory (WARN when it does not exist: `bits doctor` does not create it, a build does; FAIL when it is not a directory or cannot be written), disk space, and each `--remote-store`/`--write-store` (reachability; for `b3://`, credentials and bucket access; for `s3://`, s3cmd and `~/.s3cfg`). Each check is PASS / WARN / FAIL / SKIP with a one-line fix; any FAIL gives exit code 1. `--json` is supported. A missing git, patch or compiler is named with its install command (`dnf`, `yum`, `zypper` or `apt-get`; on macOS `xcode-select --install`). The fix for a missing Python module fits how bits was installed: `pipx reinstall build-bits`, `uv tool upgrade --reinstall build-bits`, the virtual environment's `python -m pip install`, or `python3 -m pip install --user`; for a Python the system manages (pip refuses to install into it, PEP 668), the module's system package (e.g. `apt install python3-qrcode`), or bits with pipx or in a virtual environment. bits says the same when a module it needs at startup is missing, before any command runs.
 
-**Recipe-check mode** (with `PACKAGE`) evaluates each package's `system_requirement` and `prefer_system` snippets in the dependency tree and reports which packages can be satisfied by the host and which will be built by bits. The `PACKAGE` positional argument is required in this mode. A work directory that does not exist is a warning (builds made in another directory are not seen); the provider repositories are then cloned into it. One that is not a directory or cannot be written is an error (exit code 1; with `--check-store` it is printed and the exit code stays 0).
+**Recipe-check mode** (with `PACKAGE`) evaluates each package's `system_requirement` and `prefer_system` snippets in the dependency tree and reports which packages can be satisfied by the host and which will be built by bits. The `PACKAGE` positional argument is required in this mode. A work directory that does not exist is a warning (builds made in another directory are not seen); the provider repositories are then cloned into it. One that is not a directory or cannot be written is an error (exit code 1).
 
 **`--runner` mode** skips the recipe scan and instead runs a structured checklist of the build-runner environment. Each check returns PASS / FAIL / WARN / SKIP. WARN is advisory; only FAIL affects the exit code. It is meant for CI build hosts: a missing Docker daemon is a FAIL, and it does not check Python modules or the write store, so on a workstation use setup mode instead.
 
@@ -1289,48 +1288,10 @@ bits doctor --check-store PACKAGE ...        # pre-build store availability repo
 | Remote store reachable (`https://`: HEAD request; `s3://`: `~/.s3cfg` present; `b3://`: an access key for its bucket set: `BITS_S3_<BUCKET>_ACCESS_KEY_ID`, its `~/.bits/s3keys` section, else `AWS_ACCESS_KEY_ID`) | when a remote store is configured (including the default store) |
 | cvmfs-prepub service healthy (`GET <URL>/api/v1/health`) | `--prepub-url` |
 
-**`--check-store` mode** runs the standard dependency-tree resolution (same as recipe-check mode), computes the expected tarball hash for each package bits would need to build, and probes the remote store to report which are pre-built. The report is informational: exit code is always 0. Use it to estimate how much of a build will compile vs. be downloaded.
-
-Hash computation notes:
-
-- For tagged releases (the common CI case) the hash is exact — the tag string deterministically identifies the commit.
-- doctor does not fetch, so for branch builds the commit hash is approximated with "0". If the store probe shows FAIL for all packages in a branch build, re-run via `bits status --check-store` for accurate hashes.
-- The store tarball path for an `https://` store follows the pattern: `{store}/TARS/{arch}/store/{hash[:2]}/{hash}/{pkg}-{ver}-{rev}.{arch}.tar.gz`.
-
-`--check-store` output example (text):
-```
-bits doctor --check-store  —  architecture: slc9_x86-64
-  Store: https://s3.cern.ch/swift/v1/alibuild-repo
-
-  package                              status  detail
-  ──────────────────────────────────────────────────────────────────────────────
-  zlib                                 PASS    available: zlib-1.3.1-1.slc9_x86-64.tar.gz (hash 3f2c8d...)
-  GSL                                  PASS    available: GSL-2.7.1-1.slc9_x86-64.tar.gz  (hash a1b2c3...)
-  ROOT                                 FAIL    not in store — will build from source: ROOT-6.32.00-1.slc9_x86-64.tar.gz
-
-  2 of 3 package(s) available in store; 1 will build from source.
-```
-
-`--check-store` JSON output (abbreviated):
-```json
-{
-  "mode": "check-store",
-  "architecture": "slc9_x86-64",
-  "store": "https://s3.cern.ch/swift/v1/alibuild-repo",
-  "packages": [
-    {"package": "zlib", "status": "PASS", "detail": "available: ..."},
-    {"package": "ROOT", "status": "FAIL", "detail": "not in store — will build from source: ..."}
-  ],
-  "summary": {"PASS": 2, "FAIL": 1, "WARN": 0, "SKIP": 0},
-  "notes": []
-}
-```
-
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--check-store` | off | Probe the remote store for each package bits would build. Needs a remote store (`--remote-store` or the architecture's default). Only `http(s)://` and local-directory stores can be probed; others are reported as SKIP. Always exits 0. |
 | `--runner` | off | Validate the full build-runner environment instead of checking package recipes. |
-| `--json` | off | Emit a machine-readable JSON report (setup mode, `--runner` and `--check-store`). |
+| `--json` | off | Emit a machine-readable JSON report (setup mode and `--runner`). |
 | `--cvmfs-repos PATH` | _(none)_ | CVMFS mount path to check (repeatable, `--runner` mode only). Can also be set as `$BITS_CVMFS_REPOS=/cvmfs/a,/cvmfs/b`. |
 | `--min-disk GIB` | `10.0` | Minimum free disk in `--work-dir` (setup and `--runner` modes). Less triggers WARN, not FAIL. |
 | `-a ARCH`, `--architecture ARCH` | auto-detected | Target architecture. |
@@ -1351,25 +1312,16 @@ bits doctor --check-store  —  architecture: slc9_x86-64
 
 **Exit codes (`--runner` mode):** 0 = all checks PASS or WARN; 1 = one or more checks FAIL.
 
-**Exit codes (`--check-store` mode):** always 0 (informational).
-
 **Example — pre-build system check:**
 ```bash
 bits doctor O2Physics
 ```
 
-**Example — store availability report before a long build:**
+**Example — which packages are already in the store** (`bits doctor --check-store` is gone: it never computed the hashes of a build):
 ```bash
-bits doctor --check-store \
+bits status --check-store \
     --remote-store https://s3.cern.ch/swift/v1/alibuild-repo \
     -a slc9_x86-64 -c lcg.bits ROOT
-```
-
-**Example — store report (JSON output):**
-```bash
-bits doctor --check-store --json \
-    --remote-store https://s3.cern.ch/swift/v1/alibuild-repo \
-    -a slc9_x86-64 -c lcg.bits ROOT Geant4
 ```
 
 **Example — runner health check (human-readable):**

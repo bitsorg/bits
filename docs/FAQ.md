@@ -789,9 +789,9 @@ See: [CLI options](REFERENCE.md#cli-options).
 
 ### Before a long build, how can I see which packages are already pre-built in the store?
 
-`bits doctor --check-store PACKAGE ...` computes the expected tarball hash of each package bits would build and probes the remote store (it needs `--remote-store` or the architecture's default); the report is informational and always exits 0. Only `http(s)://` and local-directory stores can be probed, others are SKIP. For branch builds the commit hash is approximated, so if every package shows FAIL, re-run with `bits status --check-store` for accurate hashes.
+`bits status --check-store PACKAGE ...` resolves the packages as `bits build` does and says, for each, whether it would be built or reused; with `--check-store` (and `--remote-store` or the default store) the tarballs that are only in the remote store show as `from_remote_store`. Give it the build's `-a`, `--defaults` and, for a container build, `--docker-image`. (`bits doctor --check-store` is gone: it never computed the hashes of a build.)
 
-See: [bits doctor](REFERENCE.md#bits-doctor).
+See: [bits status](REFERENCE.md#bits-status).
 
 ### I uploaded my build to our S3 store, but other machines still rebuild everything instead of downloading it. Why?
 

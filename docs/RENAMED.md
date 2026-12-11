@@ -35,6 +35,7 @@ passkey and certified by the store's orchestrator. See
 | `--sign-via-service` | `--sign-via-proxy` | `bits sign` | accepted with a warning, ignored |
 | `--manifests-remote`, `--ref`, `--gitlab-token`, `--certifier` | nothing: certification no longer goes through a merge request | `bits certify` | accepted with a warning, ignored |
 | `--gitlab-token` | nothing: `bits login` gives the session | `bits compliance` | ignored |
+| `--check-store` | `bits status --check-store PACKAGE` | `bits doctor` | no: it stops and names the command |
 
 ## Environment, files and recipe fields
 

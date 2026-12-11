@@ -4,7 +4,7 @@
 
 """bits doctor — system requirement checks and runner environment validation.
 
-Without packages (and without --runner / --check-store) ``bits doctor`` checks
+Without packages (and without --runner) ``bits doctor`` checks
 that this machine is set up to run bits: Python and its modules, running as
 root, git, patch, compiler, the container engine (incl. rootless podman setup), disk
 space and store access. Exit code 1 if any check FAILs.
@@ -16,10 +16,6 @@ which will be built by bits.
 With ``--runner`` it additionally validates the full build-runner environment:
 compiler, git, patch, Docker daemon, podman/sandbox, QEMU binfmt handlers, CVMFS
 mounts, disk space, and remote store reachability.
-
-With ``--check-store`` it resolves the dependency tree, computes the expected
-tarball hash for each package bits would build, and probes the remote store to
-report which packages are pre-built and which will need compilation.
 
 Exit codes (recipe-check mode)
 -------------------------------
@@ -33,10 +29,6 @@ Exit codes (--runner mode)
 --------------------------
 0  All checks PASS or WARN.
 1  One or more checks FAIL.
-
-Exit codes (--check-store mode)
---------------------------------
-0  Always (the report is informational; missing tarballs are expected).
 """
 
 import json
@@ -50,8 +42,6 @@ from typing import List, Tuple
 
 from bits.cmd import getstatusoutput
 from bits.log import debug, error, success, warning
-from bits.utilities import resolve_store_path, tarball_name
-from bits.arch import effective_arch
 import urllib.request
 import urllib.error
 import ssl
@@ -434,141 +424,6 @@ def _check_store(url: str, insecure: bool = False) -> Tuple[str, str]:
     return SKIP, "rsync:// store connectivity check not supported; assumed reachable: %s" % url
 
   return SKIP, "unrecognised store scheme; skipping connectivity check: %s" % url
-
-
-# ── Store tarball probe (--check-store mode) ───────────────────────────────────
-
-def _probe_in_stores(spec: dict, arch: str, store_urls: str,
-                     insecure: bool = False) -> Tuple[str, str]:
-  """_probe_tarball_in_store over every store of a comma-separated list, in
-  order: the first that has the tarball, else the first store's answer."""
-  from bits.store.sync import store_urls as _split
-  urls = _split(store_urls) or [""]
-  results = [(url, _probe_tarball_in_store(spec, arch, url, insecure)) for url in urls]
-  for url, (status, detail) in results:
-    if status == PASS:
-      return status, detail + ("  in %s" % url if len(urls) > 1 else "")
-  return results[0][1]
-
-
-def _probe_tarball_in_store(spec: dict, arch: str, store_url: str,
-                             insecure: bool = False) -> Tuple[str, str]:
-  """Probe whether a pre-built tarball for *spec* is available in the remote store.
-
-  Supports:
-  * ``https://`` / ``http://`` — HTTP HEAD request for the tarball path.
-  * Local directory path starting with ``/``  — ``os.path.isfile`` check.
-  * Everything else (rsync://, s3://, b3://) — SKIP (credentials needed).
-
-  Returns ``(status, detail)``.
-  """
-  remote_hashes = spec.get("remote_hashes") or []
-  if not remote_hashes:
-    return WARN, "hash not computed for %s (commit ref unknown; see 'bits status --check-store')" % spec["package"]
-
-  pkg_arch = effective_arch(spec, arch)
-  pkg      = spec["package"]
-  tarball  = tarball_name(spec, pkg_arch)
-
-  for h in remote_hashes:
-    store_path = "%s/%s" % (resolve_store_path(pkg_arch, h), tarball)
-
-    if store_url.startswith("http"):
-      url = "%s/%s" % (store_url.rstrip("/"), store_path)
-      ctx = None
-      if insecure:
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-      try:
-        req = urllib.request.Request(url, method="HEAD")
-        with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
-          if resp.status < 400:
-            return PASS, "available: %s  (hash %s)" % (tarball, h[:16])
-      except urllib.error.HTTPError as exc:
-        if exc.code in (403, 404):
-          continue   # not found at this hash — try next
-        return WARN, "HTTP %d probing store for %s: %s" % (exc.code, pkg, url[:80])
-      except Exception as exc:
-        return WARN, "store probe failed for %s: %s" % (pkg, exc)
-
-    elif store_url.startswith("/"):
-      full_path = os.path.join(store_url, store_path)
-      if os.path.isfile(full_path):
-        return PASS, "available: %s  (hash %s)" % (tarball, h[:16])
-
-    else:
-      return SKIP, "store scheme not probeable without credentials — %s" % store_url[:60]
-
-  return FAIL, "not in store — will build from source: %s" % tarball
-
-
-def _run_check_store_checks(args, specs: dict, own: set,
-                             always_built: set) -> List[CheckResult]:
-  """Probe the remote store for each package bits would build.
-
-  Populates ``commit_hash`` (best-effort: tag string for tagged releases,
-  "0" for branch builds, as doctor does not fetch) then calls ``store_hashes``
-  in topological order before probing each target package.
-
-  Returns ``[(name, status, detail), ...]``.
-  """
-  # Lazy import — bits.build.run is heavy (jinja2, analytics, slow init).
-  from bits.hashing import store_hashes
-
-  store_url = (getattr(args, "remote_store", "") or "").rstrip("/")
-  arch      = getattr(args, "architecture", "")
-  insecure  = getattr(args, "insecure", False)
-
-  if not store_url:
-    return [("remote store", SKIP,
-             "no --remote-store configured; cannot check store availability")]
-
-  # Populate commit_hash for each spec that lacks one.
-  # For tagged releases this is exact; for branch builds it is approximate
-  # (use 'bits status --check-store', which fetches, for accurate hashes).
-  hash_approx = False
-  for pkg, spec in specs.items():
-    if "commit_hash" not in spec:
-      tag = spec.get("tag", "")
-      if tag:
-        spec["commit_hash"] = tag
-      else:
-        spec["commit_hash"] = "0"
-        hash_approx = True
-
-  # Compute all hashes in topological order (specs is insertion-ordered,
-  # dependencies before dependents, as returned by get_package_list).
-  for pkg in list(specs.keys()):
-    try:
-      store_hashes(pkg, specs, consider_relocation=False)
-    except Exception:
-      pass  # leave spec without remote_hashes; probe will WARN
-
-  targets: List[CheckResult] = []
-  for pkg in specs:  # topological order — preserves readability in output
-    if pkg not in own and pkg not in always_built:
-      continue
-    spec   = specs[pkg]
-    status, detail = _probe_in_stores(spec, arch, store_url, insecure)
-    targets.append((pkg, status, detail))
-
-  if not targets:
-    return [("(nothing to build)", SKIP,
-             "all packages satisfied from the system — nothing to look up in the store")]
-
-  if hash_approx:
-    targets.insert(0, (
-        "(note)", WARN,
-        "Some commit hashes are approximate (branch builds; doctor does "
-        "not fetch). Re-run 'bits status --check-store' "
-        "for exact results.",
-    ))
-
-  return targets
-
-
-# ── check-store output emitters ────────────────────────────────────────────────
 
 
 # ── Runner check orchestration ─────────────────────────────────────────────────
