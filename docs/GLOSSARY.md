@@ -82,8 +82,10 @@ See [Remote stores](REFERENCE.md#21-remote-binary-store-backends).
 that a build uses instead of building them (`--reuse-from`).
 See [Reusing deployed components](REFERENCE.md#relaxed-cvmfs-reuse).
 
-**Module.** The Environment Modules file bits writes for each package. `bits enter`
-and `bits load` use it to set up `PATH` and the rest.
+**Module.** The Environment Modules file of a package, `etc/modulefiles/<package>` in its
+installation, written by its recipe, usually through
+[bits-recipe-tools](COOKBOOK.md#writing-recipes-with-bits-recipe-tools). `bits enter`
+and `bits load` use it to set up `PATH` and the rest; `bits q` lists only packages that have one.
 See [Managing environments](USERGUIDE.md#6-managing-environments).
 
 ## Trust and publishing
@@ -93,8 +95,9 @@ built, from which recipes and sources, with which hashes.
 See [Build manifest](REFERENCE.md#25-build-manifest).
 
 **Signed manifest.** The list of builds a store vouches for. A package from a
-store is reused only when a signed manifest lists it; otherwise the dry run shows it
-as *build (unsigned)*.
+store is reused only when a signed manifest lists it (or, for a build the store keeps
+privately, its own signature); otherwise the dry run shows it as *build (unsigned)*.
+`--no-require-signed-reuse` turns the check off.
 
 **Certify** and **sign.** `bits certify` is what a user runs to have a build
 approved and added to the signed manifest. `bits sign` does the signing itself in a

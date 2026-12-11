@@ -194,11 +194,11 @@ combinations, so these components can still be combined with the GPL parts.
 | `cvmfs-bits` (cvmfs-prepub) | Apache-2.0 | `Apache-2.0` | bits/CVMFS pipeline  |
 | `cvmfs-testbed` | Apache-2.0 | `Apache-2.0` | deployment example |
 
-Each licensed source file carries an `SPDX-License-Identifier` header (Python
-modules and CLI scripts in `bits`; Go in `cvmfs-bits`; JS/config in
+Each licensed source file carries an `SPDX-License-Identifier` header (the CLI
+scripts and almost all Python modules in `bits`; Go in `cvmfs-bits`; JS/config in
 `bits-console`; shell/compose in `cvmfs-testbed`). Two deliberate exceptions
 keep build hashes and generated output stable, and are governed by their
-repository-level `LICENSE`/`COPYRIGHT` instead:
+repository-level `LICENSE`/`COPYRIGHT` instead (`LICENSE.md` in `bits`):
 
 - the `bits-recipe-tools` recipe snippets (sourced and hashed by bits); and
 - the `bits` build harness sourced into per-package builds or copied into

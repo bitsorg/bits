@@ -112,6 +112,7 @@ Everything is under `sw/` in the `stacks.bits` directory:
 | Directory | Contents |
 |---|---|
 | `sw/x86_64-el9-gcc15-opt/` | the installed packages, one directory each |
+| `sw/x86_64-el9-gcc15/` | the compiler, when it was installed: one build serves `opt` and `dbg` |
 | `sw/TARS/` | a tarball of each package, as stores share them |
 | `sw/SOURCES/`, `sw/REPOS/` | sources, and the recipe repositories bits cloned |
 

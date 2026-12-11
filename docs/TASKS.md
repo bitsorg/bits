@@ -55,7 +55,7 @@ A package is reused when its hash matches: the hash covers its recipe, sources,
 dependencies and settings. `bits status --why PACKAGE` says which of them
 changed since an earlier build.
 See: [How bits works](USERGUIDE.md#how-bits-works),
-[Hashing and reproducibility](REFERENCE.md#hashing-and-reproducibility),
+[What decides the package hash?](FAQ.md#what-decides-the-package-hash-i-changed-something-small-and-the-whole-thing-rebuilt),
 [bits status](REFERENCE.md#bits-status).
 
 ### Build faster, or several packages at once
@@ -164,8 +164,8 @@ See: [Publish the latest version to its final destination](WORKFLOWS.md#step-6--
 
 ### Find out why a build failed in the console
 The console's Failures page and **Explain** on a failed build say what went wrong.
-See: [Debug a failed build](COOKBOOK.md#debug-a-failed-build),
-[Builds, certification and SBOMs](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#builds-certification-and-sboms).
+See: [Builds, certification and SBOMs](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#builds-certification-and-sboms),
+[Debug a failed build](COOKBOOK.md#debug-a-failed-build) (the same on your machine).
 
 ### Add or configure a community in the console
 See: [Adding a new community](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#adding-a-new-community-bitsadmins-only),
