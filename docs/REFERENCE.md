@@ -88,9 +88,9 @@ sources):
 
 ```yaml
 # defaults-release.sh
-architecture: %(os)s_%(_machine)s     # -> ubuntu2510_x86_64
-# architecture: %(_machine)s-%(os)s   # -> x86_64-ubuntu2510
-# architecture: ubuntu2510_x86-64     # literal, no substitution
+architecture: "%(os)s_%(_machine)s"     # -> ubuntu2510_x86_64
+# architecture: "%(_machine)s-%(os)s"   # -> x86_64-ubuntu2510
+# architecture: ubuntu2510_x86-64       # literal, no substitution
 ```
 
 Precedence (for `bits build` and `bits clean`): an explicit `--architecture`
@@ -112,8 +112,8 @@ architecture):
 
 ```yaml
 cvmfs_dir:   /cvmfs/sft.cern.ch/lcg/releases   # CVMFS root
-install_dir: %(architecture)s/Packages         # relative to cvmfs_dir
-module_dir:  %(architecture)s/modules          # relative to cvmfs_dir
+install_dir: "%(architecture)s/Packages"       # relative to cvmfs_dir
+module_dir:  "%(architecture)s/modules"        # relative to cvmfs_dir
 shared_dir:  noarch                           # architecture-independent packages
 views_dir:   Views                            # merged release views
 ```
@@ -2747,7 +2747,7 @@ must stay inside it.
 
 More on these fields:
 
-- **`sources`**: an entry may start with `(regex)` to apply only on matching architectures (e.g. `(?!osx)https://…`) and may carry an inline checksum (see [Checksum verification](#checksum-verification)). If a recipe declares both `source:` and `sources:`, the defaults choose which one is built: `source_mode: tar` (default) or `git`, under `system:` or `variables:`; `BITS_SOURCE_MODE` overrides it for one build.
+- **`sources`**: an entry may start with `(regex)` to apply only on matching architectures; the outer parentheses only delimit the pattern, so "not macOS" is `((?!osx).*)https://…` and may carry an inline checksum (see [Checksum verification](#checksum-verification)). If a recipe declares both `source:` and `sources:`, the defaults choose which one is built: `source_mode: tar` (default) or `git`, under `system:` or `variables:`; `BITS_SOURCE_MODE` overrides it for one build.
 
 Metadata / publish-policy fields — all **hash-excluded** (editing them never
 rebuilds anything; see [Licence compliance and redistribution policy](#licence-compliance-and-redistribution-policy)):
@@ -4526,7 +4526,7 @@ The deployment is never modified. Existing local installations are not
 overwritten; repeated staging of the same source and initialization is accepted.
 
 ```bash
-bits build -c cms.bits -a el9_amd64_gcc14 -w temp \
+bits build -c cms.bits -a el9_amd64_gcc14 --force-unknown-architecture -w temp \
   --symlink-packages-from /path/to/sw Python
 ```
 
