@@ -241,6 +241,27 @@ INJECT_ACTIONS = {
 }
 
 
+# Of those, the commands that take a config directory. The others must not get the
+# profile's -c: argparse refuses it, and for the module commands (enter, setenv,
+# load, q, ...) -c is "the command to run", which would swallow the modules.
+CONFIG_DIR_ACTIONS = {"build", "deps", "doctor", "status", "upgrade", "compliance"}
+
+
+def _without_config_dir(tokens):
+  """*tokens* without -c / --config-dir / --config and its value."""
+  out, i = [], 0
+  while i < len(tokens):
+    tok = tokens[i]
+    if tok in ("-c", "--config-dir", "--config"):
+      i += 2
+    elif tok.startswith(("--config-dir=", "--config=")) or (tok.startswith("-c") and not tok.startswith("--")):
+      i += 1
+    else:
+      out.append(tok)
+      i += 1
+  return out
+
+
 def _find_action(argv):
   """Index of the action token in *argv* (first non-top-flag word), or None."""
   for i, tok in enumerate(argv):
@@ -270,10 +291,13 @@ def rewrite_argv(argv, path=None):
   action = argv[ai].lower()
   if action not in INJECT_ACTIONS:
     return argv
+  common = sec.get(COMMON, [])
+  if action not in CONFIG_DIR_ACTIONS:
+    common = _without_config_dir(common)
   if action in ("prune", "cleanup"):   # cleanup is prune's deprecated name
-    inject = sec.get(COMMON, []) + sec.get("prune", []) + sec.get("cleanup", [])
+    inject = common + sec.get("prune", []) + sec.get("cleanup", [])
   else:
-    inject = sec.get(COMMON, []) + sec.get(action, [])
+    inject = common + sec.get(action, [])
   if not inject:
     return argv
   return argv[:ai + 1] + inject + argv[ai + 1:]

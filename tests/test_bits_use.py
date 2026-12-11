@@ -119,6 +119,40 @@ class BitsUseTest(unittest.TestCase):
                      ["verify", "--from-manifest", "m.json"]):   # accepts neither flag
             self.assertEqual(U.rewrite_argv(list(meta), self.p), list(meta))
 
+    def test_the_profile_config_dir_goes_only_to_commands_that_take_one(self):
+        # NEGATIVE CONTROL: injected everywhere, `enter -c stacks.bits ... ROOT/latest`
+        # reaches the launcher, where -c is "the command to run": no module is named.
+        U.write_section("common", ["-c", "stacks.bits", "--defaults", "D"], self.p)
+        self.assertEqual(U.rewrite_argv(["build", "ROOT"], self.p),
+                         ["build", "-c", "stacks.bits", "--defaults", "D", "ROOT"])
+        self.assertEqual(U.rewrite_argv(["enter", "ROOT/latest"], self.p),
+                         ["enter", "--defaults", "D", "ROOT/latest"])
+        # setenv's own -c CMD is the user's, and stays
+        self.assertEqual(U.rewrite_argv(["setenv", "ROOT/latest", "-c", "root", "-b"], self.p),
+                         ["setenv", "--defaults", "D", "ROOT/latest", "-c", "root", "-b"])
+        for spelt in (["--config-dir", "x"], ["--config-dir=x"], ["-cx"], ["--config", "x"], ["--config=x"]):
+            U.write_section("common", spelt + ["--defaults", "D"], self.p)
+            self.assertEqual(U.rewrite_argv(["q"], self.p), ["q", "--defaults", "D"])
+            self.assertEqual(U.rewrite_argv(["rpm", "ROOT"], self.p), ["rpm", "--defaults", "D", "ROOT"])
+
+    def test_the_commands_that_take_a_config_dir_are_the_parsers(self):
+        # CONFIG_DIR_ACTIONS is kept by hand (the launcher reads use.py without
+        # argparse): it must be the injected commands whose parser has --config-dir.
+        import contextlib, io
+        from bits.args import parse_args
+        takes = set()
+        for action in sorted(U.INJECT_ACTIONS):
+            out = io.StringIO()
+            with patch.object(sys, "argv", ["bits", action, "--help"]), \
+                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    parse_args()
+                except SystemExit:
+                    pass
+            if "--config-dir" in out.getvalue():
+                takes.add(action)
+        self.assertEqual(takes, U.CONFIG_DIR_ACTIONS)
+
     def test_rewrite_no_profile_is_noop(self):
         self.assertEqual(U.rewrite_argv(["build", "x"], self.p), ["build", "x"])
 
