@@ -112,6 +112,34 @@ class TestRecordTarballChecksum(unittest.TestCase):
             recorded = fh.read().strip()
         self.assertEqual(recorded, _sha256(content))
 
+    def test_a_store_that_kept_another_object_gets_no_false_failure(self):
+        # NEGATIVE CONTROL: the ledger got this host's digest, and a later recall of
+        # the stored object (other bytes) was an always-fatal INTEGRITY FAILURE.
+        local = self._local_tar_path()
+        _write_file(local, b"this host's tarball")
+        stored = _sha256(b"the object the store kept")
+        self.spec["store_tarball_sha256"] = stored
+        record_tarball_checksum(self.spec, self.tmp, self.arch)
+        self.assertFalse(os.path.isfile(self._ledger()))      # one digest cannot hold both
+        verify_tarball_checksum(self.spec, self.tmp, self.arch, local)   # this host's: no failure
+        os.remove(self._ledger())
+        _write_file(local, b"the object the store kept")       # recalled from the store
+        verify_tarball_checksum(self.spec, self.tmp, self.arch, local)
+
+    def test_without_a_local_tarball_the_stores_digest_is_recorded(self):
+        stored = _sha256(b"the object the store kept")
+        self.spec["store_tarball_sha256"] = stored.split(":", 1)[1]   # bare hex too
+        record_tarball_checksum(self.spec, self.tmp, self.arch)
+        with open(self._ledger()) as fh:
+            self.assertEqual(fh.read().strip(), stored)
+
+    def test_the_same_object_in_the_store_is_recorded(self):
+        _write_file(self._local_tar_path(), b"same")
+        self.spec["store_tarball_sha256"] = _sha256(b"same")
+        record_tarball_checksum(self.spec, self.tmp, self.arch)
+        with open(self._ledger()) as fh:
+            self.assertEqual(fh.read().strip(), _sha256(b"same"))
+
     def test_no_op_when_tarball_missing(self):
         """record should be a no-op and not raise when the local tarball is absent."""
         record_tarball_checksum(self.spec, self.tmp, self.arch)

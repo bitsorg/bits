@@ -90,7 +90,8 @@ def _write_ledger(ledger: str, digest: str) -> None:
 # ── Public API ────────────────────────────────────────────────────────────────
 
 def record_tarball_checksum(spec: dict, work_dir: str, build_arch: str) -> None:
-  """Compute and record the SHA-256 digest of the local tarball after upload.
+  """Record the SHA-256 digest of the uploaded tarball: the local one's, or
+  the store's when the local tarball is gone (none when the two differ).
 
   Call this immediately after a successful
   ``syncHelper.upload_symlinks_and_tarball(spec)`` so that the digest is
@@ -113,14 +114,26 @@ def record_tarball_checksum(spec: dict, work_dir: str, build_arch: str) -> None:
   local_tar = os.path.join(work_dir, store_rel, tarball)
   ledger = _ledger_path(work_dir, arch, spec["hash"], tarball)
 
-  if not os.path.isfile(local_tar):
+  # A store that had this hash keeps its object (store_tarball_sha256), and a
+  # .tar.gz is not byte-reproducible: it may differ from this host's tarball,
+  # which a later build verifies while it is here. One digest cannot describe
+  # both, so then nothing is recorded (verify records what it finds).
+  stored = spec.get("store_tarball_sha256")
+  stored = stored if not stored or ":" in stored else "sha256:" + stored
+  if os.path.isfile(local_tar):
+    digest = checksum_file(local_tar)  # sha256:<hexdigest>
+    if stored and stored != digest:
+      debug("store_integrity: the store kept another object for %s (%s); "
+            "no ledger entry", tarball, stored)
+      return
+  elif stored:
+    digest = stored
+  else:
     debug(
         "store_integrity: local tarball not present after upload, "
         "skipping ledger record: %s", local_tar,
     )
     return
-
-  digest = checksum_file(local_tar)  # sha256:<hexdigest>
 
   # If a ledger entry already exists, check for consistency.
   if os.path.isfile(ledger):

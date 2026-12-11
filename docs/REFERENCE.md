@@ -4360,7 +4360,7 @@ The **store integrity ledger** is an opt-in defence against this class of attack
 
 #### How it works
 
-After each successful upload to the write store, bits computes the SHA-256 digest of the local tarball and writes it to a file in `$WORK_DIR/STORE_CHECKSUMS/`, mirroring the remote store path:
+After each successful upload to the write store, bits writes the SHA-256 digest of the local tarball to a file in `$WORK_DIR/STORE_CHECKSUMS/`, mirroring the remote store path. A `b3://` store or bits-store that already held this hash keeps its own object, which may differ (a `.tar.gz` is not byte-reproducible): then nothing is recorded, since one digest cannot describe both, and the first verification records what it finds (with a warning). When the local tarball is gone, the store's digest is recorded.
 
 ```
 $WORK_DIR/
