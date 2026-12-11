@@ -23,7 +23,7 @@ from bits.scm.sl import Sapling
 from bits.status import (
     ALREADY_INSTALLED, BUILD_FROM_SOURCE, FROM_REMOTE_STORE, FROM_STORE, HASH_UNKNOWN,
     LOCAL_CHECKOUT, LOCAL_CHECKOUT_UNCHANGED, SYMLINK_FROM_DEPLOYMENT, _ANSI, _RESET,
-    _STATE_LABEL, _classify, _fetch_refs_with_clone, _try_populate_refs, resolve_specs)
+    _STATE_LABEL, _classify, _fetch_refs_with_clone, _local_build, _try_populate_refs, resolve_specs)
 from bits.utilities import topological_sort
 import concurrent.futures
 
@@ -480,12 +480,20 @@ def bits_status(args, parser) -> None:
     if "force_revision" in spec:
       spec["hash"] = spec["remote_revision_hash"]
     else:
-      # For status purposes, assume remote revision (no local suffix)
       spec["hash"] = spec["remote_revision_hash"]
       spec["revision"] = "1"
+      if not status_write_store:
+        local = _local_build(spec, work_dir, args.architecture)
+        if local:
+          spec["revision"], spec["hash"] = local
+        elif spec["is_devel_pkg"]:
+          spec["hash"] = spec["local_revision_hash"]
 
     state = _classify(spec, work_dir, args.architecture, sync_helper,
                       write_store=status_write_store, symlink_cfg=symlink_cfg)
+    if (state == BUILD_FROM_SOURCE and not status_write_store
+            and "force_revision" not in spec):
+      spec["hash"] = spec["local_revision_hash"]
     if spec["is_devel_pkg"]:
         # Build disables remote writes after reaching a development package.
       status_write_store = False
