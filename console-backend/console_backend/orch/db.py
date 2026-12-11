@@ -820,6 +820,44 @@ MIGRATIONS = [
             PRIMARY KEY (chain_id, version)
         )""",
     ],
+    # 42: a chain's runs (chain_runs.py), at most one running per chain, and per step,
+    # cell and attempt what it waits for or became; a fired one is a schedule run
+    # (referenced: rebuilding schedule_runs now means rebuilding chain_run_steps too).
+    [
+        """CREATE TABLE chain_runs (
+            id          INTEGER PRIMARY KEY,
+            chain_id    INTEGER NOT NULL REFERENCES chains(id),
+            version     INTEGER NOT NULL,
+            mode        TEXT NOT NULL,
+            trigger     TEXT NOT NULL,
+            started_by  TEXT NOT NULL,
+            state       TEXT NOT NULL DEFAULT 'running',
+            reason      TEXT NOT NULL DEFAULT '',
+            created_ms  INTEGER NOT NULL,
+            finished_ms INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (chain_id, version) REFERENCES chain_versions(chain_id, version)
+        )""",
+        "CREATE INDEX chain_runs_chain ON chain_runs (chain_id, id)",
+        "CREATE UNIQUE INDEX chain_runs_running ON chain_runs (chain_id) WHERE state = 'running'",
+        """CREATE TABLE chain_run_steps (
+            id                INTEGER PRIMARY KEY,
+            run_id            INTEGER NOT NULL REFERENCES chain_runs(id),
+            step              TEXT NOT NULL,
+            platform          TEXT NOT NULL,
+            variant           TEXT NOT NULL DEFAULT '',
+            attempt           INTEGER NOT NULL DEFAULT 1,
+            state             TEXT NOT NULL,
+            schedule_id       INTEGER NOT NULL REFERENCES schedules(id),
+            schedule_revision INTEGER NOT NULL DEFAULT 0,
+            schedule_run_id   INTEGER REFERENCES schedule_runs(id),
+            reason            TEXT NOT NULL DEFAULT '',
+            created_ms        INTEGER NOT NULL,
+            fired_ms          INTEGER NOT NULL DEFAULT 0,
+            updated_ms        INTEGER NOT NULL,
+            UNIQUE (run_id, step, platform, variant, attempt)
+        )""",
+        "CREATE INDEX chain_run_steps_schedule_run ON chain_run_steps (schedule_run_id)",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -185,11 +185,16 @@ def save(conn, cid, p, user, based_on):
 
 
 def delete(conn, cid, user):
-  """Gone from the list; its versions stay. False when there is none."""
+  """Gone from the list; its versions and runs stay. False when there is none,
+  Invalid while it runs."""
   with db.transaction(conn):
     ch = get(conn, cid)
     if ch is None:
       return False
+    busy = conn.execute("SELECT id FROM chain_runs WHERE chain_id = ? AND state = 'running'",
+                        (ch["id"],)).fetchone()
+    if busy:
+      raise Invalid("run %d of this chain is still running" % busy["id"])
     conn.execute("UPDATE chains SET deleted_ms = ? WHERE id = ?", (db.now_ms(), ch["id"]))
     events.append(conn, "chain.deleted", "chain:%d" % ch["id"], events.Actor("person", user),
                   {"name": ch["name"], "version": ch["latest"]["version"],
