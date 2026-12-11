@@ -426,6 +426,11 @@ def add_init_arguments(subparsers, ctx):
 
   ctx.defaults(init_parser,
                help="Use defaults from CONFIGDIR/defaults-%(metavar)s.sh.")
+  init_parser.add_argument(
+      "--flavour", "--flavor", "--set", dest="flavours", action="append",
+      default=[], metavar="NAME[=VALUE]",
+      help="Same as `bits build --set`: pass the build's values (e.g. release=LCG_110) "
+           "for the recipes and the tag that build takes.")
   init_parser.add_argument("-z", "--devel-prefix", dest="develPrefix", default=".",
                            help=("Directory under which to clone the repository of build recipes. "
                                  "See also: -c/--config-dir. Default '%(default)s'."))

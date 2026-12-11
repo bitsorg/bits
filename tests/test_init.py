@@ -285,6 +285,20 @@ class ProvidersAsBuildTest(unittest.TestCase):
         self.assertEqual(got["default_vars"]["release"], "LCG_110")
         self.assertIn("lcg.bits", got["packages"])
 
+    def test_set_names_the_release(self):
+        """--set release=X, as for bits build, wins over the recipes' branch."""
+        got = self._fetched("main", flavours={"release": "LCG_110c"})
+        self.assertEqual(got["default_vars"]["release"], "LCG_110c")
+
+    def test_init_takes_set(self):
+        import sys
+        from bits.args import parse_args
+        with patch.object(sys, "argv", ["bits", "init", "--set", "release=LCG_110c",
+                                        "--set", "lcg_branch=dev", "Python"]), \
+             patch("bits.args.cleanup_git_log"):
+            args, _ = parse_args()
+        self.assertEqual(args.flavours, {"release": "LCG_110c", "lcg_branch": "dev"})
+
     def test_on_the_trunk_the_release_is_main(self):
         self.assertEqual(self._fetched("main")["default_vars"]["release"], "main")
 
