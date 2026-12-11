@@ -56,13 +56,14 @@ class CvmfsPathHandlerTest(unittest.TestCase):
         # Stub the defaults loading so no recipe checkout is needed. The configDir
         # existence check now lives in repo_provider.resolve_config_dir, so the
         # "exists" stub is applied there.
-        self._orig = (RP.exists, CP.parse_defaults, CP.read_defaults)
+        self._orig = (RP.exists, CP.parse_defaults, CP.read_defaults, CP._load_providers)
         RP.exists = lambda p: True
         CP.read_defaults = lambda *a, **k: ({}, "")
         CP.parse_defaults = lambda *a, **k: ("", {}, {}, _META)
+        CP._load_providers = lambda a, r, d, o, t, meta: meta   # tested on its own below
 
     def tearDown(self):
-        RP.exists, CP.parse_defaults, CP.read_defaults = self._orig
+        RP.exists, CP.parse_defaults, CP.read_defaults, CP._load_providers = self._orig
 
     def _run(self, **kw):
         buf = io.StringIO()
@@ -199,6 +200,73 @@ class CvmfsPathHandlerTest(unittest.TestCase):
                          "/cvmfs/g/el9_x86-64/GENIE/R-3_06_02")
         self.assertEqual(self._run(admin=True, kind="releases"),
                          "/cvmfs/g/releases/GENIE/R-3_06_02/x86_64-el9")
+
+
+class ProfilesFromProvidersTest(unittest.TestCase):
+    """--defaults ship::gcc15::opt, with gcc15 and opt in a provider (stacks.bits)."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.config = os.path.join(self.tmp, "ship.bits")
+        self.provider = os.path.join(self.tmp, "stacks.bits")
+        files = {
+            (self.config, "defaults-release.sh"): "package: defaults-release\nversion: v1\n---\n",
+            (self.config, "defaults-ship.sh"):
+                "package: defaults-ship\nversion: v1\nsystem:\n  prefix: /cvmfs/x.io/ship\n"
+                "  cvmfs_packages_template: '{prefix}/{arch}/Packages/{pkg}/{tag}'\n---\n",
+            (self.provider, "defaults-gcc15.sh"):
+                "package: defaults-gcc15\nversion: v1\nappend_arch: -gcc15\n---\n",
+            (self.provider, "defaults-opt.sh"):
+                "package: defaults-opt\nversion: v1\nappend_arch: -opt\n---\n"}
+        for (d, name), text in files.items():
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, name), "w") as fh:
+                fh.write(text)
+
+    def _path(self, providers, *extra):
+        from unittest import mock
+        from bits.args import parse_args
+        argv = ["bits", "cvmfs-path", "-c", self.config, "-w", os.path.join(self.tmp, "sw"),
+                "-a", "x86_64-el9", "--defaults", "ship::gcc15::opt", "--admin",
+                "--package", "FairShip", "--version", "v1"] + list(extra)
+        with mock.patch.object(sys, "argv", argv), \
+             mock.patch.dict(os.environ, {"BITS_PATH": "", "BITS_PROVIDERS": ""}):
+            args, parser = parse_args()
+            with mock.patch("bits.build.run.providers_and_defaults", side_effect=providers):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    CP.bits_cvmfs_path(args, parser)
+        return buf.getvalue().strip()
+
+    def test_the_path_has_the_arch_the_build_publishes_under(self):
+        # NEGATIVE CONTROL: without the providers the path was
+        # /cvmfs/x.io/ship/x86_64-el9/Packages/FairShip/v1, which the build never publishes.
+        provider = self.provider
+
+        def load(args, packages, work_dir, reader, disable, overrides, taps, meta, parse):
+            self.assertEqual(packages, ["FairShip"])
+            os.environ["BITS_PATH"] = provider    # what the provider loader does
+            err, overrides, taps, meta = parse(list(disable), reader, lambda *a: None,
+                                               args.architecture, args.configDir)
+            return overrides, taps, meta, {}, {}
+        self.assertEqual(self._path(load),
+                         "/cvmfs/x.io/ship/x86_64-el9-gcc15-opt/Packages/FairShip/v1")
+
+    def test_a_profile_found_nowhere_stops_as_the_build_does(self):
+        # NEGATIVE CONTROL: it was skipped without a word and the path had no -gcc15-opt.
+        def nothing(args, packages, work_dir, reader, disable, overrides, taps, meta, parse):
+            return overrides, taps, meta, {}, {}
+        from unittest import mock
+
+        def die(cond, msg):
+            if cond:
+                raise RuntimeError(msg)
+        with mock.patch.object(CP, "die_on_error", side_effect=die), \
+             self.assertRaisesRegex(RuntimeError, "^No defaults-gcc15/defaults-opt.sh found"):
+            self._path(nothing)
 
 
 if __name__ == "__main__":

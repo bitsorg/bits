@@ -18,10 +18,12 @@ Authorization (who may publish where) stays in the pipeline: it decides admin
 vs user and passes --admin/--login. This command only resolves paths.
 """
 
+import os
 import re
 
 from bits.log import debug, die_on_error
 from bits.utilities import git
+from bits.paths import get_config_paths
 from bits.recipes.defaults import parse_defaults, read_defaults
 from bits.recipes.matchers import resolve_variables
 from bits.arch import compute_combined_arch
@@ -40,23 +42,54 @@ def _expand(tmpl, subst):
   return tmpl
 
 
+def _load_providers(args, defaults_reader, cli_disable, overrides, taps, defaults_meta):
+  """The defaults with the provider repositories loaded, as bits build loads them:
+  in ship or key4hep the compiler and build-type profiles are in stacks.bits."""
+  from bits.build.run import providers_and_defaults   # heavy: imported when used
+  if not getattr(args, "referenceSources", None):     # cvmfs-path has no --reference-sources
+    args.referenceSources = os.path.join(args.workDir, "MIRROR")
+  _, _, defaults_meta, _, _ = providers_and_defaults(
+    args, [args.package], os.path.abspath(args.workDir), defaults_reader, cli_disable,
+    overrides, taps, defaults_meta, parse=parse_defaults)
+  return defaults_meta
+
+
 def bits_cvmfs_path(args, parser):
   """Resolve and print the CVMFS publish path for one package.
 
-  The path is printed to stdout. Aborts via die_on_error when
-  the group declares no CVMFS prefix or a non-admin path is requested without
-  a login.
+  The path is printed to stdout. Aborts via die_on_error when a defaults
+  profile is found in no repository, the group declares no CVMFS prefix, or a
+  non-admin path is requested without a login.
   """
   from bits.recipes.repo_provider import resolve_config_dir
   resolve_config_dir(args)
 
-  # Load the defaults profile exactly like `bits status` — only the group's
-  # system: block (templates) is consulted; no recipe/version resolution.
-  defaults_reader = lambda: read_defaults(
-      args.configDir, args.defaults, parser.error, args.architecture)
-  err, _overrides, _taps, defaults_meta = parse_defaults(
+  # The recipes' branch, read as build/run.py does: empty when detached or not a
+  # checkout (git's error text must never become the {release} segment).
+  _err, _value = git(("symbolic-ref", "-q", "HEAD"),
+                     directory=args.configDir, check=False)
+  _branch_basename = re.sub("refs/heads/", "", _value) if _err == 0 else ""
+
+  # Load the defaults and the provider repositories as `bits build` does: the
+  # profiles' append_arch makes {arch}, the release picks the providers' branch.
+  from bits.build.run import resolve_defaults_variables
+
+  def defaults_reader():
+    meta, body = read_defaults(args.configDir, args.defaults, parser.error, args.architecture)
+    resolve_defaults_variables(meta, args, _branch_basename)
+    return meta, body
+  cli_disable = list(args.disable)
+  err, overrides, taps, defaults_meta = parse_defaults(
       args.disable, defaults_reader, debug, args.architecture, args.configDir)
   die_on_error(err, err)
+  defaults_meta = _load_providers(args, defaults_reader, cli_disable, overrides, taps,
+                                  defaults_meta)
+  missing = [d for d in (defaults_meta or {}).get("_missing_defaults", []) if d != "release"]
+  die_on_error(bool(missing),
+               "No defaults-%s.sh found for --defaults %s. Searched:\n  %s\n"
+               "Check the name, or add the repository that provides it."
+               % ("/defaults-".join(missing), "::".join(args.defaults),
+                  "\n  ".join(get_config_paths(args.configDir))))
 
   # Fold --set values into the variables exactly as the build does, so an
   # explicit --set release=LCG_110 reaches the {release} segment.
@@ -93,16 +126,9 @@ def bits_cvmfs_path(args, parser):
     tmpl = tmpls["nightly_path"]
 
   # {release} is resolved exactly as the build does, so the reserved namespace
-  # matches the published path. It is derived from the same inputs: an explicit
-  # non-trunk release: in the defaults, else the recipe dir's branch name, else
-  # main (which collapses out of the path). We read the branch the same way
-  # build/run.py does (empty when detached / no branch, e.g. in CI) and hand the raw
-  # basename to resolve_release, which strips -patches and applies the trunk rule.
-  # Non-zero exit (detached / not a git checkout) = no branch; git's error text
-  # must never become the {release} segment.
-  _err, _value = git(("symbolic-ref", "-q", "HEAD"),
-                     directory=args.configDir, check=False)
-  _branch_basename = re.sub("refs/heads/", "", _value) if _err == 0 else ""
+  # matches the published path: an explicit non-trunk release: in the defaults,
+  # else the recipe dir's branch name (-patches stripped), else main (which
+  # collapses out of the path).
   _release = path_release(resolve_release(defaults_meta, _branch_basename))
   _day = resolve_day(defaults_meta, getattr(args, "day", None))
   _gap = nightly and nightly_slot_gap(tmpl, _release, _day)
@@ -206,6 +232,9 @@ def add_cvmfs_path_arguments(subparsers, ctx):
                    help="Target architecture used to load the defaults. Default '%(default)s'.")
   ctx.config_dir(cvmfs_path_parser,
                  help="The directory containing build recipes. Default '%(default)s'.")
+  ctx.work_dir(cvmfs_path_parser,
+               help="Where the provider repositories are cloned, as for bits build. "
+                    "Default '%(default)s'.")
   ctx.search_path(cvmfs_path_parser)
   ctx.chdir(cvmfs_path_parser,
             help="Change to the specified directory before doing anything. "

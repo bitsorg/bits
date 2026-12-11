@@ -2308,6 +2308,12 @@ Find out where on CVMFS a package will be published before building it: print th
 absolute `/cvmfs/<repo>/<path>`, resolved from the group's path templates in the defaults `system:` block. The publish pipeline uses it to reserve the path before the
 build, so the reserved and the published path always agree.
 
+It loads the defaults as `bits build` does, provider repositories included: in a
+community whose compiler and build-type profiles come from stacks.bits (`--defaults
+ship::gcc15::opt`), their `append_arch` makes `{arch}` (`x86_64-el9-gcc15-opt`). The
+providers are cloned into the work directory on the first run, and fetched on the next
+ones. A profile found in no repository stops it, as it stops the build.
+
 | Option | Description |
 |--------|-------------|
 | `--package NAME` | `{pkg}`. Required. |
@@ -2319,6 +2325,7 @@ build, so the reserved and the published path always agree.
 | `--set NAME=VALUE` (`--flavour`, `--flavor`) | As for `bits build` (e.g. `release=LCG_110`), so `{release}` resolves as in the build. |
 | `--prefix ROOT` | Fallback CVMFS root, used only when the defaults declare no `system.prefix`. |
 | `--defaults`, `-a`, `-c`, `--search-path`, `-C`, `--disable` | As for `bits build`, to load the defaults. |
+| `-w DIR`, `--work-dir DIR` | Where the provider repositories are cloned, as for `bits build` (default: `$BITS_WORK_DIR`, else `sw`). |
 
 ---
 

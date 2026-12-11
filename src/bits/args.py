@@ -728,6 +728,18 @@ def _finalise_docker(args, parser):
     args.sandbox = "podman"
 
 
+def _providers_from_site(args):
+  """args.bits_providers and args.provider_policy, as the general finalisation sets them."""
+  _alibuild = os.environ.get("BITS_BRANDING", "").strip().lower() == "alibuild"
+  args.bits_providers = (
+    os.environ.get("BITS_PROVIDERS")
+    or ("" if _alibuild else site.get("providers.url") or ""))
+  if args.bits_providers:
+    os.environ.setdefault("BITS_PROVIDERS", args.bits_providers)
+  args.provider_policy = _parse_provider_policy(
+    getattr(args, "providerPolicy", None) or "")
+
+
 def finalise_args(args, parser):
   # --defaults beside a platform -a, for commands that work on an install tree
   # (clean, prune, import, publish, certify, sign, rpm): the tree it builds into.
@@ -739,14 +751,15 @@ def finalise_args(args, parser):
   if args.action in ["version", "architecture", "verify", "stats", "sbom", "checksums", "upgrade"]:
     return args
 
-  # Minimal finalisation for cvmfs-path: only the defaults profile is loaded
-  # (no package/version resolution), so just normalise the defaults + disable
-  # lists into the shapes parse_defaults expects.
+  # Minimal finalisation for cvmfs-path: the defaults and the providers are loaded
+  # (no package/version resolution), so normalise the defaults + disable lists
+  # into the shapes parse_defaults expects and set the providers as status does.
   if args.action == "cvmfs-path":
     if hasattr(args, "defaults"):
       args.defaults = _with_release_base(args.defaults.split("::"))
     args.disable = normalise_multiple_options(args.disable)
     args.flavours = _parse_flavours(getattr(args, "flavours", None))
+    _providers_from_site(args)   # its profiles may come from a provider (stacks.bits)
     return args
 
   # Minimal finalisation for status: normalise lists and expand referenceSources.
@@ -763,14 +776,7 @@ def finalise_args(args, parser):
     # `bits status` reports what `bits build` WOULD do, so it must resolve
     # recipes through the same provider repositories — without this it
     # reported provider-supplied packages as missing/hash_unknown.
-    _alibuild = os.environ.get("BITS_BRANDING", "").strip().lower() == "alibuild"
-    args.bits_providers = (
-      os.environ.get("BITS_PROVIDERS")
-      or ("" if _alibuild else site.get("providers.url") or ""))
-    if args.bits_providers:
-      os.environ.setdefault("BITS_PROVIDERS", args.bits_providers)
-    args.provider_policy = _parse_provider_policy(
-      getattr(args, "providerPolicy", None) or "")
+    _providers_from_site(args)
     _finalise_docker(args, parser)
     return args
 
