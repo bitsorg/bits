@@ -79,10 +79,11 @@ def add_doctor_arguments(subparsers, ctx):
   be rebuilt from scratch. rsync://, https://, b3:// and s3:// remote stores
   are recognised. Some of these require credentials: s3:// remotes require an
   ~/.s3cfg; b3:// remotes require AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
-  environment variables. Without --remote-store, the site configuration's
-  store.read_by_arch / store.read (at CERN: ALICE's public alibuild-repo for its
-  architectures, else lcgapp-bits-testing) or the community's system: remote_store
-  is used.
+  environment variables. Without --remote-store, $BITS_REMOTE_STORE or
+  $REMOTE_STORE, else the site configuration's store.read_by_arch / store.read (at
+  CERN: ALICE's public alibuild-repo for its architectures, else
+  lcgapp-bits-testing) is used; unlike bits build, doctor does not read the
+  defaults' system: remote_store.
   """)
   doctor_remote.add_argument("--no-remote-store", action="store_true",
                             help="Disable the use of the remote store, even if it is enabled by default.")
