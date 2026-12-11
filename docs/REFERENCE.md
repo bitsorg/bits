@@ -923,23 +923,23 @@ bits --version
 | `--community NAME` | every command, first | The same as `BITS_COMMUNITY=NAME`. Through the CVMFS entry point it also selects the community's published modules, e.g. `/cvmfs/bits.cern.ch/bits/bin/bits --community key4hep setenv key4hep/2026-10-01 -c ./run.sh` in a grid job. |
 | `-h`, `--help` | every command | The commands; after a command, that command's help. |
 | `--version` | alone | The bits version. |
-| `-d`, `--debug` | all but the module commands, `cvmfs`, `store`, `use`, `overlay`, `preload` | Verbose debug output. |
-| `-n`, `--dry-run` | `build`, `clean`, `init`, `publish`, `prune`, `upgrade` (`compliance`: `--dry-run`) | Print what would happen without doing it. For `bits build`, the build plan (see below). |
+| `-d`, `--debug` | all but the module commands, `cvmfs`, `store`, `use`, `overlay`, `preload`, `trace`, `login`, `logout` | Verbose debug output. |
+| `-n`, `--dry-run` | `build`, `certify`, `clean`, `init`, `publish`, `prune`, `upgrade` (`compliance`: `--dry-run`; `store rm`, `store gc` and `store upload` have their own `-n`, `cvmfs stage` and `cvmfs publish` their own `--dry-run`) | Print what would happen without doing it. For `bits build`, the build plan (see below). |
 | `-a ARCH`, `-w DIR`, `--no-refresh`, `-q`, `--view`, `--archive`, `--dev`, `--shellrc` | module commands | See [bits enter](#bits-enter) and `bits enter --help`. |
 
 More on these options:
 
-- **`--dry-run` with `bits build`**: prints the build plan a real build prints before it starts: per package where it comes from (installed, local tarball, from the remote store, from the reuse overlay, build, or not needed), its recipe source, and a summary. It writes no build manifest, so `bits-manifest-latest.json` stays on the last build. Nothing is downloaded: the remote store is only listed, which is possible for `http(s)://`, `s3://` and `b3://` stores. A tarball found there that a signed manifest lists is remembered in `<work dir>/.store-cache/` and not asked for again while the manifest lists it (with signed reuse on, the default); deleting that directory only means asking again. The summary says when there is no remote store, and how many packages to build are in the store but not reused, and why (no signed manifest vouches for them, or the Python package `cryptography`, which checks the signatures, is missing).
+- **`--dry-run` with `bits build`**: prints the build plan a real build prints before it starts: per package where it comes from (installed, local tarball, from the remote store, from the reuse overlay, build, or not needed), its recipe source, and a summary. It writes no build manifest, so `bits-manifest-latest.json` stays on the last build. No tarball or source archive is downloaded and nothing is built: the remote store is only listed, which is possible for `http(s)://`, `s3://` and `b3://` stores. The source mirrors and the provider repositories are still cloned or fetched as for a build. A tarball found there that a signed manifest lists is remembered in `<work dir>/.store-cache/` and not asked for again while the manifest lists it (with signed reuse on, the default); deleting that directory only means asking again. The summary says when there is no remote store, and how many packages to build are in the store but not reused, and why (no signed manifest vouches for them, or the Python package `cryptography`, which checks the signatures, is missing).
 
 A command's own options come after it (`bits build -a ARCH PKG`, not `bits -a ARCH build PKG`).
 
 | Group | Commands |
 |-------|----------|
 | Using software (the module commands) | [`q`, `query`, `list`, `avail`](#bits-query--list--avail), [`enter`](#bits-enter), [`setenv`](#bits-setenv), [`load`, `printenv`](#bits-load--printenv), [`unload`](#bits-unload), [`modulecmd`](#bits-modulecmd), [`shell-helper`](#bits-shell-helper) |
-| Building | [`build`](#bits-build), [`status`](#bits-status), [`deps`](#bits-deps), [`doctor`](#bits-doctor), [`init`](#bits-init), `use` (in [bits init](#bits-init)), [`checksums`](#bits-checksums), [`upgrade`](#bits-upgrade), [`stats`](#bits-stats), [`brew`](#bits-brew), [`clean`](#bits-clean), [`prune`](#bits-prune), [`architecture`, `version`](#bits-version--architecture) |
+| Building | [`build`](#bits-build), [`status`](#bits-status), [`deps`](#bits-deps), [`doctor`](#bits-doctor), [`init`](#bits-init), `use` (in [bits init](#bits-init)), [`checksums`](#bits-checksums), [`upgrade`](#bits-upgrade), [`stats`](#bits-stats), [`brew`](#bits-brew), `rpm` (`bits rpm --help`), [`clean`](#bits-clean), [`prune`](#bits-prune), [`architecture`, `version`](#bits-version--architecture) |
 | CVMFS | [`cvmfs`](#bits-store--bits-cvmfs-admin--ci-groups), [`publish`](#bits-publish), [`cvmfs-path`](#bits-cvmfs-path), [`import`](#bits-import), [`overlay`](#bits-overlay-lcg), `preload` (`bits preload --help`) |
-| Trust and compliance | [`certify`, `sign`](#bits-certify--bits-sign), [`verify`](#bits-verify), [`sbom`](#bits-sbom), [`compliance`](#bits-compliance) |
-| Binary store | [`store`](#bits-store--bits-cvmfs-admin--ci-groups) |
+| Trust and compliance | [`certify`, `sign`](#bits-certify--bits-sign), [`verify`](#bits-verify), [`sbom`](#bits-sbom), [`trace`](#bits-trace), [`compliance`](#bits-compliance) |
+| Binary store | [`store`](#bits-store--bits-cvmfs-admin--ci-groups), [`login`, `logout`](#bits-login) |
 
 Saved arguments from a `bits use` profile are inserted right after the sub-command, before your own (see [bits init](#bits-init)).
 
@@ -963,7 +963,7 @@ Which packages, for which platform and defaults profiles, with which flavours an
 |--------|-------------|
 | `--defaults PROFILE` | Defaults profile(s); use `::` to combine (e.g. `release::myproject`). Default: `release`. |
 | `--flavour NAME[=VALUE]` (aliases `--flavor`, `--set`) | Set a build-wide flavour variable (repeatable, comma-separated): `NAME` is `true`, `NAME=VALUE` is `VALUE`, `!NAME` is `false`. See [Flavours](#flavours). |
-| `--pip-build wheel\|source\|all` | How PythonPipRecipe packages install, for this build: `wheel` (prebuilt where pip finds one), `source` (each from its sdist) or `all` (their build tools too). Default: the defaults' `system.pip_build`, else `wheel`; see [The site's pip index](#the-sites-pip-index-bits-store). |
+| `--pip-build wheel\|source\|all` | How PythonPipRecipe packages install, for this build: `wheel` (prebuilt where pip finds one), `source` (each from its sdist) or `all` (their build tools too). Default: `$BITS_PIP_BUILD`, else the defaults' `system.pip_build`, else `wheel`; see [The site's pip index](#the-sites-pip-index-bits-store). |
 | `-a ARCH`, `--architecture ARCH` | Target architecture. Default: auto-detected, or the `architecture:` template from defaults (see [The `architecture:` template](#architecture-string-and-the-architecture-template)). An explicit value here overrides the template. |
 | `--force-unknown-architecture` | Proceed even if architecture is unrecognised. |
 | `--day DAY` | Value of the `{day}` nightly CVMFS path slot (e.g. `Fri`). Default: the UTC weekday, filled in only when a template uses `{day}`; `''` collapses the slot. Layout only — never hashed. See [bits store / bits cvmfs](#bits-store--bits-cvmfs-admin--ci-groups). |
@@ -973,7 +973,7 @@ Which packages, for which platform and defaults profiles, with which flavours an
 | `--annotate PACKAGE=COMMENT` | Store COMMENT in PACKAGE's build metadata when it is built or downloaded in this run. |
 | `--from-manifest FILE` | Rebuild the packages a manifest JSON file requested (`requested_packages`); versions and tarballs are resolved afresh, not pinned or checked against the manifest. `PACKAGE` is then optional: without it, the manifest's requested packages are built. See [§25 Build Manifest](#25-build-manifest). |
 | `--disable PACKAGE` | Do not build PACKAGE nor the dependencies only it needs (repeatable or comma-separated). |
-| `--prefer-system` | Always prefer system packages where supported. |
+| `--prefer-system` | Always prefer system packages where supported. Also turns off the site's default read store (the defaults' `system: remote_store` still applies): give `--remote-store` to reuse tarballs. |
 | `--no-system [PACKAGES]` | Never use system packages for the comma-separated PACKAGES; bare, for any package. |
 | `--brew` | **macOS only.** Let a recipe that sources a system library from Homebrew run `brew install <formula>` on demand (during dependency resolution) when the formula is missing. Without it, such a recipe fails with a message naming the formula to install. Exported to recipe `prefer_system_check` scripts as `BITS_BREW=1`. See [macOS Homebrew system layer](#macos-homebrew-system-layer). |
 | `--no-auto-patch` | Do not apply recipe `patches:` automatically for any package in this build; each recipe applies them itself. See [Controlling patch application](#controlling-patch-application). |
@@ -995,13 +995,14 @@ Point `--config-dir` and `BITS_PATH` entries at repository roots. Bits looks for
 | Option | Description |
 |--------|-------------|
 | `-C DIR`, `--chdir DIR` | Change to DIR first (or set `$BITS_CHDIR`). |
-| `-w DIR`, `--work-dir DIR` | Work/output directory. Default: `sw`. |
-| `-c DIR`, `--config-dir DIR` | Recipe checkout root. Default: `.`. |
+| `-w DIR`, `--work-dir DIR` | Work/output directory. Default: `$BITS_WORK_DIR`, else `sw`. |
+| `-c DIR`, `--config-dir DIR` | Recipe checkout root. Default: `$BITS_REPO_DIR`, else `.`. |
 | `--search-path NAMES` | Comma-separated recipe sub-repos to search besides the config dir. A relative NAME resolves to `<config-dir>/NAME.bits`; absolute paths are used as-is. Seeds `BITS_PATH` (an explicit `$BITS_PATH` wins). |
 | `--reference-sources DIR` | Directory for the local mirrors of git repositories. Default: `<work-dir>/MIRROR`. |
 | `--provider-policy POLICY` | Control where each repository provider is inserted into `BITS_PATH`. Format: comma-separated `name:prepend\|append` pairs; every provider defaults to `append`, and this flag is the only way to grant `prepend`. See [§13 Provider policy](#provider-policy). |
-| `-u`, `--fetch-repos` | Fetch updates into the source mirrors before building, so a branch (`tag: main`) builds its current commit. The default; a mirror that cannot be fetched (offline) is used as it is, with a warning. |
+| `-u`, `--fetch-repos` | Fetch updates into the source mirrors before building, so a branch (`tag: main`) builds its current commit. The default; a mirror that cannot be fetched (offline) is used as it is, with a warning. A mirror fetched within the last 8 hours (`$BITS_FETCH_TTL` seconds; `0`: always fetch) is not fetched again when the tags the build needs are already in it; branches are always fetched. |
 | `--no-fetch-repos` | Do not fetch: a branch builds the commit its mirror already has. Missing mirrors are still cloned. |
+| `--force-fetch` | Fetch every mirror now, ignoring the 8-hour window: for a tag moved upstream. It does not by itself rebuild a package (a tag build is identified by the tag name). Not with `--no-fetch-repos`. |
 | `--no-local PACKAGE` | Do not use a local checkout for PACKAGE (repeatable). |
 | `--force-tracked` | Do not pick up any package from a local checkout. |
 | `-z PREFIX`, `--devel-prefix PREFIX` | Version prefix for development packages. |
@@ -1020,7 +1021,7 @@ Build only the top of the stack on top of a release already on CVMFS (an LCG rel
 
 More on these options:
 
-- **`--reuse-from`**: the path is a tree of published modulefiles, unlike `--remote-store`, which is a tarball store. The literal `cvmfs` takes the location from the defaults `system:` layout (`module_dir` under `cvmfs_dir`) or, failing that, from `cvmfs_modules_template`. A trailing `::relaxed` or `::strict` also sets the reuse policy (e.g. `cvmfs::relaxed`); it must agree with `--reuse-policy` if both are given.
+- **`--reuse-from`**: the path is a tree of published modulefiles, unlike `--remote-store`, which is a tarball store. The literal `cvmfs` takes the location from the defaults' top-level CVMFS layout (`module_dir` under `cvmfs_dir`, see [CVMFS layout](#cvmfs-layout)) or, failing that, from `cvmfs_modules_template` (under `system:`). A trailing `::relaxed` or `::strict` also sets the reuse policy (e.g. `cvmfs::relaxed`); it must agree with `--reuse-policy` if both are given.
 - **`--reuse-policy`**: with `strict` the result is publishable. `relaxed` accepts any deployed build of the **same version** (revision and hash may differ), for fast local development on top of e.g. an LCG release, so only the top of the stack is built. Relaxed builds have *loose* provenance and cannot be published: combining them with `--write-store` is refused.
 - **`--symlink-packages-from`**: ROOT contains `ROOT/<architecture>/[family/]<package>/<version[-revision]>`; shared packages are found under `ROOT/share`, and a family-free layout is supported. No modulefiles are required. An existing local installation with the same build hash is kept as is. Selection skips development packages, virtual packages and `--build-local` entries. Unmatched packages proceed through normal store/build handling. The source installation must remain accessible.
 - **`--symlink-policy`**: `strict` requires `.build-hash` to match the computed remote package hash and, with signed reuse on, the signed manifest to certify that hash. `relaxed` does not require a matching hash. Explicit `force_revision` values, including an empty revision, are respected. Otherwise the expected directory label is preferred, followed by sorted versions of the same package version. Relaxed builds have loose provenance and cannot use `--write-store`.
@@ -1043,7 +1044,7 @@ Build several packages at once, share the CPUs and memory between them, and watc
 | `--resource-monitoring` | Enable per-package CPU/memory monitoring. **Default: on when `--parallel` > 1**, off for serial builds. |
 | `--no-resource-monitoring` | Disable per-package monitoring even when `--parallel` > 1. |
 | `--resources FILE` | JSON resource-utilisation file for scheduling. |
-| `--monitor` / `--no-monitor`, `--monitor-url URL`, `--monitor-interval SECS`, `--monitor-disk-interval SECS`, `--monitor-instance NAME` | Best-effort background sampler of the build host and the building packages, pushed to a VictoriaMetrics/Prometheus URL. Off by default; never blocks or fails the build. |
+| `--monitor` / `--no-monitor`, `--monitor-url URL`, `--monitor-interval SECS`, `--monitor-disk-interval SECS`, `--monitor-instance NAME` | Best-effort background sampler of the build host and the building packages, pushed to a VictoriaMetrics/Prometheus URL. On when a URL is configured (`--monitor-url`, `$METRICS_URL` or `system: monitor_url`), unless `--no-monitor` or `system: monitor: false`; off otherwise, and `--monitor` without a URL only warns. Never blocks or fails the build. |
 
 More on these options:
 
@@ -1051,7 +1052,7 @@ More on these options:
 - **`--critical-path-schedule`**: the **critical path** of a job is the longest chain, weighted by recorded build times, from the job to the final target. Build times come from a previous run's `bits_build_stats.json`; without history, depth in the dependency graph is used. `--no-critical-path-schedule` starts jobs in the order they were queued. Falls back to `build_critical_path_schedule:` in the defaults `system:` block.
 - **`--build-nice`**: one build runs at full priority and the others are progressively lowered; when a build finishes, the next one moves up. Native builds run under `nice -n N`; `--docker`/podman builds get `docker run --cpu-shares=W`. Memory is still capped separately by `mem_per_job`.
 - **`--build-nice-boost-after`**: a watchdog does this so that a single heavy compile does not drag out the end of the build. Native builds: the longest-running lowered build is reniced towards 0 (needs root or `CAP_SYS_NICE`; otherwise a logged no-op). `--docker`/podman builds: a compiler process (e.g. `cc1plus`, `f951`) running longer than this is reniced as root inside the container; this **needs `ps` (package `procps`) in the build image**, see the note below.
-- **`--monitor`**: samples load, memory, filesystem and `sw/` size, and pushes to `<URL>/api/v1/import/prometheus`; the URL falls back to `$METRICS_URL`, then the system `monitor_url`. bits-console enables it. Intervals default to 15 s and 60 s.
+- **`--monitor`**: samples load, memory, filesystem and `sw/` size, and pushes to `<URL>/api/v1/import/prometheus`; the URL falls back to `$METRICS_URL`, then the system `monitor_url`. bits-console enables it. The instance and intervals fall back to `system: monitor_instance`, `monitor_interval` and `monitor_disk_interval`; the intervals default to 15 s and 60 s.
 
 **Build-image requirement: `procps`.** With `--build-nice` under `--docker`/podman, the straggler boost finds the compiler process by running `ps` inside the build container, so build images for `bits build --docker` should include the **`procps`** package (`procps-ng` on RPM distros). Without `ps`, bits warns once and skips in-container boosting; the build itself is unaffected. Native builds use `psutil` on the host and need no `ps` in any image.
 
@@ -1106,7 +1107,7 @@ At the end of the run, successful or not, submit the build to a CDash project, a
 | `--cdash-group GROUP` | The CDash group (ctest's `TRACK`). Default: `Experimental`. |
 | `--cdash-build-name NAME` | The build's name on CDash. Default: `PACKAGES-DEFAULTS-ARCH`, e.g. `ROOT-release-x86_64-el9`. The site is the host name. |
 
-Each package that failed is a build error with its log excerpt and the path of its log, and its log (the last 16 MiB) is an uploaded file, `<package>-<version>-build.log`; a run that stopped before any package failed has one error saying how it stopped. The build manifest is a note. Anyone who can see the project can read these logs. A submission that fails is a warning: it does not change the build's exit code. Ctrl-C and `--dry-run` submit nothing.
+Each package that failed is a build error with its log excerpt and the path of its log, and its log (the last 16 MiB) is an uploaded file, `<package>-<version>-build.log`, up to 64 MiB of logs in all (the others are left out, with a warning); a run that stopped before any package failed has one error saying how it stopped. The build manifest is a note. Anyone who can see the project can read these logs. A submission that fails is a warning: it does not change the build's exit code. Ctrl-C and `--dry-run` submit nothing.
 
 #### bits build: binary stores, uploads and downloads
 
@@ -1151,7 +1152,7 @@ first. Precedence for every setting (highest first):
    `environment`;
 3. `<NAME>` — the common value, set as a GitLab CI/CD variable;
 4. for the store URL only, `remote_store:` in the active defaults' `system:` block;
-5. the site's default read store (`store.read_by_arch`, else `store.read`; see [Site configuration](#site-configuration)).
+5. the site's default read store (`store.read_by_arch`, else `store.read`; see [Site configuration](#site-configuration)); not with `--prefer-system`.
 
 S3 credentials, endpoint and region not set by 1–3 are also read from
 `~/.bits/s3keys` (see [S3-compatible via boto3](#s3-compatible-via-boto3-b3)).
@@ -1185,8 +1186,10 @@ export BITS_S3_CMS_PR_ACCESS_KEY_ID=…   BITS_S3_CMS_PR_SECRET_ACCESS_KEY=…
 bits build --remote-store b3://cms-prod,b3://cms-pr --write-store b3://cms-pr …
 ```
 
-A package recalled from one store is not copied to the write stores; only
-packages built in the run are uploaded. If the write stores already hold
+A package recalled from one store is copied to every write store that does not
+hold it yet (each write store is checked first), and so is an installed package
+whose local tarball a write store lacks: in the example the PR bucket also
+receives the production packages the build reused. If the write stores already hold
 different tarballs for a hash, the build manifest records the first store's.
 Signed reuse applies to every read store, with the signed manifests of each.
 Recipes never see any of these credentials. `bits publish`, `bits store upload`
@@ -1270,7 +1273,7 @@ bits doctor --runner [options]               # runner environment validation
 
 **Recipe-check mode** (with `PACKAGE`) evaluates each package's `system_requirement` and `prefer_system` snippets in the dependency tree and reports which packages can be satisfied by the host and which will be built by bits. The `PACKAGE` positional argument is required in this mode. A work directory that does not exist is a warning (builds made in another directory are not seen); the provider repositories are then cloned into it. One that is not a directory or cannot be written is an error (exit code 1).
 
-**`--runner` mode** skips the recipe scan and instead runs a structured checklist of the build-runner environment. Each check returns PASS / FAIL / WARN / SKIP. WARN is advisory; only FAIL affects the exit code. It is meant for CI build hosts: a missing Docker daemon is a FAIL, and it does not check Python modules or the write store, so on a workstation use setup mode instead.
+**`--runner` mode** skips the recipe scan and instead runs a structured checklist of the build-runner environment. Each check returns PASS / FAIL / WARN / SKIP. WARN is advisory; only FAIL affects the exit code. It is meant for CI build hosts: a missing Docker daemon is a FAIL; it does not check Python modules, and checks the read and write stores only for reachability or the presence of credentials (setup mode also tries a `b3://` bucket), so on a workstation use setup mode instead.
 
 | Check performed | When included |
 |-----------------|---------------|
@@ -1295,17 +1298,17 @@ bits doctor --runner [options]               # runner environment validation
 | `--min-disk GIB` | `10.0` | Minimum free disk in `--work-dir` (setup and `--runner` modes). Less triggers WARN, not FAIL. |
 | `-a ARCH`, `--architecture ARCH` | auto-detected | Target architecture. |
 | `--defaults PROFILE` | `release` | Defaults profile for dependency resolution. |
-| `-w DIR`, `--work-dir DIR` | `sw` | Work directory: checked for being there and for disk space (setup and `--runner` modes); with `PACKAGE`, where the provider repositories are cloned. `bits doctor` warns when it does not exist and does not create it; one that no build can use is a failure. |
+| `-w DIR`, `--work-dir DIR` | `$BITS_WORK_DIR`, else `sw` | Work directory: checked for being there and for disk space (setup and `--runner` modes); with `PACKAGE`, where the provider repositories are cloned. `bits doctor` warns when it does not exist and does not create it; one that no build can use is a failure. |
 | `--docker` | off | Run recipe checks inside a Docker container, as `bits build --docker` would. |
-| `--remote-store URL` | _(none)_ | Remote binary store URL(s), comma-separated; each is checked for reachability (and, for `b3://`, its bucket's credentials) in setup and `--runner` mode, and packages are looked up in all of them in `--check-store` mode. |
-| `--write-store URL` | _(none)_ | Write store(s); each checked in setup mode like `--remote-store`. |
+| `--remote-store URL` | `$BITS_REMOTE_STORE`, `$REMOTE_STORE`, else the site's read store, as for `bits build` | Remote binary store URL(s), comma-separated; each is checked for reachability (and, for `b3://`, its bucket's credentials) in setup and `--runner` mode. Unlike `bits build`, the defaults' `system: remote_store` is not read. |
+| `--write-store URL` | `$BITS_WRITE_STORE`, `$WRITE_STORE` | Write store(s); each checked like `--remote-store`, in setup and `--runner` mode. |
 | `--no-remote-store` | off | Disable the default remote store. |
 | `--insecure` | off | Skip TLS certificate validation when probing an `https://` store. |
 | `--s3-endpoint`, `--s3-access-key`, `--s3-secret-key`, `--s3-region`, `--s3-addressing-style` | — | S3 connection for `b3://` stores, as for `bits build`. |
 | `--prepub-url URL` | _(none)_ | `--runner` mode: probe the cvmfs-prepub service health. |
 | `--disable PACKAGE`, `-e KEY=VALUE`, `--prefer-system`, `--no-system [PACKAGES]` | — | As for `bits build` (recipe-check mode). |
 | `--docker-image IMAGE`, `--docker-extra-args ARGS` | — | Image and `docker run` arguments for `--docker`. |
-| `-c DIR`, `--config-dir DIR`, `--search-path NAMES`, `-C DIR` | `.` | Recipe directory, extra recipe sub-repos, and directory to change to first. |
+| `-c DIR`, `--config-dir DIR`, `--search-path NAMES`, `-C DIR` | `$BITS_REPO_DIR` (`-c`), `$BITS_CHDIR` (`-C`), else `.` | Recipe directory, extra recipe sub-repos, and directory to change to first. |
 
 **Exit codes (recipe-check mode):** 0 = all requirements satisfied; 1 = missing system packages, compiler/git absent, or a work directory that is not a directory or cannot be written; 2 = no valid defaults combination; 3 = no valid defaults for the package set at all.
 
@@ -1348,7 +1351,7 @@ bits doctor --runner --json \
 
 ### bits status
 
-See what `bits build` is going to do before it starts compiling: for each package in the dependency tree, whether it would be built or reused (with `--check-store`, also whether the remote store has it), without building anything. Each package is classified into one of the states below. The mirrors are fetched first, as `bits build` does, so a branch resolves to the commit a build would use; with `--no-fetch-repos` git refs are read from the local mirror cache only, and packages whose refs have not been cached yet are reported as `hash_unknown`.
+See what `bits build` is going to do before it starts compiling: for each package in the dependency tree, whether it would be built or reused (with `--check-store`, also whether the remote store has it), without building anything. Each package is classified into one of the states below. The mirrors are fetched first, as `bits build` does, so a branch resolves to the commit a build would use; with `--no-fetch-repos` the refs are read from the local mirrors only, and a package whose mirror is missing is hashed by its tag or branch name, without a warning: right for a tag, but for a branch not the hash a build would compute.
 
 ```bash
 bits status [options] PACKAGE [PACKAGE...]
@@ -1370,8 +1373,8 @@ this matters when some dependencies are absent from the deployment root.
 |--------|---------|-------------|
 | `--defaults PROFILE` | `release` | Defaults profile(s); use `::` to combine. |
 | `-a ARCH`, `--architecture ARCH` | detected | Target architecture. |
-| `-w DIR`, `--work-dir DIR` | `sw` | bits work directory to inspect. |
-| `-c DIR`, `--config-dir DIR` | `.` | Recipe directory. |
+| `-w DIR`, `--work-dir DIR` | `$BITS_WORK_DIR`, else `sw` | bits work directory to inspect. |
+| `-c DIR`, `--config-dir DIR` | `$BITS_REPO_DIR`, else `.` | Recipe directory. |
 | `--search-path NAMES` | _(none)_ | Extra recipe sub-repos, as for `bits build`. |
 | `--set NAME=VALUE` | _(none)_ | As for `bits build` (e.g. `release=LCG_110`), so the packages get the build's hashes. |
 | `-C DIR`, `--chdir DIR` | `.` | Change to DIR first. |
@@ -1381,8 +1384,9 @@ this matters when some dependencies are absent from the deployment root.
 | `--disable PACKAGE` | _(none)_ | Exclude a package from the dependency tree. |
 | `--force-rebuild PACKAGE` | _(none)_ | Report the named package as needing a rebuild regardless of its hash. |
 | `-u`, `--fetch-repos` | on | Clone / fetch reference repos to populate the git ref cache before computing hashes. Requires network access. |
-| `--no-fetch-repos` | off | Use only the refs already cached (offline). |
-| `--remote-store URL` | as `bits build` | Remote binary store URL(s), comma-separated, looked up in order. Only consulted when `--check-store` is given. Without it, as for `bits build`: `$BITS_REMOTE_STORE`, the defaults' `system: remote_store`, else the site configuration's read store for the architecture (`store.read_by_arch`, `store.read`). |
+| `--no-fetch-repos` | off | Use only the refs in the local mirrors (offline); a package without a mirror is hashed by its tag or branch name (see above). |
+| `--remote-store URL` | as `bits build` | Remote binary store URL(s), comma-separated, looked up in order. Only consulted when `--check-store` is given. Without it, as for `bits build`: `$BITS_REMOTE_STORE`, `$REMOTE_STORE`, the defaults' `system: remote_store`, else the site configuration's read store for the architecture (`store.read_by_arch`, `store.read`). |
+| `--write-store URL` | _(none)_ | As for `bits build` (also `$BITS_WRITE_STORE`, `$WRITE_STORE`), so the packages get the hashes of a build that uploads; nothing is written. |
 | `--no-remote-store` | off | Disable any remote store, even a configured default. |
 | `--check-store` | off | Probe the remote store to detect tarballs not mirrored locally. Adds a network round-trip per uncached package. |
 | `--symlink-packages-from ROOT` | off | Report packages that `bits build` would link from `ROOT`. Uses the same architecture, family, version and hash selection. |
@@ -1392,6 +1396,7 @@ this matters when some dependencies are absent from the deployment root.
 | `--why` | off | For each `PACKAGE`, say why its hash is not an earlier build's: see "Why a package is rebuilt" below. |
 | `--against ROOT` | _(none)_ | Implies `--why`: compare with the builds in `ROOT`, a deployment laid out `ROOT/ARCH/PACKAGE/VERSION` (a work directory, `--symlink-packages-from`) or `ROOT/PACKAGE/VERSION` (CVMFS `Packages/`), or one package's directory. May be repeated; the earlier ones are searched first. |
 | `--docker`, `--docker-image IMAGE`, `--docker-extra-args ARGS` | off | As for `bits build --docker`: the system packages are checked in the image, and `own_hash` packages (the toolchain) hash its container fingerprint. Use the build's image to get the hashes of a `--docker` build; without it, the system packages are checked on this host, as `bits build` does. |
+| `--container-engine docker\|podman` | `$BITS_CONTAINER_ENGINE`, else `docker` | The engine for `--docker`, as for `bits build`. |
 | `--prefer-system`, `--no-system [PACKAGES]` | off | As for `bits build`: always take compatible system packages, or never (for PACKAGES, or all). |
 
 **Package states:**
@@ -1405,7 +1410,7 @@ this matters when some dependencies are absent from the deployment root.
 | `local_checkout` | A directory matching the package name exists in cwd; will be compiled from local sources. |
 | `local_checkout_unchanged` | Devel package whose content hash has not changed; rebuild would be skipped. |
 | `build_from_source` | No cached result found; will be compiled from scratch. |
-| `hash_unknown` | Git refs unavailable (mirror not yet populated, e.g. with `--no-fetch-repos`). |
+| `hash_unknown` | The hash could not be computed (an error while hashing; a warning names the packages). A missing mirror does not give this state. |
 
 **JSON output** (`--json`):
 
@@ -1456,7 +1461,7 @@ bits verify --from-manifest FILE [options]
 | `--no-providers` | off | Skip provider checkout commit verification. |
 | `--json` | off | Emit a machine-readable JSON report. |
 
-**Exit codes:** 0 = consistent; 1 = FAIL (hash/commit mismatch); 2 = MISS (tarball not found); 3 = manifest unreadable.
+**Exit codes:** 0 = consistent; 1 = FAIL (hash or commit mismatch, an unreadable tarball, or a manifest of another architecture than this host's); 2 = MISS (tarball not found); 3 = manifest unreadable.
 
 ---
 
@@ -1476,7 +1481,7 @@ From the file (symlinks of a release view resolved) it finds its package, the `.
 | `--cafile FILE` | system | CA bundle for the backend's certificate. |
 | `--json` | off | The answer as JSON. |
 
-It authenticates to bits-console with the session `bits login` keeps; without one it shows the package only.
+It authenticates to bits-console with the session `bits login` keeps for the same URL; without one it shows the package only. `bits trace` does not read `$BITS_CONSOLE_URL`: give `--backend` (or `$BITS_BACKEND_URL`) the URL `bits login` used.
 
 ---
 
@@ -1512,7 +1517,8 @@ of the group: it is issued in your name, for a day
 packages and their revision markers (one namespace per site; a stored build is never
 replaced), on the group's packages that may not be redistributed (bits-store's
 `/restricted`, and those of the groups it is a reader of: they land on this machine)
-and on the group's manifests, and read on the sources. A restricted build uploaded
+and on the group's manifests; read on the sources, and adding those no build can
+download (`bits store add-source`); and read on the Python package index. A restricted build uploaded
 with it is signed and reused like one from CI: by the group's CI and its readers,
 with no certification. Only this terminal can collect them:
 the link alone does not give them out.
@@ -1665,11 +1671,11 @@ bits checksums [PACKAGE ...] [-c DIR] [--recipes DIR ...] [--defaults all|P1,P2]
 | Option | Default | Description |
 |--------|---------|-------------|
 | `PACKAGE ...` | all | Only these packages. |
-| `-c DIR`, `--config-dir DIR` | `.` | The recipe repository to check and write (`DIR/checksums/`). |
+| `-c DIR`, `--config-dir DIR` | `$BITS_REPO_DIR`, else `.` | The recipe repository to check and write (`DIR/checksums/`). |
 | `--recipes DIR` | — | Another repository, searched after `-c`, for the recipes the profiles override (repeatable). |
 | `--defaults PROFILES` | — | Also check the overrides of `DIR`'s `defaults-*.sh`: `all` or a comma list. |
 | `--write` | off | Record new entries. Without it the command only reports. |
-| `-w WORKDIR` | `sw` | Holds the download cache (`SOURCES/cache/`), shared with builds. |
+| `-w WORKDIR` | `$BITS_WORK_DIR`, else `sw` | Holds the download cache (`SOURCES/cache/`), shared with builds. |
 | `-a ARCH` | detected | Architecture for `$(...)` sources. |
 | `--remote-store URL` | upstream only | Store(s), comma-separated, whose source mirrors are tried in order before upstream (read only). |
 | `--fresh` | off | Download every source again from upstream into a private cache, ignoring the download cache and the remote store. |
@@ -1708,7 +1714,7 @@ from there.
 ```bash
 bits upgrade PACKAGE ... [plan.csv] [--defaults D] [-a ARCH] [-c DIR] [-w WORKDIR]
              [--set NAME=VALUE] [--wave N ... | --line LINE] [--to PKG=VER ...]
-             [--hold PKG ...] [--no-check]
+             [--hold PKG ...] [--no-check] [--plan FILE] [--search-path NAMES]
 bits upgrade -n ...          # report what it would change, write nothing
 
 bits upgrade LCG plan.csv --wave 0 --wave 1 -a x86_64-el9-gcc14-dbg
@@ -1750,7 +1756,8 @@ directory `-c`, which the build searches first; a copy never replaces a file
 there. A defaults profile in such a checkout is left for a hand edit: check that
 repository out and build with it. Anything else (a tag that does not spell
 the version, an override of another version, a package not in the build) is
-reported for a hand edit, and the exit status is 1. Unless `--no-check`, the
+reported for a hand edit, and the exit status is 1. Unless `--no-check`, for a version set in the recipe itself (an override or a requires
+pin is edited unchecked), the
 new tarball URLs are tried (HTTP HEAD), a git source's new tag is looked up (`git
 ls-remote`) and a `PythonPipRecipe` version on PyPI: a missing one is reported,
 since the build would stop there, and the exit status is 1.
@@ -1802,7 +1809,7 @@ bits stats [options]
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `-w DIR`, `--work-dir DIR` | `sw` | Build work area to read stats from. |
+| `-w DIR`, `--work-dir DIR` | `$BITS_WORK_DIR`, else `sw` | Build work area to read stats from. |
 | `--package NAME` | _(none)_ | Show the resource timeline detail for one package instead of the summary. |
 | `--top N` | `10` | Number of packages in the table. |
 | `--sort time\|rss\|cpu` | `time` | Sort the table by wall time, peak memory, or peak CPU. |
@@ -1825,7 +1832,7 @@ or set `mem_per_job`. The flags:
 ### bits compliance
 
 Audit recipe licence metadata and the binary store; optionally enforce.
-Read-only by default; exit `0` = clean, `1` = issues found, so it can gate CI.
+Read-only by default; exit `0` = clean, `1` = issues found, so it can gate CI. `--remote-store` may list several stores, comma-separated, each handled in turn; with `--enforce` the exit code is the number of stores left with issues (at most 255).
 
 ```bash
 bits compliance [--recipes DIR] [--remote-store URL] [--no-store-check]
@@ -1843,7 +1850,10 @@ bits compliance --enforce [--dry-run] [--key PEM]     # admin
 | `--enforce` | off | ADMIN: purge non-compliant packages from the store (see below). |
 | `--dry-run` | off | With `--enforce`: print every action, touch nothing. |
 | `--key PEM` | _(none)_ | With `--enforce`: sign the signed manifests again without the restricted packages. |
-| `-w DIR`, `--work-dir DIR` | `sw` | Scratch for the store client. |
+| `--console URL` | `$BITS_CONSOLE_URL`, else site `console.backend_url` | With `--enforce`, in a store bits-orchestrator certifies: the console to send the decertify requests to. |
+| `--console-cafile PEM` | system | CA bundle for the console's certificate. |
+| `--console-insecure` | off | Skip TLS verification to the console (a trusted testbed only); never plain `http://`. |
+| `-w DIR`, `--work-dir DIR` | `$BITS_WORK_DIR`, else `sw` | Scratch for the store client. |
 
 More on these options:
 
@@ -1870,7 +1880,11 @@ entries its signer could certify stay and nothing is added (the BOMs in the
 store are not approvals); one bits-orchestrator numbered is refused. Without
 `--key` the next CI certification self-heals.
 On a store bits-orchestrator does not own it prints the matching `bits-manifests`
-repo files to prune, since CI re-derives the signed manifests from the repo. Requires S3 write credentials
+repo files to prune, since CI re-derives the signed manifests from the repo.
+In a store whose certified set bits-orchestrator owns (`MANIFESTS/orchestrator.json`),
+`--key` is refused: each restricted package is taken out of the set by a decertify
+request to the console (`--console`), in the groups of the set you administer, which
+needs a `bits login` session. Requires S3 write credentials
 (`--dry-run` does not). Always dry-run first.
 
 ---
@@ -1893,6 +1907,9 @@ Clones the upstream source repository for each named package into a writable loc
 | `-z PREFIX`, `--devel-prefix PREFIX` | Directory for development checkouts. Default: `.`. |
 | `-c DIR`, `--config-dir DIR` | Recipe directory. Default: `<devel-prefix>/alidist`. |
 | `--reference-sources DIR` | Mirror directory to speed up cloning. Default: `<work-dir>/MIRROR`. |
+| `-w DIR`, `--work-dir DIR` | Work directory. Default: `$BITS_WORK_DIR`, else `sw`. |
+| `-C DIR`, `--chdir DIR` | Change to DIR first. Default: `$BITS_CHDIR`, else `.`. |
+| `-n`, `--dry-run` | Show what would be cloned or written, without doing it. |
 | `-a ARCH`, `--architecture ARCH` | Architecture used to read the defaults. Default: detected. |
 | `--defaults PROFILE` | Defaults profile(s); use `::` to combine (e.g. `release::myproject`). Default: `release`. |
 | `--set NAME[=VALUE]` | As for `bits build`: e.g. `--set release=LCG_110` for the recipes of that release. Default: the release of the recipes' checkout. |
@@ -1945,8 +1962,9 @@ bits clean [options]
 
 | Option | Description |
 |--------|-------------|
-| `-w DIR`, `--work-dir DIR` | Work directory to clean. Default: `sw`. |
+| `-w DIR`, `--work-dir DIR` | Work directory to clean. Default: `$BITS_WORK_DIR`, else `sw`. |
 | `-a ARCH`, `--architecture ARCH` | Architecture whose installed packages and tarballs are considered. Default: detected. |
+| `--defaults DEFAULTS` | With a platform as `-a` (e.g. `x86_64-el9`), the defaults it was built with (e.g. `gcc14::opt`): the work dir's tree for them. Default: none. |
 | `-C DIR`, `--chdir DIR` | Change to DIR first. |
 | `--aggressive-cleanup` | Also delete `SOURCES/` and the tarball store (`TARS/<arch>/store`, `TARS/share/store`; by-name links are kept). Git mirrors are not touched. |
 | `-n`, `--dry-run` | Show what would be removed without deleting. |
@@ -1961,12 +1979,13 @@ Evict packages from a **persistent workDir** based on last-use age and/or availa
 bits prune [options]
 ```
 
-Each run first gives an install tree without a sentinel (`.packages/<arch>/[<family>/]<package>/<version>`) one, as if used now: a bits before 2026-11-27 put a family's or another effective architecture's sentinel elsewhere, and its tree was never evicted. Such a tree is evicted once it is as old as `--max-age`, or by disk pressure; one written in the last day is left for a later run, as a build may be on it.
+Each run without `--retain` first gives an install tree without a sentinel (`.packages/<arch>/[<family>/]<package>/<version>`) one, as if used now: a bits before 2026-11-27 put a family's or another effective architecture's sentinel elsewhere, and its tree was never evicted. Such a tree is evicted once it is as old as `--max-age`, or by disk pressure; one written in the last day is left for a later run, as a build may be on it.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `-w DIR`, `--work-dir DIR` | `sw` | workDir to manage. |
+| `-w DIR`, `--work-dir DIR` | `$BITS_WORK_DIR`, else `sw` | workDir to manage. |
 | `-a ARCH`, `--architecture ARCH` | auto-detected | Architecture to evict packages for. |
+| `--defaults DEFAULTS` | _(none)_ | With a platform as `-a` (e.g. `x86_64-el9`), the defaults it was built with (e.g. `gcc14::opt`): the work dir's tree for them. |
 | `--max-age DAYS` | `7.0` | Evict packages not touched in more than `DAYS` days. Set to `0` to disable age-based eviction. |
 | `--min-free GIB` | _(none)_ | Evict packages until `GIB` GiB are free on the workDir filesystem: the day last used longest ago first, the biggest first within a day. A package's local store tarball goes with it when the write store has it (bits marks one it uploaded, or found there, `.in-store`). |
 | `--all-architectures` | — | Evict from every architecture under `.packages`, as one list (instead of `-a`'s). |
@@ -1977,7 +1996,7 @@ Each run first gives an install tree without a sentinel (`.packages/<arch>/[<fam
 | `--disk-pressure-only` | — | Run only the disk-pressure pass; skip age-based eviction. |
 | `--retain` | off | Retention sweep over **all** architectures: keeps recent and not-yet-published packages, evicts what is safely upstream. |
 | `--keep-builds N` | `2` | With `--retain`: build manifests to keep per architecture. |
-| `--remote-store URL` | _(none)_ | With `--retain`: store to derive the signed common manifests from, one per architecture on disk. |
+| `--remote-store URL` | _(none)_ | With `--retain`: store to derive the signed common manifests from, one per architecture on disk. `--store` is its old name. |
 | `--trust-manifest PATH\|URL` | _(none)_ | With `--retain`: explicit signed common manifest(s), in addition to or instead of the store (repeatable). |
 | `--mark-published-from PATH\|URL` | _(none)_ | With `--retain`: backfill CVMFS publish markers (`.published/`) from a `cvmfs-status.json` record first, so released content becomes evictable. |
 | `--grace-days DAYS` | `1.0` | With `--retain`: never evict anything modified more recently. |
@@ -2003,18 +2022,18 @@ bits enter [-q] [--shellrc] [--dev] [--view] MODULE1[,MODULE2,...]
 | `--shellrc` | Source the user's shell startup file (`.bashrc`, `.zshrc`, etc.) in the new shell. Suppressed by default to avoid environment conflicts. |
 | `--dev` | Source `etc/profile.d/init.sh` from each package directly instead of using `modulecmd`. Development use only. Appends `(dev)` to the shell prompt. |
 | `-q` | Silence the module-load messages. |
-| `--view` | Collapse `PATH`, `LD_LIBRARY_PATH`, `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `PYTHONPATH` and `ROOT_INCLUDE_PATH` onto a merged view of the loaded closure (cached under `$WORK_DIR/VIEWS/<arch>`), so the environment stays small on big stacks. `<PKG>_ROOT` and other `setenv`s are untouched. Turned on automatically when a loaded package's recipe sets `view: true`. |
+| `--view` | Collapse `PATH`, `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH` and `CPATH` onto a merged view of the loaded closure (cached under `$WORK_DIR/.bits-view-cache/<arch>`; a published view of the same release in the work dir is used instead when there is one), so the environment stays small on big stacks. `<PKG>_ROOT` and other `setenv`s are untouched. Without a work dir the path variables are not collapsed; only a release's complete view (below) is used. Turned on automatically when a loaded package's recipe sets `view: true`. |
 
 **A release with a complete view.** When the request is one CVMFS module `<pkg>/<ver-rev>`
 of a release whose view is complete (its modules directory has `.<ver-rev>.view`, see
 [the merged view](#bits-store--bits-cvmfs-admin--ci-groups)) and the view is to be used
 (`--view`; for `enter` and `setenv` also `view: true`), `enter`, `setenv` and
 `load`/`printenv` source the view's `setup.sh` (`setup.csh` for csh) instead of loading
-the modules: no `modulecmd`, no Python, one file read. `bits list` then shows no modules, and `unload` does not undo it.
+the modules: `modulecmd` is not run (it must still be installed), no Python, one file read. `bits list` then shows no modules, and `unload` does not undo it.
 A local build of the module, several modules, a bare `<pkg>` or `--dev` take the modules
 path as before.
 
-The shell type is auto-detected from the parent process (`bash`, `zsh`, `ksh`, `csh`/`tcsh`, `sh`). Override with the `MODULES_SHELL` environment variable. The prompt is set to `[MODULE_LIST] \w $>` (or the zsh/ksh equivalent) for the duration of the session. Nesting `bits enter` inside another bits environment is blocked.
+The shell type is auto-detected from the parent process (`bash`, `zsh`, `ksh`, `csh`/`tcsh`, `sh`). Override with the `MODULES_SHELL` environment variable. Without `--shellrc`, the prompt of bash, sh, zsh and ksh is set to `[MODULE_LIST] \w $>` (or the zsh/ksh equivalent) for the duration of the session; csh/tcsh keep theirs. Nesting `bits enter` inside another bits environment is blocked.
 
 All module commands (`enter`, `load`, `unload`, `setenv`, `q`, `avail`, `modulecmd`) also accept `-w DIR` (default: `$BITS_WORK_DIR`, else `./sw` or `../sw`; with none of them, `q`, `enter`, `load`, `printenv`, `unload` and `setenv` use the community's CVMFS modules alone, e.g. in a grid job; `--dev` needs a work dir), `-a ARCH` (default: the installed architecture, preferring the host's CPU and OS when several are present; with none installed, the one the community's CVMFS module trees publish for this host, if exactly one), `--defaults PROFILES` and `--no-refresh` (do not refresh the modules directory).
 
@@ -2070,7 +2089,7 @@ bits list          # show currently loaded modules
 bits avail         # raw modulecmd avail output
 ```
 
-`bits q` lists modules in the native `PKG/VERSION` form. When a display prefix is set in the environment (`BITS_PKG_PREFIX`, e.g. via the `aliBuild` wrapper) the output is reformatted to `PREFIX@PKG::VERSION` (so `aliBuild q` prints `VO_ALICE@zstd::1.5.7-local1`). The optional `REGEXP` is a case-insensitive extended regular expression. `bits q` lists the installed packages straight from the install tree, without refreshing the modules directory or running `modulecmd`, so it stays fast even with hundreds of packages. `bits avail` refreshes the modules directory and runs `modulecmd avail`.
+`bits q` lists modules in the native `PKG/VERSION` form. When a display prefix is set in the environment (`BITS_PKG_PREFIX`, e.g. via the `aliBuild` wrapper) the output is reformatted to `PREFIX@PKG::VERSION` (so `aliBuild q` prints `VO_ALICE@zstd::1.5.7-local1`). The optional `REGEXP` is a case-insensitive extended regular expression; the exit status is 1 when no module matches it. `bits q` lists the installed packages straight from the install tree, without refreshing the modules directory or running `modulecmd`, so it stays fast even with hundreds of packages. `bits avail` refreshes the modules directory and runs `modulecmd avail`.
 
 **Listing on CVMFS.** `bits q` and the module refresh list a tree on CVMFS with a
 directory walk: once the CVMFS client has the tree's catalogs in its cache, that
@@ -2147,7 +2166,7 @@ All other `bits` sub-commands pass through to the `bits` binary unchanged.
 ```bash
 bits --version      # e.g. bits 0.5-199-g648dfe8 (tag 0.5 +199, commit 648dfe8, 2026-10-02)
 bits version        # the same line plus the detected architecture
-bits architecture   # print only the architecture string (e.g. ubuntu2204_x86-64)
+bits architecture   # print only the architecture string (e.g. x86_64-ubuntu2204; ubuntu2204_x86-64 under aliBuild, which sets BITS_LEGACY_ARCH=1)
 ```
 
 From a git checkout the version is `git describe --tags` (the plain tag when bits
@@ -2166,32 +2185,37 @@ the S3 store (see [Publishing an existing local build to S3](#publishing-an-exis
 A single package's S3-store write is `bits store upload`.
 
 The tarball is the work directory's (`TARS/<arch>/store/<h2>/<hash>/`), else fetched from
-`--remote-store`, e.g. when the build removed it after uploading it. The installed tree is
-not used: it is already relocated to the work directory, and it is never changed.
+`--remote-store`, e.g. when the build removed it after uploading it. The installed tree's content is
+not used (it is already relocated to the work directory, and it is never changed), but the
+tree must be there: it gives the version and the build hash (`.build-hash`) that name the
+tarball. The tarball is published only when its sha256 is the one the store's signed
+manifests list, else the one the newest build manifest recorded; with neither the package
+is refused. A package whose recipe declares `redistributable: sources` or `none` is not
+published (exit 0).
 Only the package's own paths are mapped to `--cvmfs-target`: paths into its dependencies'
 installations become `<target>/<arch>/<dependency>/<version>`, which does not exist
 (`bits cvmfs publish` places a whole build, dependencies included).
 
 ```bash
 bits publish PACKAGE [VERSION] --cvmfs-target PATH --prepub-url URL [options]
-bits publish --release-view NAME --cvmfs-target ROOT --prepub-url URL [PACKAGE]
+bits publish --release-view NAME [--cvmfs-target ROOT] [PACKAGE]
 bits publish [--manifest [FILE]] [--remote-store URL]       # bulk S3 upload
 ```
 
 | Option | Description |
 |--------|-------------|
 | `PACKAGE [VERSION]` | Package to publish; `VERSION` (optionally with revision) defaults to the latest build. |
-| `--cvmfs-target PATH` | Absolute CVMFS path the package will occupy. With `--release-view`, the CVMFS root the `Views/` tree lives under. |
+| `--cvmfs-target PATH` | Absolute CVMFS path the package will occupy. With `--release-view`, a local, writable tree that already holds the build's deployed packages; the view is written into it (default: the work directory). |
 | `--module-target PATH` | CVMFS path of the separate modules tree; the package's `etc/modulefiles` are published there as an independent job. |
-| `--release-view NAME` | Publish the merged view of a release to `<cvmfs-target>/Views/NAME-<build_id>/<arch>/` instead of a package; the build id is read from the packages' `.meta.json`. |
+| `--release-view NAME` | Instead of a package, write the merged view of a release (relative symlinks, and a `.cvmfscatalog` one level up) directly into `<cvmfs-target>/<views_dir>/NAME-<build_id>/<arch>/`; `views_dir` comes from the packages' `.meta.json` (default `Views`), the build id from the `.meta.json` of the packages in the work directory. Nothing is sent to cvmfs-prepub: the `--prepub-*` options are not used. With `-n` it only reports. |
 | `--scratch-dir DIR` | Directory for the temporary CVMFS working copy (default: under the work directory's `TMP/`). |
 | `-w DIR`, `-a ARCH` | Work directory (default `sw`) and architecture. |
 | `-n`, `--dry-run` | Show what would be published, without submitting anything. |
 | `--manifest [FILE]`, `--from-manifest [FILE]` | Bulk-upload every package of a build manifest to the S3 store (`latest` by default). This is the mode when no `PACKAGE` is given. |
-| `--remote-store URL` | S3 store for the bulk upload, and the stores a package's tarball is fetched from when the work directory has none (default: `$BITS_S3_STORE`, else the built-in store). |
+| `--remote-store URL` | S3 store for the bulk upload, and the stores a package's tarball is fetched from when the work directory has none (default: `$BITS_S3_STORE`, else `store.operations` of the site configuration, which is CERN's store in the files bits ships; with neither, the bulk upload stops with `no store`). |
 | `--prepub-url URL` | cvmfs-prepub API base URL. Required for a CVMFS publish. |
 | `--prepub-token TOKEN` | API token (default `$PREPUB_API_TOKEN`). Each request is HMAC-signed and the secret never leaves the host; `--prepub-bearer-auth` sends it as an `Authorization: Bearer` header instead (only for a prepub running `auth_mode=bearer`). |
-| `--prepub-repo REPO`, `--prepub-path SUBPATH` | Repository and lease sub-path; derived from `--cvmfs-target` when omitted. |
+| `--prepub-repo REPO`, `--prepub-path SUBPATH` | Repository and lease sub-path; derived from `--cvmfs-target` when omitted. Give both or neither; deriving them needs a target of the form `/cvmfs/<repo>/<sub-path>`. |
 | `--prepub-webhook URL` | URL prepub POSTs to when the job completes. |
 | `--prepub-poll-interval SEC`, `--prepub-timeout SEC` | Status polling interval (default 10 s) and total wait (default 1800 s). |
 | `--prepub-no-verify-tls` | Skip TLS certificate verification (self-signed / dev only). |
@@ -2210,7 +2234,7 @@ Make a build's binaries trusted for reuse: `bits certify` uploads what the store
 ### bits brew
 
 Meant for macOS (`osx*` architectures; for any other architecture the Brewfile
-normally lists nothing). Scan the recipes (config dir and provider repositories) for
+is empty). Scan the recipes (config dir and provider repositories) for
 `homebrew_formula:` and write a Brewfile listing the formulae the stack expects
 (see [macOS Homebrew system layer](#macos-homebrew-system-layer)).
 
@@ -2222,7 +2246,7 @@ bits brew [-a ARCH] [-o FILE|-] [--check] [-c DIR] [-w DIR]
 |--------|---------|-------------|
 | `-o FILE`, `--output FILE` | `<work-dir>/<arch>/Brewfile` | Where to write; `-` prints to stdout. A local per-arch build artifact, not committed next to the recipes. |
 | `--check` | off | Do not write; exit non-zero if the file is missing or differs from what would be generated now. |
-| `-a ARCH`, `--architecture ARCH` | detected | Only recipes whose `prefer_system` matches this architecture are included. |
+| `-a ARCH`, `--architecture ARCH` | detected | Only recipes with a `homebrew_formula` and either no `prefer_system` or one that matches this architecture are included. |
 | `-c DIR`, `--config-dir DIR` | `.` | Recipe directory. |
 | `-w DIR`, `--work-dir DIR` | `sw` | Work area: the Brewfile is written under it and the providers cloned under `<work-dir>/REPOS` are scanned. |
 | `-C DIR`, `--chdir DIR` | `.` | Change to DIR first. |
@@ -2304,7 +2328,10 @@ per-`build_id` overlay (modulefiles plus module-side `.meta.json`) that
 
 Find out where on CVMFS a package will be published before building it: print the
 absolute `/cvmfs/<repo>/<path>`, resolved from the group's path templates in the defaults `system:` block. The publish pipeline uses it to reserve the path before the
-build, so the reserved and the published path always agree.
+build; both resolve the same templates. Tokens not known before the build are empty
+here: `{revision}`, `{commit}` and `{family}`; `{tag}` is what `--version` gives (pass
+`<version>-<revision>` to get the published directory). The path is exact for templates
+that use none of these, such as a nightly slot.
 
 It loads the defaults as `bits build` does, provider repositories included: in a
 community whose compiler and build-type profiles come from stacks.bits (`--defaults
@@ -2318,10 +2345,10 @@ ones. A profile found in no repository stops it, as it stops the build.
 | `--version VER` | `{tag}` / `{version}`. |
 | `--platform PLAT`, `--install-dir DIR` | `{platform}`, `{install_dir}`. |
 | `--kind {releases,packages,modules,shared}` | Which template to resolve (default: `packages` when the group has a `cvmfs_packages_template`, else `releases`). |
-| `--admin` / `--login USER` | The admin (group-prefix) path, or a user path under `<user_prefix>/<login>`. |
+| `--admin` / `--login USER` | One of the two is required: `--admin` gives the admin (group-prefix) path, `--login USER` a user path under `<user_prefix>/<login>`. |
 | `--day DAY` | `{day}` value (default: the current UTC weekday); pass the same value as the build. |
 | `--set NAME=VALUE` (`--flavour`, `--flavor`) | As for `bits build` (e.g. `release=LCG_110`), so `{release}` resolves as in the build. |
-| `--prefix ROOT` | Fallback CVMFS root, used only when the defaults declare no `system.prefix`. |
+| `--prefix ROOT` | The authoritative CVMFS root, as `$BITS_CVMFS_PREFIX` is for a build. Used when the defaults declare no `system.prefix`; a declared prefix must be ROOT or below it (the declared one is then used), otherwise the command stops with `CVMFS prefix mismatch`. |
 | `--defaults`, `-a`, `-c`, `--search-path`, `-C`, `--disable` | As for `bits build`, to load the defaults. |
 | `-w DIR`, `--work-dir DIR` | Where the provider repositories are cloned, as for `bits build` (default: `$BITS_WORK_DIR`, else `sw`). |
 
@@ -2346,6 +2373,12 @@ bits store ls|rm --stale-boms [--manifests-dir DIR]  # BOMs the store no longer 
 bits store ls|rm --stale-rev-markers [--older-than DAYS]  # revision claims of failed builds
 ```
 
+`ls`, `rm`, `verify` and `cat` act on `$BITS_S3_STORE`, else the site's
+`store.operations`, with the bucket's own S3 keys (`~/.bits/s3keys`, or
+`$BITS_AWS_KEYS_FILE`, or `AWS_ACCESS_KEY_ID`); `gc`, `stats` and `upload` also take
+`--remote-store`. `rm` with nothing to narrow the selection refuses and exits 2, unless
+`--force`.
+
 A build claims its revision number in the store (`MANIFESTS/rev-index/`) before it
 starts; one that fails leaves the claim, which the same package hash takes again.
 `--stale-rev-markers` selects the claims no stored tarball carries, older than
@@ -2357,13 +2390,21 @@ store only: bits-store keeps what is written.
 
 ```bash
 bits cvmfs platforms|show|summary     # inspect a deployed tree (read-only)
-bits cvmfs stage   …                  # producer-side staging
-bits cvmfs publish …                  # producer-side publish of a build manifest
+bits cvmfs stage --repo REPO --path PATH --tar TAR …   # producer-side staging
+bits cvmfs publish --manifest FILE --repo REPO …        # producer-side publish of a build manifest
 bits cvmfs release --pipeline ID …    # make a release (links + merged view) from one build, any time
 ```
 
 `bits cvmfs platforms|show|summary` inspect the tree under `--cvmfs`, by default the
 `prefix:` of `./cvmfs.yaml`.
+
+`bits cvmfs publish` reads each package's tarball as
+`<tars-root>/<arch>/<package>/<package>-<version>-<revision>.<arch>.tar.gz`
+(`--tars-root` default `$BITS_WORK_DIR/TARS`, `--arch` default `$BITS_ARCH`). Other
+defaults from the environment: `--prepub-url` `$PREPUB_URL`, `--token`
+`$PREPUB_API_TOKEN`, `--build-id` `$CI_PIPELINE_ID`, `--trust-manifest`
+`$BITS_TRUST_MANIFEST`. It prints `PUBLISHED <job id> <label>` or `SKIPPED …` per
+package on stdout and `FAILED …` on stderr, and exits non-zero when a package failed.
 
 #### The CVMFS layout file: cvmfs.yaml
 
@@ -2380,7 +2421,7 @@ repositories have a layout, a file never overrides a key that a more specific on
 set, in its file or its profiles: first the group's (the repository of the first
 profile after `release`, as in `--defaults <group>::<compiler>`), then the search
 path (`-c`, then `BITS_PATH`). A key the group's file leaves out comes from the
-others (an empty value clears it). A `cvmfs.yaml` in the recipe directory (`-c`) that no profile came
+others (an empty string, written `key: ""`, clears it; a bare `key:` is an error). A `cvmfs.yaml` in the recipe directory (`-c`) that no profile came
 from lies beneath all of them. Profiles in such a chain should use the current key
 names under `system:` (not `cvmfs_prefix`, `cvmfs_path_template` or top-level keys).
 A file's `cvmfs_view_exclude` replaces the list before it; profiles' lists add up. The
@@ -2402,10 +2443,13 @@ cvmfs_views_template:       "{prefix}/views/{release}/{arch}"
 ```
 
 The shell reads `prefix` and `cvmfs_modules_template` as plain `key: value` lines; a
-modules template that is not `<absolute directory with {arch} or {install_dir}>/{pkg}`,
-or a file without `prefix`, gives `bits q`, `enter` and `load` no CVMFS modules.
+modules template that is not `<absolute directory with one {arch}, {platform} or {install_dir}>/{pkg}`
+(default when the file has none: `{prefix}/{platform}/Modules/modulefiles/{pkg}`),
+or a file without `prefix`, gives `bits q`, `enter`, `printenv`, `load` and `setenv` no
+CVMFS modules. The file is not read when `$BITS_CVMFS_PREFIX` is set; an empty value
+turns the CVMFS modules off.
 
-Before a package is unpacked, its tarball's sha256 must be the one certified for it: the entry of the store's signed manifests (`--trust-manifest URLS`, default the store's, found as a build finds them; `none` uses the build manifest alone), else, for a build not signed yet, the build manifest's `tarball_sha256`. That fallback checks consistency, not provenance: the tarball is the one the build recorded, but nothing signed says the build was trusted; each package published so says so on stderr. When a signed manifest is there but does not verify (a wrong trust key, an expired or tampered one), a package of its architecture (any, for the shared one or one given by `--trust-manifest`) without a signed entry is refused, and when none verifies the publish stops: none falls back to the build manifest. In a store with the orchestrator's marker (`MANIFESTS/orchestrator.json`), an architecture with no signed manifest that verifies (its own; `-shared` for noarch packages) is not "nothing certified yet" either: the publish to the final destination takes only the packages this run built (`outcome: built_from_source`, not `packed_earlier`) on their build manifest and refuses the others; a store that cannot say whether it has the marker counts as having it. So an architecture the orchestrator has not certified anything for yet publishes only what its build built, until its first certification (`bits publish PACKAGE` refuses such a package too). Manifests given by `--trust-manifest` cover every architecture. With `--require-signed-installed` (bits-console's CI passes it), a publish to the final destination (the build's path has no `{day}`, or an empty one) stops before sending anything when a package an earlier run installed or packed on this host (`outcome: already_installed`, or `packed_earlier`) has no signed entry (one with no tarball here, such as an overlay's, is not sent and not checked; one already on CVMFS with its tarball here is); one this run built or fetched still goes on its build manifest, and a nightly's dated path takes them all so. A build manifest from before 2026-11-29 records no day: its publish counts as final. The build manifest's `cvmfs_templates.day` is the day its path has. A local tarball that differs is replaced by the certified object fetched from the store (`--store`, comma-separated, default `$BITS_REMOTE_STORE`, else `$REMOTE_STORE`); without one the package is refused. A tarball packed by a bits older than 2026-07-11 is refused too (by `bits publish PACKAGE` as well): its `relocate-me.sh` cannot place it on CVMFS; so is one older than 2026-10-09 whose target contains its build's `PKG_DIR` (a build with the removed `--cvmfs-prefix`). Rebuild such a package.
+Before a package is unpacked, its tarball's sha256 must be the one certified for it: the entry of the store's signed manifests (`--trust-manifest URLS`, default `$BITS_TRUST_MANIFEST`, else the store's, found as a build finds them; `none` uses the build manifest alone), else, for a build not signed yet, the build manifest's `tarball_sha256`. That fallback checks consistency, not provenance: the tarball is the one the build recorded, but nothing signed says the build was trusted; each package published so says so on stderr. When a signed manifest is there but does not verify (a wrong trust key, an expired or tampered one), a package of its architecture (any, for the shared one or one given by `--trust-manifest`) without a signed entry is refused, and when none verifies the publish stops: none falls back to the build manifest. In a store with the orchestrator's marker (`MANIFESTS/orchestrator.json`), an architecture with no signed manifest that verifies (its own; `-shared` for noarch packages) is not "nothing certified yet" either: the publish to the final destination takes only the packages this run built (`outcome: built_from_source`, not `packed_earlier`) on their build manifest and refuses the others; a store that cannot say whether it has the marker counts as having it. So an architecture the orchestrator has not certified anything for yet publishes only what its build built, until its first certification (`bits publish PACKAGE` refuses such a package too). Manifests given by `--trust-manifest` cover every architecture. With `--require-signed-installed` (bits-console's CI passes it), a publish to the final destination (the build's path has no `{day}`, or an empty one) stops before sending anything, with exit status 4, when a package an earlier run installed or packed on this host (`outcome: already_installed`, or `packed_earlier`) has no signed entry (one with no tarball here, such as an overlay's, is not sent and not checked; one already on CVMFS with its tarball here is); one this run built or fetched still goes on its build manifest, and a nightly's dated path takes them all so. A build manifest from before 2026-11-29 records no day: its publish counts as final. The build manifest's `cvmfs_templates.day` is the day its path has. A local tarball that differs is replaced by the certified object fetched from the store (`--store`, comma-separated, default `$BITS_REMOTE_STORE`, else `$REMOTE_STORE`); without one the package is refused. A tarball packed by a bits older than 2026-07-11 is refused too (by `bits publish PACKAGE` as well): its `relocate-me.sh` cannot place it on CVMFS; so is one older than 2026-10-09 whose target contains its build's `PKG_DIR` (a build with the removed `--cvmfs-prefix`). Rebuild such a package.
 
 `bits cvmfs publish` places every package of the build with the build's own CVMFS
 templates (recorded in its manifest). A group that sets `cvmfs_packages_template`
@@ -2415,7 +2459,9 @@ different build is refused. Its `cvmfs_releases_template` is then the **release
 view** (the release links), created only with `--release-view` (bits-console:
 *Create release view*) or by `bits cvmfs release`, and only after every package
 published (never for a build whose top-level packages all live outside its arch,
-such as the toolchain alone): one relative symlink per package, sent
+such as the toolchain alone, nor for a build on the main line, with no `release`
+variable or `--set release=...` and a recipe branch named main, master or HEAD; then
+`--release-view` prints `[publish] no release: ...` and the packages are still published): one relative symlink per package, sent
 via prepub's ingest path so it merges into a release directory other platforms
 already use (without ingest, only a new release directory works). Such a publish
 also adds, once per arch, a `BASE/1.0` modulefile in the modules directory that
@@ -2430,9 +2476,9 @@ the packages, one job adds a relative symlink `<modules dir>/<pkg>/<ver-rev>` to
 it for each package that has none yet, instead of a commit per modulefile. Like
 the release view, it merges into an existing directory and so needs prepub's
 ingest path; two publishes adding the same links at the same time make the
-second one fail (the next publish finds them there). Template tokens: `{pkg} {version} {revision} {tag}`
+second one fail (the next publish finds them there). Template tokens: `{prefix}` (the group's or the user's root) `{pkg} {version} {revision} {tag}`
 (version-revision) `{family} {platform}` (console platform, e.g. `x86_64-el9`)
-`{arch}` (build arch, e.g. `x86_64-el9-gcc15-opt`) `{release}` `{day}`, and any
+`{arch}` (build arch, e.g. `x86_64-el9-gcc15-opt`) `{install_dir}` (`--install-dir`) `{commit}` `{user}` `{release}` `{day}`, and any
 variable of the defaults as `{name}` (e.g. `{root_release}`, also from `--set`),
 filled for the whole build like `{release}`: an empty value drops its segment, and a
 value must be one path segment (letters, digits, `._+-`).
@@ -2501,14 +2547,15 @@ Before uploading on the ingest path, bits asks prepub for its per-package size l
 instead of failing with a bare connection reset.
 
 A group that sets `cvmfs_views_template` (e.g. `{prefix}/views/{release}/{arch}`)
+and a `cvmfs_packages_template` (without it the views template is ignored)
 gets, with each release, a **merged view** like an LCG view: `bin lib lib64 include
 share cmake python libexec man` of every package merged into one tree of relative
 symlinks to the published packages (the dependent package wins a collision; each
 is logged). The view links into the packages, not through the release links, so a
 group can have views without `cvmfs_releases_template`; each is made when its
 template is set. A subdirectory only one package fills, with nothing of it excluded, is
-linked whole (e.g. `include/boost`); the top-level directories, `lib*/pkgconfig`
-and `lib*/python*/site-packages` stay real directories. The view also has
+linked whole (e.g. `include/boost`); the top-level directories, `lib*/pkgconfig`,
+`lib*/python*`, `lib*/python*/site-packages` and `share/man` stay real directories. The view also has
 `setup.sh` (locates itself under bash/zsh) and `setup.csh`. They also set what
 loading the release's modules sets: each package's `<PKG>_ROOT` and the
 recipes' other `setenv`s (pointing at the packages, not the view), and path
@@ -2533,6 +2580,7 @@ whole release (e.g. an `LCG` metapackage requiring externals and generators): it
 view holds that build's packages and nothing else. The view's `.meta.json` records
 a fingerprint of its links, setup scripts and members, the members (every package,
 with its published path), the top-level packages and the build id. A view that
+was published without a fingerprint is left as it is; one that
 differs is replaced (prepub must allow replacing: `replace_on_conflict` on the
 node; `--replace-on-conflict` is not needed), one that is unchanged is not sent
 again, and one made from other top-level packages is replaced only with
@@ -2556,9 +2604,12 @@ bits cvmfs release --pipeline 15952964 --repo bits.cern.ch --remote-store b3://b
 | Option | Meaning |
 |---|---|
 | `--pipeline ID` | The CI pipeline that made the build; its BOMs are found through `BUILDS/by-pipeline/<ID>/` in the store |
-| `--build-id ID` | Or: the build id (`MANIFESTS/<ID>/`); with `--pipeline` too, that pipeline's build of that id (a pipeline that built several platforms needs it) |
-| `--remote-store URL` | The S3 store (`b3://`) with the BOMs and tarballs (`$BITS_REMOTE_STORE`) |
-| `--trust-manifest URLS` | Signed manifests that must attest every package (its hash and sha256); without it certification is not checked |
+| `--build-id ID` | Or: the build id (`MANIFESTS/<ID>/`); with `--pipeline` too, that pipeline's build of that id (a pipeline that built several platforms needs it). One of `--pipeline`, `--build-id` is required |
+| `--repo REPO` | The CVMFS repository. Required |
+| `--remote-store URL` | One S3 store (`b3://`) with the BOMs and tarballs (`$BITS_REMOTE_STORE`) |
+| `--trust-manifest URLS` | Signed manifests that must attest every package (its hash and sha256) (default `$BITS_TRUST_MANIFEST`); without either, certification is not checked |
+| `--trust-groups G1,G2` | With `--trust-manifest`: the groups whose signed entries are trusted, as for `bits build` |
+| `--prepub-url URL`, `--token TOKEN`, `--bearer-auth` | cvmfs-prepub API URL (`$PREPUB_URL`), its token (`$PREPUB_API_TOKEN`) and the bearer-header form of it, as for `bits cvmfs publish` |
 | `--arch ARCH` | The build's architecture, when its top-level package is noarch (otherwise the one most of its packages have) |
 | `--work-dir DIR` | Where fetched tarballs go (default: a temporary directory, removed afterwards) |
 | `--tmpl-prefix`, `--prefix-fallback`, `--platform`, `--install-dir`, `--user` | As for `bits cvmfs publish`; used both to see what is on CVMFS already and to publish |
@@ -2583,7 +2634,7 @@ Earlier names of these commands are listed in [Renamed and removed](RENAMED.md#c
 | `prune` vs `store gc` | persistent workDir vs shared S3 store | `prune` is local disk/age eviction; `store gc` is reachability GC of the S3 store |
 | `stats` vs `store stats` | local build logs vs S3 store | `stats` reports a monitored build; `store stats` summarises store usage |
 | `publish` vs `store upload` | CVMFS vs S3 store | `publish` puts a package on CVMFS; `store upload` writes a tarball to the S3 reuse store |
-| `publish` vs `cvmfs publish` | one local package vs a whole build | `bits publish` publishes one package (or a release view) from the local work dir; `bits cvmfs publish` publishes every package of a build manifest from its store tarballs (the CI publish pipeline) |
+| `publish` vs `cvmfs publish` | one local package vs a whole build | `bits publish` publishes one package from the local work dir (or writes a release view into a local tree that holds the deployed packages); `bits cvmfs publish` publishes every package of a build manifest from its store tarballs (the CI publish pipeline) |
 
 ---
 
@@ -2616,7 +2667,7 @@ sw/
 ├── TARS/                          ← content-addressed tarball store
 │   └── <arch>/
 │       ├── store/<h2>/<hash>/*.tar.gz
-│       ├── <package>/<tarball> -> ../../store/…   ← by-name symlinks
+│       ├── <package>/<tarball> -> ../../<arch>/store/<h2>/<hash>/<tarball>   ← by-name symlinks
 │       └── dist/, dist-direct/, dist-runtime/     ← dependency-set symlinks
 │
 ├── SOURCES/                       ← source checkouts and downloads
@@ -2630,15 +2681,22 @@ sw/
 │   ├── <arch>/
 │   └── <build_id>/<arch>/         ← reuse overlays (bits import)
 │
-├── VIEWS/<arch>/                  ← merged views (--view)
+├── .bits-view-cache/<arch>/       ← merged views built for --view (unused ones removed after $BITS_VIEW_TTL_DAYS days, default 7)
 │
 ├── MIRROR/                        ← git mirrors (--reference-sources)
+├── FETCH_CACHE/<arch>/<package>/<version>/   ← $BITS_FETCH_CACHE of a build
+├── PACKED/TARS/<arch>/store/<h2>/<hash>/<tarball>.sha256   ← tarballs packed on this host
+├── QUARANTINE/                    ← tarballs signed reuse refused (kept, never unpacked)
+├── wrapper-scripts/               ← put first on PATH during a build
+├── tmp/                           ← scratch of bits cvmfs publish
+├── .packages/<arch>/[<family>/]<package>/<version>   ← sentinels bits prune ages packages by
+├── .published/<arch>/<package>/<version>-<revision>   ← CVMFS publish markers (bits prune --retain)
 │
 ├── SPECS/                         ← generated build scripts
 │   └── <arch>/[<family>/]<package>/<version>-<revision>/
 │
 ├── MANIFESTS/                     ← build manifests (see §25)
-│   ├── bits-manifest-<timestamp>.json
+│   ├── bits-manifest-<package>-<timestamp>.json   ← <package>: the last one named on the command line
 │   └── bits-manifest-latest.json  ← symlink to most recent
 │
 └── STORE_CHECKSUMS/               ← integrity ledger (opt-in, see §21)
