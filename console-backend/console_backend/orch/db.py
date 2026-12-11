@@ -871,6 +871,12 @@ MIGRATIONS = [
         "ALTER TABLE chain_run_steps ADD COLUMN drift TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE chain_run_steps ADD COLUMN recorded_ms INTEGER NOT NULL DEFAULT 0",
     ],
+    # 45: a run that runs again what an earlier run ran (chain_runs.rerun), and who asked
+    # for each step's attempt (a retry's is who retried).
+    [
+        "ALTER TABLE chain_runs ADD COLUMN rerun_of INTEGER REFERENCES chain_runs(id)",
+        "ALTER TABLE chain_run_steps ADD COLUMN requested_by TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

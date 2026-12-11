@@ -48,7 +48,7 @@ class ChainRunsTest(unittest.TestCase):
     e = events.since(self.conn, 0, subject="chain:%d" % self.chain)[-1]
     self.assertEqual((e["kind"], e["actor"]["id"], e["payload"]),
                      ("chain.run_started", "carol", {"run": run["id"], "version": 1, "mode": "test",
-                                                     "overwrite": False, "trigger": "manual",
+                                                     "overwrite": False, "trigger": "manual", "rerun_of": None,
                                                      "for_communities": ["key4hep", "lcg"]}))
 
   def test_one_run_at_a_time(self):
@@ -207,7 +207,7 @@ class ReleaseTest(unittest.TestCase):
     self.assertEqual(problems[0], "LCG (lcg): cannot read its community's group_recipes: 'ui-config'")
 
   def test_gone(self):
-    self.assertEqual(chain_runs.release_check(self.conn, 999, None), (["no such chain"], {}))
+    self.assertEqual(chain_runs.release_check(self.conn, 999, None), (["no such chain or version"], {}))
     with db.transaction(self.conn):
       self.conn.execute("UPDATE schedules SET deleted_ms = 1 WHERE id = ?", (self.lcg,))
     self.assertEqual(self._check()[0], ["schedule %d is gone" % self.lcg])
@@ -781,6 +781,176 @@ class FireTest(unittest.TestCase):
     self.assertEqual(names[names.index("nightly_results") + 1], "chain_record")
     self.assertIn("chain_record", worker.COLLECTORS)
     self.assertNotIn("chain_record", [n for n, _ in worker.Worker(self.conn, config.Settings(env={})).steps])
+
+  def _finish_with_x86_failed(self, run):
+    self._step()
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="failed", failed_at="ROOT (build)")
+    self._set(self._run_of(run, "lcg", "aarch64-el9"), state="passed")
+    self._step()
+    self._set(self._run_of(run, "k4h", "aarch64-el9"), state="passed")
+    self._step()
+    self.assertEqual(chain_runs.get(self.conn, run["id"])["state"], "finished")
+
+  def test_retry_runs_the_failed_lane_again_from_its_failed_step(self):
+    run = self._chain()
+    self._finish_with_x86_failed(run)
+    got = chain_runs.retry(self.conn, run["id"], "dave")
+    self.assertEqual(got["state"], "running")
+    latest = {(r["step"], r["platform"]): (r["attempt"], r["state"]) for r in got["steps"]}
+    self.assertEqual(latest, {("lcg", "x86_64-el9"): (2, "waiting"), ("lcg", "aarch64-el9"): (1, "passed"),
+                              ("k4h", "x86_64-el9"): (2, "waiting"), ("k4h", "aarch64-el9"): (1, "passed")})
+    self.assertEqual(len(got["steps"]), 6)                     # the first attempts stay
+    self._step()                                               # lcg on x86_64 fires again
+    self._set(self._run_of_latest(run, "lcg", "x86_64-el9"), state="passed")
+    self._step()
+    self._set(self._run_of_latest(run, "k4h", "x86_64-el9"), state="passed")
+    self._step()
+    r = chain_runs.get(self.conn, run["id"])
+    self.assertEqual((r["state"], r["reason"]), ("finished", "4 passed"))
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.run_retried"][0]
+    self.assertEqual((e["actor"]["id"], e["payload"]["steps"], e["payload"]["cells"], e["payload"]["for_communities"]),
+                     ("dave", ["k4h", "lcg"], ["x86_64-el9"], ["key4hep", "lcg"]))
+
+  def _run_of_latest(self, run, step, platform):
+    rows = [r for r in chain_runs.get(self.conn, run["id"])["steps"] if (r["step"], r["platform"]) == (step, platform)]
+    return max(rows, key=lambda r: r["attempt"])["schedule_run_id"]
+
+  def test_retry_some_cells_of_a_downstream_failure(self):
+    run = self._chain()
+    self._step()
+    for c in ("x86_64-el9", "aarch64-el9"):
+      self._set(self._run_of(run, "lcg", c), state="passed")
+    self._step()
+    for c in ("x86_64-el9", "aarch64-el9"):
+      self._set(self._run_of(run, "k4h", c), state="failed")
+    self._step()
+    got = chain_runs.retry(self.conn, run["id"], "dave", cells=["aarch64-el9"])
+    self.assertEqual(sorted((r["step"], r["platform"], r["attempt"]) for r in got["steps"] if r["attempt"] == 2),
+                     [("k4h", "aarch64-el9", 2)])
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.run_retried"][0]["payload"]
+    self.assertEqual(e["for_communities"], ["key4hep"])
+    self._step()                                               # k4h fires again on aarch64
+    self._set(self._run_of_latest(run, "k4h", "aarch64-el9"), state="passed")
+    self._step()
+    finished = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.run_finished"]
+    self.assertEqual([f["payload"]["failed"] for f in finished], [2, 1])   # finished again
+
+  def test_the_record_pairs_an_attempt_with_what_it_built_on(self):
+    self.store = {}
+    run = self._chain("published")
+    t1, t2 = NOW, NOW + 3600 * 1000
+    chain_runs.step(self.conn, self.reader, "main", UTC, now=t1)
+    lcg = self._run_of(run, "lcg", "x86_64-el9")
+    self._build(lcg, "lcg-x", {"ROOT": "r1"})
+    self._set(lcg, state="failed")                             # published, then failed at CVMFS
+    chain_runs.step(self.conn, self.reader, "main", UTC, now=t1)
+    self._build(self._run_of(run, "k4h", "x86_64-el9"), "k4h-x", {"ROOT": "r1"})
+    chain_runs.step(self.conn, self.reader, "main", UTC, now=t1)
+    chain_runs.retry(self.conn, run["id"], "dave", cells=["x86_64-el9"])
+    chain_runs.step(self.conn, self.reader, "main", UTC, now=t2)
+    self._build(self._run_of_latest(run, "lcg", "x86_64-el9"), "lcg-x2", {"ROOT": "r2"})
+    chain_runs.record(self.conn, self._s3(), now=t2)
+    first = next(r for r in chain_runs.get(self.conn, run["id"])["steps"]
+                 if (r["step"], r["platform"], r["attempt"]) == ("k4h", "x86_64-el9", 1))
+    self.assertEqual(first["drift"], {"against": {"lcg": "lcg-x"}, "count": 0, "packages": []})
+
+  def test_rerun_and_retry_of_a_deleted_chain(self):
+    run = self._chain()
+    self._finish_with_x86_failed(run)
+    chains.delete(self.conn, run["chain_id"], "carol")
+    self.assertIsNone(chain_runs.rerun(self.conn, run["id"], "dave"))
+    self.assertIsNone(chain_runs.retry(self.conn, run["id"], "dave"))
+
+  def test_what_retry_refuses(self):
+    run = self._chain()
+    self._step()
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.retry(self.conn, run["id"], "dave")
+    self.assertIn("nothing failed to run again", str(e.exception))
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="failed")
+    self._step()
+    with self.assertRaises(chains.Invalid):
+      chain_runs.retry(self.conn, run["id"], "dave", cells=["nope"])
+    chain_runs.retry(self.conn, run["id"], "dave", cells=["x86_64-el9"])      # while it runs: allowed
+    self.assertIsNone(chain_runs.retry(self.conn, 999, "dave"))
+
+  def test_a_finished_run_reopens_only_when_its_chain_is_free(self):
+    run = self._chain()
+    self._finish_with_x86_failed(run)
+    other = chain_runs.start(self.conn, run["chain_id"], "carol")
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.retry(self.conn, run["id"], "dave")
+    self.assertIn("run %d of this chain is still running" % other["id"], str(e.exception))
+
+  def _retry_check(self, run, cells=None):
+    return chain_runs.retry_check(self.conn, run["id"], lambda s: "r", cells, get_tag=lambda u, n: "t",
+                                  get_head=lambda u, n: "")
+
+  def test_a_release_retry_is_checked_for_what_it_builds(self):
+    run = self._chain(mode="release")
+    self._finish_with_x86_failed(run)
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.retry(self.conn, run["id"], "dave")
+    self.assertIn("was not checked for release", str(e.exception))
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE approvals SET runs_left = 1")         # one build of each left
+    problems, checked = self._retry_check(run)
+    self.assertEqual(problems, [])
+    got = chain_runs.retry(self.conn, run["id"], "dave", checked=checked)
+    self.assertEqual((got["state"], got["reason"], got["finished_ms"]), ("running", "", 0))
+
+  def test_a_retried_release_step_fires_on_its_own_content(self):
+    run = self._chain(mode="release")
+    self._step()
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="passed")
+    self._step()                                               # k4h on x86 fires, aarch64 waits
+    self._set(self._run_of(run, "k4h", "x86_64-el9"), state="failed")
+    self._step()
+    s = sch.get(self.conn, self.k4h)
+    p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "02:00",
+         "publish": True, "certify": True, "cvmfs": True, "version": "2.0"}
+    s = sch.update(self.conn, self.k4h, sch.check(p, "Key4hep"), "carol", s["revision"])
+    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], s["certify_groups"],
+                             "alice", 9, 30, {"id": "x"}, b"\0" * 16)
+    chain_runs.retry(self.conn, run["id"], "dave", checked=self._retry_check(run)[1])
+    self._set(self._run_of(run, "lcg", "aarch64-el9"), state="passed")
+    self._step()                                               # both k4h rows ready together
+    rows = {r["platform"]: (r["attempt"], r["state"], r["reason"])
+            for r in chain_runs.get(self.conn, run["id"])["steps"] if r["step"] == "k4h" and r["attempt"] ==
+            max(x["attempt"] for x in chain_runs.get(self.conn, run["id"])["steps"]
+                if (x["step"], x["platform"]) == ("k4h", r["platform"]))}
+    self.assertEqual(rows, {"x86_64-el9": (2, "fired", ""),
+                            "aarch64-el9": (1, "not_run", "its schedule changed since the run started")})
+    fired = [e for e in events.since(self.conn, 0) if e["kind"] == "schedule.fired"][-1]
+    self.assertEqual(fired["payload"]["requested_by"], "dave")      # who retried
+
+  def test_rerun_runs_the_same_version_again(self):
+    run = self._chain()
+    self._finish_with_x86_failed(run)
+    chains.save(self.conn, run["chain_id"], [{"name": "lcg", "schedule": self.lcg}], "carol", based_on=1)
+    again = chain_runs.rerun(self.conn, run["id"], "dave")
+    self.assertEqual((again["version"], again["mode"], again["rerun_of"], len(again["steps"])),
+                     (1, "test", run["id"], 4))
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.run_started"][-1]
+    self.assertEqual((e["payload"]["version"], e["payload"]["rerun_of"]), (1, run["id"]))
+    self.assertIsNone(chain_runs.rerun(self.conn, 999, "dave"))
+
+  def test_a_release_rerun_is_checked_and_may_overwrite(self):
+    run = self._chain(mode="release")
+    self._finish_with_x86_failed(run)
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.rerun(self.conn, run["id"], "dave")
+    self.assertIn("was not checked for release", str(e.exception))
+    checked = chain_runs.release_check(self.conn, run["chain_id"], lambda s: "r", True, lambda u, n: "t",
+                                       lambda u, n: "", version=run["version"])[1]
+    again = chain_runs.rerun(self.conn, run["id"], "dave", overwrite=True, checked=checked)
+    self.assertEqual((again["mode"], again["overwrite"]), ("release", True))
+
+  def test_a_test_rerun_cannot_overwrite(self):
+    run = self._chain()
+    self._finish_with_x86_failed(run)
+    with self.assertRaises(chains.Invalid):
+      chain_runs.rerun(self.conn, run["id"], "dave", overwrite=True)
 
   def test_the_worker_fires_chains_after_the_nights(self):
     w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"}))
