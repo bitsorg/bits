@@ -118,6 +118,8 @@ class ChainsApiTest(unittest.TestCase):
     self.assertEqual(self._do("PUT", u + "/time", {"days": 1, "time": "3"}).status_code, 400)
     ch = self._ok("PUT", u + "/watch", {"watch": "https://x.org/y@main", "mode": "test"})
     self.assertEqual((ch["watch"], ch["watch_by"]), ("https://x.org/y@main", "carol"))
+    watches.read(self.conn, every_s=0, get_head=lambda u, n: "a" * 40)
+    self.assertEqual([(w["repo"], w["sha"]) for w in self._ok("GET", u)["watching"]], [("https://x.org/y", "a" * 40)])
     self.assertEqual(self._do("PUT", u + "/watch", {"watch": "y@main", "mode": "test"}).status_code, 400)
     self.assertEqual(self._do("PUT", "/ops/chains/99/watch", {"watch": "", "mode": "test"}).status_code, 404)
 

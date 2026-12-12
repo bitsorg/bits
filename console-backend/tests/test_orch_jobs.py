@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
-from console_backend.orch import db, jobs as sch, schedules
+from console_backend.orch import chains, db, jobs as sch, schedules
 from bearer_sessions import BearerSessions
 
 ZURICH = ZoneInfo("Europe/Zurich")
@@ -200,6 +200,61 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(flat(b), {"days": 127, "time": "02:00", "nightly": False, "watch": "https://x.org/z@dev",
                                    "on_commit": "", "publish_days": 0, "publish_time": ""})
         self.assertIsNone(sch.get(conn, gone))
+
+    def test_migration_51_makes_a_pipeline_s_time_and_branches_schedules(self):
+        conn = self._at(50)
+        with db.transaction(conn):
+            j = conn.execute("INSERT INTO jobs (community, community_dir, name, package, platforms, content_sha256,"
+                             " created_by, created_ms, updated_by, updated_ms) VALUES ('lcg', 'LCG', 'n', 'ROOT',"
+                             " '[\"x86_64-el9\"]', 'h', 'a', 0, 'a', 0)").lastrowid
+            js = conn.execute("INSERT INTO schedules (job_id, kind, days, time, created_by, created_ms, updated_by,"
+                              " updated_ms) VALUES (?, 'nightly', 127, '02:00', 'a', 0, 'a', 0)", (j,)).lastrowid
+            conn.execute("INSERT INTO schedule_runs (job_id, schedule_id, night, platform, attempt, state,"
+                         " content_sha256, created_ms, updated_ms) VALUES (?, ?, '2026-12-01', 'x86_64-el9', 1,"
+                         " 'passed', 'h', 0, 0)", (j, js))
+            jc = conn.execute("INSERT INTO schedules (job_id, kind, watch, created_by, created_ms, updated_by,"
+                              " updated_ms) VALUES (?, 'ci', 'https://x.org/y@main', 'a', 0, 'a', 0)", (j,)).lastrowid
+            conn.execute("INSERT INTO schedule_watches (schedule_id, repo, branch, sha, built_sha, changed_ms)"
+                         " VALUES (?, 'https://x.org/y', 'main', 'j', 'j', 1)", (jc,))
+            ins = ("INSERT INTO chains (name, created_by, created_ms, deleted_ms, days, time, mode, time_by,"
+                   " last_fired_ms, watch, watch_by, watch_mode) VALUES (?, 'c', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            a = conn.execute(ins, ("A", 0, 31, "03:00", "release", "erin", 5, "https://x.org/y@main", "frank",
+                                   "test")).lastrowid
+            b = conn.execute(ins, ("B", 0, 0, "", "test", "", 0, "", "", "test")).lastrowid
+            gone = conn.execute(ins, ("C", 9, 127, "01:00", "test", "erin", 0, "https://x.org/z@dev", "erin",
+                                      "test")).lastrowid
+            conn.execute("INSERT INTO chain_watches (chain_id, repo, branch, sha, built_sha, changed_ms, moved_ms)"
+                         " VALUES (?, 'https://x.org/y', 'main', 's', 'b', 1, 2)", (a,))
+            conn.execute("INSERT INTO chain_watches (chain_id, repo, branch, sha, built_sha, changed_ms)"
+                         " VALUES (?, 'https://x.org/z', 'dev', 'g', 'g', 1)", (gone,))
+            conn.execute("INSERT INTO kv (key, value) VALUES ('chain_watches.checked_ms', '1')")
+        self._migrate(conn, 51)
+        got = [tuple(r) for r in conn.execute("SELECT id, job_id, chain_id, kind, days, time, watch, mode, set_by,"
+                                              " enabled, last_fired_ms FROM schedules ORDER BY id")]
+        self.assertEqual(got[:2], [(js, j, None, "nightly", 127, "02:00", "", "", "", 1, 0),   # a job's: ids kept
+                                   (jc, j, None, "ci", 0, "", "https://x.org/y@main", "", "", 1, 0)])
+        self.assertEqual(got[2:], [(jc + 1, None, a, "nightly", 31, "03:00", "", "release", "erin", 1, 5),
+                                   (jc + 2, None, a, "ci", 0, "", "https://x.org/y@main", "test", "frank", 1, 0)])
+        self.assertEqual([tuple(r) for r in conn.execute("SELECT * FROM schedule_watches ORDER BY schedule_id")],
+                         [(jc, "https://x.org/y", "main", "j", "j", 1, 0),
+                          (jc + 2, "https://x.org/y", "main", "s", "b", 1, 2)])      # a deleted chain's: gone
+        self.assertEqual([r[0] for r in conn.execute("SELECT updated_by FROM schedules WHERE chain_id = ? ORDER BY id",
+                                                     (a,))], ["erin", "frank"])
+        self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM kv WHERE key LIKE 'chain_watches%'").fetchone()[0], 0)
+        self.assertIsNone(conn.execute("SELECT name FROM sqlite_master WHERE name = 'chain_watches'").fetchone())
+        with self.assertRaises(sqlite3.IntegrityError):                # a job's or a pipeline's, not both
+            conn.execute("INSERT INTO schedules (job_id, chain_id, kind, created_by, created_ms, updated_by,"
+                         " updated_ms) VALUES (?, ?, 'ci', 'a', 0, 'a', 0)", (j, a))
+        db.migrate(conn)
+        flat = lambda c: {k: chains.get(conn, c)[k] for k in ("days", "time", "mode", "time_by",  # noqa: E731
+                                                               "last_fired_ms", "watch", "watch_mode", "watch_by")}
+        self.assertEqual(flat(a), {"days": 31, "time": "03:00", "mode": "release", "time_by": "erin",
+                                   "last_fired_ms": 5, "watch": "https://x.org/y@main", "watch_mode": "test",
+                                   "watch_by": "frank"})
+        self.assertEqual(flat(b), {"days": 0, "time": "", "mode": "test", "time_by": "", "last_fired_ms": 0,
+                                   "watch": "", "watch_mode": "test", "watch_by": ""})
+        self.assertIsNone(chains.get(conn, gone))
 
     def test_variants_are_defaults_chains_and_count_in_the_hash_only_when_there(self):
         s = sch.check(_p(variants=["gcc15::opt", "clang::opt"]), "lcg")

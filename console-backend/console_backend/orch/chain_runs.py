@@ -528,30 +528,32 @@ class _Starter:
       raise RuntimeError("chains not started yet, their configuration or tags unread: %s" % "; ".join(self.unread))
 
 
-def _time_claim(ch, now):
-  """Chain *ch*'s time, as read with its whole setting (mode, admin): taken once."""
-  seen = tuple(ch[k] for k in ("last_fired_ms", "days", "time", "mode", "time_by"))
-  return _Claim([("SELECT 1 FROM chains WHERE id = ? AND last_fired_ms = ?", (ch["id"], ch["last_fired_ms"]))],
-                [("UPDATE chains SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ? AND days = ? AND"
-                  " time = ? AND mode = ? AND time_by = ?", (now, ch["id"]) + seen)])
+def _time_claim(w, now):
+  """A pipeline's time schedule *w*, as read with its whole setting (mode, admin): taken once."""
+  seen = tuple(w[k] for k in ("last_fired_ms", "days", "time", "mode", "set_by"))
+  return _Claim([("SELECT 1 FROM schedules WHERE id = ? AND last_fired_ms = ? AND deleted_ms = 0",
+                  (w["id"], w["last_fired_ms"]))],
+                [("UPDATE schedules SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ? AND days = ? AND"
+                  " time = ? AND mode = ? AND set_by = ? AND enabled = 1 AND deleted_ms = 0", (now, w["id"]) + seen)])
 
 
 def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=None):
-  """Start each chain whose time came since it last did, as by the admin who set its
-  time; one missed for longer than nightlies.GRACE_MS, or that cannot start, is a
-  chain.not_started event. Returns how many started; *starter*'s done() says what was unread."""
+  """Start each chain whose time schedule came since it last did, as by the admin who
+  set it, in its mode; one missed for longer than nightlies.GRACE_MS, or that cannot
+  start, is a chain.not_started event. Returns how many started; *starter*'s done()
+  says what was unread."""
   now, started, own = now or db.now_ms(), 0, starter is None
   starter = starter or _Starter(reader, ref, get_tag or watches.tag, get_head or watches.head)
-  for ch in chains.listing(conn):
-    occ = schedules.occurrences(ch, ch["last_fired_ms"], now, tz) if ch["days"] else []
-    if not occ:
+  for w in schedules.firing(conn, ("nightly",), owner="chain"):
+    ch, occ = chains.get(conn, w["chain_id"]), schedules.occurrences(w, w["last_fired_ms"], now, tz)
+    if ch is None or not occ:
       continue
-    at, claim = occ[-1][1], _time_claim(ch, now)
-    key, what = "chain:%d:%d" % (ch["id"], at), {"trigger": "time", "mode": ch["mode"], "at_ms": at}
+    at, claim = occ[-1][1], _time_claim(w, now)
+    key, what = "chain:%d:%d" % (ch["id"], at), {"trigger": "time", "mode": w["mode"], "at_ms": at}
     if now - at > nightlies.GRACE_MS:
       _not_started(conn, ch, claim, key, what, "not started in time: the orchestrator was not running, or the"
                                                " console's configuration or the tags could not be read", now)
-    elif starter.start(conn, ch, ch["time_by"], claim, key, what, now):
+    elif starter.start(conn, ch, w["set_by"], claim, key, what, now):
       started += 1
   if own:
     starter.done()
@@ -560,119 +562,48 @@ def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=
 
 # --- by the branches a chain follows -----------------------------------------------
 
-_CHECKED, _FAILED = "chain_watches.checked_ms", "chain_watches.failed"
+def _moved(conn, w, now):
+  """{repo@branch: (sha, moved)} of a pipeline's CI schedule *w* once a branch moved and
+  they held still (watches.settled), else None."""
+  rows = watches.settled(conn, w, now)
+  return None if rows is None else {"%s@%s" % (r["repo"], r["branch"]): (r["sha"], r["sha"] != r["built_sha"])
+                                    for r in rows}
 
 
-def _kv(conn, key):
-  r = conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
-  return r["value"] if r else None
-
-
-def read_heads(conn, now=None, every_s=120, get_head=None):
-  """Read the heads of the branches every chain follows, at most every *every_s*, as
-  watches.read does for schedules: a branch first seen is not built, only a move.
-  Returns how many heads moved; WatchError after the others when some could not be read."""
-  now, get_head = now or db.now_ms(), get_head or watches.head
-  last = _kv(conn, _CHECKED)
-  if last is not None and now - int(last) < every_s * 1000:
-    if _kv(conn, _FAILED):                         # a step failing until the next read
-      raise watches.WatchError(_kv(conn, _FAILED))
-    return 0
-  want = {ch["id"]: [tuple(w.rsplit("@", 1)) for w in ch["watch"].split(";")]
-          for ch in chains.listing(conn) if ch["watch"]}
-  seen, failed, bad, moved, until = {}, [], set(), 0, time.monotonic() + watches._PASS_S
-  for w in sorted({w for ws in want.values() for w in ws}):
-    seen[w] = None                                 # not read now: as it was
-    if w[0] in bad or time.monotonic() > until:
-      continue
-    try:
-      seen[w] = get_head(*w)
-    except Exception as e:                         # anything: the other repositories are read
-      bad.add(w[0])
-      failed.append(str(e) if isinstance(e, watches.WatchError) else "%s: %r" % (w[0], e))
-  if time.monotonic() > until:
-    failed.append("not all branches chains follow read in %ds: the rest on the next read" % watches._PASS_S)
-  with db.transaction(conn):
-    conn.execute("DELETE FROM chain_watches WHERE chain_id NOT IN (%s)" % ",".join("?" * len(want)), tuple(want))
-    for cid, ws in want.items():
-      have = {(r["repo"], r["branch"]): r for r in conn.execute("SELECT * FROM chain_watches WHERE chain_id = ?",
-                                                                (cid,))}
-      for w in set(have) - set(ws):
-        conn.execute("DELETE FROM chain_watches WHERE chain_id = ? AND repo = ? AND branch = ?", (cid,) + w)
-      for w in ws:
-        sha, old = seen[w], have.get(w)
-        if sha is None or (old is not None and old["sha"] == sha):
-          continue
-        if old is None:                            # first seen: its head counts as built
-          conn.execute("INSERT INTO chain_watches (chain_id, repo, branch, sha, built_sha, changed_ms)"
-                       " VALUES (?, ?, ?, ?, ?, ?)", (cid,) + w + (sha, sha, now))
-          continue
-        moved += 1
-        again = not old["sha"]                     # gone and back: seen again, not built
-        since = old["moved_ms"] if old["sha"] != old["built_sha"] and old["moved_ms"] else now
-        conn.execute("UPDATE chain_watches SET sha = ?, built_sha = ?, changed_ms = ?, moved_ms = ?"
-                     " WHERE chain_id = ? AND repo = ? AND branch = ?",
-                     (sha, sha if again else old["built_sha"], now, since, cid) + w)
-    for k, v in ((_CHECKED, str(now)), (_FAILED, "; ".join(failed[:5]))):
-      conn.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE"
-                   " SET value = excluded.value", (k, v))
-  if failed:
-    raise watches.WatchError("; ".join(failed[:5]))
-  return moved
-
-
-def heads(conn, cid):
-  """What a chain follows, as last read: [{repo, branch, sha, built_sha, changed_ms}]."""
-  return [{k: r[k] for k in ("repo", "branch", "sha", "built_sha", "changed_ms")} for r in conn.execute(
-      "SELECT * FROM chain_watches WHERE chain_id = ? ORDER BY repo, branch", (int(cid),))]
-
-
-def _moved(conn, ch, now):
-  """{repo@branch: (sha, moved)} of chain *ch*'s branches when one moved and they held
-  still (watches.SETTLE_MS, or watches.MAX_WAIT_MS of moving), else None."""
-  want = {tuple(w.rsplit("@", 1)) for w in ch["watch"].split(";") if w}
-  rows = [r for r in conn.execute("SELECT * FROM chain_watches WHERE chain_id = ?", (ch["id"],))
-          if (r["repo"], r["branch"]) in want and r["sha"]]
-  moved = [r for r in rows if r["sha"] != r["built_sha"]]
-  if not moved or (any(now - r["changed_ms"] < watches.SETTLE_MS for r in moved)
-                   and now - min(r["moved_ms"] for r in moved) < watches.MAX_WAIT_MS):
-    return None
-  return {"%s@%s" % (r["repo"], r["branch"]): (r["sha"], r["sha"] != r["built_sha"]) for r in rows}
-
-
-def _watch_claim(ch, heads):
-  """Chain *ch*'s *heads* (_moved), as read with its list, admin and mode: taken once,
-  each branch then built at its head (a moved one not yet)."""
-  setting = ("SELECT 1 FROM chains WHERE id = ? AND watch = ? AND watch_by = ? AND watch_mode = ?",
-             (ch["id"], ch["watch"], ch["watch_by"], ch["watch_mode"]))
-  rows = [((ch["id"],) + tuple(w.rsplit("@", 1)) + (sha,), moved) for w, (sha, moved) in sorted(heads.items())]
-  return _Claim([setting] + [("SELECT 1 FROM chain_watches WHERE chain_id = ? AND repo = ? AND branch = ?"
+def _watch_claim(w, heads):
+  """A pipeline's CI schedule *w*'s *heads* (repo@branch: (sha, moved)), as read with its
+  list, admin and mode: taken once, each branch then built at its head."""
+  setting = ("SELECT 1 FROM schedules WHERE id = ? AND watch = ? AND set_by = ? AND mode = ? AND enabled = 1"
+             " AND deleted_ms = 0", (w["id"], w["watch"], w["set_by"], w["mode"]))
+  rows = [((w["id"],) + tuple(b.rsplit("@", 1)) + (sha,), moved) for b, (sha, moved) in sorted(heads.items())]
+  return _Claim([setting] + [("SELECT 1 FROM schedule_watches WHERE schedule_id = ? AND repo = ? AND branch = ?"
                               " AND sha = ?" + (" AND built_sha != sha" if moved else ""), r) for r, moved in rows],
-                [("UPDATE chain_watches SET built_sha = sha, moved_ms = 0 WHERE chain_id = ? AND repo = ? AND"
+                [("UPDATE schedule_watches SET built_sha = sha, moved_ms = 0 WHERE schedule_id = ? AND repo = ? AND"
                   " branch = ? AND sha = ?", r) for r, _m in rows])
 
 
 def watched(conn, reader, ref, now=None, every_s=120, get_head=None, get_tag=None, starter=None):
-  """Read the branches chains follow, then start each chain whose branches moved, as by
-  the admin who set its list, once the run going on (if any) ended. One that cannot start
-  is a chain.not_started event and failure. Returns how many started."""
+  """Read the branches followed (watches.read), then start each chain whose CI schedule's
+  branches moved and held still, as by the admin who set it, in its mode, once the run
+  going on (if any) ended. One that cannot start is a chain.not_started event and failure.
+  Returns how many started."""
   now, errors, started = now or db.now_ms(), [], 0
   try:
-    read_heads(conn, now, every_s, get_head)
+    watches.read(conn, now, every_s, get_head or watches.head)
   except watches.WatchError as e:
     errors.append(str(e))                          # start on what was read; say so after
   own = starter is None
   starter = starter or _Starter(reader, ref, get_tag or watches.tag, get_head or watches.head)
-  for ch in chains.listing(conn):
-    heads = _moved(conn, ch, now) if ch["watch"] else None
-    if heads is None or conn.execute("SELECT 1 FROM chain_runs WHERE chain_id = ? AND state = ?",
-                                     (ch["id"], RUNNING)).fetchone():
+  for w in schedules.firing(conn, ("ci",), owner="chain"):
+    ch, heads = chains.get(conn, w["chain_id"]), _moved(conn, w, now)
+    if ch is None or heads is None or conn.execute("SELECT 1 FROM chain_runs WHERE chain_id = ? AND state = ?",
+                                                   (ch["id"], RUNNING)).fetchone():
       continue                                     # still moving, or after the run going on
-    claim, shas = _watch_claim(ch, heads), {w: sha for w, (sha, _m) in heads.items()}
+    claim, shas = _watch_claim(w, heads), {b: sha for b, (sha, _m) in heads.items()}
     text = json.dumps(shas, sort_keys=True)
     key = "chain-watch:%d:%s" % (ch["id"], hashlib.sha256(text.encode()).hexdigest()[:16])
-    if starter.start(conn, ch, ch["watch_by"], claim, key, {"trigger": "watch", "mode": ch["watch_mode"],
-                                                            "heads": shas}, now, text, wait_busy=True):
+    if starter.start(conn, ch, w["set_by"], claim, key, {"trigger": "watch", "mode": w["mode"],
+                                                         "heads": shas}, now, text, wait_busy=True):
       started += 1
   try:
     if own:

@@ -975,6 +975,57 @@ MIGRATIONS = [
         "ALTER TABLE jobs DROP COLUMN last_fired_ms",
         "ALTER TABLE jobs DROP COLUMN last_published_ms",
     ],
+    # 51: a pipeline's (chain's) time and the branches it follows are schedules too,
+    # each with its mode and who set it (its runs go as them); their heads move to
+    # schedule_watches. The table is rebuilt, its rows and ids kept.
+    [
+        "PRAGMA defer_foreign_keys = ON",
+        "CREATE TABLE schedules_50 AS SELECT * FROM schedules",
+        "DROP TABLE schedules",
+        """CREATE TABLE schedules (
+            id             INTEGER PRIMARY KEY,
+            job_id         INTEGER REFERENCES jobs(id),
+            chain_id       INTEGER REFERENCES chains(id),
+            kind           TEXT NOT NULL,
+            days           INTEGER NOT NULL DEFAULT 0,
+            time           TEXT NOT NULL DEFAULT '',
+            watch          TEXT NOT NULL DEFAULT '',
+            mode           TEXT NOT NULL DEFAULT '',
+            set_by         TEXT NOT NULL DEFAULT '',
+            enabled        INTEGER NOT NULL DEFAULT 1,
+            last_fired_ms  INTEGER NOT NULL DEFAULT 0,
+            created_by     TEXT NOT NULL,
+            created_ms     INTEGER NOT NULL,
+            updated_by     TEXT NOT NULL,
+            updated_ms     INTEGER NOT NULL,
+            deleted_ms     INTEGER NOT NULL DEFAULT 0,
+            CHECK ((job_id IS NULL) != (chain_id IS NULL))
+        )""",
+        "INSERT INTO schedules (id, job_id, kind, days, time, watch, enabled, last_fired_ms, created_by, created_ms,"
+        " updated_by, updated_ms, deleted_ms) SELECT id, job_id, kind, days, time, watch, enabled, last_fired_ms,"
+        " created_by, created_ms, updated_by, updated_ms, deleted_ms FROM schedules_50",
+        "DROP TABLE schedules_50",
+        "CREATE INDEX schedules_job ON schedules (job_id)",
+        "CREATE INDEX schedules_chain ON schedules (chain_id)",
+        "INSERT INTO schedules (chain_id, kind, days, time, mode, set_by, last_fired_ms, created_by, created_ms,"
+        " updated_by, updated_ms) SELECT id, 'nightly', days, time, mode, time_by, last_fired_ms, created_by,"
+        " created_ms, time_by, created_ms FROM chains WHERE deleted_ms = 0 AND days != 0",
+        "INSERT INTO schedules (chain_id, kind, watch, mode, set_by, created_by, created_ms, updated_by, updated_ms)"
+        " SELECT id, 'ci', watch, watch_mode, watch_by, created_by, created_ms, watch_by, created_ms FROM chains"
+        " WHERE deleted_ms = 0 AND watch != ''",
+        "INSERT INTO schedule_watches SELECT s.id, w.repo, w.branch, w.sha, w.built_sha, w.changed_ms, w.moved_ms"
+        " FROM chain_watches w JOIN schedules s ON s.chain_id = w.chain_id AND s.kind = 'ci'",
+        "DROP TABLE chain_watches",
+        "DELETE FROM kv WHERE key IN ('chain_watches.checked_ms', 'chain_watches.failed')",
+        "ALTER TABLE chains DROP COLUMN days",
+        "ALTER TABLE chains DROP COLUMN time",
+        "ALTER TABLE chains DROP COLUMN mode",
+        "ALTER TABLE chains DROP COLUMN time_by",
+        "ALTER TABLE chains DROP COLUMN last_fired_ms",
+        "ALTER TABLE chains DROP COLUMN watch",
+        "ALTER TABLE chains DROP COLUMN watch_by",
+        "ALTER TABLE chains DROP COLUMN watch_mode",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

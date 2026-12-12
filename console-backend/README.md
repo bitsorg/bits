@@ -520,7 +520,10 @@ When a job runs are its schedules (`orch/schedules.py`, migration 50): nightly
 each, every one firing on its own and named on the runs it fired
 (`schedule_runs.schedule_id`). The API still shows and takes one of each kind as
 the job's own fields (`days`, `time`, `nightly`, `watch`, `on_commit`, `publish_days`,
-`publish_time`); `enabled` pauses the job as a whole.
+`publish_time`); `enabled` pauses the job as a whole. A pipeline's (chain's) time and
+the branches it follows are schedules too (migration 51), each with its mode and who
+set it; the chains API still shows one of each as its own fields. Their branches are
+read with the jobs' (`watches.read`), so a branch that cannot be read is said by both steps.
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the

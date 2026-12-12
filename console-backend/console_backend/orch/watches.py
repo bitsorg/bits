@@ -190,7 +190,7 @@ def read(conn, now=None, every_s=120, get_head=head):
     return 0
   seen, failed, changed, want, bad = {}, [], 0, {}, set()
   until = time.monotonic() + _PASS_S
-  for s in schedules.firing(conn, ("ci",)):
+  for s in schedules.firing(conn, ("ci",), owner=None):     # the jobs' and the pipelines'
     want[s["id"]] = (s, schedules.branches(s))
   for _s, ws in want.values():
     for w in ws:
@@ -229,7 +229,8 @@ def read(conn, now=None, every_s=120, get_head=head):
         conn.execute("UPDATE schedule_watches SET sha = ?, built_sha = ?, changed_ms = ?, moved_ms = ?"
                      " WHERE schedule_id = ? AND repo = ? AND branch = ?",
                      (sha, sha if again else old["built_sha"], now, moved, sid) + w)
-        events.append(conn, "schedule.head_moved", nightlies.subject(s["job_id"]), events.WORKER,
+        events.append(conn, "schedule.head_moved", nightlies.subject(s["job_id"]) if s["job_id"]
+                      else "chain:%d" % s["chain_id"], events.WORKER,
                       {"repo": w[0], "branch": w[1], "from": old["sha"], "to": sha, "schedule": sid})
     for k, v in ((_CHECKED, str(now)), (_FAILED, "; ".join(failed[:5]))):
       conn.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE"
@@ -239,18 +240,25 @@ def read(conn, now=None, every_s=120, get_head=head):
   return changed
 
 
-def ready(conn, s, now):
-  """The heads to build (JSON) when CI schedule *s* should fire a commit run of its
-  job now, else None."""
+def settled(conn, s, now):
+  """CI schedule *s*'s heads (rows) once one moved and they held still (SETTLE_MS, or
+  MAX_WAIT_MS of moving), else None."""
   want = set(schedules.branches(s))
   rows = [r for r in conn.execute("SELECT * FROM schedule_watches WHERE schedule_id = ?", (s["id"],))
           if (r["repo"], r["branch"]) in want and r["sha"]]     # a branch gone holds nothing
   moved = [r for r in rows if r["sha"] != r["built_sha"]]
-  if not moved:
+  if not moved or (any(now - r["changed_ms"] < SETTLE_MS for r in moved)
+                   and now - min(r["moved_ms"] for r in moved) < MAX_WAIT_MS):
+    return None                                   # none moved, or still moving
+  return rows
+
+
+def ready(conn, s, now):
+  """The heads to build (JSON) when CI schedule *s* should fire a commit run of its
+  job now, else None."""
+  rows = settled(conn, s, now)
+  if rows is None:
     return None
-  if (any(now - r["changed_ms"] < SETTLE_MS for r in moved)
-          and now - min(r["moved_ms"] for r in moved) < MAX_WAIT_MS):
-    return None                                   # still moving
   if conn.execute("SELECT 1 FROM schedule_runs WHERE job_id = ? AND fired_by = ?"
                   " AND state IN ('queued', 'running') LIMIT 1", (s["job_id"], "commit")).fetchone():
     return None                                   # one goes on: after it
@@ -294,8 +302,9 @@ def step(conn, reader, ref, tz, now=None, every_s=120, get_head=head):
   return fired
 
 
-def heads(conn, job_id):
-  """What a job's CI schedules follow, as last read: [{repo, branch, sha, built_sha, changed_ms}]."""
+def heads(conn, oid, owner="job"):
+  """What a job's (*owner* chain: a pipeline's) CI schedules follow, as last read:
+  [{repo, branch, sha, built_sha, changed_ms}]."""
   return [{k: r[k] for k in ("repo", "branch", "sha", "built_sha", "changed_ms")} for r in conn.execute(
-      "SELECT w.* FROM schedule_watches w JOIN schedules s ON s.id = w.schedule_id WHERE s.job_id = ?"
-      " AND s.deleted_ms = 0 ORDER BY w.repo, w.branch", (int(job_id),))]
+      "SELECT w.* FROM schedule_watches w JOIN schedules s ON s.id = w.schedule_id WHERE s.%s_id = ?"
+      " AND s.deleted_ms = 0 ORDER BY w.repo, w.branch" % ("chain" if owner == "chain" else "job"), (int(oid),))]

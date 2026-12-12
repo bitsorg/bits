@@ -1859,9 +1859,10 @@ def _chain_out(conn, ch, tz, now):
   """A chain as the API shows it: also the communities it acts for, its next time, the
   heads of the branches it follows, its running run and its last run."""
   out = {k: v for k, v in ch.items() if k != "deleted_ms"}
-  found = schedules.occurrences(ch, now, now + 8 * 86400 * 1000, tz)
+  times = [schedules.next_ms(w, now, tz) for w in schedules.of_chain(conn, ch["id"])
+           if w["kind"] == "nightly" and w["enabled"]]
   out.update(for_communities=chains.communities(conn, ch["latest"]["steps"]),
-             next_run_ms=found[0][1] if found else None, watching=chain_runs.heads(conn, ch["id"]),
+             next_run_ms=min((t for t in times if t), default=None), watching=watches.heads(conn, ch["id"], "chain"),
              running=chain_runs.running(conn, ch["id"]),
              last_run=next(iter(chain_runs.listing(conn, ch["id"], 1)), None))
   return out

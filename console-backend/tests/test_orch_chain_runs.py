@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from console_backend import config
 from console_backend.orch import (approvals, chain_runs, chains, db, events, failures, nightlies,
-                                   jobs as sch, watches, worker)
+                                   jobs as sch, schedules, watches, worker)
 from test_orch_chains import _schedule
 from test_orch_nightlies import COMMUNITY, Reader
 
@@ -961,8 +961,11 @@ class FireTest(unittest.TestCase):
         {"name": "k4h", "schedule": self.k4h, "after": [{"step": "lcg", "when": "succeeded"}]}], "carol")["id"]
     chains.set_time(self.conn, cid, days, time, mode, "erin")
     with db.transaction(self.conn):
-      self.conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ?", (last, cid))
+      self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE chain_id = ?", (last, cid))
     return cid
+
+  def _of(self, cid, kind):
+    return [w for w in schedules.of_chain(self.conn, cid) if w["kind"] == kind][0]
 
   def _time(self, now=NOW, **kw):
     return chain_runs.timed(self.conn, self.reader, "main", UTC, now=now, **kw)
@@ -988,11 +991,12 @@ class FireTest(unittest.TestCase):
         chains.set_time(self.conn, cid, user="erin", **bad)
     ch = chains.set_time(self.conn, cid, 3, "02:00", "release", "erin")
     self.assertEqual((ch["days"], ch["time"], ch["mode"], ch["time_by"]), (3, "02:00", "release", "erin"))
-    ch = chains.set_time(self.conn, cid, 0, "02:00", "test", "frank")
-    self.assertEqual((ch["days"], ch["time"], ch["time_by"]), (0, "", ""))
+    ch = chains.set_time(self.conn, cid, 0, "02:00", "release", "frank")
+    self.assertEqual((ch["days"], ch["time"], ch["time_by"], ch["mode"]), (0, "", "", "test"))
     e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.time_set"][-1]
     self.assertEqual((e["payload"]["before"]["days"], e["payload"]["after"]["days"], e["payload"]["for_communities"]),
                      (3, 0, ["lcg"]))
+    self.assertEqual(e["payload"]["after"]["mode"], ch["mode"])        # what is kept: no time, no mode
     self.assertIsNone(chains.set_time(self.conn, 999, 0, "", "test", "erin"))
 
   def test_a_time_set_now_does_not_run_what_went_by(self):
@@ -1023,17 +1027,17 @@ class FireTest(unittest.TestCase):
 
   def test_a_time_changed_meanwhile_is_not_reported_missed(self):
     cid = self._timed()
-    ch = chains.get(self.conn, cid)
+    ch, w = chains.get(self.conn, cid), self._of(cid, "nightly")
     with db.transaction(self.conn):
-      self.conn.execute("UPDATE chains SET last_fired_ms = ? WHERE id = ?", (NOW, cid))   # set_time meanwhile
-    chain_runs._not_started(self.conn, ch, chain_runs._time_claim(ch, NOW), "k", {"trigger": "time"}, "late", NOW)
+      self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE id = ?", (NOW, w["id"]))   # set_time meanwhile
+    chain_runs._not_started(self.conn, ch, chain_runs._time_claim(w, NOW), "k", {"trigger": "time"}, "late", NOW)
     self.assertEqual(self._not_started(), [])
 
   def test_the_claim_is_taken_once(self):
     cid = self._timed()
-    ch = chains.get(self.conn, cid)
-    claim = lambda **c: chain_runs._time_claim(dict(ch, **c), NOW)
-    for changed in (dict(last_fired_ms=ch["last_fired_ms"] - 1), dict(mode="release"), dict(time_by="frank")):
+    w = self._of(cid, "nightly")
+    claim = lambda **c: chain_runs._time_claim(dict(w, **c), NOW)
+    for changed in (dict(last_fired_ms=w["last_fired_ms"] - 1), dict(mode="release"), dict(set_by="frank")):
       self.assertIsNone(chain_runs.start(self.conn, cid, "erin", trigger="time", claim=claim(**changed)),
                         changed)                                       # changed meanwhile
     self.assertIsNotNone(chain_runs.start(self.conn, cid, "erin", trigger="time", claim=claim()))
@@ -1086,7 +1090,7 @@ class FireTest(unittest.TestCase):
     self.assertIn("no tag LCG-110", self._not_started()[0])
     self.assertEqual(self._time(get_tag=lambda u, n: "t", get_head=lambda u, n: ""), 0)   # not until its next time
     with db.transaction(self.conn):
-      self.conn.execute("UPDATE chains SET last_fired_ms = ?", (NOW - 3600 * 1000,))
+      self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE chain_id = ?", (NOW - 3600 * 1000, cid))
     self.assertEqual(self._time(get_tag=lambda u, n: "t", get_head=lambda u, n: ""), 1)
     self.assertEqual(chain_runs.listing(self.conn, cid)[0]["mode"], "release")
 
@@ -1213,6 +1217,7 @@ class FireTest(unittest.TestCase):
     self.assertIn("not started by time (test): run", f[0]["excerpt"])
 
   LCG_BITS = "https://github.com/bitsorg/lcg.bits"
+  FOLLOWED = "SELECT %s FROM schedule_watches w JOIN schedules s ON s.id = w.schedule_id WHERE s.chain_id IS NOT NULL"
 
   def _watching(self, mode="test", name="Followed"):
     cid = chains.create(self.conn, name, [
@@ -1277,17 +1282,17 @@ class FireTest(unittest.TestCase):
     cid = self._watching()
     self._watch("a" * 40)
     self._watch("b" * 40, now=NOW + 1)
-    ch = chains.get(self.conn, cid)
-    heads = chain_runs._moved(self.conn, ch, NOW + 10 * 60 * 1000)
+    w = self._of(cid, "ci")
+    heads = chain_runs._moved(self.conn, w, NOW + 10 * 60 * 1000)
     chains.set_time(self.conn, cid, 0, "", "release", "frank")         # the time's mode: not the watch's
-    claim = chain_runs._watch_claim(ch, heads)
+    claim = chain_runs._watch_claim(w, heads)
     self.assertTrue(claim.free(self.conn))
-    chains.set_watch(self.conn, cid, ch["watch"], "test", "frank")      # meanwhile: who
+    chains.set_watch(self.conn, cid, w["watch"], "test", "frank")       # meanwhile: who
     self.assertIsNone(chain_runs.start(self.conn, cid, "erin", trigger="watch", claim=claim))
     run = chain_runs.start(self.conn, cid, "frank", trigger="watch",
-                           claim=chain_runs._watch_claim(chains.get(self.conn, cid), heads))
+                           claim=chain_runs._watch_claim(self._of(cid, "ci"), heads))
     self.assertIsNotNone(run)
-    self.assertFalse(chain_runs._watch_claim(chains.get(self.conn, cid), heads).free(self.conn))   # taken
+    self.assertFalse(chain_runs._watch_claim(self._of(cid, "ci"), heads).free(self.conn))   # taken
 
   def test_a_release_watch_is_not_the_time_s_mode(self):
     cid = self._watching()                                              # test on a move
@@ -1322,11 +1327,11 @@ class FireTest(unittest.TestCase):
     self._watch("a" * 40)
     chains.set_watch(self.conn, cid, "https://github.com/bitsorg/other.bits@main", "test", "erin")
     self._watch("b" * 40, now=NOW + 1)
-    rows = [tuple(r) for r in self.conn.execute("SELECT repo, branch FROM chain_watches")]
+    rows = [tuple(r) for r in self.conn.execute(self.FOLLOWED % "w.repo, w.branch")]
     self.assertEqual(rows, [("https://github.com/bitsorg/other.bits", "main")])
     chains.delete(self.conn, cid, "carol")
     self._watch("c" * 40, now=NOW + 2)
-    self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM chain_watches").fetchone()[0], 0)
+    self.assertEqual(self.conn.execute(self.FOLLOWED % "COUNT(*)").fetchone()[0], 0)
 
   def test_a_run_started_while_the_tags_are_read_keeps_the_move(self):
     self._group_recipes()
@@ -1376,7 +1381,7 @@ class FireTest(unittest.TestCase):
     with self.assertRaises(RuntimeError) as e:
       chain_runs.watched(self.conn, self.reader, "main", now=NOW, every_s=0, get_head=down)
     self.assertIn("HTTP 503", str(e.exception))
-    self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM chain_watches").fetchone()[0], 0)
+    self.assertEqual(self.conn.execute(self.FOLLOWED % "COUNT(*)").fetchone()[0], 0)
 
   def test_the_heads_are_read_at_most_every_so_often(self):
     self._watching()
@@ -1385,6 +1390,17 @@ class FireTest(unittest.TestCase):
     chain_runs.watched(self.conn, self.reader, "main", now=NOW, every_s=120, get_head=head)
     chain_runs.watched(self.conn, self.reader, "main", now=NOW + 60000, every_s=120, get_head=head)
     self.assertEqual(len(reads), 1)
+
+  def test_the_jobs_steps_leave_the_pipelines_schedules_alone(self):
+    cid = self._timed()
+    chains.set_watch(self.conn, cid, self.LCG_BITS + "@LCG_110", "test", "erin")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE schedules SET enabled = 0 WHERE job_id IS NOT NULL")
+    self.assertEqual(nightlies.step(self.conn, self.reader, "main", UTC, now=NOW), 0)
+    for sha in ("a" * 40, "b" * 40, "b" * 40):
+      self.assertEqual(watches.step(self.conn, self.reader, "main", UTC, now=NOW, every_s=0,
+                                    get_head=lambda u, b, sha=sha: sha), 0)
+    self.assertEqual(self._time(), 1)                                  # the chain's time: still its own
 
   def test_the_worker_fires_chains_after_the_nights(self):
     w = worker.Worker(self.conn, config.Settings(env={"BITS_ORCH_QUEUE": "1"}))

@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Schedules: when a job runs (jobs.py: what is built). A schedule is one trigger of
-its job: a nightly (days, time), CI (the branches it follows: a commit to one is
-built, watches.py) or a publish (days, time: to the final destination). A job has
-any number; one changed never changes what is built, so it needs no new approval.
+"""Schedules: when a job runs (jobs.py: what is built), or a pipeline (chains.py).
+A schedule is one trigger: a nightly (days, time), CI (the branches it follows: a
+commit to one fires it, watches.py) or, a job's, a publish (days, time: to the final
+destination). A pipeline's carry its mode and who set it (its runs go as them). Any
+number of each; one changed never changes what is built, so needs no new approval.
 Times are the instance's (site console.time_zone)."""
 
 import datetime as dt
@@ -107,13 +108,22 @@ def of_job(conn, job_id):
                                         " ORDER BY kind, id", (int(job_id),))]
 
 
-def firing(conn, kinds):
-  """The enabled schedules of *kinds* whose job is enabled."""
-  return [_row(r) for r in conn.execute(
-      "SELECT s.* FROM schedules s JOIN jobs j ON j.id = s.job_id WHERE s.deleted_ms = 0 AND s.enabled = 1"
-      " AND j.deleted_ms = 0 AND j.enabled = 1 AND s.kind IN (%s) ORDER BY j.community, j.name, j.id, s.id"
-      % ",".join("?" * len(kinds)),
-      tuple(kinds))]
+def of_chain(conn, cid):
+  """A pipeline's schedules, by kind and id."""
+  return [_row(r) for r in conn.execute("SELECT * FROM schedules WHERE chain_id = ? AND deleted_ms = 0"
+                                        " ORDER BY kind, id", (int(cid),))]
+
+
+def firing(conn, kinds, owner="job"):
+  """The enabled schedules of *kinds* of the enabled jobs (*owner* job), of the
+  pipelines (chain), or of both (None)."""
+  q = ("SELECT s.* FROM schedules s LEFT JOIN jobs j ON j.id = s.job_id LEFT JOIN chains c ON c.id = s.chain_id"
+       " WHERE s.deleted_ms = 0 AND s.enabled = 1 AND s.kind IN (%s) AND ((j.id IS NOT NULL AND j.deleted_ms = 0"
+       " AND j.enabled = 1) OR (c.id IS NOT NULL AND c.deleted_ms = 0))" % ",".join("?" * len(kinds)))
+  if owner:
+    q += " AND s.%s_id IS NOT NULL" % ("chain" if owner == "chain" else "job")
+  return [_row(r) for r in conn.execute(q + " ORDER BY COALESCE(j.community, ''), COALESCE(j.name, c.name), s.id",
+                                        tuple(kinds))]
 
 
 def store(conn, job_id, want, user, now):
