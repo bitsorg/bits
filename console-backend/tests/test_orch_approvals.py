@@ -301,6 +301,29 @@ class ApiTest(unittest.TestCase):
         a = approvals.standing_in_force(self.conn, sch.subject(j["id"]), j["content_sha256"])
         self.assertEqual(a["subject"], "%s@%s" % (sch.subject(j["id"]), j["content_sha256"]))
 
+    def test_a_pipeline_s_job_is_approved_by_an_overall_admin_still_one(self):
+        from soft_webauthn import SoftWebauthnDevice
+        from console_backend import authz, credentials, webauthn_rp
+        from console_backend.orch import chains, jobs as sch
+        main.settings.webauthn_require_uv = False              # the soft device does not verify the user
+        main.credstore = credentials.CredentialStore(main.settings.credentials_path)
+        dev = SoftWebauthnDevice()
+        opts_json, chal = webauthn_rp.registration_options(main.settings, "carol", [])
+        main.credstore.add("carol", webauthn_rp.verify_registration(
+            main.settings, tp._attestation(dev, opts_json), chal))
+        j = sch.create(self.conn, sch.check_job({"name": "bits", "package": "bits", "platforms": ["el9"],
+                                                  "publish": True}, "lcg"), "alice", [])
+        cid = chains.create(self.conn, "P", [{"name": "a", "job": j["id"]}], "carol")["id"]
+        mine = sch.of_chain(self.conn, cid)[0]
+        body = {"schedule": sch.subject(mine["id"]), "sha256": mine["content_sha256"], "groups": ["lcg"], "runs": 5,
+                "days": 30}
+        rq = self._post("carol", "/approvals/standing/request", body)
+        self.assertEqual(rq.status_code, 200, rq.text)
+        approve = {"request_id": rq.json()["request_id"], "assertion": tp._assertion(dev, rq.json()["publicKey"])}
+        with patch.object(authz, "admin_groups", lambda user, policy: (False, ["lcg"])):   # no longer overall
+            self.assertEqual(self._post("carol", "/approvals/standing/approve", approve).status_code, 403)
+        self.assertIsNone(approvals.standing_in_force(self.conn, sch.subject(mine["id"]), mine["content_sha256"]))
+
     def test_an_unusable_store_is_503_on_the_sign_path(self):
         main.preapprovals = approvals.Preapprovals(lambda: main.settings)
         main.settings.orch_db = os.path.join(self.dir, "missing.db")

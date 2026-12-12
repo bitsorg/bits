@@ -70,6 +70,13 @@ def subject(jid):
   return "job:%d" % int(jid)
 
 
+def _about(j):
+  """(subject, more payload) of job *j*'s events: a pipeline's are the pipeline's."""
+  if j["chain_id"]:
+    return "chain:%d" % j["chain_id"], {"job": j["id"], "for_communities": [j["community"]]}
+  return subject(j["id"]), {}
+
+
 def legacy_subject(jid):
   """What they were about before jobs (until the approvals signed so expire)."""
   return "schedule:%d" % int(jid)
@@ -342,7 +349,7 @@ def _taken(conn, s, sid=None):
                    + ("chain_id = ?" if cid else "chain_id IS NULL"),
                    (s["community"], s["name"], int(sid or 0)) + ((cid,) if cid else ())).fetchone()
   if r:
-    raise Invalid("name: the %s has a schedule %r already" % ("pipeline" if cid else "community", s["name"]))
+    raise Invalid("name: the %s has a job %r already" % ("pipeline" if cid else "community", s["name"]))
 
 
 def create(conn, s, user, when=None):
@@ -374,7 +381,7 @@ def update(conn, sid, s, user, revision, when=None):
     if old is None:
       return None
     if s["community"] != old["community"]:
-      raise Invalid("community: a schedule stays in its community")
+      raise Invalid("community: a job stays in its community")
     if revision != old["revision"]:
       raise Conflict("changed since: revision %d, not %d" % (old["revision"], revision))
     _taken(conn, dict(s, chain_id=old["chain_id"]), sid)
@@ -390,8 +397,9 @@ def update(conn, sid, s, user, revision, when=None):
     if when is not None and not old["chain_id"]:     # a pipeline's job runs by its pipeline only
       schedules.store(conn, sid, when, user, now)
     new = get(conn, sid)
-    events.append(conn, "job.updated", subject(new["id"]), events.Actor("person", user),
-                  {"before": _public(old), "after": _public(new)})
+    about, more = _about(new)
+    events.append(conn, "job.updated", about, events.Actor("person", user),
+                  dict(more, before=_public(old), after=_public(new)))
   return new
 
 
@@ -416,16 +424,22 @@ def set_enabled(conn, sid, enabled, user):
 
 def delete(conn, sid, user):
   """Gone from the matrix and from firing; its runs stay. False when there is none."""
-  now = db.now_ms()
   with db.transaction(conn):
     old = get(conn, sid)
     if old is None:
       return False
-    conn.execute("UPDATE jobs SET deleted_ms = ?, enabled = 0, updated_by = ?, updated_ms = ?"
-                 " WHERE id = ?", (now, user, now, int(sid)))
-    schedules.store(conn, sid, [], user, now)
-    events.append(conn, "job.deleted", subject(old["id"]), events.Actor("person", user), {"before": _public(old)})
+    delete_in(conn, old, user)
   return True
+
+
+def delete_in(conn, old, user):
+  """Within the caller's transaction: job *old* deleted (delete)."""
+  now = db.now_ms()
+  conn.execute("UPDATE jobs SET deleted_ms = ?, enabled = 0, updated_by = ?, updated_ms = ?"
+               " WHERE id = ?", (now, user, now, old["id"]))
+  schedules.store(conn, old["id"], [], user, now)
+  about, more = _about(old)
+  events.append(conn, "job.deleted", about, events.Actor("person", user), dict(more, before=_public(old)))
 
 
 # --- a job's schedules, one by one -------------------------------------------------

@@ -17,6 +17,12 @@ from bearer_sessions import BearerSessions
 from test_orch_chains import approve_own, own
 from test_orch_nightlies import COMMUNITY, Reader
 
+
+def _p(j):
+  """What a PUT of job *j* takes back."""
+  return {k: j[k] for k in ("name", "package", "version", "platforms", "variants", "defaults", "extra_repos", "set",
+                            "publish", "certify", "cvmfs", "certify_groups")}
+
 TAGS = {"LCG-110", "v1.0"}
 
 
@@ -47,8 +53,8 @@ class ChainsApiTest(unittest.TestCase):
     self.client = TestClient(main.app)
     self.lcg = self._schedule("LCG", "LCG", version="110")
     self.k4h = self._schedule("Key4hep", "key4hep", version="1.0")
-    self.steps = [{"name": "lcg", "schedule": self.lcg},
-                  {"name": "k4h", "schedule": self.k4h, "after": [{"step": "lcg", "when": "succeeded"}]}]
+    self.steps = [{"name": "lcg", "job": self.lcg},
+                  {"name": "k4h", "job": self.k4h, "after": [{"step": "lcg", "when": "succeeded"}]}]
 
   def _tag(self, url, name):
     self.tags.append(name)
@@ -77,7 +83,7 @@ class ChainsApiTest(unittest.TestCase):
 
   def _own(self, cid, steps):
     """*steps* naming pipeline *cid*'s copies of the community jobs."""
-    return [dict(st, schedule=own(self.conn, cid, st["schedule"])) for st in steps]
+    return [dict(st, job=own(self.conn, cid, st["job"])) for st in steps]
 
   def _fail(self, run):
     with db.transaction(self.conn):
@@ -87,7 +93,9 @@ class ChainsApiTest(unittest.TestCase):
   def test_overall_admins_only(self):
     u = "/ops/chains/%d" % self._chain()["id"]
     for method, path in (("GET", "/ops/chains"), ("POST", "/ops/chains"), ("GET", u), ("PUT", u), ("DELETE", u),
-                         ("GET", u + "/versions/1"), ("PUT", u + "/time"), ("PUT", u + "/watch"),
+                         ("GET", u + "/versions/1"), ("POST", u + "/jobs"), ("PUT", u + "/jobs/1"),
+                         ("DELETE", u + "/jobs/1"), ("POST", u + "/jobs/1/take"), ("POST", u + "/jobs/1/keep"),
+                         ("POST", u + "/schedules"), ("PUT", u + "/schedules/1"), ("DELETE", u + "/schedules/1"),
                          ("GET", u + "/runs"), ("POST", u + "/runs"), ("GET", u + "/runs/1"),
                          ("POST", u + "/runs/1/rerun"), ("POST", u + "/runs/1/retry")):
       self.assertEqual(self._do(method, path, {}, user="alice").status_code, 403, path)
@@ -103,7 +111,7 @@ class ChainsApiTest(unittest.TestCase):
 
   def test_a_chain_its_versions_and_events(self):
     ch = self._chain()
-    self.assertEqual((ch["for_communities"], ch["running"], ch["last_run"], ch["next_run_ms"], ch["watching"]),
+    self.assertEqual((ch["for_communities"], ch["running"], ch["last_run"], ch["next_run_ms"], ch["schedules"]),
                      (["key4hep", "lcg"], None, None, None, []))
     self.assertNotIn("deleted_ms", ch)
     u = "/ops/chains/%d" % ch["id"]
@@ -128,18 +136,71 @@ class ChainsApiTest(unittest.TestCase):
       self.assertEqual(self._do("GET", path).status_code, 404, path)
     self.assertEqual(self._do("DELETE", u).status_code, 404)
 
-  def test_its_time_and_the_branches_it_follows(self):
+  def test_its_schedules(self):
     u = "/ops/chains/%d" % self._chain()["id"]
-    ch = self._ok("PUT", u + "/time", {"days": sch.EVERY_DAY, "time": "03:00", "mode": "release"})
-    self.assertEqual((ch["time"], ch["mode"], ch["time_by"]), ("03:00", "release", "carol"))
-    self.assertGreater(ch["next_run_ms"], db.now_ms())
-    self.assertEqual(self._do("PUT", u + "/time", {"days": 1, "time": "3"}).status_code, 400)
-    ch = self._ok("PUT", u + "/watch", {"watch": "https://x.org/y@main", "mode": "test"})
-    self.assertEqual((ch["watch"], ch["watch_by"]), ("https://x.org/y@main", "carol"))
+    w = self._ok("POST", u + "/schedules", {"kind": "nightly", "days": sch.EVERY_DAY, "time": "03:00",
+                                            "mode": "release"})
+    self.assertEqual((w["time"], w["mode"], w["set_by"]), ("03:00", "release", "carol"))
+    self.assertGreater(self._ok("GET", u)["next_run_ms"], db.now_ms())
+    for bad in ({"kind": "nightly", "days": 1, "time": "3", "mode": "test"}, {"kind": "publish", "days": 1,
+                "time": "03:00", "mode": "test"}, {"kind": "ci", "watch": "y@main", "mode": "test"}):
+      self.assertEqual(self._do("POST", u + "/schedules", bad).status_code, 400, bad)
+    ci = self._ok("POST", u + "/schedules", {"kind": "ci", "watch": "https://x.org/y@main", "mode": "test"})
     watches.read(self.conn, every_s=0, get_head=lambda u, n: "a" * 40)
-    self.assertEqual([(w["repo"], w["sha"]) for w in self._ok("GET", u)["watching"]], [("https://x.org/y", "a" * 40)])
-    self.assertEqual(self._do("PUT", u + "/watch", {"watch": "y@main", "mode": "test"}).status_code, 400)
-    self.assertEqual(self._do("PUT", "/ops/chains/99/watch", {"watch": "", "mode": "test"}).status_code, 404)
+    got = {x["kind"]: x for x in self._ok("GET", u)["schedules"]}
+    self.assertEqual([(h["repo"], h["sha"]) for h in got["ci"]["watching"]], [("https://x.org/y", "a" * 40)])
+    w = self._ok("PUT", "%s/schedules/%d" % (u, w["id"]), {"kind": "nightly", "days": 1, "time": "04:00",
+                                                           "mode": "test", "enabled": False})
+    self.assertEqual((w["time"], w["next_run_ms"]), ("04:00", None))
+    self.assertEqual(self._do("PUT", "%s/schedules/%d" % (u, w["id"]), {"kind": "ci", "watch": "https://x.org/y@main",
+                                                                        "mode": "test"}).status_code, 400)   # its kind
+    other = "/ops/chains/%d" % self._ok("POST", "/ops/chains", {"name": "Other", "steps": self.steps[:1]})["id"]
+    self.assertEqual(self._do("DELETE", "%s/schedules/%d" % (other, ci["id"])).status_code, 404)   # not its own
+    self.assertEqual(self._ok("DELETE", "%s/schedules/%d" % (u, ci["id"])), {"deleted": ci["id"]})
+    self.assertEqual(self._do("POST", "/ops/chains/99/schedules", {"kind": "ci", "watch": "https://x.org/y@main",
+                                                                   "mode": "test"}).status_code, 404)
+
+  def test_its_jobs(self):
+    cid = self._chain()["id"]
+    u = "/ops/chains/%d" % cid
+    mine = {j["derived_from"]: j for j in self._ok("GET", u)["jobs"]}
+    self.assertEqual(({j["template"] for j in mine.values()}, sorted(mine)), ({None}, [self.lcg, self.k4h]))
+    s = sch.get(self.conn, self.lcg)
+    sch.update(self.conn, self.lcg, sch.check_job(dict(_p(s), platforms=["x86_64-el9", "aarch64-el9"]), "LCG"),
+               "alice", s["revision"])
+    j = {x["derived_from"]: x for x in self._ok("GET", u)["jobs"]}[self.lcg]
+    self.assertEqual(j["template"]["changes"]["platforms"], [["x86_64-el9"], ["aarch64-el9", "x86_64-el9"]])
+    j = self._ok("POST", "%s/jobs/%d/take" % (u, j["id"]))
+    self.assertEqual((j["template"], j["platforms"]), (None, ["aarch64-el9", "x86_64-el9"]))
+    self.assertEqual(self._do("POST", "%s/jobs/%d/keep" % (u, j["id"])).status_code, 409)       # nothing to keep
+    j = self._ok("PUT", "%s/jobs/%d" % (u, j["id"]), dict(_p(j), version="111", revision=j["revision"]))
+    self.assertEqual((j["version"], j["chain_id"], j["schedules"]), ("111", cid, []))
+    self.assertEqual(self._do("DELETE", "%s/jobs/%d" % (u, j["id"])).status_code, 409)          # a step builds it
+    other = "/ops/chains/%d" % self._ok("POST", "/ops/chains", {"name": "Other", "steps": self.steps[:1]})["id"]
+    for method, path, body in (("PUT", "/jobs/%d" % j["id"], dict(_p(j), revision=j["revision"])),
+                               ("POST", "/jobs/%d/take" % j["id"], None), ("POST", "/jobs/%d/keep" % j["id"], None),
+                               ("DELETE", "/jobs/%d" % j["id"], None)):
+      self.assertEqual(self._do(method, other + path, body).status_code, 404, path)          # not its job
+    self.assertEqual(self._do("POST", u + "/jobs", {"from": self.k4h}).status_code, 400)       # it has it
+    ship = self._schedule("SHiP", "ship")
+    copy = self._ok("POST", u + "/jobs", {"from": ship})
+    self.assertEqual((copy["derived_from"], copy["community"]), (ship, "ship"))
+    for bad, code in (("1", 400), (j["id"], 404), (999, 404)):
+      self.assertEqual(self._do("POST", u + "/jobs", {"from": bad}).status_code, code, bad)
+    self.assertEqual(self._do("PUT", "/ops/chains/99/jobs/%d" % copy["id"], dict(_p(copy), revision=1)).status_code,
+                     404)
+    self.assertEqual(self._ok("DELETE", "%s/jobs/%d" % (u, copy["id"])), {"deleted": copy["id"]})
+    got = [(e["kind"], e["payload"].get("job")) for e in self._ok("GET", "/ops/events?subject=chain:%d" % cid)["events"]
+           if e["kind"].startswith(("job.", "chain.job"))]
+    self.assertEqual(got[-4:], [("chain.job_template_taken", j["id"]), ("job.updated", j["id"]),
+                                ("chain.job_copied", copy["id"]), ("job.deleted", copy["id"])])   # the pipeline's
+    body = {"schedule": "job:%d" % j["id"], "sha256": j["content_sha256"], "groups": j["certify_groups"],
+            "runs": 5, "days": 30}
+    with mock.patch.object(main.settings, "webauthn_configured", lambda: True):
+      r = self._do("POST", "/approvals/standing/request", body, user="alice")    # lcg's admin: not enough
+      self.assertEqual(r.status_code, 403, r.text)
+      r = self._do("POST", "/approvals/standing/request", body)                 # an overall admin's
+      self.assertEqual((r.status_code, "passkey" in r.text), (400, True), r.text)   # past the checks
 
   def test_a_test_run(self):
     u = "/ops/chains/%d" % self._chain()["id"]
@@ -214,7 +275,7 @@ class ChainsApiTest(unittest.TestCase):
     """A chain of two LCG schedules and key4hep's."""
     more = self._schedule("LCG", "LCG2", version="110")
     cid = self._ok("POST", "/ops/chains", {"name": "More", "steps": self.steps + [
-        {"name": "lcg2", "schedule": more}]})["id"]
+        {"name": "lcg2", "job": more}]})["id"]
     approve_own(self.conn, cid)
     return cid
 

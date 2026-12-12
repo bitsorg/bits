@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A chain's runs of one version, test (build and report) or release (schedules that
+"""A chain's runs of one version, test (build and report) or release (jobs that
 publish under a standing approval and build tags), a row per step and cell. A chain
 has at most one running run; starting one checks its version again."""
 
@@ -35,15 +35,15 @@ def _who(s):
 
 
 def _builds(steps):
-  """{schedule id: how many builds the steps make of it}."""
+  """{job id: how many builds the steps make of it}."""
   n = {}
   for st in steps:
-    n[st["schedule"]] = n.get(st["schedule"], 0) + len(st["cells"])
+    n[st["job"]] = n.get(st["job"], 0) + len(st["cells"])
   return n
 
 
 def _approved(conn, s, n, overwrite):
-  """Why schedule *s* cannot publish *n* builds now, or ''."""
+  """Why job *s* cannot publish *n* builds now, or ''."""
   if not jobs.publishes(s):
     return "%s does not publish (its publishing is off)" % _who(s)
   if overwrite and s["publish_path"] == "staged":
@@ -58,13 +58,13 @@ def _approved(conn, s, n, overwrite):
 
 
 def _tagged(s, group_recipes, get_tag, get_head):
-  """Why schedule *s* does not build from tags, or ''; providers chosen by --set
+  """Why job *s* does not build from tags, or ''; providers chosen by --set
   are not seen here (its manifest records them)."""
   if not s["version"]:
     return "%s builds its recipes' default branch: it has no version" % _who(s)
   try:
     url = group_recipes(s)
-  except Exception as e:                       # anything: the other schedules are checked
+  except Exception as e:                       # anything: the other jobs are checked
     return "%s: cannot read its community's group_recipes: %s" % (_who(s), str(e)[:200])
   if not url:
     return "%s: its community has no group_recipes" % _who(s)
@@ -110,8 +110,8 @@ def _version(conn, cid, n=None):
 def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_head=None, version=None,
                   steps=None):
   """(why the chain's *version* (None: latest), or those of its *steps*, cannot run as a
-  release: [str], {schedule id: content sha256}) for start, rerun or retry in the same
-  request. Reads tags: outside a transaction. *group_recipes*: a schedule's repository URL."""
+  release: [str], {job id: content sha256}) for start, rerun or retry in the same
+  request. Reads tags: outside a transaction. *group_recipes*: a job's repository URL."""
   v = _version(conn, cid, version)
   if v is None:
     return ["no such chain or version"], {}
@@ -120,7 +120,7 @@ def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_h
   for sid, n in sorted(_builds(steps if steps is not None else v["steps"]).items()):
     s = jobs.get(conn, sid)
     if s is None:
-      problems.append("schedule %d is gone" % sid)
+      problems.append("job %d is gone" % sid)
       continue
     why = _approved(conn, s, n, overwrite) or _tagged(s, group_recipes, get_tag, get_head)
     if why:
@@ -132,7 +132,7 @@ def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_h
 
 def _holds(conn, steps, found, checked, overwrite):
   """Invalid unless the release_check of *checked* still holds for these *steps*,
-  their schedules *found* {id: schedule} as they are now."""
+  their jobs *found* {id: job} as they are now."""
   for sid, n in sorted(_builds(steps).items()):
     s = found[sid]
     if sid not in (checked or {}):
@@ -145,7 +145,7 @@ def _holds(conn, steps, found, checked, overwrite):
 
 
 def _checked_now(conn, v):
-  """{schedule id: schedule} of version *v*, which must still hold."""
+  """{job id: job} of version *v*, which must still hold."""
   try:
     chains.check(conn, v["steps"], v["chain_id"])   # a job may have changed since
   except chains.Invalid as e:
@@ -166,7 +166,7 @@ def _not_busy(conn, cid):
 
 
 def _add_row(conn, rid, step, key, s, attempt, user, now):
-  # Firing a release step holds it to this content of its schedule.
+  # Firing a release step holds it to this content of its job.
   conn.execute("INSERT INTO chain_run_steps (run_id, step, platform, variant, attempt, state, job_id,"
                " job_revision, job_sha256, requested_by, created_ms, updated_ms)"
                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -202,7 +202,7 @@ def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, check
                        (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of, heads)).lastrowid
     for st in v["steps"]:
       for key in st["cells"]:
-        _add_row(conn, rid, st["name"], key, found[st["schedule"]], 1, user, now)
+        _add_row(conn, rid, st["name"], key, found[st["job"]], 1, user, now)
     events.append(conn, "chain.run_started", "chain:%d" % cid, actor or events.Actor("person", user),
                   {"run": rid, "version": v["version"], "mode": mode, "overwrite": overwrite,
                    "trigger": trigger, "rerun_of": rerun_of, "heads": json.loads(heads) if heads else None,
@@ -268,7 +268,7 @@ def retry(conn, rid, user, cells=None, checked=None):
       _holds(conn, _again_steps(v, again), found, checked, bool(run["overwrite"]))
     for r in again:
       _add_row(conn, run["id"], r["step"], jobs.cell_key(r["platform"], r["variant"]),
-               found[steps[r["step"]]["schedule"]], r["attempt"] + 1, user, now)
+               found[steps[r["step"]]["job"]], r["attempt"] + 1, user, now)
     conn.execute("UPDATE chain_runs SET state = ?, reason = '', finished_ms = 0 WHERE id = ?", (RUNNING, run["id"]))
     events.append(conn, "chain.run_retried", "chain:%d" % run["chain_id"], events.Actor("person", user),
                   {"run": run["id"], "steps": sorted({r["step"] for r in again}),
@@ -415,7 +415,7 @@ def step(conn, reader, ref, tz, now=None, every_s=120):
 # --- by time or by the branches it follows --------------------------------------------
 
 def recipes_reader(reader, ref, cfgs):
-  """For release_check: a schedule's community group_recipes (its ui-config), each
+  """For release_check: a job's community group_recipes (its ui-config), each
   community read once into *cfgs* (Unbuildable: ''); another error is kept and raised."""
   def read(s):
     d = s["community_dir"]
@@ -424,7 +424,7 @@ def recipes_reader(reader, ref, cfgs):
         cfgs[d] = str(nightlies.config(reader, d, ref)["community"].get("group_recipes") or "")
       except nightlies.Unbuildable:
         cfgs[d] = ""
-      except Exception as e:                       # GitLab: not read again for its other schedules
+      except Exception as e:                       # GitLab: not read again for its other jobs
         cfgs[d] = e
     if isinstance(cfgs[d], Exception):
       raise cfgs[d]
@@ -549,7 +549,7 @@ def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=
     if ch is None or not occ:
       continue
     at, claim = occ[-1][1], _time_claim(w, now)
-    key, what = "chain:%d:%d" % (ch["id"], at), {"trigger": "time", "mode": w["mode"], "at_ms": at}
+    key, what = "chain:%d:%d:%d" % (ch["id"], w["id"], at), {"trigger": "time", "mode": w["mode"], "at_ms": at}
     if now - at > nightlies.GRACE_MS:
       _not_started(conn, ch, claim, key, what, "not started in time: the orchestrator was not running, or the"
                                                " console's configuration or the tags could not be read", now)
@@ -601,7 +601,7 @@ def watched(conn, reader, ref, now=None, every_s=120, get_head=None, get_tag=Non
       continue                                     # still moving, or after the run going on
     claim, shas = _watch_claim(w, heads), {b: sha for b, (sha, _m) in heads.items()}
     text = json.dumps(shas, sort_keys=True)
-    key = "chain-watch:%d:%s" % (ch["id"], hashlib.sha256(text.encode()).hexdigest()[:16])
+    key = "chain-watch:%d:%d:%s" % (ch["id"], w["id"], hashlib.sha256(text.encode()).hexdigest()[:16])
     if starter.start(conn, ch, w["set_by"], claim, key, {"trigger": "watch", "mode": w["mode"],
                                                          "heads": shas}, now, text, wait_busy=True):
       started += 1
@@ -626,18 +626,18 @@ def _not_run(conn, rid, rows, why, now):
 
 def fire(conn, reader, ref, tz, now=None):
   """The worker step: each running run's steps whose steps before them reached
-  their condition, cell by cell, fired as chain runs of their schedules (a release
+  their condition, cell by cell, fired as chain runs of their jobs (a release
   step only on the content it started with). Returns how many steps fired."""
   now = now or db.now_ms()
   fired, cfgs, unread = 0, {}, set()
   for run in conn.execute("SELECT * FROM chain_runs WHERE state = ? ORDER BY id", (RUNNING,)).fetchall():
     steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
     for name, rows in _ready(conn, run, steps, now).items():
-      s = jobs.get(conn, steps[name]["schedule"])
+      s = jobs.get(conn, steps[name]["job"])
       if s is None:
-        _not_run(conn, run["id"], rows, "its schedule is gone", now)
+        _not_run(conn, run["id"], rows, "its job is gone", now)
         continue
-      # A cell where a chain build of this schedule still runs waits for it.
+      # A cell where a chain build of this job still runs waits for it.
       rows = [r for r in rows if not nightlies.still_open(conn, s["id"], (r["platform"], r["variant"]), "chain")]
       if not rows or s["community_dir"] in unread:
         continue
@@ -657,13 +657,13 @@ def fire(conn, reader, ref, tz, now=None):
 
 
 def _why_not(run, s, row):
-  """Why a release step cannot fire on schedule *s* as it is now, or ''."""
+  """Why a release step cannot fire on job *s* as it is now, or ''."""
   if run["mode"] != "release":
     return ""
   if s["content_sha256"] != row["job_sha256"]:
-    return "its schedule changed since the run started"
+    return "its job changed since the run started"
   if run["overwrite"] and s["publish_path"] == "staged":
-    return "its schedule publishes on the staged path, which cannot replace"
+    return "its job publishes on the staged path, which cannot replace"
   return ""
 
 
@@ -709,7 +709,7 @@ def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
         cells.append(jobs.cell_key(r["platform"], r["variant"]))
     if cells:
       events.append(conn, "chain.step_fired", "chain:%d" % run["chain_id"], events.WORKER,
-                    {"run": rid, "step": name, "schedule": s["id"], "cells": cells,
+                    {"run": rid, "step": name, "job": s["id"], "cells": cells,
                      "for_communities": [s["community"]]})
   return 1 if cells else 0
 

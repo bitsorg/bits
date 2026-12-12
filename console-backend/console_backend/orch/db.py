@@ -1042,7 +1042,20 @@ MIGRATIONS = [
         " WHERE deleted_ms = 0 AND chain_id IS NOT NULL",
         lambda conn: _pipelines_own_jobs(conn),
     ],
+    # 53: a step names its job as "job" (it was "schedule"); every version rewritten, its
+    # hash as chains.content_sha256.
+    [
+        lambda conn: _steps_name_jobs(conn),
+    ],
 ]
+
+
+def _steps_name_jobs(conn):
+  for v in conn.execute("SELECT chain_id, version, steps FROM chain_versions").fetchall():
+    steps = [{("job" if k == "schedule" else k): x for k, x in st.items()} for st in json.loads(v["steps"])]
+    text = json.dumps(steps, sort_keys=True, separators=(",", ":"))
+    conn.execute("UPDATE chain_versions SET steps = ?, content_sha256 = ? WHERE chain_id = ? AND version = ?",
+                 (json.dumps(steps), hashlib.sha256(text.encode()).hexdigest(), v["chain_id"], v["version"]))
 
 
 def _pipelines_own_jobs(conn):

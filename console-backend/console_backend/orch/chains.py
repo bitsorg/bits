@@ -39,27 +39,27 @@ def check(conn, p, cid=None):
   steps, cells, found = [], {}, {}
   for i, q in enumerate(p):
     where = "step %d" % (i + 1)
-    if not isinstance(q, dict) or set(q) - {"name", "schedule", "cells", "after"}:
-      raise Invalid("%s: an object with name, schedule, cells and after" % where)
+    if not isinstance(q, dict) or set(q) - {"name", "job", "cells", "after"}:
+      raise Invalid("%s: an object with name, job, cells and after" % where)
     name = q.get("name")
     if not isinstance(name, str) or not _STEP.fullmatch(name):
       raise Invalid("%s: name: 1-64 letters, digits and ._-" % where)
     if name in cells:
       raise Invalid("%s: name: %r is already a step" % (where, name))
-    sid = q.get("schedule")
+    sid = q.get("job")
     ok = isinstance(sid, int) and not isinstance(sid, bool) and 0 < sid < 2 ** 63
     s = jobs.get(conn, sid) if ok else None
     if s is None or s["chain_id"] != cid:
-      raise Invalid("%s: schedule: %r is not a job of %s" % (name, sid, "this pipeline" if cid else "a community"))
+      raise Invalid("%s: job: %r is not a job of %s" % (name, sid, "this pipeline" if cid else "a community"))
     builds = {jobs.cell_key(*c) for c in jobs.cells(s)}
     want = q.get("cells")
     if want is None:
       want = sorted(builds)
     if (not isinstance(want, list) or not want or not all(isinstance(c, str) for c in want)
             or len(set(want)) != len(want)):
-      raise Invalid("%s: cells: a list of different cells of the schedule" % name)
+      raise Invalid("%s: cells: a list of different cells of the job" % name)
     if set(want) - builds:
-      raise Invalid("%s: cells: %s not built by schedule %r"
+      raise Invalid("%s: cells: %s not built by job %r"
                     % (name, ", ".join(sorted(set(want) - builds)), s["name"]))
     after = q.get("after", [])
     if not isinstance(after, list) or not all(
@@ -73,7 +73,7 @@ def check(conn, p, cid=None):
     if len({a["step"] for a in after}) != len(after):
       raise Invalid("%s: after: each step once" % name)
     cells[name], found[name] = set(want), s
-    steps.append({"name": name, "schedule": sid, "cells": sorted(want),
+    steps.append({"name": name, "job": sid, "cells": sorted(want),
                   "after": sorted((dict(a) for a in after), key=lambda a: a["step"])})
 
   # A dependency names a step of the chain that builds every cell of this one.
@@ -86,7 +86,7 @@ def check(conn, p, cid=None):
         raise Invalid("%s: after %s: %s not built by %s" % (
             st["name"], a["step"], ", ".join(sorted(missing)), a["step"]))
       if a["when"] == "cvmfs" and not found[a["step"]]["cvmfs"]:
-        raise Invalid("%s: after %s: cvmfs, but schedule %r does not publish to CVMFS" % (
+        raise Invalid("%s: after %s: cvmfs, but job %r does not publish to CVMFS" % (
             st["name"], a["step"], found[a["step"]]["name"]))
   _no_cycle(steps)
   return steps
@@ -115,8 +115,8 @@ def content_sha256(steps):
 
 
 def communities(conn, steps):
-  """The communities whose schedules *steps* use (a deleted schedule's too)."""
-  ids = sorted({st["schedule"] for st in steps})
+  """The communities whose jobs *steps* build (a deleted job's too)."""
+  ids = sorted({st["job"] for st in steps})
   rows = conn.execute("SELECT DISTINCT community FROM jobs WHERE id IN (%s)"
                       % ",".join("?" * len(ids)), ids)
   return sorted(r["community"] for r in rows)
@@ -125,19 +125,9 @@ def communities(conn, steps):
 # --- the rows -------------------------------------------------------------------
 
 def get(conn, cid):
-  """A chain with its latest version, or None; its first schedule of each kind as its
-  own fields (days, time, mode, time_by; watch, watch_mode, watch_by), as the API shows it."""
+  """A chain with its latest version, or None."""
   r = conn.execute("SELECT * FROM chains WHERE id = ? AND deleted_ms = 0", (int(cid),)).fetchone()
-  if r is None:
-    return None
-  by = {}
-  for w in schedules.of_chain(conn, r["id"]):
-    by.setdefault(w["kind"], w)
-  n, c = by.get("nightly"), by.get("ci")
-  return dict(r, latest=version(conn, cid), days=n["days"] if n else 0, time=n["time"] if n else "",
-              mode=n["mode"] if n else "test", time_by=n["set_by"] if n else "",
-              last_fired_ms=n["last_fired_ms"] if n else 0, watch=c["watch"] if c else "",
-              watch_mode=c["mode"] if c else "test", watch_by=c["set_by"] if c else "")
+  return dict(r, latest=version(conn, cid)) if r else None
 
 
 def version(conn, cid, n=None):
@@ -173,7 +163,7 @@ def create(conn, name, p, user):
   community job copied as the chain's own (jobs.copy_into)."""
   if not isinstance(name, str) or not _NAME.fullmatch(name):
     raise Invalid("name: 1-100 letters, digits, spaces and ._+()-, not ending in a space")
-  with db.transaction(conn):              # checked here: a schedule may change meanwhile
+  with db.transaction(conn):              # checked here: a job may change meanwhile
     steps = check(conn, p)
     if conn.execute("SELECT 1 FROM chains WHERE name = ? COLLATE NOCASE AND deleted_ms = 0",
                     (name,)).fetchone():
@@ -184,9 +174,9 @@ def create(conn, name, p, user):
                   {"name": name, "for_communities": communities(conn, steps)})
     copies = {}
     for st in steps:
-      if st["schedule"] not in copies:
-        copies[st["schedule"]] = jobs.copy_into(conn, cid, jobs.get(conn, st["schedule"]), user)
-      st["schedule"] = copies[st["schedule"]]
+      if st["job"] not in copies:
+        copies[st["job"]] = jobs.copy_into(conn, cid, jobs.get(conn, st["job"]), user)
+      st["job"] = copies[st["job"]]
     _add_version(conn, cid, 1, steps, user)
   return get(conn, cid)
 
@@ -231,66 +221,69 @@ def delete(conn, cid, user):
   return True
 
 
-def _set(conn, cid, kind, want, user, last):
-  """Within the caller's transaction: the pipeline's one schedule of *kind* becomes
-  *want* (None: none), set by *user*; a time's last fire *last*."""
-  now, old = db.now_ms(), [w for w in schedules.of_chain(conn, cid) if w["kind"] == kind]
-  for w in old[1:] + (old[:1] if not want else []):
-    conn.execute("UPDATE schedules SET deleted_ms = ?, updated_by = ?, updated_ms = ? WHERE id = ?",
-                 (now, user, now, w["id"]))
-  if want and old:
-    conn.execute("UPDATE schedules SET days = ?, time = ?, watch = ?, mode = ?, set_by = ?, last_fired_ms = ?,"
-                 " updated_by = ?, updated_ms = ? WHERE id = ?", (want["days"], want["time"], want["watch"],
-                                                                 want["mode"], user, last, user, now, old[0]["id"]))
-  elif want:
-    conn.execute("INSERT INTO schedules (chain_id, kind, days, time, watch, mode, set_by, last_fired_ms, created_by,"
-                 " created_ms, updated_by, updated_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                 (cid, kind, want["days"], want["time"], want["watch"], want["mode"], user, last, user, now, user, now))
+def _schedule_of(conn, cid, sid):
+  ch = get(conn, cid)
+  w = schedules.get(conn, sid) if ch else None
+  return (ch, w) if w and w["chain_id"] == ch["id"] else (None, None)
 
 
-def set_time(conn, cid, days, time, mode, user):
-  """When the chain runs by itself: on *days* (a weekday bitmask, as schedules; 0:
-  never) at *time* (HH:MM, the instance's time zone), in *mode*, started as by *user*
-  (also once removed from the admins). A new time does not run those gone by; a time
-  moved later on a day it ran runs again. The chain, or None when there is none."""
-  if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= schedules.EVERY_DAY:
-    raise Invalid("days: a weekday bitmask, 0 for never")
-  if days and (not isinstance(time, str) or not schedules.TIME.fullmatch(time)):
-    raise Invalid("time: HH:MM")
-  if mode not in ("test", "release"):
-    raise Invalid("mode: test or release")
+def _schedule_event(conn, kind, ch, user, sid, before, after):
+  events.append(conn, kind, "chain:%d" % ch["id"], events.Actor("person", user),
+                {"schedule": sid, "before": before, "after": after,
+                 "for_communities": communities(conn, ch["latest"]["steps"])})
+
+
+def add_schedule(conn, cid, w, user):
+  """Pipeline *cid*'s new schedule *w* (schedules.check, owner chain): its runs start
+  in its mode as by *user* (also once removed from the admins). None: no pipeline."""
   with db.transaction(conn):
     ch = get(conn, cid)
     if ch is None:
       return None
-    after = {"days": days, "time": time if days else "", "mode": mode if days else "test", "time_by": user if days else ""}
-    same = (days, after["time"]) == (ch["days"], ch["time"])      # only the mode or who: nothing skipped
-    _set(conn, ch["id"], "nightly", days and dict(days=days, time=time, watch="", mode=mode), user,
-         ch["last_fired_ms"] if same else db.now_ms())
-    events.append(conn, "chain.time_set", "chain:%d" % ch["id"], events.Actor("person", user),
-                  {"before": {k: ch[k] for k in after}, "after": after,
-                   "for_communities": communities(conn, ch["latest"]["steps"])})
-  return get(conn, cid)
+    if len(schedules.of_chain(conn, ch["id"])) >= jobs.MAX_SCHEDULES:
+      raise Invalid("schedules: at most %d a pipeline" % jobs.MAX_SCHEDULES)
+    sid = schedules.add(conn, w, user, db.now_ms(), chain_id=ch["id"])
+    new = schedules.get(conn, sid)
+    _schedule_event(conn, "schedule.added", ch, user, sid, None, new)
+  return new
 
 
-def set_watch(conn, cid, watch, mode, user):
-  """The branches the chain follows (url@branch;..., '' none): when one moved and they
-  held still, it runs in *mode* as by *user*. The chain, or None when there is none."""
-  if not isinstance(watch, str) or len(watch) > 2000:
-    raise Invalid("watch: url@branch;..., up to %d" % schedules.MAX_WATCHES)
-  if mode not in ("test", "release"):
-    raise Invalid("mode: test or release")
-  try:
-    watch = schedules.watch_list(watch)
-  except schedules.Invalid as e:
-    raise Invalid(str(e))
+def change_schedule(conn, cid, sid, w, user):
+  """Pipeline *cid*'s schedule *sid* becomes *w*, its runs then as by *user*; a new
+  time does not run those gone by. None: no such schedule of the pipeline."""
   with db.transaction(conn):
-    ch = get(conn, cid)
-    if ch is None:
+    ch, old = _schedule_of(conn, cid, sid)
+    if old is None:
       return None
-    after = {"watch": watch, "watch_mode": mode if watch else "test", "watch_by": user if watch else ""}
-    _set(conn, ch["id"], "ci", watch and dict(days=0, time="", watch=watch, mode=mode), user, 0)
-    events.append(conn, "chain.watch_set", "chain:%d" % ch["id"], events.Actor("person", user),
-                  {"before": {k: ch[k] for k in after}, "after": after,
-                   "for_communities": communities(conn, ch["latest"]["steps"])})
-  return get(conn, cid)
+    schedules.change(conn, old, w, user, db.now_ms())
+    new = schedules.get(conn, sid)
+    _schedule_event(conn, "schedule.changed", ch, user, sid, old, new)
+  return new
+
+
+def remove_schedule(conn, cid, sid, user):
+  """Pipeline *cid*'s schedule *sid* removed; False: no such schedule of the pipeline."""
+  with db.transaction(conn):
+    ch, old = _schedule_of(conn, cid, sid)
+    if old is None:
+      return False
+    schedules.remove(conn, sid, user, db.now_ms())
+    _schedule_event(conn, "schedule.removed", ch, user, sid, old, None)
+  return True
+
+
+def delete_job(conn, cid, jid, user):
+  """Pipeline *cid*'s job *jid* removed; Conflict while its latest version, or that of
+  its running run, builds it. False: no such job of the pipeline."""
+  with db.transaction(conn):
+    ch, j = get(conn, cid), jobs.get(conn, jid)
+    if ch is None or j is None or j["chain_id"] != ch["id"]:
+      return False
+    run = conn.execute("SELECT version FROM chain_runs WHERE chain_id = ? AND state = 'running'",
+                       (ch["id"],)).fetchone()
+    for v in [ch["latest"]] + ([version(conn, ch["id"], run["version"])] if run else []):
+      used = [st["name"] for st in v["steps"] if st["job"] == j["id"]]
+      if used:
+        raise Conflict("job %r: step %s of version %d builds it" % (j["name"], ", ".join(used), v["version"]))
+    jobs.delete_in(conn, j, user)
+  return True

@@ -247,14 +247,24 @@ class CheckTest(unittest.TestCase):
             conn.execute("INSERT INTO schedules (job_id, chain_id, kind, created_by, created_ms, updated_by,"
                          " updated_ms) VALUES (?, ?, 'ci', 'a', 0, 'a', 0)", (j, a))
         db.migrate(conn)
-        flat = lambda c: {k: chains.get(conn, c)[k] for k in ("days", "time", "mode", "time_by",  # noqa: E731
-                                                               "last_fired_ms", "watch", "watch_mode", "watch_by")}
-        self.assertEqual(flat(a), {"days": 31, "time": "03:00", "mode": "release", "time_by": "erin",
-                                   "last_fired_ms": 5, "watch": "https://x.org/y@main", "watch_mode": "test",
-                                   "watch_by": "frank"})
-        self.assertEqual(flat(b), {"days": 0, "time": "", "mode": "test", "time_by": "", "last_fired_ms": 0,
-                                   "watch": "", "watch_mode": "test", "watch_by": ""})
+        self.assertEqual(([w["kind"] for w in schedules.of_chain(conn, a)], schedules.of_chain(conn, b)),
+                         (["ci", "nightly"], []))
         self.assertIsNone(chains.get(conn, gone))
+
+    def test_migration_53_names_a_step_s_job_job(self):
+        conn = self._at(52)
+        steps = [{"name": "s", "schedule": 7, "cells": ["el9"], "after": []},
+                 {"name": "t", "schedule": 8, "cells": ["el9"], "after": [{"step": "s", "when": "succeeded"}]}]
+        with db.transaction(conn):
+            c = conn.execute("INSERT INTO chains (name, created_by, created_ms, deleted_ms) VALUES ('X', 'c', 0, 1)"
+                             ).lastrowid                            # a deleted one's too
+            conn.execute("INSERT INTO chain_versions (chain_id, version, steps, content_sha256, created_by,"
+                         " created_ms) VALUES (?, 1, ?, 'old', 'c', 0)", (c, json.dumps(steps)))
+        self._migrate(conn, 53)
+        r = conn.execute("SELECT * FROM chain_versions").fetchone()
+        want = [{"name": "s", "job": 7, "cells": ["el9"], "after": []},
+                {"name": "t", "job": 8, "cells": ["el9"], "after": [{"step": "s", "when": "succeeded"}]}]
+        self.assertEqual((r["steps"], r["content_sha256"]), (json.dumps(want), chains.content_sha256(want)))
 
     def test_migration_52_gives_each_pipeline_its_own_jobs(self):
         conn = self._at(51)

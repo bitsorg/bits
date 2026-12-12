@@ -112,12 +112,17 @@
                                        (all /ops/chains: overall admins only)
     POST /ops/chains                   {name, steps[]} (chains.check): version 1, each step's
                                        community job copied as the chain's own
-    GET  /ops/chains/{id}              one, with its versions
-    GET  /ops/chains/{id}/versions/{n}  one version, its steps
+    GET  /ops/chains/{id}              one, with its versions and its jobs (each with what
+                                       changed in the job it was copied from, `template`)
+    GET  /ops/chains/{id}/versions/{n}  one version, its steps ({name, job, cells, after})
     PUT  /ops/chains/{id}              {steps[], based_on}: its next version, of its own jobs
     DELETE /ops/chains/{id}
-    PUT  /ops/chains/{id}/time         {days, time, mode}: when it runs by itself
-    PUT  /ops/chains/{id}/watch        {watch, mode}: the branches whose moves start it
+    POST /ops/chains/{id}/jobs         {from}: a community's job copied as its own
+    PUT  /ops/chains/{id}/jobs/{job}   as PUT /ops/jobs/{id}; DELETE: unless its latest version
+                                       builds it; POST .../take, .../keep: the template's changes
+    POST /ops/chains/{id}/schedules    {kind: nightly|ci, days, time, watch, mode, enabled}: its
+                                       runs start in that mode as by the caller; PUT, DELETE
+                                       /ops/chains/{id}/schedules/{sid}
     GET  /ops/chains/{id}/runs?limit=  its runs, newest first
     POST /ops/chains/{id}/runs         {mode, overwrite?}: run its latest version now; a
                                        release is checked first (409 with why not)
@@ -1722,6 +1727,16 @@ async def _schedule_admin(data, sid):
   return s
 
 
+async def _job_approver(data, request, jid):
+  """Job *jid* when the caller may approve it: a pipeline's job an overall admin, a
+  community's its admin (_schedule_admin); 403 or 404 otherwise."""
+  j = await run_in_threadpool(_read, jobs.get, jid)
+  if j and j["chain_id"]:
+    await _overall(request)
+    return j
+  return await _schedule_admin(data, jid)
+
+
 async def _schedule_write(fn, *args, out=None):
   """*fn(conn, *args)*'s schedule as the API shows it (*out*: _schedule_out; None:
   there is none); a delete's True or False as it is."""
@@ -1891,6 +1906,8 @@ def _job_out(conn, j, admin, tz, now):
   out["schedules"] = [_when_out(conn, w, now, tz, j["enabled"]) for w in schedules.of_job(conn, j["id"])]
   if admin and (j["certify"] or j["publish"]):
     out["approval"] = approvals.standing_in_force(conn, jobs.subject(j["id"]), j["content_sha256"])
+  if j["chain_id"]:
+    out["template"] = jobs.template(conn, j)
   return out
 
 
@@ -2033,13 +2050,12 @@ async def remove_job_schedule(jid: int, sid: int, request: Request):
 # --- chains -----------------------------------------------------------------------
 
 def _chain_out(conn, ch, tz, now):
-  """A chain as the API shows it: also the communities it acts for, its next time, the
-  heads of the branches it follows, its running run and its last run."""
+  """A chain as the API shows it: also the communities it acts for, its schedules (and
+  the next of their times), its running run and its last run."""
   out = {k: v for k, v in ch.items() if k != "deleted_ms"}
-  times = [schedules.next_ms(w, now, tz) for w in schedules.of_chain(conn, ch["id"])
-           if w["kind"] == "nightly" and w["enabled"]]
-  out.update(for_communities=chains.communities(conn, ch["latest"]["steps"]),
-             next_run_ms=min((t for t in times if t), default=None), watching=watches.heads(conn, ch["id"], "chain"),
+  whens = [_when_out(conn, w, now, tz) for w in schedules.of_chain(conn, ch["id"])]
+  out.update(for_communities=chains.communities(conn, ch["latest"]["steps"]), schedules=whens,
+             next_run_ms=min((w["next_run_ms"] for w in whens if w.get("next_run_ms")), default=None),
              running=chain_runs.running(conn, ch["id"]),
              last_run=next(iter(chain_runs.listing(conn, ch["id"], 1)), None))
   return out
@@ -2062,7 +2078,7 @@ async def _chain_call(fn, *args, **kw):
   except (chains.Invalid, jobs.Invalid) as e:      # jobs': a copy's name taken
     raise HTTPException(400, str(e))
   if out is None or out is False:
-    raise HTTPException(404, "no such chain or run")
+    raise HTTPException(404, "no such chain, or nothing of that id in it")
   return out
 
 
@@ -2127,8 +2143,9 @@ async def get_chain(cid: int, request: Request):
   tz = _tz()
 
   def read(conn):
-    ch = chains.get(conn, cid)
-    return ch and dict(_chain_out(conn, ch, tz, db.now_ms()), versions=chains.versions(conn, cid))
+    ch, now = chains.get(conn, cid), db.now_ms()
+    return ch and dict(_chain_out(conn, ch, tz, now), versions=chains.versions(conn, cid),
+                       jobs=[_job_out(conn, j, True, tz, now) for j in jobs.of_chain(conn, cid)])
   return JSONResponse(await _chain_call(read), headers={"Cache-Control": "no-store"})
 
 
@@ -2155,23 +2172,118 @@ async def delete_chain(cid: int, request: Request):
   return {"deleted": cid}
 
 
-@router.put("/ops/chains/{cid}/time")
-async def set_chain_time(cid: int, request: Request):
+def _chain_job_out(fn, tz, *args):
+  """*fn(conn, *args)*'s job of a chain as the API shows it (None as it is)."""
+  def call(conn):
+    j = fn(conn, *args)
+    return j and _job_out(conn, j, True, tz, db.now_ms())
+  return call
+
+
+def _chain_when_out(fn, tz, *args):
+  """*fn(conn, *args)*'s schedule of a chain as the API shows it (None as it is)."""
+  def call(conn):
+    w = fn(conn, *args)
+    return w and _when_out(conn, w, db.now_ms(), tz)
+  return call
+
+
+async def _chain_job(cid, jid):
+  """Job *jid* of chain *cid*, or 404."""
+  j = await run_in_threadpool(_read, jobs.get, jid)
+  if j is None or j["chain_id"] != cid:
+    raise HTTPException(404, "no such job of this chain")
+  return j
+
+
+@router.post("/ops/chains/{cid}/jobs")
+async def copy_chain_job(cid: int, request: Request):
+  """{from: a community's job}: copied as the chain's own (jobs.copy)."""
   data = await _overall(request)
   p = await _body(request)
-  out = await _chain_call(_shown(chains.set_time, _tz()), cid, p.get("days"), p.get("time"), p.get("mode"),
-                          data["user"])
-  audit.record("chain_time_set", user=data["user"], chain=cid)
+  src = p.get("from") if isinstance(p, dict) else None
+  if isinstance(src, bool) or not isinstance(src, int):
+    raise HTTPException(400, "from: the id of a community's job")
+  out = await _chain_call(_chain_job_out(jobs.copy, _tz(), cid, src, data["user"]))
+  audit.record("chain_job_copied", user=data["user"], chain=cid, job=out["id"], source=src)
   return out
 
 
-@router.put("/ops/chains/{cid}/watch")
-async def set_chain_watch(cid: int, request: Request):
+@router.put("/ops/chains/{cid}/jobs/{jid}")
+async def update_chain_job(cid: int, jid: int, request: Request):
+  """What the chain's job builds (as PUT /ops/jobs/{id}), at the *revision* it was read."""
   data = await _overall(request)
+  old = await _chain_job(cid, jid)
   p = await _body(request)
-  out = await _chain_call(_shown(chains.set_watch, _tz()), cid, p.get("watch"), p.get("mode"), data["user"])
-  audit.record("chain_watch_set", user=data["user"], chain=cid)
+  try:
+    j = jobs.check_job(p, old["community_dir"])
+  except jobs.Invalid as e:
+    raise HTTPException(400, str(e))
+  await _certify_groups(data, j)
+  out = await _schedule_write(jobs.update, jid, j, data["user"], p.get("revision"), out=_job_out)
+  if out is None:
+    raise HTTPException(404, "no such job of this chain")
+  audit.record("chain_job_updated", user=data["user"], chain=cid, job=jid)
   return out
+
+
+@router.delete("/ops/chains/{cid}/jobs/{jid}")
+async def delete_chain_job(cid: int, jid: int, request: Request):
+  data = await _overall(request)
+  await _chain_call(chains.delete_job, cid, jid, data["user"])
+  audit.record("chain_job_deleted", user=data["user"], chain=cid, job=jid)
+  return {"deleted": jid}
+
+
+@router.post("/ops/chains/{cid}/jobs/{jid}/take")
+@router.post("/ops/chains/{cid}/jobs/{jid}/keep")
+async def answer_chain_job_template(cid: int, jid: int, request: Request):
+  """The job it was copied from changed: take its changes, or keep this one as it is."""
+  data = await _overall(request)
+  await _chain_job(cid, jid)
+  take = request.url.path.endswith("/take")
+  try:
+    out = await run_in_threadpool(_read, _chain_job_out(jobs.take if take else jobs.keep, _tz(), jid, data["user"]))
+  except jobs.Invalid as e:
+    raise HTTPException(400, str(e))
+  if out is None:
+    raise HTTPException(409, "the job it was copied from is as it was: nothing to take or keep")
+  audit.record("chain_job_" + ("taken" if take else "kept"), user=data["user"], chain=cid, job=jid)
+  return out
+
+
+@router.post("/ops/chains/{cid}/schedules")
+async def add_chain_schedule(cid: int, request: Request):
+  """A chain's new schedule {kind: nightly|ci, days, time, watch, mode: test|release, enabled}:
+  its runs start as by the caller."""
+  data = await _overall(request)
+  try:
+    w = schedules.check(await _body(request), "chain")
+  except jobs.Invalid as e:
+    raise HTTPException(400, str(e))
+  out = await _chain_call(_chain_when_out(chains.add_schedule, _tz(), cid, w, data["user"]))
+  audit.record("chain_schedule_added", user=data["user"], chain=cid, schedule=out["id"])
+  return out
+
+
+@router.put("/ops/chains/{cid}/schedules/{sid}")
+async def change_chain_schedule(cid: int, sid: int, request: Request):
+  data = await _overall(request)
+  try:
+    w = schedules.check(await _body(request), "chain")
+  except jobs.Invalid as e:
+    raise HTTPException(400, str(e))
+  out = await _chain_call(_chain_when_out(chains.change_schedule, _tz(), cid, sid, w, data["user"]))
+  audit.record("chain_schedule_changed", user=data["user"], chain=cid, schedule=sid)
+  return out
+
+
+@router.delete("/ops/chains/{cid}/schedules/{sid}")
+async def remove_chain_schedule(cid: int, sid: int, request: Request):
+  data = await _overall(request)
+  await _chain_call(chains.remove_schedule, cid, sid, data["user"])
+  audit.record("chain_schedule_removed", user=data["user"], chain=cid, schedule=sid)
+  return {"deleted": sid}
 
 
 @router.get("/ops/chains/{cid}/runs")
@@ -2273,8 +2385,9 @@ async def standing_request(request: Request):
                         % (data["user"], ", ".join(groups)))
   if schedule.startswith(("schedule:", "job:")):
     # A job that certifies or publishes to the final destination: as it is now, for
-    # the groups it certifies (and publishes) for, by its community's admin.
-    s = await _schedule_admin(data, int(schedule.split(":")[1]))
+    # the groups it certifies (and publishes) for, by its community's admin (a
+    # pipeline's: by an overall admin).
+    s = await _job_approver(data, request, int(schedule.split(":")[1]))
     schedule = jobs.subject(s["id"])                 # schedule:<id>: a client from before jobs
     if not (s["certify"] or s["publish"]) or sha != s["content_sha256"] or groups != s["certify_groups"]:
       raise HTTPException(409, "the schedule neither certifies nor publishes, or no longer has this"
@@ -2314,6 +2427,8 @@ async def standing_approve(request: Request):
   if not await run_in_threadpool(_admin_of_all, data, req["groups"]):
     raise HTTPException(403, "%s is no longer an admin for all of: %s"
                         % (data["user"], ", ".join(req["groups"])))
+  if req["schedule"].startswith("job:"):             # still who may approve it
+    await _job_approver(data, request, int(req["schedule"][4:]))
   cred_id = assertion.get("rawId") or assertion.get("id")
   cred = next((c for c in m.credstore.get(data["user"]) if c["id"] == cred_id), None)
   if not cred:

@@ -532,6 +532,9 @@ job it was copied from changes, `jobs.template` says what differs: take it or ke
 `/ops/schedules` (one schedule of each kind as a job's fields) stays until the phone app
 has moved. A job's events, standing approval and queued builds are about `job:<id>`; an
 approval signed before jobs, as `schedule:<id>`, counts for the same job until it expires.
+A pipeline's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its
+time and followed branches, each with its mode; its runs start as whoever set it last),
+for overall admins, who also approve its jobs; a step names its job as `job` (migration 53).
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the
