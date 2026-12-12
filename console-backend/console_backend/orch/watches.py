@@ -229,7 +229,7 @@ def read(conn, now=None, every_s=120, get_head=head):
         conn.execute("UPDATE schedule_watches SET sha = ?, built_sha = ?, changed_ms = ?, moved_ms = ?"
                      " WHERE schedule_id = ? AND repo = ? AND branch = ?",
                      (sha, sha if again else old["built_sha"], now, moved, sid) + w)
-        events.append(conn, "schedule.head_moved", nightlies.subject(s["job_id"]) if s["job_id"]
+        events.append(conn, "schedule.head_moved", jobs.subject(s["job_id"]) if s["job_id"]
                       else "chain:%d" % s["chain_id"], events.WORKER,
                       {"repo": w[0], "branch": w[1], "from": old["sha"], "to": sha, "schedule": sid})
     for k, v in ((_CHECKED, str(now)), (_FAILED, "; ".join(failed[:5]))):
@@ -303,8 +303,9 @@ def step(conn, reader, ref, tz, now=None, every_s=120, get_head=head):
 
 
 def heads(conn, oid, owner="job"):
-  """What a job's (*owner* chain: a pipeline's) CI schedules follow, as last read:
-  [{repo, branch, sha, built_sha, changed_ms}]."""
+  """What a job's (*owner* chain: a pipeline's; schedule: one CI schedule's) CI
+  schedules follow, as last read: [{repo, branch, sha, built_sha, changed_ms}]."""
+  col = {"chain": "s.chain_id", "schedule": "s.id"}.get(owner, "s.job_id")
   return [{k: r[k] for k in ("repo", "branch", "sha", "built_sha", "changed_ms")} for r in conn.execute(
-      "SELECT w.* FROM schedule_watches w JOIN schedules s ON s.id = w.schedule_id WHERE s.%s_id = ?"
-      " AND s.deleted_ms = 0 ORDER BY w.repo, w.branch" % ("chain" if owner == "chain" else "job"), (int(oid),))]
+      "SELECT w.* FROM schedule_watches w JOIN schedules s ON s.id = w.schedule_id WHERE %s = ?"
+      " AND s.deleted_ms = 0 ORDER BY w.repo, w.branch" % col, (int(oid),))]

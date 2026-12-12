@@ -48,7 +48,7 @@ def _approved(conn, s, n, overwrite):
     return "%s does not publish (its publishing is off)" % _who(s)
   if overwrite and s["publish_path"] == "staged":
     return "%s publishes on the staged path, which cannot replace" % _who(s)
-  a = approvals.standing_in_force(conn, "schedule:%d" % s["id"], s["content_sha256"])
+  a = approvals.standing_in_force(conn, jobs.subject(s["id"]), s["content_sha256"])
   if not a or not set(s["certify_groups"]) <= set(a["groups"]):
     return "%s has no standing approval in force for its groups" % _who(s)
   if a["runs_left"] < n:

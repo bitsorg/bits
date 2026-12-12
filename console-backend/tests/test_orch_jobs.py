@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
-from console_backend.orch import chains, db, jobs as sch, schedules
+from console_backend.orch import chains, db, events, jobs as sch, schedules
 from bearer_sessions import BearerSessions
 
 ZURICH = ZoneInfo("Europe/Zurich")
@@ -61,7 +61,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((s["head"], head["head"], sch.content_sha256(head)), (False, True, plain))
         with self.assertRaises(sch.Invalid):
             sch.check(_p(head="yes"), "lcg")
-        self.assertEqual([w["kind"] for w in sch._when(bits) if w["enabled"]], ["ci", "publish"])   # no nightly
+        self.assertEqual([w["kind"] for w in sch.flat_when(bits) if w["enabled"]], ["ci", "publish"])   # no nightly
         self.assertEqual(schedules.next_ms({"days": bits["publish_days"], "time": bits["publish_time"]},
                                            _ms(2026, 11, 2, 1, 0), ZURICH), _ms(2026, 11, 2, 5, 30, ZURICH))
 
@@ -407,6 +407,104 @@ class ApiTest(unittest.TestCase):
     def _do(self, method, user, path, body=None):
         return self.client.request(method, path, json=body, headers={"Authorization": "Bearer " + user})
 
+    def test_a_job_and_its_schedules_one_by_one(self):
+        job = {k: v for k, v in _p().items() if k != "time"}
+        self.assertEqual(self._do("POST", "bob", "/ops/jobs", dict(job, community="lcg")).status_code, 403)
+        self.assertEqual(self._do("POST", "alice", "/ops/jobs", dict(job, platforms=[], community="lcg"))
+                         .status_code, 400)
+        j = self._do("POST", "alice", "/ops/jobs", dict(job, community="lcg")).json()
+        self.assertEqual((j["schedules"], j["community_dir"], "days" in j, "time" in j), ([], "LCG", False, False))
+        u = "/ops/jobs/%d/schedules" % j["id"]
+        for bad in ({"kind": "hourly"}, {"kind": "nightly", "days": 0, "time": "02:00"},
+                    {"kind": "nightly", "days": 1, "time": "2"}, {"kind": "ci", "watch": ""},
+                    {"kind": "ci", "watch": "https://x.org/y"}, {"kind": "publish", "days": 1, "time": "02:00",
+                                                                  "enabled": "yes"}, []):
+            self.assertEqual(self._do("POST", "alice", u, bad).status_code, 400, bad)
+        self.assertEqual(self._do("POST", "bob", u, {"kind": "nightly", "days": 1, "time": "02:00"}).status_code,
+                         403)
+        two = self._do("POST", "alice", u, {"kind": "nightly", "days": 127, "time": "02:00"}).json()
+        late = self._do("POST", "alice", u, {"kind": "nightly", "days": 127, "time": "22:00"}).json()
+        ci = self._do("POST", "alice", u, {"kind": "ci", "watch": "https://x.org/y@main"}).json()
+        self.assertEqual((two["kind"], two["set_by"], ci["watching"], "next_run_ms" in ci), ("nightly", "alice", [], False))
+        self.assertGreater(late["next_run_ms"], two["next_run_ms"] - 86400 * 1000)
+        r = self._do("PUT", "alice", "%s/%d" % (u, two["id"]), {"kind": "nightly", "days": 1, "time": "03:00",
+                                                               "enabled": False})
+        self.assertEqual((r.status_code, r.json()["time"], r.json()["next_run_ms"]), (200, "03:00", None), r.text)
+        self.assertEqual(self._do("PUT", "alice", "%s/%d" % (u, two["id"]), {"kind": "ci", "watch": ci["watch"]})
+                         .status_code, 400)                    # a schedule keeps its kind
+        other = self._do("POST", "alice", "/ops/jobs", dict(job, name="other", community="lcg")).json()
+        self.assertEqual(self._do("PUT", "alice", "/ops/jobs/%d/schedules/%d" % (other["id"], ci["id"]),
+                                  {"kind": "ci", "watch": ci["watch"]}).status_code, 404)   # not its schedule
+        r = self._do("PUT", "alice", "/ops/jobs/%d" % j["id"], dict(job, platforms=["x86_64-el9"], revision=1))
+        self.assertEqual((r.status_code, [w["id"] for w in r.json()["schedules"]]),
+                         (200, [ci["id"], two["id"], late["id"]]))          # what is built: its schedules stay
+        self.assertEqual(self._do("DELETE", "alice", "%s/%d" % (u, late["id"])).json(), {"deleted": late["id"]})
+        self.assertEqual(self._do("DELETE", "alice", "%s/%d" % (u, late["id"])).status_code, 404)
+        self._do("PUT", "alice", "%s/%d" % (u, two["id"]), {"kind": "nightly", "days": 1, "time": "03:00"})
+        r = self._do("POST", "alice", "/ops/jobs/%d/pause" % j["id"]).json()
+        self.assertEqual((r["enabled"], r["schedules"][1]["next_run_ms"]), (False, None))   # the job paused
+        r = self._do("PUT", "alice", "%s/%d" % (u, two["id"]), {"kind": "nightly", "days": 1, "time": "03:00"})
+        self.assertEqual(r.json()["next_run_ms"], None)
+        r = self._do("POST", "alice", "/ops/jobs/%d/resume" % j["id"]).json()
+        self.assertEqual((r["enabled"], r["schedules"][1]["next_run_ms"] > 0), (True, True))
+        got = self._do("GET", "bob", "/ops/jobs?community=lcg").json()["jobs"]       # anyone reads them
+        self.assertEqual([(x["name"], len(x["schedules"]), "approval" in x) for x in got],
+                         [("ROOT nightly", 2, False), ("other", 0, False)])
+        self.assertEqual(self._do("GET", "alice", "/ops/jobs?community=lcg").json()["jobs"][0]["approval"], None)
+        kinds = [(e["kind"], e["payload"].get("schedule")) for e in events.since(self.conn, 0, subject=sch.subject(j["id"]))]
+        self.assertEqual(kinds, [("job.created", None), ("schedule.added", two["id"]), ("schedule.added", late["id"]),
+                                 ("schedule.added", ci["id"]), ("schedule.changed", two["id"]),
+                                 ("job.updated", None), ("schedule.removed", late["id"]), ("schedule.changed", two["id"]),
+                                 ("job.paused", None), ("schedule.changed", two["id"]),
+                                 ("job.resumed", None)])
+        self.assertEqual(self._do("DELETE", "alice", "/ops/jobs/%d" % j["id"]).json(), {"deleted": j["id"]})
+        self.assertEqual(self._do("POST", "alice", u, {"kind": "nightly", "days": 1, "time": "02:00"}).status_code,
+                         404)
+
+    def test_another_community_s_admin_and_the_fields_of_one_of_each_kind(self):
+        job = {k: v for k, v in _p().items() if k != "time"}
+        j = self._do("POST", "alice", "/ops/jobs", dict(job, community="lcg")).json()
+        u = "/ops/jobs/%d/schedules" % j["id"]
+        w = self._do("POST", "alice", u, {"kind": "nightly", "days": 127, "time": "02:00"}).json()
+        for method, path, body in (("PUT", "/ops/jobs/%d" % j["id"], dict(job, revision=1)),
+                                   ("DELETE", "/ops/jobs/%d" % j["id"], None), ("POST", u, {"kind": "ci"}),
+                                   ("PUT", "%s/%d" % (u, w["id"]), {"kind": "nightly", "days": 1, "time": "01:00"}),
+                                   ("DELETE", "%s/%d" % (u, w["id"]), None),
+                                   ("POST", "/ops/jobs/%d/pause" % j["id"], None)):
+            self.assertEqual(self._do(method, "bob", path, body).status_code, 403, path)   # atlas's admin
+        old = self._do("GET", "alice", "/ops/schedules?community=lcg").json()["schedules"][0]
+        self.assertEqual(self._do("PUT", "alice", "/ops/schedules/%d" % j["id"], old).status_code, 200)
+        self._do("POST", "alice", u, {"kind": "nightly", "days": 127, "time": "22:00"})
+        r = self._do("PUT", "alice", "/ops/schedules/%d" % j["id"], dict(old, revision=2))   # two nightlies:
+        self.assertEqual(r.status_code, 400)                                                 # not as one field
+        self.assertIn("several schedules of a kind", r.json()["detail"])
+        self.assertEqual(len(schedules.of_job(self.conn, j["id"])), 2)
+        for i in range(6):
+            self._do("POST", "alice", u, {"kind": "publish", "days": 1, "time": "0%d:00" % i})
+        r = self._do("POST", "alice", u, {"kind": "publish", "days": 1, "time": "09:00"})
+        self.assertEqual((r.status_code, len(schedules.of_job(self.conn, j["id"]))), (400, sch.MAX_SCHEDULES))
+
+    def test_a_schedule_changed_or_added_fires_nothing_gone_by(self):
+        j = sch.create(self.conn, sch.check_job(_p(), "LCG"), "alice", [])
+        w = sch.add_schedule(self.conn, j["id"], schedules.check({"kind": "nightly", "days": 127, "time": "02:00"}),
+                             "alice")
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE schedules SET last_fired_ms = 5 WHERE id = ?", (w["id"],))
+        mode = schedules.check({"kind": "nightly", "days": 127, "time": "02:00", "enabled": True})
+        self.assertEqual(sch.change_schedule(self.conn, j["id"], w["id"], mode, "bob")["last_fired_ms"], 5)
+        for again in ({"time": "03:00"}, {"days": 1}):
+            with db.transaction(self.conn):
+                self.conn.execute("UPDATE schedules SET last_fired_ms = 5 WHERE id = ?", (w["id"],))
+            new = schedules.check(dict({"kind": "nightly", "days": 127, "time": "02:00"}, **again))
+            self.assertGreater(sch.change_schedule(self.conn, j["id"], w["id"], new, "bob")["last_fired_ms"], 5)
+        off = schedules.check({"kind": "nightly", "days": 1, "time": "03:00", "enabled": False})
+        sch.change_schedule(self.conn, j["id"], w["id"], off, "bob")
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE schedules SET last_fired_ms = 5 WHERE id = ?", (w["id"],))
+        on = dict(off, enabled=True)                                   # a resume
+        self.assertGreater(sch.change_schedule(self.conn, j["id"], w["id"], on, "bob")["last_fired_ms"], 5)
+        self.assertGreater(w["last_fired_ms"], 0)                      # added: from now
+
     def test_the_old_schedule_files_are_counted_for_an_admin(self):
         asked = []
 
@@ -430,10 +528,6 @@ class ApiTest(unittest.TestCase):
                                       ("carol", True, 3, "carol")):
             r = self._do("PUT", user, u, dict(_p(head=head), revision=rev))
             self.assertEqual((r.status_code, r.json().get("head_by")), (200, want), r.text)
-        with db.transaction(self.conn):                  # migration 39, from the events (on jobs since 49)
-            self.conn.execute("UPDATE jobs SET head_by = ''")
-            self.conn.execute(db.MIGRATIONS[38][1].replace("schedules", "jobs"))
-        self.assertEqual(sch.get(self.conn, s["id"])["head_by"], "carol")
 
     def test_a_schedule_takes_its_directory_name_from_the_console(self):
         r = self._do("POST", "alice", "/ops/schedules", dict(_p(), community="lCg"))
@@ -481,10 +575,10 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self._do("DELETE", "carol", u).json(), {"deleted": s["id"]})
         self.assertEqual(self._do("DELETE", "carol", u).status_code, 404)
         kinds = [(r["kind"], sorted(json.loads(r["payload"]))) for r in self.conn.execute(
-            "SELECT kind, payload FROM events WHERE subject = ? ORDER BY seq", ("schedule:%d" % s["id"],))]
-        self.assertEqual(kinds, [("schedule.created", ["after"]), ("schedule.updated", ["after", "before"]),
-                                 ("schedule.paused", ["after", "before"]), ("schedule.updated", ["after", "before"]),
-                                 ("schedule.resumed", ["after", "before"]), ("schedule.deleted", ["before"])])
+            "SELECT kind, payload FROM events WHERE subject = ? ORDER BY seq", (sch.subject(s["id"]),))]
+        self.assertEqual(kinds, [("job.created", ["after"]), ("job.updated", ["after", "before"]),
+                                 ("job.paused", ["after", "before"]), ("job.updated", ["after", "before"]),
+                                 ("job.resumed", ["after", "before"]), ("job.deleted", ["before"])])
         self.assertEqual(self.client.get("/ops/schedules").status_code, 401)
 
     def test_a_schedules_publish_route_is_kept(self):

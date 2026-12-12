@@ -222,6 +222,15 @@ def standing_subject(schedule, sha256):
   return "%s@%s" % (schedule, sha256)
 
 
+def _standing(conn, schedule, sha256, now=None):
+  """The active standing approval of *schedule* at this content; for a job (job:<id>)
+  one signed before jobs, as schedule:<id>, too, until it expires."""
+  r = _active(conn, "standing", standing_subject(schedule, sha256), now)
+  if r is None and schedule.startswith("job:"):
+    r = _active(conn, "standing", standing_subject("schedule:" + schedule[4:], sha256), now)
+  return r
+
+
 def grant_standing(conn, schedule, sha256, groups, approver, runs, days, assertion, nonce):
   """Record a standing approval whose passkey assertion answered
   bound_challenge(standing_binding(...), *nonce*); None when an active one
@@ -232,7 +241,7 @@ def grant_standing(conn, schedule, sha256, groups, approver, runs, days, asserti
   subject = standing_subject(schedule, sha256)
   now = db.now_ms()
   with db.transaction(conn):
-    if _active(conn, "standing", subject, now) is not None:
+    if _standing(conn, schedule, sha256, now) is not None:
       return None
     cur = conn.execute(
         "INSERT INTO approvals (kind, subject, groups, approver, binding, assertion,"
@@ -255,7 +264,7 @@ def grant_standing(conn, schedule, sha256, groups, approver, runs, days, asserti
 
 def standing_in_force(conn, schedule, sha256):
   """The active standing approval of this schedule content (public), or None."""
-  r = _active(conn, "standing", standing_subject(schedule, sha256))
+  r = _standing(conn, schedule, sha256)
   return public(r) if r is not None else None
 
 
@@ -266,7 +275,7 @@ def use_standing(conn, schedule, sha256, groups, run):
   if not groups:
     return None
   with db.transaction(conn):
-    r = _active(conn, "standing", standing_subject(schedule, sha256))
+    r = _standing(conn, schedule, sha256)
     if r is None or not set(groups) <= set(json.loads(r["groups"])):
       return None
     cur = conn.execute("UPDATE approvals SET runs_left = runs_left - 1 WHERE id = ?"
@@ -333,12 +342,13 @@ def grant_queue(conn, batch, community, groups, digests, approver, assertion, no
 
 def _approval_of(conn, entry):
   """The standing approval a queued build certifies under: its batch's (the build
-  among its digests), or a nightly's, its schedule's at the content it fired with."""
-  if str(entry["requested_by"]).startswith("schedule:"):
+  among its digests), or a nightly's, its job's at the content it fired with (queued
+  before jobs: as schedule:<id>)."""
+  by = str(entry["requested_by"])
+  if by.startswith(("job:", "schedule:")):
     run = conn.execute("SELECT content_sha256 FROM schedule_runs WHERE queue_entry = ?",
                        (entry["id"],)).fetchone()
-    r = run and _active(conn, "standing", standing_subject(entry["requested_by"],
-                                                           run["content_sha256"]))
+    r = run and _standing(conn, "job:" + by.split(":", 1)[1], run["content_sha256"])
 
     # The pipeline names its certifier when it is queued: that approver's approval only.
     named = {v.get("key"): v.get("value") for v in json.loads(entry["variables"])

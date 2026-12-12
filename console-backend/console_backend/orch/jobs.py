@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Jobs: what a community builds, on which platforms (the API's schedules, the
 console's slots). When it runs are its schedules (schedules.py); the API still
-takes and shows one of each kind as the job's own fields (_flat, _when):
+takes and shows one of each kind as the job's own fields (_flat, flat_when):
 
 A job has three scenarios, each on or off: its nightly (days, time;
 it publishes, with cvmfs, by the CVMFS templates with {day} the night's weekday),
@@ -15,8 +15,8 @@ A schedule (a row of the nightly matrix) builds one package at one version, with
 one defaults chain and recipe repositories, on several platforms, and each of
 its variants (ADR bits 0009: defaults chains put before its own). Its content
 hash covers what is built and where it goes, not when: a standing approval is
-bound to it (approvals.standing_subject("schedule:<id>", sha256)), so moving a
-nightly to another time keeps its approval and adding a platform needs a new one.
+bound to it (approvals.standing_subject(subject(id), sha256)), so moving a nightly
+to another time keeps its approval and adding a platform needs a new one.
 Every change is an event with what it was before and after.
 
 A schedule with head builds its package's development head (master): the scans
@@ -56,12 +56,23 @@ MAX_VARIANTS = 16
 MAX_CELLS = 64                     # platforms x variants: the builds of one night
 PUBLISH_PATHS = ("", "ingest", "ingest-batch", "staged")   # "": the build job's default, ingest
 ON_COMMIT = ("", "build")                   # what a commit to a followed branch does
+MAX_SCHEDULES = 8                  # of a job: each CI one reads its branches every pass
 SCENARIO_FIELDS = ("nightly", "on_commit", "publish", "publish_days", "publish_time", "release_view")
 MAX_CHAIN = 160                    # a variant::defaults, leaving room for a community's overlay
 
 
 class Conflict(Exception):
   """The schedule changed since it was read (another revision)."""
+
+
+def subject(jid):
+  """A job's events, its standing approval and its queued builds are about job:<id>."""
+  return "job:%d" % int(jid)
+
+
+def legacy_subject(jid):
+  """What they were about before jobs (until the approvals signed so expire)."""
+  return "schedule:%d" % int(jid)
 
 
 # --- what a schedule is -------------------------------------------------------
@@ -82,7 +93,38 @@ def _text(p, key, pattern, what):
 
 
 def check(p, community):
-  """The stored fields of a schedule from the request *p*, or Invalid."""
+  """The stored fields of a job and the times of the API's schedules (_when) from the
+  request *p*, or Invalid (the API before jobs; until the phone app has moved)."""
+  s = check_job(p, community)
+  s["watch"] = watch_list(_text(p, "watch", _REPOS, "url@branch;..."))
+  days = p.get("days", EVERY_DAY)
+  if isinstance(days, bool) or not isinstance(days, int) or not 0 < days <= EVERY_DAY:
+    raise Invalid("days: a weekday mask, 1 (Monday) to 127 (every day)")
+  s["days"] = days
+  s["time"] = _text(p, "time", schedules.TIME, "HH:MM")
+  s["nightly"] = _flag(p, "nightly", True)
+
+  # A client that predates on_commit: a watch list builds, as it did.
+  s["on_commit"] = p.get("on_commit", "build" if s["watch"] else "")
+  if s["on_commit"] == "publish":
+    raise Invalid("on_commit: publish is retired: a commit builds (build); publish at the"
+                  " schedule's own times or by Publish now")
+  if s["on_commit"] not in ON_COMMIT:
+    raise Invalid("on_commit: build, or empty for nothing")
+  if s["on_commit"] and not s["watch"]:
+    raise Invalid("watch: the branches whose commits are built")
+  pdays = p.get("publish_days", 0)
+  if isinstance(pdays, bool) or not isinstance(pdays, int) or not 0 <= pdays <= EVERY_DAY:
+    raise Invalid("publish_days: a weekday mask, 0 (no time of its own) to 127 (every day)")
+  s["publish_days"] = pdays if s["publish"] else 0
+  s["publish_time"] = _text(p, "publish_time", schedules.TIME, "HH:MM") if s["publish_days"] else ""
+  if not (s["nightly"] or s["on_commit"] or s["publish"]):
+    raise Invalid("nightly, on_commit, publish: turn on at least one")
+  return s
+
+
+def check_job(p, community):
+  """The stored fields of a job from the request *p* (what is built), or Invalid."""
   if not isinstance(p, dict):
     raise Invalid("expected a JSON object")
 
@@ -100,7 +142,6 @@ def check(p, community):
       raise Invalid("extra_repos: %r is not https://github.com|gitlab.cern.ch|gitlab.com"
                     "/path[@branch]" % r)
   s["extra_repos"] = ";".join(repos)
-  s["watch"] = watch_list(_text(p, "watch", _REPOS, "url@branch;..."))
   sv = p.get("set") or {}
   if not isinstance(sv, dict) or len(sv) > 32 or not all(
           isinstance(k, str) and _SET_KEY.fullmatch(k) and isinstance(v, str) and _SET_VALUE.fullmatch(v)
@@ -143,32 +184,9 @@ def check(p, community):
       & {"--docker", "--docker-image", "-a", "--architecture"}
   if given:
     raise Invalid("extra_build_args: %s come from the platform" % ", ".join(sorted(given)))
-  days = p.get("days", EVERY_DAY)
-  if isinstance(days, bool) or not isinstance(days, int) or not 0 < days <= EVERY_DAY:
-    raise Invalid("days: a weekday mask, 1 (Monday) to 127 (every day)")
-  s["days"] = days
-  s["time"] = _text(p, "time", schedules.TIME, "HH:MM")
-  s["nightly"] = _flag(p, "nightly", True)
-
-  # A client that predates on_commit: a watch list builds, as it did.
-  s["on_commit"] = p.get("on_commit", "build" if s["watch"] else "")
-  if s["on_commit"] == "publish":
-    raise Invalid("on_commit: publish is retired: a commit builds (build); publish at the"
-                  " schedule's own times or by Publish now")
-  if s["on_commit"] not in ON_COMMIT:
-    raise Invalid("on_commit: build, or empty for nothing")
-  if s["on_commit"] and not s["watch"]:
-    raise Invalid("watch: the branches whose commits are built")
   s["publish"] = _flag(p, "publish")
-  pdays = p.get("publish_days", 0)
-  if isinstance(pdays, bool) or not isinstance(pdays, int) or not 0 <= pdays <= EVERY_DAY:
-    raise Invalid("publish_days: a weekday mask, 0 (no time of its own) to 127 (every day)")
-  s["publish_days"] = pdays if s["publish"] else 0
-  s["publish_time"] = _text(p, "publish_time", schedules.TIME, "HH:MM") if s["publish_days"] else ""
   s["release_view"] = _flag(p, "release_view")
   s["head"] = _flag(p, "head")
-  if not (s["nightly"] or s["on_commit"] or s["publish"]):
-    raise Invalid("nightly, on_commit, publish: turn on at least one")
   s["certify"], s["cvmfs"] = _flag(p, "certify"), _flag(p, "cvmfs")
 
   # How the builds reach CVMFS, as the Build dialog sends it; "" each: the build
@@ -265,7 +283,7 @@ def _flat(conn, j):
               last_fired_ms=n["last_fired_ms"] if n else 0, last_published_ms=p["last_fired_ms"] if p else 0)
 
 
-def _when(s):
+def flat_when(s):
   """The schedules of the API's fields (check): a nightly (kept while off), CI while
   it has branches, a publish while it has days."""
   want = [{"kind": "nightly", "days": s["days"], "time": s["time"], "watch": "", "enabled": s["nightly"]}]
@@ -275,6 +293,10 @@ def _when(s):
     want.append({"kind": "publish", "days": s["publish_days"], "time": s["publish_time"], "watch": "",
                  "enabled": True})
   return want
+
+
+def _given(s, when):
+  return flat_when(s) if when is None and "days" in s else when
 
 
 def get(conn, sid):
@@ -323,8 +345,9 @@ def _taken(conn, s, sid=None):
     raise Invalid("name: the %s has a schedule %r already" % ("pipeline" if cid else "community", s["name"]))
 
 
-def create(conn, s, user):
-  """Store a checked schedule (check); returns it."""
+def create(conn, s, user, when=None):
+  """Store a checked job (check_job) with the schedules *when* ([schedules.check's];
+  None: those of its times, when check gave it some); returns it."""
   now = db.now_ms()
   with db.transaction(conn):
     _taken(conn, s)
@@ -332,17 +355,17 @@ def create(conn, s, user):
     cur = conn.execute("INSERT INTO jobs (%s, revision, created_by, created_ms, updated_by, updated_ms)"
                        " VALUES (%s, 1, ?, ?, ?, ?)" % (", ".join(cols), ", ".join("?" * len(cols))),
                        vals + (user, now, user, now))
-    schedules.store(conn, cur.lastrowid, _when(s), user, now)
+    schedules.store(conn, cur.lastrowid, _given(s, when) or [], user, now)
     new = get(conn, cur.lastrowid)
-    events.append(conn, "schedule.created", "schedule:%d" % new["id"],
-                  events.Actor("person", user), {"after": _public(new)})
+    events.append(conn, "job.created", subject(new["id"]), events.Actor("person", user), {"after": _public(new)})
   return new
 
 
-def update(conn, sid, s, user, revision):
-  """Replace a schedule's fields; Conflict when it is no longer at *revision*.
-  Pause and resume alone change whether it runs, and a new time fires nothing
-  that went by before the change."""
+def update(conn, sid, s, user, revision, when=None):
+  """Replace a job's fields; Conflict when it is no longer at *revision*. Its
+  schedules become *when* (None: those of its times when check gave it some, else as
+  they are); a new time fires nothing that went by before the change. Pause and
+  resume alone change whether it runs."""
   if isinstance(revision, bool) or not isinstance(revision, int):
     raise Invalid("revision: the revision the change is made to")
   now = db.now_ms()
@@ -363,11 +386,12 @@ def update(conn, sid, s, user, revision):
                                    head_by=head_by))
     conn.execute("UPDATE jobs SET %s, revision = revision + 1, updated_by = ?, updated_ms = ? WHERE id = ?"
                  % ", ".join("%s = ?" % c for c in cols), vals + (user, now, int(sid)))
-    if not old["chain_id"]:                      # a pipeline's job runs by its pipeline only
-      schedules.store(conn, sid, _when(s), user, now)
+    when = _given(s, when)
+    if when is not None and not old["chain_id"]:     # a pipeline's job runs by its pipeline only
+      schedules.store(conn, sid, when, user, now)
     new = get(conn, sid)
-    events.append(conn, "schedule.updated", "schedule:%d" % new["id"],
-                  events.Actor("person", user), {"before": _public(old), "after": _public(new)})
+    events.append(conn, "job.updated", subject(new["id"]), events.Actor("person", user),
+                  {"before": _public(old), "after": _public(new)})
   return new
 
 
@@ -385,8 +409,7 @@ def set_enabled(conn, sid, enabled, user):
                    " WHERE id = ?", (int(bool(enabled)), user, now, int(sid)))
       conn.execute("UPDATE schedules SET last_fired_ms = MAX(last_fired_ms, ?) WHERE job_id = ?",
                    (now if enabled else 0, int(sid)))
-      events.append(conn, "schedule.resumed" if enabled else "schedule.paused",
-                    "schedule:%d" % old["id"], events.Actor("person", user),
+      events.append(conn, "job.resumed" if enabled else "job.paused", subject(old["id"]), events.Actor("person", user),
                     {"before": {"enabled": old["enabled"]}, "after": {"enabled": bool(enabled)}})
     return get(conn, sid)
 
@@ -401,8 +424,58 @@ def delete(conn, sid, user):
     conn.execute("UPDATE jobs SET deleted_ms = ?, enabled = 0, updated_by = ?, updated_ms = ?"
                  " WHERE id = ?", (now, user, now, int(sid)))
     schedules.store(conn, sid, [], user, now)
-    events.append(conn, "schedule.deleted", "schedule:%d" % old["id"],
-                  events.Actor("person", user), {"before": _public(old)})
+    events.append(conn, "job.deleted", subject(old["id"]), events.Actor("person", user), {"before": _public(old)})
+  return True
+
+
+# --- a job's schedules, one by one -------------------------------------------------
+
+def _schedule_of(conn, jid, sid):
+  """Community job *jid* and its schedule *sid*, or (None, None)."""
+  j = get(conn, jid)
+  w = schedules.get(conn, sid) if j and not j["chain_id"] else None
+  return (j, w) if w and w["job_id"] == j["id"] else (None, None)
+
+
+def _schedule_event(conn, kind, jid, user, sid, before, after):
+  events.append(conn, kind, subject(jid), events.Actor("person", user),
+                {"schedule": sid, "before": before, "after": after})
+
+
+def add_schedule(conn, jid, w, user):
+  """Community job *jid*'s new schedule *w* (schedules.check); None: no such job."""
+  with db.transaction(conn):
+    j = get(conn, jid)
+    if j is None or j["chain_id"]:
+      return None
+    if len(schedules.of_job(conn, j["id"])) >= MAX_SCHEDULES:
+      raise Invalid("schedules: at most %d a job" % MAX_SCHEDULES)
+    sid = schedules.add(conn, w, user, db.now_ms(), job_id=j["id"])
+    new = schedules.get(conn, sid)
+    _schedule_event(conn, "schedule.added", j["id"], user, sid, None, new)
+  return new
+
+
+def change_schedule(conn, jid, sid, w, user):
+  """Job *jid*'s schedule *sid* becomes *w*; None: no such schedule of the job."""
+  with db.transaction(conn):
+    j, old = _schedule_of(conn, jid, sid)
+    if old is None:
+      return None
+    schedules.change(conn, old, w, user, db.now_ms())
+    new = schedules.get(conn, sid)
+    _schedule_event(conn, "schedule.changed", j["id"], user, sid, old, new)
+  return new
+
+
+def remove_schedule(conn, jid, sid, user):
+  """Job *jid*'s schedule *sid* removed; False: no such schedule of the job."""
+  with db.transaction(conn):
+    j, old = _schedule_of(conn, jid, sid)
+    if old is None:
+      return False
+    schedules.remove(conn, sid, user, db.now_ms())
+    _schedule_event(conn, "schedule.removed", j["id"], user, sid, old, None)
   return True
 
 

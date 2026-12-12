@@ -235,7 +235,7 @@ class ApiTest(unittest.TestCase):
         none = sch.create(self.conn, sch.check(dict(p, name="ci", publish=False, on_commit="build",
                                                      watch="https://x.org/y@main"), "lcg"), "alice")
         for s, code in ((pub, 400), (none, 409)):          # 400: past the schedule's check, no passkey
-            body = {"schedule": "schedule:%d" % s["id"], "sha256": s["content_sha256"], "groups": ["lcg"],
+            body = {"schedule": sch.subject(s["id"]), "sha256": s["content_sha256"], "groups": ["lcg"],
                     "runs": 5, "days": 30}
             self.assertEqual(self._post("alice", "/approvals/standing/request", body).status_code, code)
 
@@ -278,6 +278,28 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(len(self._get("carol", "/approvals?all=1").json()["approvals"]), 1)
         (row,) = approvals.listing(self.conn, active_only=False)
         self.assertIn("clientDataJSON", row["assertion"])
+
+    def test_a_job_is_approved_as_job_even_when_asked_for_as_a_schedule(self):
+        from soft_webauthn import SoftWebauthnDevice
+        from console_backend import credentials, webauthn_rp
+        from console_backend.orch import jobs as sch
+        main.settings.webauthn_require_uv = False              # the soft device does not verify the user
+        main.credstore = credentials.CredentialStore(main.settings.credentials_path)
+        dev = SoftWebauthnDevice()
+        opts_json, chal = webauthn_rp.registration_options(main.settings, "alice", [])
+        main.credstore.add("alice", webauthn_rp.verify_registration(
+            main.settings, tp._attestation(dev, opts_json), chal))
+        j = sch.create(self.conn, sch.check_job({"name": "bits", "package": "bits", "platforms": ["el9"],
+                                                  "publish": True}, "lcg"), "alice", [])
+        body = {"schedule": "schedule:%d" % j["id"], "sha256": j["content_sha256"], "groups": ["lcg"], "runs": 5,
+                "days": 30}                                     # a client from before jobs
+        rq = self._post("alice", "/approvals/standing/request", body)
+        self.assertEqual((rq.status_code, rq.json().get("schedule")), (200, sch.subject(j["id"])), rq.text)
+        ok = self._post("alice", "/approvals/standing/approve",
+                        {"request_id": rq.json()["request_id"], "assertion": tp._assertion(dev, rq.json()["publicKey"])})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        a = approvals.standing_in_force(self.conn, sch.subject(j["id"]), j["content_sha256"])
+        self.assertEqual(a["subject"], "%s@%s" % (sch.subject(j["id"]), j["content_sha256"]))
 
     def test_an_unusable_store_is_503_on_the_sign_path(self):
         main.preapprovals = approvals.Preapprovals(lambda: main.settings)

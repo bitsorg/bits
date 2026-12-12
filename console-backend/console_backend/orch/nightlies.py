@@ -53,11 +53,6 @@ class Unbuildable(ValueError):
   """A night that cannot be built as configured: why (recorded on its runs)."""
 
 
-def subject(sid):
-  """What a schedule's standing approval is bound to, with its content hash."""
-  return "schedule:%d" % int(sid)
-
-
 # --- what a night's build is ---------------------------------------------------
 
 def resolve_platform(platform, defaults, community_cfg):
@@ -219,13 +214,14 @@ def still_open(conn, sid, cell, fired_by):
 def _standing(conn, s, n):
   """(the standing approval in force that covers *n* builds of *s*: its groups,
   a run each; or None, why not). Certifying builds still waiting hold their runs."""
-  a = approvals.standing_in_force(conn, subject(s["id"]), s["content_sha256"])
+  a = approvals.standing_in_force(conn, jobs.subject(s["id"]), s["content_sha256"])
   if not a or not set(s["certify_groups"]) <= set(a["groups"]):
     return None, "no standing approval"
 
   # Each build's pre-approval takes a run when it starts: those still waiting count.
-  waiting = conn.execute("SELECT COUNT(*) AS n FROM build_queue WHERE requested_by = ? AND certify = 1"
-                         " AND state IN ('queued', 'dispatching')", (subject(s["id"]),)).fetchone()["n"]
+  waiting = conn.execute("SELECT COUNT(*) AS n FROM build_queue WHERE requested_by IN (?, ?) AND certify = 1"
+                         " AND state IN ('queued', 'dispatching')",
+                         (jobs.subject(s["id"]), jobs.legacy_subject(s["id"]))).fetchone()["n"]
   if a["runs_left"] - waiting < n:
     return None, "the standing approval has %d runs left%s" % (
         a["runs_left"], ", %d of them for builds still waiting" % waiting if waiting else "")
@@ -277,7 +273,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
 
     # A certifying build takes its run when it starts, one that only publishes now.
     if a and not s["certify"] and not approvals.take_runs(
-            conn, a["id"], len(go), {"schedule": subject(s["id"]), "night": night, "trigger": trigger}):
+            conn, a["id"], len(go), {"job": jobs.subject(s["id"]), "night": night, "trigger": trigger}):
       a, why_not = None, "the standing approval has no runs left"
     if not a and fired_by == "chain":              # a release step that cannot publish is not built
       for c, attempt in go:
@@ -293,13 +289,13 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
   if go:
     builds = [("%s%s (%s)" % (s["package"], " " + s["version"] if s["version"] else "", ", ".join(filter(None, c))),
                variables(s, c[0], cfg, certifier, night, c[1], final=publishing)) for c, _a in go]
-    batch, ids = build_queue.add_in(conn, s["community"], subject(s["id"]), ref, builds,
-                                    events.WORKER, batch="%s:%s:%s" % (subject(s["id"]), night,
+    batch, ids = build_queue.add_in(conn, s["community"], jobs.subject(s["id"]), ref, builds,
+                                    events.WORKER, batch="%s:%s:%s" % (jobs.subject(s["id"]), night,
                                                                        secrets.token_hex(4)))
     for (c, attempt), entry in zip(go, ids):
       run(c, attempt, "queued", note, entry)
       states[jobs.cell_key(*c)] = "queued"
-  events.append(conn, "schedule.fired", subject(s["id"]), events.WORKER,
+  events.append(conn, "schedule.fired", jobs.subject(s["id"]), events.WORKER,
                 {"night": night, "why": why, "runs": states, "certifier": certifier,
                  "fired_by": fired_by, "trigger": trigger or None,
                  "commits": json.loads(commits) if commits else None, "requested_by": by or None,
@@ -313,7 +309,7 @@ def _not_run(conn, s, night, reason, now, when):
   for c in jobs.cells(s):
     _run(conn, s, night, c, _attempt(conn, s["id"], night, c), "not_run", reason, now=now, schedule_id=when["id"],
          **kind)
-  events.append(conn, "schedule.not_run", subject(s["id"]), events.WORKER,
+  events.append(conn, "schedule.not_run", jobs.subject(s["id"]), events.WORKER,
                 {"night": night, "reason": reason, "publish": when["kind"] == "publish", "schedule": when["id"]})
 
 

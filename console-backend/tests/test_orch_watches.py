@@ -440,7 +440,7 @@ class PublishOnCommitTest(_Watched):
     def test_a_commit_to_a_publishing_schedule_only_builds(self):
         # N2: a push was published at once, under the standing approval.
         s = self.schedule(on_commit="build", publish=True, release_view=True, certify=False, cvmfs=False)
-        approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], ["lcg"], "alice",
+        approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
                                  5, 30, {"id": "x"}, b"\1" * 16)
         self.step(T0)
         self.heads[(ROOT, "master")] = "c" * 40
@@ -449,7 +449,7 @@ class PublishOnCommitTest(_Watched):
         self.assertEqual(self.runs(), [("clang::opt", "commit", "queued"), ("gcc15::opt", "commit", "queued")])
         self.assertNotIn("PUBLISH_CVMFS", _vars(json.loads(self.conn.execute(
             "SELECT variables FROM build_queue").fetchone()["variables"])))
-        self.assertEqual(approvals.standing_in_force(self.conn, "schedule:%d" % s["id"],
+        self.assertEqual(approvals.standing_in_force(self.conn, sch.subject(s["id"]),
                                                      s["content_sha256"])["runs_left"], 5)
 
 
@@ -466,7 +466,7 @@ class WatchListTest(unittest.TestCase):
                 sch.check(dict(p, watch=bad), "lcg")
         self.assertEqual((s["on_commit"], plain["on_commit"]), ("build", ""))   # as before on_commit
         off = sch.check(dict(p, watch="%s@master" % ROOT, on_commit=""), "lcg")
-        self.assertEqual([x["enabled"] for x in sch._when(off) if x["kind"] == "ci"], [False])   # followed, not built
+        self.assertEqual([x["enabled"] for x in sch.flat_when(off) if x["kind"] == "ci"], [False])   # followed, not built
 
 
 if __name__ == "__main__":

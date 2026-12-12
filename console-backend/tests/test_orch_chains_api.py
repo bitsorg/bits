@@ -58,7 +58,7 @@ class ChainsApiTest(unittest.TestCase):
     p = dict({"name": name, "package": name, "platforms": ["x86_64-el9"], "time": "02:00",
               "publish": True, "certify": True}, **more)
     s = sch.create(self.conn, sch.check(p, community), "carol")
-    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], s["certify_groups"],
+    approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], s["certify_groups"],
                              "alice", 9, 30, {"id": "x"}, b"\0" * 16)
     return s["id"]
 

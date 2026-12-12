@@ -25,7 +25,7 @@ def own(conn, cid, sid):
 def approve_own(conn, cid, runs=9):
   """A standing approval for each of pipeline *cid*'s jobs, as an overall admin gives it."""
   for j in sch.of_chain(conn, cid):
-    approvals.grant_standing(conn, "schedule:%d" % j["id"], j["content_sha256"], j["certify_groups"],
+    approvals.grant_standing(conn, sch.subject(j["id"]), j["content_sha256"], j["certify_groups"],
                              "alice", runs, 30, {"id": "x"}, b"\0" * 16)
 
 

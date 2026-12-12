@@ -139,7 +139,7 @@ class ReleaseTest(unittest.TestCase):
     return s["id"]
 
   def _approve(self, s):
-    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], s["certify_groups"],
+    approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], s["certify_groups"],
                              "alice", 5, 30, {"id": "x"}, b"\0" * 16)
 
   def _check(self, get_tag=_tag, get_head=_no_branch, group_recipes=lambda s: REPOS.get(s["community"]),
@@ -182,13 +182,13 @@ class ReleaseTest(unittest.TestCase):
     self._approve(s)
     self.assertEqual(self._check()[0], [])
     s = self._change(self.lcg, version="LCG-110", platforms=["el9", "el10"])
-    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], ["other"],
+    approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["other"],
                              "alice", 5, 30, {"id": "x"}, b"\0" * 16)
     self.assertEqual(self._check()[0], ["LCG (lcg) has no standing approval in force for its groups"])
 
   def test_runs_left_for_every_build(self):
     s = self._change(self.k4h, platforms=["el9", "el10"])
-    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], ["key4hep"],
+    approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["key4hep"],
                              "alice", 1, 30, {"id": "x"}, b"\0" * 16)
     chains.save(self.conn, self.chain, [
         {"name": "lcg", "schedule": self.lcg},
@@ -934,7 +934,7 @@ class FireTest(unittest.TestCase):
     p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "02:00",
          "publish": True, "certify": True, "cvmfs": True, "version": "2.0"}
     s = sch.update(self.conn, self.k4h, sch.check(p, "Key4hep"), "carol", s["revision"])
-    approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], s["certify_groups"],
+    approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], s["certify_groups"],
                              "alice", 9, 30, {"id": "x"}, b"\0" * 16)
     chain_runs.retry(self.conn, run["id"], "dave", checked=self._retry_check(run)[1])
     self._set(self._run_of(run, "lcg", "aarch64-el9"), state="passed")

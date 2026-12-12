@@ -158,7 +158,7 @@ class StepTest(_Nights):
         q = [(r["requested_by"], r["batch"].rsplit(":", 1)[0], r["community"],
               _vars(json.loads(r["variables"]))["PLATFORM"])
              for r in self.conn.execute("SELECT * FROM build_queue ORDER BY id")]
-        self.assertEqual(q, [("schedule:%d" % s["id"], "schedule:%d:2026-10-28" % s["id"], "lcg", p)
+        self.assertEqual(q, [(sch.subject(s["id"]), "job:%d:2026-10-28" % s["id"], "lcg", p)
                              for p in ("aarch64-el9", "x86_64-el9")])
         self.assertIn(("communities/LCG/ui-config.yaml", "main"), self.reader.read)
 
@@ -285,13 +285,40 @@ class StepTest(_Nights):
         with mock.patch.object(sch, "get", lambda conn, sid: None):         # deleted while the pass reads
             self.assertEqual(nl.due(self.conn, _ms(2026, 10, 28, 2, 1), UTC), [])
 
+    def test_an_approval_signed_before_jobs_still_holds(self):
+        s = self._schedule(_ms(2026, 10, 27, 12, 0), certify=True, platforms=["x86_64-el9"])
+        aid = approvals.grant_standing(self.conn, sch.legacy_subject(s["id"]), s["content_sha256"], ["lcg"],
+                                       "alice", 1, 30, {"id": "x"}, b"\0" * 16)
+        self.assertEqual(approvals.standing_in_force(self.conn, sch.subject(s["id"]), s["content_sha256"])["id"], aid)
+        self.assertIsNone(approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["lcg"],
+                                                   "alice", 1, 30, {"id": "x"}, b"\1" * 16))   # one in force
+        nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1))
+        entry = self.conn.execute("SELECT * FROM build_queue").fetchone()
+        self.assertEqual(_vars(json.loads(entry["variables"]))["CERTIFY"], "true")
+        with db.transaction(self.conn):                      # queued before jobs, still waiting
+            self.conn.execute("UPDATE build_queue SET requested_by = ?", (sch.legacy_subject(s["id"]),))
+        self._done()
+        nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 29, 2, 1))
+        self.assertIn("1 of them for builds still waiting", self._runs()[-1][4])
+        with db.transaction(self.conn):                      # it starts: its pipeline is pre-approved
+            self.conn.execute("UPDATE build_queue SET pipeline_id = 77, state = 'dispatched' WHERE id = ?",
+                              (entry["id"],))
+            pre = approvals.preapprove_queued(self.conn, bq.get(self.conn, entry["id"]))
+        self.assertEqual((pre is not None, approvals.get(self.conn, aid)["runs_left"]), (True, 0))
+        now = approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["lcg"], "alice", 1, 30,
+                                       {"id": "x"}, b"\2" * 16)          # the old one used up: a new one
+        with db.transaction(self.conn):                      # another build queued before jobs starts
+            self.conn.execute("UPDATE build_queue SET pipeline_id = 78 WHERE id = ?", (entry["id"],))
+            pre = approvals.preapprove_queued(self.conn, bq.get(self.conn, entry["id"]))
+        self.assertEqual((pre is not None, approvals.get(self.conn, now)["runs_left"]), (True, 0))
+
     def test_a_certifying_night_certifies_under_its_standing_approval(self):
         s = self._schedule(_ms(2026, 10, 27, 12, 0), certify=True, platforms=["x86_64-el9"])
         nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1))
         self.assertEqual(self._runs()[0][3:], ("queued", "built, not certified: no standing approval"))
         entry = self.conn.execute("SELECT * FROM build_queue").fetchone()
         self.assertNotIn("CERTIFY", _vars(json.loads(entry["variables"])))
-        aid = approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
+        aid = approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
                                        2, 30, {"id": "x"}, b"\0" * 16)
         self._done()
         nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 29, 2, 1))
@@ -313,7 +340,7 @@ class StepTest(_Nights):
             self.conn.execute("UPDATE approvals SET approver = 'alice' WHERE id = ?", (aid,))
         self._done()
         s2 = self._schedule(_ms(2026, 10, 28, 12, 0), name="two", certify=True)   # 2 platforms, 1 run left
-        approvals.grant_standing(self.conn, nl.subject(s2["id"]), s2["content_sha256"], ["lcg"], "alice",
+        approvals.grant_standing(self.conn, sch.subject(s2["id"]), s2["content_sha256"], ["lcg"], "alice",
                                  1, 30, {"id": "x"}, b"\1" * 16)
         nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 29, 2, 2))
         self.assertEqual({r["reason"] for r in self.conn.execute(
@@ -349,7 +376,7 @@ class PublishTest(_Nights):
         with db.transaction(self.conn):
             self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE job_id = ? AND kind = 'publish'",
                               (_ms(2026, 10, 27, 12, 0), s["id"]))
-        approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
+        approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
                                  5, 30, {"id": "x"}, b"\1" * 16)
         self.assertEqual(nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1)), 0)
         self.assertEqual(nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 6, 1)), 1)
@@ -385,12 +412,12 @@ class PublishTest(_Nights):
                            now=_ms(2026, 10, 28, hour, 0), publish=True)
             self._done()
             return [v.get("PUBLISH_CVMFS") for v in self._queued()[-cells:]]
-        other = approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["atlas"],
+        other = approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["atlas"],
                                          "alice", 5, 30, {"id": "x"}, b"\1" * 16)
         self.assertEqual(publish(9), [None] * cells)                  # not the schedule's group
         self.assertEqual(approvals.get(self.conn, other)["runs_left"], 5)
         approvals.revoke(self.conn, other, "alice")
-        aid = approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
+        aid = approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
                                        cells + 1, 30, {"id": "x"}, b"\2" * 16)
         self.assertEqual(publish(10), ["true"] * cells)
         self.assertEqual(approvals.get(self.conn, aid)["runs_left"], 1)

@@ -507,7 +507,7 @@ platforms × variants (`gcc15::opt` with `dev3` builds `gcc15::opt::dev3`), at
 most 64, and a run is one cell's (`schedule_runs.variant`; migration 22). A time skipped in spring
 runs at the first minute after it, one repeated in autumn once. Its
 `content_sha256` covers what is built and where it goes, not when or whether, so
-a standing approval bound to `schedule:<id>@<sha256>` outlives a new time but not
+a standing approval bound to `job:<id>@<sha256>` outlives a new time but not
 a new platform or variant (a schedule without variants keeps the hash it had). `GET /ops/schedules?community=` lists them, with their next run,
 to any signed-in user (the approval in force to admins); a community's admins
 create, change (`PUT` with the `revision` it changes; 409 when another change came
@@ -528,6 +528,10 @@ A pipeline's steps build its own jobs (migration 52), each copied from a communi
 job (`jobs.copy_into`, at creation or later) and not the community's (not on its pages,
 not fired by its schedules); a copy needs its own standing approval to publish. When the
 job it was copied from changes, `jobs.template` says what differs: take it or keep its own.
+`/ops/jobs` shows and changes a community's jobs with their schedules one by one;
+`/ops/schedules` (one schedule of each kind as a job's fields) stays until the phone app
+has moved. A job's events, standing approval and queued builds are about `job:<id>`; an
+approval signed before jobs, as `schedule:<id>`, counts for the same job until it expires.
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the
@@ -553,7 +557,7 @@ platform whose previous night still waits or builds `skipped`. A certifying
 schedule's builds certify as the approver of its standing approval in force (its
 pipeline's pre-approval takes one run when it starts); without one they build and
 certify nothing ("built, not certified: no standing approval").
-`/approvals/standing/request` takes `schedule:<id>` with the schedule's
+`/approvals/standing/request` takes `job:<id>` (`schedule:<id>` from older clients) with the job's
 `content_sha256` and `certify_groups` as they are now. The `nightly_results` step
 keeps each run up to date from its queued build and pipeline: `running`, `passed`,
 `failed` (where: the failed job's package and job), `not_run` (canceled, refused,
