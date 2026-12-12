@@ -8,8 +8,9 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
-from console_backend.orch import approvals, build_queue as bq, db, events, nightlies as nl, jobs as sch
+from console_backend.orch import approvals, build_queue as bq, db, events, nightlies as nl, jobs as sch, schedules
 
 UTC = dt.timezone.utc
 PLATFORMS = """
@@ -133,7 +134,7 @@ class _Nights(unittest.TestCase):
         p.update(more)
         s = sch.create(self.conn, sch.check(p, "LCG"), "alice")
         with db.transaction(self.conn):
-            self.conn.execute("UPDATE jobs SET last_fired_ms = ? WHERE id = ?", (last_fired, s["id"]))
+            self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE job_id = ?", (last_fired, s["id"]))
         return sch.get(self.conn, s["id"])
 
     def _done(self):
@@ -160,6 +161,23 @@ class StepTest(_Nights):
         self.assertEqual(q, [("schedule:%d" % s["id"], "schedule:%d:2026-10-28" % s["id"], "lcg", p)
                              for p in ("aarch64-el9", "x86_64-el9")])
         self.assertIn(("communities/LCG/ui-config.yaml", "main"), self.reader.read)
+
+    def test_each_schedule_fires_its_job_on_its_own(self):
+        s = self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9"])
+        at = lambda t, on=True: {"kind": "nightly", "days": sch.EVERY_DAY, "time": t, "watch": "",  # noqa: E731
+                                 "enabled": on}
+        with db.transaction(self.conn):
+            schedules.store(self.conn, s["id"], [at("02:00"), at("14:00"), at("20:00", False)], "alice",
+                            _ms(2026, 10, 27, 23, 0))
+        two, afternoon, off = (w["id"] for w in schedules.of_job(self.conn, s["id"]))
+        step = lambda h, m: nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, h, m))  # noqa: E731
+        self.assertEqual((step(2, 1), step(2, 5)), (1, 0))
+        self._done()
+        self.assertEqual((step(14, 1), step(20, 1)), (1, 0))      # the second, not the one that is off
+        self.assertEqual([(r["attempt"], r["schedule_id"]) for r in self.conn.execute(
+            "SELECT * FROM schedule_runs ORDER BY id")], [(1, two), (2, afternoon)])
+        self.assertEqual([e["payload"]["schedule"] for e in events.since(self.conn, 0)
+                          if e["kind"] == "schedule.fired"], [two, afternoon])
 
     def test_a_nights_day_is_its_local_date_not_utcs(self):
         from zoneinfo import ZoneInfo
@@ -206,7 +224,7 @@ class StepTest(_Nights):
         sch.create(self.conn, sch.check({"name": "other", "package": "X", "platforms": ["p"], "time": "02:00"},
                                         "ATLAS"), "carol")
         with db.transaction(self.conn):
-            self.conn.execute("UPDATE jobs SET last_fired_ms = ?", (_ms(2026, 10, 27, 12, 0),))
+            self.conn.execute("UPDATE schedules SET last_fired_ms = ?", (_ms(2026, 10, 27, 12, 0),))
         self.reader.files.update({"communities/ATLAS/ui-config.yaml": "platforms: [p]\n"})
         real = self.reader.file_raw
 
@@ -218,7 +236,8 @@ class StepTest(_Nights):
         with self.assertRaisesRegex(RuntimeError, r"community LCG \(schedules \d+\)"):
             nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1))
         self.assertEqual([r[1] for r in self._runs()], ["p"])                    # ATLAS's fired
-        self.assertEqual(sch.get(self.conn, a["id"])["last_fired_ms"], _ms(2026, 10, 27, 12, 0))
+        self.assertEqual(self.conn.execute("SELECT last_fired_ms FROM schedules WHERE job_id = ?", (a["id"],))
+                         .fetchone()[0], _ms(2026, 10, 27, 12, 0))
         self.reader.file_raw = real
         self.assertEqual(nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 3, 0)), 1)
 
@@ -226,6 +245,45 @@ class StepTest(_Nights):
         s = self._schedule(_ms(2026, 10, 27, 12, 0))
         sch.set_enabled(self.conn, s["id"], False, "alice")
         self.assertEqual(nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1)), 0)
+
+    def test_a_change_while_the_configuration_is_read_fires_nothing(self):
+        p = {"name": "n", "package": "ROOT", "platforms": ["x86_64-el9"], "time": "02:00"}
+        for change in (lambda s: sch.set_enabled(self.conn, s["id"], False, "alice"),
+                       lambda s: sch.update(self.conn, s["id"], sch.check(dict(p, time="02:30"), "LCG"), "alice", 1)):
+            self.setUp()
+            s, reader = self._schedule(_ms(2026, 10, 27, 12, 0), **p), self.reader
+
+            def changing(path, ref, max_bytes=None, first=[]):      # the change, then the configuration
+                if not first:
+                    first.append(change(s))
+                return reader.__class__.file_raw(reader, path, ref, max_bytes)
+            reader.file_raw = changing
+            with mock.patch.object(db, "now_ms", lambda: _ms(2026, 10, 28, 2, 2)):
+                self.assertEqual(nl.step(self.conn, reader, "main", UTC, now=_ms(2026, 10, 28, 2, 3)), 0)
+
+    def test_a_new_time_or_a_resume_fires_nothing_gone_by(self):
+        s = self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9"])
+        with mock.patch.object(db, "now_ms", lambda: _ms(2026, 10, 28, 1, 0)):
+            sch.update(self.conn, s["id"], sch.check({"name": "ROOT nightly", "package": "ROOT", "time": "00:30",
+                                                      "platforms": ["x86_64-el9"]}, "LCG"), "alice", 1)
+        self.assertEqual(nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 1, 5)), 0)
+        with mock.patch.object(db, "now_ms", lambda: _ms(2026, 10, 28, 1, 10)):
+            sch.set_enabled(self.conn, s["id"], False, "alice")
+        with mock.patch.object(db, "now_ms", lambda: _ms(2026, 10, 30, 12, 0)):
+            sch.set_enabled(self.conn, s["id"], True, "alice")
+        self.assertEqual(nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 30, 12, 1)), 0)
+        self.assertEqual(self._runs(), [])                                   # not even as not run
+        self.assertEqual(nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 31, 0, 31)), 1)
+
+    def test_a_deleted_job_fires_no_more(self):
+        s = self._schedule(_ms(2026, 10, 27, 12, 0))
+        sch.delete(self.conn, s["id"], "alice")
+        self.assertEqual(nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1)), 0)
+        self.assertEqual(schedules.of_job(self.conn, s["id"]), [])
+        live = self._schedule(_ms(2026, 10, 27, 12, 0), name="other")
+        self.assertEqual([x[0]["id"] for x in nl.due(self.conn, _ms(2026, 10, 28, 2, 1), UTC)], [live["id"]])
+        with mock.patch.object(sch, "get", lambda conn, sid: None):         # deleted while the pass reads
+            self.assertEqual(nl.due(self.conn, _ms(2026, 10, 28, 2, 1), UTC), [])
 
     def test_a_certifying_night_certifies_under_its_standing_approval(self):
         s = self._schedule(_ms(2026, 10, 27, 12, 0), certify=True, platforms=["x86_64-el9"])
@@ -265,7 +323,7 @@ class StepTest(_Nights):
                                                   "platforms": ["x86_64-el9", "aarch64-el9"], "certify": True},
                                                  "LCG"), "alice", 1)
         with db.transaction(self.conn):                      # changed the day before, not today
-            self.conn.execute("UPDATE jobs SET last_fired_ms = ? WHERE id = ?",
+            self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE job_id = ?",
                               (_ms(2026, 10, 29, 12, 0), s["id"]))
         self._done()
         nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 30, 2, 1))    # new content: none
@@ -289,7 +347,7 @@ class PublishTest(_Nights):
     def test_it_publishes_at_its_time_without_day_and_not_the_nightly(self):
         s = self._publishing()
         with db.transaction(self.conn):
-            self.conn.execute("UPDATE jobs SET last_published_ms = ? WHERE id = ?",
+            self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE job_id = ? AND kind = 'publish'",
                               (_ms(2026, 10, 27, 12, 0), s["id"]))
         approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
                                  5, 30, {"id": "x"}, b"\1" * 16)

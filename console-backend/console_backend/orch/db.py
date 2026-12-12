@@ -921,6 +921,60 @@ MIGRATIONS = [
         "ALTER TABLE chain_run_steps RENAME COLUMN schedule_revision TO job_revision",
         "ALTER TABLE chain_run_steps RENAME COLUMN schedule_sha256 TO job_sha256",
     ],
+    # 50: when a job runs are its schedules (schedules.py), several of a kind: each
+    # job's nightly (kept while off), CI while it follows branches (their heads move
+    # to it) and publish while it has days; a run says which schedule fired it.
+    [
+        """CREATE TABLE schedules (
+            id             INTEGER PRIMARY KEY,
+            job_id         INTEGER NOT NULL REFERENCES jobs(id),
+            kind           TEXT NOT NULL,
+            days           INTEGER NOT NULL DEFAULT 0,
+            time           TEXT NOT NULL DEFAULT '',
+            watch          TEXT NOT NULL DEFAULT '',
+            enabled        INTEGER NOT NULL DEFAULT 1,
+            last_fired_ms  INTEGER NOT NULL DEFAULT 0,
+            created_by     TEXT NOT NULL,
+            created_ms     INTEGER NOT NULL,
+            updated_by     TEXT NOT NULL,
+            updated_ms     INTEGER NOT NULL,
+            deleted_ms     INTEGER NOT NULL DEFAULT 0
+        )""",
+        "CREATE INDEX schedules_job ON schedules (job_id)",
+        "INSERT INTO schedules (job_id, kind, days, time, enabled, last_fired_ms, created_by, created_ms,"
+        " updated_by, updated_ms) SELECT id, 'nightly', days, time, nightly, last_fired_ms, updated_by,"
+        " updated_ms, updated_by, updated_ms FROM jobs WHERE deleted_ms = 0",
+        "INSERT INTO schedules (job_id, kind, watch, enabled, created_by, created_ms, updated_by, updated_ms)"
+        " SELECT id, 'ci', watch, on_commit = 'build', updated_by, updated_ms, updated_by, updated_ms FROM jobs"
+        " WHERE deleted_ms = 0 AND watch != ''",
+        "INSERT INTO schedules (job_id, kind, days, time, last_fired_ms, created_by, created_ms, updated_by,"
+        " updated_ms) SELECT id, 'publish', publish_days, publish_time, last_published_ms, updated_by, updated_ms,"
+        " updated_by, updated_ms FROM jobs WHERE deleted_ms = 0 AND publish = 1 AND publish_days != 0",
+        """CREATE TABLE schedule_watches_50 (
+            schedule_id  INTEGER NOT NULL REFERENCES schedules(id),
+            repo         TEXT NOT NULL,
+            branch       TEXT NOT NULL,
+            sha          TEXT NOT NULL DEFAULT '',
+            built_sha    TEXT NOT NULL DEFAULT '',
+            changed_ms   INTEGER NOT NULL,
+            moved_ms     INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (schedule_id, repo, branch)
+        )""",
+        "INSERT INTO schedule_watches_50 SELECT s.id, w.repo, w.branch, w.sha, w.built_sha, w.changed_ms,"
+        " w.moved_ms FROM schedule_watches w JOIN schedules s ON s.job_id = w.schedule_id AND s.kind = 'ci'",
+        "DROP TABLE schedule_watches",
+        "ALTER TABLE schedule_watches_50 RENAME TO schedule_watches",
+        "ALTER TABLE schedule_runs ADD COLUMN schedule_id INTEGER REFERENCES schedules(id)",
+        "ALTER TABLE jobs DROP COLUMN days",
+        "ALTER TABLE jobs DROP COLUMN time",
+        "ALTER TABLE jobs DROP COLUMN nightly",
+        "ALTER TABLE jobs DROP COLUMN watch",
+        "ALTER TABLE jobs DROP COLUMN on_commit",
+        "ALTER TABLE jobs DROP COLUMN publish_days",
+        "ALTER TABLE jobs DROP COLUMN publish_time",
+        "ALTER TABLE jobs DROP COLUMN last_fired_ms",
+        "ALTER TABLE jobs DROP COLUMN last_published_ms",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Jobs: what a community builds, on which platforms (the API's schedules, the
-console's slots). Each job still carries when it runs, in the instance's time zone,
-until those become schedules of their own.
+console's slots). When it runs are its schedules (schedules.py); the API still
+takes and shows one of each kind as the job's own fields (_flat, _when):
 
 A job has three scenarios, each on or off: its nightly (days, time;
 it publishes, with cvmfs, by the CVMFS templates with {day} the night's weekday),
@@ -24,14 +24,13 @@ take its findings that a release fixes as not affecting it (sbom_scan.head_fix).
 It is a claim about the scans, not what is built, so not in the content hash.
 """
 
-import datetime as dt
 import hashlib
 import json
 import re
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .. import build_args
-from . import db, events
+from . import db, events, schedules
+from .schedules import EVERY_DAY, Invalid, watch_list  # noqa: F401 (also the API's)
 
 # Matched whole (fullmatch), ASCII only: these become CI variables and bits arguments.
 _RE = lambda p: re.compile(p, re.ASCII)
@@ -40,14 +39,12 @@ _PKG = _RE(r"[A-Za-z0-9._+-]{1,100}")
 _VERSION = _RE(r"[A-Za-z0-9._+-]{0,100}")
 DEFAULTS_RE = _RE(r"[A-Za-z0-9._:+-]{0,200}")
 _PLATFORM = _RE(r"[A-Za-z0-9._-]{1,64}")
-_REPO = _RE(r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+(@[A-Za-z0-9._/][A-Za-z0-9._/-]*)?")
 _REPOS = _RE(r"[^\s]{0,2000}")
 _SET_KEY = _RE(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}")
 _SET_VALUE = _RE(r"[A-Za-z0-9._:/@+=-]{0,200}")
 _ARGS = _RE(r"[A-Za-z0-9 \t=_.,/:@#+%^-]{0,500}")   # lib-pipeline-dispatch.sh's, spaces as such
 _GROUP = _RE(r"[a-z0-9._-]{1,64}")
 _DIR = _RE(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-_TIME = _RE(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 MAX_PLATFORMS = 32
 MAX_VARIANTS = 16
 MAX_CELLS = 64                     # platforms x variants: the builds of one night
@@ -55,26 +52,10 @@ PUBLISH_PATHS = ("", "ingest", "ingest-batch", "staged")   # "": the build job's
 ON_COMMIT = ("", "build")                   # what a commit to a followed branch does
 SCENARIO_FIELDS = ("nightly", "on_commit", "publish", "publish_days", "publish_time", "release_view")
 MAX_CHAIN = 160                    # a variant::defaults, leaving room for a community's overlay
-MAX_WATCHES = 8
-EVERY_DAY = 0b1111111              # bit 0 Monday ... bit 6 Sunday
-
-
-class Invalid(ValueError):
-  """A schedule that cannot be stored: why, for the person editing it."""
 
 
 class Conflict(Exception):
   """The schedule changed since it was read (another revision)."""
-
-
-def time_zone():
-  """The bits instance's time zone (site configuration console.time_zone)."""
-  from bits import site
-  name = str(site.get("console.time_zone") or "UTC")
-  try:
-    return ZoneInfo(name)
-  except (ZoneInfoNotFoundError, ValueError):
-    raise Invalid("console.time_zone %r is not a time zone" % name)
 
 
 # --- what a schedule is -------------------------------------------------------
@@ -92,22 +73,6 @@ def _text(p, key, pattern, what):
   if not isinstance(v, str) or not pattern.fullmatch(v.strip()):
     raise Invalid("%s: %s" % (key, what))
   return v.strip()
-
-
-def _port_ok(url):
-  m = re.match(r"https://[^/:]+:([0-9]+)/", url)
-  return not m or 1 <= int(m.group(1)) <= 65535
-
-
-def watch_list(text):
-  """A watch list url@branch;... checked and sorted, or Invalid (chains follow branches too)."""
-  watch = [w for w in text.split(";") if w]
-  for w in watch:
-    if not _REPO.fullmatch(w) or "@" not in w.split("/", 3)[-1] or not _port_ok(w):
-      raise Invalid("watch: %r is not https://host/path@branch" % w)
-  if len(watch) > MAX_WATCHES or len(set(watch)) != len(watch):
-    raise Invalid("watch: up to %d different branches" % MAX_WATCHES)
-  return ";".join(sorted(watch))
 
 
 def check(p, community):
@@ -176,7 +141,7 @@ def check(p, community):
   if isinstance(days, bool) or not isinstance(days, int) or not 0 < days <= EVERY_DAY:
     raise Invalid("days: a weekday mask, 1 (Monday) to 127 (every day)")
   s["days"] = days
-  s["time"] = _text(p, "time", _TIME, "HH:MM")
+  s["time"] = _text(p, "time", schedules.TIME, "HH:MM")
   s["nightly"] = _flag(p, "nightly", True)
 
   # A client that predates on_commit: a watch list builds, as it did.
@@ -193,7 +158,7 @@ def check(p, community):
   if isinstance(pdays, bool) or not isinstance(pdays, int) or not 0 <= pdays <= EVERY_DAY:
     raise Invalid("publish_days: a weekday mask, 0 (no time of its own) to 127 (every day)")
   s["publish_days"] = pdays if s["publish"] else 0
-  s["publish_time"] = _text(p, "publish_time", _TIME, "HH:MM") if s["publish_days"] else ""
+  s["publish_time"] = _text(p, "publish_time", schedules.TIME, "HH:MM") if s["publish_days"] else ""
   s["release_view"] = _flag(p, "release_view")
   s["head"] = _flag(p, "head")
   if not (s["nightly"] or s["on_commit"] or s["publish"]):
@@ -261,14 +226,6 @@ def cells(s):
   return [(p, v) for p in s["platforms"] for v in (s.get("variants") or [""])]
 
 
-def watches(s):
-  """[(repo, branch)] the schedule follows: its watch list, url@branch, when a
-  commit does something (on_commit)."""
-  if not s.get("on_commit", "build"):
-    return []
-  return [tuple(w.rsplit("@", 1)) for w in s.get("watch", "").split(";") if w]
-
-
 def publishes(s):
   """Whether the schedule publishes to the final destination (Publish now too)."""
   return bool(s.get("publish"))
@@ -279,64 +236,44 @@ def cell_key(platform, variant):
   return "%s %s" % (platform, variant) if variant else platform
 
 
-# --- when it runs ---------------------------------------------------------------
-
-def _local(day, hhmm, tz):
-  """The moment of *hhmm* on local *day*: a time skipped in spring is the first
-  valid minute after it, one repeated in autumn its first occurrence."""
-  h, m = (int(x) for x in hhmm.split(":"))
-  naive = dt.datetime(day.year, day.month, day.day, h, m)
-  for step in range(0, 180):
-    t = naive + dt.timedelta(minutes=step)
-    aware = t.replace(tzinfo=tz, fold=0)
-    if aware.astimezone(dt.timezone.utc).astimezone(tz).replace(tzinfo=None) == t:
-      return aware
-  return naive.replace(tzinfo=tz)
-
-
-def occurrences(s, after_ms, before_ms, tz, publish=False):
-  """[(night, ms)] of the schedule's times in (after_ms, before_ms], oldest
-  first: night is the local date (ISO) of its scheduled time. *publish*: its
-  publishing times (publish_days, publish_time), else its nightly's."""
-  days, hhmm = (s["publish_days"], s["publish_time"]) if publish else (s["days"], s["time"])
-  if not days:
-    return []
-  start = dt.datetime.fromtimestamp(after_ms / 1000, tz).date() - dt.timedelta(days=1)
-  end = dt.datetime.fromtimestamp(before_ms / 1000, tz).date() + dt.timedelta(days=1)
-  out, day = [], start
-  while day <= end:
-    if days >> day.weekday() & 1:
-      ms = int(_local(day, hhmm, tz).timestamp() * 1000)
-      if after_ms < ms <= before_ms:
-        out.append((day.isoformat(), ms))
-    day += dt.timedelta(days=1)
-  return out
-
-
-def next_run_ms(s, now_ms, tz, publish=False):
-  """The schedule's next nightly (*publish*: its next publishing) time after
-  *now_ms*, or None when it has none."""
-  if not (s["publish"] if publish else s["nightly"]):
-    return None
-  found = occurrences(s, now_ms, now_ms + 8 * 86400 * 1000, tz, publish)
-  return found[0][1] if found else None
-
-
 # --- the rows -------------------------------------------------------------------
 
 def _row(r):
   d = dict(r)
   for k in ("set", "platforms", "certify_groups", "variants"):
     d[k] = json.loads(d.pop("set_vars") if k == "set" else d[k])
-  for k in ("rebuild", "debug", "certify", "cvmfs", "enabled", "nightly", "publish", "release_view",
-            "head"):
+  for k in ("rebuild", "debug", "certify", "cvmfs", "enabled", "publish", "release_view", "head"):
     d[k] = bool(d[k])
   return d
 
 
+def _flat(conn, j):
+  """Job *j* with the fields of its first schedule of each kind, as the API shows it."""
+  by = {}
+  for s in schedules.of_job(conn, j["id"]):
+    by.setdefault(s["kind"], s)
+  n, c, p = by.get("nightly"), by.get("ci"), by.get("publish")
+  return dict(j, days=n["days"] if n else EVERY_DAY, time=n["time"] if n else "", nightly=bool(n and n["enabled"]),
+              watch=c["watch"] if c else "", on_commit="build" if c and c["enabled"] else "",
+              publish_days=p["days"] if p else 0, publish_time=p["time"] if p else "",
+              last_fired_ms=n["last_fired_ms"] if n else 0, last_published_ms=p["last_fired_ms"] if p else 0)
+
+
+def _when(s):
+  """The schedules of the API's fields (check): a nightly (kept while off), CI while
+  it has branches, a publish while it has days."""
+  want = [{"kind": "nightly", "days": s["days"], "time": s["time"], "watch": "", "enabled": s["nightly"]}]
+  if s["watch"]:
+    want.append({"kind": "ci", "days": 0, "time": "", "watch": s["watch"], "enabled": s["on_commit"] == "build"})
+  if s["publish_days"]:
+    want.append({"kind": "publish", "days": s["publish_days"], "time": s["publish_time"], "watch": "",
+                 "enabled": True})
+  return want
+
+
 def get(conn, sid):
   r = conn.execute("SELECT * FROM jobs WHERE id = ? AND deleted_ms = 0", (int(sid),)).fetchone()
-  return _row(r) if r else None
+  return _flat(conn, _row(r)) if r else None
 
 
 def listing(conn, communities=None):
@@ -348,7 +285,7 @@ def listing(conn, communities=None):
       return []
     q += " AND community IN (%s)" % ",".join("?" * len(names))
     args.extend(names)
-  return [_row(r) for r in conn.execute(q + " ORDER BY community, name, id", args)]
+  return [_flat(conn, _row(r)) for r in conn.execute(q + " ORDER BY community, name, id", args)]
 
 
 def _public(s):
@@ -357,19 +294,16 @@ def _public(s):
 
 def _store(conn, s, sid=None):
   cols = ("community", "community_dir", "name", "package", "version", "defaults", "extra_repos", "set_vars",
-          "platforms", "rebuild", "debug", "jobs", "extra_build_args", "days", "time", "certify",
-          "cvmfs", "certify_groups", "enabled", "variants", "watch", "content_sha256",
-          "publish_path", "direct_s3", "replace_on_conflict", "nightly", "on_commit",
-          "publish", "publish_days", "publish_time", "release_view", "head", "head_by")
+          "platforms", "rebuild", "debug", "jobs", "extra_build_args", "certify",
+          "cvmfs", "certify_groups", "enabled", "variants", "content_sha256",
+          "publish_path", "direct_s3", "replace_on_conflict", "publish", "release_view", "head", "head_by")
   vals = (s["community"], s["community_dir"], s["name"], s["package"], s["version"], s["defaults"], s["extra_repos"],
           json.dumps(s["set"]), json.dumps(s["platforms"]), int(s["rebuild"]), int(s["debug"]),
-          s["jobs"], s["extra_build_args"], s["days"], s["time"], int(s["certify"]),
+          s["jobs"], s["extra_build_args"], int(s["certify"]),
           int(s["cvmfs"]), json.dumps(s["certify_groups"]), int(s["enabled"]),
-          json.dumps(s["variants"]), s["watch"], content_sha256(s),
-          s["publish_path"], s["direct_s3"], s["replace_on_conflict"],
-          int(s["nightly"]), s["on_commit"], int(s["publish"]),
-          s["publish_days"], s["publish_time"], int(s["release_view"]), int(s["head"]),
-          s.get("head_by", ""))
+          json.dumps(s["variants"]), content_sha256(s),
+          s["publish_path"], s["direct_s3"], s["replace_on_conflict"], int(s["publish"]),
+          int(s["release_view"]), int(s["head"]), s.get("head_by", ""))
   return cols, vals
 
 
@@ -386,10 +320,10 @@ def create(conn, s, user):
   with db.transaction(conn):
     _taken(conn, s)
     cols, vals = _store(conn, dict(s, head_by=user if s["head"] else ""))
-    cur = conn.execute("INSERT INTO jobs (%s, revision, last_fired_ms, last_published_ms,"
-                       " created_by, created_ms, updated_by, updated_ms) VALUES (%s, 1, ?, ?, ?, ?, ?, ?)"
-                       % (", ".join(cols), ", ".join("?" * len(cols))),
-                       vals + (now, now, user, now, user, now))
+    cur = conn.execute("INSERT INTO jobs (%s, revision, created_by, created_ms, updated_by, updated_ms)"
+                       " VALUES (%s, 1, ?, ?, ?, ?)" % (", ".join(cols), ", ".join("?" * len(cols))),
+                       vals + (user, now, user, now))
+    schedules.store(conn, cur.lastrowid, _when(s), user, now)
     new = get(conn, cur.lastrowid)
     events.append(conn, "schedule.created", "schedule:%d" % new["id"],
                   events.Actor("person", user), {"after": _public(new)})
@@ -417,9 +351,9 @@ def update(conn, sid, s, user, revision):
     head_by = (old["head_by"] if old["head"] else user) if s["head"] else ""
     cols, vals = _store(conn, dict(s, enabled=old["enabled"], community_dir=old["community_dir"],
                                    head_by=head_by))
-    conn.execute("UPDATE jobs SET %s, revision = revision + 1, updated_by = ?, updated_ms = ?,"
-                 " last_fired_ms = MAX(last_fired_ms, ?), last_published_ms = MAX(last_published_ms, ?)"
-                 " WHERE id = ?" % ", ".join("%s = ?" % c for c in cols), vals + (user, now, now, now, int(sid)))
+    conn.execute("UPDATE jobs SET %s, revision = revision + 1, updated_by = ?, updated_ms = ? WHERE id = ?"
+                 % ", ".join("%s = ?" % c for c in cols), vals + (user, now, int(sid)))
+    schedules.store(conn, sid, _when(s), user, now)
     new = get(conn, sid)
     events.append(conn, "schedule.updated", "schedule:%d" % new["id"],
                   events.Actor("person", user), {"before": _public(old), "after": _public(new)})
@@ -436,10 +370,10 @@ def set_enabled(conn, sid, enabled, user):
       return None
     if old["enabled"] != bool(enabled):
       # Resumed: from now on, no night missed while it was paused.
-      conn.execute("UPDATE jobs SET enabled = ?, revision = revision + 1, updated_by = ?,"
-                   " updated_ms = ?, last_fired_ms = MAX(last_fired_ms, ?),"
-                   " last_published_ms = MAX(last_published_ms, ?) WHERE id = ?",
-                   (int(bool(enabled)), user, now, now if enabled else 0, now if enabled else 0, int(sid)))
+      conn.execute("UPDATE jobs SET enabled = ?, revision = revision + 1, updated_by = ?, updated_ms = ?"
+                   " WHERE id = ?", (int(bool(enabled)), user, now, int(sid)))
+      conn.execute("UPDATE schedules SET last_fired_ms = MAX(last_fired_ms, ?) WHERE job_id = ?",
+                   (now if enabled else 0, int(sid)))
       events.append(conn, "schedule.resumed" if enabled else "schedule.paused",
                     "schedule:%d" % old["id"], events.Actor("person", user),
                     {"before": {"enabled": old["enabled"]}, "after": {"enabled": bool(enabled)}})
@@ -455,6 +389,7 @@ def delete(conn, sid, user):
       return False
     conn.execute("UPDATE jobs SET deleted_ms = ?, enabled = 0, updated_by = ?, updated_ms = ?"
                  " WHERE id = ?", (now, user, now, int(sid)))
+    schedules.store(conn, sid, [], user, now)
     events.append(conn, "schedule.deleted", "schedule:%d" % old["id"],
                   events.Actor("person", user), {"before": _public(old)})
   return True

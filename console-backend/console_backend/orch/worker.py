@@ -34,8 +34,8 @@ import time
 from .. import config, store_admin
 from . import (actions, approvals, authority, build_queue, certified, certifier, chain_runs, chat, cvmfs_status,
                db, events,
-               failures, jobs, kinds, mirror, nightlies, outside, phases, reconcile, sbom_history,
-               sbom_scan, shadow, store_problems, trace, watches)
+               failures, kinds, mirror, nightlies, outside, phases, reconcile, sbom_history,
+               sbom_scan, schedules, shadow, store_problems, trace, watches)
 
 log = logging.getLogger("bits_orchestrator")
 
@@ -174,17 +174,17 @@ class Worker:
   def _schedules(self):
     refs = self.settings.forge_refs
     nightlies.step(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
-                   jobs.time_zone())
+                   schedules.time_zone())
 
   def _chains(self):
     refs = self.settings.forge_refs
     chain_runs.step(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
-                    jobs.time_zone(), every_s=self.settings.orch_watch_s)
+                    schedules.time_zone(), every_s=self.settings.orch_watch_s)
 
   def _watches(self):
     refs = self.settings.forge_refs
     watches.step(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
-                 jobs.time_zone(), every_s=self.settings.orch_watch_s)
+                 schedules.time_zone(), every_s=self.settings.orch_watch_s)
 
   def _mirror(self):
     from .. import forge_ops

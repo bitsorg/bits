@@ -141,7 +141,7 @@ from .. import audit, authz, ci_auth, session, store_series, store_token
 from . import (actions, approvals, build_progress, build_queue, canary, certified, certifier,
                chain_runs, chains, ci_logs, cvmfs_status, db, events, failures, hosts, jobs, kinds, monitoring,
                nightlies, outside, phases, read_tokens, reconcile, replay, sbom_history, sbom_licences,
-               sbom_plan, sbom_scan, shadow, trace, vuln_triage, watches)
+               sbom_plan, sbom_scan, schedules, shadow, trace, vuln_triage, watches)
 
 log = logging.getLogger("bits_orchestrator.api")
 router = APIRouter()
@@ -1623,11 +1623,17 @@ def _admin_of_all(data, groups):
 
 # --- nightly schedules ------------------------------------------------------------
 
+def _next(conn, s, kind, now, tz):
+  """The next time of job *s*'s enabled schedules of *kind*, or None."""
+  times = [schedules.next_ms(w, now, tz) for w in schedules.of_job(conn, s["id"]) if w["kind"] == kind and w["enabled"]]
+  return min((t for t in times if t), default=None)
+
+
 def _schedule_out(conn, s, admin, tz, now):
   """A schedule as the API shows it: its next run, and for admins the approval in force."""
   out = {k: v for k, v in s.items() if k != "deleted_ms"}
-  out["next_run_ms"] = jobs.next_run_ms(s, now, tz) if s["enabled"] else None
-  out["next_publish_ms"] = jobs.next_run_ms(s, now, tz, publish=True) if s["enabled"] else None
+  out["next_run_ms"], out["next_publish_ms"] = (_next(conn, s, k, now, tz) if s["enabled"] else None
+                                                for k in ("nightly", "publish"))
   if s["watch"]:
     out["watching"] = watches.heads(conn, s["id"])
   if admin and (s["certify"] or s["publish"]):
@@ -1638,7 +1644,7 @@ def _schedule_out(conn, s, admin, tz, now):
 
 def _tz():
   try:
-    return jobs.time_zone()
+    return schedules.time_zone()
   except jobs.Invalid as e:
     raise HTTPException(503, str(e))
 
@@ -1853,7 +1859,7 @@ def _chain_out(conn, ch, tz, now):
   """A chain as the API shows it: also the communities it acts for, its next time, the
   heads of the branches it follows, its running run and its last run."""
   out = {k: v for k, v in ch.items() if k != "deleted_ms"}
-  found = jobs.occurrences(ch, now, now + 8 * 86400 * 1000, tz)
+  found = schedules.occurrences(ch, now, now + 8 * 86400 * 1000, tz)
   out.update(for_communities=chains.communities(conn, ch["latest"]["steps"]),
              next_run_ms=found[0][1] if found else None, watching=chain_runs.heads(conn, ch["id"]),
              running=chain_runs.running(conn, ch["id"]),

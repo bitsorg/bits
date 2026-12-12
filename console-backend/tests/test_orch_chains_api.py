@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
-from console_backend.orch import approvals, chains, db, kinds, jobs as sch, watches
+from console_backend.orch import approvals, chains, db, kinds, jobs as sch, schedules, watches
 from bearer_sessions import BearerSessions
 from test_orch_nightlies import COMMUNITY, Reader
 
@@ -38,7 +38,7 @@ class ChainsApiTest(unittest.TestCase):
           COMMUNITY.replace("LCG", c) + "group_recipes: https://github.com/x/%s.bits\n" % c)
     self.tags = []
     for p in (mock.patch.object(main, "sessions", BearerSessions()),
-              mock.patch.object(sch, "time_zone", lambda: ZoneInfo("Europe/Zurich")),
+              mock.patch.object(schedules, "time_zone", lambda: ZoneInfo("Europe/Zurich")),
               mock.patch("console_backend.orch.kinds.Deps.reader", lambda _: self.reader),
               mock.patch.object(watches, "tag", self._tag), mock.patch.object(watches, "head", lambda u, n: "")):
       p.start()

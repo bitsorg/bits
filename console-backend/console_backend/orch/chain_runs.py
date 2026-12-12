@@ -10,7 +10,7 @@ import json
 import logging
 import time
 
-from . import approvals, chains, db, events, failures, jobs, nightlies, reconcile, watches
+from . import approvals, chains, db, events, failures, jobs, nightlies, reconcile, schedules, watches
 
 log = logging.getLogger("bits_orchestrator.chains")
 
@@ -543,7 +543,7 @@ def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=
   now, started, own = now or db.now_ms(), 0, starter is None
   starter = starter or _Starter(reader, ref, get_tag or watches.tag, get_head or watches.head)
   for ch in chains.listing(conn):
-    occ = jobs.occurrences(ch, ch["last_fired_ms"], now, tz) if ch["days"] else []
+    occ = schedules.occurrences(ch, ch["last_fired_ms"], now, tz) if ch["days"] else []
     if not occ:
       continue
     at, claim = occ[-1][1], _time_claim(ch, now)

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
-from console_backend.orch import db, jobs as sch
+from console_backend.orch import db, jobs as sch, schedules
 from bearer_sessions import BearerSessions
 
 ZURICH = ZoneInfo("Europe/Zurich")
@@ -61,9 +61,9 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((s["head"], head["head"], sch.content_sha256(head)), (False, True, plain))
         with self.assertRaises(sch.Invalid):
             sch.check(_p(head="yes"), "lcg")
-        self.assertEqual(sch.next_run_ms(bits, _ms(2026, 11, 2, 1, 0), ZURICH), None)        # no nightly
-        self.assertEqual(sch.next_run_ms(bits, _ms(2026, 11, 2, 1, 0), ZURICH, publish=True),
-                         _ms(2026, 11, 2, 5, 30, ZURICH))
+        self.assertEqual([w["kind"] for w in sch._when(bits) if w["enabled"]], ["ci", "publish"])   # no nightly
+        self.assertEqual(schedules.next_ms({"days": bits["publish_days"], "time": bits["publish_time"]},
+                                           _ms(2026, 11, 2, 1, 0), ZURICH), _ms(2026, 11, 2, 5, 30, ZURICH))
 
     def test_the_publish_route_and_its_defaults(self):
         s = sch.check(_p(), "lcg")
@@ -108,16 +108,44 @@ class CheckTest(unittest.TestCase):
             with self.assertRaises(sch.Invalid, msg=bad):
                 sch.check(_p(**bad), "lcg")
 
-    def test_migration_49_makes_the_slots_jobs(self):
+    def _at(self, version):
+        """A database of migration *version*."""
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         conn = db.connect(os.path.join(d, "old.db"))
         self.addCleanup(conn.close)
-        for n in range(48):                                        # a database of migration 48
+        for n in range(version):
             with db.transaction(conn):
                 for stmt in db.MIGRATIONS[n]:
                     conn.execute(stmt)
                 conn.execute("PRAGMA user_version=%d" % (n + 1))
+        return conn
+
+    def _migrate(self, conn, n):
+        with db.transaction(conn):
+            for stmt in db.MIGRATIONS[n - 1]:
+                conn.execute(stmt)
+            conn.execute("PRAGMA user_version=%d" % n)
+
+    def test_a_commit_that_published_builds_after_the_migrations(self):
+        conn = self._at(34)                                        # before migration 35
+        with db.transaction(conn):
+            sid = conn.execute("INSERT INTO schedules (community, community_dir, name, package, platforms, days,"
+                               " time, watch, on_commit, publish, content_sha256, created_by, created_ms,"
+                               " updated_by, updated_ms) VALUES ('lcg', 'LCG', 'n', 'ROOT', '[\"x86_64-el9\"]',"
+                               " 127, '02:00', 'https://x.org/y@main', 'publish', 1, 'h', 'a', 0, 'a', 0)").lastrowid
+            q = conn.execute("INSERT INTO build_queue (batch, community, requested_by, ref, variables, digest,"
+                             " target, state, created_ms, updated_ms) VALUES ('b', 'lcg', 'schedule:1', 'main',"
+                             " '[]', 'd', 't', 'queued', 0, 0)").lastrowid
+            conn.execute("INSERT INTO schedule_runs (schedule_id, night, platform, attempt, state, content_sha256,"
+                         " queue_entry, created_ms, updated_ms, fired_by, trigger) VALUES (?, '2026-12-01',"
+                         " 'x86_64-el9', 1, 'queued', 'h', ?, 0, 0, 'publish', 'commit')", (sid, q))
+        db.migrate(conn)
+        self.assertEqual((sch.get(conn, sid)["on_commit"], sch.get(conn, sid)["watch"]), ("build", "https://x.org/y@main"))
+        self.assertEqual(conn.execute("SELECT state FROM build_queue").fetchone()["state"], "canceled")
+
+    def test_migration_49_makes_the_slots_jobs(self):
+        conn = self._at(48)
         with db.transaction(conn):
             sid = conn.execute("INSERT INTO schedules (community, community_dir, name, package, platforms, days,"
                                " time, content_sha256, created_by, created_ms, updated_by, updated_ms) VALUES"
@@ -126,8 +154,8 @@ class CheckTest(unittest.TestCase):
             conn.execute("INSERT INTO schedule_runs (schedule_id, night, platform, attempt, state, content_sha256,"
                          " created_ms, updated_ms) VALUES (?, '2026-12-01', 'x86_64-el9', 1, 'passed', 'h', 0, 0)",
                          (sid,))
-        db.migrate(conn)
-        self.assertEqual(sch.get(conn, sid)["name"], "n")
+        self._migrate(conn, 49)
+        self.assertEqual(conn.execute("SELECT name FROM jobs WHERE id = ?", (sid,)).fetchone()["name"], "n")
         self.assertEqual(conn.execute("SELECT job_id FROM schedule_runs").fetchone()["job_id"], sid)
         self.assertEqual({r["table"] for t in ("schedule_runs", "chain_run_steps", "schedule_watches")
                           for r in conn.execute("PRAGMA foreign_key_list(%s)" % t)
@@ -141,6 +169,37 @@ class CheckTest(unittest.TestCase):
             conn.execute("INSERT INTO jobs (community, community_dir, name, package, platforms, days, time,"
                          " content_sha256, created_by, created_ms, updated_by, updated_ms) VALUES ('lcg', 'LCG',"
                          " 'n', 'X', '[]', 127, '02:00', 'h', 'a', 0, 'a', 0)")
+
+    def test_migration_50_makes_the_times_schedules(self):
+        conn = self._at(49)
+        ins = ("INSERT INTO jobs (community, community_dir, name, package, platforms, days, time, nightly, watch,"
+               " on_commit, publish, publish_days, publish_time, last_fired_ms, last_published_ms, deleted_ms,"
+               " content_sha256, created_by, created_ms, updated_by, updated_ms) VALUES ('lcg', 'LCG', ?, 'ROOT',"
+               " '[\"x86_64-el9\"]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'h', 'a', 0, 'a', 0)")
+        with db.transaction(conn):
+            a = conn.execute(ins, ("a", 31, "03:00", 1, "https://x.org/y@main", "build", 1, 1, "05:30", 5, 7, 0)).lastrowid
+            b = conn.execute(ins, ("b", 127, "02:00", 0, "https://x.org/z@dev", "", 0, 0, "", 0, 0, 0)).lastrowid
+            gone = conn.execute(ins, ("c", 127, "02:00", 1, "", "", 0, 0, "", 0, 0, 9)).lastrowid
+            conn.execute("INSERT INTO schedule_watches (schedule_id, repo, branch, sha, built_sha, changed_ms)"
+                         " VALUES (?, 'https://x.org/y', 'main', 's', 'b', 1)", (a,))
+        self._migrate(conn, 50)
+        got = [(r["job_id"], r["kind"], r["days"], r["time"], r["watch"], r["enabled"], r["last_fired_ms"])
+               for r in conn.execute("SELECT * FROM schedules ORDER BY job_id, kind")]
+        self.assertEqual(got, [(a, "ci", 0, "", "https://x.org/y@main", 1, 0), (a, "nightly", 31, "03:00", "", 1, 5),
+                               (a, "publish", 1, "05:30", "", 1, 7), (b, "ci", 0, "", "https://x.org/z@dev", 0, 0),
+                               (b, "nightly", 127, "02:00", "", 0, 0)])
+        ci = conn.execute("SELECT id FROM schedules WHERE job_id = ? AND kind = 'ci'", (a,)).fetchone()["id"]
+        self.assertEqual([(r["schedule_id"], r["sha"]) for r in conn.execute("SELECT * FROM schedule_watches")],
+                         [(ci, "s")])
+        self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+        db.migrate(conn)
+        flat = lambda j: {k: sch.get(conn, j)[k] for k in ("days", "time", "nightly", "watch", "on_commit",  # noqa: E731
+                                                            "publish_days", "publish_time")}
+        self.assertEqual(flat(a), {"days": 31, "time": "03:00", "nightly": True, "watch": "https://x.org/y@main",
+                                   "on_commit": "build", "publish_days": 1, "publish_time": "05:30"})
+        self.assertEqual(flat(b), {"days": 127, "time": "02:00", "nightly": False, "watch": "https://x.org/z@dev",
+                                   "on_commit": "", "publish_days": 0, "publish_time": ""})
+        self.assertIsNone(sch.get(conn, gone))
 
     def test_variants_are_defaults_chains_and_count_in_the_hash_only_when_there(self):
         s = sch.check(_p(variants=["gcc15::opt", "clang::opt"]), "lcg")
@@ -209,23 +268,23 @@ class CheckTest(unittest.TestCase):
 class WhenTest(unittest.TestCase):
     def test_the_weekdays(self):
         s = sch.check(_p(days=0b0000001), "lcg")                   # Mondays only
-        got = sch.occurrences(s, _ms(2026, 10, 26, 0, 0), _ms(2026, 11, 9, 23, 0), dt.timezone.utc)
+        got = schedules.occurrences(s, _ms(2026, 10, 26, 0, 0), _ms(2026, 11, 9, 23, 0), dt.timezone.utc)
         self.assertEqual([n for n, _ in got], ["2026-10-26", "2026-11-02", "2026-11-09"])
 
     def test_a_time_skipped_in_spring_runs_at_the_first_minute_after(self):
         s = sch.check(_p(time="02:30"), "lcg")
-        (night, ms), = sch.occurrences(s, _ms(2026, 3, 28, 12, 0), _ms(2026, 3, 29, 12, 0), ZURICH)
+        (night, ms), = schedules.occurrences(s, _ms(2026, 3, 28, 12, 0), _ms(2026, 3, 29, 12, 0), ZURICH)
         self.assertEqual((night, dt.datetime.fromtimestamp(ms / 1000, ZURICH).strftime("%H:%M")),
                          ("2026-03-29", "03:00"))
 
     def test_a_time_repeated_in_autumn_runs_once(self):
         s = sch.check(_p(time="02:30"), "lcg")
-        got = sch.occurrences(s, _ms(2026, 10, 24, 12, 0), _ms(2026, 10, 25, 12, 0), ZURICH)
+        got = schedules.occurrences(s, _ms(2026, 10, 24, 12, 0), _ms(2026, 10, 25, 12, 0), ZURICH)
         self.assertEqual([(n, ms) for n, ms in got], [("2026-10-25", _ms(2026, 10, 25, 0, 30))])
 
     def test_the_next_run(self):
         s = sch.check(_p(time="02:00"), "lcg")
-        self.assertEqual(sch.next_run_ms(s, _ms(2026, 10, 28, 1, 0), ZURICH), _ms(2026, 10, 29, 1, 0))
+        self.assertEqual(schedules.next_ms(s, _ms(2026, 10, 28, 1, 0), ZURICH), _ms(2026, 10, 29, 1, 0))
 
 
 class ApiTest(unittest.TestCase):
@@ -246,7 +305,7 @@ class ApiTest(unittest.TestCase):
             def tree(_, path, ref="main"):
                 return [{"type": "blob" if "." in n else "tree", "name": n} for n in self.dirs]
         for p in (patch.object(main, "sessions", BearerSessions()),
-                  patch.object(sch, "time_zone", lambda: ZURICH),
+                  patch.object(schedules, "time_zone", lambda: ZURICH),
                   patch("console_backend.orch.kinds.Deps.reader", lambda _: Console())):
             p.start()
             self.addCleanup(p.stop)

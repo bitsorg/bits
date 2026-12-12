@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 
-from . import db, events, jobs
+from . import db, events, jobs, schedules
 
 _NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9 ._+()-]{0,98}[A-Za-z0-9._+()-])?", re.ASCII)
 _TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
@@ -218,7 +218,7 @@ def set_time(conn, cid, days, time, mode, user):
   never) at *time* (HH:MM, the instance's time zone), in *mode*, started as by *user*
   (also once removed from the admins). A new time does not run those gone by; a time
   moved later on a day it ran runs again. The chain, or None when there is none."""
-  if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= jobs.EVERY_DAY:
+  if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= schedules.EVERY_DAY:
     raise Invalid("days: a weekday bitmask, 0 for never")
   if days and (not isinstance(time, str) or not _TIME.fullmatch(time)):
     raise Invalid("time: HH:MM")
@@ -243,12 +243,12 @@ def set_watch(conn, cid, watch, mode, user):
   """The branches the chain follows (url@branch;..., '' none): when one moved and they
   held still, it runs in *mode* as by *user*. The chain, or None when there is none."""
   if not isinstance(watch, str) or len(watch) > 2000:
-    raise Invalid("watch: url@branch;..., up to %d" % jobs.MAX_WATCHES)
+    raise Invalid("watch: url@branch;..., up to %d" % schedules.MAX_WATCHES)
   if mode not in ("test", "release"):
     raise Invalid("mode: test or release")
   try:
-    watch = jobs.watch_list(watch)
-  except jobs.Invalid as e:
+    watch = schedules.watch_list(watch)
+  except schedules.Invalid as e:
     raise Invalid(str(e))
   with db.transaction(conn):
     ch = get(conn, cid)

@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The nights of the schedules (ADR bits 0007, 0009): firing them, one queued
-build per cell (platform, variant), and their runs (schedule_runs), one per cell
-and night.
+"""The nights of the jobs (ADR bits 0007, 0009): their nightly and publish schedules
+firing them, one queued build per cell (platform, variant), and their runs
+(schedule_runs), one per cell and night.
 
-A schedule fires when its time has come since it last fired: one build per
+A schedule fires its job when its time has come since it last fired: one build per
 platform goes to the build queue, with the variables the GitLab fan-out sends
 (scripts/lib-pipeline-dispatch.sh in bits-console), resolved from the console's
 config/platforms.yaml and the community's ui-config.yaml: its defaults with the
@@ -36,7 +36,7 @@ import secrets
 import yaml
 
 from ..build_args import problem as args_problem
-from . import approvals, build_queue, db, events, jobs
+from . import approvals, build_queue, db, events, jobs, schedules
 
 log = logging.getLogger("bits_orchestrator.nightlies")
 
@@ -193,13 +193,13 @@ def config(reader, community_dir, ref):
 # --- runs --------------------------------------------------------------------------
 
 def _run(conn, s, night, cell, attempt, state, reason="", entry=None, now=None, fired_by="time", commits="",
-         trigger=""):
+         trigger="", schedule_id=None):
   now = now or db.now_ms()
   conn.execute("INSERT INTO schedule_runs (job_id, night, platform, variant, attempt, state,"
-               " content_sha256, queue_entry, reason, created_ms, updated_ms, fired_by, commits, trigger)"
-               " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               " content_sha256, queue_entry, reason, created_ms, updated_ms, fired_by, commits, trigger,"
+               " schedule_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                (s["id"], night, cell[0], cell[1], attempt, state, s["content_sha256"], entry,
-                reason[:500], now, now, fired_by, commits, trigger))
+                reason[:500], now, now, fired_by, commits, trigger, schedule_id))
 
 
 def _attempt(conn, sid, night, cell):
@@ -241,21 +241,21 @@ def _certifier(conn, s, n):
 
 
 def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", commits="", trigger="",
-               by=""):
+               by="", schedule_id=None):
   """Within the caller's transaction: queue *night*'s builds of *cells*
   [(platform, variant)] (a cell still waiting or building skips it, one that
   cannot be built is not run). *fired_by*: time, manual, commit, publish or chain; a
   commit run certifies and publishes nothing, a publishing run (*trigger*: time
   or manual) publishes to the final destination under the standing
   approval, a chain step as one of them (*trigger*: test or release);
-  *commits*: the heads when it fired, JSON; *by*: who asked (Run now).
-  Returns the runs' states by cell_key."""
+  *commits*: the heads when it fired, JSON; *by*: who asked (Run now); *schedule_id*:
+  the schedule that fired it. Returns the runs' states by cell_key."""
   note = ""
   publishing = fired_by == "publish" or (fired_by == "chain" and trigger == "release")
   if fired_by == "commit" or (fired_by == "chain" and not publishing):
     s = dict(s, certify=False, cvmfs=False)
   run = lambda c, attempt, state, reason="", entry=None: _run(  # noqa: E731
-      conn, s, night, c, attempt, state, reason, entry, now, fired_by, commits, trigger)
+      conn, s, night, c, attempt, state, reason, entry, now, fired_by, commits, trigger, schedule_id)
   go, states = [], {}
   for c in cells:
     key, attempt = jobs.cell_key(*c), _attempt(conn, s["id"], night, c)
@@ -302,16 +302,19 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
   events.append(conn, "schedule.fired", subject(s["id"]), events.WORKER,
                 {"night": night, "why": why, "runs": states, "certifier": certifier,
                  "fired_by": fired_by, "trigger": trigger or None,
-                 "commits": json.loads(commits) if commits else None, "requested_by": by or None})
+                 "commits": json.loads(commits) if commits else None, "requested_by": by or None,
+                 "schedule": schedule_id})
   return states
 
 
-def _not_run(conn, s, night, reason, now=None, publish=False):
-  kind = dict(fired_by="publish", trigger="time") if publish else {}
+def _not_run(conn, s, night, reason, now, when):
+  """Job *s*'s *night* that schedule *when* did not fire, and why."""
+  kind = dict(fired_by="publish", trigger="time") if when["kind"] == "publish" else {}
   for c in jobs.cells(s):
-    _run(conn, s, night, c, _attempt(conn, s["id"], night, c), "not_run", reason, now=now, **kind)
+    _run(conn, s, night, c, _attempt(conn, s["id"], night, c), "not_run", reason, now=now, schedule_id=when["id"],
+         **kind)
   events.append(conn, "schedule.not_run", subject(s["id"]), events.WORKER,
-                {"night": night, "reason": reason, "publish": publish})
+                {"night": night, "reason": reason, "publish": when["kind"] == "publish", "schedule": when["id"]})
 
 
 def run_now(conn, sid, platforms, cfg, ref, tz, user, now=None, cells=None, publish=False):
@@ -342,31 +345,24 @@ def run_now(conn, sid, platforms, cfg, ref, tz, user, now=None, cells=None, publ
                     by=user)
 
 
-def _last(publish):
-  return "last_published_ms" if publish else "last_fired_ms"
-
-
 def due(conn, now, tz):
-  """[(schedule, publish, [(night, ms)])] of the enabled schedules whose nightly (or
-  publishing, *publish*) time came since it last fired."""
+  """[(job, schedule, [(night, ms)])] of the enabled nightly and publish schedules
+  whose time came since they last fired (a publish one's job must publish)."""
   out = []
-  for s in jobs.listing(conn):
-    if not s["enabled"]:
-      continue
-    for publish, on in ((False, s["nightly"]), (True, s["publish"])):
-      occ = jobs.occurrences(s, s[_last(publish)], now, tz, publish) if on else []
-      if occ:
-        out.append((s, publish, occ))
+  for w in schedules.firing(conn, ("nightly", "publish")):
+    s = jobs.get(conn, w["job_id"])
+    occ = schedules.occurrences(w, w["last_fired_ms"], now, tz)
+    if s and occ and (w["kind"] != "publish" or jobs.publishes(s)):     # deleted meanwhile: none
+      out.append((s, w, occ))
   return out
 
 
 def step(conn, reader, ref, tz, now=None):
-  """The worker step: fire every schedule's nightly or publishing that is due.
+  """The worker step: fire each job whose nightly or publish schedule is due.
   Returns how many fired."""
   now = now or db.now_ms()
   fired, cfgs, unread = 0, {}, {}
-  for s, publish, occ in due(conn, now, tz):
-    last = _last(publish)
+  for s, w, occ in due(conn, now, tz):
     night, ms = occ[-1]
     late = now - ms > GRACE_MS
     cfg = None
@@ -382,25 +378,25 @@ def step(conn, reader, ref, tz, now=None):
           continue
       cfg = cfgs[s["community_dir"]]
     with db.transaction(conn):
-      fresh = jobs.get(conn, s["id"])
-      if fresh is None or not fresh["enabled"] or fresh[last] != s[last] \
-              or fresh["content_sha256"] != s["content_sha256"]:
+      fresh, again = jobs.get(conn, s["id"]), schedules.get(conn, w["id"])
+      if fresh is None or not fresh["enabled"] or fresh["content_sha256"] != s["content_sha256"] \
+              or again is None or again != w:
         continue                                    # changed meanwhile: the next pass
       for n, _ms in occ[-15:-1]:                    # the last two weeks' at most
-        _not_run(conn, s, n, "the orchestrator was not running", now, publish)
+        _not_run(conn, s, n, "the orchestrator was not running", now, w)
       if late:
         _not_run(conn, s, night, "not fired in time: the orchestrator was not running,"
-                                 " or the console's configuration could not be read", now, publish)
+                                 " or the console's configuration could not be read", now, w)
       elif isinstance(cfg, Unbuildable):
-        _not_run(conn, s, night, str(cfg), now, publish)
-      elif publish:
+        _not_run(conn, s, night, str(cfg), now, w)
+      elif w["kind"] == "publish":
         fire_night(conn, s, night, jobs.cells(s), cfg, ref, "scheduled publish", now,
-                   fired_by="publish", trigger="time")
+                   fired_by="publish", trigger="time", schedule_id=w["id"])
         fired += 1
       else:
-        fire_night(conn, s, night, jobs.cells(s), cfg, ref, "scheduled", now)
+        fire_night(conn, s, night, jobs.cells(s), cfg, ref, "scheduled", now, schedule_id=w["id"])
         fired += 1
-      conn.execute("UPDATE jobs SET %s = ? WHERE id = ?" % last, (now, s["id"]))
+      conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE id = ?", (now, w["id"]))
   if unread:
     raise RuntimeError("the console's configuration could not be read for %s" % "; ".join(
         "community %s (schedules %s)" % (c, ", ".join(ids)) for c, ids in sorted(unread.items())))

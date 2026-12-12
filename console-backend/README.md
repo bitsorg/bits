@@ -515,6 +515,12 @@ first), pause, resume and delete them, each change an event with before and afte
 A new schedule's community directory is the console project's `communities/<dir>`
 of that name in any case (refused when there is none, or two that differ only in
 case: admins go by the lowercase name).
+When a job runs are its schedules (`orch/schedules.py`, migration 50): nightly
+(days, time), CI (the branches it follows) and publish (days, time), any number of
+each, every one firing on its own and named on the runs it fired
+(`schedule_runs.schedule_id`). The API still shows and takes one of each kind as
+the job's own fields (`days`, `time`, `nightly`, `watch`, `on_commit`, `publish_days`,
+`publish_time`); `enabled` pauses the job as a whole.
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the

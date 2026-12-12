@@ -1,0 +1,141 @@
+# SPDX-FileCopyrightText: 2026 CERN
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Schedules: when a job runs (jobs.py: what is built). A schedule is one trigger of
+its job: a nightly (days, time), CI (the branches it follows: a commit to one is
+built, watches.py) or a publish (days, time: to the final destination). A job has
+any number; one changed never changes what is built, so it needs no new approval.
+Times are the instance's (site console.time_zone)."""
+
+import datetime as dt
+import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+KINDS = ("nightly", "ci", "publish")
+EVERY_DAY = 0b1111111              # bit 0 Monday ... bit 6 Sunday
+MAX_WATCHES = 8
+TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
+_REPO = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+(@[A-Za-z0-9._/][A-Za-z0-9._/-]*)?", re.ASCII)
+
+
+class Invalid(ValueError):
+  """A job or a schedule that cannot be stored: why, for the person editing it."""
+
+
+def time_zone():
+  """The bits instance's time zone (site configuration console.time_zone)."""
+  from bits import site
+  name = str(site.get("console.time_zone") or "UTC")
+  try:
+    return ZoneInfo(name)
+  except (ZoneInfoNotFoundError, ValueError):
+    raise Invalid("console.time_zone %r is not a time zone" % name)
+
+
+def _port_ok(url):
+  m = re.match(r"https://[^/:]+:([0-9]+)/", url)
+  return not m or 1 <= int(m.group(1)) <= 65535
+
+
+def watch_list(text):
+  """A watch list url@branch;... checked and sorted, or Invalid (chains follow branches too)."""
+  watch = [w for w in text.split(";") if w]
+  for w in watch:
+    if not _REPO.fullmatch(w) or "@" not in w.split("/", 3)[-1] or not _port_ok(w):
+      raise Invalid("watch: %r is not https://host/path@branch" % w)
+  if len(watch) > MAX_WATCHES or len(set(watch)) != len(watch):
+    raise Invalid("watch: up to %d different branches" % MAX_WATCHES)
+  return ";".join(sorted(watch))
+
+
+def branches(s):
+  """[(repo, branch)] a CI schedule follows."""
+  return [tuple(w.rsplit("@", 1)) for w in s["watch"].split(";") if w]
+
+
+# --- when it runs ---------------------------------------------------------------
+
+def _local(day, hhmm, tz):
+  """The moment of *hhmm* on local *day*: a time skipped in spring is the first
+  valid minute after it, one repeated in autumn its first occurrence."""
+  h, m = (int(x) for x in hhmm.split(":"))
+  naive = dt.datetime(day.year, day.month, day.day, h, m)
+  for step in range(0, 180):
+    t = naive + dt.timedelta(minutes=step)
+    aware = t.replace(tzinfo=tz, fold=0)
+    if aware.astimezone(dt.timezone.utc).astimezone(tz).replace(tzinfo=None) == t:
+      return aware
+  return naive.replace(tzinfo=tz)
+
+
+def occurrences(s, after_ms, before_ms, tz):
+  """[(night, ms)] of the times of *s* (days, time) in (after_ms, before_ms], oldest
+  first: night is the local date (ISO) of its time."""
+  if not s["days"]:
+    return []
+  start = dt.datetime.fromtimestamp(after_ms / 1000, tz).date() - dt.timedelta(days=1)
+  end = dt.datetime.fromtimestamp(before_ms / 1000, tz).date() + dt.timedelta(days=1)
+  out, day = [], start
+  while day <= end:
+    if s["days"] >> day.weekday() & 1:
+      ms = int(_local(day, s["time"], tz).timestamp() * 1000)
+      if after_ms < ms <= before_ms:
+        out.append((day.isoformat(), ms))
+    day += dt.timedelta(days=1)
+  return out
+
+
+def next_ms(s, now_ms, tz):
+  """The next time of *s* (days, time) after *now_ms*, or None."""
+  found = occurrences(s, now_ms, now_ms + 8 * 86400 * 1000, tz)
+  return found[0][1] if found else None
+
+
+# --- the rows -------------------------------------------------------------------
+
+def _row(r):
+  return dict(r, enabled=bool(r["enabled"]))
+
+
+def get(conn, sid):
+  r = conn.execute("SELECT * FROM schedules WHERE id = ? AND deleted_ms = 0", (int(sid),)).fetchone()
+  return _row(r) if r else None
+
+
+def of_job(conn, job_id):
+  """A job's schedules, by kind and id."""
+  return [_row(r) for r in conn.execute("SELECT * FROM schedules WHERE job_id = ? AND deleted_ms = 0"
+                                        " ORDER BY kind, id", (int(job_id),))]
+
+
+def firing(conn, kinds):
+  """The enabled schedules of *kinds* whose job is enabled."""
+  return [_row(r) for r in conn.execute(
+      "SELECT s.* FROM schedules s JOIN jobs j ON j.id = s.job_id WHERE s.deleted_ms = 0 AND s.enabled = 1"
+      " AND j.deleted_ms = 0 AND j.enabled = 1 AND s.kind IN (%s) ORDER BY j.community, j.name, j.id, s.id"
+      % ",".join("?" * len(kinds)),
+      tuple(kinds))]
+
+
+def store(conn, job_id, want, user, now):
+  """Within the caller's transaction: the job's schedules become *want*, [{kind,
+  days, time, watch, enabled}]: one kept per kind it had (with its heads and when it
+  last fired, never before *now*: a new time fires nothing that went by), the rest
+  added or deleted."""
+  have = {}
+  for s in of_job(conn, job_id):
+    have.setdefault(s["kind"], []).append(s)
+  for w in want:
+    old = have.get(w["kind"], [])
+    if old:
+      s = old.pop(0)
+      conn.execute("UPDATE schedules SET days = ?, time = ?, watch = ?, enabled = ?, last_fired_ms ="
+                   " MAX(last_fired_ms, ?), updated_by = ?, updated_ms = ? WHERE id = ?",
+                   (w["days"], w["time"], w["watch"], int(w["enabled"]), now, user, now, s["id"]))
+    else:
+      conn.execute("INSERT INTO schedules (job_id, kind, days, time, watch, enabled, last_fired_ms, created_by,"
+                   " created_ms, updated_by, updated_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                   (int(job_id), w["kind"], w["days"], w["time"], w["watch"], int(w["enabled"]), now, user, now,
+                    user, now))
+  for s in (s for left in have.values() for s in left):
+    conn.execute("UPDATE schedules SET deleted_ms = ?, updated_by = ?, updated_ms = ? WHERE id = ?",
+                 (now, user, now, s["id"]))
