@@ -498,7 +498,7 @@ another), a token for `*` every community and the chat's records, as an overall 
 Everything else answers 403; the console's other routes do not take it, and it is never
 sent to GitLab.
 
-**Nightly schedules** (`orch/schedules.py`, ADR bits 0007): a schedule builds
+**Nightly schedules** (jobs, `orch/jobs.py`, ADR bits 0007): a schedule builds
 one package at one version, with one defaults chain and recipe repositories, on
 several platforms, on given weekdays at a time of the bits instance's time zone
 (site `console.time_zone`; UTC, at CERN Europe/Zurich). Its `variants` (ADR bits

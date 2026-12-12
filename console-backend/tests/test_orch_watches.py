@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import requests
 
-from console_backend.orch import approvals, db, events, nightlies as nl, schedules as sch, watches as w
+from console_backend.orch import approvals, db, events, nightlies as nl, jobs as sch, watches as w
 from test_orch_nightlies import Reader, _vars
 
 UTC = dt.timezone.utc
@@ -272,7 +272,7 @@ class WatchTest(_Watched):
             self.step(T0 + 3 * MIN)
         with self.assertRaises(w.WatchError):
             self.step(T0 + 9 * MIN)
-        fired = {r["schedule_id"] for r in self.conn.execute("SELECT * FROM schedule_runs")}
+        fired = {r["job_id"] for r in self.conn.execute("SELECT * FROM schedule_runs")}
         self.assertEqual(fired, {1, 2})                              # 1: its LCG_110 moved, ROOT as it was
 
     def test_a_failing_repository_fails_the_step_until_a_read_reads_it(self):
@@ -423,7 +423,7 @@ class PublishOnCommitTest(_Watched):
     def test_a_commit_to_a_publishing_schedule_only_builds(self):
         # N2: a push was published at once, under the standing approval.
         s = self.schedule(on_commit="build", publish=True, release_view=True, certify=False, cvmfs=False)
-        self.conn.execute("UPDATE schedules SET on_commit = 'publish' WHERE id = ?", (s["id"],))   # as stored before
+        self.conn.execute("UPDATE jobs SET on_commit = 'publish' WHERE id = ?", (s["id"],))   # as stored before
         approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], ["lcg"], "alice",
                                  5, 30, {"id": "x"}, b"\1" * 16)
         self.step(T0)
@@ -442,10 +442,10 @@ class PublishOnCommitTest(_Watched):
         self.heads[(ROOT, "master")] = "c" * 40
         self.step(T0 + 3 * MIN)
         self.step(T0 + 9 * MIN)                               # a commit run, queued
-        self.conn.execute("UPDATE schedules SET on_commit = 'publish' WHERE id = ?", (s["id"],))
+        self.conn.execute("UPDATE jobs SET on_commit = 'publish' WHERE id = ?", (s["id"],))
         self.conn.execute("UPDATE schedule_runs SET fired_by = 'publish', trigger = 'commit'")   # as fired before
-        for statement in db.MIGRATIONS[34]:
-            self.conn.execute(statement)
+        for statement in db.MIGRATIONS[34]:                     # on jobs since migration 49
+            self.conn.execute(statement.replace("schedules", "jobs"))
         self.assertEqual(sch.get(self.conn, s["id"])["on_commit"], "build")
         self.assertEqual({r["state"] for r in self.conn.execute("SELECT state FROM build_queue")}, {"canceled"})
 

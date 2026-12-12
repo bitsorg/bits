@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Nightly schedules (ADR bits 0007): what a community builds every night, on
-which platforms, on which weekdays at what time of the bits instance's time zone.
+"""Jobs: what a community builds, on which platforms (the API's schedules, the
+console's slots). Each job still carries when it runs, in the instance's time zone,
+until those become schedules of their own.
 
-A schedule (a slot) has three scenarios, each on or off: its nightly (days, time;
+A job has three scenarios, each on or off: its nightly (days, time;
 it publishes, with cvmfs, by the CVMFS templates with {day} the night's weekday),
 what a commit to the branches it follows does (on_commit: build, never publish:
 a commit is CI), and publishing to the final destination (publish: the templates
@@ -334,13 +335,13 @@ def _row(r):
 
 
 def get(conn, sid):
-  r = conn.execute("SELECT * FROM schedules WHERE id = ? AND deleted_ms = 0", (int(sid),)).fetchone()
+  r = conn.execute("SELECT * FROM jobs WHERE id = ? AND deleted_ms = 0", (int(sid),)).fetchone()
   return _row(r) if r else None
 
 
 def listing(conn, communities=None):
   """The schedules of *communities* (lowercase; None = all), by community and name."""
-  q, args = "SELECT * FROM schedules WHERE deleted_ms = 0", []
+  q, args = "SELECT * FROM jobs WHERE deleted_ms = 0", []
   if communities is not None:
     names = sorted(communities)
     if not names:
@@ -373,7 +374,7 @@ def _store(conn, s, sid=None):
 
 
 def _taken(conn, s, sid=None):
-  r = conn.execute("SELECT id FROM schedules WHERE community = ? AND name = ? AND deleted_ms = 0"
+  r = conn.execute("SELECT id FROM jobs WHERE community = ? AND name = ? AND deleted_ms = 0"
                    " AND id != ?", (s["community"], s["name"], int(sid or 0))).fetchone()
   if r:
     raise Invalid("name: the community has a schedule %r already" % s["name"])
@@ -385,7 +386,7 @@ def create(conn, s, user):
   with db.transaction(conn):
     _taken(conn, s)
     cols, vals = _store(conn, dict(s, head_by=user if s["head"] else ""))
-    cur = conn.execute("INSERT INTO schedules (%s, revision, last_fired_ms, last_published_ms,"
+    cur = conn.execute("INSERT INTO jobs (%s, revision, last_fired_ms, last_published_ms,"
                        " created_by, created_ms, updated_by, updated_ms) VALUES (%s, 1, ?, ?, ?, ?, ?, ?)"
                        % (", ".join(cols), ", ".join("?" * len(cols))),
                        vals + (now, now, user, now, user, now))
@@ -416,7 +417,7 @@ def update(conn, sid, s, user, revision):
     head_by = (old["head_by"] if old["head"] else user) if s["head"] else ""
     cols, vals = _store(conn, dict(s, enabled=old["enabled"], community_dir=old["community_dir"],
                                    head_by=head_by))
-    conn.execute("UPDATE schedules SET %s, revision = revision + 1, updated_by = ?, updated_ms = ?,"
+    conn.execute("UPDATE jobs SET %s, revision = revision + 1, updated_by = ?, updated_ms = ?,"
                  " last_fired_ms = MAX(last_fired_ms, ?), last_published_ms = MAX(last_published_ms, ?)"
                  " WHERE id = ?" % ", ".join("%s = ?" % c for c in cols), vals + (user, now, now, now, int(sid)))
     new = get(conn, sid)
@@ -435,7 +436,7 @@ def set_enabled(conn, sid, enabled, user):
       return None
     if old["enabled"] != bool(enabled):
       # Resumed: from now on, no night missed while it was paused.
-      conn.execute("UPDATE schedules SET enabled = ?, revision = revision + 1, updated_by = ?,"
+      conn.execute("UPDATE jobs SET enabled = ?, revision = revision + 1, updated_by = ?,"
                    " updated_ms = ?, last_fired_ms = MAX(last_fired_ms, ?),"
                    " last_published_ms = MAX(last_published_ms, ?) WHERE id = ?",
                    (int(bool(enabled)), user, now, now if enabled else 0, now if enabled else 0, int(sid)))
@@ -452,7 +453,7 @@ def delete(conn, sid, user):
     old = get(conn, sid)
     if old is None:
       return False
-    conn.execute("UPDATE schedules SET deleted_ms = ?, enabled = 0, updated_by = ?, updated_ms = ?"
+    conn.execute("UPDATE jobs SET deleted_ms = ?, enabled = 0, updated_by = ?, updated_ms = ?"
                  " WHERE id = ?", (now, user, now, int(sid)))
     events.append(conn, "schedule.deleted", "schedule:%d" % old["id"],
                   events.Actor("person", user), {"before": _public(old)})

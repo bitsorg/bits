@@ -413,12 +413,12 @@ def _in(column, values):
 
 def heads(conn, build_ids):
   """{build id: (package, slot name, who claimed it)} of the builds fired by a slot
-  that builds its package's development head (schedules.head)."""
+  that builds its package's development head (jobs.head)."""
   out, ids = {}, sorted(set(build_ids) - {""})
   for i in range(0, len(ids), 500):              # under SQLite's variable limit
     cond, vals = _in("r.build_id", ids[i:i + 500])
     for r in conn.execute("SELECT r.build_id, s.package, s.name, s.head_by FROM schedule_runs r"
-                          " JOIN schedules s ON s.id = r.schedule_id"
+                          " JOIN jobs s ON s.id = r.job_id"
                           " WHERE s.head = 1 AND s.deleted_ms = 0 AND " + cond + " ORDER BY r.id", vals):
       out[r["build_id"]] = (r["package"], r["name"], r["head_by"])
   return out

@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import unittest
 
-from console_backend.orch import approvals, build_queue as bq, db, events, nightlies as nl, schedules as sch
+from console_backend.orch import approvals, build_queue as bq, db, events, nightlies as nl, jobs as sch
 
 UTC = dt.timezone.utc
 PLATFORMS = """
@@ -133,7 +133,7 @@ class _Nights(unittest.TestCase):
         p.update(more)
         s = sch.create(self.conn, sch.check(p, "LCG"), "alice")
         with db.transaction(self.conn):
-            self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE id = ?", (last_fired, s["id"]))
+            self.conn.execute("UPDATE jobs SET last_fired_ms = ? WHERE id = ?", (last_fired, s["id"]))
         return sch.get(self.conn, s["id"])
 
     def _done(self):
@@ -206,7 +206,7 @@ class StepTest(_Nights):
         sch.create(self.conn, sch.check({"name": "other", "package": "X", "platforms": ["p"], "time": "02:00"},
                                         "ATLAS"), "carol")
         with db.transaction(self.conn):
-            self.conn.execute("UPDATE schedules SET last_fired_ms = ?", (_ms(2026, 10, 27, 12, 0),))
+            self.conn.execute("UPDATE jobs SET last_fired_ms = ?", (_ms(2026, 10, 27, 12, 0),))
         self.reader.files.update({"communities/ATLAS/ui-config.yaml": "platforms: [p]\n"})
         real = self.reader.file_raw
 
@@ -259,18 +259,18 @@ class StepTest(_Nights):
                                  1, 30, {"id": "x"}, b"\1" * 16)
         nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 29, 2, 2))
         self.assertEqual({r["reason"] for r in self.conn.execute(
-            "SELECT reason FROM schedule_runs WHERE schedule_id = ?", (s2["id"],))},
+            "SELECT reason FROM schedule_runs WHERE job_id = ?", (s2["id"],))},
             {"built, not certified: the standing approval has 1 runs left"})
         sch.update(self.conn, s["id"], sch.check({"name": "ROOT nightly", "package": "ROOT", "time": "02:00",
                                                   "platforms": ["x86_64-el9", "aarch64-el9"], "certify": True},
                                                  "LCG"), "alice", 1)
         with db.transaction(self.conn):                      # changed the day before, not today
-            self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE id = ?",
+            self.conn.execute("UPDATE jobs SET last_fired_ms = ? WHERE id = ?",
                               (_ms(2026, 10, 29, 12, 0), s["id"]))
         self._done()
         nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 30, 2, 1))    # new content: none
         self.assertEqual({r["reason"] for r in self.conn.execute(
-            "SELECT reason FROM schedule_runs WHERE schedule_id = ? AND night = '2026-10-30'", (s["id"],))},
+            "SELECT reason FROM schedule_runs WHERE job_id = ? AND night = '2026-10-30'", (s["id"],))},
             {"built, not certified: no standing approval"})
 
 
@@ -289,7 +289,7 @@ class PublishTest(_Nights):
     def test_it_publishes_at_its_time_without_day_and_not_the_nightly(self):
         s = self._publishing()
         with db.transaction(self.conn):
-            self.conn.execute("UPDATE schedules SET last_published_ms = ? WHERE id = ?",
+            self.conn.execute("UPDATE jobs SET last_published_ms = ? WHERE id = ?",
                               (_ms(2026, 10, 27, 12, 0), s["id"]))
         approvals.grant_standing(self.conn, nl.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
                                  5, 30, {"id": "x"}, b"\1" * 16)

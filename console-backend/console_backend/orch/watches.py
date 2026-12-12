@@ -23,7 +23,7 @@ import requests
 import requests.adapters
 import requests.utils
 
-from . import db, events, nightlies, schedules
+from . import db, events, jobs, nightlies
 
 log = logging.getLogger("bits_orchestrator.watches")
 
@@ -190,9 +190,9 @@ def read(conn, now=None, every_s=120, get_head=head):
     return 0
   seen, failed, changed, want, bad = {}, [], 0, {}, set()
   until = time.monotonic() + _PASS_S
-  for s in schedules.listing(conn):
-    if s["enabled"] and schedules.watches(s):
-      want[s["id"]] = (s, schedules.watches(s))
+  for s in jobs.listing(conn):
+    if s["enabled"] and jobs.watches(s):
+      want[s["id"]] = (s, jobs.watches(s))
   for _s, ws in want.values():
     for w in ws:
       if w in seen:
@@ -242,7 +242,7 @@ def read(conn, now=None, every_s=120, get_head=head):
 
 def ready(conn, s, now):
   """The heads to build (JSON) when *s* should fire a commit run now, else None."""
-  want = set(schedules.watches(s))
+  want = set(jobs.watches(s))
   rows = [r for r in conn.execute("SELECT * FROM schedule_watches WHERE schedule_id = ?", (s["id"],))
           if (r["repo"], r["branch"]) in want and r["sha"]]     # a branch gone holds nothing
   moved = [r for r in rows if r["sha"] != r["built_sha"]]
@@ -251,7 +251,7 @@ def ready(conn, s, now):
   if (any(now - r["changed_ms"] < SETTLE_MS for r in moved)
           and now - min(r["moved_ms"] for r in moved) < MAX_WAIT_MS):
     return None                                   # still moving
-  if conn.execute("SELECT 1 FROM schedule_runs WHERE schedule_id = ? AND fired_by = ?"
+  if conn.execute("SELECT 1 FROM schedule_runs WHERE job_id = ? AND fired_by = ?"
                   " AND state IN ('queued', 'running') LIMIT 1", (s["id"], "commit")).fetchone():
     return None                                   # one goes on: after it
   return json.dumps({"%s@%s" % (r["repo"], r["branch"]): r["sha"] for r in rows}, sort_keys=True)
@@ -266,8 +266,8 @@ def step(conn, reader, ref, tz, now=None, every_s=120, get_head=head):
   except WatchError as e:
     errors.append(str(e))                         # fire on what was read; say so after
   cfgs, fired = {}, 0
-  for s in schedules.listing(conn):
-    if not s["enabled"] or not schedules.watches(s) or ready(conn, s, now) is None:
+  for s in jobs.listing(conn):
+    if not s["enabled"] or not jobs.watches(s) or ready(conn, s, now) is None:
       continue
     if s["community_dir"] not in cfgs:            # read before the write lock
       try:
@@ -276,12 +276,12 @@ def step(conn, reader, ref, tz, now=None, every_s=120, get_head=head):
         errors.append("schedule %s: the console's configuration: %s" % (s["id"], e))
         continue
     with db.transaction(conn):
-      fresh = schedules.get(conn, s["id"])
+      fresh = jobs.get(conn, s["id"])
       heads = ready(conn, fresh, now) if fresh and fresh["enabled"] else None
       if heads is None:
         continue
       night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
-      nightlies.fire_night(conn, fresh, night, schedules.cells(fresh), cfgs[s["community_dir"]], ref,
+      nightlies.fire_night(conn, fresh, night, jobs.cells(fresh), cfgs[s["community_dir"]], ref,
                            "commit", now, fired_by="commit", commits=heads)
       for w, sha in json.loads(heads).items():
         repo, branch = w.rsplit("@", 1)

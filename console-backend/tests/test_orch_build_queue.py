@@ -176,11 +176,11 @@ class QueueTest(_Queue):
         self.assertEqual([r["id"] for r in bq.in_turn(self.conn)], [b[0], a[0], b[1], a[1], b[2]])
 
     def _chain_build(self, entry, community):
-        from console_backend.orch import schedules as sch
+        from console_backend.orch import jobs as sch
         sid = sch.create(self.conn, sch.check({"name": "n%d" % entry, "package": "ROOT", "platforms": ["el9"],
                                                "time": "02:00"}, community), "alice")["id"]
         with db.transaction(self.conn):
-            self.conn.execute("INSERT INTO schedule_runs (schedule_id, night, platform, attempt, state,"
+            self.conn.execute("INSERT INTO schedule_runs (job_id, night, platform, attempt, state,"
                               " content_sha256, queue_entry, created_ms, updated_ms, fired_by)"
                               " VALUES (?, '2026-12-11', 'el9', 1, 'queued', '', ?, 0, 0, 'chain')", (sid, entry))
 

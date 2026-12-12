@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import unittest
 
-from console_backend.orch import chains, db, events, schedules as sch
+from console_backend.orch import chains, db, events, jobs as sch
 
 
 def _schedule(conn, community, name, platforms, variants=(), cvmfs=False):

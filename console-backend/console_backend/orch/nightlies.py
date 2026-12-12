@@ -36,7 +36,7 @@ import secrets
 import yaml
 
 from ..build_args import problem as args_problem
-from . import approvals, build_queue, db, events, schedules
+from . import approvals, build_queue, db, events, jobs
 
 log = logging.getLogger("bits_orchestrator.nightlies")
 
@@ -98,7 +98,7 @@ def defaults_chain(s, community_cfg, variant=""):
   overlay = str(community_cfg.get("defaults_overlay") or "").strip()
   parts = [p for p in (variant + "::" + s["defaults"]).split("::") if p and p != overlay]
   chain = "::".join(parts + ([overlay] if overlay else []))
-  if not schedules.DEFAULTS_RE.fullmatch(chain):
+  if not jobs.DEFAULTS_RE.fullmatch(chain):
     raise Unbuildable("the defaults %r (with the community's defaults_overlay %r) are not a defaults"
                       " chain of at most 200 characters" % (chain, overlay))
   return chain
@@ -195,7 +195,7 @@ def config(reader, community_dir, ref):
 def _run(conn, s, night, cell, attempt, state, reason="", entry=None, now=None, fired_by="time", commits="",
          trigger=""):
   now = now or db.now_ms()
-  conn.execute("INSERT INTO schedule_runs (schedule_id, night, platform, variant, attempt, state,"
+  conn.execute("INSERT INTO schedule_runs (job_id, night, platform, variant, attempt, state,"
                " content_sha256, queue_entry, reason, created_ms, updated_ms, fired_by, commits, trigger)"
                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                (s["id"], night, cell[0], cell[1], attempt, state, s["content_sha256"], entry,
@@ -203,7 +203,7 @@ def _run(conn, s, night, cell, attempt, state, reason="", entry=None, now=None, 
 
 
 def _attempt(conn, sid, night, cell):
-  r = conn.execute("SELECT MAX(attempt) AS a FROM schedule_runs WHERE schedule_id = ? AND"
+  r = conn.execute("SELECT MAX(attempt) AS a FROM schedule_runs WHERE job_id = ? AND"
                    " night = ? AND platform = ? AND variant = ?", (sid, night) + tuple(cell)).fetchone()
   return (r["a"] or 0) + 1
 
@@ -211,7 +211,7 @@ def _attempt(conn, sid, night, cell):
 def still_open(conn, sid, cell, fired_by):
   # Nights, commit runs, publishing runs and chain steps do not hold each other.
   kinds = _KINDS[fired_by]
-  return conn.execute("SELECT 1 FROM schedule_runs WHERE schedule_id = ? AND platform = ? AND variant = ?"
+  return conn.execute("SELECT 1 FROM schedule_runs WHERE job_id = ? AND platform = ? AND variant = ?"
                       " AND state IN ('queued', 'running') AND fired_by IN (%s) LIMIT 1"
                       % ",".join("?" * len(kinds)), (sid,) + tuple(cell) + kinds).fetchone()
 
@@ -258,7 +258,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
       conn, s, night, c, attempt, state, reason, entry, now, fired_by, commits, trigger)
   go, states = [], {}
   for c in cells:
-    key, attempt = schedules.cell_key(*c), _attempt(conn, s["id"], night, c)
+    key, attempt = jobs.cell_key(*c), _attempt(conn, s["id"], night, c)
     if still_open(conn, s["id"], c, fired_by):
       if why == "scheduled":                 # Run now records nothing: its run still goes on
         run(c, attempt, "skipped", "the previous night still runs")
@@ -282,7 +282,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
     if not a and fired_by == "chain":              # a release step that cannot publish is not built
       for c, attempt in go:
         run(c, attempt, "not_run", "not published: " + why_not)
-        states[schedules.cell_key(*c)] = "not_run"
+        states[jobs.cell_key(*c)] = "not_run"
       go = []
     s, note = (dict(s, cvmfs=True), note) if a else \
         (dict(s, cvmfs=False, certify=False), "built, not published: " + why_not)
@@ -298,7 +298,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
                                                                        secrets.token_hex(4)))
     for (c, attempt), entry in zip(go, ids):
       run(c, attempt, "queued", note, entry)
-      states[schedules.cell_key(*c)] = "queued"
+      states[jobs.cell_key(*c)] = "queued"
   events.append(conn, "schedule.fired", subject(s["id"]), events.WORKER,
                 {"night": night, "why": why, "runs": states, "certifier": certifier,
                  "fired_by": fired_by, "trigger": trigger or None,
@@ -308,7 +308,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
 
 def _not_run(conn, s, night, reason, now=None, publish=False):
   kind = dict(fired_by="publish", trigger="time") if publish else {}
-  for c in schedules.cells(s):
+  for c in jobs.cells(s):
     _run(conn, s, night, c, _attempt(conn, s["id"], night, c), "not_run", reason, now=now, **kind)
   events.append(conn, "schedule.not_run", subject(s["id"]), events.WORKER,
                 {"night": night, "reason": reason, "publish": publish})
@@ -319,20 +319,20 @@ def run_now(conn, sid, platforms, cfg, ref, tz, user, now=None, cells=None, publ
   cells of some *platforms*, or some *cells* by cell_key): today's night, each
   cell's next attempt; *publish*: Publish now, a publishing run. The states, or
   None when the schedule is not there."""
-  s = schedules.get(conn, sid)
+  s = jobs.get(conn, sid)
   if s is None:
     return None
-  if publish and not schedules.publishes(s):
-    raise schedules.Invalid("publish: the schedule does not publish to the final destination")
+  if publish and not jobs.publishes(s):
+    raise jobs.Invalid("publish: the schedule does not publish to the final destination")
   now = now or db.now_ms()
   night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
-  every = {schedules.cell_key(*c): c for c in schedules.cells(s)}
+  every = {jobs.cell_key(*c): c for c in jobs.cells(s)}
   for what, asked, known in (("platforms", platforms or [], s["platforms"]), ("cells", cells or [], every)):
     if len(set(asked)) != len(asked):
-      raise schedules.Invalid("%s: each once" % what)
+      raise jobs.Invalid("%s: each once" % what)
     unknown = set(asked) - set(known)
     if unknown:
-      raise schedules.Invalid("%s: not the schedule's: %s" % (what, ", ".join(sorted(unknown))))
+      raise jobs.Invalid("%s: not the schedule's: %s" % (what, ", ".join(sorted(unknown))))
   chosen = [c for k, c in every.items() if (not platforms and not cells) or c[0] in (platforms or [])
             or k in (cells or [])]
   if publish:
@@ -350,11 +350,11 @@ def due(conn, now, tz):
   """[(schedule, publish, [(night, ms)])] of the enabled schedules whose nightly (or
   publishing, *publish*) time came since it last fired."""
   out = []
-  for s in schedules.listing(conn):
+  for s in jobs.listing(conn):
     if not s["enabled"]:
       continue
     for publish, on in ((False, s["nightly"]), (True, s["publish"])):
-      occ = schedules.occurrences(s, s[_last(publish)], now, tz, publish) if on else []
+      occ = jobs.occurrences(s, s[_last(publish)], now, tz, publish) if on else []
       if occ:
         out.append((s, publish, occ))
   return out
@@ -382,7 +382,7 @@ def step(conn, reader, ref, tz, now=None):
           continue
       cfg = cfgs[s["community_dir"]]
     with db.transaction(conn):
-      fresh = schedules.get(conn, s["id"])
+      fresh = jobs.get(conn, s["id"])
       if fresh is None or not fresh["enabled"] or fresh[last] != s[last] \
               or fresh["content_sha256"] != s["content_sha256"]:
         continue                                    # changed meanwhile: the next pass
@@ -394,13 +394,13 @@ def step(conn, reader, ref, tz, now=None):
       elif isinstance(cfg, Unbuildable):
         _not_run(conn, s, night, str(cfg), now, publish)
       elif publish:
-        fire_night(conn, s, night, schedules.cells(s), cfg, ref, "scheduled publish", now,
+        fire_night(conn, s, night, jobs.cells(s), cfg, ref, "scheduled publish", now,
                    fired_by="publish", trigger="time")
         fired += 1
       else:
-        fire_night(conn, s, night, schedules.cells(s), cfg, ref, "scheduled", now)
+        fire_night(conn, s, night, jobs.cells(s), cfg, ref, "scheduled", now)
         fired += 1
-      conn.execute("UPDATE schedules SET %s = ? WHERE id = ?" % last, (now, s["id"]))
+      conn.execute("UPDATE jobs SET %s = ? WHERE id = ?" % last, (now, s["id"]))
   if unread:
     raise RuntimeError("the console's configuration could not be read for %s" % "; ".join(
         "community %s (schedules %s)" % (c, ", ".join(ids)) for c, ids in sorted(unread.items())))
@@ -484,16 +484,16 @@ def _commit_rows(conn, sid, now, fired_by="commit"):
   one per fire, [{commits (the heads when it fired), trigger, fired_ms, cells}]."""
   since = now - COMMIT_DAYS * 86400 * 1000
   nth = conn.execute("SELECT created_ms FROM (SELECT DISTINCT created_ms FROM schedule_runs WHERE"
-                     " schedule_id = ? AND fired_by = ? AND created_ms >= ? ORDER BY created_ms"
+                     " job_id = ? AND fired_by = ? AND created_ms >= ? ORDER BY created_ms"
                      " DESC LIMIT 1 OFFSET ?)", (sid, fired_by, since, COMMIT_ROWS - 1)).fetchone()
   out = {}
-  for r in conn.execute("SELECT * FROM schedule_runs WHERE schedule_id = ? AND fired_by = ?"
+  for r in conn.execute("SELECT * FROM schedule_runs WHERE job_id = ? AND fired_by = ?"
                         " AND created_ms >= ? ORDER BY created_ms, attempt",
                         (sid, fired_by, max(since, nth["created_ms"] if nth else 0))):
     row = out.setdefault((r["created_ms"], r["commits"]), {"commits": json.loads(r["commits"] or "{}"),
                                                            "trigger": r["trigger"],
                                                            "fired_ms": r["created_ms"], "cells": {}})
-    row["cells"][schedules.cell_key(r["platform"], r["variant"])] = {
+    row["cells"][jobs.cell_key(r["platform"], r["variant"])] = {
         k: r[k] for k in ("state", "attempt", "reason", "failed_at", "pipeline_id", "build_id")}
   return sorted(out.values(), key=lambda x: -x["fired_ms"])
 
@@ -507,18 +507,18 @@ def matrix(conn, communities, nights, tz, now=None):
   today = dt.datetime.fromtimestamp(now / 1000, tz).date()
   days = [(today - dt.timedelta(days=i)).isoformat() for i in range(nights - 1, -1, -1)]
   rows = []
-  for s in schedules.listing(conn, communities):
+  for s in jobs.listing(conn, communities):
     cells = {}
     for r in conn.execute(
-            "SELECT * FROM schedule_runs WHERE schedule_id = ? AND night >= ?"
+            "SELECT * FROM schedule_runs WHERE job_id = ? AND night >= ?"
             " AND fired_by IN ('time', 'manual') ORDER BY attempt", (s["id"], days[0])):
-      cells.setdefault(schedules.cell_key(r["platform"], r["variant"]), {})[r["night"]] = {
+      cells.setdefault(jobs.cell_key(r["platform"], r["variant"]), {})[r["night"]] = {
           k: r[k] for k in ("state", "attempt", "reason", "failed_at", "pipeline_id", "build_id")}
     rows.append({"schedule": dict({k: s[k] for k in ("id", "name", "package", "version", "defaults",
                                                      "platforms", "variants", "enabled", "time", "days",
                                                      "nightly", "on_commit", "publish")},
-                                  cells=[{"key": schedules.cell_key(*c), "platform": c[0], "variant": c[1]}
-                                         for c in schedules.cells(s)]),
+                                  cells=[{"key": jobs.cell_key(*c), "platform": c[0], "variant": c[1]}
+                                         for c in jobs.cells(s)]),
                  "cells": cells,
                  "commits": _commit_rows(conn, s["id"], now),
                  "publishes": _commit_rows(conn, s["id"], now, "publish"),

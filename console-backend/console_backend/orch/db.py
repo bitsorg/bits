@@ -910,6 +910,17 @@ MIGRATIONS = [
         )""",
         "ALTER TABLE chain_runs ADD COLUMN heads TEXT NOT NULL DEFAULT ''",
     ],
+    # 49: a slot is a job, what is built (jobs.py); its runs and a chain's steps name it.
+    # Its times stay on it until they become schedules of their own.
+    [
+        "ALTER TABLE schedules RENAME TO jobs",
+        "DROP INDEX schedules_name",
+        "CREATE UNIQUE INDEX jobs_name ON jobs (community, name) WHERE deleted_ms = 0",
+        "ALTER TABLE schedule_runs RENAME COLUMN schedule_id TO job_id",
+        "ALTER TABLE chain_run_steps RENAME COLUMN schedule_id TO job_id",
+        "ALTER TABLE chain_run_steps RENAME COLUMN schedule_revision TO job_revision",
+        "ALTER TABLE chain_run_steps RENAME COLUMN schedule_sha256 TO job_sha256",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

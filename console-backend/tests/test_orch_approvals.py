@@ -228,7 +228,7 @@ class ApiTest(unittest.TestCase):
         self.assertIn("passkey", r.json()["detail"])
 
     def test_a_schedule_that_publishes_or_certifies_may_be_approved(self):
-        from console_backend.orch import schedules as sch
+        from console_backend.orch import jobs as sch
         p = {"name": "bits", "package": "bits", "platforms": ["x86_64-el8"], "time": "02:00",
              "nightly": False, "publish": True}
         pub = sch.create(self.conn, sch.check(p, "lcg"), "alice")

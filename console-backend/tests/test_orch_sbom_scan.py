@@ -421,17 +421,17 @@ class SbomIndexTest(Fixture):
                           ("CVE-P-tool-only", ["elfutils@system", "bpf@1"], "not_affected")])
 
     def test_a_development_head_has_the_fixes_of_its_releases(self):
-        from console_backend.orch import sbom_history, sbom_plan, schedules
+        from console_backend.orch import jobs, sbom_history, sbom_plan
         for vuln, sev, fixed in (("CVE-R1", "high", ["6.32.02"]), ("CVE-R2", "critical", [])):
             for bid in ("b-1", "b-3"):
                 self.conn.execute("INSERT INTO sbom_findings (build_id, vuln_id, ref, severity, fixed_in)"
                                   " VALUES (?, ?, 'ROOT@1', ?, ?)", (bid, vuln, sev, json.dumps(fixed)))
         self.conn.execute("UPDATE sbom_packages SET version = 'master' WHERE build_id = 'b-1'"
                           " AND ref = 'ROOT@1'")
-        slot = schedules.create(self.conn, schedules.check(
+        slot = jobs.create(self.conn, jobs.check(
             {"name": "ROOT master", "package": "root", "platforms": ["x86_64-el9"], "time": "02:00"},
             "atlas"), "ann")
-        self.conn.execute("INSERT INTO schedule_runs (schedule_id, night, platform, state, content_sha256,"
+        self.conn.execute("INSERT INTO schedule_runs (job_id, night, platform, state, content_sha256,"
                           " build_id, created_ms, updated_ms) VALUES (?, 'n', 'x86_64-el9', 'ok', '', ?,"
                           " 0, 0)", (slot["id"], "b-1"))
         self.conn.commit()
@@ -439,7 +439,7 @@ class SbomIndexTest(Fixture):
         before = rows()["b-1"]
         self.assertEqual((before["effective"]["high"], before["effective"]["critical"]), (3, 1))
         self.assertEqual(sbom_scan.head_claims(self.conn, "b-1"), {})        # a slot without head
-        self.conn.execute("UPDATE schedules SET head = 1, head_by = 'bob'")
+        self.conn.execute("UPDATE jobs SET head = 1, head_by = 'bob'")
         self.conn.commit()
         after = rows()
         self.assertEqual((after["b-1"]["effective"]["high"], after["b-1"]["effective"]["critical"],
@@ -480,7 +480,7 @@ class SbomIndexTest(Fixture):
         self.assertEqual(rows()["b-1"]["effective"]["high"], 3)
         self.conn.execute("UPDATE sbom_packages SET version = 'master' WHERE build_id = 'b-1'"
                           " AND ref = 'ROOT@1'")
-        self.conn.execute("UPDATE schedules SET deleted_ms = 1")       # a deleted slot claims nothing
+        self.conn.execute("UPDATE jobs SET deleted_ms = 1")       # a deleted slot claims nothing
         self.conn.commit()
         self.assertEqual(rows()["b-1"]["effective"]["high"], 3)
 

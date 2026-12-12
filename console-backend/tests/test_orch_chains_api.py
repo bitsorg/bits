@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
-from console_backend.orch import approvals, chains, db, kinds, schedules as sch, watches
+from console_backend.orch import approvals, chains, db, kinds, jobs as sch, watches
 from bearer_sessions import BearerSessions
 from test_orch_nightlies import COMMUNITY, Reader
 

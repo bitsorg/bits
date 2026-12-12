@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from console_backend import config
 from console_backend.orch import (approvals, chain_runs, chains, db, events, failures, nightlies,
-                                   schedules as sch, watches, worker)
+                                   jobs as sch, watches, worker)
 from test_orch_chains import _schedule
 from test_orch_nightlies import COMMUNITY, Reader
 
@@ -42,7 +42,7 @@ class ChainRunsTest(unittest.TestCase):
     run = chain_runs.start(self.conn, self.chain, "carol")
     self.assertEqual((run["version"], run["mode"], run["trigger"], run["state"]),
                      (1, "test", "manual", "running"))
-    self.assertEqual([(s["step"], s["platform"], s["variant"], s["cell"], s["state"], s["schedule_id"])
+    self.assertEqual([(s["step"], s["platform"], s["variant"], s["cell"], s["state"], s["job_id"])
                       for s in run["steps"]],
                      [("lcg", "el10", "opt", "el10 opt", "waiting", self.lcg),
                       ("lcg", "el9", "opt", "el9 opt", "waiting", self.lcg),
@@ -151,7 +151,7 @@ class ReleaseTest(unittest.TestCase):
     self.assertEqual(problems, [])
     run = chain_runs.start(self.conn, self.chain, "carol", mode="release", overwrite=True, checked=checked)
     self.assertEqual((run["mode"], run["overwrite"]), ("release", True))
-    self.assertEqual({(st["schedule_id"], st["schedule_sha256"]) for st in run["steps"]},
+    self.assertEqual({(st["job_id"], st["job_sha256"]) for st in run["steps"]},
                      set(checked.items()))                  # what firing holds them to
     e = events.since(self.conn, 0, subject="chain:%d" % self.chain)[-1]
     self.assertEqual((e["payload"]["mode"], e["payload"]["overwrite"]), ("release", True))
@@ -211,7 +211,7 @@ class ReleaseTest(unittest.TestCase):
   def test_gone(self):
     self.assertEqual(chain_runs.release_check(self.conn, 999, None), (["no such chain or version"], {}))
     with db.transaction(self.conn):
-      self.conn.execute("UPDATE schedules SET deleted_ms = 1 WHERE id = ?", (self.lcg,))
+      self.conn.execute("UPDATE jobs SET deleted_ms = 1 WHERE id = ?", (self.lcg,))
     self.assertEqual(self._check()[0], ["schedule %d is gone" % self.lcg])
 
   def test_overwrite_cannot_go_staged(self):
@@ -330,7 +330,7 @@ class FireTest(unittest.TestCase):
                                          ("k4h", "aarch64-el9", "waiting"), ("k4h", "x86_64-el9", "waiting")])
     srid = self._run_of(run, "lcg", "x86_64-el9")
     r = self.conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (srid,)).fetchone()
-    self.assertEqual((r["fired_by"], r["trigger"], r["state"], r["schedule_id"]), ("chain", "test", "queued", self.lcg))
+    self.assertEqual((r["fired_by"], r["trigger"], r["state"], r["job_id"]), ("chain", "test", "queued", self.lcg))
     v = self._variables(srid)
     self.assertNotIn("CERTIFY", v)
     self.assertNotIn("PUBLISH_CVMFS", v)
@@ -405,7 +405,7 @@ class FireTest(unittest.TestCase):
   def test_a_schedule_gone(self):
     run = self._chain()
     with db.transaction(self.conn):
-      self.conn.execute("UPDATE schedules SET deleted_ms = 1 WHERE id = ?", (self.lcg,))
+      self.conn.execute("UPDATE jobs SET deleted_ms = 1 WHERE id = ?", (self.lcg,))
     self._fire()
     self.assertEqual({(r["step"], r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"]
                       if r["step"] == "lcg"}, {("lcg", "not_run", "its schedule is gone")})
@@ -472,7 +472,7 @@ class FireTest(unittest.TestCase):
 
   def test_a_schedule_changed_while_the_configuration_is_read_waits(self):
     run = self._chain()
-    r = self._while_reading("UPDATE schedules SET revision = revision + 1")
+    r = self._while_reading("UPDATE jobs SET revision = revision + 1")
     self.assertEqual(chain_runs.fire(self.conn, r, "main", UTC, now=NOW), 0)
     self.assertEqual({x["state"] for x in chain_runs.get(self.conn, run["id"])["steps"]}, {"waiting"})
     self.assertEqual(self._fire(), 1)                       # the next pass
@@ -486,7 +486,7 @@ class FireTest(unittest.TestCase):
   def test_an_overwrite_release_cannot_go_staged_later(self):
     run = self._chain(mode="release", overwrite=True)
     with db.transaction(self.conn):
-      self.conn.execute("UPDATE schedules SET publish_path = 'staged'")   # not in the content hash
+      self.conn.execute("UPDATE jobs SET publish_path = 'staged'")   # not in the content hash
     self._fire()
     self.assertEqual({(r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"][:2]},
                      {("not_run", "its schedule publishes on the staged path, which cannot replace")})
@@ -1187,7 +1187,7 @@ class FireTest(unittest.TestCase):
     self._step()
     with db.transaction(self.conn):                                     # a crash before it was marked
       self.conn.execute("UPDATE chain_run_steps SET reported_ms = 0 WHERE run_id = ?", (run["id"],))
-      self.conn.execute("UPDATE schedules SET package = 'LCG2' WHERE id = ?", (self.lcg,))
+      self.conn.execute("UPDATE jobs SET package = 'LCG2' WHERE id = ?", (self.lcg,))
     chain_runs.report(self.conn, now=NOW)
     self.assertEqual(len(self._failures()), 2)
 

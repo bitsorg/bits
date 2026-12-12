@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,7 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 
 from console_backend import config, main
-from console_backend.orch import db, schedules as sch
+from console_backend.orch import db, jobs as sch
 from bearer_sessions import BearerSessions
 
 ZURICH = ZoneInfo("Europe/Zurich")
@@ -107,6 +108,40 @@ class CheckTest(unittest.TestCase):
             with self.assertRaises(sch.Invalid, msg=bad):
                 sch.check(_p(**bad), "lcg")
 
+    def test_migration_49_makes_the_slots_jobs(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        conn = db.connect(os.path.join(d, "old.db"))
+        self.addCleanup(conn.close)
+        for n in range(48):                                        # a database of migration 48
+            with db.transaction(conn):
+                for stmt in db.MIGRATIONS[n]:
+                    conn.execute(stmt)
+                conn.execute("PRAGMA user_version=%d" % (n + 1))
+        with db.transaction(conn):
+            sid = conn.execute("INSERT INTO schedules (community, community_dir, name, package, platforms, days,"
+                               " time, content_sha256, created_by, created_ms, updated_by, updated_ms) VALUES"
+                               " ('lcg', 'LCG', 'n', 'ROOT', '[\"x86_64-el9\"]', 127, '02:00', 'h', 'a', 0, 'a', 0)"
+                               ).lastrowid
+            conn.execute("INSERT INTO schedule_runs (schedule_id, night, platform, attempt, state, content_sha256,"
+                         " created_ms, updated_ms) VALUES (?, '2026-12-01', 'x86_64-el9', 1, 'passed', 'h', 0, 0)",
+                         (sid,))
+        db.migrate(conn)
+        self.assertEqual(sch.get(conn, sid)["name"], "n")
+        self.assertEqual(conn.execute("SELECT job_id FROM schedule_runs").fetchone()["job_id"], sid)
+        self.assertEqual({r["table"] for t in ("schedule_runs", "chain_run_steps", "schedule_watches")
+                          for r in conn.execute("PRAGMA foreign_key_list(%s)" % t)
+                          if r["from"] in ("job_id", "schedule_id")}, {"jobs"})
+        self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+        self.assertEqual({r["name"] for r in conn.execute("PRAGMA table_info(chain_run_steps)")}
+                         & {"job_id", "job_revision", "job_sha256", "schedule_id"}, {"job_id", "job_revision", "job_sha256"})
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+        self.assertEqual(("jobs_name" in names, "schedules_name" in names), (True, False))
+        with self.assertRaises(sqlite3.IntegrityError):                # names stay one per community
+            conn.execute("INSERT INTO jobs (community, community_dir, name, package, platforms, days, time,"
+                         " content_sha256, created_by, created_ms, updated_by, updated_ms) VALUES ('lcg', 'LCG',"
+                         " 'n', 'X', '[]', 127, '02:00', 'h', 'a', 0, 'a', 0)")
+
     def test_variants_are_defaults_chains_and_count_in_the_hash_only_when_there(self):
         s = sch.check(_p(variants=["gcc15::opt", "clang::opt"]), "lcg")
         self.assertEqual((s["variants"], sch.cells(s)[:2]),
@@ -154,7 +189,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((r["platform"], r["variant"], r["state"]), ("x86_64-el9", "", "passed"))
         self.assertEqual(sch.get(conn, 1)["variants"], [])
         with db.transaction(conn):
-            conn.execute("INSERT INTO schedule_runs (schedule_id, night, platform, variant, attempt, state,"
+            conn.execute("INSERT INTO schedule_runs (job_id, night, platform, variant, attempt, state,"
                          " content_sha256, created_ms, updated_ms) VALUES (1, '2026-10-28', 'x86_64-el9', 'gcc15', 1,"
                          " 'queued', 'h', 0, 0)")
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'"
@@ -243,9 +278,9 @@ class ApiTest(unittest.TestCase):
                                       ("carol", True, 3, "carol")):
             r = self._do("PUT", user, u, dict(_p(head=head), revision=rev))
             self.assertEqual((r.status_code, r.json().get("head_by")), (200, want), r.text)
-        with db.transaction(self.conn):                  # migration 39, from the events
-            self.conn.execute("UPDATE schedules SET head_by = ''")
-            self.conn.execute(db.MIGRATIONS[38][1])
+        with db.transaction(self.conn):                  # migration 39, from the events (on jobs since 49)
+            self.conn.execute("UPDATE jobs SET head_by = ''")
+            self.conn.execute(db.MIGRATIONS[38][1].replace("schedules", "jobs"))
         self.assertEqual(sch.get(self.conn, s["id"])["head_by"], "carol")
 
     def test_a_schedule_takes_its_directory_name_from_the_console(self):
