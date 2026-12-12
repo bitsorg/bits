@@ -22,6 +22,12 @@ Every change is an event with what it was before and after.
 A schedule with head builds its package's development head (master): the scans
 take its findings that a release fixes as not affecting it (sbom_scan.head_fix).
 It is a claim about the scans, not what is built, so not in the content hash.
+
+A pipeline (chains.py) owns its jobs, each copied from a community's job (copy):
+they have no schedules of their own, and are not the community's (listing). When
+what a copy takes from the job it was copied from changes (derived_sha256: its
+hash then), template() says what differs: take() copies it again (new content: a
+new approval), keep() remembers its new hash.
 """
 
 import hashlib
@@ -277,8 +283,9 @@ def get(conn, sid):
 
 
 def listing(conn, communities=None):
-  """The schedules of *communities* (lowercase; None = all), by community and name."""
-  q, args = "SELECT * FROM jobs WHERE deleted_ms = 0", []
+  """The schedules of *communities* (lowercase; None = all), by community and name;
+  not the pipelines' jobs."""
+  q, args = "SELECT * FROM jobs WHERE deleted_ms = 0 AND chain_id IS NULL", []
   if communities is not None:
     names = sorted(communities)
     if not names:
@@ -308,10 +315,12 @@ def _store(conn, s, sid=None):
 
 
 def _taken(conn, s, sid=None):
-  r = conn.execute("SELECT id FROM jobs WHERE community = ? AND name = ? AND deleted_ms = 0"
-                   " AND id != ?", (s["community"], s["name"], int(sid or 0))).fetchone()
+  cid = s.get("chain_id")
+  r = conn.execute("SELECT id FROM jobs WHERE community = ? AND name = ? AND deleted_ms = 0 AND id != ? AND "
+                   + ("chain_id = ?" if cid else "chain_id IS NULL"),
+                   (s["community"], s["name"], int(sid or 0)) + ((cid,) if cid else ())).fetchone()
   if r:
-    raise Invalid("name: the community has a schedule %r already" % s["name"])
+    raise Invalid("name: the %s has a schedule %r already" % ("pipeline" if cid else "community", s["name"]))
 
 
 def create(conn, s, user):
@@ -345,15 +354,17 @@ def update(conn, sid, s, user, revision):
       raise Invalid("community: a schedule stays in its community")
     if revision != old["revision"]:
       raise Conflict("changed since: revision %d, not %d" % (old["revision"], revision))
-    _taken(conn, s, sid)
+    _taken(conn, dict(s, chain_id=old["chain_id"]), sid)
 
     # Who claims the development head: whoever turned it on (sbom_scan.head_claims says so).
+    s = dict(s, head=s["head"] and not old["chain_id"])   # a pipeline's job never claims it
     head_by = (old["head_by"] if old["head"] else user) if s["head"] else ""
     cols, vals = _store(conn, dict(s, enabled=old["enabled"], community_dir=old["community_dir"],
                                    head_by=head_by))
     conn.execute("UPDATE jobs SET %s, revision = revision + 1, updated_by = ?, updated_ms = ? WHERE id = ?"
                  % ", ".join("%s = ?" % c for c in cols), vals + (user, now, int(sid)))
-    schedules.store(conn, sid, _when(s), user, now)
+    if not old["chain_id"]:                      # a pipeline's job runs by its pipeline only
+      schedules.store(conn, sid, _when(s), user, now)
     new = get(conn, sid)
     events.append(conn, "schedule.updated", "schedule:%d" % new["id"],
                   events.Actor("person", user), {"before": _public(old), "after": _public(new)})
@@ -393,3 +404,104 @@ def delete(conn, sid, user):
     events.append(conn, "schedule.deleted", "schedule:%d" % old["id"],
                   events.Actor("person", user), {"before": _public(old)})
   return True
+
+
+# --- a pipeline's own jobs --------------------------------------------------------
+
+# What a pipeline's job takes from the job it was copied from (as the API names them).
+_TEMPLATE = ("package", "version", "defaults", "extra_repos", "set", "platforms", "variants", "rebuild", "debug",
+             "jobs", "extra_build_args", "certify", "cvmfs", "certify_groups", "publish", "publish_path",
+             "direct_s3", "replace_on_conflict", "release_view")
+_COLUMN = {"set": "set_vars"}
+_TEMPLATE_COLUMNS = tuple(_COLUMN.get(k, k) for k in _TEMPLATE)
+_COPIED = ("community", "community_dir", "name", "content_sha256") + _TEMPLATE_COLUMNS
+
+
+def _template_sha256(conn, jid):
+  """The hash of what a copy takes from job *jid* (its columns as stored)."""
+  r = conn.execute("SELECT %s FROM jobs WHERE id = ?" % ", ".join(_TEMPLATE_COLUMNS), (int(jid),)).fetchone()
+  return hashlib.sha256(json.dumps(list(r)).encode()).hexdigest()
+
+
+def of_chain(conn, cid):
+  """A pipeline's jobs, by community and name."""
+  return [_flat(conn, _row(r)) for r in conn.execute(
+      "SELECT * FROM jobs WHERE chain_id = ? AND deleted_ms = 0 ORDER BY community, name, id", (int(cid),))]
+
+
+def copy_into(conn, cid, s, user):
+  """Within the caller's transaction: community job *s* copied as pipeline *cid*'s
+  own, not claiming the development head; its id."""
+  _taken(conn, dict(s, chain_id=cid))
+  cols, now = ", ".join(_COPIED), db.now_ms()
+  jid = conn.execute("INSERT INTO jobs (%s, chain_id, derived_from, derived_sha256, created_by, created_ms,"
+                     " updated_by, updated_ms) SELECT %s, ?, id, ?, ?, ?, ?, ? FROM jobs WHERE id = ?"
+                     % (cols, cols), (int(cid), _template_sha256(conn, s["id"]), user, now, user, now,
+                                      s["id"])).lastrowid
+  events.append(conn, "chain.job_copied", "chain:%d" % cid, events.Actor("person", user),
+                {"job": jid, "from": s["id"], "name": s["name"], "for_communities": [s["community"]]})
+  return jid
+
+
+def copy(conn, cid, sid, user):
+  """Pipeline *cid*'s own copy of community job *sid*; None when either is gone."""
+  with db.transaction(conn):
+    s = get(conn, sid)
+    if s is None or s["chain_id"] or not conn.execute("SELECT 1 FROM chains WHERE id = ? AND deleted_ms = 0",
+                                                      (int(cid),)).fetchone():
+      return None
+    jid = copy_into(conn, int(cid), s, user)
+  return get(conn, jid)
+
+
+def template(conn, j):
+  """None while what pipeline job *j* takes from its template (the job it was copied
+  from) is as when copied, taken or kept; else {from, gone, changes: {field: [this
+  job's, the template's]}}."""
+  if not j.get("derived_from"):
+    return None
+  t = get(conn, j["derived_from"])
+  if t is not None and _template_sha256(conn, t["id"]) == j["derived_sha256"]:
+    return None
+  return {"from": j["derived_from"], "gone": t is None,
+          "changes": {k: [j[k], t[k]] for k in _TEMPLATE if t is not None and j[k] != t[k]}}
+
+
+def _template_event(conn, kind, j, sha, user, changes):
+  events.append(conn, kind, "chain:%d" % j["chain_id"], events.Actor("person", user),
+                {"job": j["id"], "from": j["derived_from"], "template_sha256": sha, "changes": changes,
+                 "for_communities": [j["community"]]})
+
+
+def take(conn, jid, user):
+  """Pipeline job *jid* takes its template's fields again; None when it is no
+  pipeline's job or its template is as it was, Invalid when the template is gone."""
+  with db.transaction(conn):
+    j = get(conn, jid)
+    t = template(conn, j) if j and j["chain_id"] else None
+    if t is None:
+      return None
+    if t["gone"]:
+      raise Invalid("its template, job %d, is gone: keep it as it is" % t["from"])
+    sha = _template_sha256(conn, t["from"])
+    conn.execute("UPDATE jobs SET %s, derived_sha256 = ?, revision = jobs.revision + 1, updated_by = ?,"
+                 " updated_ms = ? FROM jobs t WHERE t.id = jobs.derived_from AND jobs.id = ?"
+                 % ", ".join("%s = t.%s" % (c, c) for c in _TEMPLATE_COLUMNS + ("content_sha256",)),
+                 (sha, user, db.now_ms(), j["id"]))
+    _template_event(conn, "chain.job_template_taken", j, sha, user, t["changes"])
+  return get(conn, jid)
+
+
+def keep(conn, jid, user):
+  """Pipeline job *jid* stays as it is: its template's content now is the one it was
+  derived at (a template gone: it no longer has one). None when nothing to keep."""
+  with db.transaction(conn):
+    j = get(conn, jid)
+    t = template(conn, j) if j and j["chain_id"] else None
+    if t is None:
+      return None
+    sha = "" if t["gone"] else _template_sha256(conn, t["from"])
+    conn.execute("UPDATE jobs SET derived_from = ?, derived_sha256 = ?, updated_by = ?, updated_ms = ? WHERE id = ?",
+                 (None if t["gone"] else t["from"], sha, user, db.now_ms(), j["id"]))
+    _template_event(conn, "chain.job_template_kept", j, sha, user, t["changes"])
+  return get(conn, jid)

@@ -12,6 +12,8 @@ Each later milestone adds its tables as a new migration.
 
 import contextlib
 import fcntl
+import hashlib
+import json
 import logging
 import os
 import sqlite3
@@ -1026,7 +1028,48 @@ MIGRATIONS = [
         "ALTER TABLE chains DROP COLUMN watch_by",
         "ALTER TABLE chains DROP COLUMN watch_mode",
     ],
+    # 52: a pipeline (chain) owns its jobs, each copied from a community's job
+    # (derived_from; derived_sha256: the hash of what it took, jobs._template_sha256);
+    # job names are unique per community, and per pipeline and community. Existing
+    # pipelines get their copies.
+    [
+        "ALTER TABLE jobs ADD COLUMN chain_id INTEGER REFERENCES chains(id)",
+        "ALTER TABLE jobs ADD COLUMN derived_from INTEGER REFERENCES jobs(id)",
+        "ALTER TABLE jobs ADD COLUMN derived_sha256 TEXT NOT NULL DEFAULT ''",
+        "DROP INDEX jobs_name",
+        "CREATE UNIQUE INDEX jobs_name ON jobs (community, name) WHERE deleted_ms = 0 AND chain_id IS NULL",
+        "CREATE UNIQUE INDEX jobs_chain_name ON jobs (chain_id, community, name)"
+        " WHERE deleted_ms = 0 AND chain_id IS NOT NULL",
+        lambda conn: _pipelines_own_jobs(conn),
+    ],
 ]
+
+
+def _pipelines_own_jobs(conn):
+  """Migration 52: each pipeline gets its own copy of every live job its versions
+  name, and its versions name the copies (hashes as chains.content_sha256 and
+  jobs._template_sha256 were then)."""
+  took = ("package", "version", "defaults", "extra_repos", "set_vars", "platforms", "variants", "rebuild", "debug",
+          "jobs", "extra_build_args", "certify", "cvmfs", "certify_groups", "publish", "publish_path", "direct_s3",
+          "replace_on_conflict", "release_view")
+  cols = ", ".join(("community", "community_dir", "name", "content_sha256", "created_by", "created_ms",
+                    "updated_by", "updated_ms") + took)
+  for ch in conn.execute("SELECT id FROM chains WHERE deleted_ms = 0").fetchall():
+    copies = {}
+    for v in conn.execute("SELECT version, steps FROM chain_versions WHERE chain_id = ?", (ch["id"],)).fetchall():
+      steps = json.loads(v["steps"])
+      for st in steps:
+        sid = st["schedule"]
+        if sid not in copies:
+          r = conn.execute("SELECT %s FROM jobs WHERE id = ? AND deleted_ms = 0" % ", ".join(took), (sid,)).fetchone()
+          sha = r and hashlib.sha256(json.dumps(list(r)).encode()).hexdigest()
+          copies[sid] = conn.execute(
+              "INSERT INTO jobs (%s, chain_id, derived_from, derived_sha256) SELECT %s, ?, id, ?"
+              " FROM jobs WHERE id = ?" % (cols, cols), (ch["id"], sha, sid)).lastrowid if r else sid
+        st["schedule"] = copies[sid]
+      text = json.dumps(steps, sort_keys=True, separators=(",", ":"))
+      conn.execute("UPDATE chain_versions SET steps = ?, content_sha256 = ? WHERE chain_id = ? AND version = ?",
+                   (json.dumps(steps), hashlib.sha256(text.encode()).hexdigest(), ch["id"], v["version"]))
 
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -1095,7 +1138,7 @@ def migrate(conn):
   for n in range(have, SCHEMA_VERSION):
     with transaction(conn):
       for stmt in MIGRATIONS[n]:
-        conn.execute(stmt)
+        stmt(conn) if callable(stmt) else conn.execute(stmt)
       conn.execute("PRAGMA user_version=%d" % (n + 1))
   return SCHEMA_VERSION
 

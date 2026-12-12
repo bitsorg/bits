@@ -7,13 +7,26 @@ import shutil
 import tempfile
 import unittest
 
-from console_backend.orch import chains, db, events, jobs as sch
+from console_backend.orch import approvals, chains, db, events, jobs as sch, schedules
 
 
 def _schedule(conn, community, name, platforms, variants=(), cvmfs=False):
   p = {"name": name, "package": name, "platforms": platforms, "time": "02:00",
        "variants": list(variants), "cvmfs": cvmfs}
   return sch.create(conn, sch.check(p, community), "carol")["id"]
+
+
+def own(conn, cid, sid):
+  """Pipeline *cid*'s copy of community job *sid*."""
+  return conn.execute("SELECT id FROM jobs WHERE chain_id = ? AND derived_from = ? AND deleted_ms = 0",
+                      (cid, sid)).fetchone()["id"]
+
+
+def approve_own(conn, cid, runs=9):
+  """A standing approval for each of pipeline *cid*'s jobs, as an overall admin gives it."""
+  for j in sch.of_chain(conn, cid):
+    approvals.grant_standing(conn, "schedule:%d" % j["id"], j["content_sha256"], j["certify_groups"],
+                             "alice", runs, 30, {"id": "x"}, b"\0" * 16)
 
 
 class ChainsTest(unittest.TestCase):
@@ -28,10 +41,12 @@ class ChainsTest(unittest.TestCase):
     self.k4h = _schedule(self.conn, "key4hep", "key4hep", ["el9", "el10"], ["opt", "dbg"], cvmfs=True)
     self.ship = _schedule(self.conn, "ship", "ship", ["el9"], ["opt"])
 
-  def _steps(self, **more):
-    steps = [{"name": "lcg", "schedule": self.lcg},
-             {"name": "k4h", "schedule": self.k4h, "after": [{"step": "lcg", "when": "published"}]},
-             {"name": "ship", "schedule": self.ship, "cells": ["el9 opt"],
+  def _steps(self, cid=None, **more):
+    """The steps, naming the community jobs (pipeline *cid*'s copies of them)."""
+    of = (lambda sid: own(self.conn, cid, sid)) if cid else (lambda sid: sid)
+    steps = [{"name": "lcg", "schedule": of(self.lcg)},
+             {"name": "k4h", "schedule": of(self.k4h), "after": [{"step": "lcg", "when": "published"}]},
+             {"name": "ship", "schedule": of(self.ship), "cells": ["el9 opt"],
               "after": [{"step": "k4h", "when": "cvmfs"}]}]
     for i, q in more.items():
       steps[int(i[1:])].update(q)
@@ -57,8 +72,8 @@ class ChainsTest(unittest.TestCase):
     self._invalid([], "1-32 steps")
     self._invalid(self._steps(s1={"name": "lcg"}), "'lcg' is already a step")
     self._invalid(self._steps(s1={"name": "a b"}), "name: 1-64")
-    self._invalid(self._steps(s1={"schedule": 999}), "999 is not a schedule")
-    self._invalid(self._steps(s1={"schedule": True}), "True is not a schedule")
+    self._invalid(self._steps(s1={"schedule": 999}), "999 is not a job of a community")
+    self._invalid(self._steps(s1={"schedule": True}), "True is not a job of a community")
     self._invalid(self._steps(s2={"cells": ["el10 opt"]}), "el10 opt not built by schedule 'ship'")
     self._invalid(self._steps(s2={"cells": ["el9 opt", "el9 opt"]}), "different cells")
     self._invalid(self._steps(s2={"cells": []}), "different cells")
@@ -71,14 +86,14 @@ class ChainsTest(unittest.TestCase):
     self._invalid(self._steps(s1={"after": [{"step": "lcg", "when": "succeeded"}] * 2}), "each step once")
     self._invalid(self._steps(s1={"after": ""}), "a list of {step, when}")
     self._invalid(self._steps(s1={"after": {}}), "a list of {step, when}")
-    self._invalid(self._steps(s1={"schedule": 2 ** 70}), "is not a schedule")
+    self._invalid(self._steps(s1={"schedule": 2 ** 70}), "is not a job")
     self._invalid(self._steps(s1={"after": [{"step": "lcg", "when": "cvmfs"}]}),
                   "k4h: after lcg: cvmfs, but schedule 'LCG' does not publish to CVMFS")
     self._invalid(self._steps(s1={"after": [{"step": "lcg"}]}), "{step, when}")
     self._invalid(self._steps(s1={"extra": 1}), "an object with")
     self._invalid([{"name": "s%d" % i, "schedule": self.lcg} for i in range(33)], "1-32 steps")
     sch.delete(self.conn, self.ship, "carol")
-    self._invalid(self._steps(), "is not a schedule")
+    self._invalid(self._steps(), "is not a job")
 
   def test_a_cycle_is_refused(self):
     steps = self._steps(s0={"after": [{"step": "k4h", "when": "succeeded"}]})
@@ -96,13 +111,13 @@ class ChainsTest(unittest.TestCase):
     ch = chains.create(self.conn, "Upgrade LCG", self._steps(), "carol")
     self.assertEqual((ch["name"], ch["latest"]["version"]), ("Upgrade LCG", 1))
     one = chains.version(self.conn, ch["id"], 1)
-    changed = self._steps(s2={"after": [{"step": "k4h", "when": "published"}]})
+    changed = self._steps(ch["id"], s2={"after": [{"step": "k4h", "when": "published"}]})
     ch = chains.save(self.conn, ch["id"], changed, "dave", based_on=1)
     self.assertEqual((ch["latest"]["version"], ch["latest"]["steps"], ch["latest"]["created_by"]),
-                     (2, chains.check(self.conn, changed), "dave"))
+                     (2, chains.check(self.conn, changed, ch["id"]), "dave"))
     self.assertEqual(chains.version(self.conn, ch["id"], 1), one)
     with self.assertRaises(chains.Conflict):
-      chains.save(self.conn, ch["id"], self._steps(), "dave", based_on=1)
+      chains.save(self.conn, ch["id"], self._steps(ch["id"]), "dave", based_on=1)
     with self.assertRaises(chains.Invalid):
       chains.save(self.conn, ch["id"], changed, "dave", based_on=2)       # nothing changed
     with self.assertRaises(chains.Invalid):
@@ -112,7 +127,7 @@ class ChainsTest(unittest.TestCase):
     with self.assertRaises(chains.Invalid):                         # checked when saved
       chains.save(self.conn, ch["id"], [{"name": "x"}], "dave", based_on=2)
     chains.delete(self.conn, ch["id"], "dave")
-    self.assertIsNone(chains.save(self.conn, ch["id"], self._steps(), "dave", based_on=2))
+    self.assertIsNone(chains.save(self.conn, ch["id"], changed, "dave", based_on=2))
 
   def test_names_listing_and_delete(self):
     steps = self._steps()
@@ -135,9 +150,108 @@ class ChainsTest(unittest.TestCase):
     got = [(e["kind"], e["actor"]["id"], e["payload"].get("for_communities"))
            for e in events.since(self.conn, 0, subject="chain:%d" % ch["id"])]
     acted_for = ["key4hep", "lcg", "ship"]
-    self.assertEqual(got, [("chain.created", "carol", acted_for),
+    self.assertEqual(got, [("chain.created", "carol", acted_for), ("chain.job_copied", "carol", ["lcg"]),
+                           ("chain.job_copied", "carol", ["key4hep"]), ("chain.job_copied", "carol", ["ship"]),
                            ("chain.version_saved", "carol", acted_for),
                            ("chain.deleted", "carol", acted_for)])
+
+
+class OwnJobsTest(unittest.TestCase):
+
+  def setUp(self):
+    d = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, d, True)
+    self.conn = db.connect(os.path.join(d, "orch.db"))
+    self.addCleanup(self.conn.close)
+    db.migrate(self.conn)
+    self.lcg = _schedule(self.conn, "lcg", "LCG", ["el9", "el10"], ["opt"])
+    self.k4h = _schedule(self.conn, "key4hep", "LCG", ["el9"], ["opt"])        # the same name elsewhere
+    self.cid = chains.create(self.conn, "Up", [
+        {"name": "a", "schedule": self.lcg, "cells": ["el9 opt"]},
+        {"name": "b", "schedule": self.lcg, "cells": ["el10 opt"]},
+        {"name": "k", "schedule": self.k4h}], "carol")["id"]
+    self.mine = own(self.conn, self.cid, self.lcg)
+
+  def _change(self, sid, **more):
+    s = sch.get(self.conn, sid)
+    p = {k: s[k] for k in ("name", "package", "platforms", "variants", "publish_path")}
+    p.update(time=s["time"] or "02:00")
+    p.update(more)
+    return sch.update(self.conn, sid, sch.check(p, s["community"]), "erin", s["revision"])
+
+  def test_a_pipeline_owns_copies_of_the_community_jobs(self):
+    j, src = sch.get(self.conn, self.mine), sch.get(self.conn, self.lcg)
+    self.assertEqual((j["chain_id"], j["derived_from"], j["derived_sha256"], j["content_sha256"], j["head"]),
+                     (self.cid, self.lcg, sch._template_sha256(self.conn, self.lcg), src["content_sha256"], False))
+    self.assertEqual([x["name"] for x in sch.of_chain(self.conn, self.cid)], ["LCG", "LCG"])   # one per job
+    self.assertEqual({st["schedule"] for st in chains.get(self.conn, self.cid)["latest"]["steps"]},
+                     {self.mine, own(self.conn, self.cid, self.k4h)})
+    self.assertEqual([x["id"] for x in sch.listing(self.conn)], [self.k4h, self.lcg])      # not the community's
+    self.assertEqual(schedules.of_job(self.conn, self.mine), [])                        # it runs by its pipeline
+    j = self._change(self.mine, platforms=["el9"], head=True)                          # changed as its own
+    self.assertEqual((schedules.of_job(self.conn, self.mine), j["head"], j["head_by"]), ([], False, ""))
+    with self.assertRaises(chains.Invalid):                                             # not the pipeline's
+      chains.save(self.conn, self.cid, [{"name": "a", "schedule": self.lcg}], "carol", based_on=1)
+    other = chains.create(self.conn, "Other", [{"name": "a", "schedule": self.lcg}], "carol")["id"]
+    with self.assertRaises(chains.Invalid) as e:                                        # nor another's
+      chains.save(self.conn, self.cid, [{"name": "a", "schedule": own(self.conn, other, self.lcg)}], "carol", 1)
+    self.assertIn("is not a job of this pipeline", str(e.exception))
+    chains.delete(self.conn, self.cid, "carol")
+    self.assertEqual((sch.of_chain(self.conn, self.cid), sch.get(self.conn, self.mine)), ([], None))
+
+  def test_another_copy(self):
+    with self.assertRaises(sch.Invalid):                                                # one per job
+      sch.copy(self.conn, self.cid, self.lcg, "carol")
+    third = sch.create(self.conn, sch.check({"name": "ship", "package": "ship", "platforms": ["el9"], "time": "02:00",
+                                             "head": True}, "ship"), "erin")["id"]      # claims the head
+    j = sch.copy(self.conn, self.cid, third, "carol")
+    self.assertEqual((j["chain_id"], j["derived_from"], j["community"], j["head"], j["head_by"]),
+                     (self.cid, third, "ship", False, ""))
+    self.assertIsNone(sch.copy(self.conn, self.cid, self.mine, "carol"))              # of a community's only
+    self.assertIsNone(sch.copy(self.conn, 999, third, "carol"))
+    e = events.since(self.conn, 0, subject="chain:%d" % self.cid)[-1]
+    self.assertEqual((e["kind"], e["payload"]["job"], e["payload"]["from"], e["payload"]["for_communities"]),
+                     ("chain.job_copied", j["id"], third, ["ship"]))
+
+  def test_the_template_changed(self):
+    self.assertIsNone(sch.template(self.conn, sch.get(self.conn, self.mine)))
+    self._change(self.lcg, time="05:00")                                                # when: not what
+    self.assertIsNone(sch.template(self.conn, sch.get(self.conn, self.mine)))
+    self._change(self.lcg, platforms=["el9", "el10", "el8"])
+    t = sch.template(self.conn, sch.get(self.conn, self.mine))
+    self.assertEqual(t, {"from": self.lcg, "gone": False,
+                         "changes": {"platforms": [["el10", "el9"], ["el10", "el8", "el9"]]}})
+    self.assertIsNone(sch.take(self.conn, own(self.conn, self.cid, self.k4h), "carol"))  # nothing to take
+    j = sch.keep(self.conn, self.mine, "carol")
+    self.assertEqual((j["platforms"], j["derived_sha256"]), (["el10", "el9"], sch._template_sha256(self.conn, self.lcg)))
+    self.assertIsNone(sch.template(self.conn, j))
+    with db.transaction(self.conn):                                   # the route: not in the content hash
+      self.conn.execute("UPDATE jobs SET publish_path = 'staged' WHERE id = ?", (self.lcg,))
+    self.assertEqual(sch.template(self.conn, j)["changes"], {"publish_path": ["", "staged"],    # all that differs
+                                                             "platforms": [["el10", "el9"], ["el10", "el8", "el9"]]})
+    sch.keep(self.conn, self.mine, "carol")
+    src = self._change(self.lcg, platforms=["el9"], variants=["dbg"])
+    before = sch.get(self.conn, self.mine)
+    j = sch.take(self.conn, self.mine, "carol")
+    self.assertEqual((j["platforms"], j["variants"], j["publish_path"], j["content_sha256"], j["derived_sha256"],
+                      j["revision"]), (["el9"], ["dbg"], "staged", src["content_sha256"],
+                                       sch._template_sha256(self.conn, self.lcg), before["revision"] + 1))
+    self.assertEqual((j["name"], j["chain_id"], j["head"]), ("LCG", self.cid, False))
+    self.assertIsNone(sch.template(self.conn, j))
+    got = [(e["kind"], e["actor"]["id"], e["payload"]["changes"]) for e in events.since(self.conn, 0)
+           if e["kind"].startswith("chain.job_template")]
+    self.assertEqual(got, [("chain.job_template_kept", "carol", {"platforms": [["el10", "el9"], ["el10", "el8", "el9"]]}),
+                           ("chain.job_template_kept", "carol", {"publish_path": ["", "staged"],
+                                                                  "platforms": [["el10", "el9"], ["el10", "el8", "el9"]]}),
+                           ("chain.job_template_taken", "carol", {"platforms": [["el10", "el9"], ["el9"]],
+                                                                   "publish_path": ["", "staged"],
+                                                                   "variants": [["opt"], ["dbg"]]})])
+    sch.delete(self.conn, self.lcg, "erin")
+    self.assertEqual(sch.template(self.conn, j), {"from": self.lcg, "gone": True, "changes": {}})
+    with self.assertRaises(sch.Invalid):
+      sch.take(self.conn, self.mine, "carol")
+    j = sch.keep(self.conn, self.mine, "carol")
+    self.assertEqual((j["derived_from"], j["derived_sha256"], sch.template(self.conn, j)), (None, "", None))
 
 
 if __name__ == "__main__":

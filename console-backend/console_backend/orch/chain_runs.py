@@ -147,7 +147,7 @@ def _holds(conn, steps, found, checked, overwrite):
 def _checked_now(conn, v):
   """{schedule id: schedule} of version *v*, which must still hold."""
   try:
-    chains.check(conn, v["steps"])               # a schedule may have changed since
+    chains.check(conn, v["steps"], v["chain_id"])   # a job may have changed since
   except chains.Invalid as e:
     raise chains.Invalid("version %d no longer holds: %s" % (v["version"], e))
   return {sid: jobs.get(conn, sid) for sid in _builds(v["steps"])}

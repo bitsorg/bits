@@ -117,14 +117,14 @@ class CheckTest(unittest.TestCase):
         for n in range(version):
             with db.transaction(conn):
                 for stmt in db.MIGRATIONS[n]:
-                    conn.execute(stmt)
+                    stmt(conn) if callable(stmt) else conn.execute(stmt)
                 conn.execute("PRAGMA user_version=%d" % (n + 1))
         return conn
 
     def _migrate(self, conn, n):
         with db.transaction(conn):
             for stmt in db.MIGRATIONS[n - 1]:
-                conn.execute(stmt)
+                stmt(conn) if callable(stmt) else conn.execute(stmt)
             conn.execute("PRAGMA user_version=%d" % n)
 
     def test_a_commit_that_published_builds_after_the_migrations(self):
@@ -255,6 +255,44 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(flat(b), {"days": 0, "time": "", "mode": "test", "time_by": "", "last_fired_ms": 0,
                                    "watch": "", "watch_mode": "test", "watch_by": ""})
         self.assertIsNone(chains.get(conn, gone))
+
+    def test_migration_52_gives_each_pipeline_its_own_jobs(self):
+        conn = self._at(51)
+        ins = ("INSERT INTO jobs (community, community_dir, name, package, platforms, head, head_by, deleted_ms,"
+               " content_sha256, created_by, created_ms, updated_by, updated_ms) VALUES (?, 'D', ?, 'P',"
+               " '[\"el9\"]', ?, ?, ?, ?, 'a', 0, 'a', 0)")
+        st = lambda name, sid, **more: dict({"name": name, "schedule": sid, "cells": ["el9"], "after": []}, **more)  # noqa: E731
+        with db.transaction(conn):
+            a = conn.execute(ins, ("lcg", "a", 1, "erin", 0, "ha")).lastrowid
+            b = conn.execute(ins, ("key4hep", "b", 0, "", 0, "hb")).lastrowid
+            gone = conn.execute(ins, ("lcg", "c", 0, "", 5, "hc")).lastrowid
+            x = conn.execute("INSERT INTO chains (name, created_by, created_ms) VALUES ('X', 'c', 0)").lastrowid
+            y = conn.execute("INSERT INTO chains (name, created_by, created_ms, deleted_ms) VALUES ('Y', 'c', 0, 1)"
+                             ).lastrowid
+            for cid, n, steps in ((x, 1, [st("s", a), st("t", b), st("u", a)]), (x, 2, [st("s", a), st("v", gone)]),
+                                  (y, 1, [st("s", a)])):
+                conn.execute("INSERT INTO chain_versions (chain_id, version, steps, content_sha256, created_by,"
+                             " created_ms) VALUES (?, ?, ?, 'old', 'c', 0)", (cid, n, json.dumps(steps)))
+        self._migrate(conn, 52)
+        got = [tuple(r) for r in conn.execute("SELECT id, chain_id, derived_from, derived_sha256, name, community,"
+                                              " content_sha256, head, head_by FROM jobs WHERE chain_id IS NOT NULL")]
+        ca, cb = gone + 1, gone + 2
+        took = sch._template_sha256
+        self.assertEqual(got, [(ca, x, a, took(conn, a), "a", "lcg", "ha", 0, ""),
+                               (cb, x, b, took(conn, b), "b", "key4hep", "hb", 0, "")])
+        v = {(r["chain_id"], r["version"]): (json.loads(r["steps"]), r["content_sha256"])
+             for r in conn.execute("SELECT * FROM chain_versions")}
+        self.assertEqual([s["schedule"] for s in v[x, 1][0]], [ca, cb, ca])
+        self.assertEqual([s["schedule"] for s in v[x, 2][0]], [ca, gone])             # a job gone stays named
+        self.assertEqual([s["schedule"] for s in v[y, 1][0]], [a])                    # a pipeline gone: as it was
+        self.assertEqual((v[x, 1][1], v[y, 1][1]), (chains.content_sha256(v[x, 1][0]), "old"))
+        self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+        with self.assertRaises(sqlite3.IntegrityError):                # a copy's name: one per pipeline
+            conn.execute(ins.replace("deleted_ms,", "chain_id, deleted_ms,").replace("?, ?, 'a'", "?, ?, ?, 'a'"),
+                         ("lcg", "a", 0, "", x, 0, "h"))
+        db.migrate(conn)
+        self.assertEqual([(j["id"], j["enabled"], sch.template(conn, j)) for j in sch.of_chain(conn, x)],
+                         [(cb, True, None), (ca, True, None)])
 
     def test_variants_are_defaults_chains_and_count_in_the_hash_only_when_there(self):
         s = sch.check(_p(variants=["gcc15::opt", "clang::opt"]), "lcg")

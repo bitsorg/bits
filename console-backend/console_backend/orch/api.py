@@ -99,10 +99,11 @@
     GET  /ops/chains                   the chains, each with the communities it acts for, its
                                        next time, the heads it follows, its running and last run
                                        (all /ops/chains: overall admins only)
-    POST /ops/chains                   {name, steps[]} (chains.check): version 1
+    POST /ops/chains                   {name, steps[]} (chains.check): version 1, each step's
+                                       community job copied as the chain's own
     GET  /ops/chains/{id}              one, with its versions
     GET  /ops/chains/{id}/versions/{n}  one version, its steps
-    PUT  /ops/chains/{id}              {steps[], based_on}: its next version
+    PUT  /ops/chains/{id}              {steps[], based_on}: its next version, of its own jobs
     DELETE /ops/chains/{id}
     PUT  /ops/chains/{id}/time         {days, time, mode}: when it runs by itself
     PUT  /ops/chains/{id}/watch        {watch, mode}: the branches whose moves start it
@@ -1701,9 +1702,10 @@ def _community_dir(community):
 
 
 async def _schedule_admin(data, sid):
-  """The schedule *sid*, or 404; 403 unless the caller administers its community."""
+  """The schedule *sid*, or 404 (a pipeline's job too); 403 unless the caller
+  administers its community."""
   s = await run_in_threadpool(_read, jobs.get, sid)
-  if s is None:
+  if s is None or s["chain_id"]:
     raise HTTPException(404, "no such schedule")
   if not await run_in_threadpool(_may_act, data, s["community"]):
     raise HTTPException(403, "not an admin of community %r" % s["community"])
@@ -1882,7 +1884,7 @@ async def _chain_call(fn, *args, **kw):
     out = await run_in_threadpool(_read, fn, *args, **kw)
   except (chains.Busy, chains.Conflict) as e:
     raise HTTPException(409, str(e))
-  except chains.Invalid as e:
+  except (chains.Invalid, jobs.Invalid) as e:      # jobs': a copy's name taken
     raise HTTPException(400, str(e))
   if out is None or out is False:
     raise HTTPException(404, "no such chain or run")

@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Chains, for the overall admins: steps, each building cells (platform + variant)
-of a community schedule after the steps before it on the same cells. Steps are kept
+"""Chains (pipelines), for the overall admins: steps, each building cells (platform +
+variant) of one of the chain's own jobs (copied from a community's, jobs.copy_into)
+after the steps before it on the same cells. Steps are kept
 as versions, only ever added; each change is an event naming the communities acted for.
 """
 
@@ -29,9 +30,10 @@ class Conflict(Exception):
   """A newer version was saved since the one the change was made to."""
 
 
-def check(conn, p):
-  """The steps to store from the request *p* (a list), or Invalid. Steps keep
-  their order; cells and dependencies are sorted."""
+def check(conn, p, cid=None):
+  """The steps to store from the request *p* (a list), or Invalid. Each names a job
+  of pipeline *cid* (None: of a community, for create). Steps keep their order;
+  cells and dependencies are sorted."""
   if not isinstance(p, list) or not 1 <= len(p) <= MAX_STEPS:
     raise Invalid("steps: a list of 1-%d steps" % MAX_STEPS)
   steps, cells, found = [], {}, {}
@@ -47,8 +49,8 @@ def check(conn, p):
     sid = q.get("schedule")
     ok = isinstance(sid, int) and not isinstance(sid, bool) and 0 < sid < 2 ** 63
     s = jobs.get(conn, sid) if ok else None
-    if s is None:
-      raise Invalid("%s: schedule: %r is not a schedule" % (name, sid))
+    if s is None or s["chain_id"] != cid:
+      raise Invalid("%s: schedule: %r is not a job of %s" % (name, sid, "this pipeline" if cid else "a community"))
     builds = {jobs.cell_key(*c) for c in jobs.cells(s)}
     want = q.get("cells")
     if want is None:
@@ -167,7 +169,8 @@ def _add_version(conn, cid, n, steps, user):
 
 
 def create(conn, name, p, user):
-  """A new chain with the steps of the request *p* as its version 1."""
+  """A new chain with the steps of the request *p* as its version 1, each step's
+  community job copied as the chain's own (jobs.copy_into)."""
   if not isinstance(name, str) or not _NAME.fullmatch(name):
     raise Invalid("name: 1-100 letters, digits, spaces and ._+()-, not ending in a space")
   with db.transaction(conn):              # checked here: a schedule may change meanwhile
@@ -179,6 +182,11 @@ def create(conn, name, p, user):
                        (name, user, db.now_ms())).lastrowid
     events.append(conn, "chain.created", "chain:%d" % cid, events.Actor("person", user),
                   {"name": name, "for_communities": communities(conn, steps)})
+    copies = {}
+    for st in steps:
+      if st["schedule"] not in copies:
+        copies[st["schedule"]] = jobs.copy_into(conn, cid, jobs.get(conn, st["schedule"]), user)
+      st["schedule"] = copies[st["schedule"]]
     _add_version(conn, cid, 1, steps, user)
   return get(conn, cid)
 
@@ -192,7 +200,7 @@ def save(conn, cid, p, user, based_on):
     ch = get(conn, cid)
     if ch is None:
       return None
-    steps = check(conn, p)
+    steps = check(conn, p, ch["id"])
     latest = ch["latest"]
     if based_on != latest["version"]:
       raise Conflict("a version %d was saved since version %d" % (latest["version"], based_on))
@@ -214,8 +222,9 @@ def delete(conn, cid, user):
     if busy:
       raise Busy("run %d of this chain is still running" % busy["id"])
     conn.execute("UPDATE chains SET deleted_ms = ? WHERE id = ?", (db.now_ms(), ch["id"]))
-    conn.execute("UPDATE schedules SET deleted_ms = ?, updated_by = ?, updated_ms = ? WHERE chain_id = ? AND"
-                 " deleted_ms = 0", (db.now_ms(), user, db.now_ms(), ch["id"]))
+    for t in ("schedules", "jobs"):               # its schedules and jobs with it
+      conn.execute("UPDATE %s SET deleted_ms = ?, updated_by = ?, updated_ms = ? WHERE chain_id = ? AND"
+                   " deleted_ms = 0" % t, (db.now_ms(), user, db.now_ms(), ch["id"]))
     events.append(conn, "chain.deleted", "chain:%d" % ch["id"], events.Actor("person", user),
                   {"name": ch["name"], "version": ch["latest"]["version"],
                    "for_communities": communities(conn, ch["latest"]["steps"])})

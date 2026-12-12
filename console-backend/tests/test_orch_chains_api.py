@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from console_backend import config, main
 from console_backend.orch import approvals, chains, db, kinds, jobs as sch, schedules, watches
 from bearer_sessions import BearerSessions
+from test_orch_chains import approve_own, own
 from test_orch_nightlies import COMMUNITY, Reader
 
 TAGS = {"LCG-110", "v1.0"}
@@ -70,7 +71,13 @@ class ChainsApiTest(unittest.TestCase):
     return r.json()
 
   def _chain(self):
-    return self._ok("POST", "/ops/chains", {"name": "Upgrade", "steps": self.steps})
+    ch = self._ok("POST", "/ops/chains", {"name": "Upgrade", "steps": self.steps})
+    approve_own(self.conn, ch["id"])
+    return ch
+
+  def _own(self, cid, steps):
+    """*steps* naming pipeline *cid*'s copies of the community jobs."""
+    return [dict(st, schedule=own(self.conn, cid, st["schedule"])) for st in steps]
 
   def _fail(self, run):
     with db.transaction(self.conn):
@@ -86,6 +93,14 @@ class ChainsApiTest(unittest.TestCase):
       self.assertEqual(self._do(method, path, {}, user="alice").status_code, 403, path)
     self.assertEqual(self.client.get("/ops/chains").status_code, 401)
 
+  def test_a_pipeline_s_jobs_are_not_the_community_s(self):
+    mine = own(self.conn, self._chain()["id"], self.lcg)
+    self.assertEqual([s["id"] for s in self._ok("GET", "/ops/schedules")["schedules"]], [self.k4h, self.lcg])
+    for method, path in (("PUT", ""), ("DELETE", ""), ("POST", "/pause"), ("POST", "/run")):
+      r = self._do(method, "/ops/schedules/%d%s" % (mine, path), {"revision": 1})
+      self.assertEqual(r.status_code, 404, path)
+    self.assertEqual(self._do("POST", "/ops/schedules/%d/pause" % self.lcg).status_code, 200)    # the control
+
   def test_a_chain_its_versions_and_events(self):
     ch = self._chain()
     self.assertEqual((ch["for_communities"], ch["running"], ch["last_run"], ch["next_run_ms"], ch["watching"]),
@@ -93,8 +108,10 @@ class ChainsApiTest(unittest.TestCase):
     self.assertNotIn("deleted_ms", ch)
     u = "/ops/chains/%d" % ch["id"]
     self.assertEqual(self._do("POST", "/ops/chains", {"name": "Upgrade", "steps": self.steps}).status_code, 400)
-    self.assertEqual(self._do("PUT", u, {"steps": self.steps[:1], "based_on": 1}).status_code, 200)
-    self.assertEqual(self._do("PUT", u, {"steps": self.steps, "based_on": 1}).status_code, 409)
+    self.assertEqual(self._do("PUT", u, {"steps": self.steps[:1], "based_on": 1}).status_code, 400)   # not its own
+    self.assertEqual(self._do("PUT", u, {"steps": self._own(ch["id"], self.steps[:1]), "based_on": 1}).status_code,
+                     200)
+    self.assertEqual(self._do("PUT", u, {"steps": self._own(ch["id"], self.steps), "based_on": 1}).status_code, 409)
     self.assertEqual(self._do("PUT", u, {"steps": [], "based_on": 2}).status_code, 400)
     got = self._ok("GET", u)
     self.assertEqual(([v["version"] for v in got["versions"]], got["for_communities"]), ([2, 1], ["lcg"]))
@@ -102,7 +119,8 @@ class ChainsApiTest(unittest.TestCase):
     self.assertEqual(self._do("GET", u + "/versions/3").status_code, 404)
     self.assertEqual([c["id"] for c in self._ok("GET", "/ops/chains")["chains"]], [ch["id"]])
     kinds = [e["kind"] for e in self._ok("GET", "/ops/events?subject=chain:%d" % ch["id"])["events"]]
-    self.assertEqual(kinds, ["chain.created", "chain.version_saved", "chain.version_saved"])
+    self.assertEqual(kinds, ["chain.created", "chain.job_copied", "chain.job_copied", "chain.version_saved",
+                             "chain.version_saved"])
     last = self._ok("GET", "/ops/events?subject=chain:%d&limit=2&newest=1" % ch["id"])["events"]
     self.assertEqual([e["payload"]["version"] for e in last], [1, 2])                # the last two, in order
     self.assertEqual(self._ok("DELETE", u), {"deleted": ch["id"]})
@@ -164,11 +182,12 @@ class ChainsApiTest(unittest.TestCase):
 
   def test_a_release_starts_the_version_checked(self):
     cid = self._chain()["id"]
+    mine = self._own(cid, self.steps[:1])
 
     def tag(url, name):                                                            # saved meanwhile
       conn = db.connect(self.path)
       if chains.versions(conn, cid)[0]["version"] == 1:
-        chains.save(conn, cid, self.steps[:1], "frank", 1)
+        chains.save(conn, cid, mine, "frank", 1)
       conn.close()
       return "t"
     with mock.patch.object(watches, "tag", tag):
@@ -194,8 +213,10 @@ class ChainsApiTest(unittest.TestCase):
   def _schedule_more(self):
     """A chain of two LCG schedules and key4hep's."""
     more = self._schedule("LCG", "LCG2", version="110")
-    return self._ok("POST", "/ops/chains", {"name": "More", "steps": self.steps + [
+    cid = self._ok("POST", "/ops/chains", {"name": "More", "steps": self.steps + [
         {"name": "lcg2", "schedule": more}]})["id"]
+    approve_own(self.conn, cid)
+    return cid
 
   def test_rerun_and_retry(self):
     u = "/ops/chains/%d" % self._chain()["id"]

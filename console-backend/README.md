@@ -524,6 +524,10 @@ the job's own fields (`days`, `time`, `nightly`, `watch`, `on_commit`, `publish_
 the branches it follows are schedules too (migration 51), each with its mode and who
 set it; the chains API still shows one of each as its own fields. Their branches are
 read with the jobs' (`watches.read`), so a branch that cannot be read is said by both steps.
+A pipeline's steps build its own jobs (migration 52), each copied from a community's
+job (`jobs.copy_into`, at creation or later) and not the community's (not on its pages,
+not fired by its schedules); a copy needs its own standing approval to publish. When the
+job it was copied from changes, `jobs.template` says what differs: take it or keep its own.
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the
