@@ -524,11 +524,11 @@ class ApiTest(unittest.TestCase):
                 return [{"type": "blob", "name": "a.json"}, {"type": "blob", "name": "x.md"},
                         {"type": "tree", "name": "b.json"}]
         with patch("console_backend.orch.kinds.Deps.reader", lambda self: Reader()):
-            r = self._do("GET", "alice", "/ops/schedules/files-left?community=LCG")
+            r = self._do("GET", "alice", "/ops/jobs/files-left?community=LCG")
             self.assertEqual((r.status_code, r.json()), (200, {"files": 1}))
             self.assertEqual(asked, ["communities/LCG/pipelines"])
-            self.assertEqual(self._do("GET", "bob", "/ops/schedules/files-left?community=LCG").status_code, 403)
-            self.assertEqual(self._do("GET", "alice", "/ops/schedules/files-left?community=../x").status_code, 400)
+            self.assertEqual(self._do("GET", "bob", "/ops/jobs/files-left?community=LCG").status_code, 403)
+            self.assertEqual(self._do("GET", "alice", "/ops/jobs/files-left?community=../x").status_code, 400)
 
     def test_whoever_turns_the_head_claim_on_is_named(self):
         s = self._do("POST", "alice", "/ops/schedules", dict(_p(head=True), community="lcg")).json()
@@ -634,7 +634,7 @@ class ApiTest(unittest.TestCase):
     def test_the_matrix_for_anyone_and_run_now_for_admins(self):
         s = self._do("POST", "alice", "/ops/schedules", dict(_p(), community="LCG")).json()
         m = self._do("GET", "dave", "/ops/nightlies?community=lcg&nights=3").json()
-        self.assertEqual((len(m["nights"]), [r["schedule"]["id"] for r in m["rows"]], m["time_zone"]),
+        self.assertEqual((len(m["nights"]), [r["job"]["id"] for r in m["rows"]], m["time_zone"]),
                          (3, [s["id"]], "Europe/Zurich"))
         self.assertEqual(self._do("GET", "dave", "/ops/nightlies").json()["rows"], [])
         u = "/ops/schedules/%d/run" % s["id"]
@@ -646,9 +646,16 @@ class ApiTest(unittest.TestCase):
                                                              community="LCG")).json()
         self.assertEqual(v["variants"], ["gcc15::opt"])
         row = [r for r in self._do("GET", "dave", "/ops/nightlies?community=lcg").json()["rows"]
-               if r["schedule"]["id"] == v["id"]][0]
-        self.assertEqual([c["key"] for c in row["schedule"]["cells"]],
+               if r["job"]["id"] == v["id"]][0]
+        self.assertEqual([c["key"] for c in row["job"]["cells"]],
                          ["aarch64-el9 gcc15::opt", "x86_64-el9 gcc15::opt"])
+        ci = self._do("POST", "alice", "/ops/jobs/%d/schedules" % v["id"],
+                      {"kind": "ci", "watch": "https://x.org/y@main", "enabled": False}).json()
+        row = [r for r in self._do("GET", "dave", "/ops/nightlies?community=lcg").json()["rows"]
+               if r["job"]["id"] == v["id"]][0]
+        self.assertEqual({(w["kind"], w["enabled"], w["id"] == ci["id"]) for w in row["job"]["schedules"]},
+                         {("nightly", True, False), ("ci", False, True)})        # each, by its own id
+        self.assertFalse({"time", "days", "nightly", "on_commit", "watch"} & set(row["job"]))
 
 
 if __name__ == "__main__":

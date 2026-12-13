@@ -566,8 +566,8 @@ keeps each run up to date from its queued build and pipeline: `running`, `passed
 `failed` (where: the failed job's package and job), `not_run` (canceled, refused,
 or no free build host 12 hours after it fired: then taken out of the queue); a
 failed run's pipeline is looked at again for 3 days (a retry in GitLab).
-`GET /ops/nightlies?community=&nights=` is the matrix (a row per schedule, with its
-cells; a cell per platform (and variant) and night, its latest attempt; to whom `/ops/builds` shows builds);
+`GET /ops/nightlies?community=&nights=` is the matrix (a row per job, `job` with its
+cells and its schedules' kinds; a cell per platform (and variant) and night, its latest attempt; to whom `/ops/builds` shows builds);
 **Commit CI** (`orch/watches.py`, ADR bits 0009; migration 23): a schedule may
 follow branches (`watch`, `url@branch;…`, at most 8; not in its content hash: it
 says when, not what). Every `BITS_ORCH_WATCH_S` (120 s, at least 30) the worker's

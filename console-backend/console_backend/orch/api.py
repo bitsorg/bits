@@ -85,8 +85,6 @@
     GET  /ops/schedules?community=     the nightly schedules (and the heads of the branches
                                        they follow, `watching`) (any signed-in user, of the
                                        community named; the approval in force: admins)
-    GET  /ops/schedules/files-left?community=   how many old schedule files the GitLab
-                                       nightly fan-out still runs (an admin of the community)
     POST /ops/schedules                {community, name, package, platforms[], days, time,
                                        ...}: by an admin of the community (jobs.check)
     PUT  /ops/schedules/{id}           the same fields and the revision it changes
@@ -95,6 +93,8 @@
     POST /ops/schedules/{id}/run       {platforms?[], cells?[], publish?}: Run now (all) or Run
                                        again (some), today's night, each cell's next attempt;
                                        with publish: true, Publish now (to the final destination)
+    GET  /ops/jobs/files-left?community=   how many old schedule files the GitLab nightly
+                                       fan-out still runs (an admin of the community)
     GET  /ops/jobs?community=          the jobs (what is built), each with its schedules (when:
                                        nightly, ci, publish; next times, followed heads) (as
                                        /ops/schedules; the approval in force: admins). The
@@ -106,7 +106,7 @@
     POST /ops/jobs/{id}/pause, /resume, /run   as /ops/schedules/{id}/...
     POST /ops/jobs/{id}/schedules      {kind, days, time, watch, enabled} (schedules.check)
     PUT  /ops/jobs/{id}/schedules/{sid}, DELETE /ops/jobs/{id}/schedules/{sid}
-    GET  /ops/nightlies?community=&nights=   the nightly matrix (as /ops/builds)
+    GET  /ops/nightlies?community=&nights=   the nightly matrix, a row per job (as /ops/builds)
     GET  /ops/chains                   the chains, each with the communities it acts for, its
                                        next time, the heads it follows, its running and last run
                                        (all /ops/chains: overall admins only)
@@ -1683,8 +1683,8 @@ async def list_schedules(request: Request, community: str = ""):
 _COMMUNITY_DIR = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
-@router.get("/ops/schedules/files-left")
-async def schedule_files_left(request: Request, community: str):
+@router.get("/ops/jobs/files-left")
+async def files_left(request: Request, community: str):
   """communities/<community>/pipelines/*.json in the console project, read with the
   console's token: the page cannot, the project being private."""
   data = await _caller(request)
@@ -1857,7 +1857,7 @@ async def run_schedule(sid: int, request: Request):
 
 @router.get("/ops/nightlies")
 async def nightly_matrix(request: Request, community: str = "", nights: int = 7):
-  """The nightly matrix (see _reads): a row per schedule, a cell per platform and night."""
+  """The nightly matrix (see _reads): a row per job, a cell per platform and night."""
   data = await _caller(request)
   mine, _ = _reads(await _scope(data), community)
   tz = _tz()

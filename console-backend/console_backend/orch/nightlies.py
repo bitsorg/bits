@@ -467,21 +467,21 @@ def results(conn, now=None):
 
 # --- the matrix --------------------------------------------------------------------
 
-COMMIT_ROWS = 10                   # a schedule's latest commit (and publishing) runs in the matrix,
+COMMIT_ROWS = 10                   # a job's latest commit (and publishing) runs in the matrix,
 COMMIT_DAYS = 30                   # of these days
 
 
-def _commit_rows(conn, sid, now, fired_by="commit"):
-  """The schedule's latest commit (or publishing) runs of COMMIT_DAYS, newest first:
+def _commit_rows(conn, jid, now, fired_by="commit"):
+  """Job *jid*'s latest commit (or publishing) runs of COMMIT_DAYS, newest first:
   one per fire, [{commits (the heads when it fired), trigger, fired_ms, cells}]."""
   since = now - COMMIT_DAYS * 86400 * 1000
   nth = conn.execute("SELECT created_ms FROM (SELECT DISTINCT created_ms FROM schedule_runs WHERE"
                      " job_id = ? AND fired_by = ? AND created_ms >= ? ORDER BY created_ms"
-                     " DESC LIMIT 1 OFFSET ?)", (sid, fired_by, since, COMMIT_ROWS - 1)).fetchone()
+                     " DESC LIMIT 1 OFFSET ?)", (jid, fired_by, since, COMMIT_ROWS - 1)).fetchone()
   out = {}
   for r in conn.execute("SELECT * FROM schedule_runs WHERE job_id = ? AND fired_by = ?"
                         " AND created_ms >= ? ORDER BY created_ms, attempt",
-                        (sid, fired_by, max(since, nth["created_ms"] if nth else 0))):
+                        (jid, fired_by, max(since, nth["created_ms"] if nth else 0))):
     row = out.setdefault((r["created_ms"], r["commits"]), {"commits": json.loads(r["commits"] or "{}"),
                                                            "trigger": r["trigger"],
                                                            "fired_ms": r["created_ms"], "cells": {}})
@@ -492,9 +492,9 @@ def _commit_rows(conn, sid, now, fired_by="commit"):
 
 def matrix(conn, communities, nights, tz, now=None):
   """The nightly matrix of *communities* (lowercase; None = all) over the last
-  *nights* nights: one row per schedule, a cell per platform and night, its
-  latest attempt of a night (a time or manual run); and its latest commit runs
-  and publishing runs, each with the heads when it fired and a run per cell."""
+  *nights* nights: one row per job (with its schedules' kinds), a cell per platform
+  and night, its latest attempt of a night (a time or manual run); and its latest
+  commit runs and publishing runs, each with the heads when it fired and a run per cell."""
   now = now or db.now_ms()
   today = dt.datetime.fromtimestamp(now / 1000, tz).date()
   days = [(today - dt.timedelta(days=i)).isoformat() for i in range(nights - 1, -1, -1)]
@@ -506,11 +506,12 @@ def matrix(conn, communities, nights, tz, now=None):
             " AND fired_by IN ('time', 'manual') ORDER BY attempt", (s["id"], days[0])):
       cells.setdefault(jobs.cell_key(r["platform"], r["variant"]), {})[r["night"]] = {
           k: r[k] for k in ("state", "attempt", "reason", "failed_at", "pipeline_id", "build_id")}
-    rows.append({"schedule": dict({k: s[k] for k in ("id", "name", "package", "version", "defaults",
-                                                     "platforms", "variants", "enabled", "time", "days",
-                                                     "nightly", "on_commit", "publish")},
-                                  cells=[{"key": jobs.cell_key(*c), "platform": c[0], "variant": c[1]}
-                                         for c in jobs.cells(s)]),
+    rows.append({"job": dict({k: s[k] for k in ("id", "name", "package", "version", "defaults",
+                                                "platforms", "variants", "enabled", "publish")},
+                             cells=[{"key": jobs.cell_key(*c), "platform": c[0], "variant": c[1]}
+                                    for c in jobs.cells(s)],
+                             schedules=[{k: w[k] for k in ("id", "kind", "enabled")}
+                                        for w in schedules.of_job(conn, s["id"])]),
                  "cells": cells,
                  "commits": _commit_rows(conn, s["id"], now),
                  "publishes": _commit_rows(conn, s["id"], now, "publish"),

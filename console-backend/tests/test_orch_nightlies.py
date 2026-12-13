@@ -546,7 +546,7 @@ class VariantsTest(_Nights):
         self.assertEqual(len(q), 4)
         m = nl.matrix(self.conn, {"lcg"}, 1, UTC, now=_ms(2026, 10, 28, 9, 0))
         (row,) = m["rows"]
-        self.assertEqual([c["key"] for c in row["schedule"]["cells"]],
+        self.assertEqual([c["key"] for c in row["job"]["cells"]],
                          ["aarch64-el9 clang::opt", "aarch64-el9 gcc15::opt", "x86_64-el9 clang::opt",
                           "x86_64-el9 gcc15::opt"])
         self.assertEqual(row["cells"]["x86_64-el9 gcc15::opt"]["2026-10-28"]["state"], "queued")
