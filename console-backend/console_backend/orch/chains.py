@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Chains (pipelines), for the overall admins: steps, each building cells (platform +
 variant) of one of the chain's own jobs (copied from a community's, jobs.copy_into)
-after the steps before it on the same cells. Steps are kept
+after the steps before it on the same cells, or in the same lanes (under). Steps are kept
 as versions, only ever added; each change is an event naming the communities acted for.
 """
 
@@ -16,6 +16,7 @@ _NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9 ._+()-]{0,98}[A-Za-z0-9._+()-])?", r
 _STEP = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", re.ASCII)
 CONDITIONS = ("succeeded", "published", "cvmfs")
 MAX_STEPS = 32
+_LANE = re.compile(r"(?:^|::)((?:gcc|clang)\d*::(?:opt|dbg))(?:::|$)")
 
 
 class Invalid(ValueError):
@@ -28,6 +29,23 @@ class Busy(Invalid):
 
 class Conflict(Exception):
   """A newer version was saved since the one the change was made to."""
+
+
+def lane(variant):
+  """A variant's compiler and build type (lhcb::gcc14::opt: gcc14::opt), else itself."""
+  m = _LANE.search(variant)
+  return m.group(1) if m else variant
+
+
+def under(key, keys):
+  """The cell of *keys* that cell *key* builds on: itself, else the one on its platform
+  in its lane (a community's variant of the same compiler and build type); None if
+  there is none or more than one."""
+  if key in keys:
+    return key
+  platform, _, variant = key.partition(" ")
+  same = [k for k in keys if k.partition(" ")[0] == platform and lane(k.partition(" ")[2]) == lane(variant)]
+  return same[0] if len(same) == 1 else None
 
 
 def check(conn, p, cid=None):
@@ -76,15 +94,15 @@ def check(conn, p, cid=None):
     steps.append({"name": name, "job": sid, "cells": sorted(want),
                   "after": sorted((dict(a) for a in after), key=lambda a: a["step"])})
 
-  # A dependency names a step of the chain that builds every cell of this one.
+  # A dependency names a step of the chain that builds every cell of this one, or one in its lane.
   for st in steps:
     for a in st["after"]:
       if a["step"] not in cells or a["step"] == st["name"]:
         raise Invalid("%s: after: %r is not another step" % (st["name"], a["step"]))
-      missing = cells[st["name"]] - cells[a["step"]]
+      missing = {c for c in cells[st["name"]] if under(c, cells[a["step"]]) is None}
       if missing:
-        raise Invalid("%s: after %s: %s not built by %s" % (
-            st["name"], a["step"], ", ".join(sorted(missing)), a["step"]))
+        raise Invalid("%s: after %s: %s not built by %s, nor just one cell on its platform with its"
+                      " compiler and build type" % (st["name"], a["step"], ", ".join(sorted(missing)), a["step"]))
       if a["when"] == "cvmfs" and not found[a["step"]]["cvmfs"]:
         raise Invalid("%s: after %s: cvmfs, but job %r does not publish to CVMFS" % (
             st["name"], a["step"], found[a["step"]]["name"]))

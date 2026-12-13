@@ -534,6 +534,10 @@ approval signed before jobs, as `schedule:<id>`, counts for the same job until i
 A pipeline's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its
 time and followed branches, each with its mode; its runs start as whoever set it last),
 for overall admins, who also approve its jobs; a step names its job as `job` (migration 53).
+A step's cell builds after the cell it builds on in the steps it names: the same cell,
+or the one on its platform with its variant's compiler and build type (`chains.under`:
+`lhcb::gcc14::opt` after `gcc14::opt`); a check refuses a cell with none, or several
+and not the same cell. A retry of a cell retries the cells in its lane.
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the

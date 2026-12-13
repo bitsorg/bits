@@ -537,6 +537,59 @@ class FireTest(unittest.TestCase):
   def _rows(self, run):
     return {(r["step"], r["platform"]): (r["state"], r["reason"]) for r in chain_runs.get(self.conn, run["id"])["steps"]}
 
+  def _lanes(self):
+    """A pipeline of LCG's gcc14::opt and gcc14::dbg, then LHCb's lhcb::gcc14::opt."""
+    self.src["lhcb"] = self._schedule("LHCb", "lhcb", variants=["lhcb::gcc14::opt"])
+    self.src["lcg"] = self._schedule("LCG", "LCG14", variants=["gcc14::opt", "gcc14::dbg"])
+    self.reader.files["communities/LHCb/ui-config.yaml"] = COMMUNITY.replace("LCG", "LHCb")
+    cid = self._made(chains.create(self.conn, "Lanes", [
+        {"name": "lcg", "job": self.src["lcg"]},
+        {"name": "lhcb", "job": self.src["lhcb"], "after": [{"step": "lcg", "when": "succeeded"}]}], "carol")["id"])
+    return chain_runs.start(self.conn, cid, "carol")
+
+  def _lane_rows(self, run):
+    return {(r["step"], r["cell"]): r for r in chain_runs.get(self.conn, run["id"])["steps"]}
+
+  def test_a_community_s_variant_waits_for_its_lane(self):
+    run = self._lanes()
+    self._step()
+    rows = self._lane_rows(run)
+    self.assertEqual(rows["lhcb", "x86_64-el9 lhcb::gcc14::opt"]["state"], "waiting")
+    self._set(rows["lcg", "x86_64-el9 gcc14::dbg"]["schedule_run_id"], state="passed")    # another lane
+    self._step()
+    self.assertEqual(self._lane_rows(run)["lhcb", "x86_64-el9 lhcb::gcc14::opt"]["state"], "waiting")
+    self._set(rows["lcg", "x86_64-el9 gcc14::opt"]["schedule_run_id"], state="passed")
+    self._set(rows["lcg", "aarch64-el9 gcc14::opt"]["schedule_run_id"], state="failed", failed_at="ROOT (build)")
+    self._step()
+    rows = self._lane_rows(run)
+    self.assertEqual((rows["lhcb", "x86_64-el9 lhcb::gcc14::opt"]["state"],
+                      rows["lhcb", "aarch64-el9 lhcb::gcc14::opt"]["state"],
+                      rows["lhcb", "aarch64-el9 lhcb::gcc14::opt"]["reason"]),
+                     ("fired", "stopped", "lcg failed here"))
+
+  def test_retry_of_a_cell_retries_its_lane(self):
+    run = self._lanes()
+    self._step()
+    self._set(self._lane_rows(run)["lcg", "aarch64-el9 gcc14::opt"]["schedule_run_id"], state="failed")
+    self._step()
+    chain_runs.retry(self.conn, run["id"], "dave", cells=["aarch64-el9 gcc14::opt"])
+    rows = chain_runs.get(self.conn, run["id"])["steps"]
+    self.assertEqual(sorted((r["step"], r["cell"]) for r in rows if r["attempt"] == 2),
+                     [("lcg", "aarch64-el9 gcc14::opt"), ("lhcb", "aarch64-el9 lhcb::gcc14::opt")])
+
+  def test_a_community_s_variant_is_compared_with_its_lane_s_build(self):
+    self.store = {}
+    run = self._lanes()
+    self._step()
+    self._build(self._lane_rows(run)["lcg", "x86_64-el9 gcc14::dbg"]["schedule_run_id"], "lcg-dbg", {"ROOT": "d"})
+    self._build(self._lane_rows(run)["lcg", "x86_64-el9 gcc14::opt"]["schedule_run_id"], "lcg-opt", {"ROOT": "r1"})
+    self._step()
+    self._build(self._lane_rows(run)["lhcb", "x86_64-el9 lhcb::gcc14::opt"]["schedule_run_id"], "lhcb-x",
+                {"ROOT": "r1", "Gaudi": "g"})
+    self._record()
+    self.assertEqual(self._lane_rows(run)["lhcb", "x86_64-el9 lhcb::gcc14::opt"]["drift"],
+                     {"against": {"lcg": "lcg-opt"}, "count": 0, "packages": []})
+
   def test_states_follow_the_schedule_runs(self):
     run = self._chain()
     self._step()

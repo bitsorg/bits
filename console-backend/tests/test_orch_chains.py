@@ -69,6 +69,29 @@ class ChainsTest(unittest.TestCase):
     self._invalid(self._steps(s0={"cells": ["el9 opt"]}), "k4h: after lcg: el10 dbg, el10 opt, el9 dbg")
     chains.check(self.conn, self._steps(s0={"cells": ["el9 opt"]}, s1={"cells": ["el9 opt"]}))
 
+  def test_a_lane_is_the_compiler_and_build_type(self):
+    for variant, lane in (("gcc14::opt", "gcc14::opt"), ("lhcb::gcc14::opt", "gcc14::opt"),
+                          ("atlas::gcc15::dbg", "gcc15::dbg"), ("clang18::opt", "clang18::opt"),
+                          ("gcc14::opt::cuda", "gcc14::opt"), ("opt", "opt"), ("", ""),
+                          ("xgcc14::opt", "xgcc14::opt"), ("gcc14::optx", "gcc14::optx")):
+      self.assertEqual(chains.lane(variant), lane, variant)
+    keys = {"el9 gcc14::opt", "el9 gcc14::dbg", "el10 gcc14::opt"}
+    self.assertEqual([chains.under(k, keys) for k in ("el9 lhcb::gcc14::opt", "el9 gcc14::opt", "el9 lhcb::gcc15::opt",
+                                                      "el11 lhcb::gcc14::opt")],
+                     ["el9 gcc14::opt", "el9 gcc14::opt", None, None])
+    self.assertIsNone(chains.under("el9 lhcb::gcc14::opt", keys | {"el9 atlas::gcc14::opt"}))   # which one?
+
+  def test_a_community_s_variant_follows_its_lane(self):
+    lcg = _schedule(self.conn, "lcg", "LCG14", ["el9", "el10"], ["gcc14::opt", "gcc14::dbg"])
+    lhcb = _schedule(self.conn, "lhcb", "LHCb", ["el9", "el10"], ["lhcb::gcc14::opt", "lhcb::gcc15::opt"])
+    steps = [{"name": "lcg", "job": lcg}, {"name": "lhcb", "job": lhcb, "cells": ["el9 lhcb::gcc14::opt"],
+                                           "after": [{"step": "lcg", "when": "published"}]}]
+    self.assertEqual(chains.check(self.conn, steps)[1]["cells"], ["el9 lhcb::gcc14::opt"])
+    steps[1]["cells"] = ["el9 lhcb::gcc14::opt", "el9 lhcb::gcc15::opt"]
+    self._invalid(steps, "lhcb: after lcg: el9 lhcb::gcc15::opt not built by lcg, nor just one cell")
+    steps[1]["cells"], steps[0]["cells"] = ["el10 lhcb::gcc14::opt"], ["el9 gcc14::opt"]
+    self._invalid(steps, "el10 lhcb::gcc14::opt not built by lcg")
+
   def test_bad_steps(self):
     self._invalid([], "1-32 steps")
     self._invalid(self._steps(s1={"name": "lcg"}), "'lcg' is already a step")

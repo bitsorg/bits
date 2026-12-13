@@ -333,7 +333,10 @@ A stack built on another, such as Key4hep on LCG, can be built as one
 A pipeline's steps build its own copies of communities' jobs, platform by
 platform, each step after the steps it names have succeeded, published to the
 store or reached CVMFS on the same platform, so a failure stops only that
-platform. It has nightly and on-commit schedules of its own, each starting a
+platform. A step follows the cell above it with the same variant or else with
+the same compiler and build type, as across communities: LHCb's
+`lhcb::gcc14::opt` after LCG's `gcc14::opt`, on the same platform. It has
+nightly and on-commit schedules of its own, each starting a
 *test* run (store only) or a *release* run (its jobs publish under their
 standing approvals, built from tags), and its runs can be retried by platform.
 See *Pipelines* in the bits-console README.

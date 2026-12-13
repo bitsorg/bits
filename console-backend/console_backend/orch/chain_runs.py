@@ -221,14 +221,16 @@ def rerun(conn, rid, user, overwrite=False, checked=None):
 
 
 def _again(conn, run, v, cells):
-  """The latest rows of *run* to retry: failed, not run or stopped, on *cells* (None: all)."""
+  """The latest rows of *run* to retry: failed, not run or stopped, on *cells* and the
+  cells in their lanes (chains.lane: LHCb's lhcb::gcc14::opt with LCG's gcc14::opt), None: all."""
   latest = _latest(conn, run["id"])
   keys = {jobs.cell_key(p, va) for _s, p, va in latest}
   if cells is not None and (not isinstance(cells, list) or not all(isinstance(c, str) for c in cells)
                             or not set(cells) <= keys):
     raise chains.Invalid("cells: a list of the run's cells")
+  lanes = None if cells is None else {(p, chains.lane(va)) for p, va in map(cell, cells)}
   return [r for (_s, p, va), r in latest.items() if r["state"] in ("failed", NOT_RUN, STOPPED)
-          and (cells is None or jobs.cell_key(p, va) in cells)]
+          and (lanes is None or (p, chains.lane(va)) in lanes)]
 
 
 def _again_steps(v, again):
@@ -332,13 +334,22 @@ def _latest(conn, rid):
   return out
 
 
+def _above(d, step, platform, variant):
+  """*d*'s value (keyed by step, platform, variant) for *step* on the cell that this
+  one builds on (chains.under), or None."""
+  k = chains.under(jobs.cell_key(platform, variant), {jobs.cell_key(p, va) for s, p, va in d if s == step})
+  return None if k is None else d[(step,) + cell(k)]
+
+
 def _ready(conn, run, steps, now):
   """The waiting rows of *run* whose steps before them reached their condition on
-  the same cell, by step name."""
+  the cell it builds on, by step name."""
   latest, out = _latest(conn, run["id"]), {}
   for (name, platform, variant), r in latest.items():
-    before = [(latest.get((a["step"], platform, variant)), a["when"]) for a in steps[name]["after"]]
-    if r["state"] == WAITING and all(b is not None and _outcome(conn, b, when, run["mode"], now)
+    if r["state"] != WAITING:
+      continue
+    before = [(_above(latest, a["step"], platform, variant), a["when"]) for a in steps[name]["after"]]
+    if all(b is not None and _outcome(conn, b, when, run["mode"], now)
                                      for b, when in before):
       out.setdefault(name, []).append(r)
   return out
@@ -370,7 +381,7 @@ def settle(conn, now=None):
         stopping = False
         for (name, platform, variant), r in latest.items():
           for a in steps[name]["after"] if r["state"] == WAITING else ():
-            b = latest.get((a["step"], platform, variant))
+            b = _above(latest, a["step"], platform, variant)
             if b is not None and _outcome(conn, b, a["when"], run["mode"], now) is False:
               r.update(state=STOPPED, reason="%s %s here" % (a["step"], b["state"].replace("_", " ")))
               changed[r["id"]], stopping = r, True
@@ -748,7 +759,7 @@ def _packages(conn, s3, bucket, build_id):
 
 def record(conn, store, now=None):
   """The worker collector: each fired step, once its build and those of the steps
-  before it on its cell are in the store, records its build and the packages both
+  before it on the cell it builds on are in the store, records its build and the packages both
   BOMs list with other hashes (it did not build on theirs). Returns how many."""
   if store is None:
     return 0
@@ -785,7 +796,7 @@ def record(conn, store, now=None):
     against, theirs, wait = {}, [], False
     for a in steps[row["step"]]["after"]:
       # The attempt it built on: the last one fired before it.
-      b = next((b for b in reversed(every.get((a["step"], row["platform"], row["variant"]), []))
+      b = next((b for b in reversed(_above(every, a["step"], row["platform"], row["variant"]) or [])
                 if 0 < b["fired_ms"] <= row["fired_ms"]), None)
       build = _build_of(conn, b) if b is not None else ""
       if not build and b is not None and not late(b):

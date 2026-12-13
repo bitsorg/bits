@@ -2736,6 +2736,7 @@
   - the Pipelines page, bits admins only
   - steps build the pipeline's own copies of communities' jobs
   - 'platform by platform: a failure stops only its platform'
+  - a cell follows the same variant, or else the same compiler and build type (lhcb::gcc14::opt after gcc14::opt)
   - test runs (store only) or release runs (publish under standing approvals, from tags)
   must_not:
   - a pipeline is a GitLab CI pipeline
@@ -2743,8 +2744,9 @@
   answer: 'On the console''s Pipelines page, which only bits admins see: + New pipeline, then add steps,
     each building a copy of a community''s job (its own copy: changing the community''s job never changes
     it, and the pipeline says what changed so it can be taken or kept), on the platforms you choose, after
-    the steps it names have succeeded, published to the store or reached CVMFS on the same platform. Each
-    platform runs top to bottom, so a failure stops only its own platform. Run now, or its own nightly
+    the steps it names have succeeded, published to the store or reached CVMFS on the same platform (and
+    the same variant, or else the same compiler and build type, as across communities: LHCb''s
+    `lhcb::gcc14::opt` after LCG''s `gcc14::opt`). Each platform runs top to bottom, so a failure stops only its own platform. Run now, or its own nightly
     and on commits schedules, start a test run (built to the store only, neither certified nor published)
     or a release run (its jobs publish under their standing approvals, built from tags); a run''s failed
     platforms can be retried.'
