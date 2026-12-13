@@ -2482,14 +2482,15 @@
   must:
   - Jobs tab, + New job
   - Save as job from the Build dialog
-  - 'a new job has no schedule: + Nightly, days and time'
+  - 'a new job has no schedule: Save and schedule it…, or + New schedule on the Schedules tab, nightly,
+    days and time'
   - a certifying job needs Approve with a passkey
   must_not:
   - a saved job is paused and must be resumed
   answer: 'On the Jobs tab click + New job, fill in what it builds and Save, or set up the build in the
-    Build dialog and click 💾 Save as job. A new job has no schedule: open it (its name) and click + Nightly,
-    choose the days and the time, and Add. If the job certifies, also click Approve and then Use your
-    passkey.'
+    Build dialog and click 💾 Save as job. A new job has no schedule: click Save and schedule it… (or,
+    on the Schedules tab, + New schedule), choose the job, the kind nightly, the days and the time, and
+    Add. If the job certifies, also click Approve and then Use your passkey.'
 - id: who-can-manage-nightly-slots
   kind: docs
   question: Can any user create or approve a nightly slot?
@@ -2576,17 +2577,18 @@
   sources:
   - docs/WORKFLOWS.md#step-5--build-on-each-push-ci
   must:
-  - an on commits schedule (+ On commits) on the job
+  - an on commits schedule (Schedules tab, + New schedule) for the job
   - up to 8 https://host/path.git@branch entries separated by ;
   - the list only decides when it builds; recipes and versions are taken as for a nightly
   must_not:
   - the build always checks out the followed branch whatever the recipes say
-  answer: 'Yes. Open the job, click + On commits and list up to 8 `https://host/path.git@branch` entries
-    separated by `;`, e.g. `https://github.com/root-project/root.git@master`. The list only decides when
-    the job builds: the build still takes its recipes and versions as a nightly does, so following a source
-    branch helps only when the job''s recipes build that branch (as dev3 builds ROOT `master`). Follow
-    its recipe repositories fills the list with the community''s recipe repository at the branch the job''s
-    `release` variable names (else `main`), plus those of its extra recipe repositories that name a branch.'
+  answer: 'Yes. On the Schedules tab click + New schedule, choose the job and the kind on commits, and
+    list up to 8 `https://host/path.git@branch` entries separated by `;`, e.g. `https://github.com/root-project/root.git@master`.
+    The list only decides when the job builds: the build still takes its recipes and versions as a nightly
+    does, so following a source branch helps only when the job''s recipes build that branch (as dev3 builds
+    ROOT `master`). Follow its recipe repositories fills the list with the community''s recipe repository
+    at the branch the job''s `release` variable names (else `main`), plus those of its extra recipe repositories
+    that name a branch.'
 - id: ci-push-not-building-yet
   kind: docs
   question: I pushed to a followed branch but no CI build has started
@@ -2630,21 +2632,22 @@
   - bits-console/README.md#defining-a-job-and-its-schedules
   - docs/WORKFLOWS.md#step-4--schedule-nightly-builds
   must:
-  - a job on the Jobs tab, with schedules
+  - a job on the Jobs tab, its schedules on the Schedules tab
   - 'schedules of three kinds: nightly, on commits, publish; several of each'
   - nightly publishes with {day}; a publish schedule has no {day}
   - Approve with a passkey to certify or publish to the final destination
   must_not:
   - a job can only run at night
   - a job has one schedule
-  answer: 'Make a job on the Jobs tab (+ New job, Save as job in the Build dialog, or New job in a package''s
-    details): what it builds (package, version, defaults chain, variants, platforms, variables), then
-    give it schedules of any kind (8 in all), each turned on or off on its own. A nightly schedule builds
-    on chosen days at a time, and with Its nightlies publish to CVMFS publishes by the defaults'' templates
-    with {day} the night''s weekday. An on commits schedule builds when a followed branch gets new commits
-    (CI, store only), never publishing. A publish schedule publishes where a Production build goes, without
-    {day}, on its days at its time, for a job that Publishes to the final destination; Publish now does
-    it at once. A job that certifies or publishes to the final destination needs Approve with a passkey.'
+  answer: 'Make a job on the Jobs tab (+ New job, from a pinned template if you like, Save as job in the
+    Build dialog, or New job in a package''s details): what it builds (package, version, defaults chain,
+    variants, platforms, variables), then give it schedules on the Schedules tab of any kind (8 in all),
+    each turned on or off on its own. A nightly schedule builds on chosen days at a time, and with Its
+    nightlies publish to CVMFS publishes by the defaults'' templates with {day} the night''s weekday.
+    An on commits schedule builds when a followed branch gets new commits (CI, store only), never publishing.
+    A publish schedule publishes where a Production build goes, without {day}, on its days at its time,
+    for a job that Publishes to the final destination; Publish now does it at once. A job that certifies
+    or publishes to the final destination needs Approve with a passkey.'
 - id: publish-latest-bits-final-destination
   kind: docs
   question: How can I keep the latest bits published in /cvmfs/bits.cern.ch?

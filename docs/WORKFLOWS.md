@@ -184,9 +184,9 @@ The **Builds** page in bits-console lists the builds and updates them every 8 se
 
 To build without anyone clicking, make a **job**: a build defined once (what it
 builds) and run by its **schedules** (when), approved in advance. Jobs are on
-the console's **Jobs** tab, which only the community's admins see; they make,
-change and approve them (a certifying job: admins of every group it certifies
-for). Everyone signed in sees the results on the **Nightlies** and **CI builds**
+the console's **Jobs** tab and their schedules on its **Schedules** tab, which
+only the community's admins see; they make, change and approve them (a
+certifying job: admins of every group it certifies for). Everyone signed in sees the results on the **Nightlies** and **CI builds**
 pages, and the jobs in the phone app. A job has any number of schedules (8 at
 most), each of one kind and turned on or off on its own:
 
@@ -218,12 +218,16 @@ To set one up:
    in the Build dialog (package, platforms, defaults) and click
    **💾 Save as job**: a full platforms × defaults matrix (2 to 16 chains)
    becomes one job with the chains as its variants, any other one job per
-   chain. A package's details have **📅 New job** too. A new job has no
-   schedule.
-2. Open the job (its name) and add its schedules: **+ Nightly** (days and a
-   time, in the instance's time zone, shown beside it), **+ On commits** (Step 5)
-   or **+ Publish** (Step 6). Each has **Turn off**/**Turn on**, **Edit** and
-   **✕**; a new time fires nothing that went by.
+   chain. A package's details have **📅 New job** too, and a new job may start
+   from one of this browser's pinned templates (the package list's 📌📌 rows,
+   whose **📅 Job** does the same). A new job has no schedule: **Save and
+   schedule it…** goes on to its first one.
+2. On **Schedules**, click **+ New schedule**, choose the job and the kind:
+   *nightly* (days and a time, in the instance's time zone, shown beside it),
+   *on commits* (Step 5) or *publish* (Step 6). The tab lists every schedule
+   of the community's jobs, by job and kind (a job's schedules on Jobs open
+   them there); each has **Turn off**/**Turn on**, **Edit** and **✕**, and a
+   new time fires nothing that went by.
 3. If it certifies or publishes to the final destination, click **Approve**, then
    **Use your passkey**. The approval covers 30 nights of every cell, but 100
    builds at most (fewer nights for a job of more than 3 cells), or 30 days,
@@ -238,8 +242,8 @@ hosts become free. A night missed by less than 6 hours still runs; a cell whose
 last build still runs skips the night; a build that finds no free host for 12
 hours is not run. **▶ Run now** builds every cell not still running, as
 today's night; **Pause** stops all of the job's schedules until **Resume**,
-and **✕** deletes it with its schedules; **Edit…** in the open job changes what
-it builds.
+and **✕** deletes it with its schedules; its name opens what it builds, to
+change it.
 
 Each night's results are in the nightly matrix, on the console's **Nightlies**
 page (14 nights; a build opens its log) and the phone app's **Nightlies** tab
@@ -251,7 +255,7 @@ lets its admins change a schedule's time, days or on/off, and its platforms.
 ### Step 5 — Build on each push (CI)
 
 A job can also build whenever a branch it follows gets a new commit: give it an
-**on commits** schedule (**+ On commits**) and list up to 8
+**on commits** schedule (on **Schedules**, **+ New schedule**) and list up to 8
 `https://host/path.git@branch` entries, separated by `;`: the recipe repository
 at its release branch, and the sources of packages built from git, e.g.
 `https://github.com/root-project/root.git@master`.

@@ -1013,13 +1013,13 @@ See: [Step 3 — Monitor progress](WORKFLOWS.md#step-3--monitor-progress).
 
 ### How do I define a schedule in bits-console, and what can it do?
 
-Make a job on the Jobs tab (+ New job, Save as job in the Build dialog, or New job in a package's details): what it builds (package, version, defaults chain, variants, platforms, variables), then give it schedules of any kind (8 in all), each turned on or off on its own. A nightly schedule builds on chosen days at a time, and with Its nightlies publish to CVMFS publishes by the defaults' templates with {day} the night's weekday. An on commits schedule builds when a followed branch gets new commits (CI, store only), never publishing. A publish schedule publishes where a Production build goes, without {day}, on its days at its time, for a job that Publishes to the final destination; Publish now does it at once. A job that certifies or publishes to the final destination needs Approve with a passkey.
+Make a job on the Jobs tab (+ New job, from a pinned template if you like, Save as job in the Build dialog, or New job in a package's details): what it builds (package, version, defaults chain, variants, platforms, variables), then give it schedules on the Schedules tab of any kind (8 in all), each turned on or off on its own. A nightly schedule builds on chosen days at a time, and with Its nightlies publish to CVMFS publishes by the defaults' templates with {day} the night's weekday. An on commits schedule builds when a followed branch gets new commits (CI, store only), never publishing. A publish schedule publishes where a Production build goes, without {day}, on its days at its time, for a job that Publishes to the final destination; Publish now does it at once. A job that certifies or publishes to the final destination needs Approve with a passkey.
 
 See: [Defining a job and its schedules](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#defining-a-job-and-its-schedules), [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 
 ### How do I set up a nightly build in the console?
 
-On the Jobs tab click + New job, fill in what it builds and Save, or set up the build in the Build dialog and click 💾 Save as job. A new job has no schedule: open it (its name) and click + Nightly, choose the days and the time, and Add. If the job certifies, also click Approve and then Use your passkey.
+On the Jobs tab click + New job, fill in what it builds and Save, or set up the build in the Build dialog and click 💾 Save as job. A new job has no schedule: click Save and schedule it… (or, on the Schedules tab, + New schedule), choose the job, the kind nightly, the days and the time, and Add. If the job certifies, also click Approve and then Use your passkey.
 
 See: [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 
@@ -1055,7 +1055,7 @@ See: [Step 4 — Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-
 
 ### Can a slot build automatically whenever someone pushes to ROOT master?
 
-Yes. Open the job, click + On commits and list up to 8 `https://host/path.git@branch` entries separated by `;`, e.g. `https://github.com/root-project/root.git@master`. The list only decides when the job builds: the build still takes its recipes and versions as a nightly does, so following a source branch helps only when the job's recipes build that branch (as dev3 builds ROOT `master`). Follow its recipe repositories fills the list with the community's recipe repository at the branch the job's `release` variable names (else `main`), plus those of its extra recipe repositories that name a branch.
+Yes. On the Schedules tab click + New schedule, choose the job and the kind on commits, and list up to 8 `https://host/path.git@branch` entries separated by `;`, e.g. `https://github.com/root-project/root.git@master`. The list only decides when the job builds: the build still takes its recipes and versions as a nightly does, so following a source branch helps only when the job's recipes build that branch (as dev3 builds ROOT `master`). Follow its recipe repositories fills the list with the community's recipe repository at the branch the job's `release` variable names (else `main`), plus those of its extra recipe repositories that name a branch.
 
 See: [Step 5 — Build on each push (CI)](WORKFLOWS.md#step-5--build-on-each-push-ci).
 
