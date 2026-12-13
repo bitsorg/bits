@@ -358,6 +358,13 @@ class WhenTest(unittest.TestCase):
         got = schedules.occurrences(s, _ms(2026, 10, 26, 0, 0), _ms(2026, 11, 9, 23, 0), dt.timezone.utc)
         self.assertEqual([n for n, _ in got], ["2026-10-26", "2026-11-02", "2026-11-09"])
 
+    def test_never_fired_looks_at_the_last_days_only(self):
+        s = schedules.check({"kind": "nightly", "days": schedules.EVERY_DAY, "time": "02:00"})
+        now = _ms(2026, 11, 9, 23, 0)
+        got = schedules.occurrences(s, 0, now, dt.timezone.utc)
+        self.assertEqual((len(got), got[-1][0]), (schedules.OCCURRENCE_DAYS, "2026-11-09"))
+        self.assertEqual(schedules.occurrences(s, now - 3 * 86400 * 1000, now, dt.timezone.utc)[0][0], "2026-11-07")
+
     def test_a_time_skipped_in_spring_runs_at_the_first_minute_after(self):
         s = schedules.check({"kind": "nightly", "days": schedules.EVERY_DAY, "time": "02:30"})
         (night, ms), = schedules.occurrences(s, _ms(2026, 3, 28, 12, 0), _ms(2026, 3, 29, 12, 0), ZURICH)

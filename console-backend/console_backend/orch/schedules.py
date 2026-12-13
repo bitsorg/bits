@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 KINDS = ("nightly", "ci", "publish")
 EVERY_DAY = 0b1111111              # bit 0 Monday ... bit 6 Sunday
 MAX_WATCHES = 8
+OCCURRENCE_DAYS = 16               # a time missed longer ago is not looked at (nightlies: the last 14 said)
 TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
 _REPO = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+(@[A-Za-z0-9._/][A-Za-z0-9._/-]*)?", re.ASCII)
 
@@ -70,11 +71,12 @@ def _local(day, hhmm, tz):
 
 def occurrences(s, after_ms, before_ms, tz):
   """[(night, ms)] of the times of *s* (days, time) in (after_ms, before_ms], oldest
-  first: night is the local date (ISO) of its time."""
+  first, of the last OCCURRENCE_DAYS at most: night is the local date (ISO) of its time."""
   if not s["days"]:
     return []
-  start = dt.datetime.fromtimestamp(after_ms / 1000, tz).date() - dt.timedelta(days=1)
   end = dt.datetime.fromtimestamp(before_ms / 1000, tz).date() + dt.timedelta(days=1)
+  start = max(dt.datetime.fromtimestamp(max(after_ms, 0) / 1000, tz).date() - dt.timedelta(days=1),
+              end - dt.timedelta(days=OCCURRENCE_DAYS))
   out, day = [], start
   while day <= end:
     if s["days"] >> day.weekday() & 1:
