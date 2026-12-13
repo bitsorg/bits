@@ -128,11 +128,19 @@ def firing(conn, kinds, owner="job"):
 
 # --- one schedule, as asked for -----------------------------------------------------
 
-def check(p, owner="job"):
+_FIELDS = ("kind", "days", "time", "watch", "mode", "enabled")
+
+
+def check(p, owner="job", old=None):
   """The fields of a schedule from the request *p*, or Invalid: a job's is nightly,
-  ci or publish; a pipeline's nightly or ci, with the mode its runs go in."""
+  ci or publish; a pipeline's nightly or ci, with the mode its runs go in. A change
+  of schedule *old*: the fields *p* leaves out stay as they are."""
   if not isinstance(p, dict):
     raise Invalid("expected a JSON object")
+  if old is not None:
+    if p.get("kind", old["kind"]) != old["kind"]:
+      raise Invalid("kind: a schedule keeps its kind (add another one)")
+    p = dict({k: old[k] for k in _FIELDS}, **p)
   kinds = KINDS if owner == "job" else ("nightly", "ci")
   if p.get("kind") not in kinds:
     raise Invalid("kind: one of %s" % ", ".join(kinds))

@@ -399,13 +399,14 @@ def add_schedule(conn, jid, w, user):
   return new
 
 
-def change_schedule(conn, jid, sid, w, user):
-  """Job *jid*'s schedule *sid* becomes *w*; None: no such schedule of the job."""
+def change_schedule(conn, jid, sid, p, user):
+  """Job *jid*'s schedule *sid* changed as the request *p* says (schedules.check: what it
+  leaves out stays); None: no such schedule of the job."""
   with db.transaction(conn):
     j, old = _schedule_of(conn, jid, sid)
     if old is None:
       return None
-    schedules.change(conn, old, w, user, db.now_ms())
+    schedules.change(conn, old, schedules.check(p, "job", old), user, db.now_ms())
     new = schedules.get(conn, sid)
     _schedule_event(conn, "schedule.changed", j["id"], user, sid, old, new)
   return new

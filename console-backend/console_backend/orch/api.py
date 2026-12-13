@@ -97,7 +97,7 @@
                                        again (some), today's night, each cell's next attempt;
                                        with publish: true, Publish now (to the final destination)
     POST /ops/jobs/{id}/schedules      {kind, days, time, watch, enabled} (schedules.check)
-    PUT  /ops/jobs/{id}/schedules/{sid}, DELETE /ops/jobs/{id}/schedules/{sid}
+    PUT  /ops/jobs/{id}/schedules/{sid} (the fields left out stay), DELETE /ops/jobs/{id}/schedules/{sid}
     GET  /ops/nightlies?community=&nights=   the nightly matrix, a row per job (as /ops/builds)
     GET  /ops/chains                   the chains, each with the communities it acts for, its
                                        next time, the heads it follows, its running and last run
@@ -1910,13 +1910,10 @@ async def add_job_schedule(jid: int, request: Request):
 
 @router.put("/ops/jobs/{jid}/schedules/{sid}")
 async def change_job_schedule(jid: int, sid: int, request: Request):
+  """A job's schedule changed: the fields the body leaves out stay as they are."""
   data = await _caller(request)
   old = await _job_admin(data, jid)
-  try:
-    w = schedules.check(await _body(request))
-  except jobs.Invalid as e:
-    raise HTTPException(400, str(e))
-  out = await _when_write(old, jobs.change_schedule, jid, sid, w, data["user"])
+  out = await _when_write(old, jobs.change_schedule, jid, sid, await _body(request), data["user"])
   audit.record("schedule_changed", user=data["user"], community=old["community"], job=jid, schedule=sid)
   return out
 
@@ -2151,12 +2148,10 @@ async def add_chain_schedule(cid: int, request: Request):
 
 @router.put("/ops/chains/{cid}/schedules/{sid}")
 async def change_chain_schedule(cid: int, sid: int, request: Request):
+  """A pipeline's schedule changed: the fields the body leaves out stay as they are."""
   data = await _overall(request)
-  try:
-    w = schedules.check(await _body(request), "chain")
-  except jobs.Invalid as e:
-    raise HTTPException(400, str(e))
-  out = await _chain_call(_chain_when_out(chains.change_schedule, _tz(), cid, sid, w, data["user"]))
+  out = await _chain_call(_chain_when_out(chains.change_schedule, _tz(), cid, sid, await _body(request),
+                                          data["user"]))
   audit.record("chain_schedule_changed", user=data["user"], chain=cid, schedule=sid)
   return out
 

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** bits-console backend: a change of a schedule (`PUT /ops/jobs/{id}/schedules/{sid}`, `/ops/chains/{id}/schedules/{sid}`) keeps the fields it leaves out. A change without `enabled` turned a schedule that was off on again, and turning one off with what a page read earlier put back another admin's change of its time.
 
 # 0.8.3 — 2026-12-13
 

@@ -266,14 +266,15 @@ def add_schedule(conn, cid, w, user):
   return new
 
 
-def change_schedule(conn, cid, sid, w, user):
-  """Pipeline *cid*'s schedule *sid* becomes *w*, its runs then as by *user*; a new
-  time does not run those gone by. None: no such schedule of the pipeline."""
+def change_schedule(conn, cid, sid, p, user):
+  """Pipeline *cid*'s schedule *sid* changed as the request *p* says (schedules.check:
+  what it leaves out stays), its runs then as by *user*; a new time does not run those
+  gone by. None: no such schedule of the pipeline."""
   with db.transaction(conn):
     ch, old = _schedule_of(conn, cid, sid)
     if old is None:
       return None
-    schedules.change(conn, old, w, user, db.now_ms())
+    schedules.change(conn, old, schedules.check(p, "chain", old), user, db.now_ms())
     new = schedules.get(conn, sid)
     _schedule_event(conn, "schedule.changed", ch, user, sid, old, new)
   return new

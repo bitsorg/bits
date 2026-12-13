@@ -533,8 +533,9 @@ A pipeline's steps build its own jobs (migration 52), each copied from a communi
 job (`jobs.copy_into`, at creation or later) and not the community's (not on its pages,
 not fired by its schedules); a copy needs its own standing approval to publish. When the
 job it was copied from changes, `jobs.template` says what differs: take it or keep its own.
-`/ops/jobs` shows and changes a community's jobs with their schedules one by one
-(the API before jobs, `/ops/schedules`, is gone).
+`/ops/jobs` shows and changes a community's jobs with their schedules one by one (a
+schedule's change keeps the fields it leaves out, so turning it off sends `enabled` alone;
+the API before jobs, `/ops/schedules`, is gone).
 A job's events, standing approval and queued builds are about `job:<id>`; an
 approval signed before jobs, as `schedule:<id>`, counts for the same job until it expires.
 A pipeline's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its

@@ -434,7 +434,10 @@ class ApiTest(unittest.TestCase):
                          (200, [ci["id"], two["id"], late["id"]]))          # what is built: its schedules stay
         self.assertEqual(self._do("DELETE", "alice", "%s/%d" % (u, late["id"])).json(), {"deleted": late["id"]})
         self.assertEqual(self._do("DELETE", "alice", "%s/%d" % (u, late["id"])).status_code, 404)
-        self._do("PUT", "alice", "%s/%d" % (u, two["id"]), {"kind": "nightly", "days": 1, "time": "03:00"})
+        r = self._do("PUT", "alice", "%s/%d" % (u, two["id"]), {"time": "04:00"})      # what it leaves out stays
+        self.assertEqual((r.json()["time"], r.json()["days"], r.json()["enabled"]), ("04:00", 1, False))
+        r = self._do("PUT", "alice", "%s/%d" % (u, two["id"]), {"enabled": True})       # on again, as it is
+        self.assertEqual((r.json()["time"], r.json()["enabled"]), ("04:00", True))
         r = self._do("POST", "alice", "/ops/jobs/%d/pause" % j["id"]).json()
         self.assertEqual((r["enabled"], r["schedules"][1]["next_run_ms"]), (False, None))   # the job paused
         r = self._do("PUT", "alice", "%s/%d" % (u, two["id"]), {"kind": "nightly", "days": 1, "time": "03:00"})
@@ -449,7 +452,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(kinds, [("job.created", None), ("schedule.added", two["id"]), ("schedule.added", late["id"]),
                                  ("schedule.added", ci["id"]), ("schedule.changed", two["id"]),
                                  ("job.updated", None), ("schedule.removed", late["id"]), ("schedule.changed", two["id"]),
-                                 ("job.paused", None), ("schedule.changed", two["id"]),
+                                 ("schedule.changed", two["id"]), ("job.paused", None), ("schedule.changed", two["id"]),
                                  ("job.resumed", None)])
         self.assertEqual(self._do("DELETE", "alice", "/ops/jobs/%d" % j["id"]).json(), {"deleted": j["id"]})
         self.assertEqual(self._do("POST", "alice", u, {"kind": "nightly", "days": 1, "time": "02:00"}).status_code,
