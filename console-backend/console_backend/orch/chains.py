@@ -260,6 +260,7 @@ def add_schedule(conn, cid, w, user):
       return None
     if len(schedules.of_chain(conn, ch["id"])) >= jobs.MAX_SCHEDULES:
       raise Invalid("schedules: at most %d a pipeline" % jobs.MAX_SCHEDULES)
+    schedules.unshared(conn, w, chain_id=ch["id"])
     sid = schedules.add(conn, w, user, db.now_ms(), chain_id=ch["id"])
     new = schedules.get(conn, sid)
     _schedule_event(conn, "schedule.added", ch, user, sid, None, new)
@@ -274,7 +275,9 @@ def change_schedule(conn, cid, sid, p, user):
     ch, old = _schedule_of(conn, cid, sid)
     if old is None:
       return None
-    schedules.change(conn, old, schedules.check(p, "chain", old), user, db.now_ms())
+    w = schedules.check(p, "chain", old)
+    schedules.unshared(conn, w, sid, chain_id=ch["id"])
+    schedules.change(conn, old, w, user, db.now_ms())
     new = schedules.get(conn, sid)
     _schedule_event(conn, "schedule.changed", ch, user, sid, old, new)
   return new

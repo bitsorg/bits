@@ -475,6 +475,26 @@ class ApiTest(unittest.TestCase):
         r = self._do("POST", "alice", u, {"kind": "publish", "days": 1, "time": "09:00"})
         self.assertEqual((r.status_code, len(schedules.of_job(self.conn, j["id"]))), (400, sch.MAX_SCHEDULES))
 
+    def test_two_ci_schedules_follow_different_branches(self):
+        j = sch.create(self.conn, sch.check_job(_p(), "LCG"), "alice")
+        ci = lambda watch: schedules.check({"kind": "ci", "watch": watch})               # noqa: E731
+        a = sch.add_schedule(self.conn, j["id"], ci("https://x.org/y@main;https://x.org/z@main"), "alice")
+        with self.assertRaises(schedules.Invalid) as e:
+            sch.add_schedule(self.conn, j["id"], ci("https://x.org/z@main"), "alice")
+        self.assertIn("https://x.org/z@main is followed by its CI schedule %d already" % a["id"], str(e.exception))
+        b = sch.add_schedule(self.conn, j["id"], ci("https://x.org/z@dev"), "alice")
+        with self.assertRaises(schedules.Invalid):
+            sch.change_schedule(self.conn, j["id"], b["id"], {"watch": "https://x.org/y@main"}, "alice")
+        sch.change_schedule(self.conn, j["id"], a["id"], {"watch": "https://x.org/y@main"}, "alice")   # its own
+        off = sch.add_schedule(self.conn, j["id"], schedules.check({"kind": "ci", "watch": "https://x.org/y@main",
+                                                                    "enabled": False}), "alice")   # off: it may
+        with self.assertRaises(schedules.Invalid):
+            sch.change_schedule(self.conn, j["id"], off["id"], {"enabled": True}, "alice")     # on: not both
+        sch.change_schedule(self.conn, j["id"], a["id"], {"enabled": False}, "alice")
+        sch.change_schedule(self.conn, j["id"], off["id"], {"enabled": True}, "alice")         # the other one off
+        other = sch.create(self.conn, sch.check_job(dict(_p(), name="other"), "LCG"), "alice")
+        sch.add_schedule(self.conn, other["id"], ci("https://x.org/y@main"), "alice")          # another job's
+
     def test_a_schedule_changed_or_added_fires_nothing_gone_by(self):
         j = sch.create(self.conn, sch.check_job(_p(), "LCG"), "alice")
         w = sch.add_schedule(self.conn, j["id"], schedules.check({"kind": "nightly", "days": 127, "time": "02:00"}),

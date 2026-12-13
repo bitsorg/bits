@@ -166,6 +166,21 @@ def check(p, owner="job", old=None):
   return w
 
 
+def unshared(conn, w, sid=None, job_id=None, chain_id=None):
+  """Invalid when CI schedule *w*, on, follows a branch another CI schedule of its job (or
+  pipeline) that is on follows: each commit would be built twice. *sid*: *w*'s own id, if any."""
+  if w["kind"] != "ci" or not w["enabled"]:
+    return
+  col, oid = ("job_id", job_id) if job_id else ("chain_id", chain_id)
+  others = conn.execute("SELECT id, watch FROM schedules WHERE %s = ? AND kind = 'ci' AND enabled = 1 AND"
+                        " deleted_ms = 0 AND id != ?" % col, (oid, sid or 0)).fetchall()
+  for o in others:
+    both = set(branches(w)) & set(branches(o))
+    if both:
+      raise Invalid("watch: %s is followed by its CI schedule %d already" % (", ".join(
+          sorted("%s@%s" % b for b in both)), o["id"]))
+
+
 def add(conn, w, user, now, job_id=None, chain_id=None):
   """Within the caller's transaction: a new schedule *w* (check) of a job or a
   pipeline, set by *user*; a time fires nothing that went by before *now*. Its id."""

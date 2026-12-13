@@ -393,6 +393,7 @@ def add_schedule(conn, jid, w, user):
       return None
     if len(schedules.of_job(conn, j["id"])) >= MAX_SCHEDULES:
       raise Invalid("schedules: at most %d a job" % MAX_SCHEDULES)
+    schedules.unshared(conn, w, job_id=j["id"])
     sid = schedules.add(conn, w, user, db.now_ms(), job_id=j["id"])
     new = schedules.get(conn, sid)
     _schedule_event(conn, "schedule.added", j["id"], user, sid, None, new)
@@ -406,7 +407,9 @@ def change_schedule(conn, jid, sid, p, user):
     j, old = _schedule_of(conn, jid, sid)
     if old is None:
       return None
-    schedules.change(conn, old, schedules.check(p, "job", old), user, db.now_ms())
+    w = schedules.check(p, "job", old)
+    schedules.unshared(conn, w, sid, job_id=j["id"])
+    schedules.change(conn, old, w, user, db.now_ms())
     new = schedules.get(conn, sid)
     _schedule_event(conn, "schedule.changed", j["id"], user, sid, old, new)
   return new
