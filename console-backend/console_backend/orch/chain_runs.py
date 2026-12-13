@@ -337,21 +337,30 @@ def _latest(conn, rid):
   return out
 
 
-def _above(d, step, platform, variant):
-  """*d*'s value (keyed by step, platform, variant) for *step* on the cell that this
-  one builds on (chains.under), or None."""
-  k = chains.under(jobs.cell_key(platform, variant), {jobs.cell_key(p, va) for s, p, va in d if s == step})
-  return None if k is None else d[(step,) + cell(k)]
+class _Cells:
+  """*d* (keyed by step, platform, variant) with each step's cells on each platform, so
+  that above() looks at those only, not at all of *d*."""
+
+  def __init__(self, d):
+    self.d, self.keys = d, {}
+    for s, p, va in d:
+      self.keys.setdefault((s, p), set()).add(jobs.cell_key(p, va))
+
+  def above(self, step, platform, variant):
+    """*d*'s value for *step* on the cell that this one builds on (chains.under), or None."""
+    k = chains.under(jobs.cell_key(platform, variant), self.keys.get((step, platform), set()))
+    return None if k is None else self.d[(step,) + cell(k)]
 
 
 def _ready(conn, run, steps, now):
   """The waiting rows of *run* whose steps before them reached their condition on
   the cell it builds on, by step name."""
   latest, out = _latest(conn, run["id"]), {}
+  cells = _Cells(latest)
   for (name, platform, variant), r in latest.items():
     if r["state"] != WAITING:
       continue
-    before = [(_above(latest, a["step"], platform, variant), a["when"]) for a in steps[name]["after"]]
+    before = [(cells.above(a["step"], platform, variant), a["when"]) for a in steps[name]["after"]]
     if all(b is not None and _outcome(conn, b, when, run["mode"], now)
                                      for b, when in before):
       out.setdefault(name, []).append(r)
@@ -370,6 +379,7 @@ def settle(conn, now=None):
         continue
       steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
       latest, changed = _latest(conn, rid), {}
+      cells = _Cells(latest)
       for r in latest.values():
         sr = conn.execute("SELECT state, reason, failed_at FROM schedule_runs WHERE id = ?",
                           (r["schedule_run_id"] or 0,)).fetchone()
@@ -384,7 +394,7 @@ def settle(conn, now=None):
         stopping = False
         for (name, platform, variant), r in latest.items():
           for a in steps[name]["after"] if r["state"] == WAITING else ():
-            b = _above(latest, a["step"], platform, variant)
+            b = cells.above(a["step"], platform, variant)
             if b is not None and _outcome(conn, b, a["when"], run["mode"], now) is False:
               r.update(state=STOPPED, reason="%s %s here" % (a["step"], b["state"].replace("_", " ")))
               changed[r["id"]], stopping = r, True
@@ -685,11 +695,11 @@ def _why_not(run, s, row):
   return ""
 
 
-def _host_above(conn, latest, after, platform, variant):
+def _host_above(conn, cells, after, platform, variant):
   """The build host of the step before this cell (of *after*) whose build finished last, or ''."""
   best = None
   for a in after:
-    b = _above(latest, a["step"], platform, variant)
+    b = cells.above(a["step"], platform, variant)
     q = b and conn.execute("SELECT q.host, r.updated_ms FROM schedule_runs r JOIN build_queue q ON q.id = r.queue_entry"
                            " WHERE r.id = ?", (b["schedule_run_id"] or 0,)).fetchone()
     if q and q["host"] and (best is None or q["updated_ms"] > best["updated_ms"]):
@@ -718,14 +728,14 @@ def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
       return 0
     night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
     after = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}[name]["after"]
-    latest = _latest(conn, rid)
+    before = _Cells(_latest(conn, rid))
     nightlies.fire_night(
         conn, dict(s, replace_on_conflict="true") if run["overwrite"] else s, night,
         [(r["platform"], r["variant"]) for r in rows], cfg, ref,
         "chain %d run %d: %s" % (run["chain_id"], rid, name), now,
         fired_by="chain", trigger=run["mode"], by=", ".join(sorted({r["requested_by"] or run["started_by"]
                                                                      for r in rows})),
-        hosts={jobs.cell_key(r["platform"], r["variant"]): _host_above(conn, latest, after, r["platform"], r["variant"])
+        hosts={jobs.cell_key(r["platform"], r["variant"]): _host_above(conn, before, after, r["platform"], r["variant"])
                for r in rows})
     cells = []
     for r in rows:
@@ -807,7 +817,7 @@ def record(conn, store, now=None):
       for r in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ? ORDER BY attempt", (row["run_id"],)):
         every.setdefault((r["step"], r["platform"], r["variant"]), []).append(r)
       runs[row["run_id"]] = ({st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]},
-                             every)
+                             _Cells(every))
     steps, every = runs[row["run_id"]]
     mine = _build_of(conn, row)
     if not mine:
@@ -819,7 +829,7 @@ def record(conn, store, now=None):
     against, theirs, wait = {}, [], False
     for a in steps[row["step"]]["after"]:
       # The attempt it built on: the last one fired before it.
-      b = next((b for b in reversed(_above(every, a["step"], row["platform"], row["variant"]) or [])
+      b = next((b for b in reversed(every.above(a["step"], row["platform"], row["variant"]) or [])
                 if 0 < b["fired_ms"] <= row["fired_ms"]), None)
       build = _build_of(conn, b) if b is not None else ""
       if not build and b is not None and not late(b):
