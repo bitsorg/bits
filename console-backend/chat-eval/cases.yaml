@@ -2465,45 +2465,46 @@
   sources:
   - docs/WORKFLOWS.md#step-3--monitor-progress
   must:
-  - the Builds page lists the pipelines and updates running ones
+  - the Builds page lists the builds and updates running ones
   - a build that published is tagged 'on CVMFS'
   - stratum-1 replicas pick up the change automatically
   must_not:
   - a CVMFS Status tab
-  answer: The Builds page in bits-console lists the pipelines and updates the running ones; a build's
-    log opens on a click and is reloaded with Refresh. A build that published carries the tag "on CVMFS"
-    there (with "copy path"), once the stratum-0 transaction is published; stratum-1 replicas then pick
-    up the change automatically.
+  answer: The Builds page in bits-console lists the builds and updates the running ones; a build's log
+    opens on a click and is reloaded with Refresh. A build that published carries the tag "on CVMFS" there
+    (with "copy path"), once the stratum-0 transaction is published; stratum-1 replicas then pick up the
+    change automatically.
 - id: create-nightly-slot
   kind: docs
   question: How do I set up a nightly build in the console?
   sources:
   - docs/WORKFLOWS.md#step-4--schedule-nightly-builds
   must:
-  - Schedules tab, + New slot
-  - Save as pipeline from the Build dialog
-  - 'a saved-as-pipeline slot is paused: Edit, then Resume'
-  - a certifying slot needs Approve with a passkey
-  must_not: []
-  answer: On the Schedules tab click + New slot, fill it in and Save, or set up the build in the Build
-    dialog and click 💾 Save as pipeline. A slot saved from the Build dialog is paused, runs every day
-    at 02:00 and has no variables or followed branches, so Edit it first and then Resume it. If the slot
-    certifies, also click Approve and then Use your passkey.
+  - Jobs tab, + New job
+  - Save as job from the Build dialog
+  - 'a new job has no schedule: + Nightly, days and time'
+  - a certifying job needs Approve with a passkey
+  must_not:
+  - a saved job is paused and must be resumed
+  answer: 'On the Jobs tab click + New job, fill in what it builds and Save, or set up the build in the
+    Build dialog and click 💾 Save as job. A new job has no schedule: open it (its name) and click + Nightly,
+    choose the days and the time, and Add. If the job certifies, also click Approve and then Use your
+    passkey.'
 - id: who-can-manage-nightly-slots
   kind: docs
   question: Can any user create or approve a nightly slot?
   sources:
   - docs/WORKFLOWS.md#step-4--schedule-nightly-builds
   must:
-  - the Schedules tab is shown only to the community's admins
-  - community admins make, change and approve slots
-  - 'certifying slot: admins of every group it certifies for'
+  - the Jobs tab is shown only to the community's admins
+  - community admins make, change and approve jobs
+  - 'certifying job: admins of every group it certifies for'
   must_not:
   - any user with Developer access can create slots
-  answer: No. In the console the Schedules tab is shown only to the community's admins, who make, change
-    and approve slots there; for a certifying slot, that means the admins of every group it certifies
-    for. Everyone signed in sees the results on the Nightlies and CI builds pages, and the slots in the
-    phone app.
+  answer: No. In the console the Jobs tab (where nightly builds are defined, as jobs with schedules) is
+    shown only to the community's admins, who make, change and approve jobs there; for a certifying job,
+    that means the admins of every group it certifies for. Everyone signed in sees the results on the
+    Nightlies and CI builds pages, and the jobs in the phone app.
 - id: nightly-build-output-location
   kind: docs
   question: where do nightly builds with dev3 end up? and what if one starts after midnight?
@@ -2516,7 +2517,7 @@
   - blank defaults chain means release
   must_not:
   - a build after midnight goes into the next day's directory
-  answer: 'The slot''s Defaults chain decides how it is built and where its builds go: with stacks.bits''
+  answer: 'The job''s Defaults chain decides how it is built and where its builds go: with stacks.bits''
     `dev3`, builds go to `…/nightlies/dev3/{day}/…`. The orchestrator gives each build its night''s weekday
     as `{day}`, so a build that starts after midnight still lands in its night''s directory. A blank defaults
     chain means `release`.'
@@ -2530,13 +2531,15 @@
   - 30 nights, 100 builds or 30 days, whichever ends first
   - Run now uses up the approval
   - without a covering approval it builds but certifies nothing
-  - new time, days or followed branches need no new approval
+  - a schedule added, changed or turned off needs no new approval
   must_not:
-  - an unapproved slot does not build at all
-  answer: An approval covers 30 nights of every cell, but at most 100 builds (so fewer nights for a slot
+  - an unapproved job does not build at all
+  answer: An approval covers 30 nights of every cell, but at most 100 builds (so fewer nights for a job
     of more than 3 cells), or 30 days, whichever ends first; ▶ Run now uses it up too. A night it cannot
-    cover whole, or a slot without an approval, still builds but certifies nothing. Changing what the
-    slot builds or where needs a new approval; changing its time, days or followed branches does not.
+    cover whole, or a job without an approval, still builds but certifies nothing. Changing what the job
+    builds or where needs a new approval (so do Force rebuild, Debug output, CPUs per build, extra build
+    arguments, its groups, and turning on the release view or replacing); adding, changing or turning
+    off one of its schedules (a time, days, followed branches) does not.
 - id: nightly-cell-not-run
   kind: docs
   question: my nightly cell says 'not run' - why would a nightly be skipped?
@@ -2560,30 +2563,30 @@
   must:
   - console Nightlies page, 14 nights
   - phone app Nightlies tab, 7 nights
-  - Run again for failed cells in the app
+  - a row per job
+  - Run again for failed cells on a job's page in the app
   must_not: []
   answer: 'In the nightly matrix: the console''s Nightlies page shows 14 nights (a build opens its log)
-    and the phone app''s Nightlies tab shows 7. There is a row per slot and a cell per platform, variant
+    and the phone app''s Nightlies tab shows 7. There is a row per job and a cell per platform, variant
     and night with its state: queued, running, passed, failed and where, or not run and why. In the app,
-    a slot''s page has Run again for the failed cells of its last night.'
+    a job''s page has Run again for the failed cells of its last night.'
 - id: ci-build-on-push-setup
   kind: docs
   question: Can a slot build automatically whenever someone pushes to ROOT master?
   sources:
   - docs/WORKFLOWS.md#step-5--build-on-each-push-ci
   must:
-  - On each commit set to builds, with the branches in Branches
+  - an on commits schedule (+ On commits) on the job
   - up to 8 https://host/path.git@branch entries separated by ;
   - the list only decides when it builds; recipes and versions are taken as for a nightly
   must_not:
   - the build always checks out the followed branch whatever the recipes say
-  answer: 'Yes. Set the slot''s On each commit to builds, and in Branches list up to 8 `https://host/path.git@branch`
-    entries separated by `;`, e.g. `https://github.com/root-project/root.git@master`. The list only decides
-    when the slot builds: the build still takes its recipes and versions as a nightly does, so following
-    a source branch helps only when the slot''s recipes build that branch (as dev3 builds ROOT `master`).
-    Follow its recipe repositories replaces the list with the community''s recipe repository at the branch
-    the slot''s `release` variable names (else `main`), plus those of its extra recipe repositories that
-    name a branch.'
+  answer: 'Yes. Open the job, click + On commits and list up to 8 `https://host/path.git@branch` entries
+    separated by `;`, e.g. `https://github.com/root-project/root.git@master`. The list only decides when
+    the job builds: the build still takes its recipes and versions as a nightly does, so following a source
+    branch helps only when the job''s recipes build that branch (as dev3 builds ROOT `master`). Follow
+    its recipe repositories fills the list with the community''s recipe repository at the branch the job''s
+    `release` variable names (else `main`), plus those of its extra recipe repositories that name a branch.'
 - id: ci-push-not-building-yet
   kind: docs
   question: I pushed to a followed branch but no CI build has started
@@ -2592,52 +2595,56 @@
   must:
   - heads are read every 2 minutes
   - waits for 5 quiet minutes, at most 30 minutes
-  - one CI build at a time per slot
-  - a just-added branch, a paused slot or a private repository does not trigger builds
+  - one CI build at a time per job
+  - a just-added branch, a schedule turned off, a paused job or a private repository does not trigger
+    builds
   must_not:
   - a webhook must be configured in the repository
   - private repositories can be followed with a token
   answer: The orchestrator reads each branch's head every 2 minutes and waits until the branches have
     not moved for 5 minutes (30 minutes at most after the first new commit), then builds every cell once
-    for the burst. A slot runs one CI build at a time, so commits pushed meanwhile are built together
-    when it ends. Also, a branch just added is not built (its next commit is), a paused slot follows nothing,
-    and only public repositories can be followed; no webhook or token is used.
+    for the burst. A job runs one CI build at a time, so commits pushed meanwhile are built together when
+    it ends. Also, a branch just added is not built (its next commit is), an on commits schedule turned
+    off or a paused job follows nothing, and only public repositories can be followed; no webhook or token
+    is used.
 - id: ci-builds-not-published
   kind: docs
   question: Do CI builds on push get certified or published to CVMFS?
   sources:
   - docs/WORKFLOWS.md#step-5--build-on-each-push-ci
   must:
-  - 'with builds: binary store only, never certified or published'
+  - binary store only, never certified or published
   - CI builds page (latest 10) and app CI tab (latest 7)
-  - a commit never publishes; Publish to the final destination at its times or Publish now
+  - a commit never publishes; a publish schedule at its times, or Publish now
   must_not:
   - CI builds are published to the nightlies area
-  answer: 'Not when On each commit is set to builds: such a CI build goes to the binary store only, is
-    never certified nor published to CVMFS and just shows whether the branches build. Its results have
-    their own matrix: the console''s CI builds page shows each slot''s latest 10 builds and the phone
-    app''s CI tab its latest 7. A commit never publishes: to keep the latest version published, turn
-    on Publish to the final destination, at its own days and time or by Publish now.'
+  answer: 'No: a build of an on commits schedule goes to the binary store only, is never certified nor
+    published to CVMFS and just shows whether the branches build. Its results have their own matrix: the
+    console''s CI builds page shows each job''s latest 10 builds and the phone app''s CI tab its latest
+    7. A commit never publishes: to keep the latest version published, give the job a publish schedule
+    (it fires at its days and time, or by Publish now).'
 - id: define-schedule-scenarios
   kind: docs
   question: How do I define a schedule in bits-console, and what can it do?
   sources:
-  - bits-console/README.md#defining-a-slot-how-to-set-up-a-schedule
+  - bits-console/README.md#defining-a-job-and-its-schedules
   - docs/WORKFLOWS.md#step-4--schedule-nightly-builds
   must:
-  - a slot on the Schedules tab
-  - 'three scenarios: nightly, on each commit, publish to the final destination'
-  - nightly publishes with {day}; the final destination has no {day}
+  - a job on the Jobs tab, with schedules
+  - 'schedules of three kinds: nightly, on commits, publish; several of each'
+  - nightly publishes with {day}; a publish schedule has no {day}
   - Approve with a passkey to certify or publish to the final destination
   must_not:
-  - a slot can only run at night
-  answer: 'Make a slot on the Schedules tab (+ New slot, or Save as pipeline in the Build dialog): what
-    it builds (package, version, defaults chain, variants, platforms, variables) and up to three scenarios,
-    each on or off. Nightly builds on chosen days at a time, and with Publish to CVMFS publishes by the
-    defaults'' templates with {day} the night''s weekday. On each commit builds when a followed branch
-    gets new commits (CI, store only), never publishing. Publish to the final destination publishes
-    where a Production build goes, without {day}: at its own days and time, or by Publish now. A slot that certifies or publishes to the final destination needs
-    Approve with a passkey.'
+  - a job can only run at night
+  - a job has one schedule
+  answer: 'Make a job on the Jobs tab (+ New job, Save as job in the Build dialog, or New job in a package''s
+    details): what it builds (package, version, defaults chain, variants, platforms, variables), then
+    give it schedules of any kind (8 in all), each turned on or off on its own. A nightly schedule builds
+    on chosen days at a time, and with Its nightlies publish to CVMFS publishes by the defaults'' templates
+    with {day} the night''s weekday. An on commits schedule builds when a followed branch gets new commits
+    (CI, store only), never publishing. A publish schedule publishes where a Production build goes, without
+    {day}, on its days at its time, for a job that Publishes to the final destination; Publish now does
+    it at once. A job that certifies or publishes to the final destination needs Approve with a passkey.'
 - id: publish-latest-bits-final-destination
   kind: docs
   question: How can I keep the latest bits published in /cvmfs/bits.cern.ch?
@@ -2645,20 +2652,21 @@
   - docs/WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination
   - bits-console/README.md#publishing-the-latest-version-to-its-final-destination
   must:
-  - a slot for bits in the Bits community
-  - 'On each commit: builds, following bits and bits.bits main'
-  - Publish to the final destination every day at a time, and Create release view on
+  - a job for bits in the Bits community that publishes to the final destination, with Create release
+    view
+  - an on commits schedule following bits and bits.bits main
+  - a publish schedule every day at a time
   - Approve it; it replaces views/current
   must_not:
   - each commit publishes bits
-  answer: In the Bits community, make a slot for package `bits` on `x86_64-el8` and `aarch64-el9` with
-    Nightly off, On each commit set to builds with the branches
-    `https://github.com/bitsorg/bits.git@main;https://github.com/bitsorg/bits.bits.git@main`, Publish
-    to the final destination on every day at a time of your choice, and Create release view on, then
-    Approve it with your passkey. Each commit is built (CI); at its time, and by Publish now after a
-    release, it builds bits `main` and publishes it where a Production build goes, replacing
-    `/cvmfs/bits.cern.ch/bits/views/current/<arch>`, which the CVMFS entry point runs. A commit does
-    not trigger a publish.
+  answer: In the Bits community, make a job for package `bits` on `x86_64-el8` and `aarch64-el9` that
+    Publishes to the final destination, with Create release view; give it an on commits schedule with
+    the branches `https://github.com/bitsorg/bits.git@main;https://github.com/bitsorg/bits.bits.git@main`
+    and a publish schedule every day at a time of your choice, then Approve it with your passkey. Each
+    commit is built (CI); at its time, and by Publish now after a release, it builds bits `main` and publishes
+    it where a Production build goes, replacing `/cvmfs/bits.cern.ch/bits/views/current/<arch>`, which
+    the CVMFS entry point runs. A commit does not trigger a publish, so a push is published only at the
+    next publishing time or Publish now; what is published is still what the branches hold then.
 - id: publish-to-final-not-nightly-dir
   kind: docs
   question: My scheduled builds land in the per-weekday nightly directory. Can a slot publish to the normal
@@ -2667,17 +2675,17 @@
   - docs/WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination
   - bits-console/README.md#publishing-the-latest-version-to-its-final-destination
   must:
-  - Publish to the final destination
+  - Publishes to the final destination, and a publish schedule
   - builds with --day=, no {day}, where a Production build goes
-  - at its own days and time, or Publish now (a commit only builds)
+  - on the schedule's days and time, or Publish now (a commit only builds)
   - needs the standing approval
   must_not:
   - edit the defaults to remove {day}
-  answer: 'Yes: turn on the slot''s Publish to the final destination. Its publishing runs build with `--day=`,
-    so a template''s `{day}` is left out and the builds go where a Production build of the Build dialog
-    goes. It publishes at its own days and time if any are chosen, and by Publish now (a commit only
-    builds); the nightly, if on, still publishes by the nightly templates.
-    It publishes only under the slot''s standing approval.'
+  answer: 'Yes: turn on the job''s Publishes to the final destination and give it a publish schedule.
+    Its publishing runs build with `--day=`, so a template''s `{day}` is left out and the builds go where
+    a Production build of the Build dialog goes. They fire on the schedule''s days at its time, and by
+    Publish now (a commit only builds); a nightly schedule, if any, still publishes by the nightly templates.
+    It publishes only under the job''s standing approval.'
 - id: publish-run-not-published-approval
   kind: docs
   question: 'My slot''s publishing run says ''built, not published: no standing approval''. What do I
@@ -2687,16 +2695,18 @@
   - docs/WORKFLOWS.md#step-4--schedule-nightly-builds
   must:
   - it needs a standing approval in force
-  - Approve, then Use your passkey, by a community admin
-  - 30 days; a change of what it builds or where needs a new one
+  - Approve on the Jobs tab, then Use your passkey, by a community admin
+  - 30 days; a change of what it builds or where needs a new one, a schedule change does not
   must_not:
   - publishing runs never need an approval
-  answer: A slot publishes to its final destination only under its standing approval in force. An admin
-    of the community (of every group it certifies for) clicks Approve on its row on the Schedules tab,
-    then Use your passkey. The approval lasts 30 days and a number of builds (at most 100; each build
-    that publishes or certifies takes one), and a change of what the slot builds or where, or publishing
-    turned on, needs a new one; a new time, days or followed branches do not. Then Publish now, or wait
-    for the next publishing time.
+  answer: A job publishes to its final destination only under its standing approval in force. An admin
+    of the community (of every group it certifies for) clicks Approve on its row on the Jobs tab, then
+    Use your passkey. The approval lasts 30 days and a number of builds (at most 100; each build that
+    publishes or certifies takes one), and a change of what the job builds or where, or publishing turned
+    on, needs a new one; adding or changing a schedule does not. Then Publish now, or wait for the next
+    publishing time. When it says "the standing approval has N runs left", fewer runs are left than the
+    job has cells, so the night builds without publishing. Approve is offered again when the approval
+    is used up, its 30 days are over, it is revoked, or what the job builds changes.
 - id: operator-config-for-slots-and-ci
   kind: docs
   question: We run our own console instance. What has to be configured for nightly slots and commit CI?
@@ -2708,10 +2718,33 @@
   - BITS_ORCH_WATCH_S sets how often heads are read
   - worker needs HTTPS access to repository hosts
   must_not: []
-  answer: Slots need the orchestrator's build queue, `BITS_ORCH_QUEUE=1`. The instance's time zone is
-    the site setting `console.time_zone`, `BITS_ORCH_WATCH_S` (120 s, at least 30) sets how often branch
-    heads are read, and the worker must reach the repositories' hosts over HTTPS. Details are in the Nightly
-    schedules and Commit CI sections of `console-backend/README.md`.
+  answer: Jobs and their schedules need the orchestrator's build queue, `BITS_ORCH_QUEUE=1`, its database
+    (`BITS_ORCH_DB`), the console's `ops_backend_url`, and WebAuthn for Approve. The instance's time zone
+    is the site setting `console.time_zone`, `BITS_ORCH_WATCH_S` (120 s, at least 30) sets how often branch
+    heads are read, and the worker must reach the repositories' hosts over HTTPS. Details are under "Jobs
+    and their schedules" and "Commit CI" in `console-backend/README.md`.
+- id: pipeline-of-communities-jobs
+  kind: docs
+  question: How do I build several communities' jobs as one pipeline, e.g. Key4hep on LCG?
+  sources:
+  - docs/WORKFLOWS.md#step-7--run-several-communities-jobs-as-one-pipeline
+  - bits-console/README.md#pipelines
+  must:
+  - the Pipelines page, bits admins only
+  - steps build the pipeline's own copies of communities' jobs
+  - 'platform by platform: a failure stops only its platform'
+  - test runs (store only) or release runs (publish under standing approvals, from tags)
+  must_not:
+  - a pipeline is a GitLab CI pipeline
+  - changing a community's job changes the pipeline's copy
+  answer: 'On the console''s Pipelines page, which only bits admins see: + New pipeline, then add steps,
+    each building a copy of a community''s job (its own copy: changing the community''s job never changes
+    it, and the pipeline says what changed so it can be taken or kept), on the platforms you choose, after
+    the steps it names have succeeded, published to the store or reached CVMFS on the same platform. Each
+    platform runs top to bottom, so a failure stops only its own platform. Run now, or its own nightly
+    and on commits schedules, start a test run (built to the store only, neither certified nor published)
+    or a release run (its jobs publish under their standing approvals, built from tags); a run''s failed
+    platforms can be retried.'
 - id: verify-cvmfs-deployment
   kind: docs
   question: How can I check that what's on CVMFS is exactly what was built?
@@ -3148,13 +3181,13 @@
   sources:
   - key4hep.bits/README.md#notes-for-key4hep-users
   must:
-  - bits-console, Key4hep community Schedules page
+  - bits-console, jobs with schedules on the Key4hep community's Jobs tab
   - store, certification group and manifests repository are supplied by bits-console
   must_not:
   - configure the CI in key4hep.bits
-  answer: They are set up in bits-console, on the Key4hep community's Schedules page (steps 4 and 5 of
-    Phase 4 of the bits workflow guide). The binary store, certification group and manifests repository
-    are supplied by bits-console in CI, not set in key4hep.bits.
+  answer: They are set up in bits-console, as jobs with schedules on the Key4hep community's Jobs tab
+    (steps 4 and 5 of Phase 4 of the bits workflow guide). The binary store, certification group and manifests
+    repository are supplied by bits-console in CI, not set in key4hep.bits.
 - id: lhcb-build-externals
   kind: docs
   question: How do I build the LHCb externals with bits?

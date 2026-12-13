@@ -150,15 +150,15 @@ See: [Connect to bits-console](WORKFLOWS.md#step-1--connect-to-bits-console),
 [Getting access](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#getting-access).
 
 ### Define a schedule: build every night, or on each push
-A slot on the console's Schedules tab builds a package at its nightly time, on each
-commit to the branches it follows, or both.
+A job on the console's Jobs tab builds a package on the schedules it is given: a
+nightly at its time, on each commit to the branches it follows, or both.
 See: [Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds),
 [Build on each push (CI)](WORKFLOWS.md#step-5--build-on-each-push-ci),
-[Defining a slot](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#defining-a-slot-how-to-set-up-a-schedule).
+[Defining a job and its schedules](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#defining-a-job-and-its-schedules).
 
 ### Publish the latest version automatically, in its final destination
-A slot can also publish where a Production build goes, not in a per-day nightly
-directory: at its own time, or by Publish now (e.g. bits itself).
+A job's publish schedule publishes where a Production build goes, not in a per-day
+nightly directory: at its time, or by Publish now (e.g. bits itself).
 See: [Publish the latest version to its final destination](WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination),
 [Publishing the latest version](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#publishing-the-latest-version-to-its-final-destination).
 

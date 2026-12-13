@@ -280,8 +280,9 @@ after approval, and its signs are counted atomically (one per architecture, at
 most 16); pending ones wait in memory for their passkey, 10 minutes. Without the
 database, they stay in memory as before. A **standing approval**
 (`POST /approvals/standing/request` then `/approve`, with a passkey) lets a
-schedule's builds be certified without a person each time: bound to the
-schedule file's sha256 and its groups, for 1-100 runs or up to 30 days. `GET
+job's builds be certified (and published) without a person each time: bound to the
+job's content sha256 (`job:<id>`; or a schedule file's, which the GitLab fan-out
+still runs) and its groups, for 1-100 runs or up to 30 days. `GET
 /approvals` lists the approvals of the caller's communities, and `POST
 /approvals/{id}/revoke` (by its approver, an admin of all its groups, or an
 overall admin; no passkey) ends one at once. Every grant, use and revocation is an event. With `BITS_ORCH_BACKUP_DIR`
@@ -538,14 +539,14 @@ each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the
 console's `config/platforms.yaml`, `config/monitoring.yaml` and the community's
 `ui-config.yaml`, and one `schedule_runs` row each. Its defaults are the
-schedule's with the community's `defaults_overlay` last, as the console's Build
+job's with the community's `defaults_overlay` last, as the console's Build
 dialog sends them, and go as `DEFAULTS` too, with which the build job resolves its
 CVMFS target; `--defaults` in the extra arguments is refused. Its `publish_path`
 (`ingest`, `staged`) and `direct_s3` (`true`, `false`) go as `PREPUB_PUBLISH_PATH`
 and `PREPUB_DIRECT_S3`; empty, the build job's defaults apply (ingest, and the
 community's `direct_s3_default`; migration 25). Its `replace_on_conflict`
 (`true`, `false`) goes as `PREPUB_REPLACE_ON_CONFLICT`, which lets this
-schedule's publishes replace a package another build put at the same path with a
+job's publishes replace a package another build put at the same path with a
 different hash — what a rotating nightly layout needs, its `{day}` path being
 rebuilt every week; empty leaves the community's `replace_on_conflict`
 (migration 40). It counts in `content_sha256` only when set, so existing
@@ -555,7 +556,7 @@ nightly layout's `{day}` is the night's whenever the queue starts it; it wins ov
 a `day:` in the defaults. A night missed while the
 worker was down fires on its return within 6 hours, older ones are `not_run`; a
 platform whose previous night still waits or builds `skipped`. A certifying
-schedule's builds certify as the approver of its standing approval in force (its
+job's builds certify as the approver of its standing approval in force (its
 pipeline's pre-approval takes one run when it starts); without one they build and
 certify nothing ("built, not certified: no standing approval").
 `/approvals/standing/request` takes `job:<id>` (`schedule:<id>` from older clients) with the job's
@@ -574,7 +575,7 @@ says when, not what). Every `BITS_ORCH_WATCH_S` (120 s, at least 30) the worker'
 repositories on public addresses, no redirects, no credentials, 64 KiB and 15 s
 at most an answer). A branch first seen, or seen again after it was gone, is not
 built. Once a head has moved and every moved head has held still for 5 minutes
-(or the first has waited 30), and none of the schedule's commit runs is queued or
+(or the first has waited 30), and none of the job's commit runs is queued or
 running, it fires a commit run of every cell (`fired_by` `commit`, `commits` the
 heads when it fired, JSON; each build reads its branches when it starts): nothing
 is cancelled, and commits seen meanwhile are built together. Nightlies and commit

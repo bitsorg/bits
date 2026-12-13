@@ -1638,10 +1638,10 @@ So are, with no rule, the findings of components the stack does not ship
 tools use at run time, and system packages outside the runtime closure of what
 the release asks for (only `build_requires` reach them); the served SBOM marks them
 `not_affected` with `bits:not_shipped`, and the upgrade plans skip them.
-A slot with *Development head* (`head`) builds its package's development branch:
+A job with *Development head* (`head`) builds its package's development branch:
 in the builds it fired, while that package's version is a branch (`master`, not
 a release), its findings a release fixes are left out too (counted with the
-triage's), served `not_affected` with `bits:head`, the slot's name and who claimed
+triage's), served `not_affected` with `bits:head`, the job's name and who claimed
 it (the admin who turned *Development head* on, `head_by`: the claim is theirs, not
 checked), and not planned as upgrades; those no release fixes stay open.
 
@@ -2576,7 +2576,7 @@ release=...`); `bits cvmfs-path` gives the same path. Such a package gets no
 modulefile (its baked `<version>-<revision>` would name a directory that is not
 there): the view's `setup.sh` sets its environment, pointing at its slot. Publishing
 into a slot that holds last week's build needs `--replace-on-conflict` (bits-console:
-the schedule's *Replace a package at the same path*). A group with a release view
+the job's *Replace a package at the same path*). A group with a release view
 (`cvmfs_releases_template`) still gets a release link per revision for it.
 
 With `expire_after` (`1d` to `366d`), uploading to bits-store asks it to delete those

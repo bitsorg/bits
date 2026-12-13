@@ -28,8 +28,8 @@ This document describes the complete bits development-to-deployment workflow —
  bits build --write-checksums <pkg>
 
  [Phase 4 — Publish]                        Trigger Build      ───→ /cvmfs/<cvmfs_prefix>/...
-                                            Nightly slot       ───→ /cvmfs/.../nightlies/<day>/
- git push <recipe or source branch> ──────→ CI build of the slot (store only)
+                                            Nightly job        ───→ /cvmfs/.../nightlies/<day>/
+ git push <recipe or source branch> ──────→ CI build of the job (store only)
 
  [Phase 5 — Verify]
  bits verify --from-manifest sw/MANIFESTS/bits-manifest-latest.json
@@ -174,147 +174,173 @@ To log in, open **[bits-console.web.cern.ch](https://bits-console.web.cern.ch)**
 
 The **Packages** page lists the packages of the community's recipe repositories, with their version, build status and CVMFS publication status. Click **Build & Publish** on a package to open the Build dialog, choose the platform and defaults, and click **🔨 Trigger Build**. It is the dialog's one build button, and only the community's admins and bits admins can use it: for anyone else the backend refuses the build (403, "not an admin for community").
 
-By default a build goes to the binary store only, where others reuse it at once. Tick **Publish to CVMFS** to publish it too. It is published under the community's `cvmfs_prefix` (e.g. `/cvmfs/bits.cern.ch/lcg`), at the path its defaults' CVMFS templates give; the dialog shows it as *CVMFS target path*. There is no personal area. A successful build can also be published later, without rebuilding, with **⤴ CVMFS…** on the Builds page. Such a build is what the slots below call a Production build.
+By default a build goes to the binary store only, where others reuse it at once. Tick **Publish to CVMFS** to publish it too. It is published under the community's `cvmfs_prefix` (e.g. `/cvmfs/bits.cern.ch/lcg`), at the path its defaults' CVMFS templates give; the dialog shows it as *CVMFS target path*. There is no personal area. A successful build can also be published later, without rebuilding, with **⤴ CVMFS…** on the Builds page. Such a build is what the jobs below call a Production build.
 
 ### Step 3 — Monitor progress
 
-The **Builds** page in bits-console lists the pipelines and updates them every 8 seconds while builds run (every 30 seconds otherwise). A build's log opens with **Logs** and is reloaded with **↻ Refresh**. A build that published carries the tag *on CVMFS* there (with *copy path*), once the stratum-0 transaction is published. Published builds become available experiment-wide — to all developers' `bits enter` sessions, to batch grid jobs at WLCG sites, and to downstream CI pipelines. Stratum-1 replicas propagate the change automatically.
+The **Builds** page in bits-console lists the builds and updates them every 8 seconds while builds run (every 30 seconds otherwise). A build's log opens with **Logs** and is reloaded with **↻ Refresh**. A build that published carries the tag *on CVMFS* there (with *copy path*), once the stratum-0 transaction is published. Published builds become available experiment-wide — to all developers' `bits enter` sessions, to batch grid jobs at WLCG sites, and to downstream CI pipelines. Stratum-1 replicas propagate the change automatically.
 
 ### Step 4 — Schedule nightly builds
 
-To define a schedule, make a **slot**: a build defined once, run by the
-orchestrator without anyone clicking, and approved in advance. Slots are on the
-console's **Schedules** tab, which only the community's admins see; they make,
-change and approve them (a certifying slot: admins of every group it certifies
+To build without anyone clicking, make a **job**: a build defined once (what it
+builds) and run by its **schedules** (when), approved in advance. Jobs are on
+the console's **Jobs** tab, which only the community's admins see; they make,
+change and approve them (a certifying job: admins of every group it certifies
 for). Everyone signed in sees the results on the **Nightlies** and **CI builds**
-pages. A slot has three scenarios, each on or off:
+pages, and the jobs in the phone app. A job has any number of schedules (8 at
+most), each of one kind and turned on or off on its own:
 
-- **Nightly**: it builds on given days at a given time (this step); with
-  *Publish to CVMFS* it publishes by its templates, `{day}` being the night's weekday.
-- **On each commit**: a new commit to a branch it follows builds it (CI, Step 5).
+- **nightly**: it builds on given days at a given time (this step); with
+  *Its nightlies publish to CVMFS* it publishes by its templates, `{day}` being
+  the night's weekday.
+- **on commits**: a new commit to a branch it follows builds it (CI, Step 5).
   A commit never publishes.
-- **Publish to the final destination**: it builds and publishes where a
-  Production build goes, without `{day}`: at its own days and time, or by
-  **⇪ Publish now** (Step 6).
+- **publish**: it builds and publishes where a Production build goes, without
+  `{day}`, on given days at a given time; **⇪ Publish now** does it at once
+  (Step 6).
+
+What a job builds:
 
 | Field | What it sets |
 |-------|--------------|
 | Package, Version | What is built (a blank version: the recipe's). |
 | Defaults chain | How it is built and **where its builds go**. With stacks.bits' `dev3`, builds go to `…/nightlies/dev3/{day}/…`; the orchestrator gives each build its night's weekday as `{day}`, so a build that starts after midnight still lands in its night's directory. Blank: `release`. |
 | Variants | Defaults chains put before it, one a line: `gcc15::opt` and `clang::opt` with `dev3` build `gcc15::opt::dev3` and `clang::opt::dev3`. |
-| Platforms | Each platform × each variant is one build of the night, a *cell* (64 at most). |
-| Variables, Extra recipe repositories, Extra build arguments, Jobs | As in the Build dialog: `--set` (e.g. `release=LCG_110`), more recipe repositories, more `bits build` options (not `--defaults`), `-j`. |
-| Nightly: Days, Time, Publish to CVMFS | Whether and when its nightly runs, in the instance's time zone (shown beside the time), and whether it publishes. |
-| On each commit, Branches | Whether a commit to the branches it follows builds it: Step 5. |
-| Publish to the final destination, its days and time | Publishing where a Production build goes: Step 6. |
-| Create release view, Certify, Groups it certifies and publishes for | What a publishing build adds, and whether it certifies. |
+| Platforms | Each platform × each variant is one build of a night, a *cell* (64 at most). |
+| Variables, Extra recipe repositories, Extra build arguments, CPUs per build | As in the Build dialog: `--set` (e.g. `release=LCG_110`), more recipe repositories, more `bits build` options (not `--defaults`), `-j`. |
+| Its nightlies publish to CVMFS | Whether its nightly builds are published by the templates, `{day}` included. |
+| Publishes to the final destination, Create release view | Whether it publishes there (its publish schedules fire only then: Step 6), and what a publishing build adds. |
+| Certify, Groups it certifies and publishes for | Whether its builds are certified, and for whom. |
 
 To set one up:
 
-1. On **Schedules**, click **+ New slot**, fill it in and **Save**. Or set up a
-   build in the Build dialog (package, platforms, defaults) and click
-   **💾 Save as pipeline**: a full platforms × defaults matrix (2 to 16 chains)
-   becomes one slot with the chains as its variants, any other one slot per
-   chain. It is saved paused, every day at 02:00, without variables or followed
-   branches: **Edit** it first.
-2. If it certifies or publishes to the final destination, click **Approve**, then
+1. On **Jobs**, click **+ New job**, fill it in and **Save**. Or set up a build
+   in the Build dialog (package, platforms, defaults) and click
+   **💾 Save as job**: a full platforms × defaults matrix (2 to 16 chains)
+   becomes one job with the chains as its variants, any other one job per
+   chain. A package's details have **📅 New job** too. A new job has no
+   schedule.
+2. Open the job (its name) and add its schedules: **+ Nightly** (days and a
+   time, in the instance's time zone, shown beside it), **+ On commits** (Step 5)
+   or **+ Publish** (Step 6). Each has **Turn off**/**Turn on**, **Edit** and
+   **✕**; a new time fires nothing that went by.
+3. If it certifies or publishes to the final destination, click **Approve**, then
    **Use your passkey**. The approval covers 30 nights of every cell, but 100
-   builds at most (fewer nights for a slot of more than 3 cells), or 30 days,
+   builds at most (fewer nights for a job of more than 3 cells), or 30 days,
    whichever ends first; **▶ Run now** uses it up too. A night it cannot cover
-   whole, and a slot without one, builds but certifies nothing (nor publishes to
-   the final destination). Each build that publishes uses one too. A change of what it builds or where, or
-   publishing turned on, needs a new approval; a new time, days or followed
-   branches do not.
-3. **Resume** a slot saved paused.
+   whole, and a job without one, builds but certifies nothing (nor publishes to
+   the final destination). Each build that publishes uses one too. A change of
+   what it builds or where, or publishing turned on, needs a new approval; a
+   schedule added, changed or turned off does not.
 
 At its time the orchestrator queues a build per cell, and they start as build
 hosts become free. A night missed by less than 6 hours still runs; a cell whose
 last build still runs skips the night; a build that finds no free host for 12
 hours is not run. **▶ Run now** builds every cell not still running, as
-today's night; **Pause**, **Edit** and **✕** (delete) do what they say.
+today's night; **Pause** stops all of the job's schedules until **Resume**,
+and **✕** deletes it with its schedules; **Edit…** in the open job changes what
+it builds.
 
 Each night's results are in the nightly matrix, on the console's **Nightlies**
 page (14 nights; a build opens its log) and the phone app's **Nightlies** tab
-(7): a row per slot, a cell per platform, variant and night (queued, running,
-passed, failed and where, or not run and why). A slot's page in the app has
-**Run again** for the failed cells of its last night.
+(7): a row per job, a cell per platform, variant and night (queued, running,
+passed, failed and where, or not run and why). A job's page in the app lists
+its schedules, has **Run again** for the failed cells of its last night, and
+lets its admins change a schedule's time, days or on/off, and its platforms.
 
 ### Step 5 — Build on each push (CI)
 
-A slot can also build whenever a branch it follows gets a new commit: set its
-**On each commit** to *builds* and, in **Branches**, list up to 8 `https://host/path.git@branch` entries,
-separated by `;`: the recipe repository at its release branch, and the sources of
-packages built from git, e.g. `https://github.com/root-project/root.git@master`.
-The list only decides *when* the slot builds: the build takes its recipes and
+A job can also build whenever a branch it follows gets a new commit: give it an
+**on commits** schedule (**+ On commits**) and list up to 8
+`https://host/path.git@branch` entries, separated by `;`: the recipe repository
+at its release branch, and the sources of packages built from git, e.g.
+`https://github.com/root-project/root.git@master`.
+The list only decides *when* the job builds: the build takes its recipes and
 versions as a nightly does, so following a source branch helps only when the
-slot's recipes build that branch (as dev3 builds ROOT `master`).
-*Follow its recipe repositories* replaces the list with the community's recipe
-repository at the branch the slot's `release` variable names (else `main`), and
+job's recipes build that branch (as dev3 builds ROOT `master`).
+*Follow its recipe repositories* fills the list with the community's recipe
+repository at the branch the job's `release` variable names (else `main`), and
 those of its extra recipe repositories that name a branch.
 
 - The orchestrator reads each branch's head every 2 minutes: no webhook and no
   token in the repository. Only public repositories can be followed.
-- A branch just added is not built; its next commit is. A paused slot follows
-  nothing, and after **Resume** the heads it finds count as just added.
+- A branch just added is not built; its next commit is. A schedule turned off,
+  or a paused job, follows nothing, and after **Turn on** or **Resume** the heads
+  it finds count as just added.
 - Pushes come in bursts, so it waits until the branches have not moved for
   5 minutes (30 minutes at most after the first new commit), then builds every
-  cell of the slot once for the burst.
-- A slot runs one CI build at a time. Commits pushed meanwhile are built
+  cell of the job once for the burst.
+- A job runs one CI build at a time. Commits pushed meanwhile are built
   together when it ends, and nothing is cancelled. Nightlies and CI builds do
   not wait for each other.
 - A CI build goes to the binary store only: it is never certified nor published
   to CVMFS. It shows whether the branches build. To publish the latest version, see Step 6.
 - Each build fetches its recipes and sources when it starts, so it may hold
   commits newer than the heads recorded when it fired. A commit that changes no package's hash still makes a short
-  pipeline, which finds everything built.
+  build, which finds everything built.
 
-The Schedules tab shows each followed branch's head, marked *new: builds soon*
+The schedule shows each followed branch's head, marked *new: builds soon*
 until it is built. CI builds have a matrix of their own, apart from the
-nightlies: the console's **CI builds** page shows each such slot's latest 10, a
+nightlies: the console's **CI builds** page shows each such job's latest 10, a
 column per build with the heads when it fired and a row per cell, and the phone
 app's **CI** tab the same, its latest 7.
 
 ### Step 6 — Publish the latest version to its final destination
 
-A slot with **Publish to the final destination** on builds what its nightly
-builds and publishes it where a Production build of the Build dialog goes: its
-defaults' CVMFS templates without `{day}` (the build gets `--day=`). Use it to
-keep a package's latest version published in place, e.g. bits itself, which
-the CVMFS entry point runs from `/cvmfs/bits.cern.ch/bits/views/current/<arch>`.
+A job that *Publishes to the final destination* can have **publish** schedules:
+they build what its nightly builds and publish it where a Production build of
+the Build dialog goes: its defaults' CVMFS templates without `{day}` (the build
+gets `--day=`). Use it to keep a package's latest version published in place,
+e.g. bits itself, which the CVMFS entry point runs from
+`/cvmfs/bits.cern.ch/bits/views/current/<arch>`.
 
-- It fires at its own days and time if any are chosen, and by **⇪ Publish now**
-  on its row. A commit does not trigger it, so a push is not published the
-  moment it lands; what is published is what the branches hold when it fires.
-- It publishes only under the slot's standing approval in force when it fires
-  (Step 4, item 2), for the slot's groups, and each build that publishes takes
+- A publish schedule fires on its days at its time, and **⇪ Publish now** on
+  the job's row fires one at once. A commit does not trigger it, so a push is
+  not published the moment it lands; what is published is what the branches
+  hold when it fires.
+- It publishes only under the job's standing approval in force when it fires
+  (Step 4, item 3), for the job's groups, and each build that publishes takes
   one of its runs; without one its builds go to the store only, marked *built,
   not published: no standing approval* (or *... the standing approval has N runs
   left*). After approving, use **⇪ Publish now** or wait for its time.
-- *Create release view* makes every build the slot publishes (here, and its
-  nightly with *Publish to CVMFS*) publish the release view too, as the Build
-  dialog's option does. The merged view at a fixed path (bits' `views/current`) is
-  replaced by one that differs when the prepub node runs with
-  `replace_on_conflict`; release views are never replaced. The community's
-  `replace_on_conflict` (or the slot's *Replace a package at the same path*)
+- *Create release view* makes every build the job publishes (here, and its
+  nightly with *Its nightlies publish to CVMFS*) publish the release view too,
+  as the Build dialog's option does. The merged view at a fixed path (bits'
+  `views/current`) is replaced by one that differs when the prepub node runs
+  with `replace_on_conflict`; release views are never replaced. The community's
+  `replace_on_conflict` (or the job's *Replace a package at the same path*)
   decides the same for packages.
 - An unchanged build has the same hash, so publishing it again changes nothing.
   Publishing runs, nightlies and CI builds do not wait for each other.
 - Its runs are on the console's **CI builds** page, under *Publishing to the
   final destination*, with what fired each (its time, Publish now).
 
-For bits, in the **Bits** community: a slot for `bits` on `x86_64-el8` and
-`aarch64-el9`, Nightly off, On each commit *builds* with the branches
-`https://github.com/bitsorg/bits.git@main;https://github.com/bitsorg/bits.bits.git@main`,
-Publish to the final destination on, every day at a time of your choice (and
-**⇪ Publish now** after a release), Create release view on, then Approve.
+For bits, in the **Bits** community: a job for `bits` on `x86_64-el8` and
+`aarch64-el9` that *Publishes to the final destination*, with *Create release
+view*; an **on commits** schedule with the branches
+`https://github.com/bitsorg/bits.git@main;https://github.com/bitsorg/bits.bits.git@main`
+and a **publish** schedule every day at a time of your choice (and
+**⇪ Publish now** after a release), then Approve.
 
-**For operators:** slots need the orchestrator's build queue
+### Step 7 — Run several communities' jobs as one pipeline
+
+A stack built on another, such as Key4hep on LCG, can be built as one
+**pipeline** on the console's **Pipelines** page, which only bits admins see.
+A pipeline's steps build its own copies of communities' jobs, platform by
+platform, each step after the steps it names have succeeded, published to the
+store or reached CVMFS on the same platform, so a failure stops only that
+platform. It has nightly and on-commit schedules of its own, each starting a
+*test* run (store only) or a *release* run (its jobs publish under their
+standing approvals, built from tags), and its runs can be retried by platform.
+See *Pipelines* in the bits-console README.
+
+**For operators:** jobs and pipelines need the orchestrator's build queue
 (`BITS_ORCH_QUEUE=1`). The instance's time zone is the site setting
 `console.time_zone`; `BITS_ORCH_WATCH_S` (120 s, at least 30) sets how often
 heads are read, and the worker must reach the repositories' hosts over HTTPS.
-See *Nightly schedules* and *Commit CI* in `console-backend/README.md`.
+See *Jobs and their schedules* and *Commit CI* in `console-backend/README.md`.
 
-### Pipeline internals (for runner admins)
+### GitLab pipeline internals (for runner admins)
 
 The following is relevant to teams setting up or maintaining build runners, not to developers triggering builds through the UI.
 
@@ -359,8 +385,8 @@ bits build --docker <pkg>        open the Build dialog
 git push + recipe MR ──────────→ merge; click ────→ [Trigger Build] (admins) → <cvmfs_prefix>/…
 bits build --write-checksums
                                  Monitor: Builds page (tag: on CVMFS)
-                                 Schedules: a slot ──────────────→ nightlies/<day>/…
-git push (a followed branch) ──→ the slot's CI build ─→ store only
+                                 Jobs: a nightly schedule ────────→ nightlies/<day>/…
+git push (a followed branch) ──→ the job's CI build ──→ store only
 
 bits verify --from-manifest …                                            ← confirm ✓
 ```
@@ -371,7 +397,7 @@ bits verify --from-manifest …                                            ← c
 
 | Topic | Location |
 |-------|----------|
-| Nightly slots and CI builds (the orchestrator) | `console-backend/README.md`: *Nightly schedules*, *Commit CI* |
+| Jobs, their schedules and CI builds (the orchestrator) | `console-backend/README.md`: *Jobs and their schedules*, *Commit CI* |
 | Full command reference (`bits build`, `bits status`, `bits verify`, …) | [REFERENCE.md §16](REFERENCE.md#16-command-line-reference) |
 | Docker builds | [REFERENCE.md §22](REFERENCE.md#22-docker-support) |
 | Remote binary store backends (S3, HTTP, rsync) | [REFERENCE.md §21](REFERENCE.md#21-remote-binary-store-backends) |
