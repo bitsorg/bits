@@ -1,6 +1,9 @@
 Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[Feature]**, **[Fix]**, **[Improvement]**, **[Change]**.
 
 ---
+# Unreleased
+- **[Change]** bits-console backend: a community's nightly slots are **jobs** (what is built) with **schedules** (when: `nightly` at its days and time, `ci` on each commit to the branches it follows, `publish` to the final destination), any number of each kind (8 a job), each on or off on its own; migrations 49 to 53 turn every slot and its fields into a job and its schedules, keeping its runs, heads and approvals. `/ops/jobs` and `/ops/jobs/{id}/schedules` replace `/ops/schedules`, which is gone: a client of the old API (an app cached on a phone) fails until it reloads; `GET /ops/nightlies` rows carry `job` with its schedules' kinds. A job's events, standing approval and queued builds are about `job:<id>`; an approval signed as `schedule:<id>` counts until it expires. Chains (the console's *pipelines*) build their own copies of communities' jobs, take or keep what changed in the job they were copied from, and have nightly and CI schedules, each with its mode. The console's Schedules tab is now Jobs, and its Chains page Pipelines; the documentation (WORKFLOWS Phase 4, the FAQ, the glossary) and the help chat's cases follow.
+
 # 0.8.2 — 2026-12-12
 
 An interim release of `dev`: bits' documentation checked statement by statement against the code and corrected (issue #180), the bugs that check found fixed (#181), hardening of recipe includes, git sources, the rsync store and signed manifests, and a preview of chains in the console backend. Package hashes do not change, except for a repository provider named by a tag (hashed by its commit) and recipes that add an inline checksum to a patch.
