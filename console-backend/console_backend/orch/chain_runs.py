@@ -553,9 +553,9 @@ def _time_claim(w, now):
 
 def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=None):
   """Start each chain whose time schedule came since it last did, as by the admin who
-  set it, in its mode; one missed for longer than nightlies.GRACE_MS, or that cannot
-  start, is a chain.not_started event. Returns how many started; *starter*'s done()
-  says what was unread."""
+  set it, in its mode, once the run going on (if any) ended; one missed for longer
+  than nightlies.GRACE_MS, or that cannot start, is a chain.not_started event.
+  Returns how many started; *starter*'s done() says what was unread."""
   now, started, own = now or db.now_ms(), 0, starter is None
   starter = starter or _Starter(reader, ref, get_tag or watches.tag, get_head or watches.head)
   for w in schedules.firing(conn, ("nightly",), owner="chain"):
@@ -565,9 +565,13 @@ def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=
     at, claim = occ[-1][1], _time_claim(w, now)
     key, what = "chain:%d:%d:%d" % (ch["id"], w["id"], at), {"trigger": "time", "mode": w["mode"], "at_ms": at}
     if now - at > nightlies.GRACE_MS:
-      _not_started(conn, ch, claim, key, what, "not started in time: the orchestrator was not running, or the"
-                                               " console's configuration or the tags could not be read", now)
-    elif starter.start(conn, ch, w["set_by"], claim, key, what, now):
+      busy = running(conn, ch["id"])
+      _not_started(conn, ch, claim, key, what, "not started in time: run %d of it went on" % busy if busy else
+                   "not started in time: the orchestrator was not running, or the console's configuration or the"
+                   " tags could not be read", now)
+    elif running(conn, ch["id"]):
+      continue                                     # after the run going on: a release's tags read then
+    elif starter.start(conn, ch, w["set_by"], claim, key, what, now, wait_busy=True):
       started += 1
   if own:
     starter.done()

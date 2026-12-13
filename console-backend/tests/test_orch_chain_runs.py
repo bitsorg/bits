@@ -1191,13 +1191,37 @@ class FireTest(unittest.TestCase):
     self.assertEqual(chain_runs.timed(self.conn, self.reader, "main", zurich, now=spring + 3600 * 1000 - 1), 0)
     self.assertEqual(chain_runs.timed(self.conn, self.reader, "main", zurich, now=spring + 3600 * 1000), 1)
 
-  def test_a_chain_still_running_is_not_started_again(self):
+  def test_a_time_waits_for_the_run_going_on(self):
     cid = self._timed()
     run = chain_runs.start(self.conn, cid, "carol")
-    self.assertEqual(self._time(), 0)
-    self.assertEqual(self._not_started(), ["run %d of this chain is still running" % run["id"]])
-    self.assertEqual(self._time(), 0)                                    # not tried again
-    self.assertEqual(len(self._not_started()), 1)
+    self.assertEqual((self._time(), self._not_started()), (0, []))      # it waits
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET state = 'finished' WHERE id = ?", (run["id"],))
+    self.assertEqual(self._time(), 1)                                   # then starts
+    self.assertEqual(self._time(), 0)                                   # once
+
+  def test_a_release_time_waiting_reads_no_tags(self):
+    cid = self._timed(mode="release")
+    chain_runs.start(self.conn, cid, "carol")
+    self.assertEqual((self._time(get_tag=lambda u, n: 1 / 0, get_head=lambda u, n: 1 / 0), self._not_started()),
+                     (0, []))                                           # nothing read while it waits
+
+  def test_two_times_at_once(self):
+    cid = self._timed()                                                 # a test nightly at 11:30, and another
+    chains.add_schedule(self.conn, cid, schedules.check({"kind": "nightly", "days": schedules.EVERY_DAY,
+                                                         "time": "11:30", "mode": "test"}, "chain"), "erin")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE chain_id = ?", (NOW - 3600 * 1000, cid))
+    self.assertEqual((self._time(), self._not_started()), (1, []))      # one starts, the other waits for it
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET state = 'finished' WHERE chain_id = ?", (cid,))
+    self.assertEqual((self._time(), self._time()), (1, 0))             # then the other, once
+
+  def test_a_run_going_on_past_the_grace(self):
+    cid = self._timed()
+    run = chain_runs.start(self.conn, cid, "carol")
+    self.assertEqual(self._time(now=NOW + nightlies.GRACE_MS + 3600 * 1000), 0)
+    self.assertEqual(self._not_started(), ["not started in time: run %d of it went on" % run["id"]])
 
   def test_a_time_missed_too_long_ago(self):
     self._timed(last=NOW - 20 * 3600 * 1000, time="04:00")                # 8 hours ago
@@ -1336,10 +1360,10 @@ class FireTest(unittest.TestCase):
   def test_a_time_that_could_not_start_is_a_failure(self):
     cid = self._timed()
     chain_runs.start(self.conn, cid, "carol")
-    self._time()
+    self._time(now=NOW + nightlies.GRACE_MS + 3600 * 1000)              # its run went on past the grace
     f = self._failures()
     self.assertEqual((len(f), f[0]["package"], f[0]["failure_reason"]), (1, "chain Nightly", "chain:not_started"))
-    self.assertIn("not started by time (test): run", f[0]["excerpt"])
+    self.assertIn("not started by time (test): not started in time: run", f[0]["excerpt"])
 
   LCG_BITS = "https://github.com/bitsorg/lcg.bits"
   FOLLOWED = "SELECT %s FROM schedule_watches w JOIN schedules s ON s.id = w.schedule_id WHERE s.chain_id IS NOT NULL"
