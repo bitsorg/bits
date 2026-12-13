@@ -289,9 +289,12 @@ def get(conn, rid):
   rows = []
   for s in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ?", (r["id"],)).fetchall():
     pid = _pipeline_of(conn, s)
+    q = conn.execute("SELECT q.host, q.prefer_host FROM schedule_runs r JOIN build_queue q ON q.id = r.queue_entry"
+                     " WHERE r.id = ?", (s["schedule_run_id"] or 0,)).fetchone()
     rows.append(dict(s, cell=jobs.cell_key(s["platform"], s["variant"]), drift=json.loads(s["drift"] or "null"),
                      build_id=s["build_id"] or _build_of(conn, s), pipeline_id=pid or None,
-                     failures=failures_of(conn, s, pid)))
+                     failures=failures_of(conn, s, pid), host=q["host"] if q else "",
+                     prefer_host=q["prefer_host"] if q else ""))
   rows.sort(key=lambda s: (order[s["step"]], s["cell"], s["attempt"]))
   return dict(r, overwrite=bool(r["overwrite"]), steps=rows, for_communities=chains.communities(conn, v["steps"]))
 
@@ -678,6 +681,18 @@ def _why_not(run, s, row):
   return ""
 
 
+def _host_above(conn, latest, after, platform, variant):
+  """The build host of the step before this cell (of *after*) whose build finished last, or ''."""
+  best = None
+  for a in after:
+    b = _above(latest, a["step"], platform, variant)
+    q = b and conn.execute("SELECT q.host, r.updated_ms FROM schedule_runs r JOIN build_queue q ON q.id = r.queue_entry"
+                           " WHERE r.id = ?", (b["schedule_run_id"] or 0,)).fetchone()
+    if q and q["host"] and (best is None or q["updated_ms"] > best["updated_ms"]):
+      best = q
+  return best["host"] if best else ""
+
+
 def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
   with db.transaction(conn):
     run = conn.execute("SELECT * FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone()
@@ -698,12 +713,16 @@ def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
     if not rows:
       return 0
     night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
+    after = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}[name]["after"]
+    latest = _latest(conn, rid)
     nightlies.fire_night(
         conn, dict(s, replace_on_conflict="true") if run["overwrite"] else s, night,
         [(r["platform"], r["variant"]) for r in rows], cfg, ref,
         "chain %d run %d: %s" % (run["chain_id"], rid, name), now,
         fired_by="chain", trigger=run["mode"], by=", ".join(sorted({r["requested_by"] or run["started_by"]
-                                                                     for r in rows})))
+                                                                     for r in rows})),
+        hosts={jobs.cell_key(r["platform"], r["variant"]): _host_above(conn, latest, after, r["platform"], r["variant"])
+               for r in rows})
     cells = []
     for r in rows:
       sr = conn.execute("SELECT id, state, reason FROM schedule_runs WHERE job_id = ? AND night = ? AND"

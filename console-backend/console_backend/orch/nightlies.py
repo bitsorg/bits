@@ -237,7 +237,7 @@ def _certifier(conn, s, n):
 
 
 def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", commits="", trigger="",
-               by="", schedule_id=None):
+               by="", schedule_id=None, hosts=None):
   """Within the caller's transaction: queue *night*'s builds of *cells*
   [(platform, variant)] (a cell still waiting or building skips it, one that
   cannot be built is not run). *fired_by*: time, manual, commit, publish or chain; a
@@ -245,7 +245,8 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
   or manual) publishes to the final destination under the standing
   approval, a chain step as one of them (*trigger*: test or release);
   *commits*: the heads when it fired, JSON; *by*: who asked (Run now); *schedule_id*:
-  the schedule that fired it. Returns the runs' states by cell_key."""
+  the schedule that fired it; *hosts*: {cell_key: the host its build prefers}. Returns the
+  runs' states by cell_key."""
   note = ""
   publishing = fired_by == "publish" or (fired_by == "chain" and trigger == "release")
   if fired_by == "commit" or (fired_by == "chain" and not publishing):
@@ -288,7 +289,8 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
                              else "")
   if go:
     builds = [("%s%s (%s)" % (s["package"], " " + s["version"] if s["version"] else "", ", ".join(filter(None, c))),
-               variables(s, c[0], cfg, certifier, night, c[1], final=publishing)) for c, _a in go]
+               variables(s, c[0], cfg, certifier, night, c[1], final=publishing), None,
+               (hosts or {}).get(jobs.cell_key(*c), "")) for c, _a in go]
     batch, ids = build_queue.add_in(conn, s["community"], jobs.subject(s["id"]), ref, builds,
                                     events.WORKER, batch="%s:%s:%s" % (jobs.subject(s["id"]), night,
                                                                        secrets.token_hex(4)))

@@ -335,7 +335,9 @@ platform, each step after the steps it names have succeeded, published to the
 store or reached CVMFS on the same platform, so a failure stops only that
 platform. A step follows the cell above it with the same variant or else with
 the same compiler and build type, as across communities: LHCb's
-`lhcb::gcc14::opt` after LCG's `gcc14::opt`, on the same platform. It has
+`lhcb::gcc14::opt` after LCG's `gcc14::opt`, on the same platform. A step's
+build goes to the build host of the step before it, to reuse what that build
+left there; after an hour with that host offline, to any host. It has
 nightly and on-commit schedules of its own, each starting a
 *test* run (store only) or a *release* run (its jobs publish under their
 standing approvals, built from tags), and its runs can be retried by platform.

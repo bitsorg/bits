@@ -224,6 +224,78 @@ class QueueTest(_Queue):
         self.assertEqual([s[1:3] for s in self._states()],
                          [("dispatched", "bits"), ("queued", ""), ("dispatched", "pc")])
 
+    def _prefer(self, pkg, host):
+        return bq.add(self.conn, "lcg", "alice", "main", [_build(pkg=pkg) + (None, host)])[1][0]
+
+    def test_a_build_preferring_a_host_waits_for_it_while_it_is_online(self):
+        self._prefer("A", "pc")
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertEqual(self._states()[0][1:3], ("dispatched", "pc"))      # bits was free too
+        b = self._prefer("B", "pc")
+        self._queue(_build(pkg="C"))
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertEqual([s[1:3] for s in self._states()[1:]], [("queued", ""), ("dispatched", "bits")])
+        self.assertEqual(bq.get(self.conn, b)["reason"], "waits for host pc (busy)")
+        self._pipeline(102, outcome="success")                              # bits free: B still waits
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 0)
+        self.forge.runners[1]["status"] = "offline"                         # pc away
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 0)
+        self.assertEqual(bq.get(self.conn, b)["reason"], "waits for host pc (offline)")
+        with db.transaction(self.conn):                                     # an hour since
+            self.conn.execute("UPDATE build_queue SET host_missing_ms = host_missing_ms - ? WHERE id = ?",
+                              (bq.HOST_GONE_MS + 1, b))
+        with self.assertLogs("bits_orchestrator.queue", "INFO") as log:
+            self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertIn("host pc away, any of bits-build-x86_64 from now", log.output[0])
+        r = bq.get(self.conn, b)
+        self.assertEqual((r["state"], r["host"], r["prefer_host"]), ("dispatched", "bits", ""))
+        self.assertEqual(bq.public(r)["prefer_host"], "")
+
+    def test_other_builds_leave_a_preferred_host_to_the_build_waiting_for_it(self):
+        self._queue(_build("bits-host-bits", pkg="A"), _build("bits-host-pc", pkg="X"))
+        bq.dispatch(self.conn, self.forge, self.hosts)                      # A on bits, X on pc
+        c, = self._queue(_build(pkg="C"))                                   # older: before B in turn
+        b = self._prefer("B", "bits")
+        self._pipeline(101, outcome="success")                              # A done: bits free
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertEqual((bq.get(self.conn, b)["host"], bq.get(self.conn, c)["state"]), ("bits", "queued"))
+        self._pipeline(102, outcome="success")                              # pc free: C takes it
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertEqual(bq.get(self.conn, c)["host"], "pc")
+
+    def test_no_host_of_its_arch_after_waiting_for_its_host_starts_a_wait_of_its_own(self):
+        b = self._prefer("B", "pc")
+        self.forge.runners[1]["status"] = "offline"
+        bq.dispatch(self.conn, self.forge, self.hosts)
+        with db.transaction(self.conn):                                     # 59 minutes waiting for pc
+            self.conn.execute("UPDATE build_queue SET host_missing_ms = host_missing_ms - ?", (bq.HOST_GONE_MS - 60000,))
+        arm, t = [h for h in self.hosts if h["name"] == "arm"], db.now_ms()   # no x86_64 host at all
+        bq.dispatch(self.conn, self.forge, arm)
+        bq.dispatch(self.conn, self.forge, arm)
+        r = bq.get(self.conn, b)
+        self.assertEqual(r["state"], "queued")                              # not refused a minute later
+        self.assertIn("no build host of architecture x86_64", r["reason"])
+        self.assertGreaterEqual(r["host_missing_ms"], t)
+
+    def test_a_paused_preferred_host(self):
+        b = self._prefer("B", "pc")
+        self.forge.runners[1]["paused"] = True
+        bq.dispatch(self.conn, self.forge, self.hosts)
+        self.assertEqual(bq.get(self.conn, b)["reason"], "waits for host pc (paused)")
+
+    def test_a_preferred_host_back_online_or_of_another_arch(self):
+        b = self._prefer("B", "pc")
+        self.forge.runners[1]["status"] = "offline"
+        bq.dispatch(self.conn, self.forge, self.hosts)                      # bits is free: B waits
+        self.assertEqual(self._states()[0][1], "queued")
+        self.forge.runners[1]["status"] = "online"
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        r = bq.get(self.conn, b)
+        self.assertEqual((r["host"], r["host_missing_ms"], r["reason"]), ("pc", 0, ""))
+        self._prefer("D", "arm")                                            # arm builds no x86_64: any
+        self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertEqual(self._states()[1][2], "bits")
+
     def test_a_pipeline_waiting_for_a_runner_keeps_a_host_free(self):
         self._pipeline(1, tag="bits-build-x86_64")          # it will take bits or pc
         self._queue(_build("bits-host-bits", pkg="A"), _build("bits-host-pc", pkg="B"))

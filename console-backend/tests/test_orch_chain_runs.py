@@ -590,6 +590,33 @@ class FireTest(unittest.TestCase):
     self.assertEqual(self._lane_rows(run)["lhcb", "x86_64-el9 lhcb::gcc14::opt"]["drift"],
                      {"against": {"lcg": "lcg-opt"}, "count": 0, "packages": []})
 
+  def _ran_on(self, srid, host, ms):
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE build_queue SET host = ?, state = 'dispatched' WHERE id ="
+                        " (SELECT queue_entry FROM schedule_runs WHERE id = ?)", (host, srid))
+      self.conn.execute("UPDATE schedule_runs SET state = 'passed', updated_ms = ? WHERE id = ?", (ms, srid))
+
+  def test_a_step_prefers_the_host_of_the_step_before_it_that_finished_last(self):
+    ship = self._schedule("SHiP", "ship")
+    self.reader.files["communities/SHiP/ui-config.yaml"] = COMMUNITY.replace("LCG", "SHiP")
+    cid = self._made(chains.create(self.conn, "Two before", [
+        {"name": "lcg", "job": self.src["lcg"]},
+        {"name": "k4h", "job": self.src["k4h"], "after": [{"step": "lcg", "when": "succeeded"}]},
+        {"name": "ship", "job": ship, "after": [{"step": "lcg", "when": "succeeded"},
+                                                {"step": "k4h", "when": "succeeded"}]}], "carol")["id"])
+    run = chain_runs.start(self.conn, cid, "carol")
+    self._step()
+    self._ran_on(self._run_of(run, "lcg", "x86_64-el9"), "h1", NOW - 2000)
+    self._step()
+    k4h = self._run_of(run, "k4h", "x86_64-el9")
+    self.assertEqual(self.conn.execute("SELECT prefer_host FROM build_queue WHERE id = (SELECT queue_entry FROM"
+                                       " schedule_runs WHERE id = ?)", (k4h,)).fetchone()[0], "h1")
+    self._ran_on(k4h, "h2", NOW - 3000)                       # finished before lcg
+    self._step()
+    rows = {(r["step"], r["platform"]): r for r in chain_runs.get(self.conn, run["id"])["steps"]}
+    self.assertEqual((rows["ship", "x86_64-el9"]["prefer_host"], rows["k4h", "x86_64-el9"]["host"]), ("h1", "h2"))
+    self.assertEqual(rows["lcg", "aarch64-el9"]["prefer_host"], "")          # nothing before it
+
   def test_states_follow_the_schedule_runs(self):
     run = self._chain()
     self._step()

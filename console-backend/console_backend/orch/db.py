@@ -1047,6 +1047,11 @@ MIGRATIONS = [
     [
         lambda conn: _steps_name_jobs(conn),
     ],
+    # 54: the host a queued build waits for while it is online (a pipeline step: that of
+    # the step it builds on), else any of its architecture (build_queue.dispatch).
+    [
+        "ALTER TABLE build_queue ADD COLUMN prefer_host TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 

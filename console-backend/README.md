@@ -164,8 +164,14 @@ gave are kept. A build whose host or architecture is not among them waits an hou
 the hour again), then is refused. A build pinned to
 a host (`BITS_RUNNER_TAG=bits-host-<name>`) waits for it; one routed by
 architecture (`bits-build-<arch>`) takes the first free host of that arch and is
-pinned to it. A host is busy while a build pipeline runs on it, the queue's or
-not, and takes nothing while GitLab does not see its runner online (switched off,
+pinned to it, unless it prefers a host of that arch (`prefer_host`, migration 54: a
+pipeline step, the host of the step before it on that cell whose build finished last,
+for the packages left in its work directory). Such a build waits for that host while
+it is online, however busy (other builds leave it to it), and once the host has been
+offline, paused or gone for an hour it takes any; its reason says what it waits for,
+and `GET /ops/queue` shows `prefer_host`. A step after one *published* waits for
+that build to end on the host. A host is busy while a build pipeline runs on it,
+the queue's or not, and takes nothing while GitLab does not see its runner online (switched off,
 asleep, paused: `GET /projects/:id/runners`, which needs the worker's token to be
 a Maintainer's; without it every host counts as online): its builds wait in the
 queue, as long as it takes, not in GitLab, which drops a job no runner can take
@@ -537,7 +543,9 @@ for overall admins, who also approve its jobs; a step names its job as `job` (mi
 A step's cell builds after the cell it builds on in the steps it names: the same cell,
 or the one on its platform with its variant's compiler and build type (`chains.under`:
 `lhcb::gcc14::opt` after `gcc14::opt`); a check refuses a cell with none, or several
-and not the same cell. A retry of a cell retries the cells in its lane.
+and not the same cell. A retry of a cell retries the cells in its lane. A step's build
+prefers the host the step before it built on (the build queue's `prefer_host`), a
+retry too; a run's rows show `host` and `prefer_host`.
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the
