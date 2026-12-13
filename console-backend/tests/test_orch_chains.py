@@ -8,12 +8,13 @@ import tempfile
 import unittest
 
 from console_backend.orch import approvals, chains, db, events, jobs as sch, schedules
+import job_fixture
 
 
 def _schedule(conn, community, name, platforms, variants=(), cvmfs=False):
   p = {"name": name, "package": name, "platforms": platforms, "time": "02:00",
        "variants": list(variants), "cvmfs": cvmfs}
-  return sch.create(conn, sch.check(p, community), "carol")["id"]
+  return job_fixture.create(conn, p, community, "carol")["id"]
 
 
 def own(conn, cid, sid):
@@ -175,9 +176,8 @@ class OwnJobsTest(unittest.TestCase):
   def _change(self, sid, **more):
     s = sch.get(self.conn, sid)
     p = {k: s[k] for k in ("name", "package", "platforms", "variants", "publish_path")}
-    p.update(time=s["time"] or "02:00")
     p.update(more)
-    return sch.update(self.conn, sid, sch.check(p, s["community"]), "erin", s["revision"])
+    return job_fixture.update(self.conn, sid, p, s["community"], "erin", s["revision"])
 
   def test_a_pipeline_owns_copies_of_the_community_jobs(self):
     j, src = sch.get(self.conn, self.mine), sch.get(self.conn, self.lcg)
@@ -218,8 +218,8 @@ class OwnJobsTest(unittest.TestCase):
   def test_another_copy(self):
     with self.assertRaises(sch.Invalid):                                                # one per job
       sch.copy(self.conn, self.cid, self.lcg, "carol")
-    third = sch.create(self.conn, sch.check({"name": "ship", "package": "ship", "platforms": ["el9"], "time": "02:00",
-                                             "head": True}, "ship"), "erin")["id"]      # claims the head
+    third = job_fixture.create(self.conn, {"name": "ship", "package": "ship", "platforms": ["el9"], "time": "02:00",
+                                           "head": True}, "ship", "erin")["id"]      # claims the head
     j = sch.copy(self.conn, self.cid, third, "carol")
     self.assertEqual((j["chain_id"], j["derived_from"], j["community"], j["head"], j["head_by"]),
                      (self.cid, third, "ship", False, ""))

@@ -16,6 +16,7 @@ from console_backend.orch import approvals, build_queue as bq, db, kinds, replay
 from bearer_sessions import BearerSessions
 
 import test_preapprove as tp
+import job_fixture
 
 HOSTS = [{"name": "arm", "tag": "bits-host-arm", "arch": ""},
          {"name": "bits", "tag": "bits-host-bits", "arch": "x86_64"},
@@ -176,9 +177,8 @@ class QueueTest(_Queue):
         self.assertEqual([r["id"] for r in bq.in_turn(self.conn)], [b[0], a[0], b[1], a[1], b[2]])
 
     def _chain_build(self, entry, community):
-        from console_backend.orch import jobs as sch
-        sid = sch.create(self.conn, sch.check({"name": "n%d" % entry, "package": "ROOT", "platforms": ["el9"],
-                                               "time": "02:00"}, community), "alice")["id"]
+        sid = job_fixture.create(self.conn, {"name": "n%d" % entry, "package": "ROOT", "platforms": ["el9"],
+                                             "time": "02:00"}, community, "alice")["id"]
         with db.transaction(self.conn):
             self.conn.execute("INSERT INTO schedule_runs (job_id, night, platform, attempt, state,"
                               " content_sha256, queue_entry, created_ms, updated_ms, fired_by)"

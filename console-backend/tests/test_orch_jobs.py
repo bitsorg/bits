@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Nightly schedules: what they are, when they run, and their API."""
+"""Jobs: what they build, when their schedules run, and their API."""
 
 import datetime as dt
 import json
@@ -33,47 +33,33 @@ def _ms(y, mo, d, h, mi, tz=dt.timezone.utc):
 
 
 class CheckTest(unittest.TestCase):
-    def test_a_schedule_and_its_defaults(self):
-        s = sch.check(_p(), "LCG")
-        self.assertEqual((s["community"], s["days"], s["certify_groups"], s["enabled"], s["jobs"]),
-                         ("lcg", sch.EVERY_DAY, ["lcg"], True, 0))
+    def test_a_job_and_its_defaults(self):
+        s = sch.check_job(_p(), "LCG")
+        self.assertEqual((s["community"], s["certify_groups"], s["enabled"], s["jobs"], "time" in s),
+                         ("lcg", ["lcg"], True, 0, False))
 
-    def test_the_scenarios_and_their_defaults(self):
-        s = sch.check(_p(), "LCG")
-        self.assertEqual((s["nightly"], s["on_commit"], s["publish"], s["publish_days"], s["publish_time"],
-                          s["release_view"]), (True, "", False, 0, "", False))
-        bits = sch.check(_p(nightly=False, publish=True, on_commit="build", release_view=True,
-                            watch="https://github.com/bitsorg/bits@main", publish_days=1, publish_time="05:30"), "Bits")
-        self.assertEqual((bits["on_commit"], bits["publish_days"], bits["publish_time"]), ("build", 1, "05:30"))
-        self.assertEqual(sch.check(_p(publish_days=1, publish_time="05:30"), "lcg")["publish_days"], 0)
-        for bad in (dict(nightly=False), dict(on_commit="build"),
-                    dict(on_commit="publish", publish=True, watch="https://x.org/y@main"),   # N2: retired
-                    dict(on_commit="deploy", watch="https://x.org/y@main"), dict(publish=True, publish_days=1),
-                    dict(publish=True, publish_days=128, publish_time="01:00")):
-            with self.assertRaises(sch.Invalid, msg=bad):
-                sch.check(_p(**bad), "lcg")
-        plain = sch.content_sha256(s)                 # older schedules keep their hash
-        self.assertEqual(plain, sch.content_sha256(sch.check(_p(nightly=False, on_commit="build",
-                                                                watch="https://x.org/y@main"), "lcg")))
+    def test_what_it_publishes_and_its_hash(self):
+        s = sch.check_job(_p(), "LCG")
+        self.assertEqual((s["publish"], s["release_view"], s["head"]), (False, False, False))
+        plain = sch.content_sha256(s)                 # older jobs keep their hash
         for more in (dict(publish=True), dict(release_view=True)):
-            self.assertNotEqual(plain, sch.content_sha256(sch.check(_p(**more), "lcg")), more)
-        head = sch.check(_p(head=True), "lcg")             # a claim about scans, not what is built
-        self.assertEqual((s["head"], head["head"], sch.content_sha256(head)), (False, True, plain))
+            self.assertNotEqual(plain, sch.content_sha256(sch.check_job(_p(**more), "lcg")), more)
+        head = sch.check_job(_p(head=True), "lcg")             # a claim about scans, not what is built
+        self.assertEqual((head["head"], sch.content_sha256(head)), (True, plain))
         with self.assertRaises(sch.Invalid):
-            sch.check(_p(head="yes"), "lcg")
-        self.assertEqual([w["kind"] for w in sch.flat_when(bits) if w["enabled"]], ["ci", "publish"])   # no nightly
-        self.assertEqual(schedules.next_ms({"days": bits["publish_days"], "time": bits["publish_time"]},
+            sch.check_job(_p(head="yes"), "lcg")
+        self.assertEqual(schedules.next_ms(schedules.check({"kind": "publish", "days": 1, "time": "05:30"}),
                                            _ms(2026, 11, 2, 1, 0), ZURICH), _ms(2026, 11, 2, 5, 30, ZURICH))
 
     def test_the_publish_route_and_its_defaults(self):
-        s = sch.check(_p(), "lcg")
+        s = sch.check_job(_p(), "lcg")
         self.assertEqual((s["publish_path"], s["direct_s3"]), ("", ""))
-        s = sch.check(_p(publish_path="ingest", direct_s3=False), "lcg")
+        s = sch.check_job(_p(publish_path="ingest", direct_s3=False), "lcg")
         self.assertEqual((s["publish_path"], s["direct_s3"]), ("ingest", "false"))
-        self.assertEqual(sch.check(_p(direct_s3="true"), "lcg")["direct_s3"], "true")
-        s2 = sch.check(_p(publish_path="ingest-batch", direct_s3="true"), "lcg")
+        self.assertEqual(sch.check_job(_p(direct_s3="true"), "lcg")["direct_s3"], "true")
+        s2 = sch.check_job(_p(publish_path="ingest-batch", direct_s3="true"), "lcg")
         self.assertEqual((s2["publish_path"], s2["direct_s3"]), ("ingest-batch", "true"))
-        self.assertEqual(sch.content_sha256(s), sch.content_sha256(sch.check(_p(), "lcg")))   # not in the hash
+        self.assertEqual(sch.content_sha256(s), sch.content_sha256(sch.check_job(_p(), "lcg")))   # not in the hash
         for bad in ({"publish_path": "prepub"}, {"publish_path": 1}, {"direct_s3": "yes"},
                     {"publish_path": False}, {"direct_s3": 0}, {"direct_s3": []},
                     {"publish_path": "staged", "direct_s3": True},
@@ -81,20 +67,19 @@ class CheckTest(unittest.TestCase):
                     {"replace_on_conflict": "TRUE"}, {"replace_on_conflict": []},
                     {"publish_path": "staged", "replace_on_conflict": True}):
             with self.assertRaises(sch.Invalid, msg=bad):
-                sch.check(_p(**bad), "lcg")
+                sch.check_job(_p(**bad), "lcg")
 
     def test_replacing_counts_in_the_hash_only_when_it_is_on(self):
-        plain = sch.content_sha256(sch.check(_p(), "lcg"))
-        self.assertEqual(sch.check(_p(), "lcg")["replace_on_conflict"], "")
+        plain = sch.content_sha256(sch.check_job(_p(), "lcg"))
+        self.assertEqual(sch.check_job(_p(), "lcg")["replace_on_conflict"], "")
         # ON may overwrite another build's published package: an approver must see it.
-        self.assertNotEqual(plain, sch.content_sha256(sch.check(_p(replace_on_conflict=True), "lcg")))
+        self.assertNotEqual(plain, sch.content_sha256(sch.check_job(_p(replace_on_conflict=True), "lcg")))
         # Explicitly OFF only hardens the slot, so it must not cost it its approval.
-        off = sch.check(_p(replace_on_conflict="false"), "lcg")
+        off = sch.check_job(_p(replace_on_conflict="false"), "lcg")
         self.assertEqual((off["replace_on_conflict"], sch.content_sha256(off)), ("false", plain))
 
     def test_what_is_refused(self):
         for bad in ({"package": "ROOT; rm"}, {"platforms": []}, {"platforms": ["a", "a"]},
-                    {"time": "2:00"}, {"time": "24:00"}, {"days": 0}, {"days": 128},
                     {"extra_repos": "http://x/y@main"}, {"set": {"a b": "c"}}, {"jobs": -1},
                     {"certify": "yes"}, {"extra_build_args": "--x '$(id)'"}, {"name": ""},
                     {"platforms": ["x86_64-el9\n"]}, {"set": {"k\n": "v"}}, {"set": {"k": "v\n"}},
@@ -106,7 +91,10 @@ class CheckTest(unittest.TestCase):
                     {"extra_build_args": "--day .."}, {"extra_build_args": "--docker"},
                     {"extra_build_args": "--docker-image=x"}, {"extra_build_args": "-a x"}):
             with self.assertRaises(sch.Invalid, msg=bad):
-                sch.check(_p(**bad), "lcg")
+                sch.check_job(_p(**bad), "lcg")
+        for bad in ({"time": "2:00"}, {"time": "24:00"}, {"days": 0}, {"days": 128}):
+            with self.assertRaises(sch.Invalid, msg=bad):
+                schedules.check(dict({"kind": "nightly", "days": 1, "time": "02:00"}, **bad))
 
     def _at(self, version):
         """A database of migration *version*."""
@@ -141,7 +129,8 @@ class CheckTest(unittest.TestCase):
                          " queue_entry, created_ms, updated_ms, fired_by, trigger) VALUES (?, '2026-12-01',"
                          " 'x86_64-el9', 1, 'queued', 'h', ?, 0, 0, 'publish', 'commit')", (sid, q))
         db.migrate(conn)
-        self.assertEqual((sch.get(conn, sid)["on_commit"], sch.get(conn, sid)["watch"]), ("build", "https://x.org/y@main"))
+        self.assertEqual([(w["kind"], w["watch"], w["enabled"]) for w in schedules.of_job(conn, sid) if w["kind"] == "ci"],
+                         [("ci", "https://x.org/y@main", True)])              # builds on a commit
         self.assertEqual(conn.execute("SELECT state FROM build_queue").fetchone()["state"], "canceled")
 
     def test_migration_49_makes_the_slots_jobs(self):
@@ -193,12 +182,7 @@ class CheckTest(unittest.TestCase):
                          [(ci, "s")])
         self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
         db.migrate(conn)
-        flat = lambda j: {k: sch.get(conn, j)[k] for k in ("days", "time", "nightly", "watch", "on_commit",  # noqa: E731
-                                                            "publish_days", "publish_time")}
-        self.assertEqual(flat(a), {"days": 31, "time": "03:00", "nightly": True, "watch": "https://x.org/y@main",
-                                   "on_commit": "build", "publish_days": 1, "publish_time": "05:30"})
-        self.assertEqual(flat(b), {"days": 127, "time": "02:00", "nightly": False, "watch": "https://x.org/z@dev",
-                                   "on_commit": "", "publish_days": 0, "publish_time": ""})
+        self.assertEqual(len(schedules.of_job(conn, a)), 3)
         self.assertIsNone(sch.get(conn, gone))
 
     def test_migration_51_makes_a_pipeline_s_time_and_branches_schedules(self):
@@ -305,10 +289,10 @@ class CheckTest(unittest.TestCase):
                          [(cb, True, None), (ca, True, None)])
 
     def test_variants_are_defaults_chains_and_count_in_the_hash_only_when_there(self):
-        s = sch.check(_p(variants=["gcc15::opt", "clang::opt"]), "lcg")
+        s = sch.check_job(_p(variants=["gcc15::opt", "clang::opt"]), "lcg")
         self.assertEqual((s["variants"], sch.cells(s)[:2]),
                          (["clang::opt", "gcc15::opt"], [("aarch64-el9", "clang::opt"), ("aarch64-el9", "gcc15::opt")]))
-        plain = sch.check(_p(), "lcg")
+        plain = sch.check_job(_p(), "lcg")
         self.assertEqual(plain["variants"], [])
         self.assertEqual(sch.cells(plain), [("aarch64-el9", ""), ("x86_64-el9", "")])
         h = sch.content_sha256(plain)
@@ -317,13 +301,13 @@ class CheckTest(unittest.TestCase):
                                            separators=(",", ":")).encode()).hexdigest()
         self.assertEqual(h, before)
         self.assertNotEqual(h, sch.content_sha256(s))
-        self.assertEqual(sch.check(_p(variants=["gcc15::", "::clang"]), "lcg")["variants"], ["clang", "gcc15"])
+        self.assertEqual(sch.check_job(_p(variants=["gcc15::", "::clang"]), "lcg")["variants"], ["clang", "gcc15"])
         for bad in (["a b"], [""], ["x", "x"], "gcc15", ["v%d" % i for i in range(17)], ["::"], ["a", "a::"],
                     ["v" * 150]):
             with self.assertRaises(sch.Invalid, msg=bad):
-                sch.check(_p(variants=bad), "lcg")
+                sch.check_job(_p(variants=bad), "lcg")
         with self.assertRaises(sch.Invalid):                       # 32 platforms x 3 variants: too many builds
-            sch.check(_p(platforms=["p%d" % i for i in range(32)], variants=["a", "b", "c"]), "lcg")
+            sch.check_job(_p(platforms=["p%d" % i for i in range(32)], variants=["a", "b", "c"]), "lcg")
         self.assertEqual((sch.cell_key("x86_64-el9", ""), sch.cell_key("x86_64-el9", "gcc15::opt")),
                          ("x86_64-el9", "x86_64-el9 gcc15::opt"))
 
@@ -359,34 +343,34 @@ class CheckTest(unittest.TestCase):
         self.assertTrue({"schedule_runs_night", "schedule_runs_entry", "schedule_runs_state"} <= names)
 
     def test_the_content_hash_leaves_out_when_and_whether(self):
-        h = sch.content_sha256(sch.check(_p(), "lcg"))
-        self.assertEqual(h, sch.content_sha256(sch.check(_p(time="03:30", days=1, enabled=False), "lcg")))
-        self.assertNotEqual(h, sch.content_sha256(sch.check(_p(platforms=["x86_64-el9"]), "lcg")))
-        self.assertNotEqual(h, sch.content_sha256(sch.check(_p(defaults="release"), "lcg")))
-        self.assertEqual(h, sch.content_sha256(sch.check(_p(platforms=["aarch64-el9", "x86_64-el9"]), "lcg")))
-        r = sch.content_sha256(sch.check(_p(extra_repos="https://github.com/o/p@main"), "lcg"))
-        self.assertEqual(r, sch.content_sha256(sch.check(_p(extra_repos="https://github.com/o/p@main;"), "lcg")))
+        h = sch.content_sha256(sch.check_job(_p(), "lcg"))
+        self.assertEqual(h, sch.content_sha256(sch.check_job(_p(time="03:30", days=1, enabled=False), "lcg")))
+        self.assertNotEqual(h, sch.content_sha256(sch.check_job(_p(platforms=["x86_64-el9"]), "lcg")))
+        self.assertNotEqual(h, sch.content_sha256(sch.check_job(_p(defaults="release"), "lcg")))
+        self.assertEqual(h, sch.content_sha256(sch.check_job(_p(platforms=["aarch64-el9", "x86_64-el9"]), "lcg")))
+        r = sch.content_sha256(sch.check_job(_p(extra_repos="https://github.com/o/p@main"), "lcg"))
+        self.assertEqual(r, sch.content_sha256(sch.check_job(_p(extra_repos="https://github.com/o/p@main;"), "lcg")))
 
 
 class WhenTest(unittest.TestCase):
     def test_the_weekdays(self):
-        s = sch.check(_p(days=0b0000001), "lcg")                   # Mondays only
+        s = schedules.check({"kind": "nightly", "days": 0b0000001, "time": "02:00"})   # Mondays only
         got = schedules.occurrences(s, _ms(2026, 10, 26, 0, 0), _ms(2026, 11, 9, 23, 0), dt.timezone.utc)
         self.assertEqual([n for n, _ in got], ["2026-10-26", "2026-11-02", "2026-11-09"])
 
     def test_a_time_skipped_in_spring_runs_at_the_first_minute_after(self):
-        s = sch.check(_p(time="02:30"), "lcg")
+        s = schedules.check({"kind": "nightly", "days": schedules.EVERY_DAY, "time": "02:30"})
         (night, ms), = schedules.occurrences(s, _ms(2026, 3, 28, 12, 0), _ms(2026, 3, 29, 12, 0), ZURICH)
         self.assertEqual((night, dt.datetime.fromtimestamp(ms / 1000, ZURICH).strftime("%H:%M")),
                          ("2026-03-29", "03:00"))
 
     def test_a_time_repeated_in_autumn_runs_once(self):
-        s = sch.check(_p(time="02:30"), "lcg")
+        s = schedules.check({"kind": "nightly", "days": schedules.EVERY_DAY, "time": "02:30"})
         got = schedules.occurrences(s, _ms(2026, 10, 24, 12, 0), _ms(2026, 10, 25, 12, 0), ZURICH)
         self.assertEqual([(n, ms) for n, ms in got], [("2026-10-25", _ms(2026, 10, 25, 0, 30))])
 
     def test_the_next_run(self):
-        s = sch.check(_p(time="02:00"), "lcg")
+        s = schedules.check({"kind": "nightly", "days": schedules.EVERY_DAY, "time": "02:00"})
         self.assertEqual(schedules.next_ms(s, _ms(2026, 10, 28, 1, 0), ZURICH), _ms(2026, 10, 29, 1, 0))
 
 
@@ -471,7 +455,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self._do("POST", "alice", u, {"kind": "nightly", "days": 1, "time": "02:00"}).status_code,
                          404)
 
-    def test_another_community_s_admin_and_the_fields_of_one_of_each_kind(self):
+    def test_another_community_s_admin_and_at_most_8_schedules(self):
         job = {k: v for k, v in _p().items() if k != "time"}
         j = self._do("POST", "alice", "/ops/jobs", dict(job, community="lcg")).json()
         u = "/ops/jobs/%d/schedules" % j["id"]
@@ -482,20 +466,14 @@ class ApiTest(unittest.TestCase):
                                    ("DELETE", "%s/%d" % (u, w["id"]), None),
                                    ("POST", "/ops/jobs/%d/pause" % j["id"], None)):
             self.assertEqual(self._do(method, "bob", path, body).status_code, 403, path)   # atlas's admin
-        old = self._do("GET", "alice", "/ops/schedules?community=lcg").json()["schedules"][0]
-        self.assertEqual(self._do("PUT", "alice", "/ops/schedules/%d" % j["id"], old).status_code, 200)
         self._do("POST", "alice", u, {"kind": "nightly", "days": 127, "time": "22:00"})
-        r = self._do("PUT", "alice", "/ops/schedules/%d" % j["id"], dict(old, revision=2))   # two nightlies:
-        self.assertEqual(r.status_code, 400)                                                 # not as one field
-        self.assertIn("several schedules of a kind", r.json()["detail"])
-        self.assertEqual(len(schedules.of_job(self.conn, j["id"])), 2)
         for i in range(6):
             self._do("POST", "alice", u, {"kind": "publish", "days": 1, "time": "0%d:00" % i})
         r = self._do("POST", "alice", u, {"kind": "publish", "days": 1, "time": "09:00"})
         self.assertEqual((r.status_code, len(schedules.of_job(self.conn, j["id"]))), (400, sch.MAX_SCHEDULES))
 
     def test_a_schedule_changed_or_added_fires_nothing_gone_by(self):
-        j = sch.create(self.conn, sch.check_job(_p(), "LCG"), "alice", [])
+        j = sch.create(self.conn, sch.check_job(_p(), "LCG"), "alice")
         w = sch.add_schedule(self.conn, j["id"], schedules.check({"kind": "nightly", "days": 127, "time": "02:00"}),
                              "alice")
         with db.transaction(self.conn):
@@ -531,119 +509,85 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(self._do("GET", "alice", "/ops/jobs/files-left?community=../x").status_code, 400)
 
     def test_whoever_turns_the_head_claim_on_is_named(self):
-        s = self._do("POST", "alice", "/ops/schedules", dict(_p(head=True), community="lcg")).json()
+        s = self._do("POST", "alice", "/ops/jobs", dict(_p(head=True), community="lcg")).json()
         self.assertEqual(s["head_by"], "alice")
-        u = "/ops/schedules/%d" % s["id"]
+        u = "/ops/jobs/%d" % s["id"]
         for user, head, rev, want in (("carol", True, 1, "alice"), ("carol", False, 2, ""),
                                       ("carol", True, 3, "carol")):
             r = self._do("PUT", user, u, dict(_p(head=head), revision=rev))
             self.assertEqual((r.status_code, r.json().get("head_by")), (200, want), r.text)
 
-    def test_a_schedule_takes_its_directory_name_from_the_console(self):
-        r = self._do("POST", "alice", "/ops/schedules", dict(_p(), community="lCg"))
+    def test_a_job_takes_its_directory_name_from_the_console(self):
+        r = self._do("POST", "alice", "/ops/jobs", dict(_p(), community="lCg"))
         self.assertEqual((r.status_code, r.json()["community_dir"]), (200, "LCG"), r.text)
         self.dirs = ["LCG", "lcg"]
-        r = self._do("POST", "alice", "/ops/schedules", dict(_p(name="b"), community="lcg"))
+        r = self._do("POST", "alice", "/ops/jobs", dict(_p(name="b"), community="lcg"))
         self.assertEqual(r.status_code, 400)
         self.assertIn("differ only in case", r.json()["detail"])
         self.dirs = ["README.md"]
         self.assertIn("no directory communities/lcg", self._do(
-            "POST", "alice", "/ops/schedules", dict(_p(name="c"), community="lcg")).json()["detail"])
+            "POST", "alice", "/ops/jobs", dict(_p(name="c"), community="lcg")).json()["detail"])
 
-    def test_admins_edit_a_communitys_schedules_and_anyone_reads_them(self):
-        self.assertEqual(self._do("POST", "bob", "/ops/schedules", dict(_p(), community="lcg")).status_code, 403)
-        self.assertEqual(self._do("POST", "alice", "/ops/schedules", dict(_p(time="9"), community="lcg"))
-                         .status_code, 400)
-        r = self._do("POST", "alice", "/ops/schedules", dict(_p(), community="LCG"))
-        self.assertEqual(r.status_code, 200, r.text)
-        s = r.json()
-        self.assertEqual((s["community"], s["community_dir"], s["revision"], s["approval"]),
-                         ("lcg", "LCG", 1, None))
-        self.assertGreater(s["next_run_ms"], db.now_ms())
-        self.assertEqual(self._do("POST", "alice", "/ops/schedules", dict(_p(), community="lcg"))
+    def test_admins_edit_a_communitys_jobs_at_their_revision(self):
+        s = self._do("POST", "alice", "/ops/jobs", dict(_p(), community="LCG")).json()
+        self.assertEqual((s["community"], s["revision"], s["approval"]), ("lcg", 1, None))
+        self.assertEqual(self._do("POST", "alice", "/ops/jobs", dict(_p(), community="lcg"))
                          .status_code, 400)                                      # same name
-        read = self._do("GET", "dave", "/ops/schedules?community=lcg").json()
-        self.assertEqual((read["time_zone"], [x["id"] for x in read["schedules"]]), ("Europe/Zurich", [s["id"]]))
-        self.assertNotIn("approval", read["schedules"][0])                        # admins only
-        self.assertEqual(self._do("GET", "dave", "/ops/schedules").json()["schedules"], [])
-        u = "/ops/schedules/%d" % s["id"]
-        self.assertEqual(self._do("PUT", "bob", u, dict(_p(), revision=1)).status_code, 403)
-        r = self._do("PUT", "alice", u, dict(_p(time="03:15"), revision=1))
-        self.assertEqual(r.json()["community_dir"], "LCG")
+        self.assertEqual(self._do("GET", "dave", "/ops/jobs").json()["jobs"], [])  # no community of his
+        u = "/ops/jobs/%d" % s["id"]
+        r = self._do("PUT", "alice", u, dict(_p(name="ROOT"), revision=1))
         self.assertEqual((r.status_code, r.json()["revision"], r.json()["content_sha256"]),
-                         (200, 2, s["content_sha256"]))                           # time: same content
+                         (200, 2, s["content_sha256"]))                           # its name: same content
         self.assertEqual(self._do("PUT", "alice", u, dict(_p(), revision=1)).status_code, 409)
         self.assertEqual(self._do("PUT", "alice", u, dict(_p(), revision="x")).status_code, 400)
-        r = self._do("POST", "alice", u + "/pause")
-        self.assertEqual((r.json()["enabled"], r.json()["next_run_ms"]), (False, None))
-        r = self._do("PUT", "alice", u, dict(_p(time="01:00"), revision=3))   # no enabled: stays paused
+        self._do("POST", "alice", u + "/pause")
+        r = self._do("PUT", "alice", u, dict(_p(), revision=3))              # no enabled: stays paused
         self.assertEqual((r.status_code, r.json()["enabled"]), (200, False))
-        self.assertEqual(self._do("POST", "alice", "/ops/schedules",
+        self.assertEqual(self._do("POST", "alice", "/ops/jobs",
                                   dict(_p(name="x", certify_groups=["atlas"]), community="lcg")).status_code, 403)
-        self.assertTrue(self._do("POST", "alice", u + "/resume").json()["enabled"])
         self.assertEqual(self._do("POST", "alice", u + "/stop").status_code, 404)
-        self.assertEqual(self._do("DELETE", "carol", u).json(), {"deleted": s["id"]})
+        self.assertEqual(self._do("DELETE", "carol", u).json(), {"deleted": s["id"]})   # an overall admin
         self.assertEqual(self._do("DELETE", "carol", u).status_code, 404)
-        kinds = [(r["kind"], sorted(json.loads(r["payload"]))) for r in self.conn.execute(
-            "SELECT kind, payload FROM events WHERE subject = ? ORDER BY seq", (sch.subject(s["id"]),))]
-        self.assertEqual(kinds, [("job.created", ["after"]), ("job.updated", ["after", "before"]),
-                                 ("job.paused", ["after", "before"]), ("job.updated", ["after", "before"]),
-                                 ("job.resumed", ["after", "before"]), ("job.deleted", ["before"])])
-        self.assertEqual(self.client.get("/ops/schedules").status_code, 401)
+        self.assertEqual(self.client.get("/ops/jobs").status_code, 401)
+        self.assertEqual(self._do("GET", "alice", "/ops/schedules").status_code, 404)    # the API before jobs
 
-    def test_a_schedules_publish_route_is_kept(self):
-        r = self._do("POST", "alice", "/ops/schedules",
+    def test_a_jobs_publish_route_is_kept(self):
+        r = self._do("POST", "alice", "/ops/jobs",
                      dict(_p(publish_path="staged", direct_s3=False), community="lcg"))
         self.assertEqual((r.status_code, r.json()["publish_path"], r.json()["direct_s3"]), (200, "staged", "false"))
-        read = self._do("GET", "dave", "/ops/schedules?community=lcg").json()["schedules"][0]
+        read = self._do("GET", "dave", "/ops/jobs?community=lcg").json()["jobs"][0]
         self.assertEqual((read["publish_path"], read["direct_s3"]), ("staged", "false"))
 
-    def test_a_publishing_schedule_shows_its_next_publish_and_its_approval(self):
-        r = self._do("POST", "alice", "/ops/schedules", dict(_p(certify=False, nightly=False, publish=True,
-                     publish_days=sch.EVERY_DAY, publish_time="05:00"), community="lcg"))
-        self.assertEqual(r.status_code, 200, r.text)
-        s = r.json()
-        self.assertEqual((s["next_run_ms"], s["approval"]), (None, None))
-        self.assertGreater(s["next_publish_ms"], db.now_ms())
-        u = "/ops/schedules/%d/run" % s["id"]
+    def test_a_publishing_job_shows_its_next_publish_and_its_approval(self):
+        s = self._do("POST", "alice", "/ops/jobs", dict(_p(certify=False, publish=True), community="lcg")).json()
+        w = self._do("POST", "alice", "/ops/jobs/%d/schedules" % s["id"],
+                     {"kind": "publish", "days": schedules.EVERY_DAY, "time": "05:00"}).json()
+        self.assertGreater(w["next_run_ms"], db.now_ms())
+        self.assertEqual(self._do("GET", "alice", "/ops/jobs?community=lcg").json()["jobs"][0]["approval"], None)
+        u = "/ops/jobs/%d/run" % s["id"]
         self.assertEqual(self._do("POST", "alice", u, {"publish": "yes"}).status_code, 400)
         self.assertEqual(self._do("POST", "alice", u, {"publish": True}).status_code, 503)   # the queue is off
 
-    def test_publishing_on_a_commit_is_refused(self):
-        r = self._do("POST", "alice", "/ops/schedules", dict(_p(certify=False, nightly=False, publish=True,
-                     on_commit="publish", watch="https://x.org/y@main"), community="lcg"))
-        self.assertEqual(r.status_code, 400)
-        self.assertIn("on_commit: publish is retired", r.text)
-
-    def test_a_client_without_the_scenarios_keeps_them(self):
-        r = self._do("POST", "alice", "/ops/schedules", dict(_p(certify=False, nightly=False, publish=True,
-                     on_commit="build", watch="https://x.org/y@main", release_view=True), community="lcg"))
-        s = r.json()
-        old = {k: v for k, v in _p(certify=False, watch="https://x.org/y@main", time="04:00").items()}
-        r = self._do("PUT", "alice", "/ops/schedules/%d" % s["id"], dict(old, revision=1))
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual([r.json()[k] for k in sch.SCENARIO_FIELDS], [s[k] for k in sch.SCENARIO_FIELDS])
-        self.assertEqual(r.json()["content_sha256"], s["content_sha256"])
-
     def test_a_change_may_come_from_the_console_and_the_app(self):
         main.settings.frontend_origin = "https://pages"            # another origin: a preflight
-        r = self.client.options("/ops/schedules/1", headers={"Origin": "https://pages",
+        r = self.client.options("/ops/jobs/1", headers={"Origin": "https://pages",
                                                             "Access-Control-Request-Method": "PUT"})
         self.assertIn("PUT", r.headers["Access-Control-Allow-Methods"])
 
     def test_the_matrix_for_anyone_and_run_now_for_admins(self):
-        s = self._do("POST", "alice", "/ops/schedules", dict(_p(), community="LCG")).json()
+        s = self._do("POST", "alice", "/ops/jobs", dict(_p(), community="LCG")).json()
         m = self._do("GET", "dave", "/ops/nightlies?community=lcg&nights=3").json()
         self.assertEqual((len(m["nights"]), [r["job"]["id"] for r in m["rows"]], m["time_zone"]),
                          (3, [s["id"]], "Europe/Zurich"))
         self.assertEqual(self._do("GET", "dave", "/ops/nightlies").json()["rows"], [])
-        u = "/ops/schedules/%d/run" % s["id"]
+        u = "/ops/jobs/%d/run" % s["id"]
         self.assertEqual(self._do("POST", "bob", u, {}).status_code, 403)
         self.assertEqual(self._do("POST", "alice", u, {}).status_code, 503)      # the queue is off
         self.assertEqual(self._do("POST", "alice", u, {"platforms": "x"}).status_code, 400)
         self.assertEqual(self._do("POST", "alice", u, {"cells": [1]}).status_code, 400)
-        v = self._do("POST", "alice", "/ops/schedules", dict(_p(name="dev3", variants=["gcc15::opt"]),
-                                                             community="LCG")).json()
+        v = self._do("POST", "alice", "/ops/jobs", dict(_p(name="dev3", variants=["gcc15::opt"]),
+                                                        community="LCG")).json()
+        self._do("POST", "alice", "/ops/jobs/%d/schedules" % v["id"], {"kind": "nightly", "days": 127, "time": "02:00"})
         self.assertEqual(v["variants"], ["gcc15::opt"])
         row = [r for r in self._do("GET", "dave", "/ops/nightlies?community=lcg").json()["rows"]
                if r["job"]["id"] == v["id"]][0]

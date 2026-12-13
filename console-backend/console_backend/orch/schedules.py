@@ -185,30 +185,3 @@ def remove(conn, sid, user, now):
   """Within the caller's transaction: schedule *sid* fires no more."""
   conn.execute("UPDATE schedules SET deleted_ms = ?, updated_by = ?, updated_ms = ? WHERE id = ?",
                (now, user, now, int(sid)))
-
-
-def store(conn, job_id, want, user, now):
-  """Within the caller's transaction: the job's schedules become *want*, [{kind,
-  days, time, watch, enabled}]: one kept per kind it had (with its heads and when it
-  last fired, never before *now*: a new time fires nothing that went by), the rest
-  added or deleted. Invalid when it has several of a kind (made with jobs.add_schedule)."""
-  have = {}
-  for s in of_job(conn, job_id):
-    have.setdefault(s["kind"], []).append(s)
-  if want and any(len(v) > 1 for v in have.values()):
-    raise Invalid("the job has several schedules of a kind: change them one by one (/ops/jobs)")
-  for w in want:
-    old = have.get(w["kind"], [])
-    if old:
-      s = old.pop(0)
-      conn.execute("UPDATE schedules SET days = ?, time = ?, watch = ?, enabled = ?, last_fired_ms ="
-                   " MAX(last_fired_ms, ?), updated_by = ?, updated_ms = ? WHERE id = ?",
-                   (w["days"], w["time"], w["watch"], int(w["enabled"]), now, user, now, s["id"]))
-    else:
-      conn.execute("INSERT INTO schedules (job_id, kind, days, time, watch, enabled, last_fired_ms, created_by,"
-                   " created_ms, updated_by, updated_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                   (int(job_id), w["kind"], w["days"], w["time"], w["watch"], int(w["enabled"]), now, user, now,
-                    user, now))
-  for s in (s for left in have.values() for s in left):
-    conn.execute("UPDATE schedules SET deleted_ms = ?, updated_by = ?, updated_ms = ? WHERE id = ?",
-                 (now, user, now, s["id"]))

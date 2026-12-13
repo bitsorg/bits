@@ -82,28 +82,20 @@
     GET  /ops/hosts/prune-targets?community=   the free space (GiB) each build host is
                                        pruned to, and the default (admins, see _reads)
     PUT  /ops/hosts/{host}/prune-target   {min_free_gb}: by an overall admin
-    GET  /ops/schedules?community=     the nightly schedules (and the heads of the branches
-                                       they follow, `watching`) (any signed-in user, of the
-                                       community named; the approval in force: admins)
-    POST /ops/schedules                {community, name, package, platforms[], days, time,
-                                       ...}: by an admin of the community (jobs.check)
-    PUT  /ops/schedules/{id}           the same fields and the revision it changes
-    DELETE /ops/schedules/{id}
-    POST /ops/schedules/{id}/pause, /resume
-    POST /ops/schedules/{id}/run       {platforms?[], cells?[], publish?}: Run now (all) or Run
-                                       again (some), today's night, each cell's next attempt;
-                                       with publish: true, Publish now (to the final destination)
     GET  /ops/jobs/files-left?community=   how many old schedule files the GitLab nightly
                                        fan-out still runs (an admin of the community)
     GET  /ops/jobs?community=          the jobs (what is built), each with its schedules (when:
-                                       nightly, ci, publish; next times, followed heads) (as
-                                       /ops/schedules; the approval in force: admins). The
-                                       /ops/schedules routes above stay until the phone app moves.
+                                       nightly, ci, publish; next times, followed heads) (any
+                                       signed-in user, of the community named; the approval in
+                                       force: admins)
     POST /ops/jobs                     {community, name, package, platforms[], ...}: a job
                                        without schedules, by an admin of the community (jobs.check_job)
     PUT  /ops/jobs/{id}                the same fields and the revision it changes
     DELETE /ops/jobs/{id}
-    POST /ops/jobs/{id}/pause, /resume, /run   as /ops/schedules/{id}/...
+    POST /ops/jobs/{id}/pause, /resume  all its schedules
+    POST /ops/jobs/{id}/run            {platforms?[], cells?[], publish?}: Run now (all) or Run
+                                       again (some), today's night, each cell's next attempt;
+                                       with publish: true, Publish now (to the final destination)
     POST /ops/jobs/{id}/schedules      {kind, days, time, watch, enabled} (schedules.check)
     PUT  /ops/jobs/{id}/schedules/{sid}, DELETE /ops/jobs/{id}/schedules/{sid}
     GET  /ops/nightlies?community=&nights=   the nightly matrix, a row per job (as /ops/builds)
@@ -1638,46 +1630,14 @@ def _admin_of_all(data, groups):
   return all(authz.is_admin_for(data["user"], g, resolved) for g in groups)
 
 
-# --- nightly schedules ------------------------------------------------------------
-
-def _next(conn, s, kind, now, tz):
-  """The next time of job *s*'s enabled schedules of *kind*, or None."""
-  times = [schedules.next_ms(w, now, tz) for w in schedules.of_job(conn, s["id"]) if w["kind"] == kind and w["enabled"]]
-  return min((t for t in times if t), default=None)
-
-
-def _schedule_out(conn, s, admin, tz, now):
-  """A schedule as the API shows it: its next run, and for admins the approval in force."""
-  out = {k: v for k, v in s.items() if k != "deleted_ms"}
-  out["next_run_ms"], out["next_publish_ms"] = (_next(conn, s, k, now, tz) if s["enabled"] else None
-                                                for k in ("nightly", "publish"))
-  if s["watch"]:
-    out["watching"] = watches.heads(conn, s["id"])
-  if admin and (s["certify"] or s["publish"]):
-    out["approval"] = approvals.standing_in_force(conn, jobs.subject(s["id"]), s["content_sha256"])
-  return out
-
+# --- jobs and their schedules -------------------------------------------------------
+# What a community builds (jobs.py) and when (schedules.py), one schedule at a time.
 
 def _tz():
   try:
     return schedules.time_zone()
   except jobs.Invalid as e:
     raise HTTPException(503, str(e))
-
-
-@router.get("/ops/schedules")
-async def list_schedules(request: Request, community: str = ""):
-  """The schedules (see _reads), with their next run in the instance's time zone."""
-  data = await _caller(request)
-  mine, admin = _reads(await _scope(data), community)
-  tz = _tz()
-
-  def read():
-    with _open() as conn:
-      now = db.now_ms()
-      return [_schedule_out(conn, s, admin, tz, now) for s in jobs.listing(conn, mine)]
-  return JSONResponse({"time_zone": tz.key, "schedules": await run_in_threadpool(read)},
-                      headers={"Cache-Control": "no-store"})
 
 
 _COMMUNITY_DIR = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -1716,10 +1676,10 @@ def _community_dir(community):
   return names[0]
 
 
-async def _schedule_admin(data, sid):
-  """The schedule *sid*, or 404 (a pipeline's job too); 403 unless the caller
+async def _job_admin(data, jid):
+  """Community job *jid*, or 404 (a pipeline's job too); 403 unless the caller
   administers its community."""
-  s = await run_in_threadpool(_read, jobs.get, sid)
+  s = await run_in_threadpool(_read, jobs.get, jid)
   if s is None or s["chain_id"]:
     raise HTTPException(404, "no such job")
   if not await run_in_threadpool(_may_act, data, s["community"]):
@@ -1729,23 +1689,23 @@ async def _schedule_admin(data, sid):
 
 async def _job_approver(data, request, jid):
   """Job *jid* when the caller may approve it: a pipeline's job an overall admin, a
-  community's its admin (_schedule_admin); 403 or 404 otherwise."""
+  community's its admin (_job_admin); 403 or 404 otherwise."""
   j = await run_in_threadpool(_read, jobs.get, jid)
   if j and j["chain_id"]:
     await _overall(request)
     return j
-  return await _schedule_admin(data, jid)
+  return await _job_admin(data, jid)
 
 
-async def _schedule_write(fn, *args, out=None):
-  """*fn(conn, *args)*'s schedule as the API shows it (*out*: _schedule_out; None:
-  there is none); a delete's True or False as it is."""
-  tz, out = _tz(), out or _schedule_out
+async def _job_write(fn, *args):
+  """*fn(conn, *args)*'s job as the API shows it (None: there is none); a delete's
+  True or False as it is."""
+  tz = _tz()
 
   def write():
     with _open() as conn:
       s = fn(conn, *args)
-      return s if s is None or isinstance(s, bool) else out(conn, s, True, tz, db.now_ms())
+      return s if s is None or isinstance(s, bool) else _job_out(conn, s, True, tz, db.now_ms())
   try:
     return await run_in_threadpool(write)
   except jobs.Invalid as e:
@@ -1757,74 +1717,21 @@ async def _schedule_write(fn, *args, out=None):
 
 
 async def _certify_groups(data, s):
-  """403 unless the caller administers every group the schedule certifies for."""
+  """403 unless the caller administers every group the job certifies for."""
   if s["certify"] and not await run_in_threadpool(_admin_of_all, data, s["certify_groups"]):
     raise HTTPException(403, "not an admin of every group it certifies for: %s"
                         % ", ".join(s["certify_groups"]))
 
 
-@router.post("/ops/schedules")
-async def create_schedule(request: Request):
-  data = await _caller(request)
-  p = await _body(request)
-  community = str(p.get("community") or "").strip().lower()
-  if not community or not await run_in_threadpool(_may_act, data, community):
-    raise HTTPException(403, "not an admin of community %r" % community)
-  try:
-    directory = await run_in_threadpool(_community_dir, community)
-  except LookupError as e:
-    raise HTTPException(400, str(e))
-  except Exception as e:                                         # GitLab: not now
-    raise HTTPException(502, "the console project cannot be read: %s" % failures.redact(str(e))[:200])
-  try:
-    s = jobs.check(p, directory)
-  except jobs.Invalid as e:
-    raise HTTPException(400, str(e))
-  await _certify_groups(data, s)
-  out = await _schedule_write(jobs.create, s, data["user"])
-  audit.record("schedule_created", user=data["user"], community=community, schedule=out["id"])
-  return out
-
-
-@router.put("/ops/schedules/{sid}")
-async def update_schedule(sid: int, request: Request):
-  data = await _caller(request)
-  old = await _schedule_admin(data, sid)
-  p = await _body(request)
-  if isinstance(p, dict):            # a client from before the scenarios keeps them as they are
-    p = dict({k: old[k] for k in jobs.SCENARIO_FIELDS}, **p)
-  try:
-    s = jobs.check(p, old["community"])
-  except jobs.Invalid as e:
-    raise HTTPException(400, str(e))
-  await _certify_groups(data, s)
-  out = await _schedule_write(jobs.update, sid, s, data["user"], p.get("revision"))
-  if out is None:
-    raise HTTPException(404, "no such schedule")
-  audit.record("schedule_updated", user=data["user"], community=old["community"], schedule=sid)
-  return out
-
-
-@router.delete("/ops/schedules/{sid}")
-async def delete_schedule(sid: int, request: Request):
-  data = await _caller(request)
-  old = await _schedule_admin(data, sid)
-  if not await _schedule_write(jobs.delete, sid, data["user"]):
-    raise HTTPException(404, "no such schedule")
-  audit.record("schedule_deleted", user=data["user"], community=old["community"], schedule=sid)
-  return {"deleted": sid}
-
-
-@router.post("/ops/schedules/{sid}/run")
-@router.post("/ops/jobs/{sid}/run")
-async def run_schedule(sid: int, request: Request):
+@router.post("/ops/jobs/{jid}/run")
+async def run_job(jid: int, request: Request):
   """Run now (or Publish now), by an admin of its community: the builds take the queue's turn."""
   data = await _caller(request)
-  old = await _schedule_admin(data, sid)
+  old = await _job_admin(data, jid)
   p = await _body(request)
   plats, cells, publish = p.get("platforms") or [], p.get("cells") or [], p.get("publish", False)
   if not all(isinstance(x, list) and all(isinstance(y, str) for y in x) for x in (plats, cells)):
-    raise HTTPException(400, "platforms, cells: lists of the schedule's platforms and cells")
+    raise HTTPException(400, "platforms, cells: lists of the job's platforms and cells")
   if not isinstance(publish, bool):
     raise HTTPException(400, "publish: true or false")
   _queue_on()
@@ -1842,16 +1749,16 @@ async def run_schedule(sid: int, request: Request):
   def write():
     with _open() as conn:
       with db.transaction(conn):
-        return nightlies.run_now(conn, sid, plats, cfg, ref, tz, data["user"], cells=cells,
+        return nightlies.run_now(conn, jid, plats, cfg, ref, tz, data["user"], cells=cells,
                                  publish=publish)
   try:
     states = await run_in_threadpool(write)
   except jobs.Invalid as e:
     raise HTTPException(400, str(e))
   if states is None:
-    raise HTTPException(404, "no such schedule")
-  audit.record("schedule_published" if publish else "schedule_run", user=data["user"],
-               community=old["community"], schedule=sid, cells=sorted(states))
+    raise HTTPException(404, "no such job")
+  audit.record("job_published" if publish else "job_run", user=data["user"],
+               community=old["community"], job=jid, cells=sorted(states))
   return {"runs": states}
 
 
@@ -1863,30 +1770,6 @@ async def nightly_matrix(request: Request, community: str = "", nights: int = 7)
   tz = _tz()
   out = await run_in_threadpool(_read, nightlies.matrix, mine, max(1, min(int(nights), 31)), tz)
   return JSONResponse(dict(out, time_zone=tz.key), headers={"Cache-Control": "no-store"})
-
-
-@router.post("/ops/schedules/{sid}/{what}")
-async def pause_schedule(sid: int, what: str, request: Request):
-  if what not in ("pause", "resume"):
-    raise HTTPException(404, "not found")
-  data = await _caller(request)
-  old = await _schedule_admin(data, sid)
-  out = await _schedule_write(jobs.set_enabled, sid, what == "resume", data["user"])
-  if out is None:
-    raise HTTPException(404, "no such schedule")
-  if out["enabled"] != old["enabled"]:
-    audit.record("schedule_" + ("resumed" if what == "resume" else "paused"), user=data["user"],
-             community=old["community"], schedule=sid)
-  return out
-
-
-# --- jobs and their schedules -------------------------------------------------------
-# What a community builds (jobs.py) and when (schedules.py), one schedule at a time;
-# /ops/schedules above shows and takes one of each kind as a job's fields, until the
-# phone app has moved.
-
-_FLAT = ("days", "time", "nightly", "watch", "on_commit", "publish_days", "publish_time", "last_fired_ms",
-         "last_published_ms", "deleted_ms")
 
 
 def _when_out(conn, w, now, tz, on=True):
@@ -1902,7 +1785,7 @@ def _when_out(conn, w, now, tz, on=True):
 def _job_out(conn, j, admin, tz, now):
   """A job as the API shows it: what is built, its schedules, and for admins the
   approval in force."""
-  out = {k: v for k, v in j.items() if k not in _FLAT}
+  out = {k: v for k, v in j.items() if k != "deleted_ms"}
   out["schedules"] = [_when_out(conn, w, now, tz, j["enabled"]) for w in schedules.of_job(conn, j["id"])]
   if admin and (j["certify"] or j["publish"]):
     out["approval"] = approvals.standing_in_force(conn, jobs.subject(j["id"]), j["content_sha256"])
@@ -1946,7 +1829,7 @@ async def create_job(request: Request):
   except jobs.Invalid as e:
     raise HTTPException(400, str(e))
   await _certify_groups(data, j)
-  out = await _schedule_write(jobs.create, j, data["user"], [], out=_job_out)
+  out = await _job_write(jobs.create, j, data["user"])
   audit.record("job_created", user=data["user"], community=community, job=out["id"])
   return out
 
@@ -1955,14 +1838,14 @@ async def create_job(request: Request):
 async def update_job(jid: int, request: Request):
   """What a job builds, at the *revision* it was read; its schedules stay."""
   data = await _caller(request)
-  old = await _schedule_admin(data, jid)
+  old = await _job_admin(data, jid)
   p = await _body(request)
   try:
     j = jobs.check_job(p, old["community_dir"])
   except jobs.Invalid as e:
     raise HTTPException(400, str(e))
   await _certify_groups(data, j)
-  out = await _schedule_write(jobs.update, jid, j, data["user"], p.get("revision"), out=_job_out)
+  out = await _job_write(jobs.update, jid, j, data["user"], p.get("revision"))
   if out is None:
     raise HTTPException(404, "no such job")
   audit.record("job_updated", user=data["user"], community=old["community"], job=jid)
@@ -1972,8 +1855,8 @@ async def update_job(jid: int, request: Request):
 @router.delete("/ops/jobs/{jid}")
 async def delete_job(jid: int, request: Request):
   data = await _caller(request)
-  old = await _schedule_admin(data, jid)
-  if not await _schedule_write(jobs.delete, jid, data["user"]):
+  old = await _job_admin(data, jid)
+  if not await _job_write(jobs.delete, jid, data["user"]):
     raise HTTPException(404, "no such job")
   audit.record("job_deleted", user=data["user"], community=old["community"], job=jid)
   return {"deleted": jid}
@@ -1984,9 +1867,9 @@ async def delete_job(jid: int, request: Request):
 async def pause_job(jid: int, request: Request):
   """Pause or resume all of a job's schedules."""
   data = await _caller(request)
-  old = await _schedule_admin(data, jid)
+  old = await _job_admin(data, jid)
   resume = request.url.path.endswith("/resume")
-  out = await _schedule_write(jobs.set_enabled, jid, resume, data["user"], out=_job_out)
+  out = await _job_write(jobs.set_enabled, jid, resume, data["user"])
   if out is None:
     raise HTTPException(404, "no such job")
   if out["enabled"] != old["enabled"]:
@@ -2015,7 +1898,7 @@ async def _when_write(job, fn, *args):
 async def add_job_schedule(jid: int, request: Request):
   """A job's new schedule {kind: nightly|ci|publish, days, time, watch, enabled}."""
   data = await _caller(request)
-  old = await _schedule_admin(data, jid)
+  old = await _job_admin(data, jid)
   try:
     w = schedules.check(await _body(request))
   except jobs.Invalid as e:
@@ -2028,7 +1911,7 @@ async def add_job_schedule(jid: int, request: Request):
 @router.put("/ops/jobs/{jid}/schedules/{sid}")
 async def change_job_schedule(jid: int, sid: int, request: Request):
   data = await _caller(request)
-  old = await _schedule_admin(data, jid)
+  old = await _job_admin(data, jid)
   try:
     w = schedules.check(await _body(request))
   except jobs.Invalid as e:
@@ -2041,7 +1924,7 @@ async def change_job_schedule(jid: int, sid: int, request: Request):
 @router.delete("/ops/jobs/{jid}/schedules/{sid}")
 async def remove_job_schedule(jid: int, sid: int, request: Request):
   data = await _caller(request)
-  old = await _schedule_admin(data, jid)
+  old = await _job_admin(data, jid)
   await _when_write(old, jobs.remove_schedule, jid, sid, data["user"])
   audit.record("schedule_removed", user=data["user"], community=old["community"], job=jid, schedule=sid)
   return {"deleted": sid}
@@ -2220,7 +2103,7 @@ async def update_chain_job(cid: int, jid: int, request: Request):
   except jobs.Invalid as e:
     raise HTTPException(400, str(e))
   await _certify_groups(data, j)
-  out = await _schedule_write(jobs.update, jid, j, data["user"], p.get("revision"), out=_job_out)
+  out = await _job_write(jobs.update, jid, j, data["user"], p.get("revision"))
   if out is None:
     raise HTTPException(404, "no such job of this chain")
   audit.record("chain_job_updated", user=data["user"], chain=cid, job=jid)
@@ -2390,7 +2273,7 @@ async def standing_request(request: Request):
     s = await _job_approver(data, request, int(schedule.split(":")[1]))
     schedule = jobs.subject(s["id"])                 # schedule:<id>: a client from before jobs
     if not (s["certify"] or s["publish"]) or sha != s["content_sha256"] or groups != s["certify_groups"]:
-      raise HTTPException(409, "the schedule neither certifies nor publishes, or no longer has this"
+      raise HTTPException(409, "the job neither certifies nor publishes, or no longer has this"
                                " content (sha256) or these groups: reload it")
   creds = m.credstore.get(data["user"])
   if not creds:
@@ -2449,7 +2332,7 @@ async def standing_approve(request: Request):
                                       req["nonce"])
   aid = await run_in_threadpool(write)
   if aid is None:
-    raise HTTPException(409, "this schedule (as it is now) already has a standing approval")
+    raise HTTPException(409, "this job (as it is now) already has a standing approval")
   audit.record("standing_approved", user=data["user"], groups=req["groups"], approval=aid,
                schedule=req["schedule"], sha256=req["sha256"], runs=req["runs"],
                days=req["days"], principal="human")

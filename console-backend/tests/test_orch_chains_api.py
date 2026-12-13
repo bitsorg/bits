@@ -16,6 +16,7 @@ from console_backend.orch import approvals, chains, db, kinds, jobs as sch, sche
 from bearer_sessions import BearerSessions
 from test_orch_chains import approve_own, own
 from test_orch_nightlies import COMMUNITY, Reader
+import job_fixture
 
 
 def _p(j):
@@ -63,7 +64,7 @@ class ChainsApiTest(unittest.TestCase):
   def _schedule(self, community, name, **more):
     p = dict({"name": name, "package": name, "platforms": ["x86_64-el9"], "time": "02:00",
               "publish": True, "certify": True}, **more)
-    s = sch.create(self.conn, sch.check(p, community), "carol")
+    s = job_fixture.create(self.conn, p, community, "carol")
     approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], s["certify_groups"],
                              "alice", 9, 30, {"id": "x"}, b"\0" * 16)
     return s["id"]
@@ -103,11 +104,11 @@ class ChainsApiTest(unittest.TestCase):
 
   def test_a_pipeline_s_jobs_are_not_the_community_s(self):
     mine = own(self.conn, self._chain()["id"], self.lcg)
-    self.assertEqual([s["id"] for s in self._ok("GET", "/ops/schedules")["schedules"]], [self.k4h, self.lcg])
-    for method, path in (("PUT", ""), ("DELETE", ""), ("POST", "/pause"), ("POST", "/run")):
-      r = self._do(method, "/ops/schedules/%d%s" % (mine, path), {"revision": 1})
+    self.assertEqual([j["id"] for j in self._ok("GET", "/ops/jobs")["jobs"]], [self.k4h, self.lcg])
+    for method, path in (("PUT", ""), ("DELETE", ""), ("POST", "/pause"), ("POST", "/run"), ("POST", "/schedules")):
+      r = self._do(method, "/ops/jobs/%d%s" % (mine, path), {"revision": 1})
       self.assertEqual(r.status_code, 404, path)
-    self.assertEqual(self._do("POST", "/ops/schedules/%d/pause" % self.lcg).status_code, 200)    # the control
+    self.assertEqual(self._do("POST", "/ops/jobs/%d/pause" % self.lcg).status_code, 200)    # the control
 
   def test_a_chain_its_versions_and_events(self):
     ch = self._chain()
@@ -138,7 +139,7 @@ class ChainsApiTest(unittest.TestCase):
 
   def test_its_schedules(self):
     u = "/ops/chains/%d" % self._chain()["id"]
-    w = self._ok("POST", u + "/schedules", {"kind": "nightly", "days": sch.EVERY_DAY, "time": "03:00",
+    w = self._ok("POST", u + "/schedules", {"kind": "nightly", "days": schedules.EVERY_DAY, "time": "03:00",
                                             "mode": "release"})
     self.assertEqual((w["time"], w["mode"], w["set_by"]), ("03:00", "release", "carol"))
     self.assertGreater(self._ok("GET", u)["next_run_ms"], db.now_ms())

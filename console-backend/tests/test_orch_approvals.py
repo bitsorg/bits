@@ -19,6 +19,7 @@ from bearer_sessions import BearerSessions
 
 import test_cli_preapprove as tcp
 import test_preapprove as tp
+import job_fixture
 
 
 class _WithDB:
@@ -231,9 +232,9 @@ class ApiTest(unittest.TestCase):
         from console_backend.orch import jobs as sch
         p = {"name": "bits", "package": "bits", "platforms": ["x86_64-el8"], "time": "02:00",
              "nightly": False, "publish": True}
-        pub = sch.create(self.conn, sch.check(p, "lcg"), "alice")
-        none = sch.create(self.conn, sch.check(dict(p, name="ci", publish=False, on_commit="build",
-                                                     watch="https://x.org/y@main"), "lcg"), "alice")
+        pub = job_fixture.create(self.conn, p, "lcg", "alice")
+        none = job_fixture.create(self.conn, dict(p, name="ci", publish=False, on_commit="build",
+                                                  watch="https://x.org/y@main"), "lcg", "alice")
         for s, code in ((pub, 400), (none, 409)):          # 400: past the schedule's check, no passkey
             body = {"schedule": sch.subject(s["id"]), "sha256": s["content_sha256"], "groups": ["lcg"],
                     "runs": 5, "days": 30}
@@ -290,7 +291,7 @@ class ApiTest(unittest.TestCase):
         main.credstore.add("alice", webauthn_rp.verify_registration(
             main.settings, tp._attestation(dev, opts_json), chal))
         j = sch.create(self.conn, sch.check_job({"name": "bits", "package": "bits", "platforms": ["el9"],
-                                                  "publish": True}, "lcg"), "alice", [])
+                                                  "publish": True}, "lcg"), "alice")
         body = {"schedule": "schedule:%d" % j["id"], "sha256": j["content_sha256"], "groups": ["lcg"], "runs": 5,
                 "days": 30}                                     # a client from before jobs
         rq = self._post("alice", "/approvals/standing/request", body)
@@ -312,7 +313,7 @@ class ApiTest(unittest.TestCase):
         main.credstore.add("carol", webauthn_rp.verify_registration(
             main.settings, tp._attestation(dev, opts_json), chal))
         j = sch.create(self.conn, sch.check_job({"name": "bits", "package": "bits", "platforms": ["el9"],
-                                                  "publish": True}, "lcg"), "alice", [])
+                                                  "publish": True}, "lcg"), "alice")
         cid = chains.create(self.conn, "P", [{"name": "a", "job": j["id"]}], "carol")["id"]
         mine = sch.of_chain(self.conn, cid)[0]
         body = {"schedule": sch.subject(mine["id"]), "sha256": mine["content_sha256"], "groups": ["lcg"], "runs": 5,

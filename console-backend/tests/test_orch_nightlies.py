@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from console_backend.orch import approvals, build_queue as bq, db, events, nightlies as nl, jobs as sch, schedules
+import job_fixture
 
 UTC = dt.timezone.utc
 PLATFORMS = """
@@ -47,7 +48,7 @@ def _vars(variables):
 
 class VariablesTest(unittest.TestCase):
     def setUp(self):
-        self.s = sch.check({"name": "n", "package": "ROOT", "version": "v6-36", "platforms": ["x86_64-el9"],
+        self.s = sch.check_job({"name": "n", "package": "ROOT", "version": "v6-36", "platforms": ["x86_64-el9"],
                             "time": "02:00", "defaults": "release::gcc15", "set": {"release": "LCG_110b"},
                             "extra_repos": "https://github.com/bitsorg/lcg.bits.git@LCG_110b",
                             "extra_build_args": "--run-tests\t--fetch-repos", "rebuild": True, "jobs": 8,
@@ -132,7 +133,7 @@ class _Nights(unittest.TestCase):
         p = {"name": "ROOT nightly", "package": "ROOT", "platforms": ["x86_64-el9", "aarch64-el9"],
              "time": "02:00"}
         p.update(more)
-        s = sch.create(self.conn, sch.check(p, "LCG"), "alice")
+        s = job_fixture.create(self.conn, p, "LCG", "alice")
         with db.transaction(self.conn):
             self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE job_id = ?", (last_fired, s["id"]))
         return sch.get(self.conn, s["id"])
@@ -164,11 +165,13 @@ class StepTest(_Nights):
 
     def test_each_schedule_fires_its_job_on_its_own(self):
         s = self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9"])
-        at = lambda t, on=True: {"kind": "nightly", "days": sch.EVERY_DAY, "time": t, "watch": "",  # noqa: E731
+        at = lambda t, on=True: {"kind": "nightly", "days": schedules.EVERY_DAY, "time": t, "watch": "",  # noqa: E731
                                  "enabled": on}
         with db.transaction(self.conn):
-            schedules.store(self.conn, s["id"], [at("02:00"), at("14:00"), at("20:00", False)], "alice",
-                            _ms(2026, 10, 27, 23, 0))
+            for w in schedules.of_job(self.conn, s["id"]):
+                schedules.remove(self.conn, w["id"], "alice", _ms(2026, 10, 27, 23, 0))
+            for w in (at("02:00"), at("14:00"), at("20:00", False)):
+                schedules.add(self.conn, schedules.check(w), "alice", _ms(2026, 10, 27, 23, 0), job_id=s["id"])
         two, afternoon, off = (w["id"] for w in schedules.of_job(self.conn, s["id"]))
         step = lambda h, m: nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, h, m))  # noqa: E731
         self.assertEqual((step(2, 1), step(2, 5)), (1, 0))
@@ -221,8 +224,7 @@ class StepTest(_Nights):
     def test_gitlab_unreadable_leaves_the_night_for_the_next_pass_and_others_fire(self):
         from console_backend import forge_ops
         a = self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9"])
-        sch.create(self.conn, sch.check({"name": "other", "package": "X", "platforms": ["p"], "time": "02:00"},
-                                        "ATLAS"), "carol")
+        job_fixture.create(self.conn, {"name": "other", "package": "X", "platforms": ["p"], "time": "02:00"}, "ATLAS", "carol")
         with db.transaction(self.conn):
             self.conn.execute("UPDATE schedules SET last_fired_ms = ?", (_ms(2026, 10, 27, 12, 0),))
         self.reader.files.update({"communities/ATLAS/ui-config.yaml": "platforms: [p]\n"})
@@ -249,7 +251,7 @@ class StepTest(_Nights):
     def test_a_change_while_the_configuration_is_read_fires_nothing(self):
         p = {"name": "n", "package": "ROOT", "platforms": ["x86_64-el9"], "time": "02:00"}
         for change in (lambda s: sch.set_enabled(self.conn, s["id"], False, "alice"),
-                       lambda s: sch.update(self.conn, s["id"], sch.check(dict(p, time="02:30"), "LCG"), "alice", 1)):
+                       lambda s: job_fixture.change(self.conn, s["id"], "nightly", "alice", time="02:30")):
             self.setUp()
             s, reader = self._schedule(_ms(2026, 10, 27, 12, 0), **p), self.reader
 
@@ -264,8 +266,7 @@ class StepTest(_Nights):
     def test_a_new_time_or_a_resume_fires_nothing_gone_by(self):
         s = self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9"])
         with mock.patch.object(db, "now_ms", lambda: _ms(2026, 10, 28, 1, 0)):
-            sch.update(self.conn, s["id"], sch.check({"name": "ROOT nightly", "package": "ROOT", "time": "00:30",
-                                                      "platforms": ["x86_64-el9"]}, "LCG"), "alice", 1)
+            job_fixture.change(self.conn, s["id"], "nightly", "alice", time="00:30")
         self.assertEqual(nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 1, 5)), 0)
         with mock.patch.object(db, "now_ms", lambda: _ms(2026, 10, 28, 1, 10)):
             sch.set_enabled(self.conn, s["id"], False, "alice")
@@ -346,9 +347,9 @@ class StepTest(_Nights):
         self.assertEqual({r["reason"] for r in self.conn.execute(
             "SELECT reason FROM schedule_runs WHERE job_id = ?", (s2["id"],))},
             {"built, not certified: the standing approval has 1 runs left"})
-        sch.update(self.conn, s["id"], sch.check({"name": "ROOT nightly", "package": "ROOT", "time": "02:00",
-                                                  "platforms": ["x86_64-el9", "aarch64-el9"], "certify": True},
-                                                 "LCG"), "alice", 1)
+        job_fixture.update(self.conn, s["id"], {"name": "ROOT nightly", "package": "ROOT", "time": "02:00",
+                                                "platforms": ["x86_64-el9", "aarch64-el9"], "certify": True},
+                           "LCG", "alice", 1)
         with db.transaction(self.conn):                      # changed the day before, not today
             self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE job_id = ?",
                               (_ms(2026, 10, 29, 12, 0), s["id"]))
@@ -364,7 +365,7 @@ class PublishTest(_Nights):
     nightly on or off on its own."""
 
     def _publishing(self, **more):
-        p = dict(nightly=False, publish=True, publish_days=sch.EVERY_DAY, publish_time="06:00", release_view=True)
+        p = dict(nightly=False, publish=True, publish_days=schedules.EVERY_DAY, publish_time="06:00", release_view=True)
         p.update(more)
         return self._schedule(_ms(2026, 10, 27, 12, 0), **p)
 

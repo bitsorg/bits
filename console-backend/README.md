@@ -498,39 +498,37 @@ another), a token for `*` every community and the chat's records, as an overall 
 Everything else answers 403; the console's other routes do not take it, and it is never
 sent to GitLab.
 
-**Nightly schedules** (jobs, `orch/jobs.py`, ADR bits 0007): a schedule builds
+**Jobs and their schedules** (`orch/jobs.py`, ADR bits 0007): a job builds
 one package at one version, with one defaults chain and recipe repositories, on
-several platforms, on given weekdays at a time of the bits instance's time zone
-(site `console.time_zone`; UTC, at CERN Europe/Zurich). Its `variants` (ADR bits
+several platforms; its nightly schedules at given weekdays and a time of the bits
+instance's time zone (site `console.time_zone`; UTC, at CERN Europe/Zurich). Its `variants` (ADR bits
 0009) are defaults chains put before its own: a night builds every cell of
 platforms × variants (`gcc15::opt` with `dev3` builds `gcc15::opt::dev3`), at
 most 64, and a run is one cell's (`schedule_runs.variant`; migration 22). A time skipped in spring
 runs at the first minute after it, one repeated in autumn once. Its
 `content_sha256` covers what is built and where it goes, not when or whether, so
 a standing approval bound to `job:<id>@<sha256>` outlives a new time but not
-a new platform or variant (a schedule without variants keeps the hash it had). `GET /ops/schedules?community=` lists them, with their next run,
+a new platform or variant (a job without variants keeps the hash it had). `GET /ops/jobs?community=` lists them, with their schedules,
 to any signed-in user (the approval in force to admins); a community's admins
 create, change (`PUT` with the `revision` it changes; 409 when another change came
 first), pause, resume and delete them, each change an event with before and after.
-A new schedule's community directory is the console project's `communities/<dir>`
+A new job's community directory is the console project's `communities/<dir>`
 of that name in any case (refused when there is none, or two that differ only in
 case: admins go by the lowercase name).
 When a job runs are its schedules (`orch/schedules.py`, migration 50): nightly
 (days, time), CI (the branches it follows) and publish (days, time), any number of
 each, every one firing on its own and named on the runs it fired
-(`schedule_runs.schedule_id`). The API still shows and takes one of each kind as
-the job's own fields (`days`, `time`, `nightly`, `watch`, `on_commit`, `publish_days`,
-`publish_time`); `enabled` pauses the job as a whole. A pipeline's (chain's) time and
-the branches it follows are schedules too (migration 51), each with its mode and who
-set it; the chains API still shows one of each as its own fields. Their branches are
+(`schedule_runs.schedule_id`); `enabled` pauses the job as a whole. A pipeline's
+(chain's) times and the branches it follows are schedules too (migration 51), each
+with its mode and who set it. Their branches are
 read with the jobs' (`watches.read`), so a branch that cannot be read is said by both steps.
 A pipeline's steps build its own jobs (migration 52), each copied from a community's
 job (`jobs.copy_into`, at creation or later) and not the community's (not on its pages,
 not fired by its schedules); a copy needs its own standing approval to publish. When the
 job it was copied from changes, `jobs.template` says what differs: take it or keep its own.
-`/ops/jobs` shows and changes a community's jobs with their schedules one by one;
-`/ops/schedules` (one schedule of each kind as a job's fields) stays until the phone app
-has moved. A job's events, standing approval and queued builds are about `job:<id>`; an
+`/ops/jobs` shows and changes a community's jobs with their schedules one by one
+(the API before jobs, `/ops/schedules`, is gone).
+A job's events, standing approval and queued builds are about `job:<id>`; an
 approval signed before jobs, as `schedule:<id>`, counts for the same job until it expires.
 A pipeline's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its
 time and followed branches, each with its mode; its runs start as whoever set it last),
@@ -581,42 +579,35 @@ running, it fires a commit run of every cell (`fired_by` `commit`, `commits` the
 heads when it fired, JSON; each build reads its branches when it starts): nothing
 is cancelled, and commits seen meanwhile are built together. Nightlies and commit
 runs do not hold each other. A commit run certifies nothing and publishes nothing
-to CVMFS. `GET /ops/schedules` shows the heads as `watching`; the matrix keeps
-commit runs out of the nightly cells and gives a schedule's latest 10 fires (of 30
+to CVMFS. `GET /ops/jobs` shows a CI schedule's heads as `watching`; the matrix keeps
+commit runs out of the nightly cells and gives a job's latest 10 fires (of 30
 days) as `commits` rows.
-`POST /ops/schedules/{id}/run {platforms?, cells?}`, by its community's admins, is
+`POST /ops/jobs/{id}/run {platforms?, cells?}`, by its community's admins, is
 Run now (every cell) or Run again (the cells of some platforms, or some cells by
 their matrix name, `<platform> <variant>`), today's night, each cell's next attempt.
 
-**A schedule's scenarios** (migration 26): `nightly` (on by default) fires at its
-`days` and `time`; `on_commit` says what a change of its followed branches does:
-`""` nothing, `build` a commit run (as above; a schedule stored before keeps
-`build` when it follows branches, and a client that sends no `on_commit` gets
-`build` with a `watch` list). `on_commit` `publish` is refused: a commit never
-triggers a publish (migration 35 turned those schedules' commits into commit
-runs, and canceled their commit-fired publishing builds still queued). `publish` turns on
-**publishing to the final destination**: a publishing run (`fired_by` `publish`,
-`trigger` `time` or `manual`) builds the night's cells with `--day=`, so
+**Publishing to the final destination** (`publish`, migration 26): a job's publish
+schedule fires a publishing run (`fired_by` `publish`, `trigger` `time` or `manual`)
+that builds the night's cells with `--day=`, so
 a template's `{day}` is left out and the builds go where a Production build of the
 console goes, with `PUBLISH_CVMFS`, `CVMFS_RELEASE_VIEW` when `release_view` (as a
 night that publishes, `cvmfs`, does), and `NIGHTLY_SUFFIX` ` [publish]`. It fires at
-its own `publish_days` and `publish_time` (`last_published_ms`; 0 days: none),
-and by `POST /ops/schedules/{id}/run {publish: true}` (Publish now). It publishes
-only under the schedule's standing approval in force when it fires, for its
+its schedule's days and time, and by `POST /ops/jobs/{id}/run {publish: true}`
+(Publish now). A commit never publishes (migration 35 turned the commits of the
+schedules that did into commit runs). It publishes
+only under the job's standing approval in force when it fires, for its
 `certify_groups`, with a run left for each build: one that only publishes takes it
 then (not given back if it is canceled), one that also certifies when it starts.
 That is decided when it fires: revoking the approval before its builds start does not
 stop them publishing, and they build what the followed branches (`@ref`, the recipe
 repositories) hold then, which the approval covers as branch heads, not as commits.
 Else it builds only ("built, not published: no standing approval", or "... has N
-runs left"); `/approvals/standing/request` takes a schedule that certifies
-or publishes. A `PUT` without these fields keeps them as they are. At least one of `nightly`,
-`on_commit` and `publish` is on. `publish` and
-`release_view` enter `content_sha256` only when set, so
-older schedules keep their hash and turning publishing on needs a new approval.
-Nights, commit runs and publishing runs do not hold each other; `GET
-/ops/schedules` gives `next_publish_ms`, the approval in force to admins of a
-publishing schedule too, and the matrix a schedule's latest publishing runs as
+runs left"); `/approvals/standing/request` takes a job that certifies
+or publishes. `publish` and `release_view` enter `content_sha256` only when set, so
+older jobs keep their hash and turning publishing on needs a new approval.
+Nights, commit runs and publishing runs do not hold each other; `GET /ops/jobs`
+gives each publish schedule's `next_run_ms`, the approval in force to admins of a
+publishing job too, and the matrix a job's latest publishing runs as
 `publishes` rows (with their `trigger`).
 
 **Triage** (`orch/vuln_triage.py`): a community admin's rule says a

@@ -322,7 +322,7 @@ def run_now(conn, sid, platforms, cfg, ref, tz, user, now=None, cells=None, publ
   if s is None:
     return None
   if publish and not jobs.publishes(s):
-    raise jobs.Invalid("publish: the schedule does not publish to the final destination")
+    raise jobs.Invalid("publish: the job does not publish to the final destination")
   now = now or db.now_ms()
   night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
   every = {jobs.cell_key(*c): c for c in jobs.cells(s)}
@@ -331,7 +331,7 @@ def run_now(conn, sid, platforms, cfg, ref, tz, user, now=None, cells=None, publ
       raise jobs.Invalid("%s: each once" % what)
     unknown = set(asked) - set(known)
     if unknown:
-      raise jobs.Invalid("%s: not the schedule's: %s" % (what, ", ".join(sorted(unknown))))
+      raise jobs.Invalid("%s: not the job's: %s" % (what, ", ".join(sorted(unknown))))
   chosen = [c for k, c in every.items() if (not platforms and not cells) or c[0] in (platforms or [])
             or k in (cells or [])]
   if publish:

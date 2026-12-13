@@ -17,6 +17,7 @@ from console_backend.orch import (approvals, chain_runs, chains, db, events, fai
                                    jobs as sch, schedules, watches, worker)
 from test_orch_chains import _schedule, approve_own, own
 from test_orch_nightlies import COMMUNITY, Reader
+import job_fixture
 
 
 class ChainRunsTest(unittest.TestCase):
@@ -74,7 +75,7 @@ class ChainRunsTest(unittest.TestCase):
     s = sch.get(self.conn, self.k4h)
     p = {"name": s["name"], "package": s["package"], "platforms": ["el10"], "time": "02:00",
          "variants": ["opt"]}
-    sch.update(self.conn, self.k4h, sch.check(p, "key4hep"), "carol", s["revision"])
+    job_fixture.update(self.conn, self.k4h, p, "key4hep", "carol", s["revision"])
     with self.assertRaises(chains.Invalid) as e:
       chain_runs.start(self.conn, self.chain, "carol")
     self.assertIn("version 1 no longer holds: k4h: cells: el9 opt not built", str(e.exception))
@@ -132,7 +133,7 @@ class ReleaseTest(unittest.TestCase):
   def _schedule(self, community, name, approve=True, **more):
     p = dict({"name": name, "package": name, "platforms": ["el9"], "time": "02:00", "publish": True,
               "certify": True}, **more)
-    s = sch.create(self.conn, sch.check(p, community), "carol")
+    s = job_fixture.create(self.conn, p, community, "carol")
     self.base[s["id"]] = p
     if approve:
       self._approve(s)
@@ -149,7 +150,7 @@ class ReleaseTest(unittest.TestCase):
   def _change(self, sid, **more):
     s = sch.get(self.conn, sid)
     p = dict(self.base[sid], **more)                  # each change from the schedule as created
-    sch.update(self.conn, sid, sch.check(p, s["community"]), "carol", s["revision"])
+    job_fixture.update(self.conn, sid, p, s["community"], "carol", s["revision"])
     return sch.get(self.conn, sid)
 
   def test_a_release_run(self):
@@ -296,7 +297,7 @@ class FireTest(unittest.TestCase):
   def _schedule(self, community, name, **more):
     p = dict({"name": name, "package": name, "platforms": ["x86_64-el9", "aarch64-el9"], "time": "02:00",
               "publish": True, "certify": True, "cvmfs": True}, **more)
-    return sch.create(self.conn, sch.check(p, community), "carol")["id"]
+    return job_fixture.create(self.conn, p, community, "carol")["id"]
 
   def _made(self, cid):
     """Pipeline *cid*'s jobs approved; self.lcg and self.k4h its copies."""
@@ -428,7 +429,7 @@ class FireTest(unittest.TestCase):
     s = sch.get(self.conn, self.k4h)
     p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "03:00",
          "publish": True, "certify": True, "cvmfs": True, "version": "2.0"}
-    sch.update(self.conn, self.k4h, sch.check(p, "Key4hep"), "carol", s["revision"])
+    job_fixture.update(self.conn, self.k4h, p, "Key4hep", "carol", s["revision"])
     self._fire()
     for c in ("aarch64-el9", "x86_64-el9"):
       self._set(self._run_of(run, "lcg", c), state="passed")
@@ -933,7 +934,7 @@ class FireTest(unittest.TestCase):
     s = sch.get(self.conn, self.k4h)
     p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "02:00",
          "publish": True, "certify": True, "cvmfs": True, "version": "2.0"}
-    s = sch.update(self.conn, self.k4h, sch.check(p, "Key4hep"), "carol", s["revision"])
+    s = job_fixture.update(self.conn, self.k4h, p, "Key4hep", "carol", s["revision"])
     approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], s["certify_groups"],
                              "alice", 9, 30, {"id": "x"}, b"\0" * 16)
     chain_runs.retry(self.conn, run["id"], "dave", checked=self._retry_check(run)[1])
@@ -976,7 +977,7 @@ class FireTest(unittest.TestCase):
     with self.assertRaises(chains.Invalid):
       chain_runs.rerun(self.conn, run["id"], "dave", overwrite=True)
 
-  def _timed(self, mode="test", last=NOW - 3600 * 1000, time="11:30", days=sch.EVERY_DAY, name="Nightly",
+  def _timed(self, mode="test", last=NOW - 3600 * 1000, time="11:30", days=schedules.EVERY_DAY, name="Nightly",
              steps=None):
     cid = self._made(chains.create(self.conn, name, steps or [
         {"name": "lcg", "job": self.src["lcg"]},
@@ -1046,10 +1047,10 @@ class FireTest(unittest.TestCase):
   def test_a_time_set_now_does_not_run_what_went_by(self):
     cid = self._made(chains.create(self.conn, "C", [{"name": "lcg", "job": self.src["lcg"]}], "carol")["id"])
     with mock.patch.object(db, "now_ms", lambda: NOW):
-      self._when(cid, "erin", kind="nightly", days=sch.EVERY_DAY, time="11:00", mode="test")   # an hour ago
+      self._when(cid, "erin", kind="nightly", days=schedules.EVERY_DAY, time="11:00", mode="test")   # an hour ago
     self.assertEqual((self._time(now=NOW + 60000), self._not_started()), (0, []))
     with mock.patch.object(db, "now_ms", lambda: NOW + 120000):
-      self._when(cid, "frank", kind="nightly", days=sch.EVERY_DAY, time="11:00", mode="release")   # only the mode
+      self._when(cid, "frank", kind="nightly", days=schedules.EVERY_DAY, time="11:00", mode="release")   # only the mode
     self.assertEqual(self._of(cid, "nightly")["last_fired_ms"], NOW)
 
   def test_days_zero_never(self):
@@ -1061,7 +1062,7 @@ class FireTest(unittest.TestCase):
     s = sch.get(self.conn, self.k4h)
     p = {"name": s["name"], "package": s["package"], "platforms": ["x86_64-el9"], "time": "02:00",
          "publish": True, "certify": True, "cvmfs": True, "version": "1.0"}
-    sch.update(self.conn, self.k4h, sch.check(p, "Key4hep"), "carol", s["revision"])
+    job_fixture.update(self.conn, self.k4h, p, "Key4hep", "carol", s["revision"])
     self.assertEqual(self._time(), 0)
     self.assertIn("version 1 no longer holds", self._not_started()[0])
     other = self._timed(name="Other", steps=[{"name": "lcg", "job": self.src["lcg"]}])
@@ -1160,7 +1161,7 @@ class FireTest(unittest.TestCase):
 
     def tag(url, name):
       with mock.patch.object(db, "now_ms", lambda: NOW):
-        self._when(cid, "frank", kind="nightly", days=sch.EVERY_DAY, time="11:30", mode="test")   # meanwhile
+        self._when(cid, "frank", kind="nightly", days=schedules.EVERY_DAY, time="11:30", mode="test")   # meanwhile
       return "t"
     self.assertEqual(self._time(get_tag=tag, get_head=lambda u, n: ""), 0)
     self.assertEqual(chain_runs.listing(self.conn, cid), [])

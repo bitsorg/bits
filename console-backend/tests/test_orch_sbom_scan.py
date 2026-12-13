@@ -428,9 +428,8 @@ class SbomIndexTest(Fixture):
                                   " VALUES (?, ?, 'ROOT@1', ?, ?)", (bid, vuln, sev, json.dumps(fixed)))
         self.conn.execute("UPDATE sbom_packages SET version = 'master' WHERE build_id = 'b-1'"
                           " AND ref = 'ROOT@1'")
-        slot = jobs.create(self.conn, jobs.check(
-            {"name": "ROOT master", "package": "root", "platforms": ["x86_64-el9"], "time": "02:00"},
-            "atlas"), "ann")
+        slot = jobs.create(self.conn, jobs.check_job(
+            {"name": "ROOT master", "package": "root", "platforms": ["x86_64-el9"]}, "atlas"), "ann")
         self.conn.execute("INSERT INTO schedule_runs (job_id, night, platform, state, content_sha256,"
                           " build_id, created_ms, updated_ms) VALUES (?, 'n', 'x86_64-el9', 'ok', '', ?,"
                           " 0, 0)", (slot["id"], "b-1"))
