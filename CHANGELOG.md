@@ -5,6 +5,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 - **[Fix]** bits-console backend: a change of a schedule (`PUT /ops/jobs/{id}/schedules/{sid}`, `/ops/chains/{id}/schedules/{sid}`) keeps the fields it leaves out. A change without `enabled` turned a schedule that was off on again, and turning one off with what a page read earlier put back another admin's change of its time.
 - **[Fix]** bits-console backend: a pipeline's nightly schedule whose time comes while a run of the pipeline goes on (another of its schedules at the same time, or the night before still running) waits for that run and then starts, up to the 6 hours a missed time is still run; it was recorded as a failure and not run.
 - **[Fix]** bits-console backend: two CI schedules of one job, or of one pipeline, cannot both be on and follow the same branch (adding or changing one says which already does): each commit to it was built twice, one run after the other.
+- **[Change]** bits-console backend: a pipeline step's builds are queued longest column first: the cell on the platform (and compiler and build type) with the most steps still to run takes the first free host, so the longest chain of a run starts first.
 
 # 0.8.3 — 2026-12-13
 

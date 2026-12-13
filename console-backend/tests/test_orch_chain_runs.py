@@ -356,6 +356,18 @@ class FireTest(unittest.TestCase):
     self.assertEqual([(x["payload"]["step"], x["payload"]["cells"], x["payload"]["for_communities"]) for x in e],
                      [("lcg", ["aarch64-el9", "x86_64-el9"], ["lcg"]), ("k4h", ["x86_64-el9"], ["key4hep"])])
 
+  def test_the_longest_column_is_queued_first(self):
+    cid = self._made(chains.create(self.conn, "Longest", [
+        {"name": "lcg", "job": self.src["lcg"]},
+        {"name": "k4h", "job": self.src["k4h"], "cells": ["x86_64-el9"],
+         "after": [{"step": "lcg", "when": "succeeded"}]}], "carol")["id"])
+    run = chain_runs.start(self.conn, cid, "carol")
+    self._fire()
+    queued = self.conn.execute("SELECT r.platform FROM schedule_runs r JOIN build_queue q ON q.id = r.queue_entry"
+                               " WHERE r.id IN (%s) ORDER BY q.id" % ",".join(
+                                   str(self._run_of(run, "lcg", p)) for p in ("x86_64-el9", "aarch64-el9"))).fetchall()
+    self.assertEqual([r["platform"] for r in queued], ["x86_64-el9", "aarch64-el9"])   # two steps there, one here
+
   def test_a_failed_cell_holds_its_lane_only(self):
     run = self._chain()
     self._fire()

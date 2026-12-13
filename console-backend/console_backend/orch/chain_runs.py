@@ -660,7 +660,9 @@ def fire(conn, reader, ref, tz, now=None):
   fired, cfgs, unread = 0, {}, set()
   for run in conn.execute("SELECT * FROM chain_runs WHERE state = ? ORDER BY id", (RUNNING,)).fetchall():
     steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
+    longest = _longest_first(_latest(conn, run["id"]))
     for name, rows in _ready(conn, run, steps, now).items():
+      rows.sort(key=longest)
       s = jobs.get(conn, steps[name]["job"])
       if s is None:
         _not_run(conn, run["id"], rows, "its job is gone", now)
@@ -682,6 +684,16 @@ def fire(conn, reader, ref, tz, now=None):
   if unread:
     raise RuntimeError("the console's configuration could not be read for %s" % ", ".join(sorted(unread)))
   return fired
+
+
+def _longest_first(latest):
+  """The order to queue a step's rows in: the cell whose column (its platform and lane)
+  has the most steps still waiting first, which the build hosts then take first."""
+  n = {}
+  for (_s, p, va), r in latest.items():
+    if r["state"] == WAITING:
+      n[p, chains.lane(va)] = n.get((p, chains.lane(va)), 0) + 1
+  return lambda r: (-n.get((r["platform"], chains.lane(r["variant"])), 0), r["platform"], r["variant"])
 
 
 def _why_not(run, s, row):

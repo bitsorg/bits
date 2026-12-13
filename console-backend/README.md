@@ -546,7 +546,8 @@ or the one on its platform with its variant's compiler and build type (`chains.u
 `lhcb::gcc14::opt` after `gcc14::opt`); a check refuses a cell with none, or several
 and not the same cell. A retry of a cell retries the cells in its lane. A step's build
 prefers the host the step before it built on (the build queue's `prefer_host`), a
-retry too; a run's rows show `host` and `prefer_host`.
+retry too; a run's rows show `host` and `prefer_host`. A step's cells are queued longest
+column first (the most steps still to run on that platform and lane), so the hosts take them first.
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the
