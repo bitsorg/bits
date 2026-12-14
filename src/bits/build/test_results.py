@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The result of the top package's tests (bits build --run-tests): read what
+"""The results of the packages' tests (bits build --run-tests): read what
 bits-recipe-tools' TestRecipe left in <work dir>/TESTS/<pkg>, sum up its JUnit
-file, print it and always write summary.json there for CI to report. Never
-raises: a summary is not worth failing a build for."""
+file and write summary.json there (in a summary of the run, only for a
+package built); then one summary of the run, TESTS/summary.json, for CI. Never raises: a summary is not worth
+failing a build for."""
 
 import json
 import os
@@ -43,14 +44,17 @@ def summarize(test_dir, run_id):
   return s
 
 
-def report_tests(work_dir, spec, run_id):
+def report_tests(work_dir, spec, run_id, quiet=False):
   package = spec["package"]
   test_dir = os.path.join(work_dir, "TESTS", package)
   try:
     s = summarize(test_dir, run_id)
     s.update(package=package, version=spec.get("version", ""), revision=spec.get("revision", ""),
              hash=spec.get("hash", ""), log=os.path.join(test_dir, "test.log"))
-    if s["state"] == "not_run":
+    if quiet:
+      if s["state"] == "not_run":
+        return s                       # a package not built: nothing of it to keep
+    elif s["state"] == "not_run":
       banner("Tests of %s: not run (not rebuilt in this run, or its recipe does not "
              "use bits-recipe-tools)", package)
     else:
@@ -65,4 +69,34 @@ def report_tests(work_dir, spec, run_id):
     return s
   except Exception as exc:   # never fail a finished build over its test summary
     warning("could not summarise the tests of %s: %s", package, exc)
+    return None
+
+
+def forget_summary(work_dir):
+  """Remove the run's summary of an earlier run, so that one that dies leaves none."""
+  try:
+    os.remove(os.path.join(work_dir, "TESTS", "summary.json"))
+  except FileNotFoundError:
+    pass
+  except OSError as exc:
+    warning("could not remove the summary of earlier tests: %s", exc)
+
+
+def report_all(work_dir, specs, packages, run_id):
+  """Each of *packages*' result (report_tests), and the run's in TESTS/summary.json:
+  failed when one failed, else passed (no tests, or not run, is not a failure)."""
+  try:
+    got = [r for r in (report_tests(work_dir, specs[p], run_id, quiet=True) for p in packages if p in specs) if r]
+    count = lambda state: sum(r["state"] == state for r in got)  # noqa: E731
+    failed = [r for r in got if r["state"] == "failed"]
+    banner("Tests: %d passed, %d failed, %d with no tests, %d not run (not rebuilt, or not using "
+           "bits-recipe-tools)%s", count("passed"), len(failed), count("no_tests"), count("not_run"),
+           "".join("\n  %s FAILED (exit %d), log: %s" % (r["package"], r["rc"], r["log"]) for r in failed))
+    s = {"state": "failed" if failed else "passed", "run": run_id, "packages": got}
+    os.makedirs(os.path.join(work_dir, "TESTS"), exist_ok=True)
+    with open(os.path.join(work_dir, "TESTS", "summary.json"), "w") as fh:
+      json.dump(s, fh, indent=1)
+    return s
+  except (OSError, KeyError, TypeError, ValueError) as exc:   # never fail a finished build over it
+    warning("could not summarise the tests: %s", exc)
     return None

@@ -348,9 +348,9 @@ def package_environment(spec, specs, args, cfg, sync_helper, main_package, raw_a
                 else args.builders),
       oversubscribe=cfg.oversubscribe,
       default_mem_per_job=cfg.mem_per_job_default))),
-    # bits-recipe-tools run UnitTest() for the top package only (TestRecipe).
-    ("BITS_RUN_TESTS", "1" if getattr(args, "runTests", False) and spec["package"] == main_package else ""),
-    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if spec["package"] == main_package else ""),
+    # bits-recipe-tools run UnitTest() of every package built (TestRecipe).
+    ("BITS_RUN_TESTS", "1" if getattr(args, "runTests", False) else ""),
+    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if getattr(args, "runTests", False) else ""),
     ("PKGFAMILY", spec.get("pkg_family", "")),
     ("PKGHASH", spec["hash"]),
     ("PKGNAME", spec["package"]),

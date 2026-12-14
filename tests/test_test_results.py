@@ -1,15 +1,15 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The top package's test result (bits build --run-tests): passed, failed,
+"""The packages' test results (bits build --run-tests): passed, failed,
 no_tests or not_run, with the JUnit counts and failed names, from what
-TestRecipe wrote in this run (matched by run id)."""
+TestRecipe wrote in this run (matched by run id), and the run's summary."""
 import json
 import os
 import shutil
 import tempfile
 import unittest
 
-from bits.build.test_results import summarize, report_tests
+from bits.build.test_results import forget_summary, summarize, report_all, report_tests
 
 SPEC = {"package": "ROOT", "version": "master", "revision": "3", "hash": "abc"}
 
@@ -62,6 +62,25 @@ class TestResults(unittest.TestCase):
     self.assertEqual(report_tests(self.tmp, SPEC, "r1")["state"], "not_run")
     write(d, 3, junit="<not xml")
     self.assertEqual(report_tests(self.tmp, SPEC, "r1")["state"], "failed")
+
+  def test_the_run_s_summary_covers_every_package(self):
+    specs = {p: dict(SPEC, package=p) for p in ("zlib", "ROOT", "Python", "FairShip")}
+    write(os.path.join(self.tmp, "TESTS", "zlib"), 0, junit='<testsuite tests="2" failures="0"/>')
+    write(os.path.join(self.tmp, "TESTS", "ROOT"), 2)
+    write(os.path.join(self.tmp, "TESTS", "Python"), 0)
+    s = report_all(self.tmp, specs, ["zlib", "ROOT", "Python", "FairShip"], "r1")   # FairShip: not built
+    self.assertEqual((s["state"], [(r["package"], r["state"]) for r in s["packages"]]),
+                     ("failed", [("zlib", "passed"), ("ROOT", "failed"), ("Python", "no_tests"),
+                                 ("FairShip", "not_run")]))
+    with open(os.path.join(self.tmp, "TESTS", "summary.json")) as fh:
+      self.assertEqual(json.load(fh)["state"], "failed")
+    self.assertTrue(os.path.isfile(os.path.join(self.tmp, "TESTS", "zlib", "summary.json")))
+    self.assertFalse(os.path.exists(os.path.join(self.tmp, "TESTS", "FairShip")))   # nothing kept of it
+    self.assertEqual(report_all(self.tmp, specs, ["zlib", "Python", "FairShip"], "r1")["state"], "passed")
+    self.assertEqual(report_all(self.tmp, specs, ["zlib", "nope"], "r1")["packages"][0]["package"], "zlib")
+    forget_summary(self.tmp)
+    self.assertFalse(os.path.exists(os.path.join(self.tmp, "TESTS", "summary.json")))
+    forget_summary(self.tmp)                                             # none: fine
 
 
 if __name__ == "__main__":

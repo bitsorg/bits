@@ -2651,6 +2651,9 @@ def bits_build(args, parser):
       specs_for_checksum_phase=specs_for_checksum_phase, monitored_dirs=monitored_dirs,
       planned=_states, skipped=_skipped, build_order=build_order, full_order=_full_order)
   set_package_progress(specs, build_order)
+  if getattr(args, "runTests", False):     # no summary of an earlier run for CI to take
+    from bits.build.test_results import forget_summary
+    forget_summary(args.workDir)
   try:
     while build_order:
       build_one_package(build_order.pop(0), ctx)
@@ -2678,8 +2681,8 @@ def bits_build(args, parser):
                     untracked_files_directories)
 
   if getattr(args, "runTests", False):
-    from bits.build.test_results import report_tests
-    report_tests(args.workDir, specs[main_package], args.testRunId)
+    from bits.build.test_results import report_all
+    report_all(args.workDir, specs, _full_order, args.testRunId)   # build_order is emptied
 
   finish_manifest(args, cfg, defaults_meta, specs, main_package, _mon_url, _mon_on)
 

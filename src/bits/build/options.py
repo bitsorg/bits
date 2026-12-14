@@ -250,7 +250,7 @@ def resolve_run_options(args, defaults_meta):
   # The cache of sources builds download themselves (issue #129), if any.
   args.fetchCache = fetch_cache.cache_name(system_option(defaults_meta, "fetch_cache", None))
 
-  # Tests of the top package (--run-tests, or run_tests: under system:). Not hashed.
+  # Tests of the packages built (--run-tests, or run_tests: under system:). Not hashed.
   if getattr(args, "runTests", None) is None:
     args.runTests = str(system_option(defaults_meta, "run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
   args.testRunId = "%d-%d" % (time.time(), os.getpid())   # ties a result to this run
@@ -395,8 +395,8 @@ def add_build_arguments(subparsers, ctx):
                          "inside a Docker image for the specified architecture. Default is the current "
                          "system architecture, which is '%(default)s'."))
   build_parser.add_argument("--run-tests", dest="runTests", action="store_true", default=None,
-                            help="Run the top package's UnitTest() (bits-recipe-tools) and report "
-                                 "its result; a test failure does not fail the build. Default: "
+                            help="Run the UnitTest() (bits-recipe-tools) of every package built and "
+                                 "report the results; a test failure does not fail the build. Default: "
                                  "run_tests under the defaults' system:.")
   build_parser.add_argument("--day", dest="day", metavar="DAY", default=None,
                             help="Value for the {day} nightly path slot (e.g. Fri). "

@@ -621,7 +621,7 @@ After sourcing the recipe, `build_template.sh` calls `Run "$@"`; a recipe withou
 | `Prepare()` | Copies the source into a private build directory (the shared source tree is never modified). |
 | `Configure()` | Runs `cmake` (or `./configure`) with standard flags. |
 | `Make()` | Runs `make -j$JOBS` (or `cmake --build`). |
-| `UnitTest()` | Does nothing; with `bits build --run-tests`, CMakeRecipe runs `ctest` for the top package. |
+| `UnitTest()` | Does nothing; with `bits build --run-tests`, CMakeRecipe runs `ctest` in every package it builds. |
 | `MakeInstall()` | Runs `make install` (or `cmake --install`). |
 | `MakeModule()` | Writes the modulefile (see `MODULE_OPTIONS` below). |
 | `PostInstall()` | Does nothing; override it for post-install fixups. |
