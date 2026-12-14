@@ -2733,7 +2733,7 @@
   - docs/WORKFLOWS.md#step-7--run-several-communities-jobs-as-one-pipeline
   - bits-console/README.md#pipelines
   must:
-  - the Pipelines page of the overall admin view, bits admins only
+  - the Pipelines page of the overall admin view, bits admins only; a community's admins for its own jobs
   - steps build the pipeline's own copies of communities' jobs
   - 'platform by platform: a failure stops only its platform'
   - a cell follows the same variant, or else the same compiler and build type (lhcb::gcc14::opt after gcc14::opt)
@@ -2742,7 +2742,8 @@
   - a pipeline is a GitLab CI pipeline
   - changing a community's job changes the pipeline's copy
   answer: 'On the Pipelines page of the console''s overall admin view (**🔑 bits-admin** at the top right of the
-    community picker, for bits admins only): + New pipeline, then add steps,
+    community picker, for bits admins only), or, for a pipeline of your own community''s jobs, on your community
+    console''s Pipelines tab as its admin: + New pipeline, then add steps,
     each building a copy of a community''s job (its own copy: changing the community''s job never changes
     it, and the pipeline says what changed so it can be taken or kept), on the platforms you choose, after
     the steps it names have succeeded, published to the store or reached CVMFS on the same platform (and

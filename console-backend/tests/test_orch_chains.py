@@ -252,6 +252,39 @@ class OwnJobsTest(unittest.TestCase):
     self.assertEqual((e["kind"], e["payload"]["job"], e["payload"]["from"], e["payload"]["for_communities"]),
                      ("chain.job_copied", j["id"], third, ["ship"]))
 
+  def test_a_community_s_admin_copies_and_saves_its_jobs_only(self):
+    cid = chains.create(self.conn, "Mine", [{"name": "a", "job": self.lcg}], "alice")["id"]
+    w = schedules.check({"kind": "nightly", "days": 127, "time": "02:00", "mode": "test"}, "chain")
+    with db.transaction(self.conn):
+      sid = schedules.add(self.conn, w, "alice", 0, chain_id=cid)
+    with self.assertRaises(sch.Invalid) as e:                                           # another community's
+      sch.copy(self.conn, cid, self.k4h, "alice", only="lcg")
+    self.assertIn("lcg's admin copies lcg's jobs only", str(e.exception))
+    mine = own(self.conn, cid, self.lcg)
+    self.assertEqual(schedules.get(self.conn, sid)["set_by"], "alice")
+    sch.copy(self.conn, cid, self.k4h, "carol")                                         # now of two: as carol
+    self.assertEqual(schedules.get(self.conn, sid)["set_by"], "carol")
+    e = events.since(self.conn, 0, subject="chain:%d" % cid)[-1]
+    self.assertEqual((e["kind"], e["actor"]["id"], e["payload"]["schedules"], e["payload"]["for_communities"]),
+                     ("chain.schedules_set_by", "carol", [sid], ["key4hep", "lcg"]))
+    other = _schedule(self.conn, "lcg", "ROOT", ["el9"])
+    from console_backend.orch import chain_runs
+    seen = len(events.since(self.conn, 0, subject="chain:%d" % cid))
+    for change in (lambda: chains.save(self.conn, cid, [{"name": "b", "job": mine}], "alice", 1, only="lcg"),
+                   lambda: sch.copy(self.conn, cid, other, "alice", only="lcg"),
+                   lambda: chains.add_schedule(self.conn, cid, w, "alice", only="lcg"),
+                   lambda: chains.change_schedule(self.conn, cid, sid, {"time": "04:00"}, "alice", only="lcg"),
+                   lambda: chains.remove_schedule(self.conn, cid, sid, "alice", only="lcg"),
+                   lambda: chain_runs.start(self.conn, cid, "alice", only="lcg"),
+                   lambda: chains.delete_job(self.conn, cid, mine, "alice", only="lcg"),
+                   lambda: chains.delete(self.conn, cid, "alice", only="lcg")):
+      with self.assertRaises(sch.Invalid) as e:                                         # no longer lcg's own
+        change()
+      self.assertIn("lcg's admin changes a pipeline of lcg's jobs only", str(e.exception))
+    self.assertEqual(len(events.since(self.conn, 0, subject="chain:%d" % cid)), seen)  # nothing done
+    sch.copy(self.conn, cid, other, "erin")                                             # still of two: as before
+    self.assertEqual(schedules.get(self.conn, sid)["set_by"], "carol")
+
   def test_the_template_changed(self):
     self.assertIsNone(sch.template(self.conn, sch.get(self.conn, self.mine)))
     self._change(self.lcg, time="05:00")                                                # when: not what

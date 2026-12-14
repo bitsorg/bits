@@ -7,6 +7,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 - **[Fix]** bits-console backend: a pipeline's nightly schedule whose time comes while a run of the pipeline goes on (another of its schedules at the same time, or the night before still running) waits for that run and then starts, up to the 6 hours a missed time is still run; it was recorded as a failure and not run.
 - **[Fix]** bits-console backend: two CI schedules of one job, or of one pipeline, cannot both be on and follow the same branch (adding or changing one says which already does): each commit to it was built twice, one run after the other.
 - **[Change]** bits-console backend: a pipeline step's builds are queued longest column first: the cell on the platform (and compiler and build type) with the most steps still to run takes the first free host, so the longest chain of a run starts first.
+- **[Change]** bits-console backend: a community's admins make pipelines of their own community's jobs, and change, run and approve them; they read the other pipelines that build their jobs (`GET /ops/chains?community=`, each with `may_change`). A pipeline of several communities' jobs stays an overall admin's to change; the copy that adds a second community's job sets its schedules to the copier, so its runs no longer start as a community's admin.
 
 # 0.8.3 — 2026-12-13
 

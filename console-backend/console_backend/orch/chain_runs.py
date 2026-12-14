@@ -175,11 +175,12 @@ def _add_row(conn, rid, step, key, s, attempt, user, now):
 
 
 def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, checked=None, version=None,
-          rerun_of=None, actor=None, claim=None, heads=""):
+          rerun_of=None, actor=None, claim=None, heads="", only=None):
   """A new run of the chain's *version* (None: latest), every step and cell waiting;
   None when there is no such chain or version, Invalid when it cannot run now.
   *checked*: release_check's, never a client's; *overwrite* (release only); *claim*:
-  a start by time or watch takes its trigger once (_Claim); *heads*: what it started on."""
+  a start by time or watch takes its trigger once (_Claim); *heads*: what it started on;
+  *only*: jobs.only_of."""
   if mode not in MODES:
     raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
   if trigger not in TRIGGERS:
@@ -191,6 +192,7 @@ def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, check
     v = _version(conn, cid, version)
     if v is None:
       return None
+    jobs.only_of(conn, cid, only)
     if claim and not (claim.free(conn) and claim.take(conn)):
       return None                                # its trigger changed meanwhile
     _not_busy(conn, cid)

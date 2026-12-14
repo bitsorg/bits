@@ -330,7 +330,9 @@ and a **publish** schedule every day at a time of your choice (and
 
 A stack built on another, such as Key4hep on LCG, can be built as one
 **pipeline** on the **Pipelines** page of the console's overall admin view
-(**🔑 bits-admin** at the top right of the community picker, for bits admins only).
+(**🔑 bits-admin** at the top right of the community picker, for bits admins only),
+and a community's admins make pipelines of their own jobs on the Pipelines tab of
+their community's console, where they also see the others that build their jobs.
 A pipeline's steps build its own copies of communities' jobs, platform by
 platform, each step after the steps it names have succeeded, published to the
 store or reached CVMFS on the same platform, so a failure stops only that

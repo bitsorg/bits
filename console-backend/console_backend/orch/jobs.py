@@ -463,15 +463,48 @@ def copy_into(conn, cid, s, user):
   return jid
 
 
-def copy(conn, cid, sid, user):
-  """Pipeline *cid*'s own copy of community job *sid*; None when either is gone."""
+def chain_owners(conn, cid):
+  """The communities whose jobs pipeline *cid* has copies of (its own jobs, not deleted)."""
+  return [r["community"] for r in conn.execute("SELECT DISTINCT community FROM jobs WHERE chain_id = ? AND"
+                                               " deleted_ms = 0 ORDER BY community", (int(cid),))]
+
+
+def only_of(conn, cid, only):
+  """Within the caller's transaction: Invalid when *only* (a community's admin changes
+  pipeline *cid*) is set and the pipeline has jobs of another community."""
+  if only is not None and set(chain_owners(conn, cid)) - {only}:
+    raise Invalid("%s's admin changes a pipeline of %s's jobs only" % (only, only))
+
+
+def copy(conn, cid, sid, user, only=None):
+  """Pipeline *cid*'s own copy of community job *sid*; None when either is gone, Invalid
+  (*only*: a community's admin copies) when either is another community's. The copy that
+  makes it build several communities' jobs makes its schedules run as *user*."""
   with db.transaction(conn):
     s = get(conn, sid)
     if s is None or s["chain_id"] or not conn.execute("SELECT 1 FROM chains WHERE id = ? AND deleted_ms = 0",
                                                       (int(cid),)).fetchone():
       return None
+    if only is not None and s["community"] != only:
+      raise Invalid("from: %s's admin copies %s's jobs only" % (only, only))
+    only_of(conn, cid, only)
+    before = chain_owners(conn, cid)
     jid = copy_into(conn, int(cid), s, user)
+    after = chain_owners(conn, cid)
+    if len(before) <= 1 < len(after):               # no longer one community's: not run as its admin
+      _schedules_set_by(conn, int(cid), user, after)
   return get(conn, jid)
+
+
+def _schedules_set_by(conn, cid, user, communities):
+  """Pipeline *cid*'s schedules set by someone else now run as *user*, with an event."""
+  ids = [r["id"] for r in conn.execute("SELECT id FROM schedules WHERE chain_id = ? AND deleted_ms = 0 AND"
+                                       " set_by != ? ORDER BY id", (cid, user))]
+  if ids:
+    conn.execute("UPDATE schedules SET set_by = ?, updated_by = ?, updated_ms = ? WHERE id IN (%s)"
+                 % ",".join("?" * len(ids)), [user, user, db.now_ms()] + ids)
+    events.append(conn, "chain.schedules_set_by", "chain:%d" % cid, events.Actor("person", user),
+                  {"schedules": ids, "set_by": user, "for_communities": communities})
 
 
 def template(conn, j):

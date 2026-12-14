@@ -540,7 +540,12 @@ A job's events, standing approval and queued builds are about `job:<id>`; an
 approval signed before jobs, as `schedule:<id>`, counts for the same job until it expires.
 A pipeline's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its
 time and followed branches, each with its mode; its runs start as whoever set it last),
-for overall admins, who also approve its jobs; a step names its job as `job` (migration 53).
+for whoever changes the pipeline, who also approves its jobs; a step names its job as `job`
+(migration 53). The copy that adds a second community's job sets its schedules to the
+copier (`chain.schedules_set_by`).
+An admin of a community reads the pipelines that build its jobs (`/ops/chains?community=`)
+and makes, changes, runs and approves those whose jobs are all its community's
+(`may_change`); a pipeline of several communities' jobs is an overall admin's to change.
 A step's cell builds after the cell it builds on in the steps it names: the same cell,
 or the one on its platform with its variant's compiler and build type (`chains.under`:
 `lhcb::gcc14::opt` after `gcc14::opt`); a check refuses a cell with none, or several

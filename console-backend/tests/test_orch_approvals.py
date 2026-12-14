@@ -302,7 +302,7 @@ class ApiTest(unittest.TestCase):
         a = approvals.standing_in_force(self.conn, sch.subject(j["id"]), j["content_sha256"])
         self.assertEqual(a["subject"], "%s@%s" % (sch.subject(j["id"]), j["content_sha256"]))
 
-    def test_a_pipeline_s_job_is_approved_by_an_overall_admin_still_one(self):
+    def test_a_pipeline_s_job_is_approved_by_who_still_changes_the_pipeline(self):
         from soft_webauthn import SoftWebauthnDevice
         from console_backend import authz, credentials, webauthn_rp
         from console_backend.orch import chains, jobs as sch
@@ -314,8 +314,11 @@ class ApiTest(unittest.TestCase):
             main.settings, tp._attestation(dev, opts_json), chal))
         j = sch.create(self.conn, sch.check_job({"name": "bits", "package": "bits", "platforms": ["el9"],
                                                   "publish": True}, "lcg"), "alice")
-        cid = chains.create(self.conn, "P", [{"name": "a", "job": j["id"]}], "carol")["id"]
-        mine = sch.of_chain(self.conn, cid)[0]
+        k = sch.create(self.conn, sch.check_job({"name": "k4h", "package": "k4h", "platforms": ["el9"]}, "key4hep"),
+                       "alice")
+        cid = chains.create(self.conn, "P", [{"name": "a", "job": j["id"]}, {"name": "b", "job": k["id"]}],
+                            "carol")["id"]                             # of two communities: overall admins change it
+        mine = [x for x in sch.of_chain(self.conn, cid) if x["community"] == "lcg"][0]
         body = {"schedule": sch.subject(mine["id"]), "sha256": mine["content_sha256"], "groups": ["lcg"], "runs": 5,
                 "days": 30}
         rq = self._post("carol", "/approvals/standing/request", body)

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Chains (pipelines), for the overall admins: steps, each building cells (platform +
+"""Chains (pipelines), for the overall admins and, of one community's jobs only, its
+admins (api._chain_rights): steps, each building cells (platform +
 variant) of one of the chain's own jobs (copied from a community's, jobs.copy_into)
 after the steps before it on the same cells, or in the same lanes (under). Steps are kept
 as versions, only ever added; each change is an event naming the communities acted for.
@@ -132,6 +133,11 @@ def content_sha256(steps):
   return hashlib.sha256(text.encode()).hexdigest()
 
 
+def owners(conn, cid):
+  """The communities whose jobs chain *cid* has copies of (its own jobs, not deleted)."""
+  return jobs.chain_owners(conn, cid)
+
+
 def communities(conn, steps):
   """The communities whose jobs *steps* build (a deleted job's too)."""
   ids = sorted({st["job"] for st in steps})
@@ -199,9 +205,10 @@ def create(conn, name, p, user):
   return get(conn, cid)
 
 
-def save(conn, cid, p, user, based_on):
+def save(conn, cid, p, user, based_on, only=None):
   """Add the steps of the request *p* as the chain's next version; Conflict when
-  *based_on* is no longer its latest, Invalid when unchanged. None: no chain."""
+  *based_on* is no longer its latest, Invalid when unchanged or (*only*: a community's
+  admin saves it) when it builds jobs of another community. None: no chain."""
   if isinstance(based_on, bool) or not isinstance(based_on, int):
     raise Invalid("based_on: the version the change is made to")
   with db.transaction(conn):
@@ -209,6 +216,7 @@ def save(conn, cid, p, user, based_on):
     if ch is None:
       return None
     steps = check(conn, p, ch["id"])
+    jobs.only_of(conn, ch["id"], only)
     latest = ch["latest"]
     if based_on != latest["version"]:
       raise Conflict("a version %d was saved since version %d" % (latest["version"], based_on))
@@ -218,13 +226,14 @@ def save(conn, cid, p, user, based_on):
   return get(conn, cid)
 
 
-def delete(conn, cid, user):
+def delete(conn, cid, user, only=None):
   """Gone from the list; its versions and runs stay. False when there is none,
-  Invalid while it runs."""
+  Invalid while it runs or (*only*: jobs.only_of) builds another community's jobs."""
   with db.transaction(conn):
     ch = get(conn, cid)
     if ch is None:
       return False
+    jobs.only_of(conn, ch["id"], only)
     busy = conn.execute("SELECT id FROM chain_runs WHERE chain_id = ? AND state = 'running'",
                         (ch["id"],)).fetchone()
     if busy:
@@ -251,13 +260,15 @@ def _schedule_event(conn, kind, ch, user, sid, before, after):
                  "for_communities": communities(conn, ch["latest"]["steps"])})
 
 
-def add_schedule(conn, cid, w, user):
+def add_schedule(conn, cid, w, user, only=None):
   """Pipeline *cid*'s new schedule *w* (schedules.check, owner chain): its runs start
-  in its mode as by *user* (also once removed from the admins). None: no pipeline."""
+  in its mode as by *user* (also once removed from the admins). None: no pipeline.
+  *only*: jobs.only_of."""
   with db.transaction(conn):
     ch = get(conn, cid)
     if ch is None:
       return None
+    jobs.only_of(conn, ch["id"], only)
     if len(schedules.of_chain(conn, ch["id"])) >= jobs.MAX_SCHEDULES:
       raise Invalid("schedules: at most %d a pipeline" % jobs.MAX_SCHEDULES)
     schedules.unshared(conn, w, chain_id=ch["id"])
@@ -267,14 +278,15 @@ def add_schedule(conn, cid, w, user):
   return new
 
 
-def change_schedule(conn, cid, sid, p, user):
+def change_schedule(conn, cid, sid, p, user, only=None):
   """Pipeline *cid*'s schedule *sid* changed as the request *p* says (schedules.check:
   what it leaves out stays), its runs then as by *user*; a new time does not run those
-  gone by. None: no such schedule of the pipeline."""
+  gone by. None: no such schedule of the pipeline. *only*: jobs.only_of."""
   with db.transaction(conn):
     ch, old = _schedule_of(conn, cid, sid)
     if old is None:
       return None
+    jobs.only_of(conn, ch["id"], only)
     w = schedules.check(p, "chain", old)
     schedules.unshared(conn, w, sid, chain_id=ch["id"])
     schedules.change(conn, old, w, user, db.now_ms())
@@ -283,24 +295,27 @@ def change_schedule(conn, cid, sid, p, user):
   return new
 
 
-def remove_schedule(conn, cid, sid, user):
-  """Pipeline *cid*'s schedule *sid* removed; False: no such schedule of the pipeline."""
+def remove_schedule(conn, cid, sid, user, only=None):
+  """Pipeline *cid*'s schedule *sid* removed; False: no such schedule of the pipeline.
+  *only*: jobs.only_of."""
   with db.transaction(conn):
     ch, old = _schedule_of(conn, cid, sid)
     if old is None:
       return False
+    jobs.only_of(conn, ch["id"], only)
     schedules.remove(conn, sid, user, db.now_ms())
     _schedule_event(conn, "schedule.removed", ch, user, sid, old, None)
   return True
 
 
-def delete_job(conn, cid, jid, user):
+def delete_job(conn, cid, jid, user, only=None):
   """Pipeline *cid*'s job *jid* removed; Conflict while its latest version, or that of
-  its running run, builds it. False: no such job of the pipeline."""
+  its running run, builds it. False: no such job of the pipeline. *only*: jobs.only_of."""
   with db.transaction(conn):
     ch, j = get(conn, cid), jobs.get(conn, jid)
     if ch is None or j is None or j["chain_id"] != ch["id"]:
       return False
+    jobs.only_of(conn, ch["id"], only)
     run = conn.execute("SELECT version FROM chain_runs WHERE chain_id = ? AND state = 'running'",
                        (ch["id"],)).fetchone()
     for v in [ch["latest"]] + ([version(conn, ch["id"], run["version"])] if run else []):

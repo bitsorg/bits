@@ -8,7 +8,8 @@
     GET  /ops/actions/{id}
     POST /ops/actions/{id}/approve
     POST /ops/actions/{id}/reject      {reason?}
-    GET  /ops/events?after=&limit=&wait=&subject=&newest=   the event log (overall admins),
+    GET  /ops/events?after=&limit=&wait=&subject=&newest=   the event log (overall admins; a
+                                       pipeline's, subject=chain:<id>, also those reading it),
                                        long-polled; newest=1: the last *limit* events
     GET  /ops/builds?community=&outcome=&pipelines=&limit=&progress=
                                        build pipelines, their jobs and builds (and phases:
@@ -101,7 +102,10 @@
     GET  /ops/nightlies?community=&nights=   the nightly matrix, a row per job (as /ops/builds)
     GET  /ops/chains                   the chains, each with the communities it acts for, its
                                        next time, the heads it follows, its running and last run
-                                       (all /ops/chains: overall admins only)
+                                       (/ops/chains?community=: its admins too; each with
+                                       may_change. A chain is read by an admin of a community
+                                       whose job it builds, changed by an overall admin or, its
+                                       jobs all of one community, by that community's admins)
     POST /ops/chains                   {name, steps[]} (chains.check): version 1, each step's
                                        community job copied as the chain's own
     GET  /ops/chains/{id}              one, with its versions and its jobs (each with what
@@ -353,10 +357,14 @@ async def list_events(request: Request, after: int = 0, limit: int = 200, wait: 
                       subject: str = "", newest: int = 0):
   """Events after *after* (of *subject*, e.g. chain:1; newest=1: the last *limit*). With
   wait (seconds, at most 25) and nothing new yet, answer as soon as an event arrives or
-  the wait ends. Overall admins only until events carry their community (M1)."""
+  the wait ends. Overall admins only until events carry their community (M1); a
+  pipeline's (chain:<id>) also whoever reads it (_chain_reader)."""
   data = await _caller(request)
   if not await run_in_threadpool(lambda: authz.admin_groups(data["user"], _policy(data))[0]):
-    raise HTTPException(403, "%s is not an overall admin" % data["user"])
+    m = re.fullmatch(r"chain:([1-9][0-9]{0,17})", subject)
+    if not m:
+      raise HTTPException(403, "%s is not an overall admin" % data["user"])
+    await _chain_reader(request, int(m.group(1)))
 
   def read():
     with _open() as conn:
@@ -1688,11 +1696,11 @@ async def _job_admin(data, jid):
 
 
 async def _job_approver(data, request, jid):
-  """Job *jid* when the caller may approve it: a pipeline's job an overall admin, a
-  community's its admin (_job_admin); 403 or 404 otherwise."""
+  """Job *jid* when the caller may approve it: a pipeline's job whoever changes the
+  pipeline (_chain_editor), a community's its admin (_job_admin); 403 or 404 otherwise."""
   j = await run_in_threadpool(_read, jobs.get, jid)
   if j and j["chain_id"]:
-    await _overall(request)
+    await _chain_editor(request, j["chain_id"])
     return j
   return await _job_admin(data, jid)
 
@@ -1941,6 +1949,51 @@ def _chain_out(conn, ch, tz, now):
   return out
 
 
+def _chain_rights(data, conn, ch, resolved):
+  """(reads, changes, only): whether the caller reads chain *ch* (an overall admin, or an
+  admin of a community whose job it builds) and changes it (an overall admin, or an admin
+  of the one community all its jobs are of: *only*, None for an overall admin)."""
+  if authz.admin_groups(data["user"], resolved)[0]:
+    return True, True, None
+  mine = set(chains.owners(conn, ch["id"])) | set(chains.communities(conn, ch["latest"]["steps"]))
+  admin = any(authz.is_admin_for(data["user"], c, resolved) for c in mine)
+  return admin, admin and len(mine) == 1, next(iter(mine)) if len(mine) == 1 else None
+
+
+async def _chain_access(request, cid, change):
+  """(the caller, *only*: _chain_rights) when it reads (*change* 0) or changes (1) chain *cid*."""
+  data = await _caller(request)
+
+  def read():
+    with _open() as conn:
+      ch = chains.get(conn, cid)
+      return ch and _chain_rights(data, conn, ch, _policy(data))
+  rights = await run_in_threadpool(read)
+  if rights is None:
+    raise HTTPException(404, "no such chain")
+  if not rights[change]:
+    raise HTTPException(403, "%s may not %s this pipeline%s" % (
+        data["user"], "change" if change else "read",
+        ": it builds other communities' jobs, an overall admin changes it" if rights[0] else ""))
+  return data, rights[2]
+
+
+def _only_its(only, job):
+  """403 when a community's admin (*only*, _chain_access) would change *job* of another."""
+  if only is not None and job["community"] != only:
+    raise HTTPException(403, "a job of %s: an overall admin changes it" % job["community"])
+
+
+async def _chain_reader(request, cid):
+  """The caller, if it reads pipeline *cid* (_chain_rights); 403 or 404 otherwise."""
+  return (await _chain_access(request, cid, 0))[0]
+
+
+async def _chain_editor(request, cid):
+  """The caller, if it changes pipeline *cid* (_chain_rights); 403 or 404 otherwise."""
+  return (await _chain_access(request, cid, 1))[0]
+
+
 def _shown(fn, tz):
   """*fn* returning the chain as the API shows it (None as it is)."""
   def call(conn, *args):
@@ -1996,22 +2049,51 @@ def _bool(p, key):
 
 
 @router.get("/ops/chains")
-async def list_chains(request: Request):
-  await _overall(request)
-  tz = _tz()
+async def list_chains(request: Request, community: str = ""):
+  """Every chain (an overall admin), or those building *community*'s jobs (its admins
+  too), each with whether the caller changes it (`may_change`)."""
+  data = await _caller(request)
+  c, tz = community.strip().lower(), _tz()
 
   def read():
+    resolved = _policy(data)
+    if not authz.admin_groups(data["user"], resolved)[0] and not (c and authz.is_admin_for(data["user"], c, resolved)):
+      return None
     with _open() as conn:
-      now = db.now_ms()
-      return [_chain_out(conn, ch, tz, now) for ch in chains.listing(conn)]
-  return JSONResponse({"time_zone": tz.key, "chains": await run_in_threadpool(read)},
-                      headers={"Cache-Control": "no-store"})
+      now, out = db.now_ms(), []
+      for ch in chains.listing(conn):
+        if c and c not in set(chains.owners(conn, ch["id"])) | set(chains.communities(conn, ch["latest"]["steps"])):
+          continue
+        out.append(dict(_chain_out(conn, ch, tz, now), may_change=_chain_rights(data, conn, ch, resolved)[1]))
+      return out
+  out = await run_in_threadpool(read)
+  if out is None:
+    raise HTTPException(403, "%s is not an admin of %s" % (data["user"], c or "every community"))
+  return JSONResponse({"time_zone": tz.key, "chains": out}, headers={"Cache-Control": "no-store"})
+
+
+async def _community_maker(data, ids):
+  """403 unless the caller is an overall admin, or an admin of the one community whose
+  jobs *ids* are: a community's admin makes pipelines of its own jobs only."""
+  def ok():
+    resolved = _policy(data)
+    if authz.admin_groups(data["user"], resolved)[0]:
+      return True
+    with _open() as conn:
+      found = {j["community"] for j in (jobs.get(conn, i) for i in ids
+                                        if isinstance(i, int) and not isinstance(i, bool) and 0 < i < 2 ** 63) if j}
+    return len(found) == 1 and authz.is_admin_for(data["user"], found.pop(), resolved)
+  if not await run_in_threadpool(ok):
+    raise HTTPException(403, "%s may not: a community's admin makes pipelines of that community's jobs only"
+                        % data["user"])
 
 
 @router.post("/ops/chains")
 async def create_chain(request: Request):
-  data = await _overall(request)
+  data = await _caller(request)
   p = await _body(request)
+  steps = p.get("steps") if isinstance(p.get("steps"), list) else []
+  await _community_maker(data, [st.get("job") for st in steps if isinstance(st, dict)])
   out = await _chain_call(_shown(chains.create, _tz()), p.get("name"), p.get("steps"), data["user"])
   audit.record("chain_created", user=data["user"], chain=out["id"])
   return out
@@ -2019,35 +2101,36 @@ async def create_chain(request: Request):
 
 @router.get("/ops/chains/{cid}")
 async def get_chain(cid: int, request: Request):
-  await _overall(request)
+  data = await _chain_reader(request, cid)
   tz = _tz()
 
   def read(conn):
     ch, now = chains.get(conn, cid), db.now_ms()
     return ch and dict(_chain_out(conn, ch, tz, now), versions=chains.versions(conn, cid),
-                       jobs=[_job_out(conn, j, True, tz, now) for j in jobs.of_chain(conn, cid)])
+                       jobs=[_job_out(conn, j, True, tz, now) for j in jobs.of_chain(conn, cid)],
+                       may_change=_chain_rights(data, conn, ch, _policy(data))[1])
   return JSONResponse(await _chain_call(read), headers={"Cache-Control": "no-store"})
 
 
 @router.get("/ops/chains/{cid}/versions/{n}")
 async def get_chain_version(cid: int, n: int, request: Request):
-  await _overall(request)
+  await _chain_reader(request, cid)
   return await _chain_call(lambda conn: chains.get(conn, cid) and chains.version(conn, cid, n))
 
 
 @router.put("/ops/chains/{cid}")
 async def save_chain(cid: int, request: Request):
-  data = await _overall(request)
+  data, only = await _chain_access(request, cid, 1)
   p = await _body(request)
-  out = await _chain_call(_shown(chains.save, _tz()), cid, p.get("steps"), data["user"], p.get("based_on"))
+  out = await _chain_call(_shown(chains.save, _tz()), cid, p.get("steps"), data["user"], p.get("based_on"), only)
   audit.record("chain_saved", user=data["user"], chain=cid, version=out["latest"]["version"])
   return out
 
 
 @router.delete("/ops/chains/{cid}")
 async def delete_chain(cid: int, request: Request):
-  data = await _overall(request)
-  await _chain_call(chains.delete, cid, data["user"])
+  data, only = await _chain_access(request, cid, 1)
+  await _chain_call(chains.delete, cid, data["user"], only)
   audit.record("chain_deleted", user=data["user"], chain=cid)
   return {"deleted": cid}
 
@@ -2079,12 +2162,15 @@ async def _chain_job(cid, jid):
 @router.post("/ops/chains/{cid}/jobs")
 async def copy_chain_job(cid: int, request: Request):
   """{from: a community's job}: copied as the chain's own (jobs.copy)."""
-  data = await _overall(request)
+  data, only = await _chain_access(request, cid, 1)
   p = await _body(request)
   src = p.get("from") if isinstance(p, dict) else None
-  if isinstance(src, bool) or not isinstance(src, int):
+  if isinstance(src, bool) or not isinstance(src, int) or not 0 < src < 2 ** 63:
     raise HTTPException(400, "from: the id of a community's job")
-  out = await _chain_call(_chain_job_out(jobs.copy, _tz(), cid, src, data["user"]))
+  if only is not None:                                   # a 403 here; jobs.copy checks it again
+    ch = await _chain_call(chains.get, cid)
+    await _community_maker(data, [src] + [st["job"] for st in ch["latest"]["steps"]])
+  out = await _chain_call(_chain_job_out(jobs.copy, _tz(), cid, src, data["user"], only))
   audit.record("chain_job_copied", user=data["user"], chain=cid, job=out["id"], source=src)
   return out
 
@@ -2092,8 +2178,9 @@ async def copy_chain_job(cid: int, request: Request):
 @router.put("/ops/chains/{cid}/jobs/{jid}")
 async def update_chain_job(cid: int, jid: int, request: Request):
   """What the chain's job builds (as PUT /ops/jobs/{id}), at the *revision* it was read."""
-  data = await _overall(request)
+  data, only = await _chain_access(request, cid, 1)
   old = await _chain_job(cid, jid)
+  _only_its(only, old)
   p = await _body(request)
   try:
     j = jobs.check_job(p, old["community_dir"])
@@ -2109,8 +2196,8 @@ async def update_chain_job(cid: int, jid: int, request: Request):
 
 @router.delete("/ops/chains/{cid}/jobs/{jid}")
 async def delete_chain_job(cid: int, jid: int, request: Request):
-  data = await _overall(request)
-  await _chain_call(chains.delete_job, cid, jid, data["user"])
+  data, only = await _chain_access(request, cid, 1)
+  await _chain_call(chains.delete_job, cid, jid, data["user"], only)
   audit.record("chain_job_deleted", user=data["user"], chain=cid, job=jid)
   return {"deleted": jid}
 
@@ -2119,8 +2206,8 @@ async def delete_chain_job(cid: int, jid: int, request: Request):
 @router.post("/ops/chains/{cid}/jobs/{jid}/keep")
 async def answer_chain_job_template(cid: int, jid: int, request: Request):
   """The job it was copied from changed: take its changes, or keep this one as it is."""
-  data = await _overall(request)
-  await _chain_job(cid, jid)
+  data, only = await _chain_access(request, cid, 1)
+  _only_its(only, await _chain_job(cid, jid))
   take = request.url.path.endswith("/take")
   try:
     out = await run_in_threadpool(_read, _chain_job_out(jobs.take if take else jobs.keep, _tz(), jid, data["user"]))
@@ -2136,12 +2223,12 @@ async def answer_chain_job_template(cid: int, jid: int, request: Request):
 async def add_chain_schedule(cid: int, request: Request):
   """A chain's new schedule {kind: nightly|ci, days, time, watch, mode: test|release, enabled}:
   its runs start as by the caller."""
-  data = await _overall(request)
+  data, only = await _chain_access(request, cid, 1)
   try:
     w = schedules.check(await _body(request), "chain")
   except jobs.Invalid as e:
     raise HTTPException(400, str(e))
-  out = await _chain_call(_chain_when_out(chains.add_schedule, _tz(), cid, w, data["user"]))
+  out = await _chain_call(_chain_when_out(chains.add_schedule, _tz(), cid, w, data["user"], only))
   audit.record("chain_schedule_added", user=data["user"], chain=cid, schedule=out["id"])
   return out
 
@@ -2149,24 +2236,24 @@ async def add_chain_schedule(cid: int, request: Request):
 @router.put("/ops/chains/{cid}/schedules/{sid}")
 async def change_chain_schedule(cid: int, sid: int, request: Request):
   """A pipeline's schedule changed: the fields the body leaves out stay as they are."""
-  data = await _overall(request)
+  data, only = await _chain_access(request, cid, 1)
   out = await _chain_call(_chain_when_out(chains.change_schedule, _tz(), cid, sid, await _body(request),
-                                          data["user"]))
+                                          data["user"], only))
   audit.record("chain_schedule_changed", user=data["user"], chain=cid, schedule=sid)
   return out
 
 
 @router.delete("/ops/chains/{cid}/schedules/{sid}")
 async def remove_chain_schedule(cid: int, sid: int, request: Request):
-  data = await _overall(request)
-  await _chain_call(chains.remove_schedule, cid, sid, data["user"])
+  data, only = await _chain_access(request, cid, 1)
+  await _chain_call(chains.remove_schedule, cid, sid, data["user"], only)
   audit.record("chain_schedule_removed", user=data["user"], chain=cid, schedule=sid)
   return {"deleted": sid}
 
 
 @router.get("/ops/chains/{cid}/runs")
 async def list_chain_runs(cid: int, request: Request, limit: int = 50):
-  await _overall(request)
+  await _chain_reader(request, cid)
   runs = await _chain_call(lambda conn: chains.get(conn, cid) and chain_runs.listing(conn, cid, limit))
   return JSONResponse({"runs": runs}, headers={"Cache-Control": "no-store"})
 
@@ -2175,7 +2262,7 @@ async def list_chain_runs(cid: int, request: Request, limit: int = 50):
 async def start_chain_run(cid: int, request: Request):
   """Run the latest version now: a release is checked (approvals, tags) and that
   version started here, on what the check saw; its builds go after the nightlies."""
-  data = await _overall(request)
+  data, only = await _chain_access(request, cid, 1)
   p = await _body(request)
   mode, overwrite = p.get("mode", "test"), _bool(p, "overwrite")
   _queue_on()
@@ -2184,21 +2271,21 @@ async def start_chain_run(cid: int, request: Request):
     checked = await _release_checked(lambda conn, recipes: chain_runs.release_check(
         conn, cid, recipes, overwrite, version=version))
   run = await _chain_call(chain_runs.start, cid, data["user"], mode=mode, overwrite=overwrite, checked=checked,
-                          version=version)
+                          version=version, only=only)
   audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], mode=mode)
   return run
 
 
 @router.get("/ops/chains/{cid}/runs/{rid}")
 async def get_chain_run(cid: int, rid: int, request: Request):
-  await _overall(request)
+  await _chain_reader(request, cid)
   return JSONResponse(await _chain_call(_run_of, cid, rid), headers={"Cache-Control": "no-store"})
 
 
 @router.post("/ops/chains/{cid}/runs/{rid}/rerun")
 async def rerun_chain_run(cid: int, rid: int, request: Request):
   """Run again the version a run ran, in its mode (overwrite: a release replaces)."""
-  data = await _overall(request)
+  data = await _chain_editor(request, cid)
   p = await _body(request)
   overwrite = _bool(p, "overwrite")
   _queue_on()
@@ -2215,7 +2302,7 @@ async def rerun_chain_run(cid: int, rid: int, request: Request):
 async def retry_chain_run(cid: int, rid: int, request: Request):
   """Run a run's failed lanes again: on *cells* (all when not given), every step that
   failed, was not run or was stopped."""
-  data = await _overall(request)
+  data = await _chain_editor(request, cid)
   p = await _body(request)
   cells = p.get("cells")
   _queue_on()
@@ -2264,7 +2351,7 @@ async def standing_request(request: Request):
   if schedule.startswith(("schedule:", "job:")):
     # A job that certifies or publishes to the final destination: as it is now, for
     # the groups it certifies (and publishes) for, by its community's admin (a
-    # pipeline's: by an overall admin).
+    # pipeline's: by whoever changes the pipeline, _chain_editor).
     s = await _job_approver(data, request, int(schedule.split(":")[1]))
     schedule = jobs.subject(s["id"])                 # schedule:<id>: a client from before jobs
     if not (s["certify"] or s["publish"]) or sha != s["content_sha256"] or groups != s["certify_groups"]:

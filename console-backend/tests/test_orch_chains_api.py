@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The chains' API: overall admins only; a release is checked by the server."""
+"""The chains' API: overall admins, and a community's admins for its own jobs; a release is checked by the server."""
 
 import os
 import shutil
@@ -91,16 +91,57 @@ class ChainsApiTest(unittest.TestCase):
       self.conn.execute("UPDATE chain_run_steps SET state = 'failed' WHERE run_id = ?", (run,))
       self.conn.execute("UPDATE chain_runs SET state = 'finished' WHERE id = ?", (run,))
 
-  def test_overall_admins_only(self):
-    u = "/ops/chains/%d" % self._chain()["id"]
-    for method, path in (("GET", "/ops/chains"), ("POST", "/ops/chains"), ("GET", u), ("PUT", u), ("DELETE", u),
-                         ("GET", u + "/versions/1"), ("POST", u + "/jobs"), ("PUT", u + "/jobs/1"),
+  def test_a_community_s_admin_reads_another_s_pipeline_of_its_jobs(self):
+    u = "/ops/chains/%d" % self._chain()["id"]                       # LCG, then key4hep
+    cid = int(u.rsplit("/", 1)[1])
+    for path in (u, u + "/versions/1", u + "/runs", "/ops/events?subject=chain:%d" % cid):
+      self.assertEqual(self._do("GET", path, user="alice").status_code, 200, path)     # lcg's admin reads it
+    for path in ("/ops/events", "/ops/events?subject=job:%d" % self.lcg, "/ops/events?subject=chain:99"):
+      self.assertIn(self._do("GET", path, user="alice").status_code, (403, 404), path)
+    for method, path in (("PUT", u), ("DELETE", u), ("POST", u + "/jobs"), ("PUT", u + "/jobs/1"),
                          ("DELETE", u + "/jobs/1"), ("POST", u + "/jobs/1/take"), ("POST", u + "/jobs/1/keep"),
                          ("POST", u + "/schedules"), ("PUT", u + "/schedules/1"), ("DELETE", u + "/schedules/1"),
-                         ("GET", u + "/runs"), ("POST", u + "/runs"), ("GET", u + "/runs/1"),
-                         ("POST", u + "/runs/1/rerun"), ("POST", u + "/runs/1/retry")):
-      self.assertEqual(self._do(method, path, {}, user="alice").status_code, 403, path)
+                         ("POST", u + "/runs"), ("POST", u + "/runs/1/rerun"), ("POST", u + "/runs/1/retry")):
+      r = self._do(method, path, {}, user="alice")
+      self.assertEqual((r.status_code, "an overall admin changes it" in r.text), (403, True), path)
+    for path in (u, "/ops/chains?community=lcg"):
+      self.assertEqual(self._do("GET", path, user="dave").status_code, 403, path)      # no admin
+    self.assertEqual(self._do("GET", "/ops/chains", user="alice").status_code, 403)    # not every community's
+    got = self._ok("GET", "/ops/chains?community=lcg")["chains"]
+    mine = self._do("GET", "/ops/chains?community=lcg", user="alice").json()["chains"]
+    self.assertEqual(([c["may_change"] for c in got], [c["may_change"] for c in mine]), ([True], [False]))
+    self.assertEqual(self._do("GET", "/ops/chains?community=atlas", user="alice").status_code, 403)
     self.assertEqual(self.client.get("/ops/chains").status_code, 401)
+
+  def test_a_community_s_admin_makes_pipelines_of_its_own_jobs(self):
+    dev = self._schedule("LCG", "LCG dev", package="LCG", version="dev")
+    steps = [{"name": "a", "job": self.lcg}, {"name": "b", "job": dev, "after": [{"step": "a", "when": "succeeded"}]}]
+    r = self._do("POST", "/ops/chains", {"name": "Mixed", "steps": self.steps}, user="alice")
+    self.assertEqual((r.status_code, "its own jobs only" in r.text or "that community's jobs only" in r.text),
+                     (403, True))                                      # key4hep's job too
+    big = [{"name": "a", "job": 2 ** 64}]
+    self.assertEqual(self._do("POST", "/ops/chains", {"name": "Big", "steps": big}, user="alice").status_code, 403)
+    ch = self._do("POST", "/ops/chains", {"name": "LCG only", "steps": steps}, user="alice").json()
+    u = "/ops/chains/%d" % ch["id"]
+    self.assertEqual((self._do("GET", u, user="alice").json()["may_change"],
+                      [c["name"] for c in self._do("GET", "/ops/chains?community=lcg", user="alice").json()["chains"]
+                       if c["may_change"]]), (True, ["LCG only"]))
+    self.assertEqual(self._do("POST", u + "/jobs", {"from": self.k4h}, user="alice").status_code, 403)  # another's
+    self.assertEqual(self._do("POST", u + "/jobs", {"from": 2 ** 64}, user="alice").status_code, 400)
+    self.assertEqual(self._do("POST", u + "/schedules", {"kind": "nightly", "days": 1, "time": "03:00", "mode": "test"},
+                              user="alice").status_code, 200)
+    main.settings.orch_queue = True
+    self.assertEqual(self._do("POST", u + "/runs", {}, user="alice").status_code, 200)
+    j = self._do("GET", u, user="alice").json()["jobs"][0]
+    body = {"schedule": "job:%d" % j["id"], "sha256": j["content_sha256"], "groups": j["certify_groups"],
+            "runs": 5, "days": 30}
+    with mock.patch.object(main.settings, "webauthn_configured", lambda: True), \
+            mock.patch.object(main.credstore, "get", lambda user: []):        # no passkey: past the checks only
+      r = self._do("POST", "/approvals/standing/request", body, user="alice")     # its job: hers to approve
+      self.assertEqual((r.status_code, "passkey" in r.text), (400, True), r.text)
+    self._ok("POST", u + "/jobs", {"from": self.k4h})                 # an overall admin adds key4hep's
+    self.assertEqual([s["set_by"] for s in self._ok("GET", u)["schedules"]], ["carol"])
+    self.assertEqual(self._do("PUT", u, {"steps": [], "based_on": 1}, user="alice").status_code, 403)  # no longer hers
 
   def test_a_pipeline_s_jobs_are_not_the_community_s(self):
     mine = own(self.conn, self._chain()["id"], self.lcg)
