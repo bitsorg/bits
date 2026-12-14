@@ -251,6 +251,8 @@ def resolve_run_options(args, defaults_meta):
   args.fetchCache = fetch_cache.cache_name(system_option(defaults_meta, "fetch_cache", None))
 
   # Tests of the packages built (--run-tests, or run_tests: under system:). Not hashed.
+  if getattr(args, "retest", False):
+    args.runTests = True
   if getattr(args, "runTests", None) is None:
     args.runTests = str(system_option(defaults_meta, "run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
   args.testRunId = "%d-%d" % (time.time(), os.getpid())   # ties a result to this run
@@ -398,6 +400,10 @@ def add_build_arguments(subparsers, ctx):
                             help="Run the UnitTest() (bits-recipe-tools) of every package built and "
                                  "report the results; a test failure does not fail the build. Default: "
                                  "run_tests under the defaults' system:.")
+  build_parser.add_argument("--retest", dest="retest", action="store_true", default=False,
+                            help="With --run-tests (implied): then run again, for its tests only, the "
+                                 "recipe of each package with no test result, neither of this build nor "
+                                 "kept in the store for its hash; nothing of it is installed or uploaded.")
   build_parser.add_argument("--day", dest="day", metavar="DAY", default=None,
                             help="Value for the {day} nightly path slot (e.g. Fri). "
                                  "Default: bits auto-fills the UTC weekday when a "

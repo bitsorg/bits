@@ -30,7 +30,7 @@ EXITS = {
 # logs, keeps, converts or re-raises the error, or says why it is broad.
 BROAD = {
   "arch.py": 2, "args.py": 5, "build/checksums.py": 1, "build/download.py": 3,
-  "build/failure.py": 3, "build/fetch_cache.py": 3, "build/pip_pins.py": 2, "build/reuse.py": 4,
+  "build/failure.py": 3, "build/fetch_cache.py": 3, "build/pip_pins.py": 2, "build/retest.py": 1, "build/reuse.py": 4,
   "build/reuse_symlinks.py": 3, "build/revision.py": 2, "build/run.py": 18, "build/sandbox.py": 1,
   "build/scheduling/memory.py": 5, "build/scheduling/nice_ladder.py": 3,
   "build/scheduling/scheduler.py": 3, "build/stats.py": 1, "build/test_results.py": 1,

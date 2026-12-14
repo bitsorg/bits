@@ -23,6 +23,9 @@ from bits.log import banner, warning
 MAX_NAMES = 50
 KEPT = ("result.json", "junit.xml", "test.log")   # what TestRecipe writes
 MAX_KEPT = 4 << 20                                 # of each, its end: the store's copy is public
+# What a read of a broken kept object raises (take_stored): it is then none.
+READ_ERRORS = (OSError, EOFError, zlib.error, tarfile.TarError, AttributeError, TypeError, ValueError,
+               RecursionError, MemoryError)
 
 
 def store_key(arch, pkg_hash):
@@ -142,8 +145,7 @@ def _stored(work_dir, specs, got, sync, architecture):
     except BitsError as exc:
       down.set()
       warning("the store's kept test results are not read: %s", exc)
-    except (OSError, EOFError, zlib.error, tarfile.TarError, AttributeError, TypeError, ValueError,
-            RecursionError, MemoryError) as exc:          # a broken kept object: what a read of one raises
+    except READ_ERRORS as exc:
       warning("%s: its kept test results could not be read: %s", r["package"], exc)
     return None
   with ThreadPoolExecutor(8) as pool:                    # a request each: many packages

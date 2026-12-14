@@ -2690,6 +2690,10 @@ def bits_build(args, parser):
   report_build_done(args, specs, main_package, main_build_family, raw_architecture, build_workdir,
                     untracked_files_directories)
 
+  if getattr(args, "retest", False):     # those with no test result: tested again
+    from bits.build.retest import retest_missing
+    retest_missing(specs, _full_order, args, cfg, sync_helper, main_package, raw_architecture,
+                   defaults_meta, _cmake_prefix_env, work_dir, _skipped)
   if getattr(args, "runTests", False):
     from bits.build.test_results import report_all
     report_all(args.workDir, specs, _full_order, args.testRunId,   # build_order is emptied
