@@ -936,6 +936,11 @@ def final_sync(spec, specs, args, sync_helper):
       from bits.store.integrity import record_tarball_checksum
       record_tarball_checksum(spec, args.workDir, args.architecture)
 
+    # Its tests' results, kept by its hash for those that reuse it (--run-tests).
+    if getattr(args, "runTests", False) and not spec.get("cachedTarball"):
+      from bits.build.test_results import store_result
+      store_result(args.workDir, spec, args.testRunId, sync_helper, effective_arch(spec, args.architecture))
+
   # A pip package: what pip installed recorded; built here and unpinned, pinned
   if pip_recipe(spec.get("recipe")) and not spec["revision"].startswith("local"):
     _arch = effective_arch(spec, args.architecture)

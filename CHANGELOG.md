@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** `bits build --run-tests` keeps each package's test results in a bits-store, by the package's hash (`MANIFESTS/tests/<arch>/<hh>/<hash>.tar.gz`, create-only, expiring with a nightly's tarball, not for packages that may not be redistributed), for builds that reuse the package. Anyone can read them (MANIFESTS is public), so a long log keeps only its last 4 MiB. Build tokens may write there.
 - **[Change]** `bits build --run-tests` runs the tests (`UnitTest()`, bits-recipe-tools) of every package it builds, not only the top one, and sums them up in `<work dir>/TESTS/summary.json`: *failed* when a package's tests failed, else *passed* (no tests, or a package not rebuilt, is not a failure). A test failure still does not fail the build.
 - **[Change]** bits-console backend: a workflow's build-only mode is **development** (it was *test*: a test stage that runs the packages' tests is to come). Migration 55 renames it in schedules, runs and their builds; `"mode": "test"` is still taken as development for one release. Failures recorded since say *(development)*, so they do not group with older ones that said *(test)*.
 - **[Change]** bits-console: **Pipelines** are **Workflows** (a GitLab pipeline is a build), in the console, its backend's messages and the docs; the API (`/ops/chains`) and events are unchanged. `docs/WORKFLOWS.md` is titled *Working with bits* and points to the console's Workflows.

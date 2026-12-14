@@ -3,16 +3,28 @@
 """The results of the packages' tests (bits build --run-tests): read what
 bits-recipe-tools' TestRecipe left in <work dir>/TESTS/<pkg>, sum up its JUnit
 file and write summary.json there (in a summary of the run, only for a
-package built); then one summary of the run, TESTS/summary.json, for CI. Never raises: a summary is not worth
-failing a build for."""
+package built); then one summary of the run, TESTS/summary.json, for CI. A
+package's results are also kept in the store, by its hash (store_result).
+Never raises: a summary is not worth failing a build for."""
 
+import io
 import json
 import os
+import tarfile
 import xml.etree.ElementTree as ET
 
+from bits.errors import BitsError
 from bits.log import banner, warning
 
 MAX_NAMES = 50
+KEPT = ("result.json", "junit.xml", "test.log")   # what TestRecipe writes
+MAX_KEPT = 4 << 20                                 # of each, its end: the store's copy is public
+
+
+def store_key(arch, pkg_hash):
+  """Where a package's results are kept: beside the manifests, as pip pins are, not
+  in its store folder (bits-store keeps one object there; tools glob it)."""
+  return "MANIFESTS/tests/%s/%s/%s.tar.gz" % (arch, pkg_hash[:2], pkg_hash)
 
 
 def summarize(test_dir, run_id):
@@ -100,3 +112,33 @@ def report_all(work_dir, specs, packages, run_id):
   except (OSError, KeyError, TypeError, ValueError) as exc:   # never fail a finished build over it
     warning("could not summarise the tests: %s", exc)
     return None
+
+
+def store_result(work_dir, spec, run_id, sync, arch):
+  """This run's results of *spec*'s tests, as a tar in a bits-store (store_key): True
+  when stored; False when none ran, the store keeps none (not a bits-store, or read
+  only), has them already (the first stays), or the package may not be shown to all
+  (MANIFESTS can be read by anyone)."""
+  from bits.store.sync import binary_redistributable
+  if not (getattr(sync, "write_store", "") and hasattr(sync, "put_key")) or not binary_redistributable(spec):
+    return False
+  test_dir = os.path.join(work_dir, "TESTS", spec["package"])
+  buf = io.BytesIO()
+  try:
+    if summarize(test_dir, run_id)["state"] == "not_run":
+      return False
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+      for name in KEPT:
+        path = os.path.join(test_dir, name)
+        if os.path.isfile(path) and not os.path.islink(path):   # a file, never a link
+          with open(path, "rb") as fh:
+            fh.seek(max(0, os.path.getsize(path) - MAX_KEPT))   # a long log: its end
+            data = fh.read()
+          info = tarfile.TarInfo(name)
+          info.size = len(data)
+          tar.addfile(info, io.BytesIO(data))
+    return bool(sync.put_key(store_key(arch, spec["hash"]), buf.getvalue(),
+                             expire_days=spec.get("store_expire_days")))   # a nightly's go with it
+  except (OSError, tarfile.TarError, BitsError, AttributeError, TypeError, ValueError) as exc:   # an aid only
+    warning("%s: its test results are not kept in the store: %s", spec["package"], exc)
+    return False

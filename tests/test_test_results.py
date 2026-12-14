@@ -3,13 +3,17 @@
 """The packages' test results (bits build --run-tests): passed, failed,
 no_tests or not_run, with the JUnit counts and failed names, from what
 TestRecipe wrote in this run (matched by run id), and the run's summary."""
+import io
 import json
 import os
 import shutil
+import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
-from bits.build.test_results import forget_summary, summarize, report_all, report_tests
+from bits.build.test_results import forget_summary, summarize, report_all, report_tests, store_key, store_result
+from bits.store.bits_store_sync import StoreWriteError
 
 SPEC = {"package": "ROOT", "version": "master", "revision": "3", "hash": "abc"}
 
@@ -81,6 +85,64 @@ class TestResults(unittest.TestCase):
     forget_summary(self.tmp)
     self.assertFalse(os.path.exists(os.path.join(self.tmp, "TESTS", "summary.json")))
     forget_summary(self.tmp)                                             # none: fine
+
+  def test_a_package_s_results_are_kept_by_its_hash(self):
+    class Store:
+      write_store, kept = "b3://w", {}
+      def put_key(self, key, data, expire_days=None):
+        if key in self.kept:
+          return False
+        self.kept[key] = data
+        return True
+    store, spec = Store(), dict(SPEC, hash="ab" * 20)
+    d = os.path.join(self.tmp, "TESTS", "ROOT")
+    self.assertFalse(store_result(self.tmp, spec, "r1", store, "el9"))     # none ran
+    write(d, 1, junit='<testsuite tests="1" failures="1"/>')
+    with open(os.path.join(d, "test.log"), "w") as fh:
+      fh.write("boom\n")
+    self.assertTrue(store_result(self.tmp, spec, "r1", store, "el9"))
+    key = store_key("el9", "ab" * 20)
+    self.assertEqual(key, "MANIFESTS/tests/el9/ab/%s.tar.gz" % ("ab" * 20))
+    with tarfile.open(fileobj=io.BytesIO(store.kept[key])) as tar:
+      self.assertEqual(sorted(tar.getnames()), ["junit.xml", "result.json", "test.log"])
+    self.assertFalse(store_result(self.tmp, spec, "r1", store, "el9"))     # the first stays
+    os.remove(os.path.join(d, "junit.xml"))
+    os.symlink("/etc/hostname", os.path.join(d, "junit.xml"))              # a link: left out
+    with mock.patch("bits.build.test_results.MAX_KEPT", 3):
+      self.assertTrue(store_result(self.tmp, dict(spec, hash="12" * 20), "r1", store, "el9"))
+    with tarfile.open(fileobj=io.BytesIO(store.kept[store_key("el9", "12" * 20)])) as tar:
+      self.assertEqual(sorted(tar.getnames()), ["result.json", "test.log"])
+      self.assertEqual(tar.extractfile("test.log").read(), b"om\n")         # its end
+    with open(os.path.join(d, "result.json"), "w") as fh:
+      fh.write('{"rc": "x", "run": "r1"}')
+    self.assertFalse(store_result(self.tmp, dict(spec, hash="34" * 20), "r1", store, "el9"))   # never raises
+    self.assertFalse(store_result(self.tmp, dict(spec, hash="cd" * 20, redistributable="none"),
+                                  "r1", store, "el9"))                       # not to be shown to all
+    self.assertFalse(store_result(self.tmp, dict(spec, hash="ef" * 20), "r1", object(), "el9"))  # no bits-store
+    store.write_store = ""
+    self.assertFalse(store_result(self.tmp, dict(spec, hash="ef" * 20), "r1", store, "el9"))     # read only
+    class Down(Store):
+      write_store = "b3://w"
+      def put_key(self, key, data, expire_days=None):
+        raise StoreWriteError("no answer")
+    self.assertFalse(store_result(self.tmp, dict(spec, hash="ef" * 20), "r1", Down(), "el9"))   # never raises
+
+  def test_a_build_keeps_the_results_of_the_packages_it_built(self):
+    from types import SimpleNamespace
+    from unittest import mock
+    from bits.build import run as build
+    sync = SimpleNamespace(write_store="", upload_symlinks_and_tarball=lambda spec: True)
+    for run_tests, cached, kept in ((True, "", 1), (False, "", 0), (True, "/w/x.tar.gz", 0)):
+      spec = dict(SPEC, hash="ab" * 20, recipe="", cachedTarball=cached)
+      args = SimpleNamespace(workDir=self.tmp, architecture="el9", storeIntegrity=False, runTests=run_tests,
+                             testRunId="r1", cvmfsTemplates=None)
+      with mock.patch.object(build, "create_dist_links"), mock.patch("bits.store.sync.may_upload", return_value=True), \
+           mock.patch("bits.cvmfs.layout.set_store_expiry"), \
+           mock.patch("bits.build.test_results.store_result") as stored:
+        build.final_sync(spec, {"ROOT": spec}, args, sync)
+      self.assertEqual(stored.call_count, kept, (run_tests, cached))
+      if kept:
+        self.assertEqual(stored.call_args[0][1:], (spec, "r1", sync, "el9"))
 
 
 if __name__ == "__main__":
