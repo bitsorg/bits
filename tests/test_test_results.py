@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from bits.build.test_results import forget_summary, summarize, report_all, report_tests, store_key, store_result, take_stored
+from bits.build.test_results import forget_summary, summarize, report_all, report_tests, mark_untested, store_key, store_result, take_stored
 from bits.store.bits_store_sync import StoreWriteError
 
 SPEC = {"package": "ROOT", "version": "master", "revision": "3", "hash": "abc"}
@@ -139,20 +139,38 @@ class TestResults(unittest.TestCase):
         raise StoreWriteError("no answer")
     self.assertFalse(store_result(self.tmp, dict(spec, hash="ef" * 20), "r1", Down(), "el9"))   # never raises
 
+  def test_a_package_built_whose_recipe_has_no_tests_is_marked_so(self):
+    d = os.path.join(self.tmp, "TESTS", "ROOT")
+    write(d, 3, run="yesterday")                                  # an earlier run's: replaced
+    self.assertTrue(mark_untested(self.tmp, SPEC, "r1"))
+    self.assertEqual(summarize(d, "r1")["state"], "no_tests")
+    self.assertFalse(mark_untested(self.tmp, SPEC, "r1"))          # it has a result of this run
+    write(d, 2)                                                    # TestRecipe's: kept
+    self.assertFalse(mark_untested(self.tmp, SPEC, "r1"))
+    self.assertEqual(summarize(d, "r1")["state"], "failed")
+    if os.geteuid() == 0:                                          # root writes anyway
+      return
+    os.chmod(os.path.join(self.tmp, "TESTS"), 0o500)              # never raises
+    self.addCleanup(os.chmod, os.path.join(self.tmp, "TESTS"), 0o700)
+    self.assertFalse(mark_untested(self.tmp, dict(SPEC, package="zlib"), "r1"))
+
   def test_a_build_keeps_the_results_of_the_packages_it_built(self):
     from types import SimpleNamespace
     from unittest import mock
     from bits.build import run as build
     sync = SimpleNamespace(write_store="", upload_symlinks_and_tarball=lambda spec: True)
-    for run_tests, cached, kept in ((True, "", 1), (False, "", 0), (True, "/w/x.tar.gz", 0)):
-      spec = dict(SPEC, hash="ab" * 20, recipe="", cachedTarball=cached)
+    for run_tests, cached, rev, kept, marks in ((True, "", "3", 1, 1), (False, "", "3", 0, 0),
+                                                (True, "/w/x.tar.gz", "3", 0, 0),
+                                                (True, "", "local1", 0, 1)):    # local: marked, not stored
+      spec = dict(SPEC, hash="ab" * 20, recipe="", cachedTarball=cached, revision=rev)
       args = SimpleNamespace(workDir=self.tmp, architecture="el9", storeIntegrity=False, runTests=run_tests,
                              testRunId="r1", cvmfsTemplates=None)
       with mock.patch.object(build, "create_dist_links"), mock.patch("bits.store.sync.may_upload", return_value=True), \
            mock.patch("bits.cvmfs.layout.set_store_expiry"), \
-           mock.patch("bits.build.test_results.store_result") as stored:
+           mock.patch("bits.build.test_results.store_result") as stored, \
+           mock.patch("bits.build.test_results.mark_untested") as marked:
         build.final_sync(spec, {"ROOT": spec}, args, sync)
-      self.assertEqual(stored.call_count, kept, (run_tests, cached))
+      self.assertEqual((stored.call_count, marked.call_count), (kept, marks), (run_tests, cached, rev))
       if kept:
         self.assertEqual(stored.call_args[0][1:], (spec, "r1", sync, "el9"))
 

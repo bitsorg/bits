@@ -898,6 +898,11 @@ def final_sync(spec, specs, args, sync_helper):
   create_dist_links(spec, specs, args, sync_helper, "dist-direct", "requires")
   create_dist_links(spec, specs, args, sync_helper, "dist-runtime", "full_runtime_requires")
 
+  # Built with tests by a recipe that has none: it has none (kept so, if it is kept).
+  if getattr(args, "runTests", False) and not spec.get("cachedTarball") and not is_virtual_package(spec):
+    from bits.build.test_results import mark_untested
+    mark_untested(args.workDir, spec, args.testRunId)
+
   # Make sure not to upload local-only packages! These might have been
   # produced in a previous run with a read-only remote store.
   #

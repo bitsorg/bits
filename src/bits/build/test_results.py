@@ -176,6 +176,24 @@ def report_all(work_dir, specs, packages, run_id, sync=None, architecture=""):
     return None
 
 
+def mark_untested(work_dir, spec, run_id):
+  """A package built with tests whose recipe left no result of this run (it does
+  not use bits-recipe-tools' TestRecipe): it has none, as a result of this run, so
+  it is kept as such and not tested again for nothing. True when marked."""
+  test_dir = os.path.join(work_dir, "TESTS", spec["package"])
+  try:
+    if summarize(test_dir, run_id)["state"] != "not_run":
+      return False
+    shutil.rmtree(test_dir, ignore_errors=True)          # an earlier run's, if any
+    os.makedirs(test_dir)
+    with open(os.path.join(test_dir, "result.json"), "w") as fh:
+      json.dump({"rc": 0, "run": run_id, "tests": "none"}, fh)
+    return True
+  except OSError as exc:
+    warning("%s: not recorded as having no tests: %s", spec["package"], exc)
+    return False
+
+
 def store_result(work_dir, spec, run_id, sync, arch):
   """This run's results of *spec*'s tests, as a tar in a bits-store (store_key): True
   when stored; False when none ran, the store keeps none (not a bits-store, or read

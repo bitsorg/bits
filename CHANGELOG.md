@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** `bits build --run-tests`: a package built whose recipe leaves no test result (it does not use bits-recipe-tools' `TestRecipe`) is recorded, and kept, as having no tests, which counts as passed.
 - **[Feature]** `bits build --run-tests`: a package the run does not test (reused, or installed already) takes the test results kept for its hash in the bits-store (`reused: true` in `TESTS/summary.json`; a kept failure fails the summary too). Only through a single bits-store (as pip pins: not with several stores); without one, or without kept results, it stays *not run*. A kept result is the first build's for that hash: it stays.
 - **[Feature]** `bits build --run-tests` keeps each package's test results in a bits-store, by the package's hash (`MANIFESTS/tests/<arch>/<hh>/<hash>.tar.gz`, create-only, expiring with a nightly's tarball, not for packages that may not be redistributed), for builds that reuse the package. Anyone can read them (MANIFESTS is public), so a long log keeps only its last 4 MiB. Build tokens may write there.
 - **[Change]** `bits build --run-tests` runs the tests (`UnitTest()`, bits-recipe-tools) of every package it builds, not only the top one, and sums them up in `<work dir>/TESTS/summary.json`: *failed* when a package's tests failed, else *passed* (no tests, or a package not rebuilt, is not a failure). A test failure still does not fail the build.
