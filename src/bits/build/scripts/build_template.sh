@@ -148,6 +148,10 @@ mkdir -p "$WORK_DIR/BUILD" "$WORK_DIR/SOURCES" "$WORK_DIR/TARS" \
 # so that we can do "make install" directly into BUILD/$PKGPATH and have
 # changes being propagated.
 # Moreover, devel packages should always go in the official WORK_DIR
+if [ -n "$DEVEL_HASH" ] && [ "${BITS_TEST_ONLY:-}" = 1 ]; then   # it installs in place
+  echo "ERROR: a development package is never built for its tests only" >&2
+  exit 1
+fi
 if [ -n "$DEVEL_HASH" ]; then
   export BITS_BUILD_WORK_DIR="${WORK_DIR}"
   export INSTALLROOT="$WORK_DIR/$PKGPATH"
@@ -365,6 +369,14 @@ else
   popd
   find "$INSTALLROOT" -name "*.unrelocated" -delete
   _bits_reset "$WORK_DIR/TMP/$PKGHASH"
+fi
+
+# bits build --retest: the recipe ran again for its tests (TESTS/$PKGNAME), into
+# INSTALLROOT/$PKGHASH; nothing of it is packed or installed, the package is.
+if [ "${BITS_TEST_ONLY:-}" = 1 ]; then
+  echo "bits:stage:tested"
+  _bits_reset "$WORK_DIR/INSTALLROOT/$PKGHASH"
+  exit 0
 fi
 
 # What the build left in its fetch cache, by sha256, for bits to save (a failure only skips that).

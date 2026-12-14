@@ -244,5 +244,22 @@ class TestResults(unittest.TestCase):
     self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, "TESTS", "ROOT"))), ["result.json"])   # too big: left out
 
 
+class TestOnlyBuildTest(unittest.TestCase):
+  """BITS_TEST_ONLY=1 (bits build --retest): the recipe runs, nothing is packed or installed."""
+
+  def test_it_ends_after_the_recipe(self):
+    with open(os.path.join(os.path.dirname(__file__), "..", "src", "bits", "build", "scripts",
+                           "build_template.sh")) as fh:
+      text = fh.read()
+    at = text.index('if [ "${BITS_TEST_ONLY:-}" = 1 ]; then')
+    block = text[at:text.index("\nfi\n", at)]
+    self.assertIn("exit 0", block)
+    devel = text.index('if [ -n "$DEVEL_HASH" ] && [ "${BITS_TEST_ONLY:-}" = 1 ]; then')
+    self.assertLess(devel, text.index('export INSTALLROOT="$WORK_DIR/$PKGPATH"'))   # before it installs in place
+    self.assertLess(text.index("bits:stage:unpack"), at)           # after the recipe (or unpack)
+    for later in ("bits:stage:relocate-config", "bits:stage:package", "bits:stage:relocate", "BITS_FETCH_CACHE\" ]"):
+      self.assertLess(at, text.index(later), later)                # before any of the install
+
+
 if __name__ == "__main__":
   unittest.main()
