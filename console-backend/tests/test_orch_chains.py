@@ -218,7 +218,7 @@ class OwnJobsTest(unittest.TestCase):
     other = chains.create(self.conn, "Other", [{"name": "a", "job": self.lcg}], "carol")["id"]
     with self.assertRaises(chains.Invalid) as e:                                        # nor another's
       chains.save(self.conn, self.cid, [{"name": "a", "job": own(self.conn, other, self.lcg)}], "carol", 1)
-    self.assertIn("is not a job of this pipeline", str(e.exception))
+    self.assertIn("is not a job of this workflow", str(e.exception))
     chains.delete(self.conn, self.cid, "carol")
     self.assertEqual((sch.of_chain(self.conn, self.cid), sch.get(self.conn, self.mine)), ([], None))
 
@@ -280,7 +280,7 @@ class OwnJobsTest(unittest.TestCase):
                    lambda: chains.delete(self.conn, cid, "alice", only="lcg")):
       with self.assertRaises(sch.Invalid) as e:                                         # no longer lcg's own
         change()
-      self.assertIn("lcg's admin changes a pipeline of lcg's jobs only", str(e.exception))
+      self.assertIn("lcg's admin changes a workflow of lcg's jobs only", str(e.exception))
     self.assertEqual(len(events.since(self.conn, 0, subject="chain:%d" % cid)), seen)  # nothing done
     sch.copy(self.conn, cid, other, "erin")                                             # still of two: as before
     self.assertEqual(schedules.get(self.conn, sid)["set_by"], "carol")

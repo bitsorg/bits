@@ -284,7 +284,7 @@ def _taken(conn, s, sid=None):
                    + ("chain_id = ?" if cid else "chain_id IS NULL"),
                    (s["community"], s["name"], int(sid or 0)) + ((cid,) if cid else ())).fetchone()
   if r:
-    raise Invalid("name: the %s has a job %r already" % ("pipeline" if cid else "community", s["name"]))
+    raise Invalid("name: the %s has a job %r already" % ("workflow" if cid else "community", s["name"]))
 
 
 def create(conn, s, user):
@@ -473,7 +473,7 @@ def only_of(conn, cid, only):
   """Within the caller's transaction: Invalid when *only* (a community's admin changes
   pipeline *cid*) is set and the pipeline has jobs of another community."""
   if only is not None and set(chain_owners(conn, cid)) - {only}:
-    raise Invalid("%s's admin changes a pipeline of %s's jobs only" % (only, only))
+    raise Invalid("%s's admin changes a workflow of %s's jobs only" % (only, only))
 
 
 def copy(conn, cid, sid, user, only=None):

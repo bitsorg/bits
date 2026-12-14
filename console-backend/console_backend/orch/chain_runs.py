@@ -52,7 +52,7 @@ def _approved(conn, s, n, overwrite):
   if not a or not set(s["certify_groups"]) <= set(a["groups"]):
     return "%s has no standing approval in force for its groups" % _who(s)
   if a["runs_left"] < n:
-    return "%s: its standing approval has %d runs left, the chain builds it %d times" % (
+    return "%s: its standing approval has %d runs left, the workflow builds it %d times" % (
         _who(s), a["runs_left"], n)
   return ""
 
@@ -114,7 +114,7 @@ def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_h
   request. Reads tags: outside a transaction. *group_recipes*: a job's repository URL."""
   v = _version(conn, cid, version)
   if v is None:
-    return ["no such chain or version"], {}
+    return ["no such workflow or version"], {}
   get_tag, get_head = _memo(get_tag or watches.tag), _memo(get_head or watches.head)
   problems, checked = [], {}
   for sid, n in sorted(_builds(steps if steps is not None else v["steps"]).items()):
@@ -162,7 +162,7 @@ def running(conn, cid):
 def _not_busy(conn, cid):
   busy = running(conn, cid)
   if busy:
-    raise chains.Busy("run %d of this chain is still running" % busy)
+    raise chains.Busy("run %d of this workflow is still running" % busy)
 
 
 def _add_row(conn, rid, step, key, s, attempt, user, now):

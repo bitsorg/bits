@@ -1970,9 +1970,9 @@ async def _chain_access(request, cid, change):
       return ch and _chain_rights(data, conn, ch, _policy(data))
   rights = await run_in_threadpool(read)
   if rights is None:
-    raise HTTPException(404, "no such chain")
+    raise HTTPException(404, "no such workflow")
   if not rights[change]:
-    raise HTTPException(403, "%s may not %s this pipeline%s" % (
+    raise HTTPException(403, "%s may not %s this workflow%s" % (
         data["user"], "change" if change else "read",
         ": it builds other communities' jobs, an overall admin changes it" if rights[0] else ""))
   return data, rights[2]
@@ -2011,7 +2011,7 @@ async def _chain_call(fn, *args, **kw):
   except (chains.Invalid, jobs.Invalid) as e:      # jobs': a copy's name taken
     raise HTTPException(400, str(e))
   if out is None or out is False:
-    raise HTTPException(404, "no such chain, or nothing of that id in it")
+    raise HTTPException(404, "no such workflow, or nothing of that id in it")
   return out
 
 
@@ -2084,7 +2084,7 @@ async def _community_maker(data, ids):
                                         if isinstance(i, int) and not isinstance(i, bool) and 0 < i < 2 ** 63) if j}
     return len(found) == 1 and authz.is_admin_for(data["user"], found.pop(), resolved)
   if not await run_in_threadpool(ok):
-    raise HTTPException(403, "%s may not: a community's admin makes pipelines of that community's jobs only"
+    raise HTTPException(403, "%s may not: a community's admin makes workflows of that community's jobs only"
                         % data["user"])
 
 
@@ -2155,7 +2155,7 @@ async def _chain_job(cid, jid):
   """Job *jid* of chain *cid*, or 404."""
   j = await run_in_threadpool(_read, jobs.get, jid)
   if j is None or j["chain_id"] != cid:
-    raise HTTPException(404, "no such job of this chain")
+    raise HTTPException(404, "no such job of this workflow")
   return j
 
 
@@ -2189,7 +2189,7 @@ async def update_chain_job(cid: int, jid: int, request: Request):
   await _certify_groups(data, j)
   out = await _job_write(jobs.update, jid, j, data["user"], p.get("revision"))
   if out is None:
-    raise HTTPException(404, "no such job of this chain")
+    raise HTTPException(404, "no such job of this workflow")
   audit.record("chain_job_updated", user=data["user"], chain=cid, job=jid)
   return out
 

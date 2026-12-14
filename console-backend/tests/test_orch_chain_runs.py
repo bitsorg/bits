@@ -59,7 +59,7 @@ class ChainRunsTest(unittest.TestCase):
     first = chain_runs.start(self.conn, self.chain, "carol")
     with self.assertRaises(chains.Invalid) as e:
       chain_runs.start(self.conn, self.chain, "carol")
-    self.assertIn("run %d of this chain is still running" % first["id"], str(e.exception))
+    self.assertIn("run %d of this workflow is still running" % first["id"], str(e.exception))
     with self.assertRaises(chains.Invalid):
       chains.delete(self.conn, self.chain, "carol")
     with self.assertRaises(sqlite3.IntegrityError):            # the schema holds it too
@@ -198,7 +198,7 @@ class ReleaseTest(unittest.TestCase):
         {"name": "again", "job": self.k4h, "cells": ["el9"],
          "after": [{"step": "k4h", "when": "succeeded"}]}], "carol", based_on=1)
     self.assertEqual(self._check()[0], ["key4hep (key4hep): its standing approval has 1 runs left,"
-                                        " the chain builds it 2 times"])
+                                        " the workflow builds it 2 times"])
 
   def test_a_branch_of_the_tags_name(self):
     problems, _ = self._check(get_head=lambda url, name: "e" * 40)
@@ -216,7 +216,7 @@ class ReleaseTest(unittest.TestCase):
     self.assertEqual(problems[0], "LCG (lcg): cannot read its community's group_recipes: 'ui-config'")
 
   def test_gone(self):
-    self.assertEqual(chain_runs.release_check(self.conn, 999, None), (["no such chain or version"], {}))
+    self.assertEqual(chain_runs.release_check(self.conn, 999, None), (["no such workflow or version"], {}))
     with db.transaction(self.conn):
       self.conn.execute("UPDATE jobs SET deleted_ms = 1 WHERE id = ?", (self.lcg,))
     self.assertEqual(self._check()[0], ["job %d is gone" % self.lcg])
@@ -997,7 +997,7 @@ class FireTest(unittest.TestCase):
     other = chain_runs.start(self.conn, run["chain_id"], "carol")
     with self.assertRaises(chains.Invalid) as e:
       chain_runs.retry(self.conn, run["id"], "dave")
-    self.assertIn("run %d of this chain is still running" % other["id"], str(e.exception))
+    self.assertIn("run %d of this workflow is still running" % other["id"], str(e.exception))
 
   def _retry_check(self, run, cells=None):
     return chain_runs.retry_check(self.conn, run["id"], lambda s: "r", cells, get_tag=lambda u, n: "t",

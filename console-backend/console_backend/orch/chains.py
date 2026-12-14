@@ -69,7 +69,7 @@ def check(conn, p, cid=None):
     ok = isinstance(sid, int) and not isinstance(sid, bool) and 0 < sid < 2 ** 63
     s = jobs.get(conn, sid) if ok else None
     if s is None or s["chain_id"] != cid:
-      raise Invalid("%s: job: %r is not a job of %s" % (name, sid, "this pipeline" if cid else "a community"))
+      raise Invalid("%s: job: %r is not a job of %s" % (name, sid, "this workflow" if cid else "a community"))
     builds = {jobs.cell_key(*c) for c in jobs.cells(s)}
     want = q.get("cells")
     if want is None:
@@ -191,7 +191,7 @@ def create(conn, name, p, user):
     steps = check(conn, p)
     if conn.execute("SELECT 1 FROM chains WHERE name = ? COLLATE NOCASE AND deleted_ms = 0",
                     (name,)).fetchone():
-      raise Invalid("name: there is a chain %r already" % name)
+      raise Invalid("name: there is a workflow %r already" % name)
     cid = conn.execute("INSERT INTO chains (name, created_by, created_ms) VALUES (?, ?, ?)",
                        (name, user, db.now_ms())).lastrowid
     events.append(conn, "chain.created", "chain:%d" % cid, events.Actor("person", user),
@@ -237,7 +237,7 @@ def delete(conn, cid, user, only=None):
     busy = conn.execute("SELECT id FROM chain_runs WHERE chain_id = ? AND state = 'running'",
                         (ch["id"],)).fetchone()
     if busy:
-      raise Busy("run %d of this chain is still running" % busy["id"])
+      raise Busy("run %d of this workflow is still running" % busy["id"])
     conn.execute("UPDATE chains SET deleted_ms = ? WHERE id = ?", (db.now_ms(), ch["id"]))
     for t in ("schedules", "jobs"):               # its schedules and jobs with it
       conn.execute("UPDATE %s SET deleted_ms = ?, updated_by = ?, updated_ms = ? WHERE chain_id = ? AND"
@@ -270,7 +270,7 @@ def add_schedule(conn, cid, w, user, only=None):
       return None
     jobs.only_of(conn, ch["id"], only)
     if len(schedules.of_chain(conn, ch["id"])) >= jobs.MAX_SCHEDULES:
-      raise Invalid("schedules: at most %d a pipeline" % jobs.MAX_SCHEDULES)
+      raise Invalid("schedules: at most %d a workflow" % jobs.MAX_SCHEDULES)
     schedules.unshared(conn, w, chain_id=ch["id"])
     sid = schedules.add(conn, w, user, db.now_ms(), chain_id=ch["id"])
     new = schedules.get(conn, sid)
