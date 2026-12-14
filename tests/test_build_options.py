@@ -189,6 +189,9 @@ class TestResolveRunOptions(unittest.TestCase):
                         sandboxNetwork="on")
     self.assertEqual((args.runTests, args.sandboxNetwork), (False, "on"))
 
+  def test_retest_runs_the_tests(self):
+    self.assertIs(self.resolve({"run_tests": "no"}, retest=True).runTests, True)
+
   def test_each_run_has_its_own_test_id(self):
     self.assertRegex(self.resolve().testRunId, r"^\d+-\d+$")
 

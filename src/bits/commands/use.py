@@ -289,6 +289,8 @@ def rewrite_argv(argv, path=None):
   if ai is None:
     return argv
   action = argv[ai].lower()
+  if action == "test":                 # bits build --retest (args.SHORTHANDS): build's profile
+    action = "build"
   if action not in INJECT_ACTIONS:
     return argv
   common = sec.get(COMMON, [])

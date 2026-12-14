@@ -40,6 +40,18 @@ def _parse_with_docker(argv):
     return args
 
 
+class TestShorthandTest(unittest.TestCase):
+    """bits test is bits build --retest, which implies --run-tests."""
+
+    def test_test_is_build_with_retest(self):
+        args = _parse(["test", "zlib", "--defaults", "release"])
+        self.assertEqual((args.action, args.pkgname, args.retest), ("build", ["zlib"], True))   # tests: implied
+        self.assertFalse(_parse(["build", "zlib"]).retest)
+        self.assertEqual(_parse(["build", "test"]).pkgname, ["test"])   # a package named test
+        args = _parse(["-d", "test", "zlib"])                             # a global option before it
+        self.assertEqual((args.action, args.debug, args.retest), ("build", True, True))
+
+
 class CleanupSubparserTest(unittest.TestCase):
     """bits prune subparser is registered (renamed from cleanup) with correct defaults."""
 

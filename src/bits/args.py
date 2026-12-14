@@ -182,6 +182,22 @@ DEPRECATED_ALIASES = {
 }
 
 
+# Commands that are another's with options: name -> its tokens (listed in --help).
+SHORTHANDS = {
+    "test": ["build", "--retest"],
+}
+
+
+def _apply_shorthands(rest):
+  """Rewrite a leading shorthand subcommand in *rest* to its tokens (as aliases are)."""
+  for i, tok in enumerate(rest):
+    if tok in SHORTHANDS:
+      return rest[:i] + SHORTHANDS[tok] + rest[i + 1:]
+    if not tok.startswith("-"):
+      break
+  return rest
+
+
 def _apply_deprecated_aliases(rest):
   """Rewrite a leading deprecated subcommand alias in *rest* to its replacement
   tokens, warning once. Only the subcommand slot (the first non-flag token) is
@@ -326,6 +342,8 @@ def parse_args():
   add_rpm_arguments(subparsers, ctx)
   add_certify_arguments(subparsers, ctx)
   add_sign_arguments(subparsers, ctx)
+  subparsers.add_parser("test", help="test packages: bits build --retest (--run-tests implied), "
+                        "with bits build's options", add_help=False)   # never parsed: SHORTHANDS
 
   # `gc` and `store-stats` moved into the `store` group: they are now
   # `bits store gc` / `bits store stats`, handled by bits.store.command.
@@ -364,7 +382,7 @@ def parse_args():
 
   # Make sure old option ordering behavior is actually still working
   prog = sys.argv[0]
-  rest = _apply_deprecated_aliases(sys.argv[1:])
+  rest = _apply_shorthands(_apply_deprecated_aliases(sys.argv[1:]))
 
   # A bare --parallel/--builders (no following integer) means "auto": insert the
   # count so the nargs='?' optional never swallows the PACKAGE positional (argparse
