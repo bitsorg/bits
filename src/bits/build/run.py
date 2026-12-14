@@ -2606,11 +2606,12 @@ def bits_build(args, parser):
   # The plan: where each package comes from, decided as the loop will decide it
   # (read-only; the store is only listed). Build-only dependencies of reused
   # packages are not needed, so not fetched nor built (issue #141).
+  _requested = [x for x in packages if x in specs] or build_order[-1:]
   _plan_args = dict(
-      targets=[x for x in packages if x in specs] or build_order[-1:],
-      # --retest runs a reused package's recipe again: its build_requires are kept
+      targets=_requested,
+      # --retest runs a requested package's recipe again: its build_requires are kept
       # (reused or installed, as any dependency), not skipped as a reused one's are.
-      build_targets=(set(build_order) if getattr(args, "retest", False) else set())
+      build_targets=(set(_requested) if getattr(args, "retest", False) else set())
                     | ({build_order[-1]} if args.onlyDeps else set()),
       source=lambda x: specs[x].get("recipe_source", "?"))
   if args.dryRun:
@@ -2695,8 +2696,9 @@ def bits_build(args, parser):
 
   if getattr(args, "retest", False):     # those with no test result: tested again
     from bits.build.retest import retest_missing
-    retest_missing(specs, _full_order, args, cfg, sync_helper, main_package, raw_architecture,
-                   defaults_meta, _cmake_prefix_env, work_dir, _skipped)
+    retest_missing(specs, [p for p in _full_order if p in _requested], args, cfg,   # what was asked
+                   sync_helper, main_package, raw_architecture, defaults_meta, _cmake_prefix_env,
+                   work_dir, _skipped)
   if getattr(args, "runTests", False):
     from bits.build.test_results import report_all
     report_all(args.workDir, specs, _full_order, args.testRunId,   # build_order is emptied

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""bits build --retest: after the build, each package of it with no test result,
-neither of this run nor kept in the store for its hash (test_results), has its
+"""bits build --retest: after the build, each package named (not its dependencies) with
+no test result, neither of this run nor kept in the store for its hash (test_results), has its
 recipe run once more for its tests (build_template.sh's BITS_TEST_ONLY=1): built
 into INSTALLROOT/<hash> against the installed dependencies, nothing packed,
 installed or uploaded. A pass is kept as a build's; a failure is not, as it may

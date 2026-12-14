@@ -402,8 +402,10 @@ def add_build_arguments(subparsers, ctx):
                                  "run_tests under the defaults' system:.")
   build_parser.add_argument("--retest", dest="retest", action="store_true", default=False,
                             help="With --run-tests (implied): then run again, for its tests only, the "
-                                 "recipe of each package with no test result, neither of this build nor "
-                                 "kept in the store for its hash; nothing of it is installed or uploaded.")
+                                 "recipe of each package named (not its dependencies; with --only-deps, none) "
+                                 "with no test result, "
+                                 "neither of this build nor kept in the store for its hash; nothing of it is "
+                                 "installed or uploaded.")
   build_parser.add_argument("--day", dest="day", metavar="DAY", default=None,
                             help="Value for the {day} nightly path slot (e.g. Fri). "
                                  "Default: bits auto-fills the UTC weekday when a "

@@ -61,7 +61,7 @@ Using software (bits enter --help: their options, e.g. -a ARCH, -w DIR):
 
 Building:
   build PACKAGE           build a package and its dependencies
-  test PACKAGE            build it, then test what has no result (--retest)
+  test PACKAGE            build it, then test it if it has no result (--retest)
   status PACKAGE          what bits build would do
   deps PACKAGE            the dependency graph
   doctor [PACKAGE]        check this machine (and the recipes) for a build
