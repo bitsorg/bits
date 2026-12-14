@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** bits-console backend: a build's tests (`bits build --run-tests`; the CI job keeps `bits-tests.json`) are summed up beside its timeline (migration 56): state, counts by state, reused results, the failed packages and their failing tests. `/ops/builds` returns them in `phases.tests`, a workflow run's rows in `tests`.
 - **[Feature]** `bits test PACKAGE`: `bits build PACKAGE --retest` (with `--run-tests`), with all of `bits build`'s options: builds what is needed, then tests the packages named that have no test result (not their dependencies; their results are reported when stored).
 - **[Feature]** `bits build --retest` (implies `--run-tests`): after the build, each package named (not its dependencies; with `--only-deps`, none) with no test result, neither of this build nor kept in the bits-store for its hash, has its recipe run once more for its tests only (`BITS_TEST_ONLY=1`), in its container or sandbox: nothing of it is packed, installed or uploaded. A pass is kept as a build's; a failure (a recipe that fails then is one) is reported, not kept, as it may be the host's. A package whose dependencies the build did not bring (a reused package's build-only ones) is not run again; nor is anything when the store cannot be read.
 - **[Change]** `bits build --run-tests`: a package built whose recipe leaves no test result (it does not use bits-recipe-tools' `TestRecipe`) is recorded, and kept, as having no tests, which counts as passed.

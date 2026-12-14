@@ -16,6 +16,9 @@ it passed (build_ok, publish_start, finish_start): in the build, after it
 (certification, the BOMs to the store), in the publish, or after the publish
 step (finish); '' when it did not fail or its marks were not kept.
 
+A build run with tests (bits build --run-tests) also keeps its summary,
+bits-tests.json (bits' TESTS/summary.json); its gist is recorded (tests_of).
+
 The CI job writes bits-phases.txt ("<mark> <epoch seconds>" lines) and keeps
 prepub's measurement records (measurements-<pipeline>.json) as artifacts; a
 record covers [ts - total_s, ts], of which the last commit_s is the gateway's.
@@ -39,6 +42,34 @@ PER_PASS = 20
 PHASES_FILE = "bits-phases.txt"
 MEASUREMENTS_FILE = "measurements-%d.json"
 _FRACTION = re.compile(r"\.(\d+)")
+
+
+TESTS_FILE = "bits-tests.json"
+MAX_FAILED = 20                     # packages named, with at most as many tests each
+MAX_NAME = 200                      # characters of a name kept (they come from a job's files)
+STATES = ("passed", "failed", "no_tests", "not_run")
+
+
+def _name(x):
+  return str(x)[:MAX_NAME]
+
+
+def tests_of(text):
+  """The gist of a build's bits-tests.json: {state, counts: {state: n}, reused: n,
+  failed: [{package, rc, tests, failed_tests}]}; None without one, or unreadable."""
+  try:
+    s = json.loads(text) if text else None
+    packages = s["packages"]
+    counts = {k: sum(p.get("state") == k for p in packages) for k in STATES}
+    failed = [{"package": _name(p.get("package", "")), "rc": p.get("rc") if isinstance(p.get("rc"), int) else None,
+               "tests": p.get("tests") if isinstance(p.get("tests"), int) else 0,
+               "failed_tests": [_name(t) for t in p.get("failed_tests") or [] if isinstance(t, str)][:MAX_FAILED]
+               if isinstance(p.get("failed_tests"), list) else []}
+              for p in packages if p.get("state") == "failed"][:MAX_FAILED]
+    return {"state": "failed" if s.get("state") == "failed" else "passed", "counts": counts,
+            "reused": sum(bool(p.get("reused")) for p in packages), "failed": failed}
+  except (TypeError, ValueError, KeyError, AttributeError):
+    return None
 
 
 def _ms(text):
@@ -191,6 +222,7 @@ def step(conn, reader):
       continue
     text = _artifact(reader, job["id"], PHASES_FILE)
     meas = _artifact(reader, job["id"], MEASUREMENTS_FILE % r["id"])
+    tests = tests_of(_artifact(reader, job["id"], TESTS_FILE))
     try:
       records = json.loads(meas) if meas else []
     except ValueError:
@@ -200,12 +232,12 @@ def step(conn, reader):
     segs = segments(requested, job, m, records)
     with db.transaction(conn):
       conn.execute("INSERT INTO pipeline_phases (pipeline_id, job_id, host, segments,"
-                   " failed_in, recorded_ms) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(pipeline_id)"
+                   " failed_in, tests, recorded_ms) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(pipeline_id)"
                    " DO UPDATE SET job_id = excluded.job_id, host = excluded.host,"
                    " segments = excluded.segments, failed_in = excluded.failed_in,"
-                   " recorded_ms = excluded.recorded_ms",
+                   " tests = excluded.tests, recorded_ms = excluded.recorded_ms",
                    (r["id"], job["id"], host(job, r["variables"]), json.dumps(segs),
-                    failed_in(job, m), now))
+                    failed_in(job, m), json.dumps(tests) if tests else "", now))
     n += 1
     if n >= PER_PASS:
       break
@@ -213,11 +245,13 @@ def step(conn, reader):
 
 
 def for_pipelines(conn, ids):
-  """{pipeline: {host, segments, failed_in}} of those recorded."""
+  """{pipeline: {host, segments, failed_in, tests}} of those recorded (tests: None
+  for a build without)."""
   ids = sorted({int(i) for i in ids})
   if not ids:
     return {}
   rows = conn.execute("SELECT * FROM pipeline_phases WHERE pipeline_id IN (%s)"
                       % ",".join("?" * len(ids)), ids).fetchall()
   return {r["pipeline_id"]: {"host": r["host"], "segments": json.loads(r["segments"]),
-                             "failed_in": r["failed_in"]} for r in rows}
+                             "failed_in": r["failed_in"],
+                             "tests": json.loads(r["tests"]) if r["tests"] else None} for r in rows}

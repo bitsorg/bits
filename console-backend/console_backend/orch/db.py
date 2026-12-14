@@ -1059,6 +1059,11 @@ MIGRATIONS = [
         "UPDATE chain_runs SET mode = 'development' WHERE mode = 'test'",
         "UPDATE schedule_runs SET trigger = 'development' WHERE fired_by = 'chain' AND trigger = 'test'",
     ],
+    # 56: a build's tests (bits build --run-tests): its job's bits-tests.json, summed up
+    # (phases.tests_of), beside its timeline.
+    [
+        "ALTER TABLE pipeline_phases ADD COLUMN tests TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 

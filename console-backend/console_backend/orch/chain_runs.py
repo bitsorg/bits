@@ -10,7 +10,7 @@ import json
 import logging
 import time
 
-from . import approvals, chains, db, events, failures, jobs, nightlies, reconcile, schedules, watches
+from . import approvals, chains, db, events, failures, jobs, nightlies, phases, reconcile, schedules, watches
 
 log = logging.getLogger("bits_orchestrator.chains")
 
@@ -299,6 +299,9 @@ def get(conn, rid):
                      failures=failures_of(conn, s, pid), host=q["host"] if q else "",
                      prefer_host=q["prefer_host"] if q else ""))
   rows.sort(key=lambda s: (order[s["step"]], s["cell"], s["attempt"]))
+  tests = phases.for_pipelines(conn, [s["pipeline_id"] for s in rows if s["pipeline_id"]])
+  for s in rows:                       # its build's tests (bits build --run-tests), if any
+    s["tests"] = (tests.get(s["pipeline_id"]) or {}).get("tests")
   return dict(r, overwrite=bool(r["overwrite"]), steps=rows, for_communities=chains.communities(conn, v["steps"]))
 
 

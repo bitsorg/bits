@@ -1354,7 +1354,12 @@ class FireTest(unittest.TestCase):
     row = next(r for r in chain_runs.get(self.conn, run["id"])["steps"] if r["schedule_run_id"] == srid)
     self.assertEqual([(f["package"], f["failure_reason"]) for f in row["failures"]],
                      [("ROOT", "certify:x"), ("LCG", "chain:not_run")])  # the pipeline's and its own
-    self.assertEqual(row["pipeline_id"], 77)
+    self.assertEqual((row["pipeline_id"], row["tests"]), (77, None))      # a build without tests
+    with db.transaction(self.conn):
+      self.conn.execute("INSERT INTO pipeline_phases (pipeline_id, job_id, tests, recorded_ms)"
+                        " VALUES (77, 1, '{\"state\": \"passed\"}', 0)")
+    row = next(r for r in chain_runs.get(self.conn, run["id"])["steps"] if r["schedule_run_id"] == srid)
+    self.assertEqual(row["tests"], {"state": "passed"})                 # its build's tests
     self.assertEqual([e["kind"] for e in events.since(self.conn, 0, subject="pipeline:77")],
                      ["failure.recorded"])                              # the certify one; not the chain's
 

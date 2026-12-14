@@ -124,6 +124,30 @@ class StepTest(unittest.TestCase):
         self.assertEqual(phases.step(self.conn, FakeReader()), 1)  # retried: again, job 13
         self.assertEqual(phases.for_pipelines(self.conn, [100])[100]["segments"][-1][0], "build")
 
+    def test_a_builds_tests_are_summed_up_and_served(self):
+        self._pipeline(100, [_job(7)])
+        self._pipeline(101, [_job(8)])
+        summary = {"state": "failed", "run": "r", "packages": [
+            {"package": "ROOT-test", "state": "passed", "tests": 5},
+            {"package": "zlib", "state": "no_tests", "reused": True},
+            {"package": "Geant4-test", "state": "failed", "rc": 8, "tests": 2,
+             "failed_tests": ["exampleB4a"] * 30},
+            {"package": "ROOT", "state": "not_run"}]}
+        reader = FakeReader({(7, phases.TESTS_FILE): json.dumps(summary).encode(),
+                             (8, phases.TESTS_FILE): b"{not json"})
+        self.assertEqual(phases.step(self.conn, reader), 2)
+        got = phases.for_pipelines(self.conn, [100, 101])
+        self.assertEqual(got[100]["tests"]["state"], "failed")
+        self.assertEqual(got[100]["tests"]["counts"], {"passed": 1, "failed": 1, "no_tests": 1, "not_run": 1})
+        self.assertEqual((got[100]["tests"]["reused"], got[100]["tests"]["failed"][0]["package"]), (1, "Geant4-test"))
+        self.assertEqual(len(got[100]["tests"]["failed"][0]["failed_tests"]), phases.MAX_FAILED)
+        self.assertIsNone(got[101]["tests"])                       # broken, or a build without tests
+        self.assertIsNone(phases.tests_of(None))                     # none kept (404): most builds
+        long = phases.tests_of(json.dumps({"state": "failed", "packages": [
+            {"package": "x" * 999, "state": "failed", "failed_tests": "abc"}]}))
+        self.assertEqual((len(long["failed"][0]["package"]), long["failed"][0]["failed_tests"]),
+                         (phases.MAX_NAME, []))                    # names capped; not a list: none
+
     def test_the_host_is_the_build_host_it_was_pinned_to(self):
         self._pipeline(100, [_job(7)])
         self._pipeline(101, [_job(8)])
