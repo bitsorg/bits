@@ -168,7 +168,8 @@ def report_all(work_dir, specs, packages, run_id, sync=None, architecture=""):
            len(failed), count("no_tests"), sum(bool(r.get("reused")) for r in got), count("not_run"),
            "".join("\n  %s FAILED (exit %d)%s, log: %s" % (r["package"], r["rc"], " (kept)" if r.get("reused") else "",
                                                           r["log"]) for r in failed))
-    s = {"state": "failed" if failed else "passed", "run": run_id, "packages": got}
+    s = {"state": "failed" if failed else "passed", "run": run_id, "packages": got,
+         "job": os.environ.get("BITS_JOB_ID", "")}   # a CI job's (several share a work dir)
     os.makedirs(os.path.join(work_dir, "TESTS"), exist_ok=True)
     with open(os.path.join(work_dir, "TESTS", "summary.json"), "w") as fh:
       json.dump(s, fh, indent=1)

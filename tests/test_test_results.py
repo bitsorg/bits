@@ -90,6 +90,8 @@ class TestResults(unittest.TestCase):
                                  ("FairShip", "not_run")]))
     with open(os.path.join(self.tmp, "TESTS", "summary.json")) as fh:
       self.assertEqual(json.load(fh)["state"], "failed")
+    with mock.patch.dict(os.environ, {"BITS_JOB_ID": "4711"}):
+      self.assertEqual(report_all(self.tmp, specs, ["zlib"], "r1")["job"], "4711")   # whose it is
     self.assertTrue(os.path.isfile(os.path.join(self.tmp, "TESTS", "zlib", "summary.json")))
     self.assertFalse(os.path.exists(os.path.join(self.tmp, "TESTS", "FairShip")))   # nothing kept of it
     self.assertEqual(report_all(self.tmp, specs, ["zlib", "Python", "FairShip"], "r1")["state"], "passed")
