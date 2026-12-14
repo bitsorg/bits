@@ -2608,7 +2608,10 @@ def bits_build(args, parser):
   # packages are not needed, so not fetched nor built (issue #141).
   _plan_args = dict(
       targets=[x for x in packages if x in specs] or build_order[-1:],
-      build_targets={build_order[-1]} if args.onlyDeps else set(),
+      # --retest runs a reused package's recipe again: its build_requires are kept
+      # (reused or installed, as any dependency), not skipped as a reused one's are.
+      build_targets=(set(build_order) if getattr(args, "retest", False) else set())
+                    | ({build_order[-1]} if args.onlyDeps else set()),
       source=lambda x: specs[x].get("recipe_source", "?"))
   if args.dryRun:
     _plan.plan_build(build_order, specs, args, work_dir, sync_helper, raw_architecture,
