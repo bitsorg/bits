@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from bits.build.test_results import forget_summary, summarize, report_all, report_tests, store_key, store_result
+from bits.build.test_results import forget_summary, summarize, report_all, report_tests, store_key, store_result, take_stored
 from bits.store.bits_store_sync import StoreWriteError
 
 SPEC = {"package": "ROOT", "version": "master", "revision": "3", "hash": "abc"}
@@ -25,6 +25,18 @@ def write(d, rc, run="r1", junit=None):
   if junit is not None:
     with open(os.path.join(d, "junit.xml"), "w") as fh:
       fh.write(junit)
+
+
+class _Serial:
+  """A pool of one, in order: a test sees each request as it comes."""
+  def __init__(self, n):
+    pass
+  def __enter__(self):
+    return self
+  def __exit__(self, *a):
+    return False
+  def map(self, f, xs):
+    return [f(x) for x in xs]
 
 
 class TestResults(unittest.TestCase):
@@ -143,6 +155,75 @@ class TestResults(unittest.TestCase):
       self.assertEqual(stored.call_count, kept, (run_tests, cached))
       if kept:
         self.assertEqual(stored.call_args[0][1:], (spec, "r1", sync, "el9"))
+
+  def test_a_package_not_tested_here_takes_the_results_kept_for_its_hash(self):
+    class Store:
+      write_store, kept, down = "b3://w", {}, False
+      def put_key(self, key, data, expire_days=None):
+        self.kept.setdefault(key, data)
+        return True
+      def get_key(self, key):
+        if self.down:
+          raise StoreWriteError("no answer")
+        return self.kept.get(key)
+    store, here = Store(), tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, here, True)
+    specs = {p: dict(SPEC, package=p, hash=h * 20) for p, h in (("zlib", "aa"), ("ROOT", "bb"), ("Python", "cc"))}
+    write(os.path.join(self.tmp, "TESTS", "zlib"), 0, run="then", junit='<testsuite tests="4" failures="0"/>')
+    write(os.path.join(self.tmp, "TESTS", "ROOT"), 5, run="then")
+    for p in ("zlib", "ROOT"):                                      # a build that tested them
+      self.assertTrue(store_result(self.tmp, specs[p], "then", store, "el9"))
+    s = report_all(here, specs, ["zlib", "ROOT", "Python"], "now", store, "el9")   # reused here
+    self.assertEqual([(r["package"], r["state"], r.get("reused", False)) for r in s["packages"]],
+                     [("zlib", "passed", True), ("ROOT", "failed", True), ("Python", "not_run", False)])
+    self.assertEqual((s["state"], s["packages"][0]["tests"]), ("failed", 4))
+    with open(os.path.join(here, "TESTS", "zlib", "summary.json")) as fh:
+      self.assertTrue(json.load(fh)["reused"])
+    self.assertTrue(os.path.isfile(os.path.join(here, "TESTS", "ROOT", "result.json")))    # its log too
+    store.down, asked = True, []                                      # never raises: not run, asked once
+    store.get_key = lambda key: asked.append(key) or Store.get_key(store, key)
+    with mock.patch("bits.build.test_results.ThreadPoolExecutor", create=True), \
+         mock.patch("concurrent.futures.ThreadPoolExecutor", _Serial):
+      got = report_all(here, specs, ["zlib", "ROOT"], "now", store, "el9")["packages"]
+    self.assertEqual(([r["state"] for r in got], len(asked)), (["not_run", "not_run"], 1))
+    self.assertEqual(report_all(here, specs, ["zlib"], "now")["packages"][0]["state"], "not_run")   # no store
+
+  def test_only_its_files_are_taken_from_a_kept_tar(self):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+      for name, data in (("result.json", b'{"rc": 0, "run": "then"}'), ("../evil", b"x"), ("x.sh", b"x")):
+        info = tarfile.TarInfo(name)
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+      link = tarfile.TarInfo("test.log")
+      link.type, link.linkname = tarfile.SYMTYPE, "/etc/hostname"
+      tar.addfile(link)
+    store = type("S", (), {"get_key": lambda self, key: buf.getvalue()})()
+    s = take_stored(self.tmp, dict(SPEC, hash="dd" * 20), store, "el9")
+    self.assertEqual((s["state"], s["reused"]), ("no_tests", True))
+    self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, "TESTS", "ROOT"))), ["result.json"])
+    self.assertFalse(os.path.exists(os.path.join(self.tmp, "TESTS", "evil")))
+
+  def test_a_broken_or_too_big_kept_tar_is_not_taken(self):
+    def tgz(members):
+      buf = io.BytesIO()
+      with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, data in members:
+          info = tarfile.TarInfo(name)
+          info.size = len(data)
+          tar.addfile(info, io.BytesIO(data))
+      return buf.getvalue()
+    ok = tgz([("result.json", b'{"rc": 0, "run": "then"}')])
+    specs = {"ROOT": dict(SPEC, hash="ee" * 20)}
+    for data in (ok[:len(ok) // 2], b"not gzip", tgz([("test.log", b"x")])):   # cut, not a tar, no result
+      store = type("S", (), {"get_key": lambda self, key, d=data: d})()
+      self.assertEqual(report_all(self.tmp, specs, ["ROOT"], "now", store, "el9")["packages"][0]["state"],
+                       "not_run")
+    with mock.patch("bits.build.test_results.MAX_KEPT", 200):
+      store = type("S", (), {"get_key": lambda self, key: tgz([("result.json", b'{"rc": 0, "run": "then"}'),
+                                                               ("test.log", b"x" * 201)])})()
+      self.assertEqual(take_stored(self.tmp, specs["ROOT"], store, "el9")["state"], "no_tests")
+    self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, "TESTS", "ROOT"))), ["result.json"])   # too big: left out
 
 
 if __name__ == "__main__":

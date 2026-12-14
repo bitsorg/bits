@@ -2687,7 +2687,8 @@ def bits_build(args, parser):
 
   if getattr(args, "runTests", False):
     from bits.build.test_results import report_all
-    report_all(args.workDir, specs, _full_order, args.testRunId)   # build_order is emptied
+    report_all(args.workDir, specs, _full_order, args.testRunId,   # build_order is emptied
+               sync_helper, args.architecture)
 
   finish_manifest(args, cfg, defaults_meta, specs, main_package, _mon_url, _mon_on)
 

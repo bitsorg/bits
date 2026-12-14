@@ -4,14 +4,18 @@
 bits-recipe-tools' TestRecipe left in <work dir>/TESTS/<pkg>, sum up its JUnit
 file and write summary.json there (in a summary of the run, only for a
 package built); then one summary of the run, TESTS/summary.json, for CI. A
-package's results are also kept in the store, by its hash (store_result).
+package's results are also kept in the store, by its hash (store_result), and
+taken from there for one the run did not test (take_stored).
 Never raises: a summary is not worth failing a build for."""
 
 import io
 import json
 import os
+import shutil
 import tarfile
+import threading
 import xml.etree.ElementTree as ET
+import zlib
 
 from bits.errors import BitsError
 from bits.log import banner, warning
@@ -94,16 +98,74 @@ def forget_summary(work_dir):
     warning("could not remove the summary of earlier tests: %s", exc)
 
 
-def report_all(work_dir, specs, packages, run_id):
-  """Each of *packages*' result (report_tests), and the run's in TESTS/summary.json:
-  failed when one failed, else passed (no tests, or not run, is not a failure)."""
+def take_stored(work_dir, spec, sync, arch):
+  """*spec*'s results as a build that tested it kept them (store_result), put in
+  TESTS/<pkg> and summed up (reused: true); None when the store has none."""
+  data = sync.get_key(store_key(arch, spec["hash"]))
+  if not data or len(data) > len(KEPT) * MAX_KEPT:         # none, or not what a build keeps
+    return None
+  with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+    files = {m.name: tar.extractfile(m).read() for m in tar.getmembers()   # its files only, never a
+             if m.isfile() and m.name in KEPT and m.size <= MAX_KEPT}      # link, as a build keeps them
+  if "result.json" not in files:
+    return None
+  test_dir = os.path.join(work_dir, "TESTS", spec["package"])
+  shutil.rmtree(test_dir, ignore_errors=True)
+  os.makedirs(test_dir)
+  for name, content in files.items():
+    with open(os.path.join(test_dir, name), "wb") as fh:
+      fh.write(content)
+  with open(os.path.join(test_dir, "result.json")) as fh:
+    run = json.load(fh).get("run")
+  return dict(summarize(test_dir, run), reused=True)
+
+
+def _stored(work_dir, specs, got, sync, architecture):
+  """*got*'s packages not tested in this run, with the results kept for their hash."""
+  from concurrent.futures import ThreadPoolExecutor
+  from bits.arch import effective_arch
+  todo = [r for r in got if r["state"] == "not_run"]
+  if not (todo and hasattr(sync, "get_key")):
+    return
+  down = threading.Event()                               # a store that does not answer: asked once
+  def take(r):
+    spec = specs[r["package"]]
+    if down.is_set():
+      return None
+    try:
+      s = take_stored(work_dir, spec, sync, effective_arch(spec, architecture))
+      if s:
+        s = dict(r, **s)
+        with open(os.path.join(work_dir, "TESTS", r["package"], "summary.json"), "w") as fh:
+          json.dump(s, fh, indent=1)
+      return s
+    except BitsError as exc:
+      down.set()
+      warning("the store's kept test results are not read: %s", exc)
+    except (OSError, EOFError, zlib.error, tarfile.TarError, AttributeError, TypeError, ValueError,
+            RecursionError, MemoryError) as exc:          # a broken kept object: what a read of one raises
+      warning("%s: its kept test results could not be read: %s", r["package"], exc)
+    return None
+  with ThreadPoolExecutor(8) as pool:                    # a request each: many packages
+    for r, s in zip(todo, list(pool.map(take, todo))):
+      if s:
+        r.update(s)
+
+
+def report_all(work_dir, specs, packages, run_id, sync=None, architecture=""):
+  """Each of *packages*' result (report_tests; one not tested here: the results kept
+  for its hash, through *sync*), and the run's in TESTS/summary.json: failed when one
+  failed, else passed (no tests, or not run, is not a failure)."""
   try:
     got = [r for r in (report_tests(work_dir, specs[p], run_id, quiet=True) for p in packages if p in specs) if r]
+    _stored(work_dir, specs, got, sync, architecture)
     count = lambda state: sum(r["state"] == state for r in got)  # noqa: E731
     failed = [r for r in got if r["state"] == "failed"]
-    banner("Tests: %d passed, %d failed, %d with no tests, %d not run (not rebuilt, or not using "
-           "bits-recipe-tools)%s", count("passed"), len(failed), count("no_tests"), count("not_run"),
-           "".join("\n  %s FAILED (exit %d), log: %s" % (r["package"], r["rc"], r["log"]) for r in failed))
+    banner("Tests: %d passed, %d failed, %d with no tests (%d of these as an earlier build kept them), "
+           "%d not run (not rebuilt and none kept, or not using bits-recipe-tools)%s", count("passed"),
+           len(failed), count("no_tests"), sum(bool(r.get("reused")) for r in got), count("not_run"),
+           "".join("\n  %s FAILED (exit %d)%s, log: %s" % (r["package"], r["rc"], " (kept)" if r.get("reused") else "",
+                                                          r["log"]) for r in failed))
     s = {"state": "failed" if failed else "passed", "run": run_id, "packages": got}
     os.makedirs(os.path.join(work_dir, "TESTS"), exist_ok=True)
     with open(os.path.join(work_dir, "TESTS", "summary.json"), "w") as fh:
