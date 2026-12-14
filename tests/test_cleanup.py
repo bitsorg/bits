@@ -25,6 +25,7 @@ from unittest.mock import MagicMock, patch
 
 from bits.cleanup import (
     _leftovers,
+    _on_disk_arches,
     _list_all_sentinels,
     _list_sentinels,
     _pressure_order,
@@ -1055,6 +1056,16 @@ class RetentionHashTest(unittest.TestCase):
             self.assertIsNone(cleanup.retention_sweep(args, None))
         self.assertEqual({n: os.path.isdir(d) for n, d in dirs.items()},
                          {"ab" * 20: False, "ab" * 32: True})
+
+
+class OnDiskArchesTest(unittest.TestCase):
+    """The work dir's own folders are not architectures (TESTS: --run-tests's)."""
+
+    def test_tests_is_not_an_architecture(self):
+        with tempfile.TemporaryDirectory() as w:
+            for d in ("slc9_x86-64", "TESTS", "TARS/el9", "BUILD"):
+                os.makedirs(os.path.join(w, d))
+            self.assertEqual(_on_disk_arches(w), {"slc9_x86-64", "el9"})
 
 
 if __name__ == "__main__":
