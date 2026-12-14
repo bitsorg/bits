@@ -14,7 +14,7 @@ The same command builds on a laptop and in the CI that publishes to CVMFS.
 | Write or change a recipe | [Writing recipes](REFERENCE.md#12-writing-recipes), [recipe format](REFERENCE.md#17-recipe-format-reference) |
 | Change bits itself | [Developing bits](DEVELOPING.md) |
 | Look up a command or an option | [Command-line reference](REFERENCE.md#16-command-line-reference) |
-| Publish to CVMFS, run nightly builds | [Workflows](WORKFLOWS.md) |
+| Publish to CVMFS, run nightly builds | [Working with bits](WORKFLOWS.md) |
 | Get a short answer | [FAQ](FAQ.md) |
 | Know what a word means | [Glossary](GLOSSARY.md) |
 | Find the new name of an old command | [Renamed and removed](RENAMED.md) |

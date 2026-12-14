@@ -525,11 +525,11 @@ case: admins go by the lowercase name).
 When a job runs are its schedules (`orch/schedules.py`, migration 50): nightly
 (days, time), CI (the branches it follows) and publish (days, time), any number of
 each, every one firing on its own and named on the runs it fired
-(`schedule_runs.schedule_id`); `enabled` pauses the job as a whole. A pipeline's
+(`schedule_runs.schedule_id`); `enabled` pauses the job as a whole. A workflow's
 (chain's) times and the branches it follows are schedules too (migration 51), each
 with its mode and who set it. Their branches are
 read with the jobs' (`watches.read`), so a branch that cannot be read is said by both steps.
-A pipeline's steps build its own jobs (migration 52), each copied from a community's
+A workflow's steps build its own jobs (migration 52), each copied from a community's
 job (`jobs.copy_into`, at creation or later) and not the community's (not on its pages,
 not fired by its schedules); a copy needs its own standing approval to publish. When the
 job it was copied from changes, `jobs.template` says what differs: take it or keep its own.
@@ -538,14 +538,14 @@ schedule's change keeps the fields it leaves out, so turning it off sends `enabl
 the API before jobs, `/ops/schedules`, is gone).
 A job's events, standing approval and queued builds are about `job:<id>`; an
 approval signed before jobs, as `schedule:<id>`, counts for the same job until it expires.
-A pipeline's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its
+A workflow's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its
 time and followed branches, each with its mode; its runs start as whoever set it last),
-for whoever changes the pipeline, who also approves its jobs; a step names its job as `job`
+for whoever changes the workflow, who also approves its jobs; a step names its job as `job`
 (migration 53). The copy that adds a second community's job sets its schedules to the
 copier (`chain.schedules_set_by`).
-An admin of a community reads the pipelines that build its jobs (`/ops/chains?community=`)
+An admin of a community reads the workflows that build its jobs (`/ops/chains?community=`)
 and makes, changes, runs and approves those whose jobs are all its community's
-(`may_change`); a pipeline of several communities' jobs is an overall admin's to change.
+(`may_change`); a workflow of several communities' jobs is an overall admin's to change.
 A step's cell builds after the cell it builds on in the steps it names: the same cell,
 or the one on its platform with its variant's compiler and build type (`chains.under`:
 `lhcb::gcc14::opt` after `gcc14::opt`); a check refuses a cell with none, or several

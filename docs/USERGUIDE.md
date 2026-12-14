@@ -1,6 +1,6 @@
 # Bits — User Guide
 
-> **See also:** [Cookbook](COOKBOOK.md) · [Reference Manual](REFERENCE.md) · [Workflows](WORKFLOWS.md)
+> **See also:** [Cookbook](COOKBOOK.md) · [Reference Manual](REFERENCE.md) · [Working with bits](WORKFLOWS.md)
 
 ## Table of Contents
 1. [Introduction](#1-introduction)
@@ -81,7 +81,7 @@ what is there ([§6](#6-managing-environments)).
 **Publishing.** Communities publish to CVMFS (`/cvmfs/bits.cern.ch/<community>`) from
 their CI, run from the bits-console web interface: the same `bits build`, then a
 publish, and a certification that signs what was built so that others reuse it.
-Nightly builds and builds on each push are set up there too ([WORKFLOWS](WORKFLOWS.md)).
+Nightly builds and builds on each push are set up there too ([Working with bits](WORKFLOWS.md)).
 
 To start: prepare the machine ([§2](#2-installation--prerequisites)), then follow the
 [Quick Start](#3-quick-start).
@@ -799,4 +799,4 @@ See `bits overlay lcg --help`.
 - **[FAQ](FAQ.md)** — short answers to specific questions
 - **[Cookbook](COOKBOOK.md)** — practical recipes for common tasks
 - **[Reference Manual](REFERENCE.md)** — command-line flags, recipe format, environment variables, Docker, stores, CVMFS pipeline, developer guide
-- **[Workflows](WORKFLOWS.md)** — development-to-deployment walkthrough
+- **[Working with bits](WORKFLOWS.md)** — development-to-deployment walkthrough

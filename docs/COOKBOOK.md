@@ -1,6 +1,6 @@
 # Bits — Cookbook
 
-> **See also:** [User Guide](USERGUIDE.md) · [Reference Manual](REFERENCE.md) · [Workflows](WORKFLOWS.md)
+> **See also:** [User Guide](USERGUIDE.md) · [Reference Manual](REFERENCE.md) · [Working with bits](WORKFLOWS.md)
 
 Practical recipes for common bits tasks. Each entry is self-contained; refer to the [User Guide](USERGUIDE.md) for background and to the [Reference Manual](REFERENCE.md) for complete flag documentation.
 

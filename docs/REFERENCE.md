@@ -1,6 +1,6 @@
 # Bits — Reference Manual
 
-> **See also:** [User Guide](USERGUIDE.md) · [Cookbook](COOKBOOK.md) · [Workflows](WORKFLOWS.md)
+> **See also:** [User Guide](USERGUIDE.md) · [Cookbook](COOKBOOK.md) · [Working with bits](WORKFLOWS.md)
 
 ## Table of Contents
 

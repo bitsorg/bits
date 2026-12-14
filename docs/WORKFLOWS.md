@@ -1,6 +1,8 @@
-# bits Workflow Guide
+# Working with bits
 
 This document describes the complete bits development-to-deployment workflow — from a first local build on a developer's workstation through group-wide CI and final publication to CVMFS.
+The console's **Workflows**, which build several communities' jobs as one, are in
+[Step 7](#step-7--run-several-communities-jobs-as-one-workflow).
 
 ---
 
@@ -326,14 +328,14 @@ view*; an **on commits** schedule with the branches
 and a **publish** schedule every day at a time of your choice (and
 **⇪ Publish now** after a release), then Approve.
 
-### Step 7 — Run several communities' jobs as one pipeline
+### Step 7 — Run several communities' jobs as one workflow
 
 A stack built on another, such as Key4hep on LCG, can be built as one
-**pipeline** on the **Pipelines** page of the console's overall admin view
+**workflow** on the **Workflows** page of the console's overall admin view
 (**🔑 bits-admin** at the top right of the community picker, for bits admins only),
-and a community's admins make pipelines of their own jobs on the Pipelines tab of
+and a community's admins make workflows of their own jobs on the Workflows tab of
 their community's console, where they also see the others that build their jobs.
-A pipeline's steps build its own copies of communities' jobs, platform by
+A workflow's steps build its own copies of communities' jobs, platform by
 platform, each step after the steps it names have succeeded, published to the
 store or reached CVMFS on the same platform, so a failure stops only that
 platform. A step follows the cell above it with the same variant or else with
@@ -344,9 +346,9 @@ left there; after an hour with that host offline, to any host. It has
 nightly and on-commit schedules of its own, each starting a
 *test* run (store only) or a *release* run (its jobs publish under their
 standing approvals, built from tags), and its runs can be retried by platform.
-See *Pipelines* in the bits-console README.
+See *Workflows* in the bits-console README.
 
-**For operators:** jobs and pipelines need the orchestrator's build queue
+**For operators:** jobs and workflows need the orchestrator's build queue
 (`BITS_ORCH_QUEUE=1`). The instance's time zone is the site setting
 `console.time_zone`; `BITS_ORCH_WATCH_S` (120 s, at least 30) sets how often
 heads are read, and the worker must reach the repositories' hosts over HTTPS.

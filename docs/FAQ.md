@@ -1101,11 +1101,11 @@ Jobs and their schedules need the orchestrator's build queue, `BITS_ORCH_QUEUE=1
 
 See: [Step 5 — Build on each push (CI)](WORKFLOWS.md#step-5--build-on-each-push-ci).
 
-### How do I build several communities' jobs as one pipeline, e.g. Key4hep on LCG?
+### How do I build several communities' jobs as one workflow, e.g. Key4hep on LCG?
 
-On the Pipelines page of the console's overall admin view (**🔑 bits-admin** at the top right of the community picker, for bits admins only), or, for a pipeline of your own community's jobs, on your community console's Pipelines tab as its admin: + New pipeline, then add steps, each building a copy of a community's job (its own copy: changing the community's job never changes it, and the pipeline says what changed so it can be taken or kept), on the platforms you choose, after the steps it names have succeeded, published to the store or reached CVMFS on the same platform (and the same variant, or else the same compiler and build type, as across communities: LHCb's `lhcb::gcc14::opt` after LCG's `gcc14::opt`). A step's build goes to the build host where the step before it built (to reuse what is there), or to any host once that one has been offline for an hour. Each platform runs top to bottom, so a failure stops only its own platform. Run now, or its own nightly and on commits schedules, start a test run (built to the store only, neither certified nor published) or a release run (its jobs publish under their standing approvals, built from tags); a run's failed platforms can be retried.
+On the Workflows page of the console's overall admin view (**🔑 bits-admin** at the top right of the community picker, for bits admins only), or, for a workflow of your own community's jobs, on your community console's Workflows tab as its admin: + New workflow, then add steps, each building a copy of a community's job (its own copy: changing the community's job never changes it, and the workflow says what changed so it can be taken or kept), on the platforms you choose, after the steps it names have succeeded, published to the store or reached CVMFS on the same platform (and the same variant, or else the same compiler and build type, as across communities: LHCb's `lhcb::gcc14::opt` after LCG's `gcc14::opt`). A step's build goes to the build host where the step before it built (to reuse what is there), or to any host once that one has been offline for an hour. Each platform runs top to bottom, so a failure stops only its own platform. Run now, or its own nightly and on commits schedules, start a test run (built to the store only, neither certified nor published) or a release run (its jobs publish under their standing approvals, built from tags); a run's failed platforms can be retried.
 
-See: [Step 7 — Run several communities' jobs as one pipeline](WORKFLOWS.md#step-7--run-several-communities-jobs-as-one-pipeline), [Pipelines](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#pipelines).
+See: [Step 7 — Run several communities' jobs as one workflow](WORKFLOWS.md#step-7--run-several-communities-jobs-as-one-workflow), [Workflows](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#workflows).
 
 ## Communities
 
@@ -1201,7 +1201,7 @@ See: [Notes for Key4hep users](https://github.com/bitsorg/key4hep.bits/blob/main
 
 ### How do I set up nightly or on-push CI builds for Key4hep?
 
-They are set up in bits-console, as jobs with schedules on the Key4hep community's Jobs tab (steps 4 and 5 of Phase 4 of the bits workflow guide). The binary store, certification group and manifests repository are supplied by bits-console in CI, not set in key4hep.bits.
+They are set up in bits-console, as jobs with schedules on the Key4hep community's Jobs tab (steps 4 and 5 of Phase 4 of *Working with bits*). The binary store, certification group and manifests repository are supplied by bits-console in CI, not set in key4hep.bits.
 
 See: [Notes for Key4hep users](https://github.com/bitsorg/key4hep.bits/blob/main/README.md#notes-for-key4hep-users).
 

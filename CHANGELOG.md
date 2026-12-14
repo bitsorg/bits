@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** bits-console: **Pipelines** are **Workflows** (a GitLab pipeline is a build), in the console, its backend's messages and the docs; the API (`/ops/chains`) and events are unchanged. `docs/WORKFLOWS.md` is titled *Working with bits* and points to the console's Workflows.
 - **[Change]** bits-console: the overall admins' entry at the top right is **🔑 bits-admin** (blue; was 🔑 Overall admin), and in a community the role badge names it: *<title>-admin* for its admins and bits admins, *<title>-user* for its developers (SHiP-admin). A pipeline's **Save as version N** is greyed while the steps are the latest version's: a job's edits are saved in its own dialog.
 - **[Fix]** bits-console backend: a change of a schedule (`PUT /ops/jobs/{id}/schedules/{sid}`, `/ops/chains/{id}/schedules/{sid}`) keeps the fields it leaves out. A change without `enabled` turned a schedule that was off on again, and turning one off with what a page read earlier put back another admin's change of its time.
 - **[Fix]** bits-console backend: a pipeline's nightly schedule whose time comes while a run of the pipeline goes on (another of its schedules at the same time, or the night before still running) waits for that run and then starts, up to the 6 hours a missed time is still run; it was recorded as a failure and not run.

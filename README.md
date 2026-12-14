@@ -140,7 +140,7 @@ See [Writing recipes](docs/REFERENCE.md#12-writing-recipes) and the
 ## From a laptop to CVMFS
 
 A change follows one path: build and test locally, merge the recipe, and the
-community's CI builds, certifies and publishes it. [Workflows](docs/WORKFLOWS.md)
+community's CI builds, certifies and publishes it. [Working with bits](docs/WORKFLOWS.md)
 walks through it.
 
 ## Contributing
