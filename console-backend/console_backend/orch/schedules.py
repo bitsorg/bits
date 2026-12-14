@@ -12,11 +12,17 @@ import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 KINDS = ("nightly", "ci", "publish")
+MODES = ("development", "release")   # a workflow run's: build only, or publish from tags
 EVERY_DAY = 0b1111111              # bit 0 Monday ... bit 6 Sunday
 MAX_WATCHES = 8
 OCCURRENCE_DAYS = 16               # a time missed longer ago is not looked at (nightlies: the last 14 said)
 TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
 _REPO = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+(@[A-Za-z0-9._/][A-Za-z0-9._/-]*)?", re.ASCII)
+
+
+def mode_of(m):
+  """The mode *m* of a request as stored: "test" (development's name before 0.8.4) still taken."""
+  return "development" if m == "test" else m
 
 
 class Invalid(ValueError):
@@ -159,9 +165,9 @@ def check(p, owner="job", old=None):
       raise Invalid("time: HH:MM")
     w["days"], w["time"] = days, time
   if owner != "job":
-    if p.get("mode") not in ("test", "release"):
-      raise Invalid("mode: test or release")
-    w["mode"] = p["mode"]
+    if mode_of(p.get("mode")) not in MODES:
+      raise Invalid("mode: development or release")
+    w["mode"] = mode_of(p["mode"])
   w["enabled"] = p.get("enabled", True)
   if not isinstance(w["enabled"], bool):
     raise Invalid("enabled must be true or false")

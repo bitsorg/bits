@@ -254,7 +254,7 @@ class OwnJobsTest(unittest.TestCase):
 
   def test_a_community_s_admin_copies_and_saves_its_jobs_only(self):
     cid = chains.create(self.conn, "Mine", [{"name": "a", "job": self.lcg}], "alice")["id"]
-    w = schedules.check({"kind": "nightly", "days": 127, "time": "02:00", "mode": "test"}, "chain")
+    w = schedules.check({"kind": "nightly", "days": 127, "time": "02:00", "mode": "development"}, "chain")
     with db.transaction(self.conn):
       sid = schedules.add(self.conn, w, "alice", 0, chain_id=cid)
     with self.assertRaises(sch.Invalid) as e:                                           # another community's

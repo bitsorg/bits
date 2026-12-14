@@ -1052,6 +1052,13 @@ MIGRATIONS = [
     [
         "ALTER TABLE build_queue ADD COLUMN prefer_host TEXT NOT NULL DEFAULT ''",
     ],
+    # 55: a workflow's build-only mode is "development" (it was "test"): its schedules,
+    # runs and their builds' trigger. Events keep what they said.
+    [
+        "UPDATE schedules SET mode = 'development' WHERE mode = 'test'",
+        "UPDATE chain_runs SET mode = 'development' WHERE mode = 'test'",
+        "UPDATE schedule_runs SET trigger = 'development' WHERE fired_by = 'chain' AND trigger = 'test'",
+    ],
 ]
 
 

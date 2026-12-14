@@ -128,7 +128,7 @@ class ChainsApiTest(unittest.TestCase):
                        if c["may_change"]]), (True, ["LCG only"]))
     self.assertEqual(self._do("POST", u + "/jobs", {"from": self.k4h}, user="alice").status_code, 403)  # another's
     self.assertEqual(self._do("POST", u + "/jobs", {"from": 2 ** 64}, user="alice").status_code, 400)
-    self.assertEqual(self._do("POST", u + "/schedules", {"kind": "nightly", "days": 1, "time": "03:00", "mode": "test"},
+    self.assertEqual(self._do("POST", u + "/schedules", {"kind": "nightly", "days": 1, "time": "03:00", "mode": "development"},
                               user="alice").status_code, 200)
     main.settings.orch_queue = True
     self.assertEqual(self._do("POST", u + "/runs", {}, user="alice").status_code, 200)
@@ -184,28 +184,28 @@ class ChainsApiTest(unittest.TestCase):
                                             "mode": "release"})
     self.assertEqual((w["time"], w["mode"], w["set_by"]), ("03:00", "release", "carol"))
     self.assertGreater(self._ok("GET", u)["next_run_ms"], db.now_ms())
-    for bad in ({"kind": "nightly", "days": 1, "time": "3", "mode": "test"}, {"kind": "publish", "days": 1,
-                "time": "03:00", "mode": "test"}, {"kind": "ci", "watch": "y@main", "mode": "test"}):
+    for bad in ({"kind": "nightly", "days": 1, "time": "3", "mode": "development"}, {"kind": "publish", "days": 1,
+                "time": "03:00", "mode": "development"}, {"kind": "ci", "watch": "y@main", "mode": "development"}):
       self.assertEqual(self._do("POST", u + "/schedules", bad).status_code, 400, bad)
-    ci = self._ok("POST", u + "/schedules", {"kind": "ci", "watch": "https://x.org/y@main", "mode": "test"})
+    ci = self._ok("POST", u + "/schedules", {"kind": "ci", "watch": "https://x.org/y@main", "mode": "development"})
     watches.read(self.conn, every_s=0, get_head=lambda u, n: "a" * 40)
     got = {x["kind"]: x for x in self._ok("GET", u)["schedules"]}
     self.assertEqual([(h["repo"], h["sha"]) for h in got["ci"]["watching"]], [("https://x.org/y", "a" * 40)])
     w = self._ok("PUT", "%s/schedules/%d" % (u, w["id"]), {"kind": "nightly", "days": 1, "time": "04:00",
-                                                           "mode": "test", "enabled": False})
+                                                           "mode": "development", "enabled": False})
     self.assertEqual((w["time"], w["next_run_ms"]), ("04:00", None))
     w = self._ok("PUT", "%s/schedules/%d" % (u, w["id"]), {"enabled": True})     # what it leaves out stays
-    self.assertEqual((w["time"], w["days"], w["mode"], w["enabled"]), ("04:00", 1, "test", True))
+    self.assertEqual((w["time"], w["days"], w["mode"], w["enabled"]), ("04:00", 1, "development", True))
     self.assertEqual(self._ok("PUT", "%s/schedules/%d" % (u, w["id"]), {"time": "05:00"})["enabled"], True)
     r = self._do("POST", u + "/schedules", {"kind": "ci", "watch": "https://x.org/y@main", "mode": "release"})
     self.assertEqual((r.status_code, "followed by its CI schedule" in r.text), (400, True))   # each commit once
     self.assertEqual(self._do("PUT", "%s/schedules/%d" % (u, w["id"]), {"kind": "ci", "watch": "https://x.org/y@main",
-                                                                        "mode": "test"}).status_code, 400)   # its kind
+                                                                        "mode": "development"}).status_code, 400)   # its kind
     other = "/ops/chains/%d" % self._ok("POST", "/ops/chains", {"name": "Other", "steps": self.steps[:1]})["id"]
     self.assertEqual(self._do("DELETE", "%s/schedules/%d" % (other, ci["id"])).status_code, 404)   # not its own
     self.assertEqual(self._ok("DELETE", "%s/schedules/%d" % (u, ci["id"])), {"deleted": ci["id"]})
     self.assertEqual(self._do("POST", "/ops/chains/99/schedules", {"kind": "ci", "watch": "https://x.org/y@main",
-                                                                   "mode": "test"}).status_code, 404)
+                                                                   "mode": "development"}).status_code, 404)
 
   def test_its_jobs(self):
     cid = self._chain()["id"]
@@ -256,7 +256,7 @@ class ChainsApiTest(unittest.TestCase):
     main.settings.orch_queue = True
     run = self._ok("POST", u + "/runs", {})
     self.assertEqual((run["mode"], run["started_by"], run["trigger"], run["for_communities"]),
-                     ("test", "carol", "manual", ["key4hep", "lcg"]))
+                     ("development", "carol", "manual", ["key4hep", "lcg"]))
     self.assertEqual(self._do("POST", u + "/runs", {}).status_code, 409)            # one at a time
     got = self._ok("GET", u)
     self.assertEqual((got["running"], got["last_run"]["id"], got["last_run"]["state"]), (run["id"], run["id"], "running"))

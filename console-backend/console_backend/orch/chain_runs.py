@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A chain's runs of one version, test (build and report) or release (jobs that
+"""A chain's runs of one version, development (build and report) or release (jobs that
 publish under a standing approval and build tags), a row per step and cell. A chain
 has at most one running run; starting one checks its version again."""
 
@@ -14,7 +14,7 @@ from . import approvals, chains, db, events, failures, jobs, nightlies, reconcil
 
 log = logging.getLogger("bits_orchestrator.chains")
 
-MODES = ("test", "release")
+MODES = schedules.MODES
 TRIGGERS = ("manual", "time", "watch")
 RUNNING, FINISHED = "running", "finished"                   # a run's states
 WAITING, FIRED, NOT_RUN, STOPPED = "waiting", "fired", "not_run", "stopped"
@@ -174,13 +174,14 @@ def _add_row(conn, rid, step, key, s, attempt, user, now):
                                           now, now))
 
 
-def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, checked=None, version=None,
+def start(conn, cid, user, mode="development", trigger="manual", overwrite=False, checked=None, version=None,
           rerun_of=None, actor=None, claim=None, heads="", only=None):
   """A new run of the chain's *version* (None: latest), every step and cell waiting;
   None when there is no such chain or version, Invalid when it cannot run now.
   *checked*: release_check's, never a client's; *overwrite* (release only); *claim*:
   a start by time or watch takes its trigger once (_Claim); *heads*: what it started on;
   *only*: jobs.only_of."""
+  mode = schedules.mode_of(mode)
   if mode not in MODES:
     raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
   if trigger not in TRIGGERS:

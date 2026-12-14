@@ -22,7 +22,7 @@ under the schedule's standing approval in force, covering its groups, with a run
 left for each build (taken when it fires, not given back if it is canceled; a
 certifying build's when it starts);
 without one it only builds.
-A chain's step (fired_by chain; its trigger: test or release) builds as a commit run
+A chain's step (fired_by chain; its trigger: development or release) builds as a commit run
 does or publishes as a publishing run does. Nights, commit runs, publishing runs
 and chain steps do not hold each other.
 """
@@ -243,7 +243,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
   cannot be built is not run). *fired_by*: time, manual, commit, publish or chain; a
   commit run certifies and publishes nothing, a publishing run (*trigger*: time
   or manual) publishes to the final destination under the standing
-  approval, a chain step as one of them (*trigger*: test or release);
+  approval, a chain step as one of them (*trigger*: development or release);
   *commits*: the heads when it fired, JSON; *by*: who asked (Run now); *schedule_id*:
   the schedule that fired it; *hosts*: {cell_key: the host its build prefers}. Returns the
   runs' states by cell_key."""
@@ -285,7 +285,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
         (dict(s, cvmfs=False, certify=False), "built, not published: " + why_not)
   certifier, why_not = _certifier(conn, s, len(go))
   note = note or why_not or ("a commit build: not certified, not published" if fired_by == "commit" else
-                             "a test: not certified, not published" if fired_by == "chain" and not publishing
+                             "development: not certified, not published" if fired_by == "chain" and not publishing
                              else "")
   if go:
     builds = [("%s%s (%s)" % (s["package"], " " + s["version"] if s["version"] else "", ", ".join(filter(None, c))),
