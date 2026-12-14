@@ -188,16 +188,6 @@ SHORTHANDS = {
 }
 
 
-def _apply_shorthands(rest):
-  """Rewrite a leading shorthand subcommand in *rest* to its tokens (as aliases are)."""
-  for i, tok in enumerate(rest):
-    if tok in SHORTHANDS:
-      return rest[:i] + SHORTHANDS[tok] + rest[i + 1:]
-    if not tok.startswith("-"):
-      break
-  return rest
-
-
 def _apply_deprecated_aliases(rest):
   """Rewrite a leading deprecated subcommand alias in *rest* to its replacement
   tokens, warning once. Only the subcommand slot (the first non-flag token) is
@@ -382,7 +372,7 @@ def parse_args():
 
   # Make sure old option ordering behavior is actually still working
   prog = sys.argv[0]
-  rest = _apply_shorthands(_apply_deprecated_aliases(sys.argv[1:]))
+  rest = _apply_deprecated_aliases(sys.argv[1:])
 
   # A bare --parallel/--builders (no following integer) means "auto": insert the
   # count so the nargs='?' optional never swallows the PACKAGE positional (argparse
@@ -406,6 +396,8 @@ def parse_args():
   # subcommand and must not flip this guard — matching on set(rest) did.
   # It is also the one token moved first (a value before it naming a subcommand fails).
   _sub_at = next((i for i, x in enumerate(rest) if x in subparsers.choices), None)
+  if _sub_at is not None and rest[_sub_at] in SHORTHANDS:   # bits test: build --retest
+    rest = rest[:_sub_at] + SHORTHANDS[rest[_sub_at]] + rest[_sub_at + 1:]
   _subcommand = rest[_sub_at] if _sub_at is not None else None
   _own_dry_run = _subcommand in ("prune", "compliance")
   def option_order(item):

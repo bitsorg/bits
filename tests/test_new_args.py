@@ -48,6 +48,8 @@ class TestShorthandTest(unittest.TestCase):
         self.assertEqual((args.action, args.pkgname, args.retest), ("build", ["zlib"], True))   # tests: implied
         self.assertFalse(_parse(["build", "zlib"]).retest)
         self.assertEqual(_parse(["build", "test"]).pkgname, ["test"])   # a package named test
+        args = _parse(["-c", "dist", "-w", "sw", "test", "zlib"])          # options before it
+        self.assertEqual((args.action, args.pkgname, args.retest), ("build", ["zlib"], True))
         args = _parse(["-d", "test", "zlib"])                             # a global option before it
         self.assertEqual((args.action, args.debug, args.retest), ("build", True, True))
 
