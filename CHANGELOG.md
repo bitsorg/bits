@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** bits-console backend: a finished workflow run can be run again in another stage (`POST /ops/chains/{cid}/runs/{rid}/rerun` takes `stage`/`mode`): the same version, e.g. a development run again as a test; a release is checked first.
 - **[Change]** bits-console backend: a workflow run's development, test or release is its *stage*: the API takes `stage` wherever it takes `mode` (runs, a running run's change, schedules), and its messages say stage.
 - **[Change]** Orchestrator: its database commits with `synchronous=FULL` (was NORMAL), so a commit is not lost in a power cut.
 - **[Feature]** Orchestrator: a worker that starts behind the outside audit copy by at most `BITS_ORCH_AUTO_RECOVER` events (20; 0 = never), as after a power cut, takes them back itself (`outside.recovered` by the worker) with the checks of `outside recover`, when all are its own observations (pipeline.seen, worker.*) and no alarm is pending. Anything else (approvals, the certified set, signatures, a person's action), a larger gap or one that does not link still stops it for a person.

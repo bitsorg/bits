@@ -2755,7 +2755,8 @@
     or a release run (tested as a test run, then its jobs publish under their standing approvals, built
     from tags; nothing is published when its tests fail); a running run''s stage can be changed (Change stage: what
     still waits builds in the new stage, what fired keeps its own; to a release, what waits is checked first); a run''s failed
-    platforms can be retried.'
+    platforms can be retried, and a finished run run again in any stage (the same version: a development run again
+    as a test).'
 - id: verify-cvmfs-deployment
   kind: docs
   question: How can I check that what's on CVMFS is exactly what was built?
