@@ -2314,6 +2314,23 @@ async def retry_chain_run(cid: int, rid: int, request: Request):
   return run
 
 
+@router.post("/ops/chains/{cid}/runs/{rid}/mode")
+async def change_chain_run_mode(cid: int, rid: int, request: Request):
+  """Change a running run's mode: its waiting cells fire in it (a release is checked
+  first, on them: approvals, tags); those fired keep theirs."""
+  data = await _chain_editor(request, cid)
+  p = await _body(request)
+  mode, overwrite = p.get("mode"), _bool(p, "overwrite")
+  if (await _chain_call(_run_of, cid, rid))["state"] != "running":
+    raise HTTPException(400, "the run has finished: start a new one")
+  checked = None
+  if mode == "release":
+    checked = await _release_checked(lambda conn, recipes: chain_runs.mode_check(conn, rid, recipes, overwrite))
+  run = await _chain_call(chain_runs.change_mode, rid, data["user"], mode, overwrite=overwrite, checked=checked)
+  audit.record("chain_run_mode_changed", user=data["user"], chain=cid, run=rid, mode=mode)
+  return run
+
+
 @router.post("/approvals/standing/request")
 async def standing_request(request: Request):
   """A community admin approves a schedule's builds for certification without a

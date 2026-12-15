@@ -101,7 +101,8 @@ class ChainsApiTest(unittest.TestCase):
     for method, path in (("PUT", u), ("DELETE", u), ("POST", u + "/jobs"), ("PUT", u + "/jobs/1"),
                          ("DELETE", u + "/jobs/1"), ("POST", u + "/jobs/1/take"), ("POST", u + "/jobs/1/keep"),
                          ("POST", u + "/schedules"), ("PUT", u + "/schedules/1"), ("DELETE", u + "/schedules/1"),
-                         ("POST", u + "/runs"), ("POST", u + "/runs/1/rerun"), ("POST", u + "/runs/1/retry")):
+                         ("POST", u + "/runs"), ("POST", u + "/runs/1/rerun"), ("POST", u + "/runs/1/retry"),
+                         ("POST", u + "/runs/1/mode")):
       r = self._do(method, path, {}, user="alice")
       self.assertEqual((r.status_code, "an overall admin changes it" in r.text), (403, True), path)
     for path in (u, "/ops/chains?community=lcg"):
@@ -325,6 +326,25 @@ class ChainsApiTest(unittest.TestCase):
         {"name": "lcg2", "job": more}]})["id"]
     approve_own(self.conn, cid)
     return cid
+
+  def test_a_running_run_s_mode_changed(self):
+    u = "/ops/chains/%d" % self._chain()["id"]
+    run = self._ok("POST", u + "/runs", {})["id"]
+    m = u + "/runs/%d/mode" % run
+    self.assertIn("mode: one of", self._do("POST", m, {"mode": "x"}).text)
+    self.assertEqual(self._do("POST", m, {"mode": "test", "overwrite": "yes"}).status_code, 400)
+    self.assertEqual(self._do("POST", u + "/runs/99/mode", {"mode": "test"}).status_code, 404)
+    self.assertEqual(self._ok("POST", m, {"mode": "test"})["mode"], "test")
+    TAGS.discard("LCG-110")
+    self.addCleanup(TAGS.add, "LCG-110")
+    r = self._do("POST", m, {"mode": "release", "checked": {str(self.lcg): "x"}})  # never the client's
+    self.assertEqual(r.status_code, 409)
+    self.assertIn("no tag LCG-110", r.text)
+    TAGS.add("LCG-110")
+    got = self._ok("POST", m, {"mode": "release", "overwrite": True})
+    self.assertEqual((got["mode"], got["overwrite"]), ("release", True))
+    self._fail(run)
+    self.assertIn("the run has finished", self._do("POST", m, {"mode": "test"}).text)
 
   def test_rerun_and_retry(self):
     u = "/ops/chains/%d" % self._chain()["id"]

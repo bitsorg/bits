@@ -453,6 +453,95 @@ class FireTest(unittest.TestCase):
     self._fire()
     self.assertEqual(self._states(run)[3], ("k4h", "x86_64-el9", "fired"))
 
+  def _mode_check(self, run, overwrite=False):
+    return chain_runs.mode_check(self.conn, run["id"], lambda s: "r", overwrite, get_tag=lambda u, n: "t",
+                                 get_head=lambda u, n: "")
+
+  def _trigger(self, srid):
+    return self.conn.execute("SELECT trigger FROM schedule_runs WHERE id = ?", (srid,)).fetchone()[0]
+
+  def test_a_running_run_raised_to_a_release(self):
+    run = self._chain("cvmfs")
+    self._fire()
+    lcg = self._run_of(run, "lcg", "x86_64-el9")
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.change_mode(self.conn, run["id"], "dave", "release")
+    self.assertIn("was not checked for release", str(e.exception))
+    problems, checked = self._mode_check(run)
+    self.assertEqual(problems, [])
+    got = chain_runs.change_mode(self.conn, run["id"], "dave", "release", checked=checked)
+    self.assertEqual((got["mode"], got["overwrite"]), ("release", False))
+    self._set(lcg, state="passed")
+    self._fire()
+    k4h = self._run_of(run, "k4h", "x86_64-el9")
+    v = self._variables(k4h)
+    self.assertEqual((v["CERTIFY"], v["PUBLISH_CVMFS"], self._trigger(k4h)), ("true", "true", "release"))
+    self.assertTrue(v["BITS_BUILD_ARGS"].endswith(" --retest"), v["BITS_BUILD_ARGS"])
+    self.assertEqual(self._trigger(lcg), "development")              # fired before: keeps its mode
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.run_mode_changed"]
+    self.assertEqual([(x["payload"]["from"], x["payload"]["mode"]) for x in e], [("development", "release")])
+
+  def test_a_raise_to_a_release_releases_the_job_as_checked(self):
+    run = self._chain()
+    self._fire()
+    s = sch.get(self.conn, self.k4h)                                 # changed after the run started
+    p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "02:00",
+         "publish": True, "certify": True, "cvmfs": True, "version": "2.0"}
+    s = job_fixture.update(self.conn, self.k4h, p, "Key4hep", "carol", s["revision"])
+    approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], s["certify_groups"],
+                             "alice", 9, 30, {"id": "x"}, b"\0" * 16)
+    chain_runs.change_mode(self.conn, run["id"], "dave", "release", checked=self._mode_check(run)[1])
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="passed")
+    self._fire()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"], ("fired", ""))
+
+  def test_a_fired_step_is_judged_in_the_mode_it_fired_in(self):
+    run = self._chain("published", mode="test")
+    self._step()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    chain_runs.change_mode(self.conn, run["id"], "dave", "development")
+    self._pipeline(srid, 7)
+    self._set(srid, state="failed")                         # a test run's failure: what follows stops at once
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"], ("stopped", "lcg failed here"))
+
+  def test_a_raise_to_a_release_checks_the_waiting_cells(self):
+    run = self._chain()
+    self._fire()
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE approvals SET runs_left = 0")
+    problems, _checked = self._mode_check(run)
+    self.assertEqual(len(problems), 1)                               # k4h waits; lcg fired already
+    self.assertIn("key4hep", problems[0])
+
+  def test_a_release_lowered_to_a_test(self):
+    run = self._chain(mode="release", overwrite=True)
+    self._fire()
+    got = chain_runs.change_mode(self.conn, run["id"], "dave", "test")
+    self.assertEqual((got["mode"], got["overwrite"]), ("test", False))
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="passed")
+    self._fire()
+    k4h = self._run_of(run, "k4h", "x86_64-el9")
+    v = self._variables(k4h)
+    self.assertEqual(self._trigger(k4h), "test")
+    self.assertNotIn("CERTIFY", v)
+    self.assertNotIn("PUBLISH_CVMFS", v)
+    self.assertEqual(v["BITS_TESTS_GATE"], "true")
+
+  def test_a_mode_change_refused(self):
+    run = self._chain()
+    for mode, ow, why in (("development", False, "in development mode already"), ("x", False, "mode: one of"),
+                          ("test", True, "true only for a release")):
+      with self.assertRaises(chains.Invalid) as e:
+        chain_runs.change_mode(self.conn, run["id"], "dave", mode, overwrite=ow)
+      self.assertIn(why, str(e.exception))
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET state = 'finished' WHERE id = ?", (run["id"],))
+    with self.assertRaises(chains.Invalid) as e:
+      chain_runs.change_mode(self.conn, run["id"], "dave", "test")
+    self.assertIn("the run has finished", str(e.exception))
+    self.assertIsNone(chain_runs.change_mode(self.conn, 999, "dave", "test"))
+
   def test_a_release_without_its_approval_builds_nothing(self):
     run = self._chain(mode="release")
     with db.transaction(self.conn):

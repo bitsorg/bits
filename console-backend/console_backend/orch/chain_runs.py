@@ -282,6 +282,56 @@ def retry(conn, rid, user, cells=None, checked=None):
   return get(conn, rid)
 
 
+def _waiting_steps(conn, run, v):
+  """The waiting rows of *run* as steps, for _builds: what a change of its mode changes."""
+  return _again_steps(v, [r for r in _latest(conn, run["id"]).values() if r["state"] == WAITING])
+
+
+def mode_check(conn, rid, group_recipes, overwrite=False, **kw):
+  """release_check of the waiting cells of running run *rid*, before change_mode to a release."""
+  run = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
+  v = _version(conn, run["chain_id"], run["version"]) if run else None
+  if v is None:
+    return ["no such run"], {}
+  return release_check(conn, run["chain_id"], group_recipes, overwrite, version=run["version"],
+                       steps=_waiting_steps(conn, run, v), **kw)
+
+
+def change_mode(conn, rid, user, mode, overwrite=False, checked=None):
+  """Running run *rid* goes on in *mode*: its waiting cells fire in it, those fired
+  keep theirs. To a release needs mode_check's *checked*; *overwrite* only for a
+  release. None: no such run or chain."""
+  if mode not in MODES:
+    raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
+  if not isinstance(overwrite, bool) or (overwrite and mode != "release"):
+    raise chains.Invalid("overwrite: true or false, true only for a release")
+  now = db.now_ms()
+  with db.transaction(conn):
+    run = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
+    v = _version(conn, run["chain_id"], run["version"]) if run else None
+    if v is None:
+      return None
+    if run["state"] != RUNNING:
+      raise chains.Invalid("the run has finished: start a new one")
+    if (mode, overwrite) == (run["mode"], bool(run["overwrite"])):
+      raise chains.Invalid("the run is in %s mode already" % mode)
+    if mode == "release":                        # what mode_check saw, still so
+      waiting = _waiting_steps(conn, run, v)
+      if not waiting:
+        raise chains.Invalid("nothing is waiting: there is nothing to release")
+      found = _checked_now(conn, v)
+      _holds(conn, waiting, found, checked, overwrite)
+      for st in waiting:                         # they release the content checked
+        s = found[st["job"]]
+        conn.execute("UPDATE chain_run_steps SET job_revision = ?, job_sha256 = ? WHERE run_id = ? AND step = ?"
+                     " AND state = ?", (s["revision"], s["content_sha256"], run["id"], st["name"], WAITING))
+    conn.execute("UPDATE chain_runs SET mode = ?, overwrite = ? WHERE id = ?", (mode, int(overwrite), run["id"]))
+    events.append(conn, "chain.run_mode_changed", "chain:%d" % run["chain_id"], events.Actor("person", user),
+                  {"run": run["id"], "from": run["mode"], "mode": mode, "overwrite": overwrite,
+                   "for_communities": chains.communities(conn, v["steps"])})
+  return get(conn, rid)
+
+
 def get(conn, rid):
   """A run with its steps (by step order of its version, then cell and attempt), or None."""
   r = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
@@ -324,6 +374,7 @@ def _outcome(conn, row, when, mode, now):
   r = conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (row["schedule_run_id"] or 0,)).fetchone()
   if r is None:
     return False if row["state"] == NOT_RUN else None
+  mode = r["trigger"] if r["trigger"] in MODES else mode   # the mode it fired in (change_mode)
   if mode == "test" and (row["state"] in ("failed", NOT_RUN) or r["state"] in ("failed", "not_run")):
     return False
   if r["state"] in ("failed", "not_run") and r["pipeline_id"] and \
