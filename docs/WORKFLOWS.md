@@ -347,7 +347,8 @@ nightly and on-commit schedules of its own, each starting a
 *development* run (store only), a *test* run (also their tests: each step's package is
 tested, also when reused, and failed tests fail it and stop what follows; test packages
 such as `ROOT-test` or `lcg-stack-test` are steps like any other) or a *release* run (tested as a test run, then
-its jobs publish under their standing approvals, built from tags; nothing is published when its tests fail), and its runs can be retried by platform.
+its jobs publish under their standing approvals, built from tags; nothing is published when its tests fail);
+a running run's mode can be changed, for the steps still waiting, and its runs can be retried by platform.
 See *Workflows* in the bits-console README.
 
 **For operators:** jobs and workflows need the orchestrator's build queue

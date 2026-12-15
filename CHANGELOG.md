@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** bits-console backend: a running workflow run's mode can be changed (`POST /ops/chains/{cid}/runs/{rid}/mode`, `mode`, `overwrite`): its waiting cells fire in the new mode, those fired keep theirs. To a release, the waiting cells are checked first as at a release's start (standing approvals, tags). Event `chain.run_mode_changed`.
 - **[Change]** bits-console backend: a workflow's **release** run tests its steps as a test run does (`--retest`, `BITS_TESTS_GATE`): a build whose tests fail is neither certified nor published, and the steps after it stop at once. Such a job ends with `failed_in` *tests* (its `tests_fail` mark), no longer *certify*.
 - **[Change]** bits-console backend: in a workflow's test run, a failed step stops the steps after it on its cell at once, also those waiting for it to be in the store or on CVMFS (other runs wait up to 6 hours for a failed build to turn up in the store).
 - **[Change]** `bits build --run-tests` keeps only results that passed (or of a package with no tests) in the bits-store: a failure is reported, not kept, so the next run tests the package again instead of reading it back for good.
