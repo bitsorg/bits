@@ -2264,7 +2264,7 @@ async def start_chain_run(cid: int, request: Request):
   version started here, on what the check saw; its builds go after the nightlies."""
   data, only = await _chain_access(request, cid, 1)
   p = await _body(request)
-  mode, overwrite = schedules.mode_of(p.get("mode", "development")), _bool(p, "overwrite")
+  mode, overwrite = p.get("mode", "development"), _bool(p, "overwrite")
   _queue_on()
   version, checked = (await _chain_call(chains.get, cid))["latest"]["version"], None
   if mode == "release":

@@ -22,7 +22,7 @@ under the schedule's standing approval in force, covering its groups, with a run
 left for each build (taken when it fires, not given back if it is canceled; a
 certifying build's when it starts);
 without one it only builds.
-A chain's step (fired_by chain; its trigger: development or release) builds as a commit run
+A chain's step (fired_by chain; its trigger: development, test or release) builds as a commit run
 does or publishes as a publishing run does. Nights, commit runs, publishing runs
 and chain steps do not hold each other.
 """
@@ -136,17 +136,20 @@ def build_args(s, platform_arch, image, max_jobs, day="", defaults=None):
   return " ".join(a)
 
 
-def variables(s, platform, cfg, certifier, night="", variant="", final=False):
+def variables(s, platform, cfg, certifier, night="", variant="", final=False, tests=""):
   """The queued build of *platform* on *night* (ISO date): [{key, value}]. *cfg*:
   config(); *certifier*: who certifies (the standing approval's approver), or
   None. DEFAULTS too: the build job resolves its CVMFS target with it. *final*:
-  a publishing run's, to the final destination (no {day})."""
+  a publishing run's, to the final destination (no {day}). *tests* (a workflow's
+  test stage): "run" (--run-tests) or "retest" (--retest), and the job fails on them."""
   img, install_dir, arch, runner = resolve_platform(platform, cfg["platforms"], cfg["community"])
   day = None if final else WEEKDAYS[dt.date.fromisoformat(night).weekday()] if night else ""
   chain = defaults_chain(s, cfg["community"], variant)
   v = [("PACKAGE", s["package"]), ("PLATFORM", platform), ("RUNNER_ARCH", runner),
        ("BITS_RUNNER_TAG", build_queue.ARCH_TAG + runner), ("COMMUNITY", s["community_dir"]),
-       ("CVMFS_INSTALL_DIR", install_dir), ("BITS_BUILD_ARGS", build_args(s, arch, img, cfg["max_jobs"], day, chain)),
+       ("CVMFS_INSTALL_DIR", install_dir),
+       ("BITS_BUILD_ARGS", build_args(s, arch, img, cfg["max_jobs"], day, chain)
+        + {"run": " --run-tests", "retest": " --retest"}.get(tests, "")), ("BITS_TESTS_GATE", "true" if tests else ""),
        ("DEFAULTS", chain), ("VERSION", s["version"]), ("BITS_EXTRA_REPOS", s["extra_repos"]),
        ("PUBLISH_CVMFS", "true" if s["cvmfs"] else ""),
        ("CVMFS_RELEASE_VIEW", "true" if s["cvmfs"] and s.get("release_view") else ""),
@@ -243,7 +246,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
   cannot be built is not run). *fired_by*: time, manual, commit, publish or chain; a
   commit run certifies and publishes nothing, a publishing run (*trigger*: time
   or manual) publishes to the final destination under the standing
-  approval, a chain step as one of them (*trigger*: development or release);
+  approval, a chain step as one of them (*trigger*: development, test or release);
   *commits*: the heads when it fired, JSON; *by*: who asked (Run now); *schedule_id*:
   the schedule that fired it; *hosts*: {cell_key: the host its build prefers}. Returns the
   runs' states by cell_key."""
@@ -285,11 +288,13 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
         (dict(s, cvmfs=False, certify=False), "built, not published: " + why_not)
   certifier, why_not = _certifier(conn, s, len(go))
   note = note or why_not or ("a commit build: not certified, not published" if fired_by == "commit" else
-                             "development: not certified, not published" if fired_by == "chain" and not publishing
+                             "%s: not certified, not published" % trigger if fired_by == "chain" and not publishing
                              else "")
+  # A workflow's test stage: its builds run their tests, a test package's also when reused.
+  tests = ("retest" if s["package"].endswith("-test") else "run") if fired_by == "chain" and trigger == "test" else ""
   if go:
     builds = [("%s%s (%s)" % (s["package"], " " + s["version"] if s["version"] else "", ", ".join(filter(None, c))),
-               variables(s, c[0], cfg, certifier, night, c[1], final=publishing), None,
+               variables(s, c[0], cfg, certifier, night, c[1], final=publishing, tests=tests), None,
                (hosts or {}).get(jobs.cell_key(*c), "")) for c, _a in go]
     batch, ids = build_queue.add_in(conn, s["community"], jobs.subject(s["id"]), ref, builds,
                                     events.WORKER, batch="%s:%s:%s" % (jobs.subject(s["id"]), night,

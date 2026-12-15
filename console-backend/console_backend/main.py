@@ -236,6 +236,7 @@ BUILD_VALUES = {
     "PREPUB_URL_OVERRIDE": r"https?://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]{0,256})?",
     "PREPUB_PUBLISH_PATH": r"prepub|ingest|ingest-batch|staged", "PREPUB_PREPARE_FANOUT": r"[1-9][0-9]{0,2}",
     **{k: _FLAG for k in ("CVMFS_RELEASE_VIEW", "PUBLISH_CVMFS", "CERTIFY", "REFRESH_IMAGES", "REPUBLISH",
+                          "BITS_TESTS_GATE",   # a workflow test run's (its Re-publish carries it)
                           "PREPUB_DIRECT_S3", "PREPUB_OBJECT_LIST", "PREPUB_NO_STATS_DB",
                           "PREPUB_NO_PREPARE_LOCK", "PREPUB_PREWARM")}}
 _BUILD_VALUE_RES = {k: re.compile(v, re.ASCII) for k, v in BUILD_VALUES.items()}

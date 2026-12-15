@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A chain's runs of one version, development (build and report) or release (jobs that
+"""A chain's runs of one version, development (build and report), test (build, then
+run the tests: test packages, named -test, also when reused) or release (jobs that
 publish under a standing approval and build tags), a row per step and cell. A chain
 has at most one running run; starting one checks its version again."""
 
@@ -181,7 +182,6 @@ def start(conn, cid, user, mode="development", trigger="manual", overwrite=False
   *checked*: release_check's, never a client's; *overwrite* (release only); *claim*:
   a start by time or watch takes its trigger once (_Claim); *heads*: what it started on;
   *only*: jobs.only_of."""
-  mode = schedules.mode_of(mode)
   if mode not in MODES:
     raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
   if trigger not in TRIGGERS:
@@ -317,7 +317,7 @@ def listing(conn, cid, limit=50):
 def _outcome(conn, row, when, mode, now):
   """Whether step *row* reached *when* on its cell: True, False (it never will) or
   None (not yet). Published is in the store, even if its pipeline then failed; cvmfs
-  its pipeline passed (a test publishes nothing: in the store). Failed stays failed."""
+  its pipeline passed (a run not a release publishes nothing: in the store). Failed stays failed."""
   if row["state"] == STOPPED:
     return False
   r = conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (row["schedule_run_id"] or 0,)).fetchone()

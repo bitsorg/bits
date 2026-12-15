@@ -338,8 +338,7 @@ class FireTest(unittest.TestCase):
     return {v["key"]: v["value"] for v in json.loads(q["variables"])}
 
   def test_test_was_development_s_name(self):
-    run = self._chain(mode="test")                                   # still taken as such
-    self.assertEqual(run["mode"], "development")
+    run = self._chain()                                              # migration 55: what "test" was
     self.assertEqual(self._fire(), 1)
     srid = self._run_of(run, "lcg", "x86_64-el9")
     w = chains.add_schedule(self.conn, run["chain_id"], schedules.check(
@@ -376,6 +375,32 @@ class FireTest(unittest.TestCase):
     e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.step_fired"]
     self.assertEqual([(x["payload"]["step"], x["payload"]["cells"], x["payload"]["for_communities"]) for x in e],
                      [("lcg", ["aarch64-el9", "x86_64-el9"], ["lcg"]), ("k4h", ["x86_64-el9"], ["key4hep"])])
+
+  def test_a_test_run_runs_the_tests_of_its_builds_a_test_package_s_also_reused(self):
+    run = self._chain(mode="test")
+    with db.transaction(self.conn):                  # the k4h step builds a test package
+      self.conn.execute("UPDATE jobs SET package = 'k4h-test' WHERE chain_id = ? AND derived_from = ?",
+                        (run["chain_id"], self.src["k4h"]))
+    self.assertEqual(self._fire(), 1)
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    r = self.conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (srid,)).fetchone()
+    self.assertEqual((r["trigger"], r["reason"]), ("test", "test: not certified, not published"))
+    v = self._variables(srid)
+    self.assertTrue(v["BITS_BUILD_ARGS"].endswith(" --run-tests"), v["BITS_BUILD_ARGS"])
+    self.assertEqual(v["BITS_TESTS_GATE"], "true")
+    self.assertNotIn("CERTIFY", v)
+    self.assertNotIn("PUBLISH_CVMFS", v)
+    self._set(srid, state="passed")
+    self.assertEqual(self._fire(), 1)
+    v = self._variables(self._run_of(run, "k4h", "x86_64-el9"))
+    self.assertTrue(v["BITS_BUILD_ARGS"].endswith(" --retest"), v["BITS_BUILD_ARGS"])   # tested also when reused
+
+  def test_a_development_run_runs_no_tests(self):
+    run = self._chain()
+    self._fire()
+    v = self._variables(self._run_of(run, "lcg", "x86_64-el9"))
+    self.assertNotIn("--run-tests", v["BITS_BUILD_ARGS"])
+    self.assertNotIn("BITS_TESTS_GATE", v)
 
   def test_the_longest_column_is_queued_first(self):
     cid = self._made(chains.create(self.conn, "Longest", [
@@ -1135,7 +1160,7 @@ class FireTest(unittest.TestCase):
       with self.assertRaises(sch.Invalid, msg=bad):
         schedules.check(dict({"kind": "nightly"}, **bad), "chain")
     self.assertEqual(schedules.check({"kind": "nightly", "days": 1, "time": "02:00", "mode": "test"}, "chain")["mode"],
-                     "development")                                  # its name before 0.8.4, still taken
+                     "test")                                         # the test stage (no longer development's)
     w = self._when(cid, "erin", kind="nightly", days=3, time="02:00", mode="release")
     self.assertEqual((w["chain_id"], w["days"], w["time"], w["mode"], w["set_by"]), (cid, 3, "02:00", "release", "erin"))
     late = chains.add_schedule(self.conn, cid, schedules.check(
