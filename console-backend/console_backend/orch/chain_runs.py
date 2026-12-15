@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A chain's runs of one version, development (build and report), test (build, then
-run the tests: test packages, named -test, also when reused) or release (jobs that
+"""A chain's runs of one version, development (build and report), test (build, and
+test each step's package, also when reused) or release (jobs that
 publish under a standing approval and build tags), a row per step and cell. A chain
 has at most one running run; starting one checks its version again."""
 

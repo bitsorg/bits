@@ -2751,7 +2751,7 @@
     `lhcb::gcc14::opt` after LCG''s `gcc14::opt`). A step''s build goes to the build host where the step
     before it built (to reuse what is there), or to any host once that one has been offline for an hour.
     Each platform runs top to bottom, so a failure stops only its own platform. Run now, or its own nightly
-    and on commits schedules, start a development run (built to the store only, neither certified nor published), a test run (built and tested: steps of test packages, `ROOT-test`, `lcg-stack-test` and the like, are tested also when reused; failed tests fail the step)
+    and on commits schedules, start a development run (built to the store only, neither certified nor published), a test run (built and tested: each step''s package, also when reused; test packages such as `ROOT-test` or `lcg-stack-test` are steps like any other; failed tests fail the step and stop what follows)
     or a release run (its jobs publish under their standing approvals, built from tags); a run''s failed
     platforms can be retried.'
 - id: verify-cvmfs-deployment

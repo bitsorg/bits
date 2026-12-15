@@ -290,8 +290,9 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
   note = note or why_not or ("a commit build: not certified, not published" if fired_by == "commit" else
                              "%s: not certified, not published" % trigger if fired_by == "chain" and not publishing
                              else "")
-  # A workflow's test stage: its builds run their tests, a test package's also when reused.
-  tests = ("retest" if s["package"].endswith("-test") else "run") if fired_by == "chain" and trigger == "test" else ""
+  # A workflow's test stage: each step's package is tested, also when reused without a
+  # result that passed (--retest); the tests of what else its build builds run too.
+  tests = "retest" if fired_by == "chain" and trigger == "test" else ""
   if go:
     builds = [("%s%s (%s)" % (s["package"], " " + s["version"] if s["version"] else "", ", ".join(filter(None, c))),
                variables(s, c[0], cfg, certifier, night, c[1], final=publishing, tests=tests), None,

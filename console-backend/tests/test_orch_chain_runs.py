@@ -376,17 +376,14 @@ class FireTest(unittest.TestCase):
     self.assertEqual([(x["payload"]["step"], x["payload"]["cells"], x["payload"]["for_communities"]) for x in e],
                      [("lcg", ["aarch64-el9", "x86_64-el9"], ["lcg"]), ("k4h", ["x86_64-el9"], ["key4hep"])])
 
-  def test_a_test_run_runs_the_tests_of_its_builds_a_test_package_s_also_reused(self):
+  def test_a_test_run_tests_each_step_s_package_also_reused(self):
     run = self._chain(mode="test")
-    with db.transaction(self.conn):                  # the k4h step builds a test package
-      self.conn.execute("UPDATE jobs SET package = 'k4h-test' WHERE chain_id = ? AND derived_from = ?",
-                        (run["chain_id"], self.src["k4h"]))
     self.assertEqual(self._fire(), 1)
     srid = self._run_of(run, "lcg", "x86_64-el9")
     r = self.conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (srid,)).fetchone()
     self.assertEqual((r["trigger"], r["reason"]), ("test", "test: not certified, not published"))
     v = self._variables(srid)
-    self.assertTrue(v["BITS_BUILD_ARGS"].endswith(" --run-tests"), v["BITS_BUILD_ARGS"])
+    self.assertTrue(v["BITS_BUILD_ARGS"].endswith(" --retest"), v["BITS_BUILD_ARGS"])
     self.assertEqual(v["BITS_TESTS_GATE"], "true")
     self.assertNotIn("CERTIFY", v)
     self.assertNotIn("PUBLISH_CVMFS", v)
