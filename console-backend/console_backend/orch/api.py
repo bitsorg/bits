@@ -1941,6 +1941,23 @@ async def remove_job_schedule(jid: int, sid: int, request: Request):
 
 # --- chains -----------------------------------------------------------------------
 
+def _goals_out(conn, j, v):
+  """{goal: what a release of it builds of workflow job *j*}, for the goals of version *v*
+  (its latest) that change it: its set, content hash and the approval in force for that
+  (what the console approves); none for a job that neither certifies nor publishes."""
+  if not (j["certify"] or j["publish"]):
+    return {}
+  out = {}
+  for g in sorted(v["goals"]):
+    r = chain_runs.released_as(conn, j, g, v)
+    if r is None:
+      out[g] = {"error": "its steps build it with other variables of this goal"}
+    elif r["content_sha256"] != j["content_sha256"]:
+      out[g] = {"set": r["set"], "content_sha256": r["content_sha256"],
+                "approval": approvals.standing_in_force(conn, jobs.subject(j["id"]), r["content_sha256"])}
+  return out
+
+
 def _chain_out(conn, ch, tz, now):
   """A chain as the API shows it: also the communities it acts for, its schedules (and
   the next of their times), its running run and its last run."""
@@ -2129,7 +2146,8 @@ async def get_chain(cid: int, request: Request):
   def read(conn):
     ch, now = chains.get(conn, cid), db.now_ms()
     return ch and dict(_chain_out(conn, ch, tz, now), versions=chains.versions(conn, cid),
-                       jobs=[_job_out(conn, j, True, tz, now) for j in jobs.of_chain(conn, cid)],
+                       jobs=[dict(_job_out(conn, j, True, tz, now), goals=_goals_out(conn, j, ch["latest"]))
+                             for j in jobs.of_chain(conn, cid)],
                        may_change=_chain_rights(data, conn, ch, _policy(data))[1])
   return JSONResponse(await _chain_call(read), headers={"Cache-Control": "no-store"})
 

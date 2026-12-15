@@ -176,10 +176,11 @@ def _in_run(s, v, goal, step, mode):
   return jobs.with_set(s, chains.goal_set(v, goal, step, mode)) if s is not None else None
 
 
-def released_as(conn, s, goal):
-  """Workflow job *s* as a release of its workflow's latest version with *goal* builds
-  it (what its approval covers), or None: no such goal, or its steps differ."""
-  v = chains.version(conn, s["chain_id"]) if s.get("chain_id") else None
+def released_as(conn, s, goal, v=None):
+  """Workflow job *s* as a release of its workflow's latest version (*v*, read when not
+  given) with *goal* builds it (what its approval covers), or None: no such goal, or its
+  steps differ."""
+  v = v or (chains.version(conn, s["chain_id"]) if s.get("chain_id") else None)
   if v is None or (goal and goal not in v["goals"]):
     return None
   steps = [st for st in v["steps"] if st["job"] == s["id"] and chains.runs_in(st, "release")]

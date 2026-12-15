@@ -262,6 +262,12 @@ class ChainsApiTest(unittest.TestCase):
     self._ok("PUT", u, {"steps": v["steps"], "based_on": v["version"],
                         "goals": {"G": {"lcg": {"release": {"release": "refs/tags/LCG-111", "x": "1"}}}}})
     built = sch.with_set(sch.get(self.conn, j["id"]), {"release": "refs/tags/LCG-111", "x": "1"})
+    shown = [x for x in self._ok("GET", u)["jobs"] if x["id"] == j["id"]][0]["goals"]
+    self.assertEqual(shown, {"G": {"set": built["set"], "content_sha256": built["content_sha256"], "approval": None}})
+    approvals.grant_standing(self.conn, sch.subject(j["id"]), built["content_sha256"], j["certify_groups"],
+                             "alice", 3, 30, {"id": "x"}, b"\0" * 16)
+    shown = [x for x in self._ok("GET", u)["jobs"] if x["id"] == j["id"]][0]["goals"]
+    self.assertEqual(shown["G"]["approval"]["runs_left"], 3)
     with mock.patch.object(main.settings, "webauthn_configured", lambda: True):
       r = self._do("POST", "/approvals/standing/request", dict(body, goal="G"))  # the job as it is: not the goal's
       self.assertEqual(r.status_code, 409, r.text)
