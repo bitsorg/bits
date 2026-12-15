@@ -346,7 +346,8 @@ left there; after an hour with that host offline, to any host. It has
 nightly and on-commit schedules of its own, each starting a
 *development* run (store only), a *test* run (also their tests: each step's package is
 tested, also when reused, and failed tests fail it and stop what follows; test packages
-such as `ROOT-test` or `lcg-stack-test` are steps like any other) or a *release* run (tested as a test run, then
+such as `ROOT-test` or `lcg-stack-test` are steps like any other, and a step can run in some stages only:
+*runs in* test and release skips it in development, and the steps after it go on) or a *release* run (tested as a test run, then
 its jobs publish under their standing approvals, built from tags; nothing is published when its tests fail);
 a running run's stage can be changed, for the steps still waiting, and its runs can be retried by platform, or run again in any stage.
 See *Workflows* in the bits-console README.

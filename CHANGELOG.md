@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** bits-console backend: a workflow step can name the stages it runs in (`stages`, default all): in a run of another stage its rows are *skipped* and the steps after it go on; a release checks (approvals, tags) only the steps it runs.
 - **[Feature]** bits-console backend: a finished workflow run can be run again in another stage (`POST /ops/chains/{cid}/runs/{rid}/rerun` takes `stage`/`mode`): the same version, e.g. a development run again as a test; a release is checked first.
 - **[Change]** bits-console backend: a workflow run's development, test or release is its *stage*: the API takes `stage` wherever it takes `mode` (runs, a running run's change, schedules), and its messages say stage.
 - **[Change]** Orchestrator: its database commits with `synchronous=FULL` (was NORMAL), so a commit is not lost in a power cut.
