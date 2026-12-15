@@ -308,10 +308,10 @@ class FireTest(unittest.TestCase):
         setattr(self, name, r["id"])
     return cid
 
-  def _chain(self, when="succeeded", mode="development", overwrite=False):
+  def _chain(self, when="succeeded", mode="development", overwrite=False, lcg_stages=None):
+    lcg = dict({"name": "lcg", "job": self.src["lcg"]}, **({"stages": lcg_stages} if lcg_stages else {}))
     cid = self._made(chains.create(self.conn, "Upgrade", [
-        {"name": "lcg", "job": self.src["lcg"]},
-        {"name": "k4h", "job": self.src["k4h"], "after": [{"step": "lcg", "when": when}]}], "carol")["id"])
+        lcg, {"name": "k4h", "job": self.src["k4h"], "after": [{"step": "lcg", "when": when}]}], "carol")["id"])
     checked = chain_runs.release_check(self.conn, cid, lambda s: "r", overwrite, lambda u, n: "t",
                                        lambda u, n: "")[1] if mode == "release" else None
     return chain_runs.start(self.conn, cid, "carol", mode=mode, overwrite=overwrite, checked=checked)
@@ -541,6 +541,66 @@ class FireTest(unittest.TestCase):
       chain_runs.change_mode(self.conn, run["id"], "dave", "test")
     self.assertIn("the run has finished", str(e.exception))
     self.assertIsNone(chain_runs.change_mode(self.conn, 999, "dave", "test"))
+
+  def test_a_step_not_run_in_the_stage_is_skipped_and_what_follows_goes_on(self):
+    run = self._chain("published", lcg_stages=["test", "release"])  # development: lcg skipped
+    self._step()
+    self._step()                                                     # then what follows it
+    rows = self._rows(run)
+    self.assertEqual(rows["lcg", "x86_64-el9"], ("skipped", "runs in test, release, not development"))
+    self.assertEqual(rows["k4h", "x86_64-el9"][0], "fired")          # though lcg built nothing
+    self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM schedule_runs WHERE job_id = ?",
+                                       (self.lcg,)).fetchone()[0], 0)
+    for c in ("x86_64-el9", "aarch64-el9"):
+      if ("k4h", c) in rows:
+        self._set(self._run_of(run, "k4h", c), state="passed")
+    chain_runs.settle(self.conn, now=NOW)
+    got = chain_runs.get(self.conn, run["id"])
+    self.assertEqual(got["state"], "finished")
+    self.assertIn("2 skipped", got["reason"])
+    self.assertEqual(chain_runs._again(self.conn, got, None, None), [])  # nothing to retry
+
+  def test_a_step_run_in_the_stage_is_built(self):
+    run = self._chain(mode="test", lcg_stages=["test", "release"])
+    self._fire()
+    self.assertEqual(self._rows(run)["lcg", "x86_64-el9"][0], "fired")
+
+  def test_a_step_skipped_runs_when_the_run_moves_to_its_stage(self):
+    run = self._chain("published", lcg_stages=["test", "release"])
+    self._step()
+    self.assertEqual(self._rows(run)["lcg", "x86_64-el9"][0], "skipped")
+    problems, checked = self._mode_check(run)
+    self.assertIn(self.lcg, checked)                                 # a release would build it: checked
+    chain_runs.change_mode(self.conn, run["id"], "dave", "test")
+    self.assertEqual(self._rows(run)["lcg", "x86_64-el9"], ("waiting", ""))
+    self._fire()
+    lcg = self._run_of(run, "lcg", "x86_64-el9")
+    self.assertEqual((self._rows(run)["lcg", "x86_64-el9"][0], self._trigger(lcg)), ("fired", "test"))
+
+  def test_a_release_retry_of_a_step_a_release_does_not_run(self):
+    run = self._chain(lcg_stages=["development", "test"])
+    self._fire()                                                     # lcg fired in development
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="failed")
+    chain_runs.change_mode(self.conn, run["id"], "dave", "release", checked=self._mode_check(run)[1])
+    chain_runs.settle(self.conn, now=NOW)                            # lcg failed, k4h stopped
+    problems, checked = chain_runs.retry_check(self.conn, run["id"], lambda s: "r", get_tag=lambda u, n: "t",
+                                               get_head=lambda u, n: "")
+    self.assertEqual(problems, [])
+    got = chain_runs.retry(self.conn, run["id"], "dave", checked=checked)   # not "lcg was not checked"
+    self.assertEqual(got["state"], "running")
+
+  def test_a_release_checks_only_the_steps_it_runs(self):
+    cid = self._made(chains.create(self.conn, "Upgrade", [
+        {"name": "lcg", "job": self.src["lcg"], "stages": ["development", "test"]},
+        {"name": "k4h", "job": self.src["k4h"], "after": [{"step": "lcg", "when": "succeeded"}]}], "carol")["id"])
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE approvals SET runs_left = 0 WHERE subject LIKE ?", ("%%:%d@%%" % self.lcg,))
+    problems, checked = chain_runs.release_check(self.conn, cid, lambda s: "r", False, lambda u, n: "t",
+                                                 lambda u, n: "")
+    self.assertEqual((problems, list(checked)), ([], [self.k4h]))  # lcg: not released, not checked
+    run = chain_runs.start(self.conn, cid, "carol", mode="release", checked=checked)
+    self._step()
+    self.assertEqual(self._rows(run)["lcg", "x86_64-el9"][0], "skipped")
 
   def test_a_release_without_its_approval_builds_nothing(self):
     run = self._chain(mode="release")

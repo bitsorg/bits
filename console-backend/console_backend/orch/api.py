@@ -110,7 +110,7 @@
                                        community job copied as the chain's own
     GET  /ops/chains/{id}              one, with its versions and its jobs (each with what
                                        changed in the job it was copied from, `template`)
-    GET  /ops/chains/{id}/versions/{n}  one version, its steps ({name, job, cells, after})
+    GET  /ops/chains/{id}/versions/{n}  one version, its steps ({name, job, cells, after, stages?})
     PUT  /ops/chains/{id}              {steps[], based_on}: its next version, of its own jobs
     DELETE /ops/chains/{id}
     POST /ops/chains/{id}/jobs         {from}: a community's job copied as its own

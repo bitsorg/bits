@@ -19,7 +19,8 @@ MODES = schedules.MODES
 TRIGGERS = ("manual", "time", "watch")
 RUNNING, FINISHED = "running", "finished"                   # a run's states
 WAITING, FIRED, NOT_RUN, STOPPED = "waiting", "fired", "not_run", "stopped"
-DONE = ("passed", "failed", NOT_RUN, STOPPED)                # a row's last states, for the chain
+SKIPPED = "skipped"                                           # its step does not run in the run's stage
+DONE = ("passed", "failed", NOT_RUN, STOPPED, SKIPPED)       # a row's last states, for the chain
 PASS_S = 120                       # starting releases by time or watch reads tags this long a pass
 _FROM_RUN = {"queued": FIRED, "running": "running", "passed": "passed", "failed": "failed",
              "not_run": NOT_RUN}                             # a fired row's, from its schedule run
@@ -118,7 +119,8 @@ def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_h
     return ["no such workflow or version"], {}
   get_tag, get_head = _memo(get_tag or watches.tag), _memo(get_head or watches.head)
   problems, checked = [], {}
-  for sid, n in sorted(_builds(steps if steps is not None else v["steps"]).items()):
+  steps = [st for st in (steps if steps is not None else v["steps"]) if chains.runs_in(st, "release")]
+  for sid, n in sorted(_builds(steps).items()):
     s = jobs.get(conn, sid)
     if s is None:
       problems.append("job %d is gone" % sid)
@@ -199,7 +201,7 @@ def start(conn, cid, user, mode="development", trigger="manual", overwrite=False
     _not_busy(conn, cid)
     found = _checked_now(conn, v)
     if mode == "release":                        # what release_check saw, still so
-      _holds(conn, v["steps"], found, checked, overwrite)
+      _holds(conn, [st for st in v["steps"] if chains.runs_in(st, "release")], found, checked, overwrite)
     rid = conn.execute("INSERT INTO chain_runs (chain_id, version, mode, overwrite, trigger,"
                        " started_by, created_ms, rerun_of, heads) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of, heads)).lastrowid
@@ -269,8 +271,9 @@ def retry(conn, rid, user, cells=None, checked=None):
     if not again:
       raise chains.Invalid("nothing failed to run again")
     steps = {st["name"]: st for st in v["steps"]}
-    if run["mode"] == "release":
-      _holds(conn, _again_steps(v, again), found, checked, bool(run["overwrite"]))
+    if run["mode"] == "release":                 # as retry_check: the steps a release runs
+      _holds(conn, [st for st in _again_steps(v, again) if chains.runs_in(st, "release")], found, checked,
+             bool(run["overwrite"]))
     for r in again:
       _add_row(conn, run["id"], r["step"], jobs.cell_key(r["platform"], r["variant"]),
                found[steps[r["step"]]["job"]], r["attempt"] + 1, user, now)
@@ -282,9 +285,19 @@ def retry(conn, rid, user, cells=None, checked=None):
   return get(conn, rid)
 
 
+def _resumed(conn, run, v, mode):
+  """The latest rows of *run* that a change to *mode* fires in it: those waiting, and
+  those skipped of steps that run in *mode* (skipped in the stage before)."""
+  steps = {st["name"]: st for st in v["steps"]}
+  return [r for r in _latest(conn, run["id"]).values() if r["state"] == WAITING
+          or (r["state"] == SKIPPED and chains.runs_in(steps[r["step"]], mode))]
+
+
 def _waiting_steps(conn, run, v):
-  """The waiting rows of *run* as steps, for _builds: what a change of its mode changes."""
-  return _again_steps(v, [r for r in _latest(conn, run["id"]).values() if r["state"] == WAITING])
+  """The rows a change of *run* to a release fires, as steps for _builds (those of
+  steps a release runs)."""
+  steps = _again_steps(v, _resumed(conn, run, v, "release"))
+  return [st for st in steps if chains.runs_in(st, "release")]
 
 
 def mode_check(conn, rid, group_recipes, overwrite=False, **kw):
@@ -317,13 +330,19 @@ def change_mode(conn, rid, user, mode, overwrite=False, checked=None):
     if mode == "release":                        # what mode_check saw, still so
       waiting = _waiting_steps(conn, run, v)
       if not waiting:
-        raise chains.Invalid("nothing is waiting: there is nothing to release")
+        raise chains.Invalid("nothing a release runs is waiting: there is nothing to release")
       found = _checked_now(conn, v)
       _holds(conn, waiting, found, checked, overwrite)
       for st in waiting:                         # they release the content checked
         s = found[st["job"]]
         conn.execute("UPDATE chain_run_steps SET job_revision = ?, job_sha256 = ? WHERE run_id = ? AND step = ?"
-                     " AND state = ?", (s["revision"], s["content_sha256"], run["id"], st["name"], WAITING))
+                     " AND state IN (?, ?)", (s["revision"], s["content_sha256"], run["id"], st["name"],
+                                              WAITING, SKIPPED))
+    # A step skipped in the stage before that runs in this one (a test package) waits again,
+    # and so do the waiting rows after it.
+    for r in _resumed(conn, run, v, mode):
+      if r["state"] == SKIPPED:
+        conn.execute("UPDATE chain_run_steps SET state = ?, reason = '' WHERE id = ?", (WAITING, r["id"]))
     conn.execute("UPDATE chain_runs SET mode = ?, overwrite = ? WHERE id = ?", (mode, int(overwrite), run["id"]))
     events.append(conn, "chain.run_mode_changed", "chain:%d" % run["chain_id"], events.Actor("person", user),
                   {"run": run["id"], "from": run["mode"], "mode": mode, "overwrite": overwrite,
@@ -368,6 +387,8 @@ def _outcome(conn, row, when, mode, now):
   None (not yet). Published is in the store, even if its pipeline then failed; cvmfs
   its pipeline passed (a run not a release publishes nothing: in the store). Failed stays
   failed; at once in a test run, or when its tests failed (nothing of it is certified or published)."""
+  if row["state"] == SKIPPED:                 # not run in this stage: those after it go on
+    return True
   if row["state"] == STOPPED:
     return False
   r = conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (row["schedule_run_id"] or 0,)).fetchone()
@@ -705,13 +726,13 @@ def watched(conn, reader, ref, now=None, every_s=120, get_head=None, get_tag=Non
   return started
 
 
-def _not_run(conn, rid, rows, why, now):
+def _not_run(conn, rid, rows, why, now, state=NOT_RUN):
   with db.transaction(conn):
     if not conn.execute("SELECT 1 FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone():
       return
     for r in rows:
       conn.execute("UPDATE chain_run_steps SET state = ?, reason = ?, updated_ms = ? WHERE id = ?"
-                   " AND state = ?", (NOT_RUN, why[:500], now, r["id"], WAITING))
+                   " AND state = ?", (state, why[:500], now, r["id"], WAITING))
 
 
 def fire(conn, reader, ref, tz, now=None):
@@ -724,6 +745,10 @@ def fire(conn, reader, ref, tz, now=None):
     steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
     longest = _longest_first(_latest(conn, run["id"]))
     for name, rows in _ready(conn, run, steps, now).items():
+      if not chains.runs_in(steps[name], run["mode"]):
+        _not_run(conn, run["id"], rows, "runs in %s, not %s" % (", ".join(steps[name]["stages"]), run["mode"]),
+                 now, SKIPPED)
+        continue
       rows.sort(key=longest)
       s = jobs.get(conn, steps[name]["job"])
       if s is None:

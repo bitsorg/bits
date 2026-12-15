@@ -153,6 +153,20 @@ class ChainsTest(unittest.TestCase):
     chains.delete(self.conn, ch["id"], "dave")
     self.assertIsNone(chains.save(self.conn, ch["id"], changed, "dave", based_on=2))
 
+  def test_a_step_s_stages(self):
+    steps = self._steps()
+    plain = chains.check(self.conn, steps)
+    self.assertNotIn("stages", plain[0])                             # all: as before, a version stays the same
+    every = chains.check(self.conn, [dict(steps[0], stages=["release", "test", "development"])] + steps[1:])
+    self.assertEqual(every, plain)
+    got = chains.check(self.conn, [dict(steps[0], stages=["release", "test"])] + steps[1:])
+    self.assertEqual(got[0]["stages"], ["test", "release"])          # in the stages' order
+    self.assertFalse(chains.runs_in(got[0], "development"))
+    self.assertTrue(chains.runs_in(got[0], "test") and chains.runs_in(plain[0], "development"))
+    for bad in ([], ["x"], ["test", "test"], "test", None):
+      with self.assertRaises(chains.Invalid, msg=bad):
+        chains.check(self.conn, [dict(steps[0], stages=bad)] + steps[1:])
+
   def test_names_listing_and_delete(self):
     steps = self._steps()
     a = chains.create(self.conn, "A", steps, "carol")

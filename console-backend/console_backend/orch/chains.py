@@ -58,8 +58,8 @@ def check(conn, p, cid=None):
   steps, cells, found = [], {}, {}
   for i, q in enumerate(p):
     where = "step %d" % (i + 1)
-    if not isinstance(q, dict) or set(q) - {"name", "job", "cells", "after"}:
-      raise Invalid("%s: an object with name, job, cells and after" % where)
+    if not isinstance(q, dict) or set(q) - {"name", "job", "cells", "after", "stages"}:
+      raise Invalid("%s: an object with name, job, cells, after and stages" % where)
     name = q.get("name")
     if not isinstance(name, str) or not _STEP.fullmatch(name):
       raise Invalid("%s: name: 1-64 letters, digits and ._-" % where)
@@ -91,9 +91,15 @@ def check(conn, p, cid=None):
         raise Invalid("%s: after: step: a step's name" % name)
     if len({a["step"] for a in after}) != len(after):
       raise Invalid("%s: after: each step once" % name)
+    stages = q.get("stages", list(schedules.MODES))
+    if (not isinstance(stages, list) or not stages or len(set(stages)) != len(stages)
+            or not set(stages) <= set(schedules.MODES)):
+      raise Invalid("%s: stages: the stages it runs in, of %s" % (name, ", ".join(schedules.MODES)))
     cells[name], found[name] = set(want), s
     steps.append({"name": name, "job": sid, "cells": sorted(want),
                   "after": sorted((dict(a) for a in after), key=lambda a: a["step"])})
+    if set(stages) != set(schedules.MODES):     # only when not all: older versions stay the same
+      steps[-1]["stages"] = [m for m in schedules.MODES if m in stages]
 
   # A dependency names a step of the chain that builds every cell of this one, or one in its lane.
   for st in steps:
@@ -136,6 +142,11 @@ def content_sha256(steps):
 def owners(conn, cid):
   """The communities whose jobs chain *cid* has copies of (its own jobs, not deleted)."""
   return jobs.chain_owners(conn, cid)
+
+
+def runs_in(step, mode):
+  """Whether *step* runs in a run of stage *mode* (else it is skipped)."""
+  return mode in step.get("stages", schedules.MODES)
 
 
 def communities(conn, steps):
