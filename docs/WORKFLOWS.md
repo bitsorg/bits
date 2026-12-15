@@ -348,7 +348,10 @@ nightly and on-commit schedules of its own, each starting a
 tested, also when reused, and failed tests fail it and stop what follows; test packages
 such as `ROOT-test` or `lcg-stack-test` are steps like any other, and a step can run in some stages only:
 *runs in* test and release skips it in development, and the steps after it go on) or a *release* run (tested as a test run, then
-its jobs publish under their standing approvals, built from tags; nothing is published when its tests fail);
+its jobs publish under their standing approvals, built from the tag `release=refs/tags/<tag>` names; nothing is
+published when its tests fail). Its *goals*, saved with its steps, set each step's job variables for every stage
+and per stage (e.g. `release=LCG_110c` in development and test, `release=refs/tags/LCG_110d` in release); a run
+or a schedule chooses one, and a release needs each job approved as its goal builds it;
 a running run's stage can be changed, for the steps still waiting, and its runs can be retried by platform, or run again in any stage.
 See *Workflows* in the bits-console README.
 

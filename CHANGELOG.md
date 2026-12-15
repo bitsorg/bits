@@ -2,6 +2,8 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** bits-console backend: a workflow's **goals** (migration 57), versioned with its steps: per step, its job's `--set` variables for every stage and per stage. A run, Run again and a schedule choose one (`goal`); each step is built, recorded and approved as its goal sets it (`GET /ops/chains/{cid}` shows each job's content and approval per goal; `POST /approvals/standing/request` takes `goal`).
+- **[Change]** bits-console backend: `release=refs/tags/X` names the tag X: bits gets `release=X` and the build job `BITS_REF_TAGS=release` (it takes the tag of the community's recipes or fails). A workflow release needs it, from its goal or its job, as a tag of the community's recipes, instead of the job's version tag; `release=` in a job's extra build arguments is refused.
 - **[Feature]** bits-console backend: a workflow step can name the stages it runs in (`stages`, default all): in a run of another stage its rows are *skipped* and the steps after it go on; a release checks (approvals, tags) only the steps it runs.
 - **[Feature]** bits-console backend: a finished workflow run can be run again in another stage (`POST /ops/chains/{cid}/runs/{rid}/rerun` takes `stage`/`mode`): the same version, e.g. a development run again as a test; a release is checked first.
 - **[Change]** bits-console backend: a workflow run's development, test or release is its *stage*: the API takes `stage` wherever it takes `mode` (runs, a running run's change, schedules), and its messages say stage.

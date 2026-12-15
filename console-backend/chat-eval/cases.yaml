@@ -2753,7 +2753,10 @@
     Each platform runs top to bottom, so a failure stops only its own platform. Run now, or its own nightly
     and on commits schedules, start a development run (built to the store only, neither certified nor published), a test run (built and tested: each step''s package, also when reused; test packages such as `ROOT-test` or `lcg-stack-test` are steps like any other, which can run in some stages only (runs in: test, release; skipped elsewhere); failed tests fail the step and stop what follows)
     or a release run (tested as a test run, then its jobs publish under their standing approvals, built
-    from tags; nothing is published when its tests fail); a running run''s stage can be changed (Change stage: what
+    from the tag its goal or job names as release=refs/tags/<tag>, each job approved as it builds it; nothing
+    is published when its tests fail); its goals (saved with its steps) set each step''s job variables per stage,
+    e.g. release=LCG_110c in development and test and release=refs/tags/LCG_110d (a tag) in release, and a run
+    or a schedule chooses one; a running run''s stage can be changed (Change stage: what
     still waits builds in the new stage, what fired keeps its own; to a release, what waits is checked first); a run''s failed
     platforms can be retried, and a finished run run again in any stage (the same version: a development run again
     as a test).'
