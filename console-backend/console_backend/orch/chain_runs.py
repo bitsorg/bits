@@ -305,7 +305,6 @@ def change_mode(conn, rid, user, mode, overwrite=False, checked=None):
     raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
   if not isinstance(overwrite, bool) or (overwrite and mode != "release"):
     raise chains.Invalid("overwrite: true or false, true only for a release")
-  now = db.now_ms()
   with db.transaction(conn):
     run = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
     v = _version(conn, run["chain_id"], run["version"]) if run else None
