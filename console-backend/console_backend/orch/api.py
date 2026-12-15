@@ -116,15 +116,15 @@
     POST /ops/chains/{id}/jobs         {from}: a community's job copied as its own
     PUT  /ops/chains/{id}/jobs/{job}   as PUT /ops/jobs/{id}; DELETE: unless its latest version
                                        builds it; POST .../take, .../keep: the template's changes
-    POST /ops/chains/{id}/schedules    {kind: nightly|ci, days, time, watch, mode (or stage), enabled}: its
+    POST /ops/chains/{id}/schedules    {kind: nightly|ci, days, time, watch, mode (or stage), goal?, enabled}: its
                                        runs start in that mode as by the caller; PUT, DELETE
                                        /ops/chains/{id}/schedules/{sid}
     GET  /ops/chains/{id}/runs?limit=  its runs, newest first
-    POST /ops/chains/{id}/runs         {mode (or stage), overwrite?}: run its latest version now; a
+    POST /ops/chains/{id}/runs         {mode (or stage), goal?, overwrite?}: run its latest version now; a
                                        release is checked first (409 with why not)
     GET  /ops/chains/{id}/runs/{run}   one, a row per step, cell and attempt, with its pipeline
                                        and failures
-    POST /ops/chains/{id}/runs/{run}/rerun   {mode (or stage)?, overwrite?}: its version again,
+    POST /ops/chains/{id}/runs/{run}/rerun   {mode (or stage)?, goal?, overwrite?}: its version again,
                                        in its stage or the one given
     POST /ops/chains/{id}/runs/{run}/retry   {cells?[]}: its failed lanes again
     POST /ops/chains/{id}/runs/{run}/mode    {mode (or stage), overwrite?}: a running run's
@@ -2284,8 +2284,8 @@ async def start_chain_run(cid: int, request: Request):
     checked = await _release_checked(lambda conn, recipes: chain_runs.release_check(
         conn, cid, recipes, overwrite, version=version))
   run = await _chain_call(chain_runs.start, cid, data["user"], mode=mode, overwrite=overwrite, checked=checked,
-                          version=version, only=only)
-  audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], mode=mode)
+                          version=version, only=only, goal=p.get("goal") or "")
+  audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], mode=mode, goal=run["goal"])
   return run
 
 
@@ -2308,8 +2308,10 @@ async def rerun_chain_run(cid: int, rid: int, request: Request):
   if mode == "release":
     checked = await _release_checked(lambda conn, recipes: chain_runs.release_check(
         conn, cid, recipes, overwrite, version=old["version"]))
-  run = await _chain_call(chain_runs.rerun, rid, data["user"], overwrite=overwrite, checked=checked, mode=mode)
-  audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], rerun_of=rid, mode=mode)
+  run = await _chain_call(chain_runs.rerun, rid, data["user"], overwrite=overwrite, checked=checked, mode=mode,
+                          goal=p.get("goal"))
+  audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], rerun_of=rid, mode=mode,
+               goal=run["goal"])
   return run
 
 

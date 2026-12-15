@@ -52,7 +52,7 @@ class ChainRunsTest(unittest.TestCase):
     e = events.since(self.conn, 0, subject="chain:%d" % self.chain)[-1]
     self.assertEqual((e["kind"], e["actor"]["id"], e["payload"]),
                      ("chain.run_started", "carol", {"run": run["id"], "version": 1, "mode": "development",
-                                                     "overwrite": False, "trigger": "manual", "rerun_of": None, "heads": None,
+                                                     "overwrite": False, "goal": "", "trigger": "manual", "rerun_of": None, "heads": None,
                                                      "for_communities": ["key4hep", "lcg"]}))
 
   def test_one_run_at_a_time(self):
@@ -1326,6 +1326,38 @@ class FireTest(unittest.TestCase):
     self.assertEqual((run["trigger"], run["started_by"], run["mode"]), ("time", "erin", "development"))
     e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.run_started"][0]
     self.assertEqual(e["actor"], {"kind": "schedule", "id": "chain:%d" % cid})
+
+  def test_a_run_s_goal(self):
+    cid = self._timed(days=0)
+    v = chains.version(self.conn, cid)
+    g = {"LCG_110c": {"lcg": {"all": {"release": "LCG_110c"}}}, "dev3": {}}
+    chains.save(self.conn, cid, v["steps"], "carol", based_on=1, goals=g)
+    with self.assertRaisesRegex(chains.Invalid, "'nope' is not a goal of version 2"):
+      chain_runs.start(self.conn, cid, "dave", goal="nope")
+    run = chain_runs.start(self.conn, cid, "dave", goal="LCG_110c")
+    self.assertEqual(run["goal"], "LCG_110c")
+    e = [e for e in events.since(self.conn, 0) if e["kind"] == "chain.run_started"][-1]
+    self.assertEqual(e["payload"]["goal"], "LCG_110c")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET state = 'finished' WHERE id = ?", (run["id"],))
+    again = chain_runs.rerun(self.conn, run["id"], "dave")
+    self.assertEqual((again["goal"], again["version"]), ("LCG_110c", 2))           # its goal kept
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET state = 'finished' WHERE id = ?", (again["id"],))
+    self.assertEqual(chain_runs.rerun(self.conn, run["id"], "dave", goal="")["goal"], "")   # or another
+
+  def test_a_schedule_starts_runs_with_its_goal(self):
+    cid = self._timed(days=0)
+    chains.save(self.conn, cid, chains.version(self.conn, cid)["steps"], "carol", based_on=1,
+                goals={"dev3": {"lcg": {"all": {"release": "dev3"}}}})
+    with self.assertRaisesRegex(chains.Invalid, "not a goal of version 2"):
+      self._when(cid, "erin", kind="nightly", days=schedules.EVERY_DAY, time="11:30", mode="test", goal="x")
+    self._when(cid, "erin", kind="nightly", days=schedules.EVERY_DAY, time="11:30", mode="test", goal="dev3")
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE chain_id = ?", (NOW - 3600 * 1000, cid))
+    self.assertEqual(self._time(), 1)
+    run = chain_runs.listing(self.conn, cid)[0]
+    self.assertEqual((run["mode"], run["goal"], run["trigger"]), ("test", "dev3", "time"))
 
   def test_a_pipeline_s_schedules(self):
     cid = self._made(chains.create(self.conn, "C", [{"name": "lcg", "job": self.src["lcg"]}], "carol")["id"])

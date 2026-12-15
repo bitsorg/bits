@@ -178,23 +178,27 @@ def _add_row(conn, rid, step, key, s, attempt, user, now):
 
 
 def start(conn, cid, user, mode="development", trigger="manual", overwrite=False, checked=None, version=None,
-          rerun_of=None, actor=None, claim=None, heads="", only=None):
+          rerun_of=None, actor=None, claim=None, heads="", only=None, goal=""):
   """A new run of the chain's *version* (None: latest), every step and cell waiting;
   None when there is no such chain or version, Invalid when it cannot run now.
   *checked*: release_check's, never a client's; *overwrite* (release only); *claim*:
   a start by time or watch takes its trigger once (_Claim); *heads*: what it started on;
-  *only*: jobs.only_of."""
+  *only*: jobs.only_of; *goal*: one of the version's goals ('' none)."""
   if mode not in MODES:
     raise chains.Invalid("stage: one of %s" % ", ".join(MODES))
   if trigger not in TRIGGERS:
     raise chains.Invalid("trigger: one of %s" % ", ".join(TRIGGERS))
   if not isinstance(overwrite, bool) or (overwrite and mode != "release"):
     raise chains.Invalid("overwrite: true or false, true only for a release")
+  if not isinstance(goal, str):
+    raise chains.Invalid("goal: a goal's name, or none")
   now = db.now_ms()
   with db.transaction(conn):
     v = _version(conn, cid, version)
     if v is None:
       return None
+    if goal and goal not in v["goals"]:
+      raise chains.Invalid("goal: %r is not a goal of version %d" % (goal, v["version"]))
     jobs.only_of(conn, cid, only)
     if claim and not (claim.free(conn) and claim.take(conn)):
       return None                                # its trigger changed meanwhile
@@ -203,26 +207,27 @@ def start(conn, cid, user, mode="development", trigger="manual", overwrite=False
     if mode == "release":                        # what release_check saw, still so
       _holds(conn, [st for st in v["steps"] if chains.runs_in(st, "release")], found, checked, overwrite)
     rid = conn.execute("INSERT INTO chain_runs (chain_id, version, mode, overwrite, trigger,"
-                       " started_by, created_ms, rerun_of, heads) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of, heads)).lastrowid
+                       " started_by, created_ms, rerun_of, heads, goal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of, heads, goal)).lastrowid
     for st in v["steps"]:
       for key in st["cells"]:
         _add_row(conn, rid, st["name"], key, found[st["job"]], 1, user, now)
     events.append(conn, "chain.run_started", "chain:%d" % cid, actor or events.Actor("person", user),
-                  {"run": rid, "version": v["version"], "mode": mode, "overwrite": overwrite,
+                  {"run": rid, "version": v["version"], "mode": mode, "overwrite": overwrite, "goal": goal,
                    "trigger": trigger, "rerun_of": rerun_of, "heads": json.loads(heads) if heads else None,
                    "for_communities": chains.communities(conn, v["steps"])})
   return get(conn, rid)
 
 
-def rerun(conn, rid, user, overwrite=False, checked=None, mode=None):
-  """Run again what run *rid* ran: its chain's version, in its stage or *mode*; None when
-  there is no such run (or its chain was deleted). A release needs release_check of that version."""
+def rerun(conn, rid, user, overwrite=False, checked=None, mode=None, goal=None):
+  """Run again what run *rid* ran: its chain's version, in its stage or *mode*, with its
+  goal or *goal*; None when there is no such run (or its chain was deleted). A release
+  needs release_check of that version."""
   r = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
   if r is None:
     return None
   return start(conn, r["chain_id"], user, mode=mode or r["mode"], overwrite=overwrite, checked=checked,
-               version=r["version"], rerun_of=r["id"])
+               version=r["version"], rerun_of=r["id"], goal=r["goal"] if goal is None else goal)
 
 
 def _again(conn, run, v, cells):
@@ -623,7 +628,8 @@ class _Starter:
         return False
     try:
       return start(conn, ch["id"], by, mode=mode, trigger=what["trigger"], checked=checked,
-                   actor=events.Actor("schedule", "chain:%d" % ch["id"]), claim=claim, heads=heads) is not None
+                   actor=events.Actor("schedule", "chain:%d" % ch["id"]), claim=claim, heads=heads,
+                   goal=what.get("goal", "")) is not None
     except chains.Invalid as e:
       if wait_busy and isinstance(e, chains.Busy):
         return None
@@ -637,11 +643,12 @@ class _Starter:
 
 def _time_claim(w, now):
   """A pipeline's time schedule *w*, as read with its whole setting (mode, admin): taken once."""
-  seen = tuple(w[k] for k in ("last_fired_ms", "days", "time", "mode", "set_by"))
+  seen = tuple(w[k] for k in ("last_fired_ms", "days", "time", "mode", "set_by", "goal"))
   return _Claim([("SELECT 1 FROM schedules WHERE id = ? AND last_fired_ms = ? AND deleted_ms = 0",
                   (w["id"], w["last_fired_ms"]))],
                 [("UPDATE schedules SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ? AND days = ? AND"
-                  " time = ? AND mode = ? AND set_by = ? AND enabled = 1 AND deleted_ms = 0", (now, w["id"]) + seen)])
+                  " time = ? AND mode = ? AND set_by = ? AND goal = ? AND enabled = 1 AND deleted_ms = 0",
+                  (now, w["id"]) + seen)])
 
 
 def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=None):
@@ -656,7 +663,8 @@ def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=
     if ch is None or not occ:
       continue
     at, claim = occ[-1][1], _time_claim(w, now)
-    key, what = "chain:%d:%d:%d" % (ch["id"], w["id"], at), {"trigger": "time", "mode": w["mode"], "at_ms": at}
+    key, what = "chain:%d:%d:%d" % (ch["id"], w["id"], at), {"trigger": "time", "mode": w["mode"], "goal": w["goal"],
+                                                            "at_ms": at}
     if now - at > nightlies.GRACE_MS:
       busy = running(conn, ch["id"])
       _not_started(conn, ch, claim, key, what, "not started in time: run %d of it went on" % busy if busy else
@@ -684,8 +692,8 @@ def _moved(conn, w, now):
 def _watch_claim(w, heads):
   """A pipeline's CI schedule *w*'s *heads* (repo@branch: (sha, moved)), as read with its
   list, admin and mode: taken once, each branch then built at its head."""
-  setting = ("SELECT 1 FROM schedules WHERE id = ? AND watch = ? AND set_by = ? AND mode = ? AND enabled = 1"
-             " AND deleted_ms = 0", (w["id"], w["watch"], w["set_by"], w["mode"]))
+  setting = ("SELECT 1 FROM schedules WHERE id = ? AND watch = ? AND set_by = ? AND mode = ? AND goal = ?"
+             " AND enabled = 1 AND deleted_ms = 0", (w["id"], w["watch"], w["set_by"], w["mode"], w["goal"]))
   rows = [((w["id"],) + tuple(b.rsplit("@", 1)) + (sha,), moved) for b, (sha, moved) in sorted(heads.items())]
   return _Claim([setting] + [("SELECT 1 FROM schedule_watches WHERE schedule_id = ? AND repo = ? AND branch = ?"
                               " AND sha = ?" + (" AND built_sha != sha" if moved else ""), r) for r, moved in rows],
@@ -714,7 +722,7 @@ def watched(conn, reader, ref, now=None, every_s=120, get_head=None, get_tag=Non
     text = json.dumps(shas, sort_keys=True)
     key = "chain-watch:%d:%d:%s" % (ch["id"], w["id"], hashlib.sha256(text.encode()).hexdigest()[:16])
     if starter.start(conn, ch, w["set_by"], claim, key, {"trigger": "watch", "mode": w["mode"],
-                                                         "heads": shas}, now, text, wait_busy=True):
+                                                         "goal": w["goal"], "heads": shas}, now, text, wait_busy=True):
       started += 1
   try:
     if own:

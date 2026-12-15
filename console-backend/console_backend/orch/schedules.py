@@ -131,7 +131,8 @@ def firing(conn, kinds, owner="job"):
 
 # --- one schedule, as asked for -----------------------------------------------------
 
-_FIELDS = ("kind", "days", "time", "watch", "mode", "enabled")
+_FIELDS = ("kind", "days", "time", "watch", "mode", "goal", "enabled")
+_GOAL = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]{0,63})?", re.ASCII)   # chains' goal names, '' none
 
 
 def as_mode(p):
@@ -158,7 +159,7 @@ def check(p, owner="job", old=None):
   kinds = KINDS if owner == "job" else ("nightly", "ci")
   if p.get("kind") not in kinds:
     raise Invalid("kind: one of %s" % ", ".join(kinds))
-  w = {"kind": p["kind"], "days": 0, "time": "", "watch": "", "mode": ""}
+  w = {"kind": p["kind"], "days": 0, "time": "", "watch": "", "mode": "", "goal": ""}
   if w["kind"] == "ci":
     if not isinstance(p.get("watch"), str) or not p["watch"].strip():
       raise Invalid("watch: the branches whose commits fire it, url@branch;...")
@@ -174,6 +175,10 @@ def check(p, owner="job", old=None):
     if p.get("mode") not in MODES:
       raise Invalid("stage: development, test or release")
     w["mode"] = p["mode"]
+    goal = p.get("goal", "")                # a goal of the version a run starts on: checked then
+    if not isinstance(goal, str) or not _GOAL.fullmatch(goal):
+      raise Invalid("goal: a goal's name, or none")
+    w["goal"] = goal
   w["enabled"] = p.get("enabled", True)
   if not isinstance(w["enabled"], bool):
     raise Invalid("enabled must be true or false")
@@ -199,10 +204,10 @@ def add(conn, w, user, now, job_id=None, chain_id=None):
   """Within the caller's transaction: a new schedule *w* (check) of a job or a
   pipeline, set by *user*; a time fires nothing that went by before *now*. Its id."""
   return conn.execute(
-      "INSERT INTO schedules (job_id, chain_id, kind, days, time, watch, mode, set_by, enabled, last_fired_ms,"
-      " created_by, created_ms, updated_by, updated_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      (job_id, chain_id, w["kind"], w["days"], w["time"], w["watch"], w["mode"], user, int(w["enabled"]), now,
-       user, now, user, now)).lastrowid
+      "INSERT INTO schedules (job_id, chain_id, kind, days, time, watch, mode, goal, set_by, enabled, last_fired_ms,"
+      " created_by, created_ms, updated_by, updated_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      (job_id, chain_id, w["kind"], w["days"], w["time"], w["watch"], w["mode"], w["goal"], user, int(w["enabled"]),
+       now, user, now, user, now)).lastrowid
 
 
 def change(conn, old, w, user, now):
@@ -212,9 +217,9 @@ def change(conn, old, w, user, now):
   if w["kind"] != old["kind"]:
     raise Invalid("kind: a schedule keeps its kind (add another one)")
   again = (w["days"], w["time"]) != (old["days"], old["time"]) or (w["enabled"] and not old["enabled"])
-  conn.execute("UPDATE schedules SET days = ?, time = ?, watch = ?, mode = ?, set_by = ?, enabled = ?,"
+  conn.execute("UPDATE schedules SET days = ?, time = ?, watch = ?, mode = ?, goal = ?, set_by = ?, enabled = ?,"
                " last_fired_ms = ?, updated_by = ?, updated_ms = ? WHERE id = ?",
-               (w["days"], w["time"], w["watch"], w["mode"], user, int(w["enabled"]),
+               (w["days"], w["time"], w["watch"], w["mode"], w["goal"], user, int(w["enabled"]),
                 max(old["last_fired_ms"], now) if again else old["last_fired_ms"], user, now, old["id"]))
 
 

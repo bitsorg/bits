@@ -137,6 +137,7 @@ def _no_cycle(steps):
 MAX_GOALS = 16
 LAYERS = ("all",) + schedules.MODES          # a goal's variables for every stage, then per stage
 TAG = "refs/tags/"                           # release=refs/tags/X: the tag X, not a branch
+_TAG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+/-]{0,127}(?<![./])", re.ASCII)
 
 
 def check_goals(p, steps):
@@ -164,7 +165,7 @@ def check_goals(p, steps):
                 for k, v in sv.items()):
           raise Invalid("goal %s, step %s, %s: up to 32 variables, name=value without spaces" % (goal, step, layer))
         for k, v in sv.items():
-          if v.startswith(TAG) and (k != "release" or not _STEP.fullmatch(v[len(TAG):])):
+          if v.startswith(TAG) and (k != "release" or not _TAG_NAME.fullmatch(v[len(TAG):]) or ".." in v):
             raise Invalid("goal %s, step %s, %s: %s=%s: refs/tags/<tag> is for release only" % (goal, step, layer, k, v))
       kept = {layer: dict(sorted(layers[layer].items())) for layer in LAYERS if layers.get(layer)}
       if kept:
@@ -281,10 +282,16 @@ def save(conn, cid, p, user, based_on, only=None, goals=None):
     latest = ch["latest"]
     if based_on != latest["version"]:
       raise Conflict("a version %d was saved since version %d" % (latest["version"], based_on))
-    if goals is None:                            # kept, but for the steps no longer there
+    if goals is None:                            # kept: a step they name renamed or gone is said
       names = {st["name"] for st in steps}
-      goals = {g: {k: x for k, x in per.items() if k in names} for g, per in latest["goals"].items()}
+      gone = sorted("%s/%s" % (g, k) for g, per in latest["goals"].items() for k in per if k not in names)
+      if gone:
+        raise Invalid("goals: %s name steps no longer there: change the goals too" % ", ".join(gone))
+      goals = latest["goals"]
     goals = check_goals(goals, steps)
+    used = sorted({w["goal"] for w in schedules.of_chain(conn, ch["id"]) if w["goal"] and w["goal"] not in goals})
+    if used:
+      raise Invalid("goals: %s used by a schedule: change it first" % ", ".join(used))
     if content_sha256(steps, goals) == latest["content_sha256"]:
       raise Invalid("steps and goals: the same as version %d" % latest["version"])
     _add_version(conn, ch["id"], latest["version"] + 1, steps, user, goals)
@@ -325,6 +332,11 @@ def _schedule_event(conn, kind, ch, user, sid, before, after):
                  "for_communities": communities(conn, ch["latest"]["steps"])})
 
 
+def _has_goal(ch, w):
+  if w["goal"] and w["goal"] not in ch["latest"]["goals"]:
+    raise Invalid("goal: %r is not a goal of version %d" % (w["goal"], ch["latest"]["version"]))
+
+
 def add_schedule(conn, cid, w, user, only=None):
   """Pipeline *cid*'s new schedule *w* (schedules.check, owner chain): its runs start
   in its mode as by *user* (also once removed from the admins). None: no pipeline.
@@ -336,6 +348,7 @@ def add_schedule(conn, cid, w, user, only=None):
     jobs.only_of(conn, ch["id"], only)
     if len(schedules.of_chain(conn, ch["id"])) >= jobs.MAX_SCHEDULES:
       raise Invalid("schedules: at most %d a workflow" % jobs.MAX_SCHEDULES)
+    _has_goal(ch, w)
     schedules.unshared(conn, w, chain_id=ch["id"])
     sid = schedules.add(conn, w, user, db.now_ms(), chain_id=ch["id"])
     new = schedules.get(conn, sid)
@@ -353,6 +366,8 @@ def change_schedule(conn, cid, sid, p, user, only=None):
       return None
     jobs.only_of(conn, ch["id"], only)
     w = schedules.check(p, "chain", old)
+    if w["goal"] != old["goal"]:                 # one kept may have gone from a later version: its runs say so
+      _has_goal(ch, w)
     schedules.unshared(conn, w, sid, chain_id=ch["id"])
     schedules.change(conn, old, w, user, db.now_ms())
     new = schedules.get(conn, sid)

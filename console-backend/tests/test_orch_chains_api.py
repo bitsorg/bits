@@ -264,6 +264,7 @@ class ChainsApiTest(unittest.TestCase):
     main.settings.orch_queue = False
     self.assertEqual(self._do("POST", u + "/runs", {}).status_code, 503)
     main.settings.orch_queue = True
+    self.assertIn("'nope' is not a goal of version 1", self._do("POST", u + "/runs", {"goal": "nope"}).text)
     run = self._ok("POST", u + "/runs", {})
     self.assertEqual((run["mode"], run["started_by"], run["trigger"], run["for_communities"]),
                      ("development", "carol", "manual", ["key4hep", "lcg"]))
@@ -361,9 +362,11 @@ class ChainsApiTest(unittest.TestCase):
     run = self._ok("POST", u + "/runs", {})["id"]                                   # development
     self._fail(run)
     again = self._ok("POST", u + "/runs/%d/rerun" % run, {"stage": "test"})
+    self.assertEqual(again["goal"], "")
     self.assertEqual((again["rerun_of"], again["mode"], again["version"]), (run, "test", 1))
     self._fail(again["id"])
     self.assertIn("stage: one of", self._do("POST", u + "/runs/%d/rerun" % run, {"stage": "x"}).text)
+    self.assertIn("not a goal", self._do("POST", u + "/runs/%d/rerun" % run, {"goal": "nope"}).text)
     TAGS.discard("LCG-110")
     self.addCleanup(TAGS.add, "LCG-110")
     r = self._do("POST", u + "/runs/%d/rerun" % run, {"stage": "release"})       # checked as a release

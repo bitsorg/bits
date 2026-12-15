@@ -187,10 +187,18 @@ class ChainsTest(unittest.TestCase):
     self.assertEqual((v2["version"], v2["goals"], v2["content_sha256"]), (2, {}, chains.content_sha256(v2["steps"])))
     g3 = {"LCG_110c": dict(g["LCG_110c"], ship={"all": {"x": "1"}})}
     v3 = chains.save(self.conn, ch["id"], own_steps, "dave", based_on=2, goals=g3)["latest"]
-    v4 = chains.save(self.conn, ch["id"], own_steps[:2], "dave", based_on=3)["latest"]   # ship gone: its entry too
-    self.assertEqual((set(v3["goals"]["LCG_110c"]), set(v4["goals"]["LCG_110c"])), ({"lcg", "ship"}, {"lcg"}))
+    self.assertEqual(set(v3["goals"]["LCG_110c"]), {"lcg", "ship"})
+    with self.assertRaisesRegex(chains.Invalid, "LCG_110c/ship name steps no longer there"):
+      chains.save(self.conn, ch["id"], own_steps[:2], "dave", based_on=3)          # ship gone: said
+    w = schedules.check({"kind": "nightly", "days": 1, "time": "02:00", "mode": "test", "goal": "LCG_110c"}, "chain")
+    chains.add_schedule(self.conn, ch["id"], w, "dave")
+    with self.assertRaisesRegex(chains.Invalid, "LCG_110c used by a schedule"):
+      chains.save(self.conn, ch["id"], own_steps, "dave", based_on=3, goals={})
+    self.assertEqual(chains.check_goals({"G": {"lcg": {"release": {"release": "refs/tags/v1.2/rc+1"}}}}, steps)["G"]
+                     ["lcg"]["release"]["release"], "refs/tags/v1.2/rc+1")
     for bad in ({"x y": {}}, {"G": {"nope": {}}}, {"G": {"lcg": {"nightly": {}}}}, {"G": {"lcg": {"all": {"a": "b c"}}}},
                 {"G": {"lcg": {"all": {"lcg_branch": "refs/tags/x"}}}}, {"G": {"lcg": {"all": {"release": "refs/tags/"}}}},
+                {"G": {"lcg": {"all": {"release": "refs/tags/a..b"}}}}, {"G": {"lcg": {"all": {"release": "refs/tags/a/"}}}},
                 [], {"G%d" % i: {} for i in range(17)}):
       with self.assertRaises(chains.Invalid, msg=bad):
         chains.check_goals(bad, steps)
