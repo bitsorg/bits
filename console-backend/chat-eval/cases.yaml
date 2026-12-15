@@ -2752,7 +2752,8 @@
     before it built (to reuse what is there), or to any host once that one has been offline for an hour.
     Each platform runs top to bottom, so a failure stops only its own platform. Run now, or its own nightly
     and on commits schedules, start a development run (built to the store only, neither certified nor published), a test run (built and tested: each step''s package, also when reused; test packages such as `ROOT-test` or `lcg-stack-test` are steps like any other; failed tests fail the step and stop what follows)
-    or a release run (its jobs publish under their standing approvals, built from tags); a run''s failed
+    or a release run (tested as a test run, then its jobs publish under their standing approvals, built
+    from tags; nothing is published when its tests fail); a run''s failed
     platforms can be retried.'
 - id: verify-cvmfs-deployment
   kind: docs
