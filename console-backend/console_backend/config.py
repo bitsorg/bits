@@ -230,6 +230,10 @@ class Settings:
     self.orch_audit_url = e.get("BITS_ORCH_AUDIT_URL", "")
     self.orch_audit_token = e.get("BITS_ORCH_AUDIT_TOKEN", "")
     self.orch_audit_cafile = e.get("BITS_ORCH_AUDIT_CAFILE", "")
+    # At start, the worker takes back up to this many of its own observations the
+    # outside copy holds past this database's last (lost in a power cut); anything
+    # else is a person's `outside recover` (outside.UNATTENDED). 0 = never.
+    self.orch_auto_recover = max(0, int(e.get("BITS_ORCH_AUTO_RECOVER", "20") or "20"))
 
     # The worker signs only while the outside copy was found in step within
     # this many minutes (and is not diverged).

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** Orchestrator: a worker that starts behind the outside audit copy by at most `BITS_ORCH_AUTO_RECOVER` events (20; 0 = never), as after a power cut, takes them back itself (`outside.recovered` by the worker) with the checks of `outside recover`, when all are its own observations (pipeline.seen, worker.*) and no alarm is pending. Anything else (approvals, the certified set, signatures, a person's action), a larger gap or one that does not link still stops it for a person.
 - **[Feature]** bits-console backend: a running workflow run's mode can be changed (`POST /ops/chains/{cid}/runs/{rid}/mode`, `mode`, `overwrite`): its waiting cells fire in the new mode, those fired keep theirs. To a release, the waiting cells are checked first as at a release's start (standing approvals, tags). Event `chain.run_mode_changed`.
 - **[Change]** bits-console backend: a workflow's **release** run tests its steps as a test run does (`--retest`, `BITS_TESTS_GATE`): a build whose tests fail is neither certified nor published, and the steps after it stop at once. Such a job ends with `failed_in` *tests* (its `tests_fail` mark), no longer *certify*.
 - **[Change]** bits-console backend: in a workflow's test run, a failed step stops the steps after it on its cell at once, also those waiting for it to be in the store or on CVMFS (other runs wait up to 6 hours for a failed build to turn up in the store).

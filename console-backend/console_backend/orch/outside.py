@@ -23,8 +23,10 @@ walks the outside copy and this database side by side and reports the first
 event where they differ; `status` shows the last head and any alarm.
 
 After this database is restored from a copy older than the outside one, the
-worker does not start (it would append onto the old chain and fork it). With the
-worker stopped,
+worker does not start (it would append onto the old chain and fork it), unless the
+gap is at most BITS_ORCH_AUTO_RECOVER (20) of its own observations (UNATTENDED; what
+a power cut loses): those it takes back itself, with the same checks
+(worker.Worker._check_outside). Else, with the worker stopped,
 
     python -m console_backend.orch.outside recover --by <user>
 
@@ -43,6 +45,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import sqlite3
 import sys
 
@@ -59,6 +62,21 @@ BATCH_BYTES = 4 << 20         # the service takes at most 8 MB a request
 MAX_BATCHES = 10
 FULL_VERIFY_MS = 24 * 3600 * 1000
 ALARM = "outside.alarm"
+# What the worker takes back unattended: its own observations, nothing but the log
+# entry (no approval, set, signature, queue or table state), which it would record
+# again anyway. The outside copy's token could otherwise change state with no person.
+# Each kind with the subject it must have (readers such as the signing cap go by subject).
+UNATTENDED = {"pipeline.seen": r"pipeline:[0-9]+", "worker.started": "worker",
+              "worker.stopped": "worker", "worker.step_failed": "worker",
+              "worker.step_recovered": "worker"}
+
+
+def _unattended(r, since_ms, now_ms):
+  """Whether recovered row *r* is one the worker wrote itself, in the time it was lost."""
+  subject = UNATTENDED.get(r["kind"])
+  return (subject is not None and re.fullmatch(subject, r["subject"] or "") is not None
+          and (r["actor_kind"], r["actor_id"]) == (events.WORKER.kind, events.WORKER.id)
+          and since_ms <= r["ts_ms"] <= now_ms)
 
 
 class OutsideError(Exception):
@@ -318,12 +336,13 @@ def _bodies(missing, mirror):
   return got
 
 
-def recover(conn, client, who, page=1000, mirror=None):
+def recover(conn, client, who, page=1000, mirror=None, actor=None, limit=None):
   """Append the events this database lacks from the outside copy, each checked
   to link onto this chain (all or none), and bring the certified set's tables
   up to them; then outside.recovered. BOMs the set gained meanwhile come from
-  *mirror* (a bits-manifests checkout). Run with the worker stopped. Returns
-  how many events were appended."""
+  *mirror* (a bits-manifests checkout). Run with the worker stopped, or by it at
+  start (*actor*): then at most *limit* events, all the worker's own UNATTENDED
+  kinds, and no alarm pending. Returns how many events were appended."""
   n, broken = events.verify(conn)
   if broken is not None:
     raise OutsideError("this database's own chain breaks at event %d: restore another"
@@ -332,6 +351,12 @@ def recover(conn, client, who, page=1000, mirror=None):
   if gap is None:
     return 0
   mine, theirs = gap
+  if actor is not None:
+    if theirs - mine > (limit or 0):
+      raise OutsideError("the outside copy holds %d events more, over the %d taken back"
+                         " unattended: nothing recovered" % (theirs - mine, limit or 0))
+    if _kv(conn, ALARM):
+      raise OutsideError("an alarm is pending: nothing recovered")
   last = _last(conn)
   prev, after, rows = (last["hash"] if last else events.GENESIS), mine, []
   while after < theirs:
@@ -351,6 +376,11 @@ def recover(conn, client, who, page=1000, mirror=None):
   if after != theirs:
     raise OutsideError("the outside copy ends at event %d, before its head %d: nothing"
                        " recovered" % (after, theirs))
+  if actor is not None:
+    since, now = (last["ts_ms"] if last else 0), db.now_ms()
+    odd = sorted({"%s %s" % (r["kind"], r["subject"]) for r in rows if not _unattended(r, since, now)})
+    if odd:
+      raise OutsideError("events a person must look at (%s): nothing recovered" % ", ".join(odd[:5]))
   kinds = {}
   for r in rows:
     kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
@@ -397,7 +427,7 @@ def recover(conn, client, who, page=1000, mirror=None):
     conn.execute("INSERT INTO kv (key, value) VALUES ('outside.head', ?) ON CONFLICT(key)"
                  " DO UPDATE SET value = excluded.value",
                  (json.dumps({"seq": theirs, "hash": prev, "ms": db.now_ms()}),))
-    events.append(conn, "outside.recovered", "outside", events.Actor("person", who),
+    events.append(conn, "outside.recovered", "outside", actor or events.Actor("person", who),
                   {"from": mine + 1, "to": theirs, "count": len(rows), "kinds": kinds,
                    "set_events": replayed, "decertified": decertified,
                    "first_ms": rows[0]["ts_ms"], "last_ms": rows[-1]["ts_ms"],
