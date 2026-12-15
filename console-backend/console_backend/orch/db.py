@@ -1129,7 +1129,7 @@ def connect(path, create=True, busy_ms=10000, threads=False):
                            timeout=10, isolation_level=None, check_same_thread=not threads)
   conn.row_factory = sqlite3.Row
   conn.execute("PRAGMA journal_mode=WAL")
-  conn.execute("PRAGMA synchronous=NORMAL")
+  conn.execute("PRAGMA synchronous=FULL")    # a commit survives a power cut, as the audit copy's does
   conn.execute("PRAGMA foreign_keys=ON")
   conn.execute("PRAGMA busy_timeout=%d" % int(busy_ms))
   return conn

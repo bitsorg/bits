@@ -57,6 +57,7 @@ class DatabaseTest(_DB):
         self.assertEqual(db.version(self.conn), db.SCHEMA_VERSION)
         db.check(self.conn)
         self.assertEqual(self.conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+        self.assertEqual(self.conn.execute("PRAGMA synchronous").fetchone()[0], 2)    # FULL
 
     def test_newer_or_unmigrated_schema_is_refused(self):
         self.conn.execute("PRAGMA user_version=%d" % (db.SCHEMA_VERSION + 1))
