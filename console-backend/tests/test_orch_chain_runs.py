@@ -728,6 +728,15 @@ class FireTest(unittest.TestCase):
     self._step()
     self.assertEqual(self._rows(run)["k4h", "x86_64-el9"][0], "fired")
 
+  def test_in_a_test_run_a_failure_stops_what_follows_at_once(self):
+    run = self._chain("published", mode="test")
+    self._step()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._pipeline(srid, 7)
+    self._set(srid, state="failed")                         # its tests failed (the job's gate)
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"], ("stopped", "lcg failed here"))
+
   def test_a_failure_with_no_build_in_the_store_for_six_hours_stops(self):
     run = self._chain("published")
     self._step()

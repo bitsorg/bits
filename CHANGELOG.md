@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** bits-console backend: in a workflow's test run, a failed step stops the steps after it on its cell at once, also those waiting for it to be in the store or on CVMFS (other runs wait up to 6 hours for a failed build to turn up in the store).
 - **[Change]** `bits build --run-tests` keeps only results that passed (or of a package with no tests) in the bits-store: a failure is reported, not kept, so the next run tests the package again instead of reading it back for good.
 - **[Feature]** bits-console backend: a workflow run's **test** stage, beside development and release: its builds run their tests (`--run-tests`), a step's package named `*-test` (ROOT-test, lcg-stack-test …) also when reused (`--retest`), and a build whose tests fail, or keep no summary, fails (`BITS_TESTS_GATE`). Like development, it neither certifies nor publishes. `"mode": "test"` is no longer taken as development.
 - **[Feature]** bits-console backend: a build's tests (`bits build --run-tests`; the CI job keeps `bits-tests.json`) are summed up beside its timeline (migration 56): state, counts by state, reused results, the failed packages and their failing tests. `/ops/builds` returns them in `phases.tests`, a workflow run's rows in `tests`.
