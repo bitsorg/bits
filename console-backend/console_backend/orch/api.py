@@ -124,7 +124,8 @@
                                        release is checked first (409 with why not)
     GET  /ops/chains/{id}/runs/{run}   one, a row per step, cell and attempt, with its pipeline
                                        and failures
-    POST /ops/chains/{id}/runs/{run}/rerun   {overwrite?}: its version again, in its mode
+    POST /ops/chains/{id}/runs/{run}/rerun   {mode (or stage)?, overwrite?}: its version again,
+                                       in its stage or the one given
     POST /ops/chains/{id}/runs/{run}/retry   {cells?[]}: its failed lanes again
     POST /ops/chains/{id}/runs/{run}/mode    {mode (or stage), overwrite?}: a running run's
                                        waiting cells go on in it
@@ -2295,17 +2296,19 @@ async def get_chain_run(cid: int, rid: int, request: Request):
 
 @router.post("/ops/chains/{cid}/runs/{rid}/rerun")
 async def rerun_chain_run(cid: int, rid: int, request: Request):
-  """Run again the version a run ran, in its mode (overwrite: a release replaces)."""
+  """Run again the version a run ran, in its stage or the one given (overwrite: a release
+  replaces)."""
   data = await _chain_editor(request, cid)
-  p = await _body(request)
+  p = _as_mode(await _body(request))
   overwrite = _bool(p, "overwrite")
   _queue_on()
   old, checked = await _chain_call(_run_of, cid, rid), None
-  if old["mode"] == "release":
+  mode = p.get("mode") or old["mode"]
+  if mode == "release":
     checked = await _release_checked(lambda conn, recipes: chain_runs.release_check(
         conn, cid, recipes, overwrite, version=old["version"]))
-  run = await _chain_call(chain_runs.rerun, rid, data["user"], overwrite=overwrite, checked=checked)
-  audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], rerun_of=rid)
+  run = await _chain_call(chain_runs.rerun, rid, data["user"], overwrite=overwrite, checked=checked, mode=mode)
+  audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], rerun_of=rid, mode=mode)
   return run
 
 

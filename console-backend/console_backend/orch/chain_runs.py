@@ -213,13 +213,13 @@ def start(conn, cid, user, mode="development", trigger="manual", overwrite=False
   return get(conn, rid)
 
 
-def rerun(conn, rid, user, overwrite=False, checked=None):
-  """Run again what run *rid* ran: its chain's version, in its mode; None when there is
-  no such run (or its chain was deleted). A release needs release_check of that version."""
+def rerun(conn, rid, user, overwrite=False, checked=None, mode=None):
+  """Run again what run *rid* ran: its chain's version, in its stage or *mode*; None when
+  there is no such run (or its chain was deleted). A release needs release_check of that version."""
   r = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
   if r is None:
     return None
-  return start(conn, r["chain_id"], user, mode=r["mode"], overwrite=overwrite, checked=checked,
+  return start(conn, r["chain_id"], user, mode=mode or r["mode"], overwrite=overwrite, checked=checked,
                version=r["version"], rerun_of=r["id"])
 
 

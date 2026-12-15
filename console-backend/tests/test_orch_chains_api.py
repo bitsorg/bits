@@ -349,6 +349,22 @@ class ChainsApiTest(unittest.TestCase):
     self._fail(run)
     self.assertIn("the run has finished", self._do("POST", m, {"mode": "test"}).text)
 
+  def test_a_run_again_in_another_stage(self):
+    u = "/ops/chains/%d" % self._chain()["id"]
+    run = self._ok("POST", u + "/runs", {})["id"]                                   # development
+    self._fail(run)
+    again = self._ok("POST", u + "/runs/%d/rerun" % run, {"stage": "test"})
+    self.assertEqual((again["rerun_of"], again["mode"], again["version"]), (run, "test", 1))
+    self._fail(again["id"])
+    self.assertIn("stage: one of", self._do("POST", u + "/runs/%d/rerun" % run, {"stage": "x"}).text)
+    TAGS.discard("LCG-110")
+    self.addCleanup(TAGS.add, "LCG-110")
+    r = self._do("POST", u + "/runs/%d/rerun" % run, {"stage": "release"})       # checked as a release
+    self.assertEqual(r.status_code, 409)
+    self.assertIn("no tag LCG-110", r.text)
+    TAGS.add("LCG-110")
+    self.assertEqual(self._ok("POST", u + "/runs/%d/rerun" % run, {"stage": "release"})["mode"], "release")
+
   def test_rerun_and_retry(self):
     u = "/ops/chains/%d" % self._chain()["id"]
     run = self._ok("POST", u + "/runs", {"mode": "release"})["id"]
