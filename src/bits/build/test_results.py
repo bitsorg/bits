@@ -199,16 +199,16 @@ def mark_untested(work_dir, spec, run_id):
 
 def store_result(work_dir, spec, run_id, sync, arch):
   """This run's results of *spec*'s tests, as a tar in a bits-store (store_key): True
-  when stored; False when none ran, the store keeps none (not a bits-store, or read
-  only), has them already (the first stays), or the package may not be shown to all
-  (MANIFESTS can be read by anyone)."""
+  when stored; False when none ran or they failed (tested again next time), the store
+  keeps none (not a bits-store, or read only), has them already (the first stays), or
+  the package may not be shown to all (MANIFESTS can be read by anyone)."""
   from bits.store.sync import binary_redistributable
   if not (getattr(sync, "write_store", "") and hasattr(sync, "put_key")) or not binary_redistributable(spec):
     return False
   test_dir = os.path.join(work_dir, "TESTS", spec["package"])
   buf = io.BytesIO()
   try:
-    if summarize(test_dir, run_id)["state"] == "not_run":
+    if summarize(test_dir, run_id)["state"] not in ("passed", "no_tests"):
       return False
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
       for name in KEPT:

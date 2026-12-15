@@ -112,6 +112,9 @@ class TestResults(unittest.TestCase):
     d = os.path.join(self.tmp, "TESTS", "ROOT")
     self.assertFalse(store_result(self.tmp, spec, "r1", store, "el9"))     # none ran
     write(d, 1, junit='<testsuite tests="1" failures="1"/>')
+    self.assertFalse(store_result(self.tmp, spec, "r1", store, "el9"))     # failed: tested again, not kept
+    self.assertEqual(store.kept, {})
+    write(d, 0, junit='<testsuite tests="1" failures="0"/>')
     with open(os.path.join(d, "test.log"), "w") as fh:
       fh.write("boom\n")
     self.assertTrue(store_result(self.tmp, spec, "r1", store, "el9"))
@@ -190,9 +193,13 @@ class TestResults(unittest.TestCase):
     self.addCleanup(shutil.rmtree, here, True)
     specs = {p: dict(SPEC, package=p, hash=h * 20) for p, h in (("zlib", "aa"), ("ROOT", "bb"), ("Python", "cc"))}
     write(os.path.join(self.tmp, "TESTS", "zlib"), 0, run="then", junit='<testsuite tests="4" failures="0"/>')
+    self.assertTrue(store_result(self.tmp, specs["zlib"], "then", store, "el9"))   # a build that tested it
     write(os.path.join(self.tmp, "TESTS", "ROOT"), 5, run="then")
-    for p in ("zlib", "ROOT"):                                      # a build that tested them
-      self.assertTrue(store_result(self.tmp, specs[p], "then", store, "el9"))
+    self.assertFalse(store_result(self.tmp, specs["ROOT"], "then", store, "el9"))  # a failure: not kept
+    buf = io.BytesIO()                                              # as an older bits kept one
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+      tar.add(os.path.join(self.tmp, "TESTS", "ROOT", "result.json"), arcname="result.json")
+    store.kept[store_key("el9", "bb" * 20)] = buf.getvalue()
     s = report_all(here, specs, ["zlib", "ROOT", "Python"], "now", store, "el9")   # reused here
     self.assertEqual([(r["package"], r["state"], r.get("reused", False)) for r in s["packages"]],
                      [("zlib", "passed", True), ("ROOT", "failed", True), ("Python", "not_run", False)])
