@@ -18,7 +18,7 @@ SENT = ("--force-rebuild ROOT --architecture slc9_x86-64 --docker --docker-image
 class ProblemTest(unittest.TestCase):
     def test_what_the_console_dispatcher_and_nightlies_send(self):
         for args in (SENT, "--builders --debug", "--set proxy=x --set pathname=y --set lcg_branch=LCG_110", "--no-system ROOT,zlib --builders=4 --day Mon",
-                     "--disable a,b --run-tests --only-deps --pip-build wheel --fetch-repos", ""):
+                     "--disable a,b --run-tests --only-deps --pip-build wheel --fetch-repos", "--retest", ""):
             self.assertIsNone(build_args.problem(args.split()), args)
 
     def test_what_leaves_the_container_or_changes_the_store(self):
