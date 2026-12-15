@@ -43,6 +43,8 @@ DEFAULTS_RE = _RE(r"[A-Za-z0-9._:+-]{0,200}")
 _PLATFORM = _RE(r"[A-Za-z0-9._-]{1,64}")
 _REPOS = _RE(r"[^\s]{0,2000}")
 REF_TAG = "refs/tags/"                     # release=refs/tags/X: the tag X of the recipes, not a branch
+REF_TAG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}(?<!\.)", re.ASCII)   # X, as bits takes a --set value
+RELEASE_ARG = re.compile(r"(^|\s)--(set|flavou?r)(=|\s+)(\S*,)?release=")       # another release= than set's
 SET_KEY = _SET_KEY = _RE(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}")
 SET_VALUE = _SET_VALUE = _RE(r"[A-Za-z0-9._:/@+=-]{0,200}")
 _ARGS = _RE(r"[A-Za-z0-9 \t=_.,/:@#+%^-]{0,500}")   # lib-pipeline-dispatch.sh's, spaces as such
@@ -120,6 +122,9 @@ def check_job(p, community):
     raise Invalid("set: up to 32 variables, name=value without spaces")
   if any(v.startswith(REF_TAG) for k, v in sv.items() if k != "release"):
     raise Invalid("set: refs/tags/<tag> is for release only")
+  rel = sv.get("release", "")
+  if rel.startswith(REF_TAG) and (not REF_TAG_NAME.fullmatch(rel[len(REF_TAG):]) or ".." in rel):
+    raise Invalid("set: release=refs/tags/<tag>: a tag name of letters, digits and ._+-")
   s["set"] = dict(sorted(sv.items()))
   plats = p.get("platforms")
   if not isinstance(plats, list) or not 0 < len(plats) <= MAX_PLATFORMS or not all(
@@ -145,11 +150,13 @@ def check_job(p, community):
   s["extra_build_args"] = _text(p, "extra_build_args", _ARGS, "bits build arguments without quotes")
   if re.search(r"(^|\s)--defaults(=|\s|$)", s["extra_build_args"]):
     raise Invalid("extra_build_args: give the defaults in defaults (the build job resolves its CVMFS target with them)")
+  if RELEASE_ARG.search(s["extra_build_args"]):
+    raise Invalid("extra_build_args: give release= in set (a release checks that one)")
 
   # What the nights' builds will give bits (nightlies.build_args), as their pipeline checks it
   chains = ["::".join(filter(None, (c, s["defaults"]))) for c in s["variants"] or [""]]
   words = [w for c in chains if c for w in ("--defaults", c)]
-  words += [w for k, v in s["set"].items() for w in ("--set", "%s=%s" % (k, v))] + s["extra_build_args"].split()
+  words += [w for k, v in s["set"].items() for w in ("--set", bits_set(k, v))] + s["extra_build_args"].split()
   why = build_args.problem(words)
   if why:
     raise Invalid("its bits build arguments: %s" % why)
@@ -196,6 +203,11 @@ def check_job(p, community):
 
 _CONTENT = ("community", "package", "version", "defaults", "extra_repos", "set", "platforms",
             "rebuild", "debug", "jobs", "extra_build_args", "certify", "cvmfs", "certify_groups")
+
+
+def bits_set(k, v):
+  """--set k=v as bits takes it: release=refs/tags/X is X (the build job is told a tag)."""
+  return "%s=%s" % (k, v[len(REF_TAG):] if k == "release" and v.startswith(REF_TAG) else v)
 
 
 def with_set(s, extra):

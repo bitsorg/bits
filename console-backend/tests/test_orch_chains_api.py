@@ -52,8 +52,8 @@ class ChainsApiTest(unittest.TestCase):
       p.start()
       self.addCleanup(p.stop)
     self.client = TestClient(main.app)
-    self.lcg = self._schedule("LCG", "LCG", version="110")
-    self.k4h = self._schedule("Key4hep", "key4hep", version="1.0")
+    self.lcg = self._schedule("LCG", "LCG", version="110", set={"release": "refs/tags/LCG-110"})
+    self.k4h = self._schedule("Key4hep", "key4hep", version="1.0", set={"release": "refs/tags/v1.0"})
     self.steps = [{"name": "lcg", "job": self.lcg},
                   {"name": "k4h", "job": self.k4h, "after": [{"step": "lcg", "when": "succeeded"}]}]
 
@@ -258,6 +258,17 @@ class ChainsApiTest(unittest.TestCase):
       self.assertEqual(r.status_code, 403, r.text)
       r = self._do("POST", "/approvals/standing/request", body)                 # an overall admin's
       self.assertEqual((r.status_code, "passkey" in r.text), (400, True), r.text)   # past the checks
+    v = self._ok("GET", u)["latest"]
+    self._ok("PUT", u, {"steps": v["steps"], "based_on": v["version"],
+                        "goals": {"G": {"lcg": {"release": {"release": "refs/tags/LCG-111", "x": "1"}}}}})
+    built = sch.with_set(sch.get(self.conn, j["id"]), {"release": "refs/tags/LCG-111", "x": "1"})
+    with mock.patch.object(main.settings, "webauthn_configured", lambda: True):
+      r = self._do("POST", "/approvals/standing/request", dict(body, goal="G"))  # the job as it is: not the goal's
+      self.assertEqual(r.status_code, 409, r.text)
+      r = self._do("POST", "/approvals/standing/request", dict(body, goal="G", sha256=built["content_sha256"]))
+      self.assertEqual((r.status_code, "passkey" in r.text), (400, True), r.text)   # past the checks
+      r = self._do("POST", "/approvals/standing/request", dict(body, goal="nope", sha256=built["content_sha256"]))
+      self.assertEqual(r.status_code, 404, r.text)
 
   def test_a_test_run(self):
     u = "/ops/chains/%d" % self._chain()["id"]
@@ -265,6 +276,8 @@ class ChainsApiTest(unittest.TestCase):
     self.assertEqual(self._do("POST", u + "/runs", {}).status_code, 503)
     main.settings.orch_queue = True
     self.assertIn("'nope' is not a goal of version 1", self._do("POST", u + "/runs", {"goal": "nope"}).text)
+    for bad in ([], {}, 1):
+      self.assertEqual(self._do("POST", u + "/runs", {"goal": bad, "mode": "release"}).status_code, 400, bad)
     run = self._ok("POST", u + "/runs", {})
     self.assertEqual((run["mode"], run["started_by"], run["trigger"], run["for_communities"]),
                      ("development", "carol", "manual", ["key4hep", "lcg"]))
@@ -293,7 +306,7 @@ class ChainsApiTest(unittest.TestCase):
     fake = {str(self.lcg): "x", str(self.k4h): "x"}                                # never the client's
     r = self._do("POST", u + "/runs", {"mode": "release", "checked": fake})
     self.assertEqual(r.status_code, 409)
-    self.assertIn("no tag key4hep-1.0 or v1.0 or 1.0 in https://github.com/x/Key4hep.bits", r.json()["detail"])
+    self.assertIn("key4hep (key4hep): no tag v1.0 in https://github.com/x/Key4hep.bits", r.json()["detail"])
     self.assertEqual(self._ok("GET", u + "/runs")["runs"], [])
     TAGS.add("v1.0")
     run = self._ok("POST", u + "/runs", {"mode": "release", "overwrite": True})
@@ -331,7 +344,7 @@ class ChainsApiTest(unittest.TestCase):
 
   def _schedule_more(self):
     """A chain of two LCG schedules and key4hep's."""
-    more = self._schedule("LCG", "LCG2", version="110")
+    more = self._schedule("LCG", "LCG2", version="110", set={"release": "refs/tags/LCG-110"})
     cid = self._ok("POST", "/ops/chains", {"name": "More", "steps": self.steps + [
         {"name": "lcg2", "job": more}]})["id"]
     approve_own(self.conn, cid)

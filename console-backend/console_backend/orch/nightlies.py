@@ -127,7 +127,7 @@ def build_args(s, platform_arch, image, max_jobs, day="", defaults=None):
   elif day:
     a += ["--day", day]
   for k, v in s["set"].items():                # release=refs/tags/X: bits takes X (BITS_REF_TAGS says a tag)
-    a += ["--set", "%s=%s" % (k, v[len(jobs.REF_TAG):] if k == "release" and v.startswith(jobs.REF_TAG) else v)]
+    a += ["--set", jobs.bits_set(k, v)]
   if s["extra_build_args"]:
     a.append(" ".join(s["extra_build_args"].split()))
   why = args_problem(" ".join(a).split(), image=image)     # a schedule saved before the check

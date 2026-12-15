@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 
+from .. import build_args
 from . import db, events, jobs, schedules
 
 _NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9 ._+()-]{0,98}[A-Za-z0-9._+()-])?", re.ASCII)
@@ -137,7 +138,7 @@ def _no_cycle(steps):
 MAX_GOALS = 16
 LAYERS = ("all",) + schedules.MODES          # a goal's variables for every stage, then per stage
 TAG = jobs.REF_TAG                           # release=refs/tags/X: the tag X, not a branch
-_TAG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+/-]{0,127}(?<![./])", re.ASCII)
+_TAG_NAME = jobs.REF_TAG_NAME
 
 
 def check_goals(p, steps):
@@ -167,6 +168,9 @@ def check_goals(p, steps):
         for k, v in sv.items():
           if v.startswith(TAG) and (k != "release" or not _TAG_NAME.fullmatch(v[len(TAG):]) or ".." in v):
             raise Invalid("goal %s, step %s, %s: %s=%s: refs/tags/<tag> is for release only" % (goal, step, layer, k, v))
+        why = build_args.problem([w for k, v in sv.items() for w in ("--set", jobs.bits_set(k, v))])
+        if why:                                  # as the build's pipeline checks it
+          raise Invalid("goal %s, step %s, %s: %s" % (goal, step, layer, why))
       kept = {layer: dict(sorted(layers[layer].items())) for layer in LAYERS if layers.get(layer)}
       if kept:
         g[step] = kept

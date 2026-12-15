@@ -194,11 +194,11 @@ class ChainsTest(unittest.TestCase):
     chains.add_schedule(self.conn, ch["id"], w, "dave")
     with self.assertRaisesRegex(chains.Invalid, "LCG_110c used by a schedule"):
       chains.save(self.conn, ch["id"], own_steps, "dave", based_on=3, goals={})
-    self.assertEqual(chains.check_goals({"G": {"lcg": {"release": {"release": "refs/tags/v1.2/rc+1"}}}}, steps)["G"]
-                     ["lcg"]["release"]["release"], "refs/tags/v1.2/rc+1")
+    self.assertEqual(chains.check_goals({"G": {"lcg": {"release": {"release": "refs/tags/v1.2-rc+1"}}}}, steps)["G"]
+                     ["lcg"]["release"]["release"], "refs/tags/v1.2-rc+1")
     for bad in ({"x y": {}}, {"G": {"nope": {}}}, {"G": {"lcg": {"nightly": {}}}}, {"G": {"lcg": {"all": {"a": "b c"}}}},
                 {"G": {"lcg": {"all": {"lcg_branch": "refs/tags/x"}}}}, {"G": {"lcg": {"all": {"release": "refs/tags/"}}}},
-                {"G": {"lcg": {"all": {"release": "refs/tags/a..b"}}}}, {"G": {"lcg": {"all": {"release": "refs/tags/a/"}}}},
+                {"G": {"lcg": {"all": {"release": "refs/tags/a..b"}}}}, {"G": {"lcg": {"all": {"release": "refs/tags/a/b"}}}},
                 [], {"G%d" % i: {} for i in range(17)}):
       with self.assertRaises(chains.Invalid, msg=bad):
         chains.check_goals(bad, steps)

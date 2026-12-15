@@ -129,8 +129,9 @@
     POST /ops/chains/{id}/runs/{run}/retry   {cells?[]}: its failed lanes again
     POST /ops/chains/{id}/runs/{run}/mode    {mode (or stage), overwrite?}: a running run's
                                        waiting cells go on in it
-    POST /approvals/standing/request   {schedule, sha256, groups[], runs, days}: a passkey
-                                       challenge bound to them
+    POST /approvals/standing/request   {schedule, sha256, groups[], runs, days, goal?}: a passkey
+                                       challenge bound to them (goal: a workflow job as that
+                                       goal's release builds it, chain_runs.released_as)
     POST /approvals/standing/approve   {request_id, assertion}
     GET  /approvals?kind=&all=         approvals of the caller's communities
     POST /approvals/{id}/revoke        by an admin of all its groups
@@ -2044,6 +2045,16 @@ async def _release_checked(check):
   return checked
 
 
+def _goal_of(p, default=""):
+  """A run request's goal: a name, '' for none, *default* when not given; 400 otherwise."""
+  goal = p.get("goal")
+  if goal is None:
+    return default
+  if not isinstance(goal, str):
+    raise HTTPException(400, "goal: a goal's name, or none")
+  return goal
+
+
 def _as_mode(p):
   """A run request's `stage` (the console's word) as `mode`; 400 when both differ."""
   try:
@@ -2282,9 +2293,9 @@ async def start_chain_run(cid: int, request: Request):
   version, checked = (await _chain_call(chains.get, cid))["latest"]["version"], None
   if mode == "release":
     checked = await _release_checked(lambda conn, recipes: chain_runs.release_check(
-        conn, cid, recipes, overwrite, version=version))
+        conn, cid, recipes, overwrite, version=version, goal=_goal_of(p)))
   run = await _chain_call(chain_runs.start, cid, data["user"], mode=mode, overwrite=overwrite, checked=checked,
-                          version=version, only=only, goal=p.get("goal") or "")
+                          version=version, only=only, goal=_goal_of(p))
   audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], mode=mode, goal=run["goal"])
   return run
 
@@ -2306,10 +2317,11 @@ async def rerun_chain_run(cid: int, rid: int, request: Request):
   old, checked = await _chain_call(_run_of, cid, rid), None
   mode = p.get("mode") or old["mode"]
   if mode == "release":
+    goal = _goal_of(p, old["goal"])
     checked = await _release_checked(lambda conn, recipes: chain_runs.release_check(
-        conn, cid, recipes, overwrite, version=old["version"]))
+        conn, cid, recipes, overwrite, version=old["version"], goal=goal))
   run = await _chain_call(chain_runs.rerun, rid, data["user"], overwrite=overwrite, checked=checked, mode=mode,
-                          goal=p.get("goal"))
+                          goal=_goal_of(p, None))
   audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], rerun_of=rid, mode=mode,
                goal=run["goal"])
   return run
@@ -2388,6 +2400,11 @@ async def standing_request(request: Request):
     # pipeline's: by whoever changes the pipeline, _chain_editor).
     s = await _job_approver(data, request, int(schedule.split(":")[1]))
     schedule = jobs.subject(s["id"])                 # schedule:<id>: a client from before jobs
+    goal = payload.get("goal") or ""
+    if goal:                                         # a workflow job as its goal's release builds it
+      if not isinstance(goal, str):
+        raise HTTPException(400, "goal: a goal's name")
+      s = await _chain_call(lambda conn: chain_runs.released_as(conn, s, goal) or False)
     if not (s["certify"] or s["publish"]) or sha != s["content_sha256"] or groups != s["certify_groups"]:
       raise HTTPException(409, "the job neither certifies nor publishes, or no longer has this"
                                " content (sha256) or these groups: reload it")

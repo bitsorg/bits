@@ -117,8 +117,8 @@ class ReleaseTest(unittest.TestCase):
     self.addCleanup(self.conn.close)
     db.migrate(self.conn)
     self.base = {}
-    self.lcg = self._schedule("lcg", "LCG", version="110")
-    self.k4h = self._schedule("key4hep", "key4hep", version="1.0",
+    self.lcg = self._schedule("lcg", "LCG", version="110", set={"release": "refs/tags/LCG-110"})
+    self.k4h = self._schedule("key4hep", "key4hep", version="1.0", set={"release": "refs/tags/v1.0"},
                               extra_repos="https://github.com/bitsorg/lcg.bits@LCG_110")
     self.chain = chains.create(self.conn, "Release", [
         {"name": "lcg", "job": self.lcg},
@@ -164,8 +164,10 @@ class ReleaseTest(unittest.TestCase):
     self.assertEqual((e["payload"]["mode"], e["payload"]["overwrite"]), ("release", True))
 
   def test_what_a_release_needs(self):
-    for more, why in ((dict(version=""), "LCG (lcg) builds its recipes' default branch"),
-                      (dict(version="111"), "LCG (lcg): no tag LCG-111 or v111 or 111 in "),
+    for more, why in ((dict(set={}), "LCG (lcg): a release builds release=refs/tags/<tag> (its goal's or its own"
+                       " variable), not without release"),
+                      (dict(set={"release": "LCG-110"}), "not release=LCG-110"),          # a branch
+                      (dict(set={"release": "refs/tags/LCG-111"}), "LCG (lcg): no tag LCG-111 in "),
                       (dict(publish=False), "LCG (lcg) does not publish"),
                       (dict(extra_repos="https://github.com/bitsorg/lcg.bits"), "has no tag (its default branch)"),
                       (dict(extra_repos="https://github.com/bitsorg/lcg.bits@main"),
@@ -179,13 +181,58 @@ class ReleaseTest(unittest.TestCase):
       self.assertIn(self.k4h, checked)
     self._change(self.lcg, platforms=["el9", "el10"])   # a new content, not approved
     self.assertEqual(self._check()[0], ["LCG (lcg) has no standing approval in force for its groups"])
-    s = self._change(self.lcg, version="LCG-110")       # the third form: the version is the tag
+    s = self._change(self.lcg, version="")              # its version is not what a release takes
     self._approve(s)
     self.assertEqual(self._check()[0], [])
     s = self._change(self.lcg, version="LCG-110", platforms=["el9", "el10"])
     approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["other"],
                              "alice", 5, 30, {"id": "x"}, b"\0" * 16)
     self.assertEqual(self._check()[0], ["LCG (lcg) has no standing approval in force for its groups"])
+
+  def test_a_release_with_a_goal(self):
+    v = chains.version(self.conn, self.chain)
+    goals = {"branch": {"lcg": {"release": {"release": "LCG_110c"}}},
+             "other": {"lcg": {"all": {"release": "LCG_110c"}, "release": {"release": "refs/tags/LCG-111"}}},
+             "tag": {"lcg": {"all": {"release": "LCG_110c", "x": "1"}, "release": {"release": "refs/tags/LCG-110"}}}}
+    chains.save(self.conn, self.chain, v["steps"], "carol", based_on=1, goals=goals)
+
+    def check(goal):
+      return chain_runs.release_check(self.conn, self.chain, lambda s: REPOS.get(s["community"]), False, _tag,
+                                      _no_branch, goal=goal)
+    self.assertEqual(check("")[0], [])                                       # the jobs' own release= tags
+    self.assertIn("LCG (lcg): a release builds release=refs/tags/<tag>", check("branch")[0][0])
+    self.assertIn("not release=LCG_110c", check("branch")[0][0])
+    problems, _ = check("tag")                                               # what it builds is not approved
+    self.assertEqual(problems, ["LCG (lcg) has no standing approval in force for its groups"])
+    built = sch.with_set(sch.get(self.conn, self.lcg), {"release": "refs/tags/LCG-110", "x": "1"})
+    self.assertEqual(chain_runs.released_as(self.conn, sch.get(self.conn, self.lcg), "tag")["content_sha256"],
+                     built["content_sha256"])
+    self._approve(built)                                                     # approved as the goal builds it
+    problems, checked = check("tag")
+    self.assertEqual((problems, checked[self.lcg]), ([], built["content_sha256"]))
+    run = chain_runs.start(self.conn, self.chain, "carol", mode="release", checked=checked, goal="tag")
+    self.assertEqual({st["job_sha256"] for st in run["steps"] if st["job_id"] == self.lcg}, {built["content_sha256"]})
+    self.assertIn("no tag LCG-111 in", check("other")[0][0])
+    with self.assertRaises(chains.Invalid):                                  # checked for another goal
+      with db.transaction(self.conn):
+        self.conn.execute("UPDATE chain_runs SET state = 'finished'")
+      chain_runs.start(self.conn, self.chain, "carol", mode="release", checked=check("")[1], goal="tag")
+
+  def test_a_release_stored_with_another_release_argument(self):
+    with db.transaction(self.conn):                  # stored before the job check refused it
+      self.conn.execute("UPDATE jobs SET extra_build_args = '--set release=other' WHERE id = ?", (self.lcg,))
+    problems, _ = self._check()
+    self.assertIn("LCG (lcg): its extra build arguments give release= too: it goes in its set", problems)
+
+  def test_a_job_two_steps_build_differently(self):
+    chains.save(self.conn, self.chain, [
+        {"name": "lcg", "job": self.lcg},
+        {"name": "again", "job": self.lcg, "after": [{"step": "lcg", "when": "succeeded"}]}], "carol", based_on=1,
+        goals={"G": {"again": {"all": {"x": "1"}}}})
+    problems, _ = chain_runs.release_check(self.conn, self.chain, lambda s: REPOS.get(s["community"]), False, _tag,
+                                           _no_branch, goal="G")
+    self.assertIn("LCG (lcg): steps build it with other variables of their goal", problems)
+    self.assertIsNone(chain_runs.released_as(self.conn, sch.get(self.conn, self.lcg), "G"))
 
   def test_runs_left_for_every_build(self):
     s = self._change(self.k4h, platforms=["el9", "el10"])
@@ -296,7 +343,7 @@ class FireTest(unittest.TestCase):
 
   def _schedule(self, community, name, **more):
     p = dict({"name": name, "package": name, "platforms": ["x86_64-el9", "aarch64-el9"], "time": "02:00",
-              "publish": True, "certify": True, "cvmfs": True}, **more)
+              "publish": True, "certify": True, "cvmfs": True, "set": {"release": "refs/tags/r1"}}, **more)
     return job_fixture.create(self.conn, p, community, "carol")["id"]
 
   def _made(self, cid):
@@ -486,7 +533,7 @@ class FireTest(unittest.TestCase):
     self._fire()
     s = sch.get(self.conn, self.k4h)                                 # changed after the run started
     p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "02:00",
-         "publish": True, "certify": True, "cvmfs": True, "version": "2.0"}
+         "publish": True, "certify": True, "cvmfs": True, "version": "2.0", "set": {"release": "refs/tags/r1"}}
     s = job_fixture.update(self.conn, self.k4h, p, "Key4hep", "carol", s["revision"])
     approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], s["certify_groups"],
                              "alice", 9, 30, {"id": "x"}, b"\0" * 16)
@@ -636,6 +683,12 @@ class FireTest(unittest.TestCase):
          "set": {"release": "refs/tags/v1"}}
     with self.assertRaisesRegex(sch.Invalid, "for release only"):
       job_fixture.create(self.conn, dict(p, name="other", set={"lcg_branch": "refs/tags/v1"}), "LCG", "carol")
+    for bad, why in (({"release": "refs/tags/"}, "a tag name"), ({"release": "refs/tags/a..b"}, "a tag name")):
+      with self.assertRaisesRegex(sch.Invalid, why):
+        job_fixture.create(self.conn, dict(p, name="other", set=bad), "LCG", "carol")
+    for extra in ("--set release=v2", "--set=a=1,release=v2", "--flavour release=v2"):
+      with self.assertRaisesRegex(sch.Invalid, "give release= in set"):
+        job_fixture.create(self.conn, dict(p, name="other", extra_build_args=extra), "LCG", "carol")
 
   def test_a_release_without_its_approval_builds_nothing(self):
     run = self._chain(mode="release")
@@ -669,7 +722,7 @@ class FireTest(unittest.TestCase):
     run = self._chain(mode="release")
     s = sch.get(self.conn, self.k4h)
     p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "03:00",
-         "publish": True, "certify": True, "cvmfs": True, "version": "2.0"}
+         "publish": True, "certify": True, "cvmfs": True, "version": "2.0", "set": {"release": "refs/tags/r1"}}
     job_fixture.update(self.conn, self.k4h, p, "Key4hep", "carol", s["revision"])
     self._fire()
     for c in ("aarch64-el9", "x86_64-el9"):
@@ -1281,7 +1334,7 @@ class FireTest(unittest.TestCase):
     self._step()
     s = sch.get(self.conn, self.k4h)
     p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "02:00",
-         "publish": True, "certify": True, "cvmfs": True, "version": "2.0"}
+         "publish": True, "certify": True, "cvmfs": True, "version": "2.0", "set": {"release": "refs/tags/r1"}}
     s = job_fixture.update(self.conn, self.k4h, p, "Key4hep", "carol", s["revision"])
     approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], s["certify_groups"],
                              "alice", 9, 30, {"id": "x"}, b"\0" * 16)
@@ -1538,7 +1591,7 @@ class FireTest(unittest.TestCase):
     self._group_recipes()
     cid = self._timed(mode="release")
     self.assertEqual(self._time(get_tag=lambda u, n: "", get_head=lambda u, n: ""), 0)
-    self.assertIn("no tag LCG-110", self._not_started()[0])
+    self.assertIn("no tag r1 in", self._not_started()[0])
     self.assertEqual(self._time(get_tag=lambda u, n: "t", get_head=lambda u, n: ""), 0)   # not until its next time
     with db.transaction(self.conn):
       self.conn.execute("UPDATE schedules SET last_fired_ms = ? WHERE chain_id = ?", (NOW - 3600 * 1000, cid))
@@ -1729,7 +1782,7 @@ class FireTest(unittest.TestCase):
     self._watch("b" * 40, now=NOW + 1)
     later = NOW + 10 * 60 * 1000
     self.assertEqual(self._watch("b" * 40, now=later, get_tag=lambda u, n: ""), 0)
-    self.assertIn("no tag LCG-110", self._not_started()[0])
+    self.assertIn("no tag r1 in", self._not_started()[0])
     self.assertEqual(self._failures()[0]["failure_reason"], "chain:not_started")
     self.assertEqual(self._watch("b" * 40, now=later + 1, get_tag=lambda u, n: "t"), 0)   # that move went
     self.assertEqual(chain_runs.listing(self.conn, cid), [])

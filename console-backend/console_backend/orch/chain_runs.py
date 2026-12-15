@@ -60,10 +60,16 @@ def _approved(conn, s, n, overwrite):
 
 
 def _tagged(s, group_recipes, get_tag, get_head):
-  """Why job *s* does not build from tags, or ''; providers chosen by --set
-  are not seen here (its manifest records them)."""
-  if not s["version"]:
-    return "%s builds its recipes' default branch: it has no version" % _who(s)
+  """Why job *s* (as a release builds it: with its goal's variables) does not build from
+  tags, or ''. release=refs/tags/X: X a tag of its community's recipes (bits then takes
+  lcg.bits at X too, and fails without it); its extra recipe repositories at tags."""
+  rel = s["set"].get("release", "")
+  if jobs.RELEASE_ARG.search(s["extra_build_args"]):
+    return "%s: its extra build arguments give release= too: it goes in its set" % _who(s)
+  if not rel.startswith(chains.TAG):
+    return "%s: a release builds release=refs/tags/<tag> (its goal's or its own variable), not %s" % (
+        _who(s), "release=" + rel if rel else "without release")
+  tag = rel[len(chains.TAG):]
   try:
     url = group_recipes(s)
   except Exception as e:                       # anything: the other jobs are checked
@@ -71,9 +77,8 @@ def _tagged(s, group_recipes, get_tag, get_head):
   if not url:
     return "%s: its community has no group_recipes" % _who(s)
   try:
-    names = ("%s-%s" % (s["package"], s["version"]), "v" + s["version"], s["version"])
-    if not any(get_tag(url, n) for n in names):          # as bits-setup.sh looks for it
-      return "%s: no tag %s in %s" % (_who(s), " or ".join(names), url)
+    if not get_tag(url, tag):
+      return "%s: no tag %s in %s" % (_who(s), tag, url)
     for r in filter(None, s["extra_repos"].split(";")):
       repo, at, ref = r.rpartition("@")
       if not at:
@@ -109,8 +114,24 @@ def _version(conn, cid, n=None):
   return chains.version(conn, cid, n) if chains.get(conn, cid) else None
 
 
+def _per_job(steps, job_of):
+  """{job id: [its job as job_of(step) gives it, builds]} of *steps*, and why not, when
+  two steps build one job differently (their goal's variables)."""
+  out, why = {}, []
+  for st in steps:
+    s, n = job_of(st), len(st["cells"])
+    if st["job"] in out:
+      o = out[st["job"]]
+      if s and o[0] and s["content_sha256"] != o[0]["content_sha256"]:
+        why.append("%s: steps build it with other variables of their goal" % _who(s))
+      o[1] += n
+    else:
+      out[st["job"]] = [s, n]
+  return out, why
+
+
 def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_head=None, version=None,
-                  steps=None):
+                  steps=None, goal=""):
   """(why the chain's *version* (None: latest), or those of its *steps*, cannot run as a
   release: [str], {job id: content sha256}) for start, rerun or retry in the same
   request. Reads tags: outside a transaction. *group_recipes*: a job's repository URL."""
@@ -120,12 +141,12 @@ def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_h
   get_tag, get_head = _memo(get_tag or watches.tag), _memo(get_head or watches.head)
   problems, checked = [], {}
   steps = [st for st in (steps if steps is not None else v["steps"]) if chains.runs_in(st, "release")]
-  for sid, n in sorted(_builds(steps).items()):
-    s = jobs.get(conn, sid)
+  per, problems = _per_job(steps, lambda st: _in_run(jobs.get(conn, st["job"]), v, goal, st["name"], "release"))
+  for sid, (s, n) in sorted(per.items()):
     if s is None:
       problems.append("job %d is gone" % sid)
       continue
-    why = _approved(conn, s, n, overwrite) or _tagged(s, group_recipes, get_tag, get_head)
+    why = _tagged(s, group_recipes, get_tag, get_head) or _approved(conn, s, n, overwrite)
     if why:
       problems.append(why)
     else:
@@ -133,11 +154,13 @@ def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_h
   return problems, checked
 
 
-def _holds(conn, steps, found, checked, overwrite):
+def _holds(conn, steps, job_of, checked, overwrite):
   """Invalid unless the release_check of *checked* still holds for these *steps*,
-  their jobs *found* {id: job} as they are now."""
-  for sid, n in sorted(_builds(steps).items()):
-    s = found[sid]
+  their jobs as job_of(step) gives them now (with the run's goal, for a release)."""
+  per, why = _per_job(steps, job_of)
+  if why:
+    raise chains.Invalid(why[0])
+  for sid, (s, n) in sorted(per.items()):
     if sid not in (checked or {}):
       raise chains.Invalid("%s was not checked for release: check again" % _who(s))
     if checked[sid] != s["content_sha256"]:
@@ -151,6 +174,17 @@ def _in_run(s, v, goal, step, mode):
   """Job *s* as step *step* of a run of version *v* with *goal* in stage *mode* builds it:
   with the goal's variables for it (jobs.with_set)."""
   return jobs.with_set(s, chains.goal_set(v, goal, step, mode)) if s is not None else None
+
+
+def released_as(conn, s, goal):
+  """Workflow job *s* as a release of its workflow's latest version with *goal* builds
+  it (what its approval covers), or None: no such goal, or its steps differ."""
+  v = chains.version(conn, s["chain_id"]) if s.get("chain_id") else None
+  if v is None or (goal and goal not in v["goals"]):
+    return None
+  steps = [st for st in v["steps"] if st["job"] == s["id"] and chains.runs_in(st, "release")]
+  per, why = _per_job(steps, lambda st: _in_run(s, v, goal, st["name"], "release"))
+  return None if why else (per[s["id"]][0] if per else s)
 
 
 def _checked_now(conn, v):
@@ -211,7 +245,8 @@ def start(conn, cid, user, mode="development", trigger="manual", overwrite=False
     _not_busy(conn, cid)
     found = _checked_now(conn, v)
     if mode == "release":                        # what release_check saw, still so
-      _holds(conn, [st for st in v["steps"] if chains.runs_in(st, "release")], found, checked, overwrite)
+      _holds(conn, [st for st in v["steps"] if chains.runs_in(st, "release")],
+             lambda st: _in_run(found[st["job"]], v, goal, st["name"], "release"), checked, overwrite)
     rid = conn.execute("INSERT INTO chain_runs (chain_id, version, mode, overwrite, trigger,"
                        " started_by, created_ms, rerun_of, heads, goal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of, heads, goal)).lastrowid
@@ -262,6 +297,7 @@ def retry_check(conn, rid, group_recipes, cells=None, **kw):
   if v is None:
     return ["no such run"], {}
   return release_check(conn, run["chain_id"], group_recipes, bool(run["overwrite"]), version=run["version"],
+                       goal=run["goal"],
                        steps=_again_steps(v, _again(conn, run, v, cells)), **kw)
 
 
@@ -283,7 +319,8 @@ def retry(conn, rid, user, cells=None, checked=None):
       raise chains.Invalid("nothing failed to run again")
     steps = {st["name"]: st for st in v["steps"]}
     if run["mode"] == "release":                 # as retry_check: the steps a release runs
-      _holds(conn, [st for st in _again_steps(v, again) if chains.runs_in(st, "release")], found, checked,
+      _holds(conn, [st for st in _again_steps(v, again) if chains.runs_in(st, "release")],
+             lambda st: _in_run(found[st["job"]], v, run["goal"], st["name"], "release"), checked,
              bool(run["overwrite"]))
     for r in again:
       _add_row(conn, run["id"], r["step"], jobs.cell_key(r["platform"], r["variant"]),
@@ -318,7 +355,7 @@ def mode_check(conn, rid, group_recipes, overwrite=False, **kw):
   v = _version(conn, run["chain_id"], run["version"]) if run else None
   if v is None:
     return ["no such run"], {}
-  return release_check(conn, run["chain_id"], group_recipes, overwrite, version=run["version"],
+  return release_check(conn, run["chain_id"], group_recipes, overwrite, version=run["version"], goal=run["goal"],
                        steps=_waiting_steps(conn, run, v), **kw)
 
 
@@ -344,7 +381,8 @@ def change_mode(conn, rid, user, mode, overwrite=False, checked=None):
       if not waiting:
         raise chains.Invalid("nothing a release runs is waiting: there is nothing to release")
       found = _checked_now(conn, v)
-      _holds(conn, waiting, found, checked, overwrite)
+      _holds(conn, waiting, lambda st: _in_run(found[st["job"]], v, run["goal"], st["name"], "release"), checked,
+             overwrite)
       for st in waiting:                         # they release the content checked
         s = _in_run(found[st["job"]], v, run["goal"], st["name"], "release")
         conn.execute("UPDATE chain_run_steps SET job_revision = ?, job_sha256 = ? WHERE run_id = ? AND step = ?"
@@ -626,7 +664,8 @@ class _Starter:
         self.unread.append("chain %d: %s" % (ch["id"], e))
         return None
       self.failed.clear()
-      problems, checked = release_check(conn, ch["id"], recipes, False, self.get_tag, self.get_head)
+      problems, checked = release_check(conn, ch["id"], recipes, False, self.get_tag, self.get_head,
+                                        goal=what.get("goal", ""))
       if self.failed:
         self.unread.append("chain %d: the tags: %s" % (ch["id"], "; ".join(sorted(self.failed.values()))[:500]))
         return None
