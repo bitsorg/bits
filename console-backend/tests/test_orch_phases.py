@@ -84,6 +84,7 @@ class SegmentsTest(unittest.TestCase):
         self.assertEqual(phases.failed_in(failed, m("build_ok", "publish_start", "publish_end",
                                                      "finish_start")), "finish")
         self.assertEqual(phases.failed_in(failed, m("build_ok", "finish_start")), "finish")  # no publish
+        self.assertEqual(phases.failed_in(failed, m("build_end", "build_ok", "tests_fail")), "tests")
         self.assertEqual(phases.failed_in(_job(), m("build_start")), "")      # it passed
 
     def test_the_latest_build_attempt(self):

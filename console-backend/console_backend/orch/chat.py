@@ -122,6 +122,7 @@ def _host(jobs, status):
 
 # Where a failed job stopped (phases.failed_in), said for whoever reads the record.
 STOPPED = {"build": "the packages did not build",
+           "tests": "the packages were built; their tests failed, so nothing was certified or published",
            "certify": "the packages were built; it stopped after the build (certification,"
                       " the BOMs to the store)",
            "publish": "the packages were built; publishing them to CVMFS failed",

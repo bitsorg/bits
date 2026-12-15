@@ -444,6 +444,8 @@ class FireTest(unittest.TestCase):
                      ("true", "true", "true", " [publish]"))
     self.assertEqual(self.conn.execute("SELECT trigger FROM schedule_runs WHERE id = ?", (srid,)).fetchone()[0],
                      "release")
+    self.assertTrue(v["BITS_BUILD_ARGS"].endswith(" --retest"), v["BITS_BUILD_ARGS"])   # tested as a test run
+    self.assertEqual(v["BITS_TESTS_GATE"], "true")
     self._set(srid, state="running", build_id="b1")         # in the store, not yet on CVMFS
     self._fire()
     self.assertEqual(self._states(run)[3], ("k4h", "x86_64-el9", "waiting"))
@@ -731,6 +733,24 @@ class FireTest(unittest.TestCase):
     srid = self._run_of(run, "lcg", "x86_64-el9")
     self._pipeline(srid, 7)
     self._set(srid, state="failed")                         # its tests failed (the job's gate)
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"], ("stopped", "lcg failed here"))
+
+  def test_a_release_whose_tests_failed_stops_what_follows_at_once(self):
+    run = self._chain("published", mode="release")
+    self._step()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._pipeline(srid, 7)
+    self._set(srid, state="failed")                         # not yet known why: it may reach the store
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"][0], "waiting")
+    with db.transaction(self.conn):                         # its job's tests' gate (tests_fail)
+      self.conn.execute("INSERT INTO pipeline_phases (pipeline_id, job_id, failed_in, recorded_ms)"
+                        " VALUES (7, 1, 'tests', 0)")
+    self._set(srid, state="running")                        # retried in GitLab: its old marks are kept meanwhile
+    self._step()
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"][0], "waiting")
+    self._set(srid, state="failed")
     self._step()
     self.assertEqual(self._rows(run)["k4h", "x86_64-el9"], ("stopped", "lcg failed here"))
 

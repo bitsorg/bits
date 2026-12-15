@@ -141,7 +141,7 @@ def variables(s, platform, cfg, certifier, night="", variant="", final=False, te
   config(); *certifier*: who certifies (the standing approval's approver), or
   None. DEFAULTS too: the build job resolves its CVMFS target with it. *final*:
   a publishing run's, to the final destination (no {day}). *tests* (a workflow's
-  test stage): "run" (--run-tests) or "retest" (--retest), and the job fails on them."""
+  test and release stages): "run" (--run-tests) or "retest" (--retest), and the job fails on them."""
   img, install_dir, arch, runner = resolve_platform(platform, cfg["platforms"], cfg["community"])
   day = None if final else WEEKDAYS[dt.date.fromisoformat(night).weekday()] if night else ""
   chain = defaults_chain(s, cfg["community"], variant)
@@ -290,9 +290,9 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
   note = note or why_not or ("a commit build: not certified, not published" if fired_by == "commit" else
                              "%s: not certified, not published" % trigger if fired_by == "chain" and not publishing
                              else "")
-  # A workflow's test stage: each step's package is tested, also when reused without a
-  # result that passed (--retest); the tests of what else its build builds run too.
-  tests = "retest" if fired_by == "chain" and trigger == "test" else ""
+  # A workflow's test and release stages: each step's package is tested, also when reused
+  # without a result that passed (--retest); the tests of what else its build builds run too.
+  tests = "retest" if fired_by == "chain" and trigger in ("test", "release") else ""
   if go:
     builds = [("%s%s (%s)" % (s["package"], " " + s["version"] if s["version"] else "", ", ".join(filter(None, c))),
                variables(s, c[0], cfg, certifier, night, c[1], final=publishing, tests=tests), None,

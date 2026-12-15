@@ -12,9 +12,10 @@ timeline: [kind, start_ms, end_ms] segments.
   publish  the publish step, when prepub recorded no measurements for it
 
 A failed job's `failed_in` says where it stopped, from the marks of the steps
-it passed (build_ok, publish_start, finish_start): in the build, after it
-(certification, the BOMs to the store), in the publish, or after the publish
-step (finish); '' when it did not fail or its marks were not kept.
+it passed (build_ok, tests_fail, publish_start, finish_start): in the build, in
+its tests' gate (tests), after it (certification, the BOMs to the store), in the
+publish, or after the publish step (finish); '' when it did not fail or its marks
+were not kept.
 
 A build run with tests (bits build --run-tests) also keeps its summary,
 bits-tests.json (bits' TESTS/summary.json); its gist is recorded (tests_of).
@@ -170,6 +171,8 @@ def failed_in(job, phase_marks):
     return ""
   if "build_ok" not in m:              # build_end is written whatever the build's outcome
     return "build"
+  if "tests_fail" in m:                # the tests' gate (BITS_TESTS_GATE) failed it
+    return "tests"
   if "finish_start" not in m:
     return "publish" if "publish_start" in m else "certify"
   return "finish"

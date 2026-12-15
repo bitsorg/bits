@@ -318,13 +318,16 @@ def _outcome(conn, row, when, mode, now):
   """Whether step *row* reached *when* on its cell: True, False (it never will) or
   None (not yet). Published is in the store, even if its pipeline then failed; cvmfs
   its pipeline passed (a run not a release publishes nothing: in the store). Failed stays
-  failed; in a test run at once (its tests failed: what follows is not run)."""
+  failed; at once in a test run, or when its tests failed (nothing of it is certified or published)."""
   if row["state"] == STOPPED:
     return False
   r = conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (row["schedule_run_id"] or 0,)).fetchone()
   if r is None:
     return False if row["state"] == NOT_RUN else None
   if mode == "test" and (row["state"] in ("failed", NOT_RUN) or r["state"] in ("failed", "not_run")):
+    return False
+  if r["state"] in ("failed", "not_run") and r["pipeline_id"] and \
+     (phases.for_pipelines(conn, [r["pipeline_id"]]).get(int(r["pipeline_id"])) or {}).get("failed_in") == "tests":
     return False
   store = when == "published" or (when == "cvmfs" and mode != "release")
   if store and (r["build_id"] or conn.execute("SELECT 1 FROM builds WHERE pipeline_id = ?",
