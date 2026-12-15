@@ -544,7 +544,7 @@ the API before jobs, `/ops/schedules`, is gone).
 A job's events, standing approval and queued builds are about `job:<id>`; an
 approval signed before jobs, as `schedule:<id>`, counts for the same job until it expires.
 A workflow's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its
-time and followed branches, each with its mode; its runs start as whoever set it last),
+time and followed branches, each with its stage (the API's `mode`); its runs start as whoever set it last),
 for whoever changes the workflow, who also approves its jobs; a step names its job as `job`
 (migration 53). The copy that adds a second community's job sets its schedules to the
 copier (`chain.schedules_set_by`).
