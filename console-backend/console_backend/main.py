@@ -235,6 +235,7 @@ BUILD_VALUES = {
     "CERTIFY_MANIFEST": _NO_UP + r"[A-Za-z0-9._/+-]{1,512}", "NIGHTLY_SUFFIX": r" \[[a-z]{1,16}\]",
     "PREPUB_URL_OVERRIDE": r"https?://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]{0,256})?",
     "PREPUB_PUBLISH_PATH": r"prepub|ingest|ingest-batch|staged", "PREPUB_PREPARE_FANOUT": r"[1-9][0-9]{0,2}",
+    "BITS_REF_TAGS": r"release",                 # release=X names a tag (the console's release=refs/tags/X)
     **{k: _FLAG for k in ("CVMFS_RELEASE_VIEW", "PUBLISH_CVMFS", "CERTIFY", "REFRESH_IMAGES", "REPUBLISH",
                           "BITS_TESTS_GATE",   # a workflow test run's (its Re-publish carries it)
                           "PREPUB_DIRECT_S3", "PREPUB_OBJECT_LIST", "PREPUB_NO_STATS_DB",

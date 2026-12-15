@@ -42,6 +42,7 @@ _VERSION = _RE(r"[A-Za-z0-9._+-]{0,100}")
 DEFAULTS_RE = _RE(r"[A-Za-z0-9._:+-]{0,200}")
 _PLATFORM = _RE(r"[A-Za-z0-9._-]{1,64}")
 _REPOS = _RE(r"[^\s]{0,2000}")
+REF_TAG = "refs/tags/"                     # release=refs/tags/X: the tag X of the recipes, not a branch
 SET_KEY = _SET_KEY = _RE(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}")
 SET_VALUE = _SET_VALUE = _RE(r"[A-Za-z0-9._:/@+=-]{0,200}")
 _ARGS = _RE(r"[A-Za-z0-9 \t=_.,/:@#+%^-]{0,500}")   # lib-pipeline-dispatch.sh's, spaces as such
@@ -117,6 +118,8 @@ def check_job(p, community):
           isinstance(k, str) and _SET_KEY.fullmatch(k) and isinstance(v, str) and _SET_VALUE.fullmatch(v)
           for k, v in sv.items()):
     raise Invalid("set: up to 32 variables, name=value without spaces")
+  if any(v.startswith(REF_TAG) for k, v in sv.items() if k != "release"):
+    raise Invalid("set: refs/tags/<tag> is for release only")
   s["set"] = dict(sorted(sv.items()))
   plats = p.get("platforms")
   if not isinstance(plats, list) or not 0 < len(plats) <= MAX_PLATFORMS or not all(
@@ -193,6 +196,16 @@ def check_job(p, community):
 
 _CONTENT = ("community", "package", "version", "defaults", "extra_repos", "set", "platforms",
             "rebuild", "debug", "jobs", "extra_build_args", "certify", "cvmfs", "certify_groups")
+
+
+def with_set(s, extra):
+  """Job *s* with the variables *extra* over its own `set` (a workflow goal's), its
+  content hash that of what is then built: what a release approval covers."""
+  if not extra:
+    return s
+  out = dict(s, set=dict(sorted(dict(s["set"], **extra).items())))
+  out["content_sha256"] = content_sha256(out)
+  return out
 
 
 def content_sha256(s):

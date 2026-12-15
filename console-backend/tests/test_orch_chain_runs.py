@@ -602,6 +602,41 @@ class FireTest(unittest.TestCase):
     self._step()
     self.assertEqual(self._rows(run)["lcg", "x86_64-el9"][0], "skipped")
 
+  def _goal_chain(self):
+    cid = chain_runs.get(self.conn, self._chain()["id"])["chain_id"]
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET state = 'finished'")
+    g = {"G": {"lcg": {"all": {"release": "LCG_110c", "x": "1"}, "test": {"release": "refs/tags/LCG_110d"}}}}
+    chains.save(self.conn, cid, chains.version(self.conn, cid)["steps"], "carol", based_on=1, goals=g)
+    return cid
+
+  def test_a_goal_s_variables_are_built(self):
+    cid = self._goal_chain()
+    run = chain_runs.start(self.conn, cid, "dave", goal="G")                   # development
+    self._fire()
+    v = self._variables(self._run_of(run, "lcg", "x86_64-el9"))
+    self.assertIn(" --set release=LCG_110c --set x=1", v["BITS_BUILD_ARGS"])
+    self.assertNotIn("BITS_REF_TAGS", v)
+    s = sch.get(self.conn, self.lcg)
+    row = [r for r in chain_runs.get(self.conn, run["id"])["steps"] if r["step"] == "lcg"][0]
+    self.assertEqual(row["job_sha256"], sch.with_set(s, {"release": "LCG_110c", "x": "1"})["content_sha256"])
+    self.assertNotEqual(row["job_sha256"], s["content_sha256"])
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET state = 'finished'")
+      self.conn.execute("UPDATE schedule_runs SET state = 'passed'")
+    run = chain_runs.start(self.conn, cid, "dave", mode="test", goal="G")
+    self._fire()
+    v = self._variables(self._run_of(run, "lcg", "x86_64-el9"))
+    self.assertIn(" --set release=LCG_110d --set x=1", v["BITS_BUILD_ARGS"])  # the tag, as bits takes it
+    self.assertEqual(v["BITS_REF_TAGS"], "release")
+
+  def test_a_job_s_own_tag(self):
+    s = sch.get(self.conn, self.lcg)
+    p = {"name": s["name"], "package": s["package"], "platforms": s["platforms"], "time": "02:00",
+         "set": {"release": "refs/tags/v1"}}
+    with self.assertRaisesRegex(sch.Invalid, "for release only"):
+      job_fixture.create(self.conn, dict(p, name="other", set={"lcg_branch": "refs/tags/v1"}), "LCG", "carol")
+
   def test_a_release_without_its_approval_builds_nothing(self):
     run = self._chain(mode="release")
     with db.transaction(self.conn):

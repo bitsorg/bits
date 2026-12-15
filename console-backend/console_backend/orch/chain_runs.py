@@ -147,6 +147,12 @@ def _holds(conn, steps, found, checked, overwrite):
       raise chains.Invalid(why)
 
 
+def _in_run(s, v, goal, step, mode):
+  """Job *s* as step *step* of a run of version *v* with *goal* in stage *mode* builds it:
+  with the goal's variables for it (jobs.with_set)."""
+  return jobs.with_set(s, chains.goal_set(v, goal, step, mode)) if s is not None else None
+
+
 def _checked_now(conn, v):
   """{job id: job} of version *v*, which must still hold."""
   try:
@@ -211,7 +217,7 @@ def start(conn, cid, user, mode="development", trigger="manual", overwrite=False
                        (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of, heads, goal)).lastrowid
     for st in v["steps"]:
       for key in st["cells"]:
-        _add_row(conn, rid, st["name"], key, found[st["job"]], 1, user, now)
+        _add_row(conn, rid, st["name"], key, _in_run(found[st["job"]], v, goal, st["name"], mode), 1, user, now)
     events.append(conn, "chain.run_started", "chain:%d" % cid, actor or events.Actor("person", user),
                   {"run": rid, "version": v["version"], "mode": mode, "overwrite": overwrite, "goal": goal,
                    "trigger": trigger, "rerun_of": rerun_of, "heads": json.loads(heads) if heads else None,
@@ -281,7 +287,8 @@ def retry(conn, rid, user, cells=None, checked=None):
              bool(run["overwrite"]))
     for r in again:
       _add_row(conn, run["id"], r["step"], jobs.cell_key(r["platform"], r["variant"]),
-               found[steps[r["step"]]["job"]], r["attempt"] + 1, user, now)
+               _in_run(found[steps[r["step"]]["job"]], v, run["goal"], r["step"], run["mode"]), r["attempt"] + 1,
+               user, now)
     conn.execute("UPDATE chain_runs SET state = ?, reason = '', finished_ms = 0 WHERE id = ?", (RUNNING, run["id"]))
     events.append(conn, "chain.run_retried", "chain:%d" % run["chain_id"], events.Actor("person", user),
                   {"run": run["id"], "steps": sorted({r["step"] for r in again}),
@@ -339,7 +346,7 @@ def change_mode(conn, rid, user, mode, overwrite=False, checked=None):
       found = _checked_now(conn, v)
       _holds(conn, waiting, found, checked, overwrite)
       for st in waiting:                         # they release the content checked
-        s = found[st["job"]]
+        s = _in_run(found[st["job"]], v, run["goal"], st["name"], "release")
         conn.execute("UPDATE chain_run_steps SET job_revision = ?, job_sha256 = ? WHERE run_id = ? AND step = ?"
                      " AND state IN (?, ?)", (s["revision"], s["content_sha256"], run["id"], st["name"],
                                               WAITING, SKIPPED))
@@ -820,6 +827,8 @@ def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
     s = jobs.get(conn, sid)
     if run is None or s is None or s["revision"] != revision:
       return 0                                       # changed while the configuration was read
+    v = chains.version(conn, run["chain_id"], run["version"])
+    s = _in_run(s, v, run["goal"], name, run["mode"])   # with its goal's variables
     waiting = {r["id"] for r in conn.execute("SELECT id FROM chain_run_steps WHERE run_id = ? AND"
                                              " state = ?", (rid, WAITING))}
     go = []
@@ -834,7 +843,7 @@ def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
     if not rows:
       return 0
     night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
-    after = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}[name]["after"]
+    after = {st["name"]: st for st in v["steps"]}[name]["after"]
     before = _Cells(_latest(conn, rid))
     nightlies.fire_night(
         conn, dict(s, replace_on_conflict="true") if run["overwrite"] else s, night,

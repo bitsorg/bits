@@ -126,8 +126,8 @@ def build_args(s, platform_arch, image, max_jobs, day="", defaults=None):
     a.append("--day=")
   elif day:
     a += ["--day", day]
-  for k, v in s["set"].items():
-    a += ["--set", "%s=%s" % (k, v)]
+  for k, v in s["set"].items():                # release=refs/tags/X: bits takes X (BITS_REF_TAGS says a tag)
+    a += ["--set", "%s=%s" % (k, v[len(jobs.REF_TAG):] if k == "release" and v.startswith(jobs.REF_TAG) else v)]
   if s["extra_build_args"]:
     a.append(" ".join(s["extra_build_args"].split()))
   why = args_problem(" ".join(a).split(), image=image)     # a schedule saved before the check
@@ -151,6 +151,7 @@ def variables(s, platform, cfg, certifier, night="", variant="", final=False, te
        ("BITS_BUILD_ARGS", build_args(s, arch, img, cfg["max_jobs"], day, chain)
         + {"run": " --run-tests", "retest": " --retest"}.get(tests, "")), ("BITS_TESTS_GATE", "true" if tests else ""),
        ("DEFAULTS", chain), ("VERSION", s["version"]), ("BITS_EXTRA_REPOS", s["extra_repos"]),
+       ("BITS_REF_TAGS", "release" if s["set"].get("release", "").startswith(jobs.REF_TAG) else ""),
        ("PUBLISH_CVMFS", "true" if s["cvmfs"] else ""),
        ("CVMFS_RELEASE_VIEW", "true" if s["cvmfs"] and s.get("release_view") else ""),
        ("CERTIFY", "true" if certifier else ""), ("BITS_CERTIFIER", certifier or ""),

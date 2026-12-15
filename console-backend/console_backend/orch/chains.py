@@ -136,7 +136,7 @@ def _no_cycle(steps):
 
 MAX_GOALS = 16
 LAYERS = ("all",) + schedules.MODES          # a goal's variables for every stage, then per stage
-TAG = "refs/tags/"                           # release=refs/tags/X: the tag X, not a branch
+TAG = jobs.REF_TAG                           # release=refs/tags/X: the tag X, not a branch
 _TAG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+/-]{0,127}(?<![./])", re.ASCII)
 
 
