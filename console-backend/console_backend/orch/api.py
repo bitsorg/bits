@@ -116,16 +116,18 @@
     POST /ops/chains/{id}/jobs         {from}: a community's job copied as its own
     PUT  /ops/chains/{id}/jobs/{job}   as PUT /ops/jobs/{id}; DELETE: unless its latest version
                                        builds it; POST .../take, .../keep: the template's changes
-    POST /ops/chains/{id}/schedules    {kind: nightly|ci, days, time, watch, mode, enabled}: its
+    POST /ops/chains/{id}/schedules    {kind: nightly|ci, days, time, watch, mode (or stage), enabled}: its
                                        runs start in that mode as by the caller; PUT, DELETE
                                        /ops/chains/{id}/schedules/{sid}
     GET  /ops/chains/{id}/runs?limit=  its runs, newest first
-    POST /ops/chains/{id}/runs         {mode, overwrite?}: run its latest version now; a
+    POST /ops/chains/{id}/runs         {mode (or stage), overwrite?}: run its latest version now; a
                                        release is checked first (409 with why not)
     GET  /ops/chains/{id}/runs/{run}   one, a row per step, cell and attempt, with its pipeline
                                        and failures
     POST /ops/chains/{id}/runs/{run}/rerun   {overwrite?}: its version again, in its mode
     POST /ops/chains/{id}/runs/{run}/retry   {cells?[]}: its failed lanes again
+    POST /ops/chains/{id}/runs/{run}/mode    {mode (or stage), overwrite?}: a running run's
+                                       waiting cells go on in it
     POST /approvals/standing/request   {schedule, sha256, groups[], runs, days}: a passkey
                                        challenge bound to them
     POST /approvals/standing/approve   {request_id, assertion}
@@ -2041,6 +2043,14 @@ async def _release_checked(check):
   return checked
 
 
+def _as_mode(p):
+  """A run request's `stage` (the console's word) as `mode`; 400 when both differ."""
+  try:
+    return schedules.as_mode(p)
+  except schedules.Invalid as e:
+    raise HTTPException(400, str(e))
+
+
 def _bool(p, key):
   v = p.get(key, False)
   if not isinstance(v, bool):
@@ -2221,7 +2231,8 @@ async def answer_chain_job_template(cid: int, jid: int, request: Request):
 
 @router.post("/ops/chains/{cid}/schedules")
 async def add_chain_schedule(cid: int, request: Request):
-  """A chain's new schedule {kind: nightly|ci, days, time, watch, mode: development|release, enabled}:
+  """A chain's new schedule {kind: nightly|ci, days, time, watch, mode (or stage):
+  development|test|release, enabled}:
   its runs start as by the caller."""
   data, only = await _chain_access(request, cid, 1)
   try:
@@ -2263,7 +2274,7 @@ async def start_chain_run(cid: int, request: Request):
   """Run the latest version now: a release is checked (approvals, tags) and that
   version started here, on what the check saw; its builds go after the nightlies."""
   data, only = await _chain_access(request, cid, 1)
-  p = await _body(request)
+  p = _as_mode(await _body(request))
   mode, overwrite = p.get("mode", "development"), _bool(p, "overwrite")
   _queue_on()
   version, checked = (await _chain_call(chains.get, cid))["latest"]["version"], None
@@ -2319,7 +2330,7 @@ async def change_chain_run_mode(cid: int, rid: int, request: Request):
   """Change a running run's mode: its waiting cells fire in it (a release is checked
   first, on them: approvals, tags); those fired keep theirs."""
   data = await _chain_editor(request, cid)
-  p = await _body(request)
+  p = _as_mode(await _body(request))
   mode, overwrite = p.get("mode"), _bool(p, "overwrite")
   if (await _chain_call(_run_of, cid, rid))["state"] != "running":
     raise HTTPException(400, "the run has finished: start a new one")

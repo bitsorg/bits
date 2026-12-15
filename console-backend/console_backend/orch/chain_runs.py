@@ -183,7 +183,7 @@ def start(conn, cid, user, mode="development", trigger="manual", overwrite=False
   a start by time or watch takes its trigger once (_Claim); *heads*: what it started on;
   *only*: jobs.only_of."""
   if mode not in MODES:
-    raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
+    raise chains.Invalid("stage: one of %s" % ", ".join(MODES))
   if trigger not in TRIGGERS:
     raise chains.Invalid("trigger: one of %s" % ", ".join(TRIGGERS))
   if not isinstance(overwrite, bool) or (overwrite and mode != "release"):
@@ -302,7 +302,7 @@ def change_mode(conn, rid, user, mode, overwrite=False, checked=None):
   keep theirs. To a release needs mode_check's *checked*; *overwrite* only for a
   release. None: no such run or chain."""
   if mode not in MODES:
-    raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
+    raise chains.Invalid("stage: one of %s" % ", ".join(MODES))
   if not isinstance(overwrite, bool) or (overwrite and mode != "release"):
     raise chains.Invalid("overwrite: true or false, true only for a release")
   with db.transaction(conn):
@@ -313,7 +313,7 @@ def change_mode(conn, rid, user, mode, overwrite=False, checked=None):
     if run["state"] != RUNNING:
       raise chains.Invalid("the run has finished: start a new one")
     if (mode, overwrite) == (run["mode"], bool(run["overwrite"])):
-      raise chains.Invalid("the run is in %s mode already" % mode)
+      raise chains.Invalid("the run is in the %s stage already" % mode)
     if mode == "release":                        # what mode_check saw, still so
       waiting = _waiting_steps(conn, run, v)
       if not waiting:

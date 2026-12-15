@@ -134,12 +134,23 @@ def firing(conn, kinds, owner="job"):
 _FIELDS = ("kind", "days", "time", "watch", "mode", "enabled")
 
 
+def as_mode(p):
+  """*p* with `stage` (what the console calls a workflow run's mode) as `mode`."""
+  if isinstance(p, dict) and "stage" in p:
+    if "mode" in p and p["mode"] != p["stage"]:
+      raise Invalid("stage and mode differ: give one")
+    p = dict(p)
+    p["mode"] = p.pop("stage")
+  return p
+
+
 def check(p, owner="job", old=None):
   """The fields of a schedule from the request *p*, or Invalid: a job's is nightly,
   ci or publish; a pipeline's nightly or ci, with the mode its runs go in. A change
   of schedule *old*: the fields *p* leaves out stay as they are."""
   if not isinstance(p, dict):
     raise Invalid("expected a JSON object")
+  p = as_mode(p)
   if old is not None:
     if p.get("kind", old["kind"]) != old["kind"]:
       raise Invalid("kind: a schedule keeps its kind (add another one)")
@@ -161,7 +172,7 @@ def check(p, owner="job", old=None):
     w["days"], w["time"] = days, time
   if owner != "job":
     if p.get("mode") not in MODES:
-      raise Invalid("mode: development, test or release")
+      raise Invalid("stage: development, test or release")
     w["mode"] = p["mode"]
   w["enabled"] = p.get("enabled", True)
   if not isinstance(w["enabled"], bool):

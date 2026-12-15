@@ -530,7 +530,7 @@ class FireTest(unittest.TestCase):
 
   def test_a_mode_change_refused(self):
     run = self._chain()
-    for mode, ow, why in (("development", False, "in development mode already"), ("x", False, "mode: one of"),
+    for mode, ow, why in (("development", False, "in the development stage already"), ("x", False, "stage: one of"),
                           ("test", True, "true only for a release")):
       with self.assertRaises(chains.Invalid) as e:
         chain_runs.change_mode(self.conn, run["id"], "dave", mode, overwrite=ow)

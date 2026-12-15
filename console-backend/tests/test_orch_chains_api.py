@@ -198,6 +198,8 @@ class ChainsApiTest(unittest.TestCase):
     w = self._ok("PUT", "%s/schedules/%d" % (u, w["id"]), {"enabled": True})     # what it leaves out stays
     self.assertEqual((w["time"], w["days"], w["mode"], w["enabled"]), ("04:00", 1, "development", True))
     self.assertEqual(self._ok("PUT", "%s/schedules/%d" % (u, w["id"]), {"time": "05:00"})["enabled"], True)
+    w = self._ok("PUT", "%s/schedules/%d" % (u, w["id"]), {"stage": "test"})     # the console's word, over its mode
+    self.assertEqual((w["mode"], w["time"]), ("test", "05:00"))
     r = self._do("POST", u + "/schedules", {"kind": "ci", "watch": "https://x.org/y@main", "mode": "release"})
     self.assertEqual((r.status_code, "followed by its CI schedule" in r.text), (400, True))   # each commit once
     self.assertEqual(self._do("PUT", "%s/schedules/%d" % (u, w["id"]), {"kind": "ci", "watch": "https://x.org/y@main",
@@ -331,10 +333,11 @@ class ChainsApiTest(unittest.TestCase):
     u = "/ops/chains/%d" % self._chain()["id"]
     run = self._ok("POST", u + "/runs", {})["id"]
     m = u + "/runs/%d/mode" % run
-    self.assertIn("mode: one of", self._do("POST", m, {"mode": "x"}).text)
+    self.assertIn("stage: one of", self._do("POST", m, {"mode": "x"}).text)
+    self.assertIn("stage and mode differ", self._do("POST", m, {"mode": "test", "stage": "release"}).text)
     self.assertEqual(self._do("POST", m, {"mode": "test", "overwrite": "yes"}).status_code, 400)
     self.assertEqual(self._do("POST", u + "/runs/99/mode", {"mode": "test"}).status_code, 404)
-    self.assertEqual(self._ok("POST", m, {"mode": "test"})["mode"], "test")
+    self.assertEqual(self._ok("POST", m, {"stage": "test"})["mode"], "test")      # the console's word
     TAGS.discard("LCG-110")
     self.addCleanup(TAGS.add, "LCG-110")
     r = self._do("POST", m, {"mode": "release", "checked": {str(self.lcg): "x"}})  # never the client's
