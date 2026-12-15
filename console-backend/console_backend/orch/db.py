@@ -1064,6 +1064,13 @@ MIGRATIONS = [
     [
         "ALTER TABLE pipeline_phases ADD COLUMN tests TEXT NOT NULL DEFAULT ''",
     ],
+    # 57: a workflow's goals (chains.check_goals), versioned with its steps; the goal a
+    # run builds and a schedule's runs start with ('' = none: the jobs as they are).
+    [
+        "ALTER TABLE chain_versions ADD COLUMN goals TEXT NOT NULL DEFAULT '{}'",
+        "ALTER TABLE chain_runs ADD COLUMN goal TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE schedules ADD COLUMN goal TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 

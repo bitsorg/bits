@@ -134,8 +134,55 @@ def _no_cycle(steps):
     visit(name)
 
 
-def content_sha256(steps):
-  text = json.dumps(steps, sort_keys=True, separators=(",", ":"))
+MAX_GOALS = 16
+LAYERS = ("all",) + schedules.MODES          # a goal's variables for every stage, then per stage
+TAG = "refs/tags/"                           # release=refs/tags/X: the tag X, not a branch
+
+
+def check_goals(p, steps):
+  """The goals to store from the request *p*: {goal: {step: {layer: {var: value}}}},
+  each naming steps of *steps*; empty layers and steps dropped. A value refs/tags/X
+  only for `release`."""
+  if p is None:
+    return {}
+  if not isinstance(p, dict) or len(p) > MAX_GOALS:
+    raise Invalid("goals: up to %d named goals" % MAX_GOALS)
+  names, out = {st["name"] for st in steps}, {}
+  for goal, per in sorted(p.items()):
+    if not isinstance(goal, str) or not _STEP.fullmatch(goal):
+      raise Invalid("goals: %r: a name of 1-64 letters, digits and ._-" % (goal,))
+    if not isinstance(per, dict) or set(per) - names:
+      raise Invalid("goal %s: an object of this version's steps (%s)" % (goal, ", ".join(sorted(set(per) - names))
+                                                                        if isinstance(per, dict) else "not one"))
+    g = {}
+    for step, layers in sorted(per.items()):
+      if not isinstance(layers, dict) or set(layers) - set(LAYERS):
+        raise Invalid("goal %s, step %s: its variables by %s" % (goal, step, ", ".join(LAYERS)))
+      for layer, sv in layers.items():
+        if not isinstance(sv, dict) or len(sv) > 32 or not all(
+                isinstance(k, str) and jobs.SET_KEY.fullmatch(k) and isinstance(v, str) and jobs.SET_VALUE.fullmatch(v)
+                for k, v in sv.items()):
+          raise Invalid("goal %s, step %s, %s: up to 32 variables, name=value without spaces" % (goal, step, layer))
+        for k, v in sv.items():
+          if v.startswith(TAG) and (k != "release" or not _STEP.fullmatch(v[len(TAG):])):
+            raise Invalid("goal %s, step %s, %s: %s=%s: refs/tags/<tag> is for release only" % (goal, step, layer, k, v))
+      kept = {layer: dict(sorted(layers[layer].items())) for layer in LAYERS if layers.get(layer)}
+      if kept:
+        g[step] = kept
+    out[goal] = g
+  return out
+
+
+def goal_set(version, goal, step, mode):
+  """The variables goal *goal* of *version* sets for *step* in a run of stage *mode*:
+  its every-stage layer, then its *mode* layer ({} without a goal)."""
+  layers = (version.get("goals") or {}).get(goal, {}).get(step, {}) if goal else {}
+  return dict(layers.get("all", {}), **layers.get(mode, {}))
+
+
+def content_sha256(steps, goals=None):
+  """A version's hash: its steps, and its goals when it has some (an older version's stays)."""
+  text = json.dumps({"steps": steps, "goals": goals} if goals else steps, sort_keys=True, separators=(",", ":"))
   return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -171,7 +218,7 @@ def version(conn, cid, n=None):
   if n is not None:
     q, args = q + " AND version = ?", args + [int(n)]
   r = conn.execute(q + " ORDER BY version DESC LIMIT 1", args).fetchone()
-  return dict(r, steps=json.loads(r["steps"])) if r else None
+  return dict(r, steps=json.loads(r["steps"]), goals=json.loads(r["goals"] or "{}")) if r else None
 
 
 def versions(conn, cid):
@@ -185,21 +232,23 @@ def listing(conn):
           conn.execute("SELECT id FROM chains WHERE deleted_ms = 0 ORDER BY name COLLATE NOCASE, id")]
 
 
-def _add_version(conn, cid, n, steps, user):
-  conn.execute("INSERT INTO chain_versions (chain_id, version, steps, content_sha256, created_by,"
-               " created_ms) VALUES (?, ?, ?, ?, ?, ?)",
-               (cid, n, json.dumps(steps), content_sha256(steps), user, db.now_ms()))
+def _add_version(conn, cid, n, steps, user, goals=None):
+  conn.execute("INSERT INTO chain_versions (chain_id, version, steps, goals, content_sha256, created_by,"
+               " created_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
+               (cid, n, json.dumps(steps), json.dumps(goals or {}), content_sha256(steps, goals), user, db.now_ms()))
   events.append(conn, "chain.version_saved", "chain:%d" % cid, events.Actor("person", user),
-                {"version": n, "steps": steps, "for_communities": communities(conn, steps)})
+                dict({"version": n, "steps": steps, "for_communities": communities(conn, steps)},
+                     **({"goals": goals} if goals else {})))
 
 
-def create(conn, name, p, user):
-  """A new chain with the steps of the request *p* as its version 1, each step's
-  community job copied as the chain's own (jobs.copy_into)."""
+def create(conn, name, p, user, goals=None):
+  """A new chain with the steps of the request *p* (and its *goals*) as its version 1,
+  each step's community job copied as the chain's own (jobs.copy_into)."""
   if not isinstance(name, str) or not _NAME.fullmatch(name):
     raise Invalid("name: 1-100 letters, digits, spaces and ._+()-, not ending in a space")
   with db.transaction(conn):              # checked here: a job may change meanwhile
     steps = check(conn, p)
+    goals = check_goals(goals, steps)
     if conn.execute("SELECT 1 FROM chains WHERE name = ? COLLATE NOCASE AND deleted_ms = 0",
                     (name,)).fetchone():
       raise Invalid("name: there is a workflow %r already" % name)
@@ -212,14 +261,15 @@ def create(conn, name, p, user):
       if st["job"] not in copies:
         copies[st["job"]] = jobs.copy_into(conn, cid, jobs.get(conn, st["job"]), user)
       st["job"] = copies[st["job"]]
-    _add_version(conn, cid, 1, steps, user)
+    _add_version(conn, cid, 1, steps, user, goals)
   return get(conn, cid)
 
 
-def save(conn, cid, p, user, based_on, only=None):
-  """Add the steps of the request *p* as the chain's next version; Conflict when
-  *based_on* is no longer its latest, Invalid when unchanged or (*only*: a community's
-  admin saves it) when it builds jobs of another community. None: no chain."""
+def save(conn, cid, p, user, based_on, only=None, goals=None):
+  """Add the steps of the request *p* and its *goals* (None: the latest's) as the chain's
+  next version; Conflict when *based_on* is no longer its latest, Invalid when unchanged
+  or (*only*: a community's admin saves it) when it builds jobs of another community.
+  None: no chain."""
   if isinstance(based_on, bool) or not isinstance(based_on, int):
     raise Invalid("based_on: the version the change is made to")
   with db.transaction(conn):
@@ -231,9 +281,13 @@ def save(conn, cid, p, user, based_on, only=None):
     latest = ch["latest"]
     if based_on != latest["version"]:
       raise Conflict("a version %d was saved since version %d" % (latest["version"], based_on))
-    if content_sha256(steps) == latest["content_sha256"]:
-      raise Invalid("steps: the same as version %d" % latest["version"])
-    _add_version(conn, ch["id"], latest["version"] + 1, steps, user)
+    if goals is None:                            # kept, but for the steps no longer there
+      names = {st["name"] for st in steps}
+      goals = {g: {k: x for k, x in per.items() if k in names} for g, per in latest["goals"].items()}
+    goals = check_goals(goals, steps)
+    if content_sha256(steps, goals) == latest["content_sha256"]:
+      raise Invalid("steps and goals: the same as version %d" % latest["version"])
+    _add_version(conn, ch["id"], latest["version"] + 1, steps, user, goals)
   return get(conn, cid)
 
 

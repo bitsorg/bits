@@ -167,6 +167,34 @@ class ChainsTest(unittest.TestCase):
       with self.assertRaises(chains.Invalid, msg=bad):
         chains.check(self.conn, [dict(steps[0], stages=bad)] + steps[1:])
 
+  def test_goals(self):
+    steps = self._steps()
+    g = {"LCG_110c": {"lcg": {"all": {"release": "LCG_110c"}, "release": {"release": "refs/tags/LCG_110d"}},
+                      "k4h": {"test": {}}}}
+    ch = chains.create(self.conn, "G", steps, "carol", goals=g)
+    v = ch["latest"]
+    self.assertEqual(v["goals"], {"LCG_110c": {"lcg": {"all": {"release": "LCG_110c"},
+                                                       "release": {"release": "refs/tags/LCG_110d"}}}})  # empty dropped
+    self.assertEqual(chains.goal_set(v, "LCG_110c", "lcg", "development"), {"release": "LCG_110c"})
+    self.assertEqual(chains.goal_set(v, "LCG_110c", "lcg", "release"), {"release": "refs/tags/LCG_110d"})
+    self.assertEqual(chains.goal_set(v, "LCG_110c", "k4h", "release"), {})
+    self.assertEqual(chains.goal_set(v, "", "lcg", "release"), {})
+    self.assertNotEqual(v["content_sha256"], chains.content_sha256(v["steps"]))   # goals count
+    own_steps = [dict(st) for st in v["steps"]]
+    with self.assertRaisesRegex(chains.Invalid, "the same as version 1"):
+      chains.save(self.conn, ch["id"], own_steps, "dave", based_on=1)          # goals kept: unchanged
+    v2 = chains.save(self.conn, ch["id"], own_steps, "dave", based_on=1, goals={})["latest"]
+    self.assertEqual((v2["version"], v2["goals"], v2["content_sha256"]), (2, {}, chains.content_sha256(v2["steps"])))
+    g3 = {"LCG_110c": dict(g["LCG_110c"], ship={"all": {"x": "1"}})}
+    v3 = chains.save(self.conn, ch["id"], own_steps, "dave", based_on=2, goals=g3)["latest"]
+    v4 = chains.save(self.conn, ch["id"], own_steps[:2], "dave", based_on=3)["latest"]   # ship gone: its entry too
+    self.assertEqual((set(v3["goals"]["LCG_110c"]), set(v4["goals"]["LCG_110c"])), ({"lcg", "ship"}, {"lcg"}))
+    for bad in ({"x y": {}}, {"G": {"nope": {}}}, {"G": {"lcg": {"nightly": {}}}}, {"G": {"lcg": {"all": {"a": "b c"}}}},
+                {"G": {"lcg": {"all": {"lcg_branch": "refs/tags/x"}}}}, {"G": {"lcg": {"all": {"release": "refs/tags/"}}}},
+                [], {"G%d" % i: {} for i in range(17)}):
+      with self.assertRaises(chains.Invalid, msg=bad):
+        chains.check_goals(bad, steps)
+
   def test_names_listing_and_delete(self):
     steps = self._steps()
     a = chains.create(self.conn, "A", steps, "carol")

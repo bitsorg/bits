@@ -165,15 +165,22 @@ class ChainsApiTest(unittest.TestCase):
     self.assertEqual(self._do("PUT", u, {"steps": self._own(ch["id"], self.steps), "based_on": 1}).status_code, 409)
     self.assertEqual(self._do("PUT", u, {"steps": [], "based_on": 2}).status_code, 400)
     got = self._ok("GET", u)
-    self.assertEqual(([v["version"] for v in got["versions"]], got["for_communities"]), ([2, 1], ["lcg"]))
+    self.assertEqual(([v["version"] for v in got["versions"]], got["for_communities"]), ([2, 1], ["lcg"]))  # before goals
     self.assertEqual(self._ok("GET", u + "/versions/1")["steps"][1]["name"], "k4h")
-    self.assertEqual(self._do("GET", u + "/versions/3").status_code, 404)
+    g = {"LCG_110c": {"lcg": {"all": {"release": "LCG_110c"}, "release": {"release": "refs/tags/LCG_110d"}}}}
+    v3 = self._ok("PUT", u, {"steps": self._own(ch["id"], self.steps[:1]), "based_on": 2, "goals": g})["latest"]
+    self.assertEqual((v3["version"], v3["goals"]), (3, g))
+    self.assertEqual(self._ok("GET", u + "/versions/3")["goals"], g)
+    self.assertIn("for release only", self._do("PUT", u, {"steps": self._own(ch["id"], self.steps[:1]), "based_on": 3,
+                                                          "goals": {"G": {"lcg": {"all": {"x": "refs/tags/y"}}}}}).text)
+    self.assertEqual(self._do("GET", u + "/versions/4").status_code, 404)
     self.assertEqual([c["id"] for c in self._ok("GET", "/ops/chains")["chains"]], [ch["id"]])
     kinds = [e["kind"] for e in self._ok("GET", "/ops/events?subject=chain:%d" % ch["id"])["events"]]
     self.assertEqual(kinds, ["chain.created", "chain.job_copied", "chain.job_copied", "chain.version_saved",
-                             "chain.version_saved"])
+                             "chain.version_saved", "chain.version_saved"])
     last = self._ok("GET", "/ops/events?subject=chain:%d&limit=2&newest=1" % ch["id"])["events"]
-    self.assertEqual([e["payload"]["version"] for e in last], [1, 2])                # the last two, in order
+    self.assertEqual([e["payload"]["version"] for e in last], [2, 3])                # the last two, in order
+    self.assertEqual(last[1]["payload"]["goals"], g)
     self.assertEqual(self._ok("DELETE", u), {"deleted": ch["id"]})
     for path in (u, u + "/runs", u + "/versions/1"):
       self.assertEqual(self._do("GET", path).status_code, 404, path)

@@ -106,12 +106,12 @@
                                        may_change. A chain is read by an admin of a community
                                        whose job it builds, changed by an overall admin or, its
                                        jobs all of one community, by that community's admins)
-    POST /ops/chains                   {name, steps[]} (chains.check): version 1, each step's
+    POST /ops/chains                   {name, steps[], goals?} (chains.check): version 1, each step's
                                        community job copied as the chain's own
     GET  /ops/chains/{id}              one, with its versions and its jobs (each with what
                                        changed in the job it was copied from, `template`)
     GET  /ops/chains/{id}/versions/{n}  one version, its steps ({name, job, cells, after, stages?})
-    PUT  /ops/chains/{id}              {steps[], based_on}: its next version, of its own jobs
+    PUT  /ops/chains/{id}              {steps[], based_on, goals?}: its next version, of its own jobs
     DELETE /ops/chains/{id}
     POST /ops/chains/{id}/jobs         {from}: a community's job copied as its own
     PUT  /ops/chains/{id}/jobs/{job}   as PUT /ops/jobs/{id}; DELETE: unless its latest version
@@ -2105,7 +2105,7 @@ async def create_chain(request: Request):
   p = await _body(request)
   steps = p.get("steps") if isinstance(p.get("steps"), list) else []
   await _community_maker(data, [st.get("job") for st in steps if isinstance(st, dict)])
-  out = await _chain_call(_shown(chains.create, _tz()), p.get("name"), p.get("steps"), data["user"])
+  out = await _chain_call(_shown(chains.create, _tz()), p.get("name"), p.get("steps"), data["user"], p.get("goals"))
   audit.record("chain_created", user=data["user"], chain=out["id"])
   return out
 
@@ -2133,7 +2133,8 @@ async def get_chain_version(cid: int, n: int, request: Request):
 async def save_chain(cid: int, request: Request):
   data, only = await _chain_access(request, cid, 1)
   p = await _body(request)
-  out = await _chain_call(_shown(chains.save, _tz()), cid, p.get("steps"), data["user"], p.get("based_on"), only)
+  out = await _chain_call(_shown(chains.save, _tz()), cid, p.get("steps"), data["user"], p.get("based_on"), only,
+                          p.get("goals"))
   audit.record("chain_saved", user=data["user"], chain=cid, version=out["latest"]["version"])
   return out
 
