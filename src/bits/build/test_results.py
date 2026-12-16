@@ -179,14 +179,25 @@ def report_all(work_dir, specs, packages, run_id, sync=None, architecture=""):
     return None
 
 
+def _run_start(run_id):
+  """When run *run_id* ("<seconds>-<pid>", as bits makes it) started, or None."""
+  try:
+    return int(run_id.split("-", 1)[0])
+  except (AttributeError, ValueError):
+    return None
+
+
 def mark_untested(work_dir, spec, run_id):
   """A package built with tests whose recipe left no result of this run (it does
   not use bits-recipe-tools' TestRecipe): it has none, as a result of this run, so
   it is kept as such and not tested again for nothing. True when marked."""
   test_dir = os.path.join(work_dir, "TESTS", spec["package"])
+  result, start = os.path.join(test_dir, "result.json"), _run_start(run_id)
   try:
     if summarize(test_dir, run_id)["state"] != "not_run":
       return False
+    if start is not None and os.path.exists(result) and os.path.getmtime(result) >= start:
+      return False                                       # another run's of the same work dir, meanwhile
     shutil.rmtree(test_dir, ignore_errors=True)          # an earlier run's, if any
     os.makedirs(test_dir)
     with open(os.path.join(test_dir, "result.json"), "w") as fh:

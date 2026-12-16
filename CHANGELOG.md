@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits build --run-tests`: a package's test result written by another build sharing the work directory while this one ran is no longer replaced by "no tests" (and that kept in the store for good); only an earlier run's is.
 - **[Fix]** Orchestrator: a build's `bits-tests.json` nested too deep to read is taken as none; it stopped the phases step on every pass, and the pipelines after it were not recorded.
 - **[Fix]** Orchestrator: a test stage's tests log gives at most 100 failed packages (one each, its last section), and only a header with a package name and version of up to 128 characters starts one: 3,000 headers made 3,000 failures and issues, and a very long name kept the pipeline's failures from being recorded.
 - **[Fix]** Orchestrator: audit recovery takes no event larger than the database writes (64 KB), and the worker takes back unattended only its own events with no cause, none seeing a pipeline the database already has: the outside copy's token could add events of any size to a build's page.

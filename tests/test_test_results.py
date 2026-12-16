@@ -9,6 +9,7 @@ import os
 import shutil
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -153,6 +154,12 @@ class TestResults(unittest.TestCase):
     write(d, 2)                                                    # TestRecipe's: kept
     self.assertFalse(mark_untested(self.tmp, SPEC, "r1"))
     self.assertEqual(summarize(d, "r1")["state"], "failed")
+    now = "%d-1" % (time.time() - 10)                              # as bits names a run
+    write(d, 1, run="%d-2" % time.time())                          # a run sharing the work dir, meanwhile
+    self.assertFalse(mark_untested(self.tmp, SPEC, now))
+    self.assertEqual(summarize(d, now)["state"], "not_run")
+    os.utime(os.path.join(d, "result.json"), (time.time() - 60,) * 2)   # one before this run: replaced
+    self.assertTrue(mark_untested(self.tmp, SPEC, now))
     if os.geteuid() == 0:                                          # root writes anyway
       return
     os.chmod(os.path.join(self.tmp, "TESTS"), 0o500)              # never raises
