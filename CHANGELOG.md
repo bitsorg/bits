@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** A defaults file without the `---` line after its header stops `bits build` with that error ("no '---' front-matter terminator line"), not a Python traceback; a recipe whose `from:` base lacks it says so too.
 - **[Fix]** `bits build --run-tests`: a package's test results kept in the store are read only when they unpack to no more than a build keeps, in at most 8 members: a small object of many empty members, or of a long header, took hundreds of MB or more (and up to 8 are read at once).
 - **[Fix]** `bits build --retest --only-deps` tests none of the packages named, as its help says: it ran their recipes again for their tests, building them.
 - **[Fix]** `bits build --run-tests` / `--retest`: bits writes a package's `summary.json` and a failed retest's `result.json` in `TESTS/<pkg>` by a rename, so a link the (confined) recipe left there is replaced, not followed: it could make bits overwrite any file the user can write.
