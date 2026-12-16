@@ -69,7 +69,7 @@ def tests_of(text):
               for p in packages if p.get("state") == "failed"][:MAX_FAILED]
     return {"state": "failed" if s.get("state") == "failed" else "passed", "counts": counts,
             "reused": sum(bool(p.get("reused")) for p in packages), "failed": failed}
-  except (TypeError, ValueError, KeyError, AttributeError):
+  except (TypeError, ValueError, KeyError, AttributeError, RecursionError):   # nested too deep for json
     return None
 
 

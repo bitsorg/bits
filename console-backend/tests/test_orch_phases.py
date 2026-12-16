@@ -148,6 +148,7 @@ class StepTest(unittest.TestCase):
             {"package": "x" * 999, "state": "failed", "failed_tests": "abc"}]}))
         self.assertEqual((len(long["failed"][0]["package"]), long["failed"][0]["failed_tests"]),
                          (phases.MAX_NAME, []))                    # names capped; not a list: none
+        self.assertIsNone(phases.tests_of('{"packages": %s}' % ("[" * 100000 + "]" * 100000)))  # too deep
 
     def test_the_host_is_the_build_host_it_was_pinned_to(self):
         self._pipeline(100, [_job(7)])
