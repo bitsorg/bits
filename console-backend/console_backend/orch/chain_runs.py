@@ -783,9 +783,15 @@ def watched(conn, reader, ref, now=None, every_s=120, get_head=None, get_tag=Non
   return started
 
 
-def _not_run(conn, rid, rows, why, now, state=NOT_RUN):
+def _seen(run):
+  """What fire() decided a run's steps by: its stage and overwrite."""
+  return run["mode"], run["overwrite"]
+
+
+def _not_run(conn, rid, rows, why, now, seen, state=NOT_RUN):
   with db.transaction(conn):
-    if not conn.execute("SELECT 1 FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone():
+    run = conn.execute("SELECT * FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone()
+    if run is None or _seen(run) != seen:            # changed meanwhile: the next pass decides
       return
     for r in rows:
       conn.execute("UPDATE chain_run_steps SET state = ?, reason = ?, updated_ms = ? WHERE id = ?"
@@ -804,12 +810,12 @@ def fire(conn, reader, ref, tz, now=None):
     for name, rows in _ready(conn, run, steps, now).items():
       if not chains.runs_in(steps[name], run["mode"]):
         _not_run(conn, run["id"], rows, "runs in %s, not %s" % (", ".join(steps[name]["stages"]), run["mode"]),
-                 now, SKIPPED)
+                 now, _seen(run), SKIPPED)
         continue
       rows.sort(key=longest)
       s = jobs.get(conn, steps[name]["job"])
       if s is None:
-        _not_run(conn, run["id"], rows, "its job is gone", now)
+        _not_run(conn, run["id"], rows, "its job is gone", now, _seen(run))
         continue
       # A cell where a chain build of this job still runs waits for it.
       rows = [r for r in rows if not nightlies.still_open(conn, s["id"], (r["platform"], r["variant"]), "chain")]
@@ -824,7 +830,8 @@ def fire(conn, reader, ref, tz, now=None):
           log.warning("chain run %s: the console's configuration: %s", run["id"], e)
           unread.add(s["community_dir"])
           continue
-      fired += _fire(conn, run["id"], name, rows, s["id"], s["revision"], cfgs[s["community_dir"]], ref, tz, now)
+      fired += _fire(conn, run["id"], name, rows, s["id"], s["revision"], cfgs[s["community_dir"]], ref, tz, now,
+                     _seen(run))
   if unread:
     raise RuntimeError("the console's configuration could not be read for %s" % ", ".join(sorted(unread)))
   return fired
@@ -863,11 +870,11 @@ def _host_above(conn, cells, after, platform, variant):
   return best["host"] if best else ""
 
 
-def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
+def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now, seen):
   with db.transaction(conn):
     run = conn.execute("SELECT * FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone()
     s = jobs.get(conn, sid)
-    if run is None or s is None or s["revision"] != revision:
+    if run is None or _seen(run) != seen or s is None or s["revision"] != revision:
       return 0                                       # changed while the configuration was read
     v = chains.version(conn, run["chain_id"], run["version"])
     s = _in_run(s, v, run["goal"], name, run["mode"])   # with its goal's variables

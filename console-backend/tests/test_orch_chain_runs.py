@@ -829,6 +829,25 @@ class FireTest(unittest.TestCase):
     self.assertEqual(chain_runs.fire(self.conn, r, "main", UTC, now=NOW), 0)
     self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM schedule_runs").fetchone()[0], 0)
 
+  def test_a_stage_changed_while_the_configuration_is_read_waits(self):
+    run = self._chain(lcg_stages=["development", "test"])          # never released, not checked for it
+    r = self._while_reading("UPDATE chain_runs SET mode = 'release'")
+    self.assertEqual(chain_runs.fire(self.conn, r, "main", UTC, now=NOW), 0)
+    self.assertEqual({x["state"] for x in chain_runs.get(self.conn, run["id"])["steps"]}, {"waiting"})
+    self._fire()                                            # the next pass: as a release, lcg is not run
+    self.assertEqual(self._rows(run)["lcg", "x86_64-el9"],
+                     ("skipped", "runs in development, test, not release"))
+    self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM schedule_runs").fetchone()[0], 0)
+
+  def test_a_step_is_not_skipped_in_a_stage_it_no_longer_has(self):
+    run = self._chain(lcg_stages=["release"])
+    rows = [r for r in chain_runs.get(self.conn, run["id"])["steps"] if r["step"] == "lcg"]
+    with db.transaction(self.conn):
+      self.conn.execute("UPDATE chain_runs SET mode = 'release'")   # after fire() decided to skip
+    chain_runs._not_run(self.conn, run["id"], rows, "runs in release, not development", NOW,
+                        ("development", 0), chain_runs.SKIPPED)
+    self.assertEqual(self._rows(run)["lcg", "x86_64-el9"], ("waiting", ""))
+
   def test_an_overwrite_release_cannot_go_staged_later(self):
     run = self._chain(mode="release", overwrite=True)
     with db.transaction(self.conn):
