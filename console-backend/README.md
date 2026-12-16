@@ -127,7 +127,8 @@ gives the end (1 MiB, at most 4 MiB) of one of its jobs' log or bits logs, clean
 redacted, to the build's community's admins and developers (and a read token, for
 agents); GitLab must still have the job. `bits-tests.log` is a test-stage build's tests'
 output (failed packages first); the build's `phases.tests` names the failed packages and
-tests, and its failures (`/ops/failures`, source `tests`) carry each one's first error.
+tests, and its failures (`/ops/failures`, source `tests`) carry each one's first error:
+one per package the job log's tests' gate failed (its last line), from that package's section.
 `GET /ops/cvmfs-status` serves, to anyone signed in, what is on CVMFS: the worker's
 cvmfs-status.json as it last wrote it. `GET /ops/monitoring?community=` serves the
 Monitoring tab's snapshot, which bits-console's push-agent writes beside VictoriaMetrics every minute (`BITS_MONITORING_SNAPSHOT`, a path;

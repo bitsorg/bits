@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** Orchestrator: a test stage's failures are those of the packages its job log's tests' gate failed (its last line), each from its section of `bits-tests.log`: a test printing another package's header no longer recorded a failure against it, and a header whose state the redaction took is still one.
 - **[Fix]** bits-console backend: a path whose id is beyond SQLite's integers (2^63 or more) is a 404 on every endpoint, not a server error.
 - **[Fix]** bits-console backend: a workflow step's `stages` holding a list or an object is refused (400), not a server error.
 - **[Fix]** `bits build --run-tests` in a work directory several CI jobs share: a run's start removes only its own job's earlier `TESTS/summary.json` (another job's is that job's to read), and the summary is written by a rename, never seen half written.

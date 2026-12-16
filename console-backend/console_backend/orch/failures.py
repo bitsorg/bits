@@ -47,10 +47,13 @@ GIVE_UP_MS = 24 * 3600 * 1000
 ARTIFACT = "bits-build.log"
 TESTS_ARTIFACT = "bits-tests.log"      # the tests' output a test stage's job keeps (its CI)
 _TESTS_GATE = re.compile(r"\bthe tests of this build: ")   # the gate (its ERROR: is cleaned off)
-# A package's header as the CI writes it (only such a line starts a section).
 MAX_TEST_FAILURES = 100              # packages recorded from one tests log: it is a build's output
 MAX_TEST_NAME = 128                  # a header's package and version, longer: no package's
-_TEST_HEAD = re.compile(r"^==== (\S+) (\S*): (failed|passed)( \(exit -?\d+\))?( \(kept from an earlier build\))? ====$")
+# A package's header as the CI writes it in bits-tests.log (only such a line starts a section),
+# its state perhaps redacted: which failed is the gate's to say.
+_TEST_HEAD = re.compile(r"^==== (\S+) (\S*): (?:failed|passed|<redacted>)( \(exit -?\d+\))?"
+                        r"( \(kept from an earlier build\))? ====$")
+_GATE_FAILED = re.compile(r"\bthe tests of this build: failed: (.+?) (?:—|--) see\b")
 _TEST_ERROR = re.compile(r"(?i)\*\*\*Failed|\bFAILED\b|\berror\b|exception|traceback|segmentation")
 
 # --- redaction ----------------------------------------------------------------
@@ -224,18 +227,25 @@ def parse(lines, before=40):
   return list(found.values())
 
 
-def parse_tests(lines, own="", before=5, after=30, width=400):
-  """[(package, version, excerpt, '')] for each package of a bits-tests.log that failed
-  in this build (a kept failure only for *own*, as the tests' gate counts it): its lines
-  from just before its first error, and ctest's list of the tests that failed; the
-  excerpt's start kept within MAX_EXCERPT, its lines cut at *width*; at most
-  MAX_TEST_FAILURES packages."""
+def gate_failed(lines):
+  """The packages the tests' gate of a job's log failed (its last line: a test cannot
+  write after it), or an empty set."""
+  gate = [ln for ln in lines if _TESTS_GATE.search(ln)]
+  m = _GATE_FAILED.search(gate[-1]) if gate else None
+  return set(m.group(1).split(", ")) if m else set()
+
+
+def parse_tests(lines, failed, before=5, after=30, width=400):
+  """[(package, version, excerpt, '')] for each package of a bits-tests.log the gate
+  *failed* (gate_failed): its lines from just before its first error, and ctest's list of
+  the tests that failed; the excerpt's start kept within MAX_EXCERPT, its lines cut at
+  *width*; at most MAX_TEST_FAILURES packages."""
   sections, cur = {}, None
   for ln in lines:
     m = _TEST_HEAD.match(ln)
     if m:
-      kept, ok = bool(m.group(5)), max(len(m.group(1)), len(m.group(2))) <= MAX_TEST_NAME
-      cur = [m.group(1), m.group(2), []] if ok and m.group(3) == "failed" and (not kept or m.group(1) == own) else None
+      ok = m.group(1) in failed and max(len(m.group(1)), len(m.group(2))) <= MAX_TEST_NAME
+      cur = [m.group(1), m.group(2), []] if ok else None
       if cur and (cur[0] in sections or len(sections) < MAX_TEST_FAILURES):
         sections[cur[0]] = cur             # a package twice: its last section
       else:
@@ -502,10 +512,11 @@ def _failures_of(reader, row, job):
   """[(package, version, excerpt, bits_version, source)] for one failed job."""
   raw = reader.job_log_tail(job["id"], LOG_TAIL) or b""
   lines = clean(raw)
-  if any(_TESTS_GATE.search(ln) for ln in lines[-200:]):     # its tests failed: their output says why
+  failed = gate_failed(lines[-200:])
+  if failed:                                                 # its tests failed: their output says why
     try:
       art = reader.job_artifact_tail(job["id"], TESTS_ARTIFACT, LOG_TAIL) or b""
-      tests = parse_tests(redacted_tail(art, len(art) >= LOG_TAIL), own=row["package"])
+      tests = parse_tests(redacted_tail(art, len(art) >= LOG_TAIL), failed)
     except Exception as exc:          # the log is still something
       log.warning("artifact %s of job %s: %s", TESTS_ARTIFACT, job["id"], exc)
       tests = []
