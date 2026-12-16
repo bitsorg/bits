@@ -298,6 +298,41 @@ class CollectTest(_DB):
         (f,) = failures.list_failures(self.conn)
         self.assertEqual(f["source"], "log")
 
+    def test_a_test_stage_failure_is_its_tests_output(self):
+        jid = self._fail(1, "Tests: 1 passed, 2 failed\n  FairRoot FAILED (exit 8)\n"
+                            "ERROR: the tests of this build: failed: FairRoot, FairShip — see bits-tests.log\n")
+        self.gl.artifacts[jid] = (
+            "==== FairRoot v19.0.1: failed (exit 8) ====\n(... its first 9 lines left out)\n"
+            "Test #12: ex_sim_tutorial1 ....***Failed  3.1 sec\nG4Exception: G4ENSDFSTATEDATA is not set\n"
+            "The following tests FAILED:\n\t 12 - ex_sim_tutorial1 (Failed)\n\n"
+            "==== FairShip 26.09: failed (exit 8) ====\nRNtupleIO: error: cannot open file\n\n"
+            "==== FairLogger v2.3.2: passed ====\nall good\n")
+        self._pass()
+        got = sorted((f["package"], f["version"], f["source"]) for f in failures.list_failures(self.conn))
+        self.assertEqual(got, [("FairRoot", "v19.0.1", "tests"), ("FairShip", "26.09", "tests")])
+        root = [f for f in failures.list_failures(self.conn) if f["package"] == "FairRoot"][0]
+        self.assertIn("G4ENSDFSTATEDATA is not set", root["excerpt"])
+        self.assertIn("The following tests FAILED", root["excerpt"])
+        self.assertIn(("artifact", jid, "bits-tests.log"), self.gl.calls)
+
+    def test_a_tests_log_s_sections(self):
+        lines = ["==== dep 1: failed (exit 8) (kept from an earlier build) ====", "dep: error kept",
+                 "==== FairShip 26.09: failed (exit 8) ====", "start", "==== FAILURES ====",
+                 "E   AssertionError: boom " + "x" * 900, "==== ok 2: passed ====", "fine"]
+        got = failures.parse_tests(lines, own="FairShip")
+        self.assertEqual([(p, v) for p, v, _e, _b in got], [("FairShip", "26.09")])   # a kept dep's: its own step's
+        ex = got[0][2]
+        self.assertIn("AssertionError: boom", ex)                     # its own ==== line is not a header
+        self.assertTrue(ex.endswith(" ..."))                          # a long line cut
+        self.assertEqual([p for p, *_ in failures.parse_tests(lines, own="dep")], ["dep", "FairShip"])
+
+    def test_a_test_stage_failure_without_its_tests_output_is_the_log(self):
+        self._fail(1, "ERROR: the tests of this build: no summary of its tests\n")
+        self._pass()
+        (f,) = failures.list_failures(self.conn)
+        self.assertEqual(f["source"], "log")
+        self.assertIn("no summary of its tests", f["excerpt"])
+
     def test_an_empty_log_is_source_none(self):
         self._fail(1, "")
         self._pass()

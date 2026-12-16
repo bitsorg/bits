@@ -621,7 +621,7 @@ async def get_build(pipeline: int, request: Request):
   return JSONResponse((await _with_progress([b]))[0], headers={"Cache-Control": "no-store"})
 
 
-LOG_FILES = ("trace", "bits-build.log", "bits-publish.log")
+LOG_FILES = ("trace", "bits-build.log", "bits-publish.log", "bits-tests.log")
 LOG_BYTES, LOG_BYTES_MAX = 1 << 20, 4 << 20
 
 
@@ -629,7 +629,8 @@ LOG_BYTES, LOG_BYTES_MAX = 1 << 20, 4 << 20
 async def get_job_log(pipeline: int, job_id: int, request: Request, file: str = "trace",
                       size: int = Query(LOG_BYTES, alias="bytes")):
   """The end of one of the build's jobs' log, or of a bits log it kept
-  (bits-build.log, bits-publish.log), cleaned and redacted, as text: for the
+  (bits-build.log, bits-publish.log, bits-tests.log: its tests' output), cleaned and
+  redacted, as text: for the
   admins and developers of the build's community (a read token: of its communities)."""
   data = await _caller(request)
   if file not in LOG_FILES:

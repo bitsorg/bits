@@ -153,6 +153,9 @@ class JobLogTest(_Tokens):
         r = self._get("carol", "/ops/builds/2/jobs/20/log?file=bits-publish.log")
         self.assertEqual(r.status_code, 404)
         self.assertIn("has no bits-publish.log (not written", r.text)
+        r = self._get("carol", "/ops/builds/1/jobs/10/log?file=bits-tests.log")   # a test stage's tests' output
+        self.assertEqual((r.status_code, "building arrow" in r.text, "hunter2" in r.text), (200, True, False))
+        self.assertEqual(self._get("dave", "/ops/builds/1/jobs/10/log?file=bits-tests.log").status_code, 403)
         self.gl.logs.pop(20, None)
         r = self._get("carol", "/ops/builds/2/jobs/20/log")
         self.assertEqual(r.status_code, 404)

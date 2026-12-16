@@ -7,7 +7,9 @@ collect - for each failed build pipeline not collected yet, each of its failed
           jobs (latest attempt): the end of its log (or of its bits-build.log
           artifact, when GitLab cut the log at its size limit) is parsed for
           bits' "BUILD FAILED: <pkg>@<version>" blocks and their "Error excerpt"
-          (one failure per failed package); without one, the job's last lines
+          (one failure per failed package); a test stage's gate failure, each
+          failed package's tests from its bits-tests.log artifact (source tests);
+          without one, the job's last lines
           and GitLab's failure reason are the excerpt. The excerpt is redacted
           before anything is stored.
 issue   - the fingerprint of a failure is its package and its error lines with
@@ -43,6 +45,11 @@ BACKFILL_PER_PASS = 20
 RETRY_MS = 10 * 60 * 1000
 GIVE_UP_MS = 24 * 3600 * 1000
 ARTIFACT = "bits-build.log"
+TESTS_ARTIFACT = "bits-tests.log"      # the tests' output a test stage's job keeps (its CI)
+_TESTS_GATE = re.compile(r"\bthe tests of this build: ")   # the gate (its ERROR: is cleaned off)
+# A package's header as the CI writes it (only such a line starts a section).
+_TEST_HEAD = re.compile(r"^==== (\S+) (\S*): (failed|passed)( \(exit -?\d+\))?( \(kept from an earlier build\))? ====$")
+_TEST_ERROR = re.compile(r"(?i)\*\*\*Failed|\bFAILED\b|\berror\b|exception|traceback|segmentation")
 
 # --- redaction ----------------------------------------------------------------
 # Every pattern is linear in the text's length (FL1): a log line is anyone's text.
@@ -213,6 +220,33 @@ def parse(lines, before=40):
     # A package reported twice (the run summary repeats it): the last one wins.
     found[m.group(1)] = (m.group(1), m.group(2), excerpt, bits_version)
   return list(found.values())
+
+
+def parse_tests(lines, own="", before=5, after=30, width=400):
+  """[(package, version, excerpt, '')] for each package of a bits-tests.log that failed
+  in this build (a kept failure only for *own*, as the tests' gate counts it): its lines
+  from just before its first error, and ctest's list of the tests that failed; the
+  excerpt's start kept within MAX_EXCERPT, its lines cut at *width*."""
+  sections, cur = [], None
+  for ln in lines:
+    m = _TEST_HEAD.match(ln)
+    if m:
+      kept = bool(m.group(5))
+      cur = [m.group(1), m.group(2), []] if m.group(3) == "failed" and (not kept or m.group(1) == own) else None
+      if cur:
+        sections.append(cur)
+    elif cur is not None:
+      cur[2].append(ln)
+  out = []
+  for pkg, ver, body in sections:
+    i = next((k for k, ln in enumerate(body) if _TEST_ERROR.search(ln)), None)
+    ex = body[max(0, i - before):i + after] if i is not None else body[-after:]
+    j = next((k for k, ln in enumerate(body) if "The following tests FAILED" in ln), None)
+    if j is not None and (i is None or j >= i + after):
+      ex = ex + ["..."] + body[j:j + 30]
+    text = "\n".join(ln if len(ln) <= width else ln[:width] + " ..." for ln in ex)
+    out.append((pkg, ver, text[:MAX_EXCERPT], ""))
+  return out
 
 
 def last_lines(lines, n=40):
@@ -463,6 +497,15 @@ def _failures_of(reader, row, job):
   """[(package, version, excerpt, bits_version, source)] for one failed job."""
   raw = reader.job_log_tail(job["id"], LOG_TAIL) or b""
   lines = clean(raw)
+  if any(_TESTS_GATE.search(ln) for ln in lines[-200:]):     # its tests failed: their output says why
+    try:
+      art = reader.job_artifact_tail(job["id"], TESTS_ARTIFACT, LOG_TAIL) or b""
+      tests = parse_tests(redacted_tail(art, len(art) >= LOG_TAIL), own=row["package"])
+    except Exception as exc:          # the log is still something
+      log.warning("artifact %s of job %s: %s", TESTS_ARTIFACT, job["id"], exc)
+      tests = []
+    if tests:
+      return [(pkg, ver, ex, "", "tests") for pkg, ver, ex, _b in tests]
   source = "log"
   found = parse(lines)
   truncated = any(_TRUNCATED in ln for ln in lines[-50:])
