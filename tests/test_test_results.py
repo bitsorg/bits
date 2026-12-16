@@ -122,6 +122,14 @@ class TestResults(unittest.TestCase):
     forget_summary(self.tmp)
     self.assertFalse(os.path.exists(os.path.join(self.tmp, "TESTS", "summary.json")))
     forget_summary(self.tmp)                                             # none: fine
+    with mock.patch.dict(os.environ, {"BITS_JOB_ID": "4711"}):
+      report_all(self.tmp, specs, ["zlib"], "r1")
+    with mock.patch.dict(os.environ, {"BITS_JOB_ID": "4712"}):
+      forget_summary(self.tmp)                                           # another job's: kept
+    self.assertTrue(os.path.exists(os.path.join(self.tmp, "TESTS", "summary.json")))
+    with mock.patch.dict(os.environ, {"BITS_JOB_ID": "4711"}):
+      forget_summary(self.tmp)                                           # its own
+    self.assertFalse(os.path.exists(os.path.join(self.tmp, "TESTS", "summary.json")))
 
   def test_a_package_s_results_are_kept_by_its_hash(self):
     class Store:

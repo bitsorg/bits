@@ -114,9 +114,18 @@ def report_tests(work_dir, spec, run_id, quiet=False):
 
 
 def forget_summary(work_dir):
-  """Remove the run's summary of an earlier run, so that one that dies leaves none."""
+  """Remove the run's summary of an earlier run of this job (BITS_JOB_ID), so that one
+  that dies leaves none; another job's, of the same work dir, is that job's (CI reads it)."""
+  path = os.path.join(work_dir, "TESTS", "summary.json")
   try:
-    os.remove(os.path.join(work_dir, "TESTS", "summary.json"))
+    with open(path) as fh:
+      job = json.load(fh).get("job", "")
+  except (OSError, ValueError, AttributeError, RecursionError):
+    job = ""
+  if job and job != os.environ.get("BITS_JOB_ID", ""):
+    return
+  try:
+    os.remove(path)
   except FileNotFoundError:
     pass
   except OSError as exc:
