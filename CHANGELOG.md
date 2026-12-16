@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** `bits rpm --remote-store URL`: the run-time dependencies not installed in the work directory are fetched from the store, as `bits build` reads it, and unpacked in a temporary directory, so RPMs of a build can be made on another machine than the one that built it (a CI job after the build).
 - **[Feature]** bits-console backend: a test-stage build's tests' output: `GET /ops/builds/{pipeline}/jobs/{job}/log?file=bits-tests.log` (the CI job keeps it; same access and redaction as `bits-build.log`), and a failure of its tests' gate is recorded per failed package from it (`/ops/failures`, source `tests`, the excerpt from each one's first error), for the console and for agents with a read token.
 - **[Change]** bits-console backend: in a workflow release, a step whose job neither certifies nor publishes (a test package's) is built and tested only: no approval, nothing published, its tests gating what follows; it still builds from the release's `release=refs/tags/…`, so it tests the released stack. It made the release refuse to start.
 - **[Feature]** bits-console backend: a workflow's **goals** (migration 57), versioned with its steps: per step, its job's `--set` variables for every stage and per stage. A run, Run again and a schedule choose one (`goal`); each step is built, recorded and approved as its goal sets it (`GET /ops/chains/{cid}` shows each job's content and approval per goal; `POST /approvals/standing/request` takes `goal`).
