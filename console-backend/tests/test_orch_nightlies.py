@@ -221,6 +221,19 @@ class StepTest(_Nights):
         self.assertEqual({r[3:] for r in self._runs()[2:]},
                          {("not_run", "communities/LCG/ui-config.yaml is not in the console project")})
 
+    def test_a_night_whose_arguments_cannot_be_built_is_not_run_and_others_fire(self):
+        bad = self._schedule(_ms(2026, 10, 27, 12, 0))
+        with db.transaction(self.conn):                   # saved before the check
+            self.conn.execute("UPDATE jobs SET extra_build_args = '--insecure' WHERE id = ?", (bad["id"],))
+        self._schedule(_ms(2026, 10, 27, 12, 0), name="ROOT other")
+        nl.step(self.conn, self.reader, "main", UTC, now=_ms(2026, 10, 28, 2, 1))
+        runs = {(r["job_id"], r["platform"]): (r["state"], r["reason"])
+                for r in self.conn.execute("SELECT * FROM schedule_runs")}
+        self.assertEqual(len(runs), 4)
+        self.assertEqual(runs[bad["id"], "x86_64-el9"][0], "not_run")
+        self.assertIn("--insecure", runs[bad["id"], "x86_64-el9"][1])
+        self.assertEqual({v[0] for k, v in runs.items() if k[0] != bad["id"]}, {"queued"})
+
     def test_gitlab_unreadable_leaves_the_night_for_the_next_pass_and_others_fire(self):
         from console_backend import forge_ops
         a = self._schedule(_ms(2026, 10, 27, 12, 0), platforms=["x86_64-el9"])

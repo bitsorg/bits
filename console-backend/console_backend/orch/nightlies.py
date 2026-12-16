@@ -257,6 +257,9 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
     s = dict(s, certify=False, cvmfs=False)
   run = lambda c, attempt, state, reason="", entry=None: _run(  # noqa: E731
       conn, s, night, c, attempt, state, reason, entry, now, fired_by, commits, trigger, schedule_id)
+  # A workflow's test and release stages: each step's package is tested, also when reused
+  # without a result that passed (--retest); the tests of what else its build builds run too.
+  tests = "retest" if fired_by == "chain" and trigger in ("test", "release") else ""
   go, states = [], {}
   for c in cells:
     key, attempt = jobs.cell_key(*c), _attempt(conn, s["id"], night, c)
@@ -266,8 +269,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
       states[key] = "skipped"
       continue
     try:
-      resolve_platform(c[0], cfg["platforms"], cfg["community"])
-      defaults_chain(s, cfg["community"], c[1])
+      variables(s, c[0], cfg, None, night, c[1], final=publishing, tests=tests)   # its arguments too
     except Unbuildable as e:
       run(c, attempt, "not_run", str(e))
       states[key] = "not_run"
@@ -291,9 +293,6 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
   note = note or why_not or ("a commit build: not certified, not published" if fired_by == "commit" else
                              "%s: not certified, not published" % trigger if fired_by == "chain" and not publishing
                              else "")
-  # A workflow's test and release stages: each step's package is tested, also when reused
-  # without a result that passed (--retest); the tests of what else its build builds run too.
-  tests = "retest" if fired_by == "chain" and trigger in ("test", "release") else ""
   if go:
     builds = [("%s%s (%s)" % (s["package"], " " + s["version"] if s["version"] else "", ", ".join(filter(None, c))),
                variables(s, c[0], cfg, certifier, night, c[1], final=publishing, tests=tests), None,
