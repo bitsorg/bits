@@ -64,7 +64,7 @@ app = FastAPI(title="bits-console backend", version="0.1.0")
 from .orch import api as orch_api   # noqa: E402  (the orchestrator's routes)
 from .orch import chat as orch_chat  # noqa: E402  (the help chat's)
 from .orch import reconcile as orch_reconcile  # noqa: E402
-from urllib.parse import urlparse  # noqa: E402
+from urllib.parse import unquote, urlparse  # noqa: E402
 app.include_router(orch_api.router)
 app.include_router(orch_chat.router)
 
@@ -72,9 +72,15 @@ app.include_router(orch_chat.router)
 _unavailable_logged = [0.0]
 
 
+_HUGE = re.compile(r"[0-9]{19,}")      # 2^63 has 19 digits: an id that may not fit SQLite's integers
+
+
 @app.exception_handler(OverflowError)
 async def _no_such_id(request: Request, exc):
-  """An id beyond SQLite's integers (2^63 or more, of either sign) is nothing's: 404, not 500."""
+  """An id beyond SQLite's integers, in the path or the query (as the request's parser reads
+  it: 1_000 is 1000), is nothing's: 404. Any other overflow is a bug: raised (500)."""
+  if not _HUGE.search(unquote(request.url.path + "?" + request.url.query).replace("_", "")):
+    raise exc
   return JSONResponse({"detail": "Not Found"}, status_code=404)
 
 
