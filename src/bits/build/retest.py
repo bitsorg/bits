@@ -97,6 +97,8 @@ def retest_missing(specs, order, args, cfg, sync_helper, main_package, raw_archi
   from bits.arch import effective_arch
   from bits.build.test_results import mark_untested, store_result, summarize, write_file
   from bits.utilities import build_work_dir, remove_build_dirs
+  if getattr(args, "onlyDeps", False):  # its help: with --only-deps, none is tested again
+    return []
   todo = wanted(work_dir, specs, order, args.testRunId, sync_helper, args.architecture, skipped)
   if not todo:
     return []

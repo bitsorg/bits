@@ -77,6 +77,11 @@ class RetestMissingTest(unittest.TestCase):
       self.assertEqual(json.load(fh), {"rc": 2, "run": "r1"})                        # a failed test here
     self.assertFalse(os.path.exists(os.path.join(w, "victim")))                      # replaced, not followed
     self.assertFalse(os.path.exists(os.path.join(w, "TESTS", "broken")))           # said, left
+    args.onlyDeps = True                                            # the packages named are not built
+    with unittest.mock.patch("bits.build.retest.wanted", return_value=["ok"]), \
+         unittest.mock.patch("bits.build.retest.retest") as again:
+      self.assertEqual(retest_missing(specs, list(specs), args, None, None, "ok", "el9", {}, "", w), [])
+    again.assert_not_called()
 
 
 if __name__ == "__main__":

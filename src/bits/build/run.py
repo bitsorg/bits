@@ -2611,7 +2611,7 @@ def bits_build(args, parser):
       targets=_requested,
       # --retest runs a requested package's recipe again: its build_requires are kept
       # (reused or installed, as any dependency), not skipped as a reused one's are.
-      build_targets=(set(_requested) if getattr(args, "retest", False) else set())
+      build_targets=(set(_requested) if getattr(args, "retest", False) and not args.onlyDeps else set())
                     | ({build_order[-1]} if args.onlyDeps else set()),
       source=lambda x: specs[x].get("recipe_source", "?"))
   if args.dryRun:

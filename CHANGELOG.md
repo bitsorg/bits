@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits build --retest --only-deps` tests none of the packages named, as its help says: it ran their recipes again for their tests, building them.
 - **[Fix]** `bits build --run-tests` / `--retest`: bits writes a package's `summary.json` and a failed retest's `result.json` in `TESTS/<pkg>` by a rename, so a link the (confined) recipe left there is replaced, not followed: it could make bits overwrite any file the user can write.
 - **[Fix]** `bits build --run-tests`: a test result (`result.json`) that is JSON but not an object, or with an exit code that is not a number, is read as none (or a failure) instead of failing the build; one kept in the store is checked before anything of it is written.
 - **[Fix]** `bits build --run-tests`: a package's test result written by another build sharing the work directory while this one ran is no longer replaced by "no tests" (and that kept in the store for good); only an earlier run's is.
