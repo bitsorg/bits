@@ -163,7 +163,7 @@ class ChainsTest(unittest.TestCase):
     self.assertEqual(got[0]["stages"], ["test", "release"])          # in the stages' order
     self.assertFalse(chains.runs_in(got[0], "development"))
     self.assertTrue(chains.runs_in(got[0], "test") and chains.runs_in(plain[0], "development"))
-    for bad in ([], ["x"], ["test", "test"], "test", None):
+    for bad in ([], ["x"], ["test", "test"], "test", None, [["test"]], [{}]):     # unhashable: no 500
       with self.assertRaises(chains.Invalid, msg=bad):
         chains.check(self.conn, [dict(steps[0], stages=bad)] + steps[1:])
 

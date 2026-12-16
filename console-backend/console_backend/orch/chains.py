@@ -93,8 +93,8 @@ def check(conn, p, cid=None):
     if len({a["step"] for a in after}) != len(after):
       raise Invalid("%s: after: each step once" % name)
     stages = q.get("stages", list(schedules.MODES))
-    if (not isinstance(stages, list) or not stages or len(set(stages)) != len(stages)
-            or not set(stages) <= set(schedules.MODES)):
+    if (not isinstance(stages, list) or not stages or not all(isinstance(m, str) for m in stages)
+            or len(set(stages)) != len(stages) or not set(stages) <= set(schedules.MODES)):
       raise Invalid("%s: stages: the stages it runs in, of %s" % (name, ", ".join(schedules.MODES)))
     cells[name], found[name] = set(want), s
     steps.append({"name": name, "job": sid, "cells": sorted(want),

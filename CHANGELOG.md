@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** bits-console backend: a workflow step's `stages` holding a list or an object is refused (400), not a server error.
 - **[Fix]** `bits build --run-tests` in a work directory several CI jobs share: a run's start removes only its own job's earlier `TESTS/summary.json` (another job's is that job's to read), and the summary is written by a rename, never seen half written.
 - **[Fix]** `bits build --run-tests`: a package's JUnit file over 4 MB is kept in the store as its counts (tests, skipped); its last 4 MB were no XML, so a build reusing the package read it as having no tests.
 - **[Fix]** `bits build --run-tests`: a package whose `result.json` is a link keeps nothing in the store; an empty archive was kept for its hash for good.
