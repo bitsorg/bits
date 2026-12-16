@@ -247,7 +247,8 @@ def store_result(work_dir, spec, run_id, sync, arch):
   test_dir = os.path.join(work_dir, "TESTS", spec["package"])
   buf = io.BytesIO()
   try:
-    if summarize(test_dir, run_id)["state"] not in ("passed", "no_tests"):
+    s = summarize(test_dir, run_id)
+    if s["state"] not in ("passed", "no_tests"):
       return False
     if os.path.islink(os.path.join(test_dir, "result.json")):
       return False                                         # its result a link: nothing to keep
@@ -258,6 +259,9 @@ def store_result(work_dir, spec, run_id, sync, arch):
           with open(path, "rb") as fh:
             fh.seek(max(0, os.path.getsize(path) - MAX_KEPT))   # a long log: its end
             data = fh.read()
+          if name == "junit.xml" and os.path.getsize(path) > MAX_KEPT:   # its end is no XML: its counts
+            data = ('<testsuite tests="%d" failures="%d" errors="0" skipped="%d"/>\n'
+                    % (s["tests"], s["failed"], s["skipped"])).encode()
           info = tarfile.TarInfo(name)
           info.size = len(data)
           tar.addfile(info, io.BytesIO(data))

@@ -203,6 +203,16 @@ class TestResults(unittest.TestCase):
       if kept:
         self.assertEqual(stored.call_args[0][1:], (spec, "r1", sync, "el9"))
 
+  def test_a_long_junit_file_is_kept_as_its_counts(self):
+    d, kept = os.path.join(self.tmp, "TESTS", "ROOT"), {}
+    write(d, 0, junit='<testsuite tests="3" failures="0" skipped="1">%s</testsuite>' % ("<testcase/>" * 100))
+    store = type("S", (), {"write_store": "b3://w", "put_key": lambda self, k, data, expire_days=None:
+                           kept.setdefault(k, data) is data, "get_key": lambda self, k: kept.get(k)})()
+    with mock.patch("bits.build.test_results.MAX_KEPT", 500):
+      self.assertTrue(store_result(self.tmp, SPEC, "r1", store, "el9"))
+      s = take_stored(os.path.join(self.tmp, "here"), SPEC, store, "el9")
+    self.assertEqual((s["state"], s["tests"], s["skipped"]), ("passed", 3, 1))
+
   def test_a_result_that_is_a_link_is_not_kept(self):
     d, real = os.path.join(self.tmp, "TESTS", "ROOT"), os.path.join(self.tmp, "real.json")
     os.makedirs(d)

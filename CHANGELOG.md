@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits build --run-tests`: a package's JUnit file over 4 MB is kept in the store as its counts (tests, skipped); its last 4 MB were no XML, so a build reusing the package read it as having no tests.
 - **[Fix]** `bits build --run-tests`: a package whose `result.json` is a link keeps nothing in the store; an empty archive was kept for its hash for good.
 - **[Fix]** `bits build --run-tests` / `--retest`: a failure kept in the store for a package's hash (as an older bits kept them) is not taken: the package is tested again, where it was reported failed for good.
 - **[Improvement]** `bits build`: a checkout whose directory has a package's name in another case (`gcc-toolchain` for `GCC-Toolchain`) is named, with the package's spelling, instead of "development packages have the wrong spelling".
