@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** bits-console backend: a path whose id is beyond SQLite's integers (2^63 or more) is a 404 on every endpoint, not a server error.
 - **[Fix]** bits-console backend: a workflow step's `stages` holding a list or an object is refused (400), not a server error.
 - **[Fix]** `bits build --run-tests` in a work directory several CI jobs share: a run's start removes only its own job's earlier `TESTS/summary.json` (another job's is that job's to read), and the summary is written by a rename, never seen half written.
 - **[Fix]** `bits build --run-tests`: a package's JUnit file over 4 MB is kept in the store as its counts (tests, skipped); its last 4 MB were no XML, so a build reusing the package read it as having no tests.

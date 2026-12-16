@@ -72,6 +72,12 @@ app.include_router(orch_chat.router)
 _unavailable_logged = [0.0]
 
 
+@app.exception_handler(OverflowError)
+async def _no_such_id(request: Request, exc):
+  """An id beyond SQLite's integers (2^63 or more, of either sign) is nothing's: 404, not 500."""
+  return JSONResponse({"detail": "Not Found"}, status_code=404)
+
+
 @app.exception_handler(orch_approvals.StoreError)
 async def _approvals_unavailable(request: Request, exc):
   """The orchestrator's database (approvals, the audit chain) cannot be read or

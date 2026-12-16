@@ -113,6 +113,9 @@ class ChainsApiTest(unittest.TestCase):
     self.assertEqual(([c["may_change"] for c in got], [c["may_change"] for c in mine]), ([True], [False]))
     self.assertEqual(self._do("GET", "/ops/chains?community=atlas", user="alice").status_code, 403)
     self.assertEqual(self.client.get("/ops/chains").status_code, 401)
+    for path in ("/ops/chains/%d" % 2 ** 64, "/ops/chains/%d" % 2 ** 63, "/ops/chains/1/runs/%d" % 2 ** 70,
+                 "/ops/chains/-%d" % 2 ** 64, "/ops/chains/%d.0" % 2 ** 64):
+      self.assertEqual(self._do("GET", path).status_code, 404, path)     # nothing's id, not a 500
 
   def test_a_community_s_admin_makes_pipelines_of_its_own_jobs(self):
     dev = self._schedule("LCG", "LCG dev", package="LCG", version="dev")
