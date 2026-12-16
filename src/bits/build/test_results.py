@@ -38,7 +38,9 @@ def store_key(arch, pkg_hash):
 
 def write_file(path, text):
   """*text* as file *path*, put in place by a rename: a link a recipe left there (TESTS/<pkg>
-  is its own) is replaced, never followed."""
+  is its own) is replaced, never followed; OSError when its directory is itself a link."""
+  if os.path.islink(os.path.dirname(path)):
+    raise OSError("%s is a link: nothing written through it" % os.path.dirname(path))
   tmp = os.path.join(os.path.dirname(path), ".tmp-" + secrets.token_hex(8))
   fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)   # O_EXCL: never through a link
   try:
@@ -106,7 +108,10 @@ def report_tests(work_dir, spec, run_id, quiet=False):
              "FAILED (exit %d)" % s["rc"] if s["state"] == "failed" else s["state"].replace("_", " "),
              counts, s["log"])
     os.makedirs(test_dir, exist_ok=True)
-    write_file(os.path.join(test_dir, "summary.json"), json.dumps(s, indent=1))
+    try:
+      write_file(os.path.join(test_dir, "summary.json"), json.dumps(s, indent=1))
+    except OSError as exc:             # TESTS/<pkg> a link: not kept there, still the run's
+      warning("%s: its tests' summary is not written: %s", package, exc)
     return s
   except Exception as exc:   # never fail a finished build over its test summary
     warning("could not summarise the tests of %s: %s", package, exc)
@@ -258,8 +263,8 @@ def store_result(work_dir, spec, run_id, sync, arch):
     s = summarize(test_dir, run_id)
     if s["state"] not in ("passed", "no_tests"):
       return False
-    if os.path.islink(os.path.join(test_dir, "result.json")):
-      return False                                         # its result a link: nothing to keep
+    if os.path.islink(test_dir) or os.path.islink(os.path.join(test_dir, "result.json")):
+      return False                                         # a link: nothing of it to keep
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
       for name in KEPT:
         path = os.path.join(test_dir, name)

@@ -82,6 +82,15 @@ class TestResults(unittest.TestCase):
       self.assertEqual(fh.read(), "mine")
     self.assertFalse(os.path.islink(os.path.join(d, "summary.json")))
     self.assertEqual(sorted(os.listdir(d)), ["result.json", "summary.json"])   # no temporary left
+    shutil.rmtree(d)                                                 # TESTS/<pkg> itself a link
+    elsewhere = os.path.join(self.tmp, "elsewhere")
+    write(elsewhere, 0)
+    os.symlink(elsewhere, d)
+    self.assertEqual(report_tests(self.tmp, SPEC, "r1")["state"], "no_tests")   # still reported,
+    self.assertEqual(os.listdir(elsewhere), ["result.json"])                     # nothing written through it
+    store = type("S", (), {"write_store": "b3://w", "put_key": mock.Mock(return_value=True)})()
+    self.assertFalse(store_result(self.tmp, SPEC, "r1", store, "el9"))
+    store.put_key.assert_not_called()
 
   def test_broken_files_never_raise(self):
     d = os.path.join(self.tmp, "TESTS", "ROOT")

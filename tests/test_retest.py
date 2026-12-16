@@ -55,7 +55,7 @@ class RetestMissingTest(unittest.TestCase):
   def test_a_pass_is_kept_a_failure_said_not_kept_the_build_never_fails(self):
     w = tempfile.mkdtemp()
     self.addCleanup(shutil.rmtree, w, True)
-    specs = {p: spec(p, is_devel_pkg=False) for p in ("ok", "bad", "broken")}
+    specs = {p: spec(p, is_devel_pkg=False) for p in ("ok", "bad", "broken", "linked")}
     args = argparse.Namespace(testRunId="r1", architecture="el9", workDir=w, autoCleanup=True)
     def run(p, *a):
       if p == "broken":
@@ -63,19 +63,26 @@ class RetestMissingTest(unittest.TestCase):
       os.makedirs(os.path.join(w, "TESTS", p), exist_ok=True)
       if p == "bad":                                                # a link its recipe left
         os.symlink(os.path.join(w, "victim"), os.path.join(w, "TESTS", p, "result.json"))
+      if p == "linked":                                             # TESTS/<pkg> itself a link
+        os.rmdir(os.path.join(w, "TESTS", p))
+        os.makedirs(os.path.join(w, "away"))
+        os.symlink(os.path.join(w, "away"), os.path.join(w, "TESTS", p))
       if p == "ok":
         with open(os.path.join(w, "TESTS", p, "result.json"), "w") as fh:
           json.dump({"rc": 0, "run": "r1"}, fh)
       return 0 if p == "ok" else 2
-    with unittest.mock.patch("bits.build.retest.wanted", return_value=["ok", "bad", "broken"]), \
+    with unittest.mock.patch("bits.build.retest.wanted", return_value=["ok", "bad", "broken", "linked"]), \
          unittest.mock.patch("bits.build.retest.retest", side_effect=run), \
          unittest.mock.patch("bits.build.test_results.store_result") as stored:
       self.assertEqual(retest_missing(specs, list(specs), args, None, None, "ok", "el9", {}, "", w),
-                       ["ok", "bad", "broken"])
+                       ["ok", "bad", "broken", "linked"])
     self.assertEqual([c[0][1]["package"] for c in stored.call_args_list], ["ok"])   # only the pass
     with open(os.path.join(w, "TESTS", "bad", "result.json")) as fh:
       self.assertEqual(json.load(fh), {"rc": 2, "run": "r1"})                        # a failed test here
     self.assertFalse(os.path.exists(os.path.join(w, "victim")))                      # replaced, not followed
+    self.assertEqual(os.listdir(os.path.join(w, "away")), [])                       # nothing through a link,
+    with open(os.path.join(w, "TESTS", "linked", "result.json")) as fh:           # its failure recorded
+      self.assertEqual(json.load(fh), {"rc": 2, "run": "r1"})
     self.assertFalse(os.path.exists(os.path.join(w, "TESTS", "broken")))           # said, left
     args.onlyDeps = True                                            # the packages named are not built
     with unittest.mock.patch("bits.build.retest.wanted", return_value=["ok"]), \
