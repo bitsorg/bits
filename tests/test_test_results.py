@@ -220,17 +220,17 @@ class TestResults(unittest.TestCase):
     self.assertTrue(store_result(self.tmp, specs["zlib"], "then", store, "el9"))   # a build that tested it
     write(os.path.join(self.tmp, "TESTS", "ROOT"), 5, run="then")
     self.assertFalse(store_result(self.tmp, specs["ROOT"], "then", store, "el9"))  # a failure: not kept
-    buf = io.BytesIO()                                              # as an older bits kept one
+    buf = io.BytesIO()                                              # as an older bits kept one: not taken
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
       tar.add(os.path.join(self.tmp, "TESTS", "ROOT", "result.json"), arcname="result.json")
     store.kept[store_key("el9", "bb" * 20)] = buf.getvalue()
     s = report_all(here, specs, ["zlib", "ROOT", "Python"], "now", store, "el9")   # reused here
     self.assertEqual([(r["package"], r["state"], r.get("reused", False)) for r in s["packages"]],
-                     [("zlib", "passed", True), ("ROOT", "failed", True), ("Python", "not_run", False)])
-    self.assertEqual((s["state"], s["packages"][0]["tests"]), ("failed", 4))
+                     [("zlib", "passed", True), ("ROOT", "not_run", False), ("Python", "not_run", False)])
+    self.assertEqual((s["state"], s["packages"][0]["tests"]), ("passed", 4))
     with open(os.path.join(here, "TESTS", "zlib", "summary.json")) as fh:
       self.assertTrue(json.load(fh)["reused"])
-    self.assertTrue(os.path.isfile(os.path.join(here, "TESTS", "ROOT", "result.json")))    # its log too
+    self.assertFalse(os.path.exists(os.path.join(here, "TESTS", "ROOT")))         # nothing of it written
     store.down, asked = True, []                                      # never raises: not run, asked once
     store.get_key = lambda key: asked.append(key) or Store.get_key(store, key)
     with mock.patch("bits.build.test_results.ThreadPoolExecutor", create=True), \

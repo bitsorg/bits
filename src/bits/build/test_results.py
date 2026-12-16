@@ -125,7 +125,7 @@ def forget_summary(work_dir):
 
 def take_stored(work_dir, spec, sync, arch):
   """*spec*'s results as a build that tested it kept them (store_result), put in
-  TESTS/<pkg> and summed up (reused: true); None when the store has none."""
+  TESTS/<pkg> and summed up (reused: true); None when the store has none, or a failure."""
   data = sync.get_key(store_key(arch, spec["hash"]))
   if not data or len(data) > len(KEPT) * MAX_KEPT:         # none, or not what a build keeps
     return None
@@ -141,8 +141,8 @@ def take_stored(work_dir, spec, sync, arch):
       if m.isfile() and m.name in KEPT and m.size <= MAX_KEPT:   # its files only, never a link
         files[m.name] = tar.extractfile(m).read()
   run = json.loads(files.get("result.json") or "null")    # read before anything is written
-  if not (isinstance(run, dict) and isinstance(run.get("run"), str)):
-    return None
+  if not (isinstance(run, dict) and isinstance(run.get("run"), str)) or run.get("rc") != 0:
+    return None                                          # a failure, as older bits kept: tested again
   test_dir = os.path.join(work_dir, "TESTS", spec["package"])
   shutil.rmtree(test_dir, ignore_errors=True)
   os.makedirs(test_dir)
