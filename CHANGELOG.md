@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits build --run-tests`: a package whose `result.json` is a link keeps nothing in the store; an empty archive was kept for its hash for good.
 - **[Fix]** `bits build --run-tests` / `--retest`: a failure kept in the store for a package's hash (as an older bits kept them) is not taken: the package is tested again, where it was reported failed for good.
 - **[Improvement]** `bits build`: a checkout whose directory has a package's name in another case (`gcc-toolchain` for `GCC-Toolchain`) is named, with the package's spelling, instead of "development packages have the wrong spelling".
 - **[Fix]** A defaults file without the `---` line after its header stops `bits build` with that error ("no '---' front-matter terminator line"), not a Python traceback; a recipe whose `from:` base lacks it says so too.

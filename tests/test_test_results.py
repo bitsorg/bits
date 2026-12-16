@@ -203,6 +203,16 @@ class TestResults(unittest.TestCase):
       if kept:
         self.assertEqual(stored.call_args[0][1:], (spec, "r1", sync, "el9"))
 
+  def test_a_result_that_is_a_link_is_not_kept(self):
+    d, real = os.path.join(self.tmp, "TESTS", "ROOT"), os.path.join(self.tmp, "real.json")
+    os.makedirs(d)
+    with open(real, "w") as fh:
+      json.dump({"rc": 0, "run": "r1"}, fh)
+    os.symlink(real, os.path.join(d, "result.json"))
+    store = type("S", (), {"write_store": "b3://w", "put_key": mock.Mock(return_value=True)})()
+    self.assertFalse(store_result(self.tmp, SPEC, "r1", store, "el9"))
+    store.put_key.assert_not_called()
+
   def test_a_package_not_tested_here_takes_the_results_kept_for_its_hash(self):
     class Store:
       write_store, kept, down = "b3://w", {}, False

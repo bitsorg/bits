@@ -249,6 +249,8 @@ def store_result(work_dir, spec, run_id, sync, arch):
   try:
     if summarize(test_dir, run_id)["state"] not in ("passed", "no_tests"):
       return False
+    if os.path.islink(os.path.join(test_dir, "result.json")):
+      return False                                         # its result a link: nothing to keep
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
       for name in KEPT:
         path = os.path.join(test_dir, name)
