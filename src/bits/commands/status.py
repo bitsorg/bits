@@ -312,10 +312,9 @@ def bits_status(args, parser) -> None:
     upper_pkgs = {p for p in build_order if p.upper() in upper_candidates}
     mismatched = upper_pkgs - devel_pkgs
     if mismatched:
-      warning(
-          "Development packages with wrong spelling (will not be "
-          "treated as local checkouts): %s", ", ".join(sorted(mismatched))
-      )
+      warning("Checkouts named in another case, not taken (bits build stops on them): %s",
+              ", ".join(sorted("%s (the package is %s)" % (d, p) for p in mismatched
+                               for d in devel_candidates if d.upper() == p.upper() and d != p)))
 
   # As bits build: a recipe with both a git source and tarball sources keeps
   # the form the defaults' source_mode picks (tar: no clone, version identity).

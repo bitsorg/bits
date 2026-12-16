@@ -912,9 +912,10 @@ class TestFindDevelPackages(InDirectory):
     self.assertEqual(self.find(["zlib", "ROOT"], forceTracked=True), set())
 
   def test_a_directory_with_the_wrong_case_stops_the_build(self):
-    os.mkdir("root")
-    with self.assertRaises(SystemExit):
-      self.find(["zlib", "ROOT"])
+    os.mkdir("gcc-toolchain")
+    with self.assertRaises(SystemExit), mock.patch("bits.log.error") as error:
+      build.find_devel_packages(Namespace(forceTracked=False, noDevel=[]), ["zlib", "GCC-Toolchain"])
+    self.assertIn("rename gcc-toolchain (the package is GCC-Toolchain)", error.call_args[0][1])
 
 
 class TestAnnounceBuildOrder(unittest.TestCase):

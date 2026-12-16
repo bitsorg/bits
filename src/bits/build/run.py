@@ -2063,10 +2063,11 @@ def find_devel_packages(args, build_order):
     devel_candidates_upper = {d.upper() for d in devel_candidates}
     devel_pkgs = frozenset(build_order) & devel_candidates
     devel_pkgs_upper = {p for p in build_order if p.upper() in devel_candidates_upper}
+    wrong = sorted("%s (the package is %s)" % (d, p) for p in devel_pkgs_upper - devel_pkgs
+                   for d in devel_candidates if d.upper() == p.upper() and d != p)
     die_on_error(devel_pkgs != devel_pkgs_upper,
-               "The following development packages have the wrong spelling: %s.\n"
-               "Please check your local checkout and adapt to the correct one indicated." %
-               ", ".join(devel_pkgs_upper - devel_pkgs))
+               "A checkout's directory must have its package's name, its case too: rename %s "
+               "to build from it, or move it away." % ", ".join(wrong))
     del devel_candidates, devel_candidates_upper, devel_pkgs_upper
   return devel_pkgs
 
