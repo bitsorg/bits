@@ -351,7 +351,8 @@ such as `ROOT-test` or `lcg-stack-test` are steps like any other, and a step can
 its jobs publish under their standing approvals, built from the tag `release=refs/tags/<tag>` names; nothing is
 published when its tests fail). Its *goals*, saved with its steps, set each step's job variables for every stage
 and per stage (e.g. `release=LCG_110c` in development and test, `release=refs/tags/LCG_110d` in release); a run
-or a schedule chooses one, and a release needs each job approved as its goal builds it;
+or a schedule chooses one, and a release needs each job approved as its goal builds it (a job that neither
+certifies nor publishes, a test package's, is built and tested only, with no approval, from the same tag);
 a running run's stage can be changed, for the steps still waiting, and its runs can be retried by platform, or run again in any stage.
 See *Workflows* in the bits-console README.
 
