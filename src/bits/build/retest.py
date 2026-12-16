@@ -95,7 +95,7 @@ def retest_missing(specs, order, args, cfg, sync_helper, main_package, raw_archi
   recipe fails then has failed its tests; one that cannot be run again is said and
   left. Never fails the build."""
   from bits.arch import effective_arch
-  from bits.build.test_results import mark_untested, store_result, summarize
+  from bits.build.test_results import mark_untested, store_result, summarize, write_file
   from bits.utilities import build_work_dir, remove_build_dirs
   todo = wanted(work_dir, specs, order, args.testRunId, sync_helper, args.architecture, skipped)
   if not todo:
@@ -114,8 +114,7 @@ def retest_missing(specs, order, args, cfg, sync_helper, main_package, raw_archi
     if err:                            # it did not build again: its tests did not pass
       warning("%s: its recipe failed when run again for its tests (exit %s), log: %s", p, err, log)
       os.makedirs(test_dir, exist_ok=True)
-      with open(os.path.join(test_dir, "result.json"), "w") as fh:
-        json.dump({"rc": int(err) or 1, "run": args.testRunId}, fh)
+      write_file(os.path.join(test_dir, "result.json"), json.dumps({"rc": int(err) or 1, "run": args.testRunId}))
       shutil.rmtree(os.path.join(work_dir, "INSTALLROOT", spec["hash"]), ignore_errors=True)
       continue                         # its BUILD/<hash> stays, to see why
     mark_untested(work_dir, spec, args.testRunId)

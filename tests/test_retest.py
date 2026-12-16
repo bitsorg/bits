@@ -60,8 +60,10 @@ class RetestMissingTest(unittest.TestCase):
     def run(p, *a):
       if p == "broken":
         raise SystemExit(1)                                         # die_on_error, e.g. its sources
+      os.makedirs(os.path.join(w, "TESTS", p), exist_ok=True)
+      if p == "bad":                                                # a link its recipe left
+        os.symlink(os.path.join(w, "victim"), os.path.join(w, "TESTS", p, "result.json"))
       if p == "ok":
-        os.makedirs(os.path.join(w, "TESTS", p))
         with open(os.path.join(w, "TESTS", p, "result.json"), "w") as fh:
           json.dump({"rc": 0, "run": "r1"}, fh)
       return 0 if p == "ok" else 2
@@ -73,6 +75,7 @@ class RetestMissingTest(unittest.TestCase):
     self.assertEqual([c[0][1]["package"] for c in stored.call_args_list], ["ok"])   # only the pass
     with open(os.path.join(w, "TESTS", "bad", "result.json")) as fh:
       self.assertEqual(json.load(fh), {"rc": 2, "run": "r1"})                        # a failed test here
+    self.assertFalse(os.path.exists(os.path.join(w, "victim")))                      # replaced, not followed
     self.assertFalse(os.path.exists(os.path.join(w, "TESTS", "broken")))           # said, left
 
 

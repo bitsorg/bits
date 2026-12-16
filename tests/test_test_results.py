@@ -71,6 +71,18 @@ class TestResults(unittest.TestCase):
       self.assertEqual(json.load(fh)["state"], "not_run")
     self.assertEqual(summarize(os.path.join(self.tmp, "none"), "r1")["state"], "not_run")
 
+  def test_a_link_a_recipe_left_is_replaced_not_followed(self):
+    d, victim = os.path.join(self.tmp, "TESTS", "ROOT"), os.path.join(self.tmp, "victim")
+    write(d, 0)
+    with open(victim, "w") as fh:
+      fh.write("mine")
+    os.symlink(victim, os.path.join(d, "summary.json"))
+    self.assertEqual(report_tests(self.tmp, SPEC, "r1")["state"], "no_tests")
+    with open(victim) as fh:
+      self.assertEqual(fh.read(), "mine")
+    self.assertFalse(os.path.islink(os.path.join(d, "summary.json")))
+    self.assertEqual(sorted(os.listdir(d)), ["result.json", "summary.json"])   # no temporary left
+
   def test_broken_files_never_raise(self):
     d = os.path.join(self.tmp, "TESTS", "ROOT")
     os.makedirs(d)

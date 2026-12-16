@@ -11,6 +11,7 @@ Never raises: a summary is not worth failing a build for."""
 import io
 import json
 import os
+import secrets
 import shutil
 import tarfile
 import threading
@@ -32,6 +33,24 @@ def store_key(arch, pkg_hash):
   """Where a package's results are kept: beside the manifests, as pip pins are, not
   in its store folder (bits-store keeps one object there; tools glob it)."""
   return "MANIFESTS/tests/%s/%s/%s.tar.gz" % (arch, pkg_hash[:2], pkg_hash)
+
+
+def write_file(path, text):
+  """*text* as file *path*, put in place by a rename: a link a recipe left there (TESTS/<pkg>
+  is its own) is replaced, never followed."""
+  tmp = os.path.join(os.path.dirname(path), ".tmp-" + secrets.token_hex(8))
+  fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)   # O_EXCL: never through a link
+  try:
+    with os.fdopen(fd, "w") as fh:
+      fh.write(text)
+    os.replace(tmp, path)
+    tmp = None
+  finally:
+    if tmp:
+      try:
+        os.remove(tmp)
+      except OSError:
+        pass
 
 
 def summarize(test_dir, run_id):
@@ -86,8 +105,7 @@ def report_tests(work_dir, spec, run_id, quiet=False):
              "FAILED (exit %d)" % s["rc"] if s["state"] == "failed" else s["state"].replace("_", " "),
              counts, s["log"])
     os.makedirs(test_dir, exist_ok=True)
-    with open(os.path.join(test_dir, "summary.json"), "w") as fh:
-      json.dump(s, fh, indent=1)
+    write_file(os.path.join(test_dir, "summary.json"), json.dumps(s, indent=1))
     return s
   except Exception as exc:   # never fail a finished build over its test summary
     warning("could not summarise the tests of %s: %s", package, exc)
@@ -141,8 +159,7 @@ def _stored(work_dir, specs, got, sync, architecture):
       s = take_stored(work_dir, spec, sync, effective_arch(spec, architecture))
       if s:
         s = dict(r, **s)
-        with open(os.path.join(work_dir, "TESTS", r["package"], "summary.json"), "w") as fh:
-          json.dump(s, fh, indent=1)
+        write_file(os.path.join(work_dir, "TESTS", r["package"], "summary.json"), json.dumps(s, indent=1))
       return s
     except BitsError as exc:
       down.set()
