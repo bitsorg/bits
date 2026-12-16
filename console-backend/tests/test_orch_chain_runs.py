@@ -224,6 +224,15 @@ class ReleaseTest(unittest.TestCase):
     problems, _ = self._check()
     self.assertIn("LCG (lcg): its extra build arguments give release= too: it goes in its set", problems)
 
+  def test_a_release_builds_a_test_package_s_step_only(self):
+    s = self._change(self.k4h, publish=False, certify=False, set={})   # a test package's job: no approval
+    self.assertIn("key4hep (key4hep): a release builds release=refs/tags/<tag>", self._check()[0][0])  # but the tag
+    s = self._change(self.k4h, publish=False, certify=False, publish_path="staged")
+    problems, checked = self._check(overwrite=True)
+    self.assertEqual((problems, checked[self.k4h]), ([], s["content_sha256"]))
+    run = chain_runs.start(self.conn, self.chain, "carol", mode="release", checked=checked, overwrite=True)
+    self.assertEqual(run["mode"], "release")
+
   def test_a_job_two_steps_build_differently(self):
     chains.save(self.conn, self.chain, [
         {"name": "lcg", "job": self.lcg},
@@ -689,6 +698,26 @@ class FireTest(unittest.TestCase):
     for extra in ("--set release=v2", "--set=a=1,release=v2", "--flavour release=v2"):
       with self.assertRaisesRegex(sch.Invalid, "give release= in set"):
         job_fixture.create(self.conn, dict(p, name="other", extra_build_args=extra), "LCG", "carol")
+
+  def test_a_release_s_test_step_is_built_and_tested_not_published(self):
+    s = sch.get(self.conn, self.src["k4h"])
+    job_fixture.update(self.conn, self.src["k4h"], {"name": s["name"], "package": s["package"],
+                                                    "platforms": s["platforms"], "time": "02:00",
+                                                    "publish_path": "staged",   # publishes nothing: no matter
+                                                    "set": {"release": "refs/tags/r1"}}, "Key4hep", "carol",
+                       s["revision"])                                  # builds only: neither certifies nor publishes
+    run = self._chain(mode="release", overwrite=True)
+    self._fire()
+    self._set(self._run_of(run, "lcg", "x86_64-el9"), state="passed")
+    self._fire()
+    k4h = self._run_of(run, "k4h", "x86_64-el9")
+    v = self._variables(k4h)
+    self.assertEqual(self._rows(run)["k4h", "x86_64-el9"][0], "fired")
+    self.assertTrue(v["BITS_BUILD_ARGS"].endswith(" --retest"), v["BITS_BUILD_ARGS"])
+    self.assertEqual(v["BITS_TESTS_GATE"], "true")
+    for k in ("CERTIFY", "PUBLISH_CVMFS", "PREPUB_REPLACE_ON_CONFLICT"):
+      self.assertNotIn(k, v)
+    self.assertEqual(self._trigger(k4h), "release")
 
   def test_a_release_without_its_approval_builds_nothing(self):
     run = self._chain(mode="release")

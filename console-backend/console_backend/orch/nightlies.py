@@ -252,7 +252,7 @@ def fire_night(conn, s, night, cells, cfg, ref, why, now=None, fired_by="time", 
   the schedule that fired it; *hosts*: {cell_key: the host its build prefers}. Returns the
   runs' states by cell_key."""
   note = ""
-  publishing = fired_by == "publish" or (fired_by == "chain" and trigger == "release")
+  publishing = fired_by == "publish" or (fired_by == "chain" and trigger == "release" and not jobs.builds_only(s))
   if fired_by == "commit" or (fired_by == "chain" and not publishing):
     s = dict(s, certify=False, cvmfs=False)
   run = lambda c, attempt, state, reason="", entry=None: _run(  # noqa: E731

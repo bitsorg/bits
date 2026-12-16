@@ -245,6 +245,12 @@ def cells(s):
   return [(p, v) for p in s["platforms"] for v in (s.get("variants") or [""])]
 
 
+def builds_only(s):
+  """Whether the job neither certifies nor publishes (a test package's): a workflow
+  release builds and tests it, approved by no one, publishing nothing."""
+  return not s.get("certify") and not s.get("publish")
+
+
 def publishes(s):
   """Whether the schedule publishes to the final destination (Publish now too)."""
   return bool(s.get("publish"))

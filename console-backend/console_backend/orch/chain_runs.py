@@ -146,7 +146,9 @@ def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_h
     if s is None:
       problems.append("job %d is gone" % sid)
       continue
-    why = _tagged(s, group_recipes, get_tag, get_head) or _approved(conn, s, n, overwrite)
+    # A test package's job (builds only) needs no approval, but the tag: its recipes must be
+    # the release's, or it rebuilds and tests another stack.
+    why = _tagged(s, group_recipes, get_tag, get_head) or ("" if jobs.builds_only(s) else _approved(conn, s, n, overwrite))
     if why:
       problems.append(why)
     else:
@@ -165,7 +167,7 @@ def _holds(conn, steps, job_of, checked, overwrite):
       raise chains.Invalid("%s was not checked for release: check again" % _who(s))
     if checked[sid] != s["content_sha256"]:
       raise chains.Invalid("%s changed since it was checked for release" % _who(s))
-    why = _approved(conn, s, n, overwrite)
+    why = "" if jobs.builds_only(s) else _approved(conn, s, n, overwrite)
     if why:
       raise chains.Invalid(why)
 
@@ -844,7 +846,7 @@ def _why_not(run, s, row):
     return ""
   if s["content_sha256"] != row["job_sha256"]:
     return "its job changed since the run started"
-  if run["overwrite"] and s["publish_path"] == "staged":
+  if run["overwrite"] and s["publish_path"] == "staged" and not jobs.builds_only(s):
     return "its job publishes on the staged path, which cannot replace"
   return ""
 
@@ -886,7 +888,7 @@ def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
     after = {st["name"]: st for st in v["steps"]}[name]["after"]
     before = _Cells(_latest(conn, rid))
     nightlies.fire_night(
-        conn, dict(s, replace_on_conflict="true") if run["overwrite"] else s, night,
+        conn, dict(s, replace_on_conflict="true") if run["overwrite"] and not jobs.builds_only(s) else s, night,
         [(r["platform"], r["variant"]) for r in rows], cfg, ref,
         "chain %d run %d: %s" % (run["chain_id"], rid, name), now,
         fired_by="chain", trigger=run["mode"], by=", ".join(sorted({r["requested_by"] or run["started_by"]
