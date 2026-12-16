@@ -416,8 +416,9 @@ console_backend.orch.outside recover --by <you> --mirror <bits-manifests checkou
 the worker stopped, brings a restored database up to the outside copy's events.
 The worker does that itself at start for a gap of at most `BITS_ORCH_AUTO_RECOVER`
 events (20; 0 = never), what a power cut loses, when they are all its own
-observations (`outside.UNATTENDED`: pipeline.seen, worker.*) and no alarm is
-pending; with the same checks. Anything else (approvals, the set, signatures, a
+observations (`outside.UNATTENDED`: pipeline.seen, worker.*), with no cause, none a
+pipeline.seen of a pipeline the database has, and no alarm is pending; with the same
+checks. No recovered event is larger than the database writes (64 KB). Anything else (approvals, the set, signatures, a
 person's action) waits for a person, as the outside copy's token could forge it.
 A worker that starts and finds the copy no longer ahead (the copy fixed, or
 `BITS_ORCH_AUDIT_URL` pointed at the right one) clears that mark and records again;

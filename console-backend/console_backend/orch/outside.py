@@ -66,17 +66,19 @@ ALARM = "outside.alarm"
 # entry (no approval, set, signature, queue or table state), which it would record
 # again anyway. The outside copy's token could otherwise change state with no person.
 # Each kind with the subject it must have (readers such as the signing cap go by subject).
-UNATTENDED = {"pipeline.seen": r"pipeline:[0-9]+", "worker.started": "worker",
+UNATTENDED = {"pipeline.seen": r"pipeline:[1-9][0-9]{0,17}", "worker.started": "worker",
               "worker.stopped": "worker", "worker.step_failed": "worker",
               "worker.step_recovered": "worker"}
 
 
-def _unattended(r, since_ms, now_ms):
-  """Whether recovered row *r* is one the worker wrote itself, in the time it was lost."""
+def _unattended(r, since_ms, now_ms, known):
+  """Whether recovered row *r* is one the worker wrote itself, in the time it was lost:
+  with no cause, and the first sight of a pipeline (*known*: this database has it)."""
   subject = UNATTENDED.get(r["kind"])
   return (subject is not None and re.fullmatch(subject, r["subject"] or "") is not None
           and (r["actor_kind"], r["actor_id"]) == (events.WORKER.kind, events.WORKER.id)
-          and since_ms <= r["ts_ms"] <= now_ms)
+          and r["cause"] is None and since_ms <= r["ts_ms"] <= now_ms
+          and not (r["kind"] == "pipeline.seen" and known(int(r["subject"].split(":")[1]))))
 
 
 class OutsideError(Exception):
@@ -313,8 +315,8 @@ def _well_formed(o):
     canonical = events._canonical(json.loads(o["payload"])) == o["payload"]
   except (TypeError, ValueError):
     return False
-  return (canonical and all(isinstance(o.get(k), int) and not isinstance(o.get(k), bool)
-                            for k in ("seq", "ts_ms"))
+  return (canonical and len(o["payload"]) <= events.MAX_PAYLOAD
+          and all(isinstance(o.get(k), int) and not isinstance(o.get(k), bool) for k in ("seq", "ts_ms"))
           and all(isinstance(o.get(k), str) and o.get(k) for k in ("kind", "subject",
                                                                      "actor_id"))
           and o.get("actor_kind") in events.ACTOR_KINDS
@@ -378,7 +380,8 @@ def recover(conn, client, who, page=1000, mirror=None, actor=None, limit=None):
                        " recovered" % (after, theirs))
   if actor is not None:
     since, now = (last["ts_ms"] if last else 0), db.now_ms()
-    odd = sorted({"%s %s" % (r["kind"], r["subject"]) for r in rows if not _unattended(r, since, now)})
+    known = lambda pid: conn.execute("SELECT 1 FROM pipelines WHERE id = ?", (pid,)).fetchone() is not None  # noqa: E731
+    odd = sorted({"%s %s" % (r["kind"], r["subject"]) for r in rows if not _unattended(r, since, now, known)})
     if odd:
       raise OutsideError("events a person must look at (%s): nothing recovered" % ", ".join(odd[:5]))
   kinds = {}

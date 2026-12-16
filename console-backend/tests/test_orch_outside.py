@@ -386,6 +386,33 @@ class RecoverTest(_DB):
                 self._start(None)
             self.assertEqual(events.verify(self.conn), (2, None), kind)
 
+    def test_a_cause_or_a_pipeline_seen_before_stays_a_person_s(self):
+        self.lost(1, subject="pipeline:7")
+        r = self.out.rows[2]
+        self.out.rows[2] = dict(r, cause="approval:1", hash=events._digest(r["prev_hash"], dict(r, cause="approval:1")))
+        with self.assertRaisesRegex(outside.OutsideError, "a person must look at"):
+            self._start(None)
+        self.setUp()
+        self.lost(1, subject="pipeline:7")
+        with db.transaction(self.conn):                  # this database saw it already
+            self.conn.execute("INSERT INTO pipelines (id, is_build, first_seen_ms) VALUES (7, 1, 0)")
+        with self.assertRaisesRegex(outside.OutsideError, "pipeline.seen pipeline:7"):
+            self._start(None)
+        self.assertEqual(events.verify(self.conn), (2, None))
+        self.setUp()
+        self.lost(1, subject="pipeline:" + "9" * 30)     # no pipeline's id: refused, not a crash
+        with self.assertRaisesRegex(outside.OutsideError, "a person must look at"):
+            self._start(None)
+
+    def test_an_event_larger_than_this_database_writes_is_not_taken(self):
+        self.lost(1)
+        r = self.out.rows[2]
+        big = events._canonical({"i": "x" * events.MAX_PAYLOAD})
+        self.out.rows[2] = dict(r, payload=big, hash=events._digest(r["prev_hash"], dict(r, payload=big)))
+        with self.assertRaisesRegex(outside.OutsideError, "does not link"):
+            self._start(None)
+        self.assertEqual(events.verify(self.conn), (2, None))
+
     def test_events_from_the_future_stay_a_person_s(self):
         with patch.object(db, "now_ms", return_value=db.now_ms() + 86400000):
             self.lost(1)                                     # written "tomorrow"
