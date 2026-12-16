@@ -79,6 +79,11 @@ class TestResults(unittest.TestCase):
     self.assertEqual(report_tests(self.tmp, SPEC, "r1")["state"], "not_run")
     write(d, 3, junit="<not xml")
     self.assertEqual(report_tests(self.tmp, SPEC, "r1")["state"], "failed")
+    for text, state in (("[1]", "not_run"), ('"r1"', "not_run"), ('{"rc": "x", "run": "r1"}', "failed"),
+                        ('{"rc": 1e400, "run": "r1"}', "failed")):
+      with open(os.path.join(d, "result.json"), "w") as fh:
+        fh.write(text)
+      self.assertEqual(summarize(d, "r1")["state"], state, text)
 
   def test_the_run_s_summary_covers_every_package(self):
     specs = {p: dict(SPEC, package=p) for p in ("zlib", "ROOT", "Python", "FairShip")}
@@ -253,6 +258,14 @@ class TestResults(unittest.TestCase):
       store = type("S", (), {"get_key": lambda self, key, d=data: d})()
       self.assertEqual(report_all(self.tmp, specs, ["ROOT"], "now", store, "el9")["packages"][0]["state"],
                        "not_run")
+    write(os.path.join(self.tmp, "TESTS", "ROOT"), 0, run="here")   # a kept result not an object: none,
+    for text in (b"[]", b'{"rc": 0}', b"\xff"):                     # and nothing written over this run's
+      store = type("S", (), {"get_key": lambda self, key, t=text: tgz([("result.json", t)])})()
+      try:
+        self.assertIsNone(take_stored(self.tmp, specs["ROOT"], store, "el9"), text)
+      except ValueError:                                           # not JSON: a read error (READ_ERRORS)
+        pass
+      self.assertEqual(summarize(os.path.join(self.tmp, "TESTS", "ROOT"), "here")["state"], "no_tests")
     with mock.patch("bits.build.test_results.MAX_KEPT", 200):
       store = type("S", (), {"get_key": lambda self, key: tgz([("result.json", b'{"rc": 0, "run": "then"}'),
                                                                ("test.log", b"x" * 201)])})()

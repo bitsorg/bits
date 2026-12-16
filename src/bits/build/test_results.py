@@ -25,7 +25,7 @@ KEPT = ("result.json", "junit.xml", "test.log")   # what TestRecipe writes
 MAX_KEPT = 4 << 20                                 # of each, its end: the store's copy is public
 # What a read of a broken kept object raises (take_stored): it is then none.
 READ_ERRORS = (OSError, EOFError, zlib.error, tarfile.TarError, AttributeError, TypeError, ValueError,
-               RecursionError, MemoryError)
+               RecursionError, MemoryError, OverflowError)
 
 
 def store_key(arch, pkg_hash):
@@ -42,11 +42,14 @@ def summarize(test_dir, run_id):
   try:
     with open(os.path.join(test_dir, "result.json")) as fh:
       result = json.load(fh)
-  except (OSError, ValueError):
+  except (OSError, ValueError, RecursionError):
     return s
-  if result.get("run") != run_id:
+  if not isinstance(result, dict) or result.get("run") != run_id:
     return s
-  s["rc"] = int(result.get("rc", 1))
+  try:
+    s["rc"] = int(result.get("rc", 1))
+  except (TypeError, ValueError, OverflowError):            # 1e400 is valid JSON
+    s["rc"] = 1                                            # not an exit code: not a pass
   junit = os.path.join(test_dir, "junit.xml")
   if os.path.isfile(junit):
     try:
@@ -110,7 +113,8 @@ def take_stored(work_dir, spec, sync, arch):
   with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
     files = {m.name: tar.extractfile(m).read() for m in tar.getmembers()   # its files only, never a
              if m.isfile() and m.name in KEPT and m.size <= MAX_KEPT}      # link, as a build keeps them
-  if "result.json" not in files:
+  run = json.loads(files.get("result.json") or "null")    # read before anything is written
+  if not (isinstance(run, dict) and isinstance(run.get("run"), str)):
     return None
   test_dir = os.path.join(work_dir, "TESTS", spec["package"])
   shutil.rmtree(test_dir, ignore_errors=True)
@@ -118,9 +122,7 @@ def take_stored(work_dir, spec, sync, arch):
   for name, content in files.items():
     with open(os.path.join(test_dir, name), "wb") as fh:
       fh.write(content)
-  with open(os.path.join(test_dir, "result.json")) as fh:
-    run = json.load(fh).get("run")
-  return dict(summarize(test_dir, run), reused=True)
+  return dict(summarize(test_dir, run["run"]), reused=True)
 
 
 def _stored(work_dir, specs, got, sync, architecture):
