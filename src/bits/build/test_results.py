@@ -80,8 +80,17 @@ def summarize(test_dir, run_id):
         s["tests"] += int(suite.get("tests", 0))
         s["failed"] += int(suite.get("failures", 0)) + int(suite.get("errors", 0))
         s["skipped"] += int(suite.get("skipped", suite.get("disabled", 0)) or 0)
-      s["failed_tests"] = [c.get("name", "?") for c in root.iter("testcase")
-                           if c.find("failure") is not None or c.find("error") is not None][:MAX_NAMES]
+      # A test whose executable is missing is status="notrun" with a <skipped>
+      # child, and ctest counts it in the suite's skipped rather than its
+      # failures -- while its own exit code calls it a failure. Follow the exit
+      # code, or a suite that never ran reads as rc=8 with nothing failing.
+      notrun = [c.get("name", "?") for c in root.iter("testcase")
+                if (c.get("status") or "").lower() == "notrun"]
+      s["failed"] += len(notrun)
+      s["skipped"] = max(0, s["skipped"] - len(notrun))
+      s["failed_tests"] = ([c.get("name", "?") for c in root.iter("testcase")
+                            if c.find("failure") is not None or c.find("error") is not None]
+                           + notrun)[:MAX_NAMES]
     except (ET.ParseError, ValueError) as exc:
       warning("cannot read %s: %s", junit, exc)
   s["state"] = "failed" if s["rc"] else ("passed" if s["tests"] else "no_tests")

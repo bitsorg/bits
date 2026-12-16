@@ -353,3 +353,33 @@ class TestOnlyBuildTest(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestNotRunCountsAsFailed(unittest.TestCase):
+  """ctest reports a test whose executable is missing as status="notrun" and
+  counts it among the suite's skipped, not its failures -- but exits 8 for it.
+  Counting it as skipped made such a suite read as "failed (exit 8)" with no
+  failed test named, which is how a suite that never ran at all looked like a
+  suite that merely skipped everything."""
+
+  def test_notrun_is_failed_and_named(self):
+    d = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, d, True)
+    junit = ('<testsuite tests="1" failures="0" disabled="0" skipped="1">'
+             '<testcase name="t_simple_circle" status="notrun">'
+             '<skipped message="Unable to find executable"/></testcase></testsuite>')
+    write(d, 8, junit=junit)
+    s = summarize(d, "r1")
+    self.assertEqual((s["state"], s["failed"], s["skipped"]), ("failed", 1, 0))
+    self.assertEqual(s["failed_tests"], ["t_simple_circle"])
+
+  def test_a_real_skip_is_still_skipped(self):
+    d = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, d, True)
+    junit = ('<testsuite tests="2" failures="0" skipped="1">'
+             '<testcase name="needs_data" status="skipped"><skipped message="no data"/></testcase>'
+             '<testcase name="ran" status="run"/></testsuite>')
+    write(d, 0, junit=junit)
+    s = summarize(d, "r1")
+    self.assertEqual((s["state"], s["failed"], s["skipped"]), ("passed", 0, 1))
+    self.assertEqual(s["failed_tests"], [])
