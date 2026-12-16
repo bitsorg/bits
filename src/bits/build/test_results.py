@@ -24,6 +24,7 @@ from bits.log import banner, warning
 MAX_NAMES = 50
 KEPT = ("result.json", "junit.xml", "test.log")   # what TestRecipe writes
 MAX_KEPT = 4 << 20                                 # of each, its end: the store's copy is public
+MAX_MEMBERS = 8                                    # in a kept tar: a few more than kept is not a build's
 # What a read of a broken kept object raises (take_stored): it is then none.
 READ_ERRORS = (OSError, EOFError, zlib.error, tarfile.TarError, AttributeError, TypeError, ValueError,
                RecursionError, MemoryError, OverflowError)
@@ -128,9 +129,17 @@ def take_stored(work_dir, spec, sync, arch):
   data = sync.get_key(store_key(arch, spec["hash"]))
   if not data or len(data) > len(KEPT) * MAX_KEPT:         # none, or not what a build keeps
     return None
-  with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
-    files = {m.name: tar.extractfile(m).read() for m in tar.getmembers()   # its files only, never a
-             if m.isfile() and m.name in KEPT and m.size <= MAX_KEPT}      # link, as a build keeps them
+  z = zlib.decompressobj(16 + zlib.MAX_WBITS)               # gzip, unpacked no larger than a build keeps
+  raw = z.decompress(data, len(KEPT) * MAX_KEPT + (64 << 10))
+  if z.unconsumed_tail:
+    return None
+  files = {}
+  with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
+    for i, m in enumerate(tar):                          # tarfile keeps each member's header
+      if i >= MAX_MEMBERS:
+        return None
+      if m.isfile() and m.name in KEPT and m.size <= MAX_KEPT:   # its files only, never a link
+        files[m.name] = tar.extractfile(m).read()
   run = json.loads(files.get("result.json") or "null")    # read before anything is written
   if not (isinstance(run, dict) and isinstance(run.get("run"), str)):
     return None

@@ -270,6 +270,13 @@ class TestResults(unittest.TestCase):
       store = type("S", (), {"get_key": lambda self, key, d=data: d})()
       self.assertEqual(report_all(self.tmp, specs, ["ROOT"], "now", store, "el9")["packages"][0]["state"],
                        "not_run")
+    big = tgz([("result.json", b'{"rc": 0, "run": "then"}'), ("test.log", b"x" * (200 << 10))])
+    store = type("S", (), {"get_key": lambda self, key: big})()     # small, unpacked much more than kept
+    with mock.patch("bits.build.test_results.MAX_KEPT", 1 << 10):
+      self.assertIsNone(take_stored(self.tmp, specs["ROOT"], store, "el9"))
+    many = tgz([("result.json", b'{"rc": 0, "run": "then"}')] + [("x%d" % i, b"") for i in range(100)])
+    store = type("S", (), {"get_key": lambda self, key: many})()
+    self.assertIsNone(take_stored(self.tmp, specs["ROOT"], store, "el9"))     # more members than kept
     write(os.path.join(self.tmp, "TESTS", "ROOT"), 0, run="here")   # a kept result not an object: none,
     for text in (b"[]", b'{"rc": 0}', b"\xff"):                     # and nothing written over this run's
       store = type("S", (), {"get_key": lambda self, key, t=text: tgz([("result.json", t)])})()
