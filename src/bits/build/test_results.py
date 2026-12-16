@@ -199,8 +199,7 @@ def report_all(work_dir, specs, packages, run_id, sync=None, architecture=""):
     s = {"state": "failed" if failed else "passed", "run": run_id, "packages": got,
          "job": os.environ.get("BITS_JOB_ID", "")}   # a CI job's (several share a work dir)
     os.makedirs(os.path.join(work_dir, "TESTS"), exist_ok=True)
-    with open(os.path.join(work_dir, "TESTS", "summary.json"), "w") as fh:
-      json.dump(s, fh, indent=1)
+    write_file(os.path.join(work_dir, "TESTS", "summary.json"), json.dumps(s, indent=1))   # CI reads it whole
     return s
   except (OSError, KeyError, TypeError, ValueError) as exc:   # never fail a finished build over it
     warning("could not summarise the tests: %s", exc)

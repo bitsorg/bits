@@ -114,6 +114,11 @@ class TestResults(unittest.TestCase):
     self.assertFalse(os.path.exists(os.path.join(self.tmp, "TESTS", "FairShip")))   # nothing kept of it
     self.assertEqual(report_all(self.tmp, specs, ["zlib", "Python", "FairShip"], "r1")["state"], "passed")
     self.assertEqual(report_all(self.tmp, specs, ["zlib", "nope"], "r1")["packages"][0]["package"], "zlib")
+    other = os.path.join(self.tmp, "other.json")                     # written by a rename, never in place
+    os.link(os.path.join(self.tmp, "TESTS", "summary.json"), other)
+    report_all(self.tmp, specs, ["ROOT"], "r1")
+    with open(other) as fh:
+      self.assertEqual(json.load(fh)["state"], "passed")
     forget_summary(self.tmp)
     self.assertFalse(os.path.exists(os.path.join(self.tmp, "TESTS", "summary.json")))
     forget_summary(self.tmp)                                             # none: fine
