@@ -337,8 +337,8 @@ and a community's admins make workflows of their own jobs on the Workflows tab o
 their community's console, where they also see the others that build their jobs.
 A workflow's steps build its own copies of communities' jobs, platform by
 platform, each step after the steps it names have succeeded, published to the
-store or reached CVMFS on the same platform, so a failure stops only that
-platform. A step follows the cell above it with the same variant or else with
+store (in a test or release run, once its tests have passed) or reached CVMFS on
+the same platform, so a failure stops only that platform. A step follows the cell above it with the same variant or else with
 the same compiler and build type, as across communities: LHCb's
 `lhcb::gcc14::opt` after LCG's `gcc14::opt`, on the same platform. A step's
 build goes to the build host of the step before it, to reuse what that build

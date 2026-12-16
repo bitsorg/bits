@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** bits-console backend: in a workflow's test or release run, a step after one *published* waits for that build's pipeline to end (in a release, for where a failed one failed, up to an hour): its build is in the store before its tests' gate, so the step after it could start on a build whose tests then failed.
 - **[Fix]** bits-console backend: a workflow run's stage changed while the worker read the community's configuration no longer fires (or skips) a step as the stage it was before: a step run in development and test only could be fired as a release, unchecked. The next pass decides.
 - **[Feature]** bits-console backend: a test-stage build's tests' output: `GET /ops/builds/{pipeline}/jobs/{job}/log?file=bits-tests.log` (the CI job keeps it; same access and redaction as `bits-build.log`), and a failure of its tests' gate is recorded per failed package from it (`/ops/failures`, source `tests`, the excerpt from each one's first error), for the console and for agents with a read token.
 - **[Change]** bits-console backend: in a workflow release, a step whose job neither certifies nor publishes (a test package's) is built and tested only: no approval, nothing published, its tests gating what follows; it still builds from the release's `release=refs/tags/…`, so it tests the released stack. It made the release refuse to start.

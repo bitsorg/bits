@@ -488,8 +488,34 @@ class FireTest(unittest.TestCase):
   def test_a_test_run_takes_cvmfs_as_in_the_store(self):
     self.assertTrue(self._in_the_store_fires("cvmfs"))
 
-  def test_a_release_takes_published_as_in_the_store(self):
-    self.assertTrue(self._in_the_store_fires("published", mode="release"))
+  def _in_the_store_once_tested(self, mode):
+    run = self._chain("published", mode=mode)
+    self._fire()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._set(srid, state="running", build_id="b1")        # in the store, its tests' gate still to come
+    self._fire()
+    self.assertEqual(self._states(run)[3], ("k4h", "x86_64-el9", "waiting"))
+    self._set(srid, state="passed")
+    self._fire()
+    self.assertEqual(self._states(run)[3], ("k4h", "x86_64-el9", "fired"))
+
+  def test_a_test_run_takes_published_as_in_the_store_once_tested(self):
+    self._in_the_store_once_tested("test")
+
+  def test_a_release_takes_published_as_in_the_store_once_tested(self):
+    self._in_the_store_once_tested("release")
+
+  def test_a_failed_release_build_waits_for_where_it_failed(self):
+    run = self._chain("published", mode="release")
+    self._fire()
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    self._set(srid, state="failed", build_id="b1", pipeline_id=7, updated_ms=NOW)   # phases not read yet
+    self._fire()
+    self.assertEqual(self._states(run)[3], ("k4h", "x86_64-el9", "waiting"))
+    with db.transaction(self.conn):                                 # failed after its tests: published holds
+      self.conn.execute("INSERT INTO pipeline_phases (pipeline_id, job_id, failed_in, recorded_ms) VALUES (7, 1, 'publish', 0)")
+    self._fire()
+    self.assertEqual(self._states(run)[3], ("k4h", "x86_64-el9", "fired"))
 
   def test_a_release(self):
     run = self._chain("cvmfs", mode="release", overwrite=True)

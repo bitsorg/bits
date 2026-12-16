@@ -435,11 +435,15 @@ def listing(conn, cid, limit=50):
 
 # --- firing, the worker step ------------------------------------------------------
 
+PHASES_WAIT_MS = 3600 * 1000                   # for where a failed release build failed (phases)
+
+
 def _outcome(conn, row, when, mode, now):
   """Whether step *row* reached *when* on its cell: True, False (it never will) or
-  None (not yet). Published is in the store, even if its pipeline then failed; cvmfs
-  its pipeline passed (a run not a release publishes nothing: in the store). Failed stays
-  failed; at once in a test run, or when its tests failed (nothing of it is certified or published)."""
+  None (not yet). Published is in the store, even if its pipeline then failed (in a test
+  or release, once its pipeline ended: its tests' gate has spoken); cvmfs its pipeline passed
+  (a run not a release publishes nothing: in the store). Failed stays failed; at once in a
+  test run, or when its tests failed (nothing of it is certified or published)."""
   if row["state"] == SKIPPED:                 # not run in this stage: those after it go on
     return True
   if row["state"] == STOPPED:
@@ -450,10 +454,15 @@ def _outcome(conn, row, when, mode, now):
   mode = r["trigger"] if r["trigger"] in MODES else mode   # the mode it fired in (change_mode)
   if mode == "test" and (row["state"] in ("failed", NOT_RUN) or r["state"] in ("failed", "not_run")):
     return False
-  if r["state"] in ("failed", "not_run") and r["pipeline_id"] and \
-     (phases.for_pipelines(conn, [r["pipeline_id"]]).get(int(r["pipeline_id"])) or {}).get("failed_in") == "tests":
-    return False
   store = when == "published" or (when == "cvmfs" and mode != "release")
+  if r["state"] in ("failed", "not_run") and r["pipeline_id"]:
+    ph = phases.for_pipelines(conn, [r["pipeline_id"]]).get(int(r["pipeline_id"]))
+    if (ph or {}).get("failed_in") == "tests":
+      return False
+    if ph is None and store and mode == "release" and now - r["updated_ms"] < PHASES_WAIT_MS:
+      return None                               # where it failed not read yet: maybe its tests
+  if store and mode in ("test", "release") and r["state"] not in ("passed", "failed", "not_run"):
+    return None                                 # in the store before its tests' verdict
   if store and (r["build_id"] or conn.execute("SELECT 1 FROM builds WHERE pipeline_id = ?",
                                               (r["pipeline_id"] or 0,)).fetchone()):
     return True
