@@ -2329,7 +2329,7 @@ async def get_chain_run(cid: int, rid: int, request: Request):
 async def rerun_chain_run(cid: int, rid: int, request: Request):
   """Run again the version a run ran, in its stage or the one given (overwrite: a release
   replaces)."""
-  data = await _chain_editor(request, cid)
+  data, only = await _chain_access(request, cid, 1)
   p = _as_mode(await _body(request))
   overwrite = _bool(p, "overwrite")
   _queue_on()
@@ -2340,7 +2340,7 @@ async def rerun_chain_run(cid: int, rid: int, request: Request):
     checked = await _release_checked(lambda conn, recipes: chain_runs.release_check(
         conn, cid, recipes, overwrite, version=old["version"], goal=goal))
   run = await _chain_call(chain_runs.rerun, rid, data["user"], overwrite=overwrite, checked=checked, mode=mode,
-                          goal=_goal_of(p, None))
+                          goal=_goal_of(p, None), only=only)
   audit.record("chain_run_started", user=data["user"], chain=cid, run=run["id"], rerun_of=rid, mode=mode,
                goal=run["goal"])
   return run
@@ -2350,14 +2350,14 @@ async def rerun_chain_run(cid: int, rid: int, request: Request):
 async def retry_chain_run(cid: int, rid: int, request: Request):
   """Run a run's failed lanes again: on *cells* (all when not given), every step that
   failed, was not run or was stopped."""
-  data = await _chain_editor(request, cid)
+  data, only = await _chain_access(request, cid, 1)
   p = await _body(request)
   cells = p.get("cells")
   _queue_on()
   old, checked = await _chain_call(_run_of, cid, rid), None
   if old["mode"] == "release":
     checked = await _release_checked(lambda conn, recipes: chain_runs.retry_check(conn, rid, recipes, cells))
-  run = await _chain_call(chain_runs.retry, rid, data["user"], cells=cells, checked=checked)
+  run = await _chain_call(chain_runs.retry, rid, data["user"], cells=cells, checked=checked, only=only)
   audit.record("chain_run_retried", user=data["user"], chain=cid, run=rid)
   return run
 
@@ -2366,7 +2366,7 @@ async def retry_chain_run(cid: int, rid: int, request: Request):
 async def change_chain_run_mode(cid: int, rid: int, request: Request):
   """Change a running run's mode: its waiting cells fire in it (a release is checked
   first, on them: approvals, tags); those fired keep theirs."""
-  data = await _chain_editor(request, cid)
+  data, only = await _chain_access(request, cid, 1)
   p = _as_mode(await _body(request))
   mode, overwrite = p.get("mode"), _bool(p, "overwrite")
   if (await _chain_call(_run_of, cid, rid))["state"] != "running":
@@ -2374,7 +2374,8 @@ async def change_chain_run_mode(cid: int, rid: int, request: Request):
   checked = None
   if mode == "release":
     checked = await _release_checked(lambda conn, recipes: chain_runs.mode_check(conn, rid, recipes, overwrite))
-  run = await _chain_call(chain_runs.change_mode, rid, data["user"], mode, overwrite=overwrite, checked=checked)
+  run = await _chain_call(chain_runs.change_mode, rid, data["user"], mode, overwrite=overwrite, checked=checked,
+                          only=only)
   audit.record("chain_run_mode_changed", user=data["user"], chain=cid, run=rid, mode=mode)
   return run
 

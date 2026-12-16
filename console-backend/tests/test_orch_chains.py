@@ -311,6 +311,8 @@ class OwnJobsTest(unittest.TestCase):
       sch.copy(self.conn, cid, self.k4h, "alice", only="lcg")
     self.assertIn("lcg's admin copies lcg's jobs only", str(e.exception))
     mine = own(self.conn, cid, self.lcg)
+    from console_backend.orch import chain_runs
+    run = chain_runs.start(self.conn, cid, "alice")["id"]                               # while it was hers
     self.assertEqual(schedules.get(self.conn, sid)["set_by"], "alice")
     sch.copy(self.conn, cid, self.k4h, "carol")                                         # now of two: as carol
     self.assertEqual(schedules.get(self.conn, sid)["set_by"], "carol")
@@ -318,7 +320,6 @@ class OwnJobsTest(unittest.TestCase):
     self.assertEqual((e["kind"], e["actor"]["id"], e["payload"]["schedules"], e["payload"]["for_communities"]),
                      ("chain.schedules_set_by", "carol", [sid], ["key4hep", "lcg"]))
     other = _schedule(self.conn, "lcg", "ROOT", ["el9"])
-    from console_backend.orch import chain_runs
     seen = len(events.since(self.conn, 0, subject="chain:%d" % cid))
     for change in (lambda: chains.save(self.conn, cid, [{"name": "b", "job": mine}], "alice", 1, only="lcg"),
                    lambda: sch.copy(self.conn, cid, other, "alice", only="lcg"),
@@ -326,6 +327,9 @@ class OwnJobsTest(unittest.TestCase):
                    lambda: chains.change_schedule(self.conn, cid, sid, {"time": "04:00"}, "alice", only="lcg"),
                    lambda: chains.remove_schedule(self.conn, cid, sid, "alice", only="lcg"),
                    lambda: chain_runs.start(self.conn, cid, "alice", only="lcg"),
+                   lambda: chain_runs.rerun(self.conn, run, "alice", only="lcg"),
+                   lambda: chain_runs.retry(self.conn, run, "alice", only="lcg"),
+                   lambda: chain_runs.change_mode(self.conn, run, "alice", "test", only="lcg"),
                    lambda: chains.delete_job(self.conn, cid, mine, "alice", only="lcg"),
                    lambda: chains.delete(self.conn, cid, "alice", only="lcg")):
       with self.assertRaises(sch.Invalid) as e:                                         # no longer lcg's own

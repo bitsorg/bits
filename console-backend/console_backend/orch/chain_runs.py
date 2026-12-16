@@ -263,15 +263,15 @@ def start(conn, cid, user, mode="development", trigger="manual", overwrite=False
   return get(conn, rid)
 
 
-def rerun(conn, rid, user, overwrite=False, checked=None, mode=None, goal=None):
+def rerun(conn, rid, user, overwrite=False, checked=None, mode=None, goal=None, only=None):
   """Run again what run *rid* ran: its chain's version, in its stage or *mode*, with its
   goal or *goal*; None when there is no such run (or its chain was deleted). A release
-  needs release_check of that version."""
+  needs release_check of that version. *only*: jobs.only_of."""
   r = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
   if r is None:
     return None
   return start(conn, r["chain_id"], user, mode=mode or r["mode"], overwrite=overwrite, checked=checked,
-               version=r["version"], rerun_of=r["id"], goal=r["goal"] if goal is None else goal)
+               version=r["version"], rerun_of=r["id"], goal=r["goal"] if goal is None else goal, only=only)
 
 
 def _again(conn, run, v, cells):
@@ -304,16 +304,18 @@ def retry_check(conn, rid, group_recipes, cells=None, **kw):
                        steps=_again_steps(v, _again(conn, run, v, cells)), **kw)
 
 
-def retry(conn, rid, user, cells=None, checked=None):
+def retry(conn, rid, user, cells=None, checked=None, only=None):
   """Run *rid*'s failed lanes again: on each cell (of *cells*, None: all) every step
   that failed, was not run or was stopped gets a new attempt, waiting; the run runs
-  again. None: no such run or chain. A release needs retry_check's *checked*."""
+  again. None: no such run or chain. A release needs retry_check's *checked*. *only*:
+  jobs.only_of."""
   now = db.now_ms()
   with db.transaction(conn):
     run = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
     v = _version(conn, run["chain_id"], run["version"]) if run else None
     if v is None:
       return None
+    jobs.only_of(conn, run["chain_id"], only)
     if run["state"] != RUNNING:
       _not_busy(conn, run["chain_id"])
     found = _checked_now(conn, v)
@@ -362,10 +364,10 @@ def mode_check(conn, rid, group_recipes, overwrite=False, **kw):
                        steps=_waiting_steps(conn, run, v), **kw)
 
 
-def change_mode(conn, rid, user, mode, overwrite=False, checked=None):
+def change_mode(conn, rid, user, mode, overwrite=False, checked=None, only=None):
   """Running run *rid* goes on in *mode*: its waiting cells fire in it, those fired
   keep theirs. To a release needs mode_check's *checked*; *overwrite* only for a
-  release. None: no such run or chain."""
+  release. None: no such run or chain. *only*: jobs.only_of."""
   if mode not in MODES:
     raise chains.Invalid("stage: one of %s" % ", ".join(MODES))
   if not isinstance(overwrite, bool) or (overwrite and mode != "release"):
@@ -375,6 +377,7 @@ def change_mode(conn, rid, user, mode, overwrite=False, checked=None):
     v = _version(conn, run["chain_id"], run["version"]) if run else None
     if v is None:
       return None
+    jobs.only_of(conn, run["chain_id"], only)
     if run["state"] != RUNNING:
       raise chains.Invalid("the run has finished: start a new one")
     if (mode, overwrite) == (run["mode"], bool(run["overwrite"])):
