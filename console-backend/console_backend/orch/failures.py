@@ -48,6 +48,8 @@ ARTIFACT = "bits-build.log"
 TESTS_ARTIFACT = "bits-tests.log"      # the tests' output a test stage's job keeps (its CI)
 _TESTS_GATE = re.compile(r"\bthe tests of this build: ")   # the gate (its ERROR: is cleaned off)
 # A package's header as the CI writes it (only such a line starts a section).
+MAX_TEST_FAILURES = 100              # packages recorded from one tests log: it is a build's output
+MAX_TEST_NAME = 128                  # a header's package and version, longer: no package's
 _TEST_HEAD = re.compile(r"^==== (\S+) (\S*): (failed|passed)( \(exit -?\d+\))?( \(kept from an earlier build\))? ====$")
 _TEST_ERROR = re.compile(r"(?i)\*\*\*Failed|\bFAILED\b|\berror\b|exception|traceback|segmentation")
 
@@ -226,19 +228,22 @@ def parse_tests(lines, own="", before=5, after=30, width=400):
   """[(package, version, excerpt, '')] for each package of a bits-tests.log that failed
   in this build (a kept failure only for *own*, as the tests' gate counts it): its lines
   from just before its first error, and ctest's list of the tests that failed; the
-  excerpt's start kept within MAX_EXCERPT, its lines cut at *width*."""
-  sections, cur = [], None
+  excerpt's start kept within MAX_EXCERPT, its lines cut at *width*; at most
+  MAX_TEST_FAILURES packages."""
+  sections, cur = {}, None
   for ln in lines:
     m = _TEST_HEAD.match(ln)
     if m:
-      kept = bool(m.group(5))
-      cur = [m.group(1), m.group(2), []] if m.group(3) == "failed" and (not kept or m.group(1) == own) else None
-      if cur:
-        sections.append(cur)
+      kept, ok = bool(m.group(5)), max(len(m.group(1)), len(m.group(2))) <= MAX_TEST_NAME
+      cur = [m.group(1), m.group(2), []] if ok and m.group(3) == "failed" and (not kept or m.group(1) == own) else None
+      if cur and (cur[0] in sections or len(sections) < MAX_TEST_FAILURES):
+        sections[cur[0]] = cur             # a package twice: its last section
+      else:
+        cur = None
     elif cur is not None:
       cur[2].append(ln)
   out = []
-  for pkg, ver, body in sections:
+  for pkg, ver, body in sections.values():
     i = next((k for k, ln in enumerate(body) if _TEST_ERROR.search(ln)), None)
     ex = body[max(0, i - before):i + after] if i is not None else body[-after:]
     j = next((k for k, ln in enumerate(body) if "The following tests FAILED" in ln), None)

@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** Orchestrator: a test stage's tests log gives at most 100 failed packages (one each, its last section), and only a header with a package name and version of up to 128 characters starts one: 3,000 headers made 3,000 failures and issues, and a very long name kept the pipeline's failures from being recorded.
 - **[Fix]** Orchestrator: audit recovery takes no event larger than the database writes (64 KB), and the worker takes back unattended only its own events with no cause, none seeing a pipeline the database already has: the outside copy's token could add events of any size to a build's page.
 - **[Fix]** Orchestrator: a build whose bits build arguments cannot be made (a job saved before they were checked) is *not run*, with why; it no longer aborted every worker pass, leaving every build after it unfired.
 - **[Fix]** bits-console backend: in a workflow's test or release run, a step after one *published* waits for that build's pipeline to end (in a release, for where a failed one failed, up to an hour): its build is in the store before its tests' gate, so the step after it could start on a build whose tests then failed.

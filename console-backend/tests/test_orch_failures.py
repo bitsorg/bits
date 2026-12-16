@@ -326,6 +326,16 @@ class CollectTest(_DB):
         self.assertTrue(ex.endswith(" ..."))                          # a long line cut
         self.assertEqual([p for p, *_ in failures.parse_tests(lines, own="dep")], ["dep", "FairShip"])
 
+    def test_a_tests_log_s_failures_are_bounded(self):
+        lines = ["==== p%d 1: failed ====" % i for i in range(3000)] + ["==== p0 1: failed ====", "last"]
+        got = failures.parse_tests(lines)
+        self.assertEqual(len(got), failures.MAX_TEST_FAILURES)
+        self.assertEqual(got[0][:2], ("p0", "1"))
+        self.assertIn("last", got[0][2])                                # a package twice: its last section
+        long = ["==== p 1: failed ====", "mine", "==== %s 1: failed ====" % ("x" * 200), "error"]
+        got = failures.parse_tests(long)                             # no package's name: not recorded,
+        self.assertEqual(([p for p, *_ in got], "error" in got[0][2]), (["p"], False))   # nor p's lines
+
     def test_a_test_stage_failure_without_its_tests_output_is_the_log(self):
         self._fail(1, "ERROR: the tests of this build: no summary of its tests\n")
         self._pass()
