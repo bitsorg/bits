@@ -565,7 +565,7 @@ retry too; a run's rows show `host` and `prefer_host`. A step's cells are queued
 column first (the most steps still to run on that platform and lane), so the hosts take them first.
 `/ops/chains/{id}/activity?since=&until=` (ms; the last day by default, at most 7 days) is what
 ran on the workflow's hosts (those of its platforms' architectures and those it built on, with the
-queue's busy, offline and paused), for
+queue's busy, offline and paused; gone: no longer a build host), for
 whoever reads it: each build's span from its job's start, its own named by run, step and cell,
 another's by package and community only to an overall admin; a build still running is drawn
 from its dispatch, as the queue counts its host busy (migration 58 indexes the builds by when recorded).

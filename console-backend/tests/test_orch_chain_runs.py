@@ -2042,9 +2042,9 @@ class ActivityTest(unittest.TestCase):
   def test_its_hosts_and_what_ran_on_them(self):
     run = self._hosts()
     got = chain_runs.host_activity(self.conn, run["chain_id"], NOW, NOW + 10000, NOW + 9000, False)
-    no = dict(busy=False, offline=False, paused=False)
+    no = dict(busy=False, offline=False, paused=False, gone=False)
     self.assertEqual(got["hosts"], [dict(no, name="h1", arch="x86_64", busy=True), dict(no, name="h2", arch="aarch64", paused=True),
-                                    dict(no, name="h9", arch="", offline=True)])        # h9: no longer a host
+                                    dict(no, name="h9", arch="", offline=True, gone=True)])        # h9: no longer a host
     self.assertEqual(got["bars"], [
         {"host": "h1", "start_ms": NOW + 1000, "end_ms": NOW + 6000, "outcome": "success", "mine": True,
          "pipeline": 101, "run": run["id"], "step": "lcg", "cell": "x86_64-el9"},

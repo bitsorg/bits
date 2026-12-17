@@ -1092,7 +1092,7 @@ _SHOWN = "p.outcome, p.package, p.version, p.community"
 
 
 def host_activity(conn, cid, since, until, now, details):
-  """What ran on chain *cid*'s build hosts in [*since*, *until*]: {hosts: [{name, arch, busy, offline, paused}],
+  """What ran on chain *cid*'s build hosts in [*since*, *until*]: {hosts: [{name, arch, gone, busy, offline, paused}],
   bars: [{host, start_ms, end_ms (None: running), outcome, mine, ...}], truncated}. Its
   hosts: those of its platforms' architectures and those its builds ran on. A bar of its
   own names its run, step and cell; another's its package and community only with *details*."""
@@ -1132,10 +1132,11 @@ def host_activity(conn, cid, since, until, now, details):
       bar(p["pipeline_id"], p["host"], p["dispatched_ms"], None, p)
   archs = {nightlies.runner_arch(pl) for j in jobs.of_chain(conn, cid) for pl in j["platforms"]}
   used = {b["host"] for b in bars if b["mine"]}
-  hosts = [{"name": h["name"], "arch": h.get("arch") or "", **{k: bool(h.get(k)) for k in ("busy", "offline", "paused")}}
+  hosts = [{"name": h["name"], "arch": h.get("arch") or "", "gone": False,
+            **{k: bool(h.get(k)) for k in ("busy", "offline", "paused")}}
            for h in build_queue.host_status(conn) if h.get("name") and (h.get("arch") in archs or h["name"] in used)]
   names = {h["name"] for h in hosts}
-  hosts += [{"name": n, "arch": "", "busy": False, "offline": True, "paused": False}   # a host since gone
+  hosts += [{"name": n, "arch": "", "gone": True, "busy": False, "offline": True, "paused": False}
             for n in sorted(used - names)]
   names |= used
   bars = sorted((b for b in bars if b["host"] in names), key=lambda b: (not b["mine"], -b["start_ms"]))

@@ -207,7 +207,8 @@ class ChainsApiTest(unittest.TestCase):
       self.conn.execute("INSERT INTO pipeline_phases (pipeline_id, job_id, host, segments, recorded_ms)"
                         " VALUES (7, 1, 'h1', ?, ?)", (json.dumps([["build", now - 9000, now - 5000]]), now - 5000))
     got = self._do("GET", u, user="alice").json()                    # the last day; lcg's admin
-    self.assertEqual((got["hosts"], got["until"] - got["since"]), ([{"name": "h1", "arch": "x86_64", "busy": False, "offline": False, "paused": False}], 86400000))
+    self.assertEqual((got["hosts"], got["until"] - got["since"]), ([{"name": "h1", "arch": "x86_64", "gone": False, "busy": False, "offline": False,
+                                                  "paused": False}], 86400000))
     self.assertEqual(got["bars"], [{"host": "h1", "start_ms": now - 9000, "end_ms": now - 5000,
                                     "outcome": "success", "mine": False}])
     self.assertEqual(self._ok("GET", u)["bars"][0]["package"], "ROOT")             # an overall admin's
