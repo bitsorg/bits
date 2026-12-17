@@ -200,6 +200,23 @@ def rpmbuild(text, top, out):
   return shutil.move(made[0], join(out, os.path.basename(made[0])))
 
 
+def fetch(dep, stores, into):
+  from bits.cvmfs.publish import fetch_store_tarball
+
+  spec = {"package": dep["name"], "version": dep["version"], "revision": dep.get("revision"),
+          "hash": dep["hash"]}
+  banner("Fetching %s %s from %s", dep["name"], version_dir(dep), ", ".join(stores))
+  tarball = fetch_store_tarball(spec, stores, dep["effective_architecture"], join(into, "store"))
+  if not tarball:
+    return None, None
+  unpacked = join(into, "unpacked")
+  os.makedirs(unpacked, exist_ok=True)
+  run(["tar", "-xzf", tarball, "-C", unpacked])
+  os.remove(tarball)
+  root = join(unpacked, work_path(dep))
+  return root, read_meta(root)
+
+
 def build(root, meta, prefix, out):
   banner("Making the RPM of %s %s", meta["package"]["name"], version_dir(meta["package"]))
   with tempfile.TemporaryDirectory(prefix="bits-rpm-") as top:
@@ -274,6 +291,7 @@ def update(rpms, repo, url, key):
 
 def bits_rpm(args, parser):
   from bits.publish import _find_installroot
+  from bits.store.sync import store_urls
 
   prefix = args.rpmPrefix.rstrip("/")
   if not os.path.isabs(prefix):
@@ -308,19 +326,24 @@ def bits_rpm(args, parser):
     raise BitsError("%s has no usable .meta.json" % root)
   for p in [meta["package"]] + dependencies(meta, "recursive"):
     check_safe(p)
-  packages = [(root, meta)]
-  for dep in dependencies(meta, "recursive"):
-    dep_root = join(work_dir, work_path(dep))
-    dep_meta = read_meta(dep_root)
-    if not dep_meta or dep_meta["package"]["hash"] != dep["hash"]:
-      raise BitsError("%s %s is not installed in %s: build it here first"
-                      % (dep["name"], version_dir(dep), work_dir))
-    check_safe(dep_meta["package"])
-    packages.append((dep_root, dep_meta))
-
+  stores = store_urls(getattr(args, "rpmRemoteStore", ""))
   out = abspath(args.rpmOutputDir or join(work_dir, "RPMS", rpm_name(meta["package"])))
-  os.makedirs(out, exist_ok=True)
-  rpms = [build(r, m, prefix, out) for r, m in packages]
+  with tempfile.TemporaryDirectory(prefix="bits-rpm-fetch-") as fetched:
+    packages = [(root, meta)]
+    for dep in dependencies(meta, "recursive"):
+      dep_root = join(work_dir, work_path(dep))
+      dep_meta = read_meta(dep_root)
+      if stores and (not dep_meta or dep_meta["package"]["hash"] != dep["hash"]):
+        dep_root, dep_meta = fetch(dep, stores, fetched)
+      if not dep_meta or dep_meta["package"]["hash"] != dep["hash"]:
+        raise BitsError("%s %s is not installed in %s%s: build it here first"
+                        % (dep["name"], version_dir(dep), work_dir,
+                           " and no store (%s) has it" % ", ".join(stores) if stores else ""))
+      check_safe(dep_meta["package"])
+      packages.append((dep_root, dep_meta))
+
+    os.makedirs(out, exist_ok=True)
+    rpms = [build(r, m, prefix, out) for r, m in packages]
   if args.rpmView:
     banner("Making the RPM of the %s view", args.rpmView)
     with tempfile.TemporaryDirectory(prefix="bits-rpm-") as top:
@@ -361,4 +384,7 @@ def add_rpm_arguments(subparsers, ctx):
                           help="Where users reach DIR, for bits.repo. Default: file://DIR.")
   rpm_parser.add_argument("--sign", dest="rpmSignKey", metavar="KEY",
                           help="Sign the RPMs, and the repository, with this GPG key.")
+  ctx.remote_store(rpm_parser, dest="rpmRemoteStore", default="",
+                   help="Fetch the dependencies not installed in WORKDIR from these stores "
+                        "(comma-separated, tried in order), as bits build reads them.")
   return rpm_parser

@@ -2285,12 +2285,14 @@ they are byte-reproducible (see [Build lifecycle with a store](#build-lifecycle-
 
 Make RPMs of a package built in the work directory and of everything it needs at
 run time, one RPM per package, for machines that install software with `dnf`
-rather than from CVMFS. The packages must be installed in the work directory (build
-them here first); nothing is built.
+rather than from CVMFS. The package must be installed in the work directory (build
+it here first); its dependencies too, unless `--remote-store` gives a store to fetch
+them from. Nothing is built.
 
 ```bash
 bits rpm [-a ARCH] [--defaults DEFAULTS] [-w DIR] [--prefix PATH] [-o DIR]
-         [--view NAME] [--repo DIR [--repo-url URL]] [--sign KEY] PACKAGE [VERSION]
+         [--view NAME] [--repo DIR [--repo-url URL]] [--sign KEY]
+         [--remote-store URL] PACKAGE [VERSION]
 ```
 
 | Option | Default | Description |
@@ -2304,6 +2306,7 @@ bits rpm [-a ARCH] [--defaults DEFAULTS] [-w DIR] [--prefix PATH] [-o DIR]
 | `--repo DIR` | — | Also add them to the yum repository in DIR (`createrepo_c`), with `DIR/bits.repo` to copy to `/etc/yum.repos.d/`. An RPM already there with another prefix stops it. |
 | `--repo-url URL` | `file://DIR` | Where users reach DIR, for `bits.repo`. Needs `--repo`. |
 | `--sign KEY` | — | Sign the RPMs, and with `--repo` the repository metadata, with this GPG key of your keyring; its public key goes to `DIR/RPM-GPG-KEY-bits`. A repository signed before must be signed with the same key, one not signed before is not signed later. |
+| `--remote-store URL` | — | Fetch the run-time dependencies not installed in the work directory from these stores (comma-separated, tried in order, the URLs `bits build` takes). They are unpacked in a temporary directory, not installed in the work directory. |
 
 An RPM is named `<package>-<12 characters of the hash>_<version>_<arch>` and requires
 the RPMs of the package's direct run-time dependencies. To use a package, source
