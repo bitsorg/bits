@@ -1992,5 +1992,79 @@ class FireTest(unittest.TestCase):
                      ["schedules", "chains", "watches"])
 
 
+class ActivityTest(unittest.TestCase):
+  """What ran on a workflow's build hosts."""
+
+  setUp, _schedule, _made, _chain, _fire, _run_of = (FireTest.setUp, FireTest._schedule, FireTest._made,
+                                                    FireTest._chain, FireTest._fire, FireTest._run_of)
+
+  def _ran(self, pid, outcome, host, segments, package="ROOT", srid=None, recorded=None):
+    with db.transaction(self.conn):
+      self.conn.execute("INSERT INTO pipelines (id, is_build, outcome, package, version, community, first_seen_ms)"
+                        " VALUES (?, 1, ?, ?, '6.36', 'LCG', 0)", (pid, outcome, package))
+      self.conn.execute("INSERT INTO pipeline_phases (pipeline_id, job_id, host, segments, recorded_ms)"
+                        " VALUES (?, 1, ?, ?, ?)", (pid, host, json.dumps(segments), recorded or segments[-1][-1]))
+      if srid:
+        self.conn.execute("UPDATE schedule_runs SET pipeline_id = ? WHERE id = ?", (pid, srid))
+
+  def _hosts(self):
+    run = self._chain()
+    self.assertEqual(self._fire(), 1)
+    hosts = [{"name": "h1", "arch": "x86_64", "busy": True}, {"name": "h2", "arch": "aarch64", "paused": True},
+             {"name": "h3", "arch": "ppc64le"},
+             {"arch": "x86_64"}]
+    with db.transaction(self.conn):
+      self.conn.execute("INSERT INTO kv (key, value) VALUES ('queue.hosts', ?)", (json.dumps(hosts),))
+    self._ran(101, "success", "h1", [["queued", NOW, NOW + 1000], ["build", NOW + 1000, NOW + 5000],
+                                     ["publish", NOW + 5000, NOW + 6000]], srid=self._run_of(run, "lcg", "x86_64-el9"))
+    self._ran(102, "failed", "h1", [["build", NOW + 2000, NOW + 3000]])
+    self._ran(103, "success", "h3", [["build", NOW + 2000, NOW + 3000]])        # not a host of this workflow
+    self._ran(105, "success", "h1", [["build", NOW - 3000, NOW - 2000]])        # before the period
+    self._ran(106, "success", "h1", [["build", NOW + 20000, NOW + 30000]])      # after it
+    self._ran(107, "running", "h1", [["build", NOW + 7000, NOW + 8000]])        # retried: running again
+    self._ran(109, "success", "h1", [["build", NOW + 7000]])                   # not a span
+    self._ran(110, "success", "h1", [["build", NOW + 7000, NOW + 8000]],       # recorded too late to be
+              recorded=NOW + 10000 + chain_runs.phases.MAX_AGE_MS + 1)          # of the period
+    with db.transaction(self.conn):
+      for pid, host in ((107, "h1"), (108, "h2")):                              # 108: not seen yet
+        self.conn.execute("INSERT INTO build_queue (batch, community, requested_by, ref, name, variables, digest,"
+                          " target, certify, state, host, pipeline_id, created_ms, updated_ms, dispatched_ms)"
+                          " VALUES ('b', 'lcg', 'x', 'main', 'q', '[]', 'd', 'bits-build-x86_64', 0, 'dispatched',"
+                          " ?, ?, 0, 0, ?)", (host, pid, NOW + 6500))
+    srid = self._run_of(run, "lcg", "aarch64-el9")                              # still running, on a host since gone
+    with db.transaction(self.conn):
+      self.conn.execute("INSERT INTO pipelines (id, is_build, outcome, first_seen_ms) VALUES (104, 1, 'running', 0)")
+      self.conn.execute("UPDATE build_queue SET state = 'dispatched', host = 'h9', pipeline_id = 104,"
+                        " dispatched_ms = ? WHERE id = (SELECT queue_entry FROM schedule_runs WHERE id = ?)",
+                        (NOW + 500, srid))
+    return run
+
+  def test_its_hosts_and_what_ran_on_them(self):
+    run = self._hosts()
+    got = chain_runs.host_activity(self.conn, run["chain_id"], NOW, NOW + 10000, NOW + 9000, False)
+    no = dict(busy=False, offline=False, paused=False)
+    self.assertEqual(got["hosts"], [dict(no, name="h1", arch="x86_64", busy=True), dict(no, name="h2", arch="aarch64", paused=True),
+                                    dict(no, name="h9", arch="", offline=True)])        # h9: no longer a host
+    self.assertEqual(got["bars"], [
+        {"host": "h1", "start_ms": NOW + 1000, "end_ms": NOW + 6000, "outcome": "success", "mine": True,
+         "pipeline": 101, "run": run["id"], "step": "lcg", "cell": "x86_64-el9"},
+        {"host": "h1", "start_ms": NOW + 2000, "end_ms": NOW + 3000, "outcome": "failed", "mine": False},
+        {"host": "h1", "start_ms": NOW + 6500, "end_ms": None, "outcome": "running", "mine": False},
+        {"host": "h2", "start_ms": NOW + 6500, "end_ms": None, "outcome": "running", "mine": False},
+        {"host": "h9", "start_ms": NOW + 500, "end_ms": None, "outcome": "running", "mine": True,
+         "pipeline": 104, "run": run["id"], "step": "lcg", "cell": "aarch64-el9"}])
+    self.assertFalse(got["truncated"])
+
+  def test_another_s_build_named_to_an_overall_admin(self):
+    run = self._hosts()
+    got = chain_runs.host_activity(self.conn, run["chain_id"], NOW, NOW + 10000, NOW + 9000, True)
+    self.assertEqual(got["bars"][1], {"host": "h1", "start_ms": NOW + 2000, "end_ms": NOW + 3000, "outcome": "failed",
+                                      "mine": False, "pipeline": 102, "package": "ROOT", "version": "6.36",
+                                      "community": "LCG"})
+    with mock.patch.object(chain_runs, "MAX_BARS", 2):
+      got = chain_runs.host_activity(self.conn, run["chain_id"], NOW, NOW + 10000, NOW + 9000, True)
+    self.assertEqual(([b["pipeline"] for b in got["bars"]], got["truncated"]), ([101, 104], True))   # its own first
+
+
 if __name__ == "__main__":
   unittest.main()

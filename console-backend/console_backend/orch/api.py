@@ -2301,6 +2301,22 @@ async def list_chain_runs(cid: int, request: Request, limit: int = 50):
   return JSONResponse({"runs": runs}, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/ops/chains/{cid}/activity")
+async def chain_activity(cid: int, request: Request, since: int = 0, until: int = 0):
+  """What ran on the workflow's build hosts from *since* to *until* (ms; the last day by
+  default, at most 7 days): chain_runs.host_activity, other builds named to overall admins."""
+  data = await _chain_reader(request, cid)
+  now = db.now_ms()
+  until = until or now
+  since = since or until - 24 * 3600 * 1000
+  if not 0 < since < until or until - since > chain_runs.MAX_ACTIVITY_MS:
+    raise HTTPException(400, "since, until: a period of at most 7 days")
+  details = await run_in_threadpool(lambda: authz.admin_groups(data["user"], _policy(data))[0])
+  out = await _chain_call(lambda conn: chains.get(conn, cid) and dict(
+      chain_runs.host_activity(conn, cid, since, until, now, details), since=since, until=until, now=now))
+  return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/ops/chains/{cid}/runs")
 async def start_chain_run(cid: int, request: Request):
   """Run the latest version now: a release is checked (approvals, tags) and that

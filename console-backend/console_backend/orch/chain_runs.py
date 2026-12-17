@@ -11,7 +11,7 @@ import json
 import logging
 import time
 
-from . import approvals, chains, db, events, failures, jobs, nightlies, phases, reconcile, schedules, watches
+from . import approvals, build_queue, chains, db, events, failures, jobs, nightlies, phases, reconcile, schedules, watches
 
 log = logging.getLogger("bits_orchestrator.chains")
 
@@ -1082,3 +1082,62 @@ def failures_of(conn, row, pid):
   return [dict(f) for f in conn.execute(
       "SELECT id, package, version, failure_reason, issue_id FROM failures WHERE job_id = ? OR"
       " (pipeline_id = ? AND ? != 0) ORDER BY id", (failures.certify_job_id(_key(row)), pid, pid))]
+
+
+# --- the build hosts' activity, for a workflow's Runs -------------------------------
+
+MAX_ACTIVITY_MS = 7 * 24 * 3600 * 1000      # the longest period shown
+MAX_BARS = 5000
+_SHOWN = "p.outcome, p.package, p.version, p.community"
+
+
+def host_activity(conn, cid, since, until, now, details):
+  """What ran on chain *cid*'s build hosts in [*since*, *until*]: {hosts: [{name, arch, busy, offline, paused}],
+  bars: [{host, start_ms, end_ms (None: running), outcome, mine, ...}], truncated}. Its
+  hosts: those of its platforms' architectures and those its builds ran on. A bar of its
+  own names its run, step and cell; another's its package and community only with *details*."""
+  mine = {}
+  for r in conn.execute(
+      "SELECT s.run_id, s.step, s.platform, s.variant, COALESCE(r.pipeline_id, q.pipeline_id) AS pid"
+      " FROM chain_run_steps s JOIN chain_runs c ON c.id = s.run_id JOIN schedule_runs r ON r.id = s.schedule_run_id"
+      " LEFT JOIN build_queue q ON q.id = r.queue_entry WHERE c.chain_id = ? AND s.fired_ms BETWEEN ? AND ?",
+      (int(cid), since - MAX_ACTIVITY_MS, until)):
+    if r["pid"]:
+      mine[int(r["pid"])] = r
+  bars = []
+
+  def bar(pid, host, start, end, p):
+    b = {"host": host, "start_ms": start, "end_ms": end, "outcome": p["outcome"] if end else "running",
+         "mine": pid in mine}
+    if pid in mine:
+      m = mine[pid]
+      b.update(pipeline=pid, run=m["run_id"], step=m["step"], cell=jobs.cell_key(m["platform"], m["variant"]))
+    elif details:
+      b.update(pipeline=pid, package=p["package"], version=p["version"], community=p["community"])
+    bars.append(b)
+
+  for p in conn.execute("SELECT ph.pipeline_id, ph.host, ph.segments, %s FROM pipeline_phases ph JOIN pipelines p"
+                        " ON p.id = ph.pipeline_id WHERE ph.recorded_ms BETWEEN ? AND ? AND ph.host != ''"
+                        " AND p.outcome != 'running'" % _SHOWN, (since, until + phases.MAX_AGE_MS)):
+    try:                                    # on the host: from its job's start
+      segs = [(int(s[1]), int(s[2])) for s in json.loads(p["segments"] or "[]") if s[0] != "queued"]
+    except (ValueError, TypeError, IndexError, KeyError):
+      continue
+    if segs and min(s[0] for s in segs) <= until and max(s[1] for s in segs) >= since:
+      bar(p["pipeline_id"], p["host"], min(s[0] for s in segs), max(s[1] for s in segs), p)
+  # running as the queue counts its hosts busy (a retried build: from its first dispatch)
+  for p in conn.execute("SELECT q.pipeline_id, q.host, q.dispatched_ms, %s" % _SHOWN + build_queue._RUNNING,
+                        (now - build_queue.UNRECORDED_MS,)):
+    if p["pipeline_id"] and p["host"] and p["dispatched_ms"] and p["dispatched_ms"] <= until:
+      bar(p["pipeline_id"], p["host"], p["dispatched_ms"], None, p)
+  archs = {nightlies.runner_arch(pl) for j in jobs.of_chain(conn, cid) for pl in j["platforms"]}
+  used = {b["host"] for b in bars if b["mine"]}
+  hosts = [{"name": h["name"], "arch": h.get("arch") or "", **{k: bool(h.get(k)) for k in ("busy", "offline", "paused")}}
+           for h in build_queue.host_status(conn) if h.get("name") and (h.get("arch") in archs or h["name"] in used)]
+  names = {h["name"] for h in hosts}
+  hosts += [{"name": n, "arch": "", "busy": False, "offline": True, "paused": False}   # a host since gone
+            for n in sorted(used - names)]
+  names |= used
+  bars = sorted((b for b in bars if b["host"] in names), key=lambda b: (not b["mine"], -b["start_ms"]))
+  kept = sorted(bars[:MAX_BARS], key=lambda b: (b["host"], b["start_ms"]))   # its own, then the latest
+  return {"hosts": hosts, "bars": kept, "truncated": len(bars) > MAX_BARS}

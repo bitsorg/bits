@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** bits-console backend: what ran on a workflow's build hosts over a period of at most 7 days (`GET /ops/chains/{cid}/activity?since=&until=`), for the console's host summary and activity chart; other builds are named to overall admins only.
 - **[Fix]** `bits build --run-tests` / `--retest`: when a recipe makes `TESTS/<pkg>` itself a link, bits writes nothing through it (`summary.json`, a failed retest's `result.json`) and keeps nothing of it in the store; it is said, and the build goes on.
 - **[Fix]** bits-console backend: a community's admin's Run again, Retry and stage change of a workflow run are refused when the workflow came to build another community's jobs meanwhile, as its other changes are.
 - **[Fix]** Orchestrator: a test stage's failures are those of the packages its job log's tests' gate failed (its last line), each from its section of `bits-tests.log`: a test printing another package's header no longer recorded a failure against it, and a header whose state the redaction took is still one.

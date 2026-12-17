@@ -1071,6 +1071,10 @@ MIGRATIONS = [
         "ALTER TABLE chain_runs ADD COLUMN goal TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE schedules ADD COLUMN goal TEXT NOT NULL DEFAULT ''",
     ],
+    # 58: the builds recorded in a period, for a workflow's host activity (chain_runs.host_activity).
+    [
+        "CREATE INDEX pipeline_phases_recorded ON pipeline_phases(recorded_ms)",
+    ],
 ]
 
 

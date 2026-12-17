@@ -80,7 +80,12 @@ def resolve_platform(platform, defaults, community_cfg):
   for what, v in (("image", img), ("install_dir", install_dir), ("arch", arch)):
     if v and not _RESOLVED.fullmatch(v):
       raise Unbuildable("platform %s: its %s %r is not a plain word" % (platform, what, v))
-  return img, install_dir, arch, "aarch64" if "aarch64" in platform else "x86_64"
+  return img, install_dir, arch, runner_arch(platform)
+
+
+def runner_arch(platform):
+  """The architecture of the build hosts that build *platform*."""
+  return "aarch64" if "aarch64" in platform else "x86_64"
 
 
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")     # bits' {day}

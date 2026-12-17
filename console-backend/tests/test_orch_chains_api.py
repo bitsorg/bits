@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The chains' API: overall admins, and a community's admins for its own jobs; a release is checked by the server."""
 
+import json
 import os
 import shutil
 import tempfile
@@ -94,7 +95,7 @@ class ChainsApiTest(unittest.TestCase):
   def test_a_community_s_admin_reads_another_s_pipeline_of_its_jobs(self):
     u = "/ops/chains/%d" % self._chain()["id"]                       # LCG, then key4hep
     cid = int(u.rsplit("/", 1)[1])
-    for path in (u, u + "/versions/1", u + "/runs", "/ops/events?subject=chain:%d" % cid):
+    for path in (u, u + "/versions/1", u + "/runs", u + "/activity", "/ops/events?subject=chain:%d" % cid):
       self.assertEqual(self._do("GET", path, user="alice").status_code, 200, path)     # lcg's admin reads it
     for path in ("/ops/events", "/ops/events?subject=job:%d" % self.lcg, "/ops/events?subject=chain:99"):
       self.assertIn(self._do("GET", path, user="alice").status_code, (403, 404), path)
@@ -191,9 +192,31 @@ class ChainsApiTest(unittest.TestCase):
     self.assertEqual([e["payload"]["version"] for e in last], [2, 3])                # the last two, in order
     self.assertEqual(last[1]["payload"]["goals"], g)
     self.assertEqual(self._ok("DELETE", u), {"deleted": ch["id"]})
-    for path in (u, u + "/runs", u + "/versions/1"):
+    for path in (u, u + "/runs", u + "/versions/1", u + "/activity"):
       self.assertEqual(self._do("GET", path).status_code, 404, path)
     self.assertEqual(self._do("DELETE", u).status_code, 404)
+
+  def test_what_ran_on_its_hosts(self):
+    u = "/ops/chains/%d/activity" % self._chain()["id"]
+    now = db.now_ms()
+    with db.transaction(self.conn):
+      self.conn.execute("INSERT INTO kv (key, value) VALUES ('queue.hosts', ?)",
+                        (json.dumps([{"name": "h1", "arch": "x86_64"}, {"name": "h2", "arch": "aarch64"}]),))
+      self.conn.execute("INSERT INTO pipelines (id, is_build, outcome, package, community, first_seen_ms)"
+                        " VALUES (7, 1, 'success', 'ROOT', 'LCG', 0)")
+      self.conn.execute("INSERT INTO pipeline_phases (pipeline_id, job_id, host, segments, recorded_ms)"
+                        " VALUES (7, 1, 'h1', ?, ?)", (json.dumps([["build", now - 9000, now - 5000]]), now - 5000))
+    got = self._do("GET", u, user="alice").json()                    # the last day; lcg's admin
+    self.assertEqual((got["hosts"], got["until"] - got["since"]), ([{"name": "h1", "arch": "x86_64", "busy": False, "offline": False, "paused": False}], 86400000))
+    self.assertEqual(got["bars"], [{"host": "h1", "start_ms": now - 9000, "end_ms": now - 5000,
+                                    "outcome": "success", "mine": False}])
+    self.assertEqual(self._ok("GET", u)["bars"][0]["package"], "ROOT")             # an overall admin's
+    self.assertEqual(self._ok("GET", u + "?since=%d&until=%d" % (now - 4000, now))["bars"], [])
+    for q in ("since=%d&until=%d" % (now - 7 * 86400000 - 1, now), "since=%d&until=%d" % (now, now),
+              "since=-5", "until=-1"):
+      self.assertEqual(self._do("GET", u + "?" + q).status_code, 400, q)
+    self.assertEqual(self._do("GET", u + "?since=x").status_code, 422)
+    self.assertEqual(self._do("GET", u, user="dave").status_code, 403)
 
   def test_its_schedules(self):
     u = "/ops/chains/%d" % self._chain()["id"]
