@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** `bits rpm --remote-store URL`: the run-time dependencies not installed in the work directory are fetched from the store, as `bits build` reads it, and unpacked in a temporary directory, so RPMs of a build can be made on another machine than the one that built it (a CI job after the build).
 - **[Feature]** bits-console backend: what ran on a workflow's build hosts over a period of at most 7 days (`GET /ops/chains/{cid}/activity?since=&until=`), for the console's host summary and activity chart; other builds are named to overall admins only.
 - **[Fix]** `bits build --run-tests` / `--retest`: when a recipe makes `TESTS/<pkg>` itself a link, bits writes nothing through it (`summary.json`, a failed retest's `result.json`) and keeps nothing of it in the store; it is said, and the build goes on.
 - **[Fix]** bits-console backend: a community's admin's Run again, Retry and stage change of a workflow run are refused when the workflow came to build another community's jobs meanwhile, as its other changes are.
