@@ -408,7 +408,8 @@ def report_build_failure(scheduler, spec, specs, args, build_command, err, outpu
 
   if getattr(args, "manifest", None) is not None:
     args.manifest.fail("%s@%s" % (spec["package"], spec["version"]), "its build script failed")
-  cdash.note_failure(spec["package"], spec["version"], log_path if log_is_current else None, excerpt)
+  cdash.note_failure(spec["package"], spec["version"], log_path if log_is_current else None, excerpt,
+                     spec.get("_started_at"), spec.get("_jobs"))
   if args.builders > 1:
     # Record a concise entry for the end-of-run failure summary (write_failure_summary).
     fails = getattr(scheduler, "buildFailures", None)

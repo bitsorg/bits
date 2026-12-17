@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** `bits build --cdash`: every package the run built, took from the store or failed on is a test on CDash (Test.xml, as `ctest_submit(PARTS Test)` sends it), passed or failed, with its build time, start time, version, `$JOBS` and output, so a nightly shows a status and time per package, not only its failures. A passed test is labelled with its outcome in the build manifest, `built_from_source` or `from_store`, as the end-of-run summary counts it, and its times are the manifest's: an entry of those two outcomes now has `started_at`, and one built here `jobs`, its `$JOBS`.
 - **[Feature]** bits-console backend: what ran on a workflow's build hosts over a period of at most 7 days (`GET /ops/chains/{cid}/activity?since=&until=`), for the console's host summary and activity chart; other builds are named to overall admins only.
 - **[Fix]** `bits build --run-tests` / `--retest`: when a recipe makes `TESTS/<pkg>` itself a link, bits writes nothing through it (`summary.json`, a failed retest's `result.json`) and keeps nothing of it in the store; it is said, and the build goes on.
 - **[Fix]** bits-console backend: a community's admin's Run again, Retry and stage change of a workflow run are refused when the workflow came to build another community's jobs meanwhile, as its other changes are.
