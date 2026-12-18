@@ -2306,7 +2306,7 @@ bits rpm [-a ARCH] [--defaults DEFAULTS] [-w DIR] [--prefix PATH] [-o DIR]
 | `--repo DIR` | — | Also add them to the yum repository in DIR (`createrepo_c`), with `DIR/bits.repo` to copy to `/etc/yum.repos.d/`. A package whose RPM is already there is not made again, so a repository can be kept up to date with each build; an RPM already there with another prefix stops it before anything is made. |
 | `--repo-url URL` | `file://DIR` | Where users reach DIR, for `bits.repo`. Needs `--repo`. |
 | `--sign KEY` | — | Sign the RPMs, and with `--repo` the repository metadata, with this GPG key of your keyring; its public key goes to `DIR/RPM-GPG-KEY-bits`. A repository signed before must be signed with the same key, one not signed before is not signed later. |
-| `--remote-store URL` | — | Fetch the run-time dependencies not installed in the work directory from these stores (comma-separated, tried in order, the URLs `bits build` takes). They are unpacked in a temporary directory, not installed in the work directory. With `--repo`, a dependency whose RPM is already there is not fetched. |
+| `--remote-store URL` | — | Fetch the run-time dependencies not installed in the work directory from these stores (comma-separated, tried in order, the URLs `bits build` takes). They are unpacked in a temporary directory, not installed in the work directory. |
 
 An RPM is named `<package>-<12 characters of the hash>_<version>_<arch>` and requires
 the RPMs of the package's direct run-time dependencies. To use a package, source
