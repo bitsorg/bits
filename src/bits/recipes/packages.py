@@ -174,9 +174,8 @@ def get_package_list(packages, specs, config_dir, prefer_system, no_system,
       The name of the provider package whose checkout contains this recipe.
 
   ``spec["recipe_provider_hash"]``
-      The git commit hash of that provider checkout.  ``store_hashes`` folds
-      this value into the package's content-addressable build hash so that
-      upgrading a provider triggers a rebuild of all packages sourced from it.
+      The git commit hash of that provider checkout.  Recorded in the manifest
+      for provenance; it does not enter the build hash (see hashing.py).
   """
   system_packages = set()
   own_packages = set()
@@ -286,8 +285,7 @@ def get_package_list(packages, specs, config_dir, prefer_system, no_system,
     debug("Recipe '%s' resolved from %s  (dir: %s)",
           spec["package"], spec["recipe_source"], pkgdir)
 
-    # Track which repository provider supplied this recipe so that
-    # store_hashes can fold the provider's commit hash into the build hash.
+    # Track which repository provider supplied this recipe, for the manifest.
     if pkgdir in provider_dirs:
       prov_name, prov_hash = provider_dirs[pkgdir]
       spec["recipe_provider"] = prov_name
