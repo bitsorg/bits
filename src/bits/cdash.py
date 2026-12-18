@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Submit a bits build to CDash (``bits build --cdash URL``), as lcgcmake's
-``ctest_submit(PARTS Build Notes Upload)`` does: one build error per failed package
-with its log excerpt, the failed packages' logs as uploaded files and the build
-manifest as a note. Off unless asked for; a failed submission is only a warning."""
+``ctest_submit(PARTS Build Notes Upload Test)`` does: one build error per failed package
+with its log excerpt, the failed packages' logs as uploaded files, the build manifest
+as a note, and one test per package the manifest has built or taken from the store,
+and per package failed, with its status and time. Off unless asked for; a failed
+submission is only a warning."""
 
 import base64
+import calendar
 import hashlib
 import os
 import platform
@@ -20,6 +23,7 @@ import urllib.request
 from xml.sax.saxutils import escape, quoteattr
 
 from bits import __version__
+from bits.build.reuse_report import OUTCOMES, summarize
 from bits.log import info, warning
 
 ATTEMPTS = 3
@@ -30,13 +34,20 @@ LOG_BYTES = 16 << 20    # what is uploaded of a failed package's log, from its e
 UPLOAD_TOTAL = 64 << 20  # cap on the combined uploaded logs, so many failures do not OOM
 
 _lock = threading.Lock()
-_failures = []       # (package, version, log path or None, excerpt), in the order they failed
+_failures = []       # (package, version, log path or None, excerpt, started, ended, jobs)
 
 
-def note_failure(package, version, log_path, excerpt):
-  """Record a failed package for the end-of-run submission."""
+def note_failure(package, version, log_path, excerpt, started=None, jobs=None):
+  """Record a failed package for the end-of-run submission: *started* is when its build
+  started (its spec's), *jobs* its $JOBS."""
+  ended = time.time()
   with _lock:
-    _failures.append((package, version, log_path, excerpt or ""))
+    _failures.append((package, version, log_path, excerpt or "", started or ended, ended, jobs))
+
+
+def _failure_text(excerpt, log):
+  return ((excerpt + "\n" if excerpt else "")
+          + ("See also\n  %s\n" % log if log else "No log: the build stopped before its recipe started.\n"))
 
 
 def _text(s):
@@ -66,10 +77,8 @@ def _site_open(site, build_name, stamp, full=False):
 
 def build_xml(site, build_name, stamp, command, started, ended, failures, stop_reason=None):
   """Build.xml: an error per failed package, or one saying why bits stopped."""
-  errors = [("BUILD FAILED: %s@%s" % (p, v),
-             (excerpt + "\n" if excerpt else "")
-             + ("See also\n  %s\n" % log if log else "No log: the build stopped before its recipe started.\n"))
-            for p, v, log, excerpt in failures]
+  errors = [("BUILD FAILED: %s@%s" % (p, v), _failure_text(excerpt, log))
+            for p, v, log, excerpt, *_ in failures]
   if stop_reason:
     errors.append((stop_reason, ""))
   out = [_site_open(site, build_name, stamp, full=True), "\t<Build>\n",
@@ -84,6 +93,73 @@ def build_xml(site, build_name, stamp, command, started, ended, failures, stop_r
           "\t\t<EndBuildTime>%d</EndBuildTime>\n" % ended,
           "\t\t<ElapsedMinutes>%.1f</ElapsedMinutes>\n" % ((ended - started) / 60.0),
           "\t</Build>\n</Site>\n"]
+  return "".join(out).encode("utf-8")
+
+
+def _measurement(name, kind, value):
+  return ('\t\t\t\t<NamedMeasurement type="%s" name=%s><Value>%s</Value></NamedMeasurement>\n'
+          % (kind, quoteattr(name), _text(str(value))))
+
+
+def _epoch(iso):
+  try:
+    return calendar.timegm(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ"))
+  except (TypeError, ValueError):
+    return None
+
+
+def results(entries, failures):
+  """The tests: each package of the manifest *entries* built or taken from the store,
+  as the end-of-run reuse summary groups them, labelled with its outcome, and each
+  package of *failures*. Each is (package, version, status, started, ended, label,
+  output, jobs)."""
+  groups = summarize(entries)
+  out = []
+  for outcome in ("built_from_source", "from_store"):
+    for e in groups.get(outcome) or ():
+      ended = _epoch(e.get("completed_at")) or 0
+      started = _epoch(e.get("started_at")) or ended
+      output = dict(OUTCOMES)[outcome] + (": %s" % e["rebuilt_because"]
+                                          if e.get("rebuilt_because") else "")
+      out.append((e.get("package", "?"), e.get("version", ""), "passed", started, ended,
+                  outcome, output, e.get("jobs")))
+  for p, v, log, excerpt, started, ended, jobs in failures:
+    out.append((p, v, "failed", started, ended, None, _failure_text(excerpt, log), jobs))
+  return out
+
+
+def test_xml(site, build_name, stamp, results, started, ended):
+  """Test.xml: a test per package of *results*, named after it (with @version when
+  a package is there twice), passed or failed, with its time and output."""
+  results = sorted(results, key=lambda r: r[3])
+  twice = {r[0] for r in results if sum(1 for o in results if o[0] == r[0]) > 1}
+  names = [p + ("@" + v if p in twice else "") for p, v, *_ in results]
+  out = [_site_open(site, build_name, stamp), "\t<Testing>\n",
+         "\t\t<StartDateTime>%s</StartDateTime>\n" % _date(started),
+         "\t\t<StartTestTime>%d</StartTestTime>\n" % started, "\t\t<TestList>\n"]
+  out += ["\t\t\t<Test>./%s</Test>\n" % _text(n) for n in names]
+  out.append("\t\t</TestList>\n")
+  for name, (p, v, status, t0, t1, label, output, jobs) in zip(names, results):
+    out += ["\t\t<Test Status=%s>\n" % quoteattr(status),
+            "\t\t\t<Name>%s</Name>\n\t\t\t<Path>.</Path>\n" % _text(name),
+            "\t\t\t<FullName>./%s</FullName>\n" % _text(name),
+            "\t\t\t<FullCommandLine></FullCommandLine>\n\t\t\t<Results>\n",
+            _measurement("Execution Time", "numeric/double", "%.0f" % max(0, t1 - t0)),
+            _measurement("Completion Status", "text/string",
+                         "Completed" if status == "passed" else "Failed"),
+            _measurement("Start Time", "text/string", _date(t0)),
+            _measurement("Version", "text/string", v)]
+    if jobs:
+      out.append(_measurement("Processors", "numeric/double", jobs))
+    out += ["\t\t\t\t<Measurement>\n\t\t\t\t\t<Value>%s</Value>\n\t\t\t\t</Measurement>\n"
+            % _text(output), "\t\t\t</Results>\n"]
+    if label:
+      out.append("\t\t\t<Labels>\n\t\t\t\t<Label>%s</Label>\n\t\t\t</Labels>\n" % _text(label))
+    out.append("\t\t</Test>\n")
+  out += ["\t\t<EndDateTime>%s</EndDateTime>\n" % _date(ended),
+          "\t\t<EndTestTime>%d</EndTestTime>\n" % ended,
+          "\t\t<ElapsedMinutes>%.1f</ElapsedMinutes>\n" % ((ended - started) / 60.0),
+          "\t</Testing>\n</Site>\n"]
   return "".join(out).encode("utf-8")
 
 
@@ -218,7 +294,7 @@ def submit(args, started, error=None):
       with open(manifest.path, encoding="utf-8", errors="replace") as f:
         parts.append(("Notes", notes_xml(site, build_name, stamp, [(manifest.path, f.read())], ended)))
     files, total, omitted = [], 0, 0
-    for p, v, log, _ in failures:
+    for p, v, log, *_ in failures:
       if not log:
         continue
       try:
@@ -236,6 +312,9 @@ def submit(args, started, error=None):
               omitted, UPLOAD_TOTAL >> 20)
     if files:
       parts.append(("Upload", upload_xml(site, build_name, stamp, files, ended)))
+    tests = results(manifest.packages() if manifest is not None else (), failures)
+    if tests:
+      parts.append(("Test", test_xml(site, build_name, stamp, tests, started, ended)))
     parts.append(("Done", done_xml(ended)))
     deadline = time.monotonic() + TIME_BUDGET
     for part, body in parts:

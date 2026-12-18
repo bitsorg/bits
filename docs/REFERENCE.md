@@ -1132,7 +1132,7 @@ At the end of the run, successful or not, submit the build to a CDash project, a
 | `--cdash-group GROUP` | The CDash group (ctest's `TRACK`). Default: `Experimental`. |
 | `--cdash-build-name NAME` | The build's name on CDash. Default: `PACKAGES-DEFAULTS-ARCH`, e.g. `ROOT-release-x86_64-el9`. The site is the host name. |
 
-Each package that failed is a build error with its log excerpt and the path of its log, and its log (the last 16 MiB) is an uploaded file, `<package>-<version>-build.log`, up to 64 MiB of logs in all (the others are left out, with a warning); a run that stopped before any package failed has one error saying how it stopped. The build manifest is a note. Anyone who can see the project can read these logs. A submission that fails is a warning: it does not change the build's exit code. Ctrl-C and `--dry-run` submit nothing.
+Each package the run built, took from the store (or this work directory's tarball) or failed on is also a test, named after the package (with `@<version>` when there are two versions of it), so CDash shows a status and time for every package. A passed one is labelled with its outcome in the build manifest, `built_from_source` or `from_store`, as the end-of-run summary counts it, with its start time and build time from the manifest's `started_at` and `completed_at`, and for one built here its `$JOBS`. A failed one has its log excerpt, the same as its build error. Packages already installed, and `defaults-release`, are not tests. Each package that failed is a build error with its log excerpt and the path of its log, and its log (the last 16 MiB) is an uploaded file, `<package>-<version>-build.log`, up to 64 MiB of logs in all (the others are left out, with a warning); a run that stopped before any package failed has one error saying how it stopped. The build manifest is a note. Anyone who can see the project can read these logs. A submission that fails is a warning: it does not change the build's exit code. Ctrl-C and `--dry-run` submit nothing.
 
 #### bits build: binary stores, uploads and downloads
 
@@ -5124,7 +5124,9 @@ The manifest records every input and output that could affect reproducibility:
 | `source_checksums` | List of `{url, checksum, store_path}` entries from the recipe's `sources:` list; `checksum` is `null` when none was declared; `store_path` only for non-`file:` URLs |
 | `pip_source` | `{file, sha256, url}` of the file pip installed (Python pip recipes); only then |
 | `built_by` | `user@host` that compiled this hash; `null` unless `outcome` is `"built_from_source"` (recalled artifacts carry their builder in another build's manifest) |
+| `started_at` | ISO-8601 UTC timestamp of when its build or unpacking started; `from_store` and `built_from_source` only |
 | `completed_at` | ISO-8601 UTC timestamp of package completion |
+| `jobs` | The `$JOBS` it was built with; `built_from_source` only |
 | `rebuilt_because` | Why a package built here was not reused (e.g. `store tarball not certified`); only when known |
 | `references`, `pinned_by`, `sbom` | The recipe's CPEs and purls for scanners, the profile or package that pinned its version, and `tool` for a host tool; only when set |
 | `stored_by` | Who uploaded the stored object `tarball_sha256` names, when it is not this build's: one already at the hash that the upload kept (another build's `build:<job>`, a person's user name, or `unknown` when the store does not say), or a restricted build reused on bits-store's signature; only then |

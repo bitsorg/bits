@@ -689,6 +689,7 @@ def run_build_command(scheduler, p, specs, args, build_command, cached_tarball, 
   if getattr(args, "manifest", None) is not None:
     args.manifest.flush()   # what was recorded is on disk before a long compile
   spec = specs[p]
+  spec["_started_at"] = time.time()
   debug("Build command: %s", build_command)
   confined = bool(spec.get("_own_paths"))           # --confine-work-dir
   if confined:
