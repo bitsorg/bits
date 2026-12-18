@@ -331,8 +331,11 @@ def clone_or_update_provider(
                                       prompt=False, log_output=False))
     except SystemExit:
       refs = {}
-    return refs, (refs.get("refs/tags/" + tag) or refs.get("refs/heads/" + tag)
-                  or refs.get(tag))
+    # The peeled form first: an annotated tag resolves to the commit that
+    # `git checkout <tag>` lands on, not to the tag object. Tags before heads,
+    # so the hash we report is the tree we checked out.
+    return refs, (refs.get("refs/tags/%s^{}" % tag) or refs.get("refs/tags/" + tag)
+                  or refs.get("refs/heads/" + tag) or refs.get(tag))
 
   scm_refs, found = _resolve(mirror_dir or source)
   if not found and mirror_dir and tag != "HEAD" and not _COMMIT_RE.match(tag):
