@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** `bits rpm --repo DIR` does not make again the RPMs DIR already has (same package, hash, version and revision), and with `--sign` signs only the new ones, so publishing each build of a stack to one repository only makes the RPMs of what changed. An RPM there with another prefix now stops it before anything is made; with `--remote-store`, a dependency whose RPM is already there is not fetched either.
 - **[Feature]** `bits rpm --remote-store URL`: the run-time dependencies not installed in the work directory are fetched from the store, as `bits build` reads it, and unpacked in a temporary directory, so RPMs of a build can be made on another machine than the one that built it (a CI job after the build).
 - **[Feature]** bits-console backend: what ran on a workflow's build hosts over a period of at most 7 days (`GET /ops/chains/{cid}/activity?since=&until=`), for the console's host summary and activity chart; other builds are named to overall admins only.
 - **[Fix]** `bits build --run-tests` / `--retest`: when a recipe makes `TESTS/<pkg>` itself a link, bits writes nothing through it (`summary.json`, a failed retest's `result.json`) and keeps nothing of it in the store; it is said, and the build goes on.

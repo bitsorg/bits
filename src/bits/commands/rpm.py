@@ -260,6 +260,21 @@ def prefix_of(path):
                         text=True).stdout
 
 
+def already_published(repo, packages, prefix):
+  found = {}
+  for pkg in packages:
+    there = glob.glob(join(repo, "%s-%s-%s.*.rpm" % (rpm_name(pkg), clean(pkg["version"]),
+                                                      clean(pkg["revision"]))))
+    if there and prefix_of(there[0]) != prefix:
+      raise BitsError("%s is already in %s, with the prefix %s"
+                      % (os.path.basename(there[0]), repo, prefix_of(there[0])))
+    if there:
+      found[pkg["hash"]] = there[0]
+  for there in found.values():
+    banner("%s is already in %s: not making it again", os.path.basename(there), repo)
+  return found
+
+
 def publish(rpms, repo, url, key):
   banner("Publishing %d RPMs to %s", len(rpms), repo)
   os.makedirs(repo, exist_ok=True)
@@ -350,14 +365,13 @@ def bits_rpm(args, parser):
       stage_view(args.rpmView, packages, prefix, top)
       rpms.append(rpmbuild(view_spec(args.rpmView, meta, packages, prefix, join(top, "root")),
                            top, out))
-  if args.rpmSignKey:
+  if args.rpmSignKey and rpms:
     signed = run(["rpmsign", "--define", "_gpg_name " + args.rpmSignKey, "--addsign"] + rpms,
                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
 
     # output: what rpmsign said
     sys.stderr.write("".join(l for l in signed.stderr.splitlines(True) if "GPG_TTY" not in l))
-  if args.rpmRepo:
-    repo = abspath(args.rpmRepo)
+  if repo:
     publish(rpms, repo, args.rpmRepoUrl, args.rpmSignKey)
     banner("Repository in %s. To use it: cp %s/bits.repo /etc/yum.repos.d/", repo, repo)
   else:
@@ -379,7 +393,8 @@ def add_rpm_arguments(subparsers, ctx):
                           help="Also make bits-view-NAME_<arch>, which requires them all and links "
                                "PREFIX/NAME/<pkg>/<version>/<arch> to each.")
   rpm_parser.add_argument("--repo", dest="rpmRepo", metavar="DIR",
-                          help="Also publish them to the yum repository in DIR, with DIR/bits.repo.")
+                          help="Also publish them to the yum repository in DIR, with DIR/bits.repo. "
+                               "Those already there are not made again.")
   rpm_parser.add_argument("--repo-url", dest="rpmRepoUrl", metavar="URL",
                           help="Where users reach DIR, for bits.repo. Default: file://DIR.")
   rpm_parser.add_argument("--sign", dest="rpmSignKey", metavar="KEY",

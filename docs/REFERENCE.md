@@ -2303,7 +2303,7 @@ bits rpm [-a ARCH] [--defaults DEFAULTS] [-w DIR] [--prefix PATH] [-o DIR]
 | `--prefix PATH` | `/opt/bits` | Where the RPMs install. Each package goes to `PATH/[<family>/]<package>/<version>-<12 characters of its hash>/<arch>`, relocated to it; an RPM is relocatable (`rpm --prefix`). |
 | `-o DIR`, `--output-dir DIR` | `WORKDIR/RPMS/<the top package's RPM name>` | Where the RPMs are written. |
 | `--view NAME` | — | Also make `bits-view-NAME_<arch>`, which requires them all and links `PREFIX/NAME/[<family>/]<package>/<version>/<arch>` to each. |
-| `--repo DIR` | — | Also add them to the yum repository in DIR (`createrepo_c`), with `DIR/bits.repo` to copy to `/etc/yum.repos.d/`. An RPM already there with another prefix stops it. |
+| `--repo DIR` | — | Also add them to the yum repository in DIR (`createrepo_c`), with `DIR/bits.repo` to copy to `/etc/yum.repos.d/`. A package whose RPM is already there is not made again, so a repository can be kept up to date with each build; an RPM already there with another prefix stops it before anything is made. |
 | `--repo-url URL` | `file://DIR` | Where users reach DIR, for `bits.repo`. Needs `--repo`. |
 | `--sign KEY` | — | Sign the RPMs, and with `--repo` the repository metadata, with this GPG key of your keyring; its public key goes to `DIR/RPM-GPG-KEY-bits`. A repository signed before must be signed with the same key, one not signed before is not signed later. |
 | `--remote-store URL` | — | Fetch the run-time dependencies not installed in the work directory from these stores (comma-separated, tried in order, the URLs `bits build` takes). They are unpacked in a temporary directory, not installed in the work directory. |
