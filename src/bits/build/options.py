@@ -621,8 +621,8 @@ def add_build_arguments(subparsers, ctx):
   build_docker.add_argument("--confine-work-dir", dest="confineWorkDir", action="store_true", default=False,
                             help=("Mount the work directory read-only in the build container, but for "
                                   "the package's own paths (its BUILD, INSTALLROOT, TMP, tarball folder, "
-                                  "installation and fetch cache), so that a build cannot change another "
-                                  "package's files. For shared build hosts; needs --docker."))
+                                  "installation, fetch cache and, built with tests, TESTS/<package>), so that "
+                                  "a build cannot change another package's files. For shared build hosts; needs --docker."))
   build_docker.add_argument("-v", dest="volumes", action="append", default=[],
                             help=("Additional volume to be mounted inside the Docker container, if one is used. "
                                   "May be specified multiple times. Passed verbatim to 'docker run'."))
@@ -902,6 +902,7 @@ def add_build_arguments(subparsers, ctx):
       "--cdash", dest="cdash", metavar="URL", default=None,
       help="The project's submit.php, e.g. https://cdash.cern.ch/submit.php?project=Bits. "
            "Each failed package is a build error with its log excerpt and its log uploaded; "
+           "each package built, taken from the store, or failed is reported as a CDash test; "
            "the build manifest is a note. A failed submission is only a warning.")
   build_cdash.add_argument(
       "--cdash-group", dest="cdashGroup", metavar="GROUP", default="Experimental",
