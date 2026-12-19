@@ -342,10 +342,16 @@ def bits_rpm(args, parser):
   for p in [meta["package"]] + dependencies(meta, "recursive"):
     check_safe(p)
   stores = store_urls(getattr(args, "rpmRemoteStore", ""))
+  repo = args.rpmRepo and abspath(args.rpmRepo)
+  published = already_published(repo, [meta["package"]] + dependencies(meta, "recursive"),
+                                prefix) if repo else {}
   out = abspath(args.rpmOutputDir or join(work_dir, "RPMS", rpm_name(meta["package"])))
   with tempfile.TemporaryDirectory(prefix="bits-rpm-fetch-") as fetched:
     packages = [(root, meta)]
     for dep in dependencies(meta, "recursive"):
+      if dep["hash"] in published:
+        packages.append((None, {"package": dep}))
+        continue
       dep_root = join(work_dir, work_path(dep))
       dep_meta = read_meta(dep_root)
       if stores and (not dep_meta or dep_meta["package"]["hash"] != dep["hash"]):
@@ -358,7 +364,7 @@ def bits_rpm(args, parser):
       packages.append((dep_root, dep_meta))
 
     os.makedirs(out, exist_ok=True)
-    rpms = [build(r, m, prefix, out) for r, m in packages]
+    rpms = [build(r, m, prefix, out) for r, m in packages if m["package"]["hash"] not in published]
   if args.rpmView:
     banner("Making the RPM of the %s view", args.rpmView)
     with tempfile.TemporaryDirectory(prefix="bits-rpm-") as top:
