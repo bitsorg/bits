@@ -994,8 +994,8 @@ Which packages, for which platform and defaults profiles, with which flavours an
 | `--force-rebuild PACKAGE` | Always rebuild PACKAGE from scratch (repeatable; same as `force_rebuild: true` in its recipe). |
 | `--only-deps` | Build only the dependencies, not the requested package (e.g. to warm a cache). |
 | `--run-tests` | Run the tests (`UnitTest()`, bits-recipe-tools) of every package built and sum them up in `<work dir>/TESTS/summary.json`; a package not built takes the results kept for its hash in the bits-store. A failed test does not fail the build. Default: `run_tests` under the defaults' `system:`. |
-| `--test-packages PKG[,PKG...]` | With `--run-tests` (implied): test only the packages named; the others are built as without `--run-tests`, and nothing is recorded or kept for their tests. For a development build that tests the package worked on, or a release stage that tests only its top-level packages (e.g. `lhcb-stack-test`). |
-| `--retest` | With `--run-tests` (implied): then run again, for its tests only, the recipe of each package named (not its dependencies) with no test result, neither of this build nor kept for its hash; nothing of it is packed, installed or uploaded, and only a pass is kept. `bits test PACKAGE` is `bits build PACKAGE --retest`. |
+| `--test-packages PKG[,PKG...]` | With `--run-tests` (implied): test only the packages named; the others are built as without `--run-tests`, and nothing is recorded or kept for their tests. A name that is no package of the build stops it. For a development build that tests the package worked on, or a release stage that tests only its top-level packages (e.g. `lhcb-stack-test`). |
+| `--retest` | With `--run-tests` (implied): then run again, for its tests only, the recipe of each package named (not its dependencies, a development package or one that may not be redistributed; with `--only-deps`, none; with `--test-packages`, only those it names too) with no test result, neither of this build nor kept for its hash; nothing of it is packed, installed or uploaded, and only a pass is kept. `bits test PACKAGE` is `bits build PACKAGE --retest`. |
 | `--annotate PACKAGE=COMMENT` | Store COMMENT in PACKAGE's build metadata when it is built or downloaded in this run. |
 | `--from-manifest FILE` | Rebuild the packages a manifest JSON file requested (`requested_packages`); versions and tarballs are resolved afresh, not pinned or checked against the manifest. `PACKAGE` is then optional: without it, the manifest's requested packages are built. See [§25 Build Manifest](#25-build-manifest). |
 | `--disable PACKAGE` | Do not build PACKAGE nor the dependencies only it needs (repeatable or comma-separated). |
@@ -1094,7 +1094,7 @@ Build in a container with your own image, for another Linux or CPU, and isolate 
 | `--docker-extra-args ARGS` | Extra arguments for `docker run`. Implies `--docker`. bits adds, unless given, `--network=host` and `--cpuset-cpus=<host CPUs>`. |
 | `-v VOLUME` | Additional volume to mount in the container (repeatable; passed to `docker run`). |
 | `--container-use-workdir` | Mount the work directory at the same absolute path inside the container (without this flag it is mounted at `/container/bits/sw`). |
-| `--confine-work-dir` | Mount the work directory read-only, but for the package's own paths: its `BUILD/<hash>`, `INSTALLROOT/<hash>`, `TMP/<hash>`, tarball folder, installation and fetch cache. A build can then not change another package's files. For shared build hosts; needs `--docker`. See [workDir mount point inside the container](#workdir-mount-point-inside-the-container). |
+| `--confine-work-dir` | Mount the work directory read-only, but for the package's own paths: its `BUILD/<hash>`, `INSTALLROOT/<hash>`, `TMP/<hash>`, tarball folder, installation, fetch cache and, built with tests, `TESTS/<package>`. A build can then not change another package's files. For shared build hosts; needs `--docker`. See [workDir mount point inside the container](#workdir-mount-point-inside-the-container). |
 | `--docker-platform PLATFORM` | Docker `--platform` for cross-compilation (e.g. `linux/arm64`). Inferred automatically from `--architecture`; pass `native` to suppress. Requires QEMU binfmt handlers. See [§22.2 Cross-compilation via QEMU](#222-cross-compilation-via-qemu). |
 | `--sandbox MODE` | Sandbox recipe builds: `off` (default), `auto`, `podman`, or `sandbox-exec` (macOS). See [§22.1 Recipe Sandbox](#221-recipe-sandbox). |
 | `--sandbox-allow-write PATH` | With `sandbox-exec`, also let builds write under PATH (repeatable). |
@@ -2747,6 +2747,9 @@ sw/
 ├── FETCH_CACHE/<arch>/<package>/<version>/   ← $BITS_FETCH_CACHE of a build
 ├── PACKED/TARS/<arch>/store/<h2>/<hash>/<tarball>.sha256   ← tarballs packed on this host
 ├── QUARANTINE/                    ← tarballs signed reuse refused (kept, never unpacked)
+├── TESTS/                         ← test results (--run-tests)
+│   ├── summary.json               ← the run's, for CI
+│   └── <package>/                 ← result.json, junit.xml, test.log (bits-recipe-tools), summary.json
 ├── wrapper-scripts/               ← put first on PATH during a build
 ├── tmp/                           ← scratch of bits cvmfs publish
 ├── .packages/<arch>/[<family>/]<package>/<version>   ← sentinels bits prune ages packages by
@@ -2823,6 +2826,7 @@ must stay inside it.
 | `write_repo` | Push URL set on the clone of `source:`, in the build and in `bits init` (default: `source`). |
 | `sources` | List of source archive URLs to download before the build, or `file://<path>`: a file inside a recipe repository, given relative to its root (the config dir and each `BITS_PATH` repository are searched; an absolute path is looked up there too), whose content is part of the package hash. Each file is placed in `$SOURCEDIR` and exposed as `$SOURCE0`, `$SOURCE1`, … |
 | `patches` | List of patch file names, relative to the `patches/` directory of the recipe repository. They are copied to `$SOURCEDIR`, exposed as `$PATCH0`, `$PATCH1`, …, and by default applied with `patch -p1` before the recipe body runs. Each entry may carry an inline checksum, a `strip=N` level and/or a conditional matcher — see [Conditional patches](#conditional-patches). |
+| `auto_extract` | Whether bits unpacks the `sources:` archives in `$SOURCEDIR`. Default `true`. With `false`, the archives are left there as downloaded (`$SOURCE0`, …) for the recipe body to unpack; bits still applies `patches:` unless `auto_patch` is `false` too, so a recipe with patches sets both. |
 | `auto_patch` | Whether bits applies the `patches:` itself. Default `true`. With `false`, bits still stages the patch files in `$SOURCEDIR` and exports `$PATCH0`, … and `$PATCH_COUNT`, but the recipe body must apply them. The global `--no-auto-patch` flag or `auto_patch: false` in the active defaults turns it off for **every** package. See [Controlling patch application](#controlling-patch-application). |
 
 More on these fields:
@@ -2846,7 +2850,7 @@ More on these fields:
 - **`references`**: a leading `v` is dropped from a CPE's version. They are written into the SBOMs: the first CPE and the purl on the CycloneDX component, further CPEs as `syft:cpe23` properties (as syft writes them, which grype reads), every CPE in SPDX. A `PythonPipRecipe` without a purl gets `pkg:pypi/…` automatically.
 - **`fetch_cache`**: bits fills `$BITS_FETCH_CACHE` from the store before the build and saves what the build left there after a successful build, so a later build of the same version keeps working when upstream changes or disappears. Only honoured when the defaults name the cache under `system: fetch_cache: <name>`. The recipe points its tool at the directory, e.g. `bazel build ${BITS_FETCH_CACHE:+--repository_cache=$BITS_FETCH_CACHE}`. Each file is stored once by sha256 (under `SOURCES/cache/`, shared by all versions). The list of files of a version on an architecture is written once, by the first build that saves it; a later build restores exactly that list and warns about files it downloaded that are not in it. Nothing is saved without a write store or when `redistributable` forbids sources. File names with a newline or a backslash are not saved.
 
-**Source archives detail.** When `sources:` is specified, bits downloads each file to `$SOURCEDIR` under its basename. Archives (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar.zst`, `.zip`) are then **unpacked in place**, with the top-level directory common to all their entries stripped, so `$SOURCEDIR` holds the source tree; other files are left as they are. `$SOURCE_COUNT` holds the number of entries:
+**Source archives detail.** When `sources:` is specified, bits downloads each file to `$SOURCEDIR` under its basename. Archives (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar.zst`, `.zip`) are then **unpacked in place**, with the top-level directory common to all their entries stripped, so `$SOURCEDIR` holds the source tree (not with `auto_extract: false`); other files are left as they are. A downloaded file in `$SOURCEDIR` is a hard link to its copy in `SOURCES/cache/` (a copy when linking fails, and for `file://` sources), so a recipe must not change it in place. `$SOURCE_COUNT` holds the number of entries:
 
 ```yaml
 sources:
@@ -3418,7 +3422,7 @@ package_family:
 | `expand_recipe` | `true` expands every recipe body strictly, as a recipe's own `variables:` or `expand_recipe: true` does: an unknown `%(name)s` in it is an error. |
 | `auto_patch` | `false` turns off automatic patch application for every package; see [Controlling patch application](#controlling-patch-application). |
 | `force_revision`, `revision_policy` | Revision labels for installed packages; see [Forcing or dropping the revision suffix](#forcing-or-dropping-the-revision-suffix-force_revision). |
-| `system` | Build-host and publishing settings, e.g. `remote_store`, `fetch_cache` (the name of the community's cache of downloaded sources, see the recipe field `fetch_cache`), `sandbox_network`, `mem_per_job_default`, `build_oversubscribe`, `build_unleash_final`, `source_mode`, `pip_build` and the CVMFS path templates (see [The CVMFS layout file](#the-cvmfs-layout-file-cvmfsyaml)). |
+| `system` | Build-host and publishing settings, e.g. `remote_store`, `fetch_cache` (the name of the community's cache of downloaded sources, see the recipe field `fetch_cache`), `sandbox_network`, `mem_per_job_default`, `build_oversubscribe`, `build_unleash_final`, `source_mode`, `pip_build`, `run_tests` and the CVMFS path templates (see [The CVMFS layout file](#the-cvmfs-layout-file-cvmfsyaml)). |
 
 More on these fields:
 
@@ -4020,6 +4024,9 @@ bits sets these variables in each package's build script before the recipe body 
 | `$INCREMENTAL_BUILD_HASH` | Non-zero when an incremental recipe is in use (development mode). |
 | `$DEVEL_PREFIX` | Non-empty for development packages (directory name of the devel source tree). |
 | `$SOURCE_DATE_EPOCH` | The build's start time (seconds since the epoch), unless set already. Tools that follow [reproducible-builds.org](https://reproducible-builds.org/specs/source-date-epoch/) use it; Python's byte-compiling (pip, `compileall`, its own install) then writes hash-based `.pyc` files, which stay valid in a package unpacked from its tarball (zero file times). |
+| `$BITS_RUN_TESTS` | `1` when this build runs the package's tests (`bits build --run-tests`, or `--test-packages` naming it), else empty; bits-recipe-tools' `TestRecipe` then writes them to `$WORK_DIR/TESTS/$PKGNAME`. |
+| `$BITS_TEST_RUN_ID` | With `$BITS_RUN_TESTS`: the run's id, written to `result.json`, so that bits takes only this run's results. |
+| `$BITS_TEST_ONLY` | `1` when `bits build --retest` runs the recipe again for its tests only: the build script ends after the recipe, and nothing of it is packed or installed (a development package is refused). |
 
 #### Source archives (`sources:` field)
 
@@ -4103,6 +4110,7 @@ For each built dependency `DEP`, bits also sets `${DEP_ROOT}` to its absolute in
 | `BITS_SITE_ISOLATED` | _(unset)_ | `1` skips `~/.bits/site.d` and `/etc/bits/site.d`: only bits' own site configuration is read (unless `BITS_SITE_DIR` is set). |
 | `BITS_SANDBOX` | _(unset)_ | `1` runs a macOS build without `--docker` in `sandbox-exec`, `0` turns that off whatever the defaults say (see [Recipe Sandbox](#221-recipe-sandbox)). |
 | `BITS_DOCKER_MEMORY` | host memory minus max(4 GiB, 10 %) | Memory cap of a `--docker` build on Linux (docker syntax, e.g. `48g`); `off` removes it. |
+| `BITS_JOB_ID` | _(unset)_ | The CI job's id: `bits build --run-tests` records it as `job` in `TESTS/summary.json` and, at its start, removes an earlier summary only when it is this job's or has none. With `--docker` it (else `CI_JOB_ID`) labels the build's container. |
 
 More on these variables:
 
@@ -4487,6 +4495,8 @@ A group builds its pip packages from source with `pip_build` in its defaults' `s
 
 Each PythonPipRecipe package installs one file, pinned by its sha256: the first build through bits-store writes `MANIFESTS/pip-pins/<arch>/<project>/<version>/<python>-<mode>.json` (`{"file", "sha256"}`, create-only; `<python>` is Python's major.minor, `<mode>` the `pip_build`), from what PythonPipRecipe recorded in the package (`.pip-source.json`, from pip's `--report`). A later build with a bits-store as its remote store reads the pin and installs that file only (`BITS_PIP_PIN`, `--require-hashes`): a file uploaded to the index since is never taken instead, and one the index no longer has comes from the store's `/pypi`. pip builds without isolation, so a package built from its sdist needs its build tools beyond Python's own among its `build_requires`. Without a bits-store (a plain S3 or local store) nothing is pinned, nor read.
 
+With `bits build --run-tests`, the tests of a package built through a bits-store write store are kept there when they passed (or it has none): `MANIFESTS/tests/<arch>/<h2>/<hash>.tar.gz` holds its `result.json`, `junit.xml` and `test.log`, each its last 4 MiB (a longer JUnit file as its counts), create-only, with the tarball's expiry, and not for a package that may not be redistributed. A later run that does not test the package (reused, or installed already) takes them (`reused: true` in `TESTS/summary.json`); a failure is never kept or taken, so `--retest` tests the package again. Only a single bits-store keeps and gives them: not a plain S3 or local store, nor several stores.
+
 ### Store integrity verification
 
 Remote store backends — S3 buckets, rsync servers, HTTP mirrors — are operated by infrastructure that bits does not control.  An operator with write access to the backend, or an attacker who has compromised it, could silently replace a legitimate build tarball with a trojanised one.  Because bits unpacks and executes tarball content directly, such a replacement would result in arbitrary code execution on every machine that subsequently fetches the affected package.
@@ -4771,7 +4781,7 @@ bits build --docker --sandbox=auto --docker-image alisw/slc9-builder:latest ROOT
 
 #### What a build may write (macOS)
 
-Under `sandbox-exec` a build may write only its own files in the work dir: its `BUILD/<hash>`, `INSTALLROOT/<hash>`, `TMP/<hash>`, its store tarball and tarball links under `TARS/`, its installation (`<arch>/[<family>/]<package>/<version>-<revision>`, with its `latest` links), and its source directory under `SOURCES/` (a development package's checkout too); besides those, the temp directories (`/tmp`, `/var/folders`, `/var/tmp`, and `$TMPDIR` wherever it is, unless it is the home directory or overlaps the work dir: that stops the build), `$CCACHE_DIR`, `~/Library/Caches`, and the module files a `post-relocate.sh` writes to `$MODULES_STAGING` or the work dir's `MODULES/`. Other caches in the home directory (`~/.cargo`, `~/.m2`, `~/.npm`, `~/.cache`, …) are refused: `--sandbox-allow-write` them, or point the tool at a cache under the temp directory. Another package's installation, tarballs or sources are out of its reach. `--sandbox-allow-write PATH` (repeatable) allows more. The profile is kept as `sandbox.sb` beside the package's `build.sh`, and replays its build with `sandbox-exec -f sandbox.sb /bin/bash -e -x build.sh`; a failed build says so, and `grep 'Operation not permitted'` in its log shows what was refused. A sandbox that cannot run, or a path the profile cannot hold (one with `"` or `\`: the work dir, `$BITS_BUILD_WORK_DIR`, `$TMPDIR`, the home directory, `--sandbox-allow-write`), stops the build before it starts.
+Under `sandbox-exec` a build may write only its own files in the work dir: its `BUILD/<hash>`, `INSTALLROOT/<hash>`, `TMP/<hash>`, its store tarball and tarball links under `TARS/`, its installation (`<arch>/[<family>/]<package>/<version>-<revision>`, with its `latest` links), its source directory under `SOURCES/` (a development package's checkout too) and, when it is built with tests, `TESTS/<package>`; besides those, the temp directories (`/tmp`, `/var/folders`, `/var/tmp`, and `$TMPDIR` wherever it is, unless it is the home directory or overlaps the work dir: that stops the build), `$CCACHE_DIR`, `~/Library/Caches`, and the module files a `post-relocate.sh` writes to `$MODULES_STAGING` or the work dir's `MODULES/`. Other caches in the home directory (`~/.cargo`, `~/.m2`, `~/.npm`, `~/.cache`, …) are refused: `--sandbox-allow-write` them, or point the tool at a cache under the temp directory. Another package's installation, tarballs or sources are out of its reach. `--sandbox-allow-write PATH` (repeatable) allows more. The profile is kept as `sandbox.sb` beside the package's `build.sh`, and replays its build with `sandbox-exec -f sandbox.sb /bin/bash -e -x build.sh`; a failed build says so, and `grep 'Operation not permitted'` in its log shows what was refused. A sandbox that cannot run, or a path the profile cannot hold (one with `"` or `\`: the work dir, `$BITS_BUILD_WORK_DIR`, `$TMPDIR`, the home directory, `--sandbox-allow-write`), stops the build before it starts.
 
 #### Per-recipe network control
 

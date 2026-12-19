@@ -551,7 +551,7 @@ This ensures PR builds benefit from the shared cache without polluting the produ
 
 ### Show CI builds on a CDash dashboard
 
-As lcgcmake does, a CI job can submit each build to CDash, with the failed packages' errors and logs:
+As lcgcmake does, a CI job can submit each build to CDash, with the failed packages' errors and logs and a test, with its status and time, for each package built or taken from the store:
 
 ```bash
 bits build --cdash 'https://cdash.cern.ch/submit.php?project=Bits' \
@@ -621,7 +621,7 @@ After sourcing the recipe, `build_template.sh` calls `Run "$@"`; a recipe withou
 | `Prepare()` | Copies the source into a private build directory (the shared source tree is never modified). |
 | `Configure()` | Runs `cmake` (or `./configure`) with standard flags. |
 | `Make()` | Runs `make -j$JOBS` (or `cmake --build`). |
-| `UnitTest()` | Does nothing. A CMake package runs its upstream `ctest` suite only if its recipe defines `UnitTest() { RunCTest; }` (bits-recipe-tools 0.0.42), and then only with `bits build --run-tests` or `--test-packages`. |
+| `UnitTest()` | Does nothing. A CMake package runs its upstream `ctest` suite only if its recipe defines `UnitTest() { RunCTest; }` (bits-recipe-tools 0.0.42), and then only when bits runs the package's tests (`bits build --run-tests`, or `--test-packages` naming it). A recipe's own `UnitTest()` runs in every build, and its failure fails the build; when bits runs the tests, their output goes to `$WORK_DIR/TESTS/<package>/test.log` and a failure is recorded, not fatal. |
 | `MakeInstall()` | Runs `make install` (or `cmake --install`). |
 | `MakeModule()` | Writes the modulefile (see `MODULE_OPTIONS` below). |
 | `PostInstall()` | Does nothing; override it for post-install fixups. |
