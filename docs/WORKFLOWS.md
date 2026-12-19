@@ -354,6 +354,7 @@ and per stage (e.g. `release=LCG_110c` in development and test, `release=refs/ta
 or a schedule chooses one, and a release needs each job approved as its goal builds it (a job that neither
 certifies nor publishes, a test package's, is built and tested only, with no approval, from the same tag);
 a running run's stage can be changed, for the steps still waiting, and its runs can be retried by platform, or run again in any stage.
+Its **Activity** shows what ran on its build hosts, over one of its latest ten runs, the last 24 hours or the last 7 days.
 See *Workflows* in the bits-console README.
 
 **For operators:** jobs and workflows need the orchestrator's build queue

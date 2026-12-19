@@ -119,7 +119,7 @@ anyone clicking: a package, its defaults and variants, on its platforms. Its
 or publishing to its final destination. See
 [Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
 
-**Workflow** (formerly *pipeline*). In bits-console, several communities' jobs built as
+**Workflow** (formerly *pipeline*). In bits-console, jobs of one or several communities built as
 one, step after step on each platform (e.g. Key4hep on LCG). The console calls a GitLab
 pipeline a *build*. See [Run several communities' jobs as one workflow](WORKFLOWS.md#step-7--run-several-communities-jobs-as-one-workflow).
 

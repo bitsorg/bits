@@ -125,8 +125,8 @@ does not answer). `GET
 /ops/builds/{pipeline}/jobs/{job}/log?file=trace|bits-build.log|bits-publish.log|bits-tests.log&bytes=`
 gives the end (1 MiB, at most 4 MiB) of one of its jobs' log or bits logs, cleaned and
 redacted, to the build's community's admins and developers (and a read token, for
-agents); GitLab must still have the job. `bits-tests.log` is a test-stage build's tests'
-output (failed packages first); the build's `phases.tests` names the failed packages and
+agents); GitLab must still have the job. `bits-tests.log` is the tests'
+output of a build that ran them (`--run-tests` or `--retest`, as a workflow's test and release stages do; failed packages last); the build's `phases.tests` names the failed packages and
 tests, and its failures (`/ops/failures`, source `tests`) carry each one's first error:
 one per package the job log's tests' gate failed (its last line), from that package's section.
 `GET /ops/cvmfs-status` serves, to anyone signed in, what is on CVMFS: the worker's
@@ -169,7 +169,7 @@ the hour again), then is refused. A build pinned to
 a host (`BITS_RUNNER_TAG=bits-host-<name>`) waits for it; one routed by
 architecture (`bits-build-<arch>`) takes the first free host of that arch and is
 pinned to it, unless it prefers a host of that arch (`prefer_host`, migration 54: a
-pipeline step, the host of the step before it on that cell whose build finished last,
+workflow step, the host of the step before it on that cell whose build finished last,
 for the packages left in its work directory). Such a build waits for that host while
 it is online, however busy (other builds leave it to it), and once the host has been
 offline, paused or gone for an hour it takes any; its reason says what it waits for,
@@ -549,7 +549,7 @@ the API before jobs, `/ops/schedules`, is gone).
 A job's events, standing approval and queued builds are about `job:<id>`; an
 approval signed before jobs, as `schedule:<id>`, counts for the same job until it expires.
 A workflow's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its
-time and followed branches, each with its stage (the API's `mode`); its runs start as whoever set it last),
+time and followed branches, each with its stage (the API's `stage`, or `mode`) and goal; its runs start as whoever set it last),
 for whoever changes the workflow, who also approves its jobs; a step names its job as `job`
 (migration 53). The copy that adds a second community's job sets its schedules to the
 copier (`chain.schedules_set_by`).
@@ -604,7 +604,7 @@ failed run's pipeline is looked at again for 3 days (a retry in GitLab).
 cells and its schedules' kinds; a cell per platform (and variant) and night, its latest attempt; to whom `/ops/builds` shows builds);
 **Commit CI** (`orch/watches.py`, ADR bits 0009; migration 23): a schedule may
 follow branches (`watch`, `url@branch;…`, at most 8; not in its content hash: it
-says when, not what). Every `BITS_ORCH_WATCH_S` (120 s, at least 30) the worker's
+says when, not what); two CI schedules of one job, or of one workflow, both on, cannot follow the same branch. Every `BITS_ORCH_WATCH_S` (120 s, at least 30) the worker's
 `watches` step reads each branch's head with git's protocol v2 over HTTPS
 (`ls-refs` on `<url>[.git]/git-upload-pack`: no git binary, no API quota; public
 repositories on public addresses, no redirects, no credentials, 64 KiB and 15 s
