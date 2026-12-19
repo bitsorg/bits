@@ -18,7 +18,7 @@ SENT = ("--force-rebuild ROOT --architecture slc9_x86-64 --docker --docker-image
 class ProblemTest(unittest.TestCase):
     def test_what_the_console_dispatcher_and_nightlies_send(self):
         for args in (SENT, "--builders --debug", "--set proxy=x --set pathname=y --set lcg_branch=LCG_110", "--no-system ROOT,zlib --builders=4 --day Mon",
-                     "--disable a,b --run-tests --only-deps --pip-build wheel --fetch-repos", "--retest", ""):
+                     "--disable a,b --run-tests --only-deps --pip-build wheel --fetch-repos", "--retest", "--test-packages lhcb-stack-test,ROOT --retest", ""):
             self.assertIsNone(build_args.problem(args.split()), args)
 
     def test_what_leaves_the_container_or_changes_the_store(self):
@@ -41,7 +41,9 @@ class ProblemTest(unittest.TestCase):
                            ("--set release=a/b", "a/b"), ("--set LD_PRELOAD=/tmp/x.so", "LD_PRELOAD"),
                            ("--set a=1,X=/y", "a=1,X=/y"), ("--flavour PATH=x", "PATH=x"),
                            ("--set https_proxy=evil.example", "https_proxy"), ("--set no_proxy=x", "no_proxy"),
-                           ("--set path=tmp", "path=tmp"), ("--set fpath=x", "fpath")):
+                           ("--set path=tmp", "path=tmp"), ("--set fpath=x", "fpath"),
+                           ("--test-packages a/b", "a/b"), ("--test-packages", "needs a value"),
+                           ("--test-packages=a,,b", "a,,b")):
             why = build_args.problem(args.split())
             self.assertIsNotNone(why, args)
             self.assertIn(says, why, args)

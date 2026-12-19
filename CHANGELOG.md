@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** bits-console: a job's build arguments may carry `--test-packages`, so a workflow's test or release stage can test only the packages named (with bits-console's `check-build-args.py`).
 - **[Fix]** `auto_extract: false` in the active defaults leaves every package's archives for its recipe to unpack, as the 0.8.3 entry says; only a recipe's own header was read.
 - **[Improvement]** Docs: REFERENCE and COOKBOOK describe a build's tests (the `TESTS/` files, `$BITS_RUN_TESTS`, `$BITS_TEST_RUN_ID`, `$BITS_TEST_ONLY`, `BITS_JOB_ID`, the results kept in the store), `auto_extract` and the source archive linked from the download cache.
 - **[Improvement]** Docs: the FAQ, GLOSSARY, WORKFLOWS, the backend's README and the help chat's cases say what a release does with a test package, a workflow's Activity and goals on schedules, and where `bits-tests.log` lists the failed packages.

@@ -47,6 +47,7 @@ OPTIONS = {
     "--defaults": DEFAULTS_CHAIN, "--day": _DAY,
     "--set": _SET, "--flavour": _SET, "--flavor": _SET,
     "--disable": _LIST, "--only-deps": FLAG, "--run-tests": FLAG, "--retest": FLAG, "--annotate": _ANNOTATE,
+    "--test-packages": _LIST,
     "--no-system": OPTIONAL, "--prefer-system": FLAG, "--always-prefer-system": FLAG,
     "--pip-build": _one_of("wheel", "source", "all"), "--no-auto-patch": FLAG,
     "--check-checksums": FLAG, "--enforce-checksums": FLAG,
