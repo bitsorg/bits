@@ -280,6 +280,52 @@ class TestCloneOrUpdateProvider(unittest.TestCase):
             spec, self.work_dir, self.ref_dir, fetch_repos=False)
         self.assertEqual(got_hash, commit)
 
+    # ── an annotated tag names a tag object and a commit ────────────────────
+    @patch("bits.recipes.repo_provider.update_reference_repo_spec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
+    def test_annotated_tag_resolves_to_its_commit(
+            self, MockGit, mock_logged_scm, mock_update_ref):
+        # ls-remote lists refs/tags/<t> (the tag object) and refs/tags/<t>^{} (the
+        # commit). build/run.py hashes the commit, so the provider must agree.
+        tag_object, commit = "3ef96aa30fe66952c3bd", "cdb11e86c1a9300affb0"
+        scm = self._mock_scm(commit)
+        MockGit.return_value = scm
+        scm.parse_refs.return_value = {
+            "refs/tags/LCG_110c": tag_object,
+            "refs/tags/LCG_110c^{}": commit,
+        }
+        spec = self._spec()
+        spec["tag"] = "LCG_110c"
+        _checkout_dir, got_hash = clone_or_update_provider(
+            spec, self.work_dir, self.ref_dir, fetch_repos=False)
+        self.assertEqual(got_hash, commit,
+                         "an annotated tag must resolve to its commit, not the tag object")
+        self.assertTrue(os.path.basename(_checkout_dir).startswith(commit[:7]),
+                        "the cache directory is keyed by the commit")
+
+    @patch("bits.recipes.repo_provider.update_reference_repo_spec")
+    @patch("bits.recipes.repo_provider.logged_scm")
+    @patch("bits.recipes.repo_provider.Git")
+    def test_a_tag_wins_over_a_branch_of_the_same_name(
+            self, MockGit, mock_logged_scm, mock_update_ref):
+        # `git checkout <name>` in the provider clone lands on the tag, so the hash
+        # reported must be the tag's commit, not the branch tip.
+        commit = "cdb11e86c1a9300affb0"
+        scm = self._mock_scm(commit)
+        MockGit.return_value = scm
+        scm.parse_refs.return_value = {
+            "refs/heads/LCG_111": "1111111111branchtip",
+            "refs/tags/LCG_111": "3ef96aa30fe66952c3bd",
+            "refs/tags/LCG_111^{}": commit,
+        }
+        spec = self._spec()
+        spec["tag"] = "LCG_111"
+        _checkout_dir, got_hash = clone_or_update_provider(
+            spec, self.work_dir, self.ref_dir, fetch_repos=False)
+        self.assertEqual(got_hash, commit,
+                         "a tag must win over a branch of the same name")
+
     # ── a tag that names nothing in the repository ──────────────────────────
     def _cloned(self, scm):
         return any("clone" in (c[0][0] if c[0] else []) for c in scm.exec.call_args_list)

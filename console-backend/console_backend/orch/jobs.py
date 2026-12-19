@@ -1,37 +1,38 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Jobs: what a community builds, on which platforms (the API's schedules, the
-console's slots). Each job still carries when it runs, in the instance's time zone,
-until those become schedules of their own.
+"""Jobs: what a community builds, on which platforms. When it runs are its
+schedules (schedules.py), any number of each kind: nightly (days, time; it
+publishes, with cvmfs, by the CVMFS templates with {day} the night's weekday),
+CI (a commit to the branches it follows builds, never publishes) and publish
+(to the final destination, publish: the templates without {day}, as a Production
+build from the console does; at its own days and time, or by Publish now).
 
-A job has three scenarios, each on or off: its nightly (days, time;
-it publishes, with cvmfs, by the CVMFS templates with {day} the night's weekday),
-what a commit to the branches it follows does (on_commit: build, never publish:
-a commit is CI), and publishing to the final destination (publish: the templates
-without {day}, as a Production build from the console does; at its own
-publish_days/publish_time, or by Publish now).
-
-A schedule (a row of the nightly matrix) builds one package at one version, with
+A job (a row of the nightly matrix) builds one package at one version, with
 one defaults chain and recipe repositories, on several platforms, and each of
 its variants (ADR bits 0009: defaults chains put before its own). Its content
 hash covers what is built and where it goes, not when: a standing approval is
-bound to it (approvals.standing_subject("schedule:<id>", sha256)), so moving a
-nightly to another time keeps its approval and adding a platform needs a new one.
+bound to it (approvals.standing_subject(subject(id), sha256)), so moving a nightly
+to another time keeps its approval and adding a platform needs a new one.
 Every change is an event with what it was before and after.
 
 A schedule with head builds its package's development head (master): the scans
 take its findings that a release fixes as not affecting it (sbom_scan.head_fix).
 It is a claim about the scans, not what is built, so not in the content hash.
+
+A pipeline (chains.py) owns its jobs, each copied from a community's job (copy):
+they have no schedules of their own, and are not the community's (listing). When
+what a copy takes from the job it was copied from changes (derived_sha256: its
+hash then), template() says what differs: take() copies it again (new content: a
+new approval), keep() remembers its new hash.
 """
 
-import datetime as dt
 import hashlib
 import json
 import re
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .. import build_args
-from . import db, events
+from . import db, events, schedules
+from .schedules import Invalid
 
 # Matched whole (fullmatch), ASCII only: these become CI variables and bits arguments.
 _RE = lambda p: re.compile(p, re.ASCII)
@@ -40,41 +41,42 @@ _PKG = _RE(r"[A-Za-z0-9._+-]{1,100}")
 _VERSION = _RE(r"[A-Za-z0-9._+-]{0,100}")
 DEFAULTS_RE = _RE(r"[A-Za-z0-9._:+-]{0,200}")
 _PLATFORM = _RE(r"[A-Za-z0-9._-]{1,64}")
-_REPO = _RE(r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+(@[A-Za-z0-9._/][A-Za-z0-9._/-]*)?")
 _REPOS = _RE(r"[^\s]{0,2000}")
-_SET_KEY = _RE(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}")
-_SET_VALUE = _RE(r"[A-Za-z0-9._:/@+=-]{0,200}")
+REF_TAG = "refs/tags/"                     # release=refs/tags/X: the tag X of the recipes, not a branch
+REF_TAG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}(?<!\.)", re.ASCII)   # X, as bits takes a --set value
+RELEASE_ARG = re.compile(r"(^|\s)--(set|flavou?r)(=|\s+)(\S*,)?release=")       # another release= than set's
+SET_KEY = _SET_KEY = _RE(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}")
+SET_VALUE = _SET_VALUE = _RE(r"[A-Za-z0-9._:/@+=-]{0,200}")
 _ARGS = _RE(r"[A-Za-z0-9 \t=_.,/:@#+%^-]{0,500}")   # lib-pipeline-dispatch.sh's, spaces as such
 _GROUP = _RE(r"[a-z0-9._-]{1,64}")
 _DIR = _RE(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-_TIME = _RE(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 MAX_PLATFORMS = 32
 MAX_VARIANTS = 16
 MAX_CELLS = 64                     # platforms x variants: the builds of one night
 PUBLISH_PATHS = ("", "ingest", "ingest-batch", "staged")   # "": the build job's default, ingest
-ON_COMMIT = ("", "build")                   # what a commit to a followed branch does
-SCENARIO_FIELDS = ("nightly", "on_commit", "publish", "publish_days", "publish_time", "release_view")
+MAX_SCHEDULES = 8                  # of a job: each CI one reads its branches every pass
 MAX_CHAIN = 160                    # a variant::defaults, leaving room for a community's overlay
-MAX_WATCHES = 8
-EVERY_DAY = 0b1111111              # bit 0 Monday ... bit 6 Sunday
-
-
-class Invalid(ValueError):
-  """A schedule that cannot be stored: why, for the person editing it."""
 
 
 class Conflict(Exception):
   """The schedule changed since it was read (another revision)."""
 
 
-def time_zone():
-  """The bits instance's time zone (site configuration console.time_zone)."""
-  from bits import site
-  name = str(site.get("console.time_zone") or "UTC")
-  try:
-    return ZoneInfo(name)
-  except (ZoneInfoNotFoundError, ValueError):
-    raise Invalid("console.time_zone %r is not a time zone" % name)
+def subject(jid):
+  """A job's events, its standing approval and its queued builds are about job:<id>."""
+  return "job:%d" % int(jid)
+
+
+def _about(j):
+  """(subject, more payload) of job *j*'s events: a pipeline's are the pipeline's."""
+  if j["chain_id"]:
+    return "chain:%d" % j["chain_id"], {"job": j["id"], "for_communities": [j["community"]]}
+  return subject(j["id"]), {}
+
+
+def legacy_subject(jid):
+  """What they were about before jobs (until the approvals signed so expire)."""
+  return "schedule:%d" % int(jid)
 
 
 # --- what a schedule is -------------------------------------------------------
@@ -94,24 +96,8 @@ def _text(p, key, pattern, what):
   return v.strip()
 
 
-def _port_ok(url):
-  m = re.match(r"https://[^/:]+:([0-9]+)/", url)
-  return not m or 1 <= int(m.group(1)) <= 65535
-
-
-def watch_list(text):
-  """A watch list url@branch;... checked and sorted, or Invalid (chains follow branches too)."""
-  watch = [w for w in text.split(";") if w]
-  for w in watch:
-    if not _REPO.fullmatch(w) or "@" not in w.split("/", 3)[-1] or not _port_ok(w):
-      raise Invalid("watch: %r is not https://host/path@branch" % w)
-  if len(watch) > MAX_WATCHES or len(set(watch)) != len(watch):
-    raise Invalid("watch: up to %d different branches" % MAX_WATCHES)
-  return ";".join(sorted(watch))
-
-
-def check(p, community):
-  """The stored fields of a schedule from the request *p*, or Invalid."""
+def check_job(p, community):
+  """The stored fields of a job from the request *p* (what is built), or Invalid."""
   if not isinstance(p, dict):
     raise Invalid("expected a JSON object")
 
@@ -129,12 +115,16 @@ def check(p, community):
       raise Invalid("extra_repos: %r is not https://github.com|gitlab.cern.ch|gitlab.com"
                     "/path[@branch]" % r)
   s["extra_repos"] = ";".join(repos)
-  s["watch"] = watch_list(_text(p, "watch", _REPOS, "url@branch;..."))
   sv = p.get("set") or {}
   if not isinstance(sv, dict) or len(sv) > 32 or not all(
           isinstance(k, str) and _SET_KEY.fullmatch(k) and isinstance(v, str) and _SET_VALUE.fullmatch(v)
           for k, v in sv.items()):
     raise Invalid("set: up to 32 variables, name=value without spaces")
+  if any(v.startswith(REF_TAG) for k, v in sv.items() if k != "release"):
+    raise Invalid("set: refs/tags/<tag> is for release only")
+  rel = sv.get("release", "")
+  if rel.startswith(REF_TAG) and (not REF_TAG_NAME.fullmatch(rel[len(REF_TAG):]) or ".." in rel):
+    raise Invalid("set: release=refs/tags/<tag>: a tag name of letters, digits and ._+-")
   s["set"] = dict(sorted(sv.items()))
   plats = p.get("platforms")
   if not isinstance(plats, list) or not 0 < len(plats) <= MAX_PLATFORMS or not all(
@@ -160,11 +150,13 @@ def check(p, community):
   s["extra_build_args"] = _text(p, "extra_build_args", _ARGS, "bits build arguments without quotes")
   if re.search(r"(^|\s)--defaults(=|\s|$)", s["extra_build_args"]):
     raise Invalid("extra_build_args: give the defaults in defaults (the build job resolves its CVMFS target with them)")
+  if RELEASE_ARG.search(s["extra_build_args"]):
+    raise Invalid("extra_build_args: give release= in set (a release checks that one)")
 
   # What the nights' builds will give bits (nightlies.build_args), as their pipeline checks it
   chains = ["::".join(filter(None, (c, s["defaults"]))) for c in s["variants"] or [""]]
   words = [w for c in chains if c for w in ("--defaults", c)]
-  words += [w for k, v in s["set"].items() for w in ("--set", "%s=%s" % (k, v))] + s["extra_build_args"].split()
+  words += [w for k, v in s["set"].items() for w in ("--set", bits_set(k, v))] + s["extra_build_args"].split()
   why = build_args.problem(words)
   if why:
     raise Invalid("its bits build arguments: %s" % why)
@@ -172,32 +164,9 @@ def check(p, community):
       & {"--docker", "--docker-image", "-a", "--architecture"}
   if given:
     raise Invalid("extra_build_args: %s come from the platform" % ", ".join(sorted(given)))
-  days = p.get("days", EVERY_DAY)
-  if isinstance(days, bool) or not isinstance(days, int) or not 0 < days <= EVERY_DAY:
-    raise Invalid("days: a weekday mask, 1 (Monday) to 127 (every day)")
-  s["days"] = days
-  s["time"] = _text(p, "time", _TIME, "HH:MM")
-  s["nightly"] = _flag(p, "nightly", True)
-
-  # A client that predates on_commit: a watch list builds, as it did.
-  s["on_commit"] = p.get("on_commit", "build" if s["watch"] else "")
-  if s["on_commit"] == "publish":
-    raise Invalid("on_commit: publish is retired: a commit builds (build); publish at the"
-                  " schedule's own times or by Publish now")
-  if s["on_commit"] not in ON_COMMIT:
-    raise Invalid("on_commit: build, or empty for nothing")
-  if s["on_commit"] and not s["watch"]:
-    raise Invalid("watch: the branches whose commits are built")
   s["publish"] = _flag(p, "publish")
-  pdays = p.get("publish_days", 0)
-  if isinstance(pdays, bool) or not isinstance(pdays, int) or not 0 <= pdays <= EVERY_DAY:
-    raise Invalid("publish_days: a weekday mask, 0 (no time of its own) to 127 (every day)")
-  s["publish_days"] = pdays if s["publish"] else 0
-  s["publish_time"] = _text(p, "publish_time", _TIME, "HH:MM") if s["publish_days"] else ""
   s["release_view"] = _flag(p, "release_view")
   s["head"] = _flag(p, "head")
-  if not (s["nightly"] or s["on_commit"] or s["publish"]):
-    raise Invalid("nightly, on_commit, publish: turn on at least one")
   s["certify"], s["cvmfs"] = _flag(p, "certify"), _flag(p, "cvmfs")
 
   # How the builds reach CVMFS, as the Build dialog sends it; "" each: the build
@@ -236,6 +205,21 @@ _CONTENT = ("community", "package", "version", "defaults", "extra_repos", "set",
             "rebuild", "debug", "jobs", "extra_build_args", "certify", "cvmfs", "certify_groups")
 
 
+def bits_set(k, v):
+  """--set k=v as bits takes it: release=refs/tags/X is X (the build job is told a tag)."""
+  return "%s=%s" % (k, v[len(REF_TAG):] if k == "release" and v.startswith(REF_TAG) else v)
+
+
+def with_set(s, extra):
+  """Job *s* with the variables *extra* over its own `set` (a workflow goal's), its
+  content hash that of what is then built: what a release approval covers."""
+  if not extra:
+    return s
+  out = dict(s, set=dict(sorted(dict(s["set"], **extra).items())))
+  out["content_sha256"] = content_sha256(out)
+  return out
+
+
 def content_sha256(s):
   """What is built and where it goes, not when (days, time, the watch list), whether
   (enabled) or by which route (publish_path, direct_s3). Variants, publishing to the
@@ -261,12 +245,10 @@ def cells(s):
   return [(p, v) for p in s["platforms"] for v in (s.get("variants") or [""])]
 
 
-def watches(s):
-  """[(repo, branch)] the schedule follows: its watch list, url@branch, when a
-  commit does something (on_commit)."""
-  if not s.get("on_commit", "build"):
-    return []
-  return [tuple(w.rsplit("@", 1)) for w in s.get("watch", "").split(";") if w]
+def builds_only(s):
+  """Whether the job neither certifies nor publishes (a test package's): a workflow
+  release builds and tests it, approved by no one, publishing nothing."""
+  return not s.get("certify") and not s.get("publish")
 
 
 def publishes(s):
@@ -279,57 +261,13 @@ def cell_key(platform, variant):
   return "%s %s" % (platform, variant) if variant else platform
 
 
-# --- when it runs ---------------------------------------------------------------
-
-def _local(day, hhmm, tz):
-  """The moment of *hhmm* on local *day*: a time skipped in spring is the first
-  valid minute after it, one repeated in autumn its first occurrence."""
-  h, m = (int(x) for x in hhmm.split(":"))
-  naive = dt.datetime(day.year, day.month, day.day, h, m)
-  for step in range(0, 180):
-    t = naive + dt.timedelta(minutes=step)
-    aware = t.replace(tzinfo=tz, fold=0)
-    if aware.astimezone(dt.timezone.utc).astimezone(tz).replace(tzinfo=None) == t:
-      return aware
-  return naive.replace(tzinfo=tz)
-
-
-def occurrences(s, after_ms, before_ms, tz, publish=False):
-  """[(night, ms)] of the schedule's times in (after_ms, before_ms], oldest
-  first: night is the local date (ISO) of its scheduled time. *publish*: its
-  publishing times (publish_days, publish_time), else its nightly's."""
-  days, hhmm = (s["publish_days"], s["publish_time"]) if publish else (s["days"], s["time"])
-  if not days:
-    return []
-  start = dt.datetime.fromtimestamp(after_ms / 1000, tz).date() - dt.timedelta(days=1)
-  end = dt.datetime.fromtimestamp(before_ms / 1000, tz).date() + dt.timedelta(days=1)
-  out, day = [], start
-  while day <= end:
-    if days >> day.weekday() & 1:
-      ms = int(_local(day, hhmm, tz).timestamp() * 1000)
-      if after_ms < ms <= before_ms:
-        out.append((day.isoformat(), ms))
-    day += dt.timedelta(days=1)
-  return out
-
-
-def next_run_ms(s, now_ms, tz, publish=False):
-  """The schedule's next nightly (*publish*: its next publishing) time after
-  *now_ms*, or None when it has none."""
-  if not (s["publish"] if publish else s["nightly"]):
-    return None
-  found = occurrences(s, now_ms, now_ms + 8 * 86400 * 1000, tz, publish)
-  return found[0][1] if found else None
-
-
 # --- the rows -------------------------------------------------------------------
 
 def _row(r):
   d = dict(r)
   for k in ("set", "platforms", "certify_groups", "variants"):
     d[k] = json.loads(d.pop("set_vars") if k == "set" else d[k])
-  for k in ("rebuild", "debug", "certify", "cvmfs", "enabled", "nightly", "publish", "release_view",
-            "head"):
+  for k in ("rebuild", "debug", "certify", "cvmfs", "enabled", "publish", "release_view", "head"):
     d[k] = bool(d[k])
   return d
 
@@ -340,8 +278,9 @@ def get(conn, sid):
 
 
 def listing(conn, communities=None):
-  """The schedules of *communities* (lowercase; None = all), by community and name."""
-  q, args = "SELECT * FROM jobs WHERE deleted_ms = 0", []
+  """The schedules of *communities* (lowercase; None = all), by community and name;
+  not the pipelines' jobs."""
+  q, args = "SELECT * FROM jobs WHERE deleted_ms = 0 AND chain_id IS NULL", []
   if communities is not None:
     names = sorted(communities)
     if not names:
@@ -357,49 +296,45 @@ def _public(s):
 
 def _store(conn, s, sid=None):
   cols = ("community", "community_dir", "name", "package", "version", "defaults", "extra_repos", "set_vars",
-          "platforms", "rebuild", "debug", "jobs", "extra_build_args", "days", "time", "certify",
-          "cvmfs", "certify_groups", "enabled", "variants", "watch", "content_sha256",
-          "publish_path", "direct_s3", "replace_on_conflict", "nightly", "on_commit",
-          "publish", "publish_days", "publish_time", "release_view", "head", "head_by")
+          "platforms", "rebuild", "debug", "jobs", "extra_build_args", "certify",
+          "cvmfs", "certify_groups", "enabled", "variants", "content_sha256",
+          "publish_path", "direct_s3", "replace_on_conflict", "publish", "release_view", "head", "head_by")
   vals = (s["community"], s["community_dir"], s["name"], s["package"], s["version"], s["defaults"], s["extra_repos"],
           json.dumps(s["set"]), json.dumps(s["platforms"]), int(s["rebuild"]), int(s["debug"]),
-          s["jobs"], s["extra_build_args"], s["days"], s["time"], int(s["certify"]),
+          s["jobs"], s["extra_build_args"], int(s["certify"]),
           int(s["cvmfs"]), json.dumps(s["certify_groups"]), int(s["enabled"]),
-          json.dumps(s["variants"]), s["watch"], content_sha256(s),
-          s["publish_path"], s["direct_s3"], s["replace_on_conflict"],
-          int(s["nightly"]), s["on_commit"], int(s["publish"]),
-          s["publish_days"], s["publish_time"], int(s["release_view"]), int(s["head"]),
-          s.get("head_by", ""))
+          json.dumps(s["variants"]), content_sha256(s),
+          s["publish_path"], s["direct_s3"], s["replace_on_conflict"], int(s["publish"]),
+          int(s["release_view"]), int(s["head"]), s.get("head_by", ""))
   return cols, vals
 
 
 def _taken(conn, s, sid=None):
-  r = conn.execute("SELECT id FROM jobs WHERE community = ? AND name = ? AND deleted_ms = 0"
-                   " AND id != ?", (s["community"], s["name"], int(sid or 0))).fetchone()
+  cid = s.get("chain_id")
+  r = conn.execute("SELECT id FROM jobs WHERE community = ? AND name = ? AND deleted_ms = 0 AND id != ? AND "
+                   + ("chain_id = ?" if cid else "chain_id IS NULL"),
+                   (s["community"], s["name"], int(sid or 0)) + ((cid,) if cid else ())).fetchone()
   if r:
-    raise Invalid("name: the community has a schedule %r already" % s["name"])
+    raise Invalid("name: the %s has a job %r already" % ("workflow" if cid else "community", s["name"]))
 
 
 def create(conn, s, user):
-  """Store a checked schedule (check); returns it."""
+  """Store a checked job (check_job), without schedules; returns it."""
   now = db.now_ms()
   with db.transaction(conn):
     _taken(conn, s)
     cols, vals = _store(conn, dict(s, head_by=user if s["head"] else ""))
-    cur = conn.execute("INSERT INTO jobs (%s, revision, last_fired_ms, last_published_ms,"
-                       " created_by, created_ms, updated_by, updated_ms) VALUES (%s, 1, ?, ?, ?, ?, ?, ?)"
-                       % (", ".join(cols), ", ".join("?" * len(cols))),
-                       vals + (now, now, user, now, user, now))
+    cur = conn.execute("INSERT INTO jobs (%s, revision, created_by, created_ms, updated_by, updated_ms)"
+                       " VALUES (%s, 1, ?, ?, ?, ?)" % (", ".join(cols), ", ".join("?" * len(cols))),
+                       vals + (user, now, user, now))
     new = get(conn, cur.lastrowid)
-    events.append(conn, "schedule.created", "schedule:%d" % new["id"],
-                  events.Actor("person", user), {"after": _public(new)})
+    events.append(conn, "job.created", subject(new["id"]), events.Actor("person", user), {"after": _public(new)})
   return new
 
 
 def update(conn, sid, s, user, revision):
-  """Replace a schedule's fields; Conflict when it is no longer at *revision*.
-  Pause and resume alone change whether it runs, and a new time fires nothing
-  that went by before the change."""
+  """Replace a job's fields; Conflict when it is no longer at *revision*. Its
+  schedules stay; pause and resume alone change whether it runs."""
   if isinstance(revision, bool) or not isinstance(revision, int):
     raise Invalid("revision: the revision the change is made to")
   now = db.now_ms()
@@ -408,21 +343,22 @@ def update(conn, sid, s, user, revision):
     if old is None:
       return None
     if s["community"] != old["community"]:
-      raise Invalid("community: a schedule stays in its community")
+      raise Invalid("community: a job stays in its community")
     if revision != old["revision"]:
       raise Conflict("changed since: revision %d, not %d" % (old["revision"], revision))
-    _taken(conn, s, sid)
+    _taken(conn, dict(s, chain_id=old["chain_id"]), sid)
 
     # Who claims the development head: whoever turned it on (sbom_scan.head_claims says so).
+    s = dict(s, head=s["head"] and not old["chain_id"])   # a pipeline's job never claims it
     head_by = (old["head_by"] if old["head"] else user) if s["head"] else ""
     cols, vals = _store(conn, dict(s, enabled=old["enabled"], community_dir=old["community_dir"],
                                    head_by=head_by))
-    conn.execute("UPDATE jobs SET %s, revision = revision + 1, updated_by = ?, updated_ms = ?,"
-                 " last_fired_ms = MAX(last_fired_ms, ?), last_published_ms = MAX(last_published_ms, ?)"
-                 " WHERE id = ?" % ", ".join("%s = ?" % c for c in cols), vals + (user, now, now, now, int(sid)))
+    conn.execute("UPDATE jobs SET %s, revision = revision + 1, updated_by = ?, updated_ms = ? WHERE id = ?"
+                 % ", ".join("%s = ?" % c for c in cols), vals + (user, now, int(sid)))
     new = get(conn, sid)
-    events.append(conn, "schedule.updated", "schedule:%d" % new["id"],
-                  events.Actor("person", user), {"before": _public(old), "after": _public(new)})
+    about, more = _about(new)
+    events.append(conn, "job.updated", about, events.Actor("person", user),
+                  dict(more, before=_public(old), after=_public(new)))
   return new
 
 
@@ -436,25 +372,220 @@ def set_enabled(conn, sid, enabled, user):
       return None
     if old["enabled"] != bool(enabled):
       # Resumed: from now on, no night missed while it was paused.
-      conn.execute("UPDATE jobs SET enabled = ?, revision = revision + 1, updated_by = ?,"
-                   " updated_ms = ?, last_fired_ms = MAX(last_fired_ms, ?),"
-                   " last_published_ms = MAX(last_published_ms, ?) WHERE id = ?",
-                   (int(bool(enabled)), user, now, now if enabled else 0, now if enabled else 0, int(sid)))
-      events.append(conn, "schedule.resumed" if enabled else "schedule.paused",
-                    "schedule:%d" % old["id"], events.Actor("person", user),
+      conn.execute("UPDATE jobs SET enabled = ?, revision = revision + 1, updated_by = ?, updated_ms = ?"
+                   " WHERE id = ?", (int(bool(enabled)), user, now, int(sid)))
+      conn.execute("UPDATE schedules SET last_fired_ms = MAX(last_fired_ms, ?) WHERE job_id = ?",
+                   (now if enabled else 0, int(sid)))
+      events.append(conn, "job.resumed" if enabled else "job.paused", subject(old["id"]), events.Actor("person", user),
                     {"before": {"enabled": old["enabled"]}, "after": {"enabled": bool(enabled)}})
     return get(conn, sid)
 
 
 def delete(conn, sid, user):
   """Gone from the matrix and from firing; its runs stay. False when there is none."""
-  now = db.now_ms()
   with db.transaction(conn):
     old = get(conn, sid)
     if old is None:
       return False
-    conn.execute("UPDATE jobs SET deleted_ms = ?, enabled = 0, updated_by = ?, updated_ms = ?"
-                 " WHERE id = ?", (now, user, now, int(sid)))
-    events.append(conn, "schedule.deleted", "schedule:%d" % old["id"],
-                  events.Actor("person", user), {"before": _public(old)})
+    delete_in(conn, old, user)
   return True
+
+
+def delete_in(conn, old, user):
+  """Within the caller's transaction: job *old* deleted (delete)."""
+  now = db.now_ms()
+  conn.execute("UPDATE jobs SET deleted_ms = ?, enabled = 0, updated_by = ?, updated_ms = ?"
+               " WHERE id = ?", (now, user, now, old["id"]))
+  for w in schedules.of_job(conn, old["id"]):
+    schedules.remove(conn, w["id"], user, now)
+  about, more = _about(old)
+  events.append(conn, "job.deleted", about, events.Actor("person", user), dict(more, before=_public(old)))
+
+
+# --- a job's schedules, one by one -------------------------------------------------
+
+def _schedule_of(conn, jid, sid):
+  """Community job *jid* and its schedule *sid*, or (None, None)."""
+  j = get(conn, jid)
+  w = schedules.get(conn, sid) if j and not j["chain_id"] else None
+  return (j, w) if w and w["job_id"] == j["id"] else (None, None)
+
+
+def _schedule_event(conn, kind, jid, user, sid, before, after):
+  events.append(conn, kind, subject(jid), events.Actor("person", user),
+                {"schedule": sid, "before": before, "after": after})
+
+
+def add_schedule(conn, jid, w, user):
+  """Community job *jid*'s new schedule *w* (schedules.check); None: no such job."""
+  with db.transaction(conn):
+    j = get(conn, jid)
+    if j is None or j["chain_id"]:
+      return None
+    if len(schedules.of_job(conn, j["id"])) >= MAX_SCHEDULES:
+      raise Invalid("schedules: at most %d a job" % MAX_SCHEDULES)
+    schedules.unshared(conn, w, job_id=j["id"])
+    sid = schedules.add(conn, w, user, db.now_ms(), job_id=j["id"])
+    new = schedules.get(conn, sid)
+    _schedule_event(conn, "schedule.added", j["id"], user, sid, None, new)
+  return new
+
+
+def change_schedule(conn, jid, sid, p, user):
+  """Job *jid*'s schedule *sid* changed as the request *p* says (schedules.check: what it
+  leaves out stays); None: no such schedule of the job."""
+  with db.transaction(conn):
+    j, old = _schedule_of(conn, jid, sid)
+    if old is None:
+      return None
+    w = schedules.check(p, "job", old)
+    schedules.unshared(conn, w, sid, job_id=j["id"])
+    schedules.change(conn, old, w, user, db.now_ms())
+    new = schedules.get(conn, sid)
+    _schedule_event(conn, "schedule.changed", j["id"], user, sid, old, new)
+  return new
+
+
+def remove_schedule(conn, jid, sid, user):
+  """Job *jid*'s schedule *sid* removed; False: no such schedule of the job."""
+  with db.transaction(conn):
+    j, old = _schedule_of(conn, jid, sid)
+    if old is None:
+      return False
+    schedules.remove(conn, sid, user, db.now_ms())
+    _schedule_event(conn, "schedule.removed", j["id"], user, sid, old, None)
+  return True
+
+
+# --- a pipeline's own jobs --------------------------------------------------------
+
+# What a pipeline's job takes from the job it was copied from (as the API names them).
+_TEMPLATE = ("package", "version", "defaults", "extra_repos", "set", "platforms", "variants", "rebuild", "debug",
+             "jobs", "extra_build_args", "certify", "cvmfs", "certify_groups", "publish", "publish_path",
+             "direct_s3", "replace_on_conflict", "release_view")
+_COLUMN = {"set": "set_vars"}
+_TEMPLATE_COLUMNS = tuple(_COLUMN.get(k, k) for k in _TEMPLATE)
+_COPIED = ("community", "community_dir", "name", "content_sha256") + _TEMPLATE_COLUMNS
+
+
+def _template_sha256(conn, jid):
+  """The hash of what a copy takes from job *jid* (its columns as stored)."""
+  r = conn.execute("SELECT %s FROM jobs WHERE id = ?" % ", ".join(_TEMPLATE_COLUMNS), (int(jid),)).fetchone()
+  return hashlib.sha256(json.dumps(list(r)).encode()).hexdigest()
+
+
+def of_chain(conn, cid):
+  """A pipeline's jobs, by community and name."""
+  return [_row(r) for r in conn.execute(
+      "SELECT * FROM jobs WHERE chain_id = ? AND deleted_ms = 0 ORDER BY community, name, id", (int(cid),))]
+
+
+def copy_into(conn, cid, s, user):
+  """Within the caller's transaction: community job *s* copied as pipeline *cid*'s
+  own, not claiming the development head; its id."""
+  _taken(conn, dict(s, chain_id=cid))
+  cols, now = ", ".join(_COPIED), db.now_ms()
+  jid = conn.execute("INSERT INTO jobs (%s, chain_id, derived_from, derived_sha256, created_by, created_ms,"
+                     " updated_by, updated_ms) SELECT %s, ?, id, ?, ?, ?, ?, ? FROM jobs WHERE id = ?"
+                     % (cols, cols), (int(cid), _template_sha256(conn, s["id"]), user, now, user, now,
+                                      s["id"])).lastrowid
+  events.append(conn, "chain.job_copied", "chain:%d" % cid, events.Actor("person", user),
+                {"job": jid, "from": s["id"], "name": s["name"], "for_communities": [s["community"]]})
+  return jid
+
+
+def chain_owners(conn, cid):
+  """The communities whose jobs pipeline *cid* has copies of (its own jobs, not deleted)."""
+  return [r["community"] for r in conn.execute("SELECT DISTINCT community FROM jobs WHERE chain_id = ? AND"
+                                               " deleted_ms = 0 ORDER BY community", (int(cid),))]
+
+
+def only_of(conn, cid, only):
+  """Within the caller's transaction: Invalid when *only* (a community's admin changes
+  pipeline *cid*) is set and the pipeline has jobs of another community."""
+  if only is not None and set(chain_owners(conn, cid)) - {only}:
+    raise Invalid("%s's admin changes a workflow of %s's jobs only" % (only, only))
+
+
+def copy(conn, cid, sid, user, only=None):
+  """Pipeline *cid*'s own copy of community job *sid*; None when either is gone, Invalid
+  (*only*: a community's admin copies) when either is another community's. The copy that
+  makes it build several communities' jobs makes its schedules run as *user*."""
+  with db.transaction(conn):
+    s = get(conn, sid)
+    if s is None or s["chain_id"] or not conn.execute("SELECT 1 FROM chains WHERE id = ? AND deleted_ms = 0",
+                                                      (int(cid),)).fetchone():
+      return None
+    if only is not None and s["community"] != only:
+      raise Invalid("from: %s's admin copies %s's jobs only" % (only, only))
+    only_of(conn, cid, only)
+    before = chain_owners(conn, cid)
+    jid = copy_into(conn, int(cid), s, user)
+    after = chain_owners(conn, cid)
+    if len(before) <= 1 < len(after):               # no longer one community's: not run as its admin
+      _schedules_set_by(conn, int(cid), user, after)
+  return get(conn, jid)
+
+
+def _schedules_set_by(conn, cid, user, communities):
+  """Pipeline *cid*'s schedules set by someone else now run as *user*, with an event."""
+  ids = [r["id"] for r in conn.execute("SELECT id FROM schedules WHERE chain_id = ? AND deleted_ms = 0 AND"
+                                       " set_by != ? ORDER BY id", (cid, user))]
+  if ids:
+    conn.execute("UPDATE schedules SET set_by = ?, updated_by = ?, updated_ms = ? WHERE id IN (%s)"
+                 % ",".join("?" * len(ids)), [user, user, db.now_ms()] + ids)
+    events.append(conn, "chain.schedules_set_by", "chain:%d" % cid, events.Actor("person", user),
+                  {"schedules": ids, "set_by": user, "for_communities": communities})
+
+
+def template(conn, j):
+  """None while what pipeline job *j* takes from its template (the job it was copied
+  from) is as when copied, taken or kept; else {from, gone, changes: {field: [this
+  job's, the template's]}}."""
+  if not j.get("derived_from"):
+    return None
+  t = get(conn, j["derived_from"])
+  if t is not None and _template_sha256(conn, t["id"]) == j["derived_sha256"]:
+    return None
+  return {"from": j["derived_from"], "gone": t is None,
+          "changes": {k: [j[k], t[k]] for k in _TEMPLATE if t is not None and j[k] != t[k]}}
+
+
+def _template_event(conn, kind, j, sha, user, changes):
+  events.append(conn, kind, "chain:%d" % j["chain_id"], events.Actor("person", user),
+                {"job": j["id"], "from": j["derived_from"], "template_sha256": sha, "changes": changes,
+                 "for_communities": [j["community"]]})
+
+
+def take(conn, jid, user):
+  """Pipeline job *jid* takes its template's fields again; None when it is no
+  pipeline's job or its template is as it was, Invalid when the template is gone."""
+  with db.transaction(conn):
+    j = get(conn, jid)
+    t = template(conn, j) if j and j["chain_id"] else None
+    if t is None:
+      return None
+    if t["gone"]:
+      raise Invalid("its template, job %d, is gone: keep it as it is" % t["from"])
+    sha = _template_sha256(conn, t["from"])
+    conn.execute("UPDATE jobs SET %s, derived_sha256 = ?, revision = jobs.revision + 1, updated_by = ?,"
+                 " updated_ms = ? FROM jobs t WHERE t.id = jobs.derived_from AND jobs.id = ?"
+                 % ", ".join("%s = t.%s" % (c, c) for c in _TEMPLATE_COLUMNS + ("content_sha256",)),
+                 (sha, user, db.now_ms(), j["id"]))
+    _template_event(conn, "chain.job_template_taken", j, sha, user, t["changes"])
+  return get(conn, jid)
+
+
+def keep(conn, jid, user):
+  """Pipeline job *jid* stays as it is: its template's content now is the one it was
+  derived at (a template gone: it no longer has one). None when nothing to keep."""
+  with db.transaction(conn):
+    j = get(conn, jid)
+    t = template(conn, j) if j and j["chain_id"] else None
+    if t is None:
+      return None
+    sha = "" if t["gone"] else _template_sha256(conn, t["from"])
+    conn.execute("UPDATE jobs SET derived_from = ?, derived_sha256 = ?, updated_by = ?, updated_ms = ? WHERE id = ?",
+                 (None if t["gone"] else t["from"], sha, user, db.now_ms(), j["id"]))
+    _template_event(conn, "chain.job_template_kept", j, sha, user, t["changes"])
+  return get(conn, jid)

@@ -25,6 +25,7 @@ from bits.log import die_on_error
 from bits.manifest import pip_recipe
 from bits.build.scheduling.memory import effective_jobs
 from bits.build.sandbox import container_without_network, without_network, wrap_build_command
+from bits.build.test_results import tested
 from bits.utilities import (
     _pkg_install_path, build_work_dir, call_ignoring_oserrors, cli_environment, hook_names,
     short_commit_hash, ver_rev)
@@ -312,6 +313,14 @@ def package_environment(spec, specs, args, cfg, sync_helper, main_package, raw_a
   # Define the environment so that it can be passed up to the
   # actual build script
   bits_dir = paths.bits_dir()
+  spec["_jobs"] = effective_jobs(
+    args.jobs, spec,
+    builders=(1 if (cfg.unleash_final
+                    and args.builders > 1
+                    and spec["package"] == main_package)
+              else args.builders),
+    oversubscribe=cfg.oversubscribe,
+    default_mem_per_job=cfg.mem_per_job_default)
   build_environment = [
     ("BITS_REUSE_RELOCATIONS_FILE", _reuse_relocations_file),
     ("ARCHITECTURE", raw_architecture),
@@ -340,17 +349,10 @@ def package_environment(spec, specs, args, cfg, sync_helper, main_package, raw_a
     # main_package is buildOrder[-1] (in --only-deps it is popped off and never
     # built, so nothing matches and nothing is unleashed). No-op for
     # --builders == 1, keeping the common path byte-identical.
-    ("JOBS", str(effective_jobs(
-      args.jobs, spec,
-      builders=(1 if (cfg.unleash_final
-                      and args.builders > 1
-                      and spec["package"] == main_package)
-                else args.builders),
-      oversubscribe=cfg.oversubscribe,
-      default_mem_per_job=cfg.mem_per_job_default))),
-    # bits-recipe-tools run UnitTest() for the top package only (TestRecipe).
-    ("BITS_RUN_TESTS", "1" if getattr(args, "runTests", False) and spec["package"] == main_package else ""),
-    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if spec["package"] == main_package else ""),
+    ("JOBS", str(spec["_jobs"])),
+    # bits-recipe-tools run UnitTest() of every package built (TestRecipe).
+    ("BITS_RUN_TESTS", "1" if tested(args, spec["package"]) else ""),
+    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if tested(args, spec["package"]) else ""),
     ("PKGFAMILY", spec.get("pkg_family", "")),
     ("PKGHASH", spec["hash"]),
     ("PKGNAME", spec["package"]),

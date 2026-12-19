@@ -1,6 +1,6 @@
 # Bits — Cookbook
 
-> **See also:** [User Guide](USERGUIDE.md) · [Reference Manual](REFERENCE.md) · [Workflows](WORKFLOWS.md)
+> **See also:** [User Guide](USERGUIDE.md) · [Reference Manual](REFERENCE.md) · [Working with bits](WORKFLOWS.md)
 
 Practical recipes for common bits tasks. Each entry is self-contained; refer to the [User Guide](USERGUIDE.md) for background and to the [Reference Manual](REFERENCE.md) for complete flag documentation.
 
@@ -621,7 +621,7 @@ After sourcing the recipe, `build_template.sh` calls `Run "$@"`; a recipe withou
 | `Prepare()` | Copies the source into a private build directory (the shared source tree is never modified). |
 | `Configure()` | Runs `cmake` (or `./configure`) with standard flags. |
 | `Make()` | Runs `make -j$JOBS` (or `cmake --build`). |
-| `UnitTest()` | Does nothing; with `bits build --run-tests`, CMakeRecipe runs `ctest` for the top package. |
+| `UnitTest()` | Does nothing. A CMake package runs its upstream `ctest` suite only if its recipe defines `UnitTest() { RunCTest; }` (bits-recipe-tools 0.0.42), and then only with `bits build --run-tests` or `--test-packages`. |
 | `MakeInstall()` | Runs `make install` (or `cmake --install`). |
 | `MakeModule()` | Writes the modulefile (see `MODULE_OPTIONS` below). |
 | `PostInstall()` | Does nothing; override it for post-install fixups. |

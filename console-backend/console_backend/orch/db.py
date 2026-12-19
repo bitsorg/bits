@@ -12,6 +12,8 @@ Each later milestone adds its tables as a new migration.
 
 import contextlib
 import fcntl
+import hashlib
+import json
 import logging
 import os
 import sqlite3
@@ -921,7 +923,194 @@ MIGRATIONS = [
         "ALTER TABLE chain_run_steps RENAME COLUMN schedule_revision TO job_revision",
         "ALTER TABLE chain_run_steps RENAME COLUMN schedule_sha256 TO job_sha256",
     ],
+    # 50: when a job runs are its schedules (schedules.py), several of a kind: each
+    # job's nightly (kept while off), CI while it follows branches (their heads move
+    # to it) and publish while it has days; a run says which schedule fired it.
+    [
+        """CREATE TABLE schedules (
+            id             INTEGER PRIMARY KEY,
+            job_id         INTEGER NOT NULL REFERENCES jobs(id),
+            kind           TEXT NOT NULL,
+            days           INTEGER NOT NULL DEFAULT 0,
+            time           TEXT NOT NULL DEFAULT '',
+            watch          TEXT NOT NULL DEFAULT '',
+            enabled        INTEGER NOT NULL DEFAULT 1,
+            last_fired_ms  INTEGER NOT NULL DEFAULT 0,
+            created_by     TEXT NOT NULL,
+            created_ms     INTEGER NOT NULL,
+            updated_by     TEXT NOT NULL,
+            updated_ms     INTEGER NOT NULL,
+            deleted_ms     INTEGER NOT NULL DEFAULT 0
+        )""",
+        "CREATE INDEX schedules_job ON schedules (job_id)",
+        "INSERT INTO schedules (job_id, kind, days, time, enabled, last_fired_ms, created_by, created_ms,"
+        " updated_by, updated_ms) SELECT id, 'nightly', days, time, nightly, last_fired_ms, updated_by,"
+        " updated_ms, updated_by, updated_ms FROM jobs WHERE deleted_ms = 0",
+        "INSERT INTO schedules (job_id, kind, watch, enabled, created_by, created_ms, updated_by, updated_ms)"
+        " SELECT id, 'ci', watch, on_commit = 'build', updated_by, updated_ms, updated_by, updated_ms FROM jobs"
+        " WHERE deleted_ms = 0 AND watch != ''",
+        "INSERT INTO schedules (job_id, kind, days, time, last_fired_ms, created_by, created_ms, updated_by,"
+        " updated_ms) SELECT id, 'publish', publish_days, publish_time, last_published_ms, updated_by, updated_ms,"
+        " updated_by, updated_ms FROM jobs WHERE deleted_ms = 0 AND publish = 1 AND publish_days != 0",
+        """CREATE TABLE schedule_watches_50 (
+            schedule_id  INTEGER NOT NULL REFERENCES schedules(id),
+            repo         TEXT NOT NULL,
+            branch       TEXT NOT NULL,
+            sha          TEXT NOT NULL DEFAULT '',
+            built_sha    TEXT NOT NULL DEFAULT '',
+            changed_ms   INTEGER NOT NULL,
+            moved_ms     INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (schedule_id, repo, branch)
+        )""",
+        "INSERT INTO schedule_watches_50 SELECT s.id, w.repo, w.branch, w.sha, w.built_sha, w.changed_ms,"
+        " w.moved_ms FROM schedule_watches w JOIN schedules s ON s.job_id = w.schedule_id AND s.kind = 'ci'",
+        "DROP TABLE schedule_watches",
+        "ALTER TABLE schedule_watches_50 RENAME TO schedule_watches",
+        "ALTER TABLE schedule_runs ADD COLUMN schedule_id INTEGER REFERENCES schedules(id)",
+        "ALTER TABLE jobs DROP COLUMN days",
+        "ALTER TABLE jobs DROP COLUMN time",
+        "ALTER TABLE jobs DROP COLUMN nightly",
+        "ALTER TABLE jobs DROP COLUMN watch",
+        "ALTER TABLE jobs DROP COLUMN on_commit",
+        "ALTER TABLE jobs DROP COLUMN publish_days",
+        "ALTER TABLE jobs DROP COLUMN publish_time",
+        "ALTER TABLE jobs DROP COLUMN last_fired_ms",
+        "ALTER TABLE jobs DROP COLUMN last_published_ms",
+    ],
+    # 51: a pipeline's (chain's) time and the branches it follows are schedules too,
+    # each with its mode and who set it (its runs go as them); their heads move to
+    # schedule_watches. The table is rebuilt, its rows and ids kept.
+    [
+        "PRAGMA defer_foreign_keys = ON",
+        "CREATE TABLE schedules_50 AS SELECT * FROM schedules",
+        "DROP TABLE schedules",
+        """CREATE TABLE schedules (
+            id             INTEGER PRIMARY KEY,
+            job_id         INTEGER REFERENCES jobs(id),
+            chain_id       INTEGER REFERENCES chains(id),
+            kind           TEXT NOT NULL,
+            days           INTEGER NOT NULL DEFAULT 0,
+            time           TEXT NOT NULL DEFAULT '',
+            watch          TEXT NOT NULL DEFAULT '',
+            mode           TEXT NOT NULL DEFAULT '',
+            set_by         TEXT NOT NULL DEFAULT '',
+            enabled        INTEGER NOT NULL DEFAULT 1,
+            last_fired_ms  INTEGER NOT NULL DEFAULT 0,
+            created_by     TEXT NOT NULL,
+            created_ms     INTEGER NOT NULL,
+            updated_by     TEXT NOT NULL,
+            updated_ms     INTEGER NOT NULL,
+            deleted_ms     INTEGER NOT NULL DEFAULT 0,
+            CHECK ((job_id IS NULL) != (chain_id IS NULL))
+        )""",
+        "INSERT INTO schedules (id, job_id, kind, days, time, watch, enabled, last_fired_ms, created_by, created_ms,"
+        " updated_by, updated_ms, deleted_ms) SELECT id, job_id, kind, days, time, watch, enabled, last_fired_ms,"
+        " created_by, created_ms, updated_by, updated_ms, deleted_ms FROM schedules_50",
+        "DROP TABLE schedules_50",
+        "CREATE INDEX schedules_job ON schedules (job_id)",
+        "CREATE INDEX schedules_chain ON schedules (chain_id)",
+        "INSERT INTO schedules (chain_id, kind, days, time, mode, set_by, last_fired_ms, created_by, created_ms,"
+        " updated_by, updated_ms) SELECT id, 'nightly', days, time, mode, time_by, last_fired_ms, created_by,"
+        " created_ms, time_by, created_ms FROM chains WHERE deleted_ms = 0 AND days != 0",
+        "INSERT INTO schedules (chain_id, kind, watch, mode, set_by, created_by, created_ms, updated_by, updated_ms)"
+        " SELECT id, 'ci', watch, watch_mode, watch_by, created_by, created_ms, watch_by, created_ms FROM chains"
+        " WHERE deleted_ms = 0 AND watch != ''",
+        "INSERT INTO schedule_watches SELECT s.id, w.repo, w.branch, w.sha, w.built_sha, w.changed_ms, w.moved_ms"
+        " FROM chain_watches w JOIN schedules s ON s.chain_id = w.chain_id AND s.kind = 'ci'",
+        "DROP TABLE chain_watches",
+        "DELETE FROM kv WHERE key IN ('chain_watches.checked_ms', 'chain_watches.failed')",
+        "ALTER TABLE chains DROP COLUMN days",
+        "ALTER TABLE chains DROP COLUMN time",
+        "ALTER TABLE chains DROP COLUMN mode",
+        "ALTER TABLE chains DROP COLUMN time_by",
+        "ALTER TABLE chains DROP COLUMN last_fired_ms",
+        "ALTER TABLE chains DROP COLUMN watch",
+        "ALTER TABLE chains DROP COLUMN watch_by",
+        "ALTER TABLE chains DROP COLUMN watch_mode",
+    ],
+    # 52: a pipeline (chain) owns its jobs, each copied from a community's job
+    # (derived_from; derived_sha256: the hash of what it took, jobs._template_sha256);
+    # job names are unique per community, and per pipeline and community. Existing
+    # pipelines get their copies.
+    [
+        "ALTER TABLE jobs ADD COLUMN chain_id INTEGER REFERENCES chains(id)",
+        "ALTER TABLE jobs ADD COLUMN derived_from INTEGER REFERENCES jobs(id)",
+        "ALTER TABLE jobs ADD COLUMN derived_sha256 TEXT NOT NULL DEFAULT ''",
+        "DROP INDEX jobs_name",
+        "CREATE UNIQUE INDEX jobs_name ON jobs (community, name) WHERE deleted_ms = 0 AND chain_id IS NULL",
+        "CREATE UNIQUE INDEX jobs_chain_name ON jobs (chain_id, community, name)"
+        " WHERE deleted_ms = 0 AND chain_id IS NOT NULL",
+        lambda conn: _pipelines_own_jobs(conn),
+    ],
+    # 53: a step names its job as "job" (it was "schedule"); every version rewritten, its
+    # hash as chains.content_sha256.
+    [
+        lambda conn: _steps_name_jobs(conn),
+    ],
+    # 54: the host a queued build waits for while it is online (a pipeline step: that of
+    # the step it builds on), else any of its architecture (build_queue.dispatch).
+    [
+        "ALTER TABLE build_queue ADD COLUMN prefer_host TEXT NOT NULL DEFAULT ''",
+    ],
+    # 55: a workflow's build-only mode is "development" (it was "test"): its schedules,
+    # runs and their builds' trigger. Events keep what they said.
+    [
+        "UPDATE schedules SET mode = 'development' WHERE mode = 'test'",
+        "UPDATE chain_runs SET mode = 'development' WHERE mode = 'test'",
+        "UPDATE schedule_runs SET trigger = 'development' WHERE fired_by = 'chain' AND trigger = 'test'",
+    ],
+    # 56: a build's tests (bits build --run-tests): its job's bits-tests.json, summed up
+    # (phases.tests_of), beside its timeline.
+    [
+        "ALTER TABLE pipeline_phases ADD COLUMN tests TEXT NOT NULL DEFAULT ''",
+    ],
+    # 57: a workflow's goals (chains.check_goals), versioned with its steps; the goal a
+    # run builds and a schedule's runs start with ('' = none: the jobs as they are).
+    [
+        "ALTER TABLE chain_versions ADD COLUMN goals TEXT NOT NULL DEFAULT '{}'",
+        "ALTER TABLE chain_runs ADD COLUMN goal TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE schedules ADD COLUMN goal TEXT NOT NULL DEFAULT ''",
+    ],
+    # 58: the builds recorded in a period, for a workflow's host activity (chain_runs.host_activity).
+    [
+        "CREATE INDEX pipeline_phases_recorded ON pipeline_phases(recorded_ms)",
+    ],
 ]
+
+
+def _steps_name_jobs(conn):
+  for v in conn.execute("SELECT chain_id, version, steps FROM chain_versions").fetchall():
+    steps = [{("job" if k == "schedule" else k): x for k, x in st.items()} for st in json.loads(v["steps"])]
+    text = json.dumps(steps, sort_keys=True, separators=(",", ":"))
+    conn.execute("UPDATE chain_versions SET steps = ?, content_sha256 = ? WHERE chain_id = ? AND version = ?",
+                 (json.dumps(steps), hashlib.sha256(text.encode()).hexdigest(), v["chain_id"], v["version"]))
+
+
+def _pipelines_own_jobs(conn):
+  """Migration 52: each pipeline gets its own copy of every live job its versions
+  name, and its versions name the copies (hashes as chains.content_sha256 and
+  jobs._template_sha256 were then)."""
+  took = ("package", "version", "defaults", "extra_repos", "set_vars", "platforms", "variants", "rebuild", "debug",
+          "jobs", "extra_build_args", "certify", "cvmfs", "certify_groups", "publish", "publish_path", "direct_s3",
+          "replace_on_conflict", "release_view")
+  cols = ", ".join(("community", "community_dir", "name", "content_sha256", "created_by", "created_ms",
+                    "updated_by", "updated_ms") + took)
+  for ch in conn.execute("SELECT id FROM chains WHERE deleted_ms = 0").fetchall():
+    copies = {}
+    for v in conn.execute("SELECT version, steps FROM chain_versions WHERE chain_id = ?", (ch["id"],)).fetchall():
+      steps = json.loads(v["steps"])
+      for st in steps:
+        sid = st["schedule"]
+        if sid not in copies:
+          r = conn.execute("SELECT %s FROM jobs WHERE id = ? AND deleted_ms = 0" % ", ".join(took), (sid,)).fetchone()
+          sha = r and hashlib.sha256(json.dumps(list(r)).encode()).hexdigest()
+          copies[sid] = conn.execute(
+              "INSERT INTO jobs (%s, chain_id, derived_from, derived_sha256) SELECT %s, ?, id, ?"
+              " FROM jobs WHERE id = ?" % (cols, cols), (ch["id"], sha, sid)).lastrowid if r else sid
+        st["schedule"] = copies[sid]
+      text = json.dumps(steps, sort_keys=True, separators=(",", ":"))
+      conn.execute("UPDATE chain_versions SET steps = ?, content_sha256 = ? WHERE chain_id = ? AND version = ?",
+                   (json.dumps(steps), hashlib.sha256(text.encode()).hexdigest(), ch["id"], v["version"]))
 
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -951,7 +1140,7 @@ def connect(path, create=True, busy_ms=10000, threads=False):
                            timeout=10, isolation_level=None, check_same_thread=not threads)
   conn.row_factory = sqlite3.Row
   conn.execute("PRAGMA journal_mode=WAL")
-  conn.execute("PRAGMA synchronous=NORMAL")
+  conn.execute("PRAGMA synchronous=FULL")    # a commit survives a power cut, as the audit copy's does
   conn.execute("PRAGMA foreign_keys=ON")
   conn.execute("PRAGMA busy_timeout=%d" % int(busy_ms))
   return conn
@@ -990,7 +1179,7 @@ def migrate(conn):
   for n in range(have, SCHEMA_VERSION):
     with transaction(conn):
       for stmt in MIGRATIONS[n]:
-        conn.execute(stmt)
+        stmt(conn) if callable(stmt) else conn.execute(stmt)
       conn.execute("PRAGMA user_version=%d" % (n + 1))
   return SCHEMA_VERSION
 

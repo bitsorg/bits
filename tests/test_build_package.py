@@ -87,11 +87,21 @@ class TestPackageEnvironment(unittest.TestCase):
     self.assertEqual((env["CACHED_TARBALL"], env["BITS_TARBALL_VOUCHED"]), ("/w/t.tar.gz", "1"))
     self.assertEqual(self.env(a_spec(_tarball_vouched=True))[0]["BITS_TARBALL_VOUCHED"], "")
 
-  def test_tests_run_for_the_top_package_only(self):
+  def test_tests_run_for_every_package_built(self):
     args = some_args(runTests=True, testRunId="7-7")
-    self.assertEqual(self.env(args=args)[0]["BITS_RUN_TESTS"], "")
-    env = self.env(args=args, main="zlib")[0]
+    for main in ("ROOT", "zlib"):                    # the top package or another
+      env = self.env(args=args, main=main)[0]
+      self.assertEqual((env["BITS_RUN_TESTS"], env["BITS_TEST_RUN_ID"]), ("1", "7-7"))
+    env = self.env(args=some_args(runTests=False, testRunId="7-7"))[0]
+    self.assertEqual((env["BITS_RUN_TESTS"], env["BITS_TEST_RUN_ID"]), ("", ""))
+
+  def test_test_packages_test_only_the_packages_named(self):
+    args = some_args(runTests=True, testRunId="7-7", testPackages=frozenset({"zlib"}))
+    env = self.env(args=args)[0]
     self.assertEqual((env["BITS_RUN_TESTS"], env["BITS_TEST_RUN_ID"]), ("1", "7-7"))
+    args = some_args(runTests=True, testRunId="7-7", testPackages=frozenset({"ROOT"}))
+    env = self.env(args=args)[0]                     # zlib built, not named: no tests
+    self.assertEqual((env["BITS_RUN_TESTS"], env["BITS_TEST_RUN_ID"]), ("", ""))
 
   def test_the_final_package_of_a_parallel_build_gets_every_job(self):
     args = some_args(builders=4, jobs=8)

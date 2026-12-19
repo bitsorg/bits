@@ -53,6 +53,9 @@ class FakeOutside:
         return [dict(r) for r in self.rows[after:after + limit]]
 
 
+OFF = config.Settings(env={"BITS_ORCH_AUTO_RECOVER": "0"})     # a person recovers
+
+
 class _DB(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -303,7 +306,7 @@ class RecoverTest(_DB):
         from types import SimpleNamespace
         from console_backend.orch import worker
         self.restored()
-        w = SimpleNamespace(outside=self.out, conn=self.conn)
+        w = SimpleNamespace(outside=self.out, conn=self.conn, settings=OFF)
         with self.assertRaises(outside.OutsideError) as cm:
             worker.Worker._check_outside(w)
         self.assertIn("recover", str(cm.exception))
@@ -315,12 +318,140 @@ class RecoverTest(_DB):
         with db.transaction(self.conn):
             events.append(self.conn, "worker.started", "worker", events.WORKER, {})
 
+    def _start(self, limit):
+        from types import SimpleNamespace
+        from console_backend.orch import worker
+        s = config.Settings(env={"BITS_ORCH_AUTO_RECOVER": limit} if limit is not None else {})
+        w = SimpleNamespace(outside=self.out, conn=self.conn, settings=s)
+        w._take_back = lambda gap: worker.Worker._take_back(w, gap)
+        worker.Worker._check_outside(w)
+
+    def seen(self, n):
+        for i in range(n):
+            with db.transaction(self.conn):
+                events.append(self.conn, "pipeline.seen", "pipeline:%d" % i, events.WORKER, {})
+
+    def lost(self, n, kind="pipeline.seen", actor=events.WORKER, subject="pipeline:7"):
+        """A power cut: the outside copy holds *n* events this database lost."""
+        self.seen(2)
+        for i in range(n):
+            with db.transaction(self.conn):
+                events.append(self.conn, kind, subject, actor, {"i": i})
+        outside.ship(self.conn, self.out)
+        self.conn.execute("DELETE FROM events WHERE seq > 2")
+        self.conn.execute("DELETE FROM kv WHERE key = 'outside.head'")
+
+    def test_the_worker_takes_back_what_a_power_cut_lost(self):
+        self.seen(4)
+        outside.ship(self.conn, self.out)
+        self.conn.execute("DELETE FROM events WHERE seq > 3")       # the last commit lost
+        with self.assertLogs("bits_orchestrator", "WARNING") as cm:
+            self._start(None)                                        # the default: on
+        self.assertIn("took back 1 event(s)", "".join(cm.output))
+        self.assertEqual(events.verify(self.conn), (5, None))
+        last = self.conn.execute("SELECT kind, actor_kind FROM events ORDER BY seq DESC LIMIT 1").fetchone()
+        self.assertEqual(tuple(last), ("outside.recovered", "worker"))
+        with db.transaction(self.conn):                              # it records again
+            events.append(self.conn, "worker.started", "worker", events.WORKER, {})
+        self.assertEqual(outside.ship(self.conn, self.out), 2)
+
+    def test_more_than_the_limit_stays_a_person_s(self):
+        self.lost(2)
+        for limit in ("1", "0"):
+            with self.assertRaises(outside.OutsideError) as cm:
+                self._start(limit)
+            self.assertIn("with the worker stopped", str(cm.exception).lower())
+            self.assertEqual(events.verify(self.conn), (2, None))    # nothing appended
+        self.assertIn("2 events more, over the 1", self._why("1"))
+        self.assertIn("BITS_ORCH_AUTO_RECOVER=0", self._why("0"))
+        self._start("2")
+        self.assertEqual(events.verify(self.conn), (5, None))
+
+    def _why(self, limit):
+        try:
+            self._start(limit)
+        except outside.OutsideError as e:
+            return str(e)
+        return ""
+
+    def test_events_not_the_worker_s_own_stay_a_person_s(self):
+        for kind, actor, subject in (("approval.used", events.WORKER, "approval:1"),
+                                     ("certified.removed", events.WORKER, "certified"),
+                                     ("pipeline.seen", events.Actor("person", "mallory"), "pipeline:7"),
+                                     ("pipeline.seen", events.WORKER, "signatures"),   # the signing cap's
+                                     ("worker.started", events.WORKER, "signatures")):
+            self.setUp()
+            self.lost(1, kind, actor, subject)
+            with self.assertRaisesRegex(outside.OutsideError, "a person must look at"):
+                self._start(None)
+            self.assertEqual(events.verify(self.conn), (2, None), kind)
+
+    def test_a_cause_or_a_pipeline_seen_before_stays_a_person_s(self):
+        self.lost(1, subject="pipeline:7")
+        r = self.out.rows[2]
+        self.out.rows[2] = dict(r, cause="approval:1", hash=events._digest(r["prev_hash"], dict(r, cause="approval:1")))
+        with self.assertRaisesRegex(outside.OutsideError, "a person must look at"):
+            self._start(None)
+        self.setUp()
+        self.lost(1, subject="pipeline:7")
+        with db.transaction(self.conn):                  # this database saw it already
+            self.conn.execute("INSERT INTO pipelines (id, is_build, first_seen_ms) VALUES (7, 1, 0)")
+        with self.assertRaisesRegex(outside.OutsideError, "pipeline.seen pipeline:7"):
+            self._start(None)
+        self.assertEqual(events.verify(self.conn), (2, None))
+        self.setUp()
+        self.lost(1, subject="pipeline:" + "9" * 30)     # no pipeline's id: refused, not a crash
+        with self.assertRaisesRegex(outside.OutsideError, "a person must look at"):
+            self._start(None)
+
+    def test_an_event_larger_than_this_database_writes_is_not_taken(self):
+        self.lost(1)
+        r = self.out.rows[2]
+        big = events._canonical({"i": "x" * events.MAX_PAYLOAD})
+        self.out.rows[2] = dict(r, payload=big, hash=events._digest(r["prev_hash"], dict(r, payload=big)))
+        with self.assertRaisesRegex(outside.OutsideError, "does not link"):
+            self._start(None)
+        self.assertEqual(events.verify(self.conn), (2, None))
+
+    def test_events_from_the_future_stay_a_person_s(self):
+        with patch.object(db, "now_ms", return_value=db.now_ms() + 86400000):
+            self.lost(1)                                     # written "tomorrow"
+        with self.assertRaisesRegex(outside.OutsideError, "a person must look at"):
+            self._start(None)
+
+    def test_a_pending_alarm_stays_a_person_s(self):
+        self.lost(1)
+        with db.transaction(self.conn):                  # as kept from before the cut
+            self.conn.execute("INSERT INTO kv (key, value) VALUES (?, '{}')", (outside.ALARM,))
+        with self.assertRaisesRegex(outside.OutsideError, "alarm is pending"):
+            self._start(None)
+
+    def test_a_set_gained_unattended_stays_a_person_s(self):
+        from console_backend.orch import certified
+        copy = os.path.join(self.dir, "copy.db")
+        self.conn.execute("VACUUM INTO ?", (copy,))
+        with db.transaction(self.conn):
+            certified.change(self.conn, add={"lcg/a.json": b"{}"})
+        outside.ship(self.conn, self.out)
+        self.conn.close()
+        self.conn = db.connect(copy)
+        with self.assertRaisesRegex(outside.OutsideError, "a person must look at"):
+            self._start(None)
+        self.assertEqual(certified.current(self.conn)[0], 0)
+
+    def test_an_outside_copy_that_does_not_link_is_not_taken_back(self):
+        self.lost(2)
+        self.out.rows[3]["payload"] = '{"i":99}'
+        with self.assertRaisesRegex(outside.OutsideError, "does not link"):
+            self._start(None)
+        self.assertEqual(events.verify(self.conn), (2, None))
+
     def test_a_start_whose_outside_copy_is_no_longer_ahead_records_again(self):
         # NEGATIVE CONTROL: keep the mark when there is no gap and the append raises.
         from types import SimpleNamespace
         from console_backend.orch import worker
         self.restored()
-        w = SimpleNamespace(outside=self.out, conn=self.conn)
+        w = SimpleNamespace(outside=self.out, conn=self.conn, settings=OFF)
         with self.assertRaises(outside.OutsideError):
             worker.Worker._check_outside(w)
         r = dict(self.out.rows[1], payload='{"x":1}')      # ahead, but another chain: kept
@@ -346,7 +477,7 @@ class RecoverTest(_DB):
             def head(self):
                 raise outside.OutsideError("unreachable")
         with self.assertLogs("bits_orchestrator", "WARNING"):
-            worker.Worker._check_outside(SimpleNamespace(outside=Down(), conn=self.conn))
+            worker.Worker._check_outside(SimpleNamespace(outside=Down(), conn=self.conn, settings=OFF))
         self.assertIn("not been checked", outside.sign_hold(self.conn, s))
 
     def test_malformed_outside_events_are_not_imported(self):

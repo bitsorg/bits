@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A chain's runs of one version, test (build and report) or release (schedules that
+"""A chain's runs of one version, development (build and report), test (build, and
+test each step's package, also when reused) or release (jobs that
 publish under a standing approval and build tags), a row per step and cell. A chain
 has at most one running run; starting one checks its version again."""
 
@@ -10,15 +11,16 @@ import json
 import logging
 import time
 
-from . import approvals, chains, db, events, failures, jobs, nightlies, reconcile, watches
+from . import approvals, build_queue, chains, db, events, failures, jobs, nightlies, phases, reconcile, schedules, watches
 
 log = logging.getLogger("bits_orchestrator.chains")
 
-MODES = ("test", "release")
+MODES = schedules.MODES
 TRIGGERS = ("manual", "time", "watch")
 RUNNING, FINISHED = "running", "finished"                   # a run's states
 WAITING, FIRED, NOT_RUN, STOPPED = "waiting", "fired", "not_run", "stopped"
-DONE = ("passed", "failed", NOT_RUN, STOPPED)                # a row's last states, for the chain
+SKIPPED = "skipped"                                           # its step does not run in the run's stage
+DONE = ("passed", "failed", NOT_RUN, STOPPED, SKIPPED)       # a row's last states, for the chain
 PASS_S = 120                       # starting releases by time or watch reads tags this long a pass
 _FROM_RUN = {"queued": FIRED, "running": "running", "passed": "passed", "failed": "failed",
              "not_run": NOT_RUN}                             # a fired row's, from its schedule run
@@ -35,43 +37,48 @@ def _who(s):
 
 
 def _builds(steps):
-  """{schedule id: how many builds the steps make of it}."""
+  """{job id: how many builds the steps make of it}."""
   n = {}
   for st in steps:
-    n[st["schedule"]] = n.get(st["schedule"], 0) + len(st["cells"])
+    n[st["job"]] = n.get(st["job"], 0) + len(st["cells"])
   return n
 
 
 def _approved(conn, s, n, overwrite):
-  """Why schedule *s* cannot publish *n* builds now, or ''."""
+  """Why job *s* cannot publish *n* builds now, or ''."""
   if not jobs.publishes(s):
     return "%s does not publish (its publishing is off)" % _who(s)
   if overwrite and s["publish_path"] == "staged":
     return "%s publishes on the staged path, which cannot replace" % _who(s)
-  a = approvals.standing_in_force(conn, "schedule:%d" % s["id"], s["content_sha256"])
+  a = approvals.standing_in_force(conn, jobs.subject(s["id"]), s["content_sha256"])
   if not a or not set(s["certify_groups"]) <= set(a["groups"]):
     return "%s has no standing approval in force for its groups" % _who(s)
   if a["runs_left"] < n:
-    return "%s: its standing approval has %d runs left, the chain builds it %d times" % (
+    return "%s: its standing approval has %d runs left, the workflow builds it %d times" % (
         _who(s), a["runs_left"], n)
   return ""
 
 
 def _tagged(s, group_recipes, get_tag, get_head):
-  """Why schedule *s* does not build from tags, or ''; providers chosen by --set
-  are not seen here (its manifest records them)."""
-  if not s["version"]:
-    return "%s builds its recipes' default branch: it has no version" % _who(s)
+  """Why job *s* (as a release builds it: with its goal's variables) does not build from
+  tags, or ''. release=refs/tags/X: X a tag of its community's recipes (bits then takes
+  lcg.bits at X too, and fails without it); its extra recipe repositories at tags."""
+  rel = s["set"].get("release", "")
+  if jobs.RELEASE_ARG.search(s["extra_build_args"]):
+    return "%s: its extra build arguments give release= too: it goes in its set" % _who(s)
+  if not rel.startswith(chains.TAG):
+    return "%s: a release builds release=refs/tags/<tag> (its goal's or its own variable), not %s" % (
+        _who(s), "release=" + rel if rel else "without release")
+  tag = rel[len(chains.TAG):]
   try:
     url = group_recipes(s)
-  except Exception as e:                       # anything: the other schedules are checked
+  except Exception as e:                       # anything: the other jobs are checked
     return "%s: cannot read its community's group_recipes: %s" % (_who(s), str(e)[:200])
   if not url:
     return "%s: its community has no group_recipes" % _who(s)
   try:
-    names = ("%s-%s" % (s["package"], s["version"]), "v" + s["version"], s["version"])
-    if not any(get_tag(url, n) for n in names):          # as bits-setup.sh looks for it
-      return "%s: no tag %s in %s" % (_who(s), " or ".join(names), url)
+    if not get_tag(url, tag):
+      return "%s: no tag %s in %s" % (_who(s), tag, url)
     for r in filter(None, s["extra_repos"].split(";")):
       repo, at, ref = r.rpartition("@")
       if not at:
@@ -107,22 +114,41 @@ def _version(conn, cid, n=None):
   return chains.version(conn, cid, n) if chains.get(conn, cid) else None
 
 
+def _per_job(steps, job_of):
+  """{job id: [its job as job_of(step) gives it, builds]} of *steps*, and why not, when
+  two steps build one job differently (their goal's variables)."""
+  out, why = {}, []
+  for st in steps:
+    s, n = job_of(st), len(st["cells"])
+    if st["job"] in out:
+      o = out[st["job"]]
+      if s and o[0] and s["content_sha256"] != o[0]["content_sha256"]:
+        why.append("%s: steps build it with other variables of their goal" % _who(s))
+      o[1] += n
+    else:
+      out[st["job"]] = [s, n]
+  return out, why
+
+
 def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_head=None, version=None,
-                  steps=None):
+                  steps=None, goal=""):
   """(why the chain's *version* (None: latest), or those of its *steps*, cannot run as a
-  release: [str], {schedule id: content sha256}) for start, rerun or retry in the same
-  request. Reads tags: outside a transaction. *group_recipes*: a schedule's repository URL."""
+  release: [str], {job id: content sha256}) for start, rerun or retry in the same
+  request. Reads tags: outside a transaction. *group_recipes*: a job's repository URL."""
   v = _version(conn, cid, version)
   if v is None:
-    return ["no such chain or version"], {}
+    return ["no such workflow or version"], {}
   get_tag, get_head = _memo(get_tag or watches.tag), _memo(get_head or watches.head)
   problems, checked = [], {}
-  for sid, n in sorted(_builds(steps if steps is not None else v["steps"]).items()):
-    s = jobs.get(conn, sid)
+  steps = [st for st in (steps if steps is not None else v["steps"]) if chains.runs_in(st, "release")]
+  per, problems = _per_job(steps, lambda st: _in_run(jobs.get(conn, st["job"]), v, goal, st["name"], "release"))
+  for sid, (s, n) in sorted(per.items()):
     if s is None:
-      problems.append("schedule %d is gone" % sid)
+      problems.append("job %d is gone" % sid)
       continue
-    why = _approved(conn, s, n, overwrite) or _tagged(s, group_recipes, get_tag, get_head)
+    # A test package's job (builds only) needs no approval, but the tag: its recipes must be
+    # the release's, or it rebuilds and tests another stack.
+    why = _tagged(s, group_recipes, get_tag, get_head) or ("" if jobs.builds_only(s) else _approved(conn, s, n, overwrite))
     if why:
       problems.append(why)
     else:
@@ -130,24 +156,44 @@ def release_check(conn, cid, group_recipes, overwrite=False, get_tag=None, get_h
   return problems, checked
 
 
-def _holds(conn, steps, found, checked, overwrite):
+def _holds(conn, steps, job_of, checked, overwrite):
   """Invalid unless the release_check of *checked* still holds for these *steps*,
-  their schedules *found* {id: schedule} as they are now."""
-  for sid, n in sorted(_builds(steps).items()):
-    s = found[sid]
+  their jobs as job_of(step) gives them now (with the run's goal, for a release)."""
+  per, why = _per_job(steps, job_of)
+  if why:
+    raise chains.Invalid(why[0])
+  for sid, (s, n) in sorted(per.items()):
     if sid not in (checked or {}):
       raise chains.Invalid("%s was not checked for release: check again" % _who(s))
     if checked[sid] != s["content_sha256"]:
       raise chains.Invalid("%s changed since it was checked for release" % _who(s))
-    why = _approved(conn, s, n, overwrite)
+    why = "" if jobs.builds_only(s) else _approved(conn, s, n, overwrite)
     if why:
       raise chains.Invalid(why)
 
 
+def _in_run(s, v, goal, step, mode):
+  """Job *s* as step *step* of a run of version *v* with *goal* in stage *mode* builds it:
+  with the goal's variables for it (jobs.with_set)."""
+  return jobs.with_set(s, chains.goal_set(v, goal, step, mode)) if s is not None else None
+
+
+def released_as(conn, s, goal, v=None):
+  """Workflow job *s* as a release of its workflow's latest version (*v*, read when not
+  given) with *goal* builds it (what its approval covers), or None: no such goal, or its
+  steps differ."""
+  v = v or (chains.version(conn, s["chain_id"]) if s.get("chain_id") else None)
+  if v is None or (goal and goal not in v["goals"]):
+    return None
+  steps = [st for st in v["steps"] if st["job"] == s["id"] and chains.runs_in(st, "release")]
+  per, why = _per_job(steps, lambda st: _in_run(s, v, goal, st["name"], "release"))
+  return None if why else (per[s["id"]][0] if per else s)
+
+
 def _checked_now(conn, v):
-  """{schedule id: schedule} of version *v*, which must still hold."""
+  """{job id: job} of version *v*, which must still hold."""
   try:
-    chains.check(conn, v["steps"])               # a schedule may have changed since
+    chains.check(conn, v["steps"], v["chain_id"])   # a job may have changed since
   except chains.Invalid as e:
     raise chains.Invalid("version %d no longer holds: %s" % (v["version"], e))
   return {sid: jobs.get(conn, sid) for sid in _builds(v["steps"])}
@@ -162,11 +208,11 @@ def running(conn, cid):
 def _not_busy(conn, cid):
   busy = running(conn, cid)
   if busy:
-    raise chains.Busy("run %d of this chain is still running" % busy)
+    raise chains.Busy("run %d of this workflow is still running" % busy)
 
 
 def _add_row(conn, rid, step, key, s, attempt, user, now):
-  # Firing a release step holds it to this content of its schedule.
+  # Firing a release step holds it to this content of its job.
   conn.execute("INSERT INTO chain_run_steps (run_id, step, platform, variant, attempt, state, job_id,"
                " job_revision, job_sha256, requested_by, created_ms, updated_ms)"
                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -174,61 +220,71 @@ def _add_row(conn, rid, step, key, s, attempt, user, now):
                                           now, now))
 
 
-def start(conn, cid, user, mode="test", trigger="manual", overwrite=False, checked=None, version=None,
-          rerun_of=None, actor=None, claim=None, heads=""):
+def start(conn, cid, user, mode="development", trigger="manual", overwrite=False, checked=None, version=None,
+          rerun_of=None, actor=None, claim=None, heads="", only=None, goal=""):
   """A new run of the chain's *version* (None: latest), every step and cell waiting;
   None when there is no such chain or version, Invalid when it cannot run now.
   *checked*: release_check's, never a client's; *overwrite* (release only); *claim*:
-  a start by time or watch takes its trigger once (_Claim); *heads*: what it started on."""
+  a start by time or watch takes its trigger once (_Claim); *heads*: what it started on;
+  *only*: jobs.only_of; *goal*: one of the version's goals ('' none)."""
   if mode not in MODES:
-    raise chains.Invalid("mode: one of %s" % ", ".join(MODES))
+    raise chains.Invalid("stage: one of %s" % ", ".join(MODES))
   if trigger not in TRIGGERS:
     raise chains.Invalid("trigger: one of %s" % ", ".join(TRIGGERS))
   if not isinstance(overwrite, bool) or (overwrite and mode != "release"):
     raise chains.Invalid("overwrite: true or false, true only for a release")
+  if not isinstance(goal, str):
+    raise chains.Invalid("goal: a goal's name, or none")
   now = db.now_ms()
   with db.transaction(conn):
     v = _version(conn, cid, version)
     if v is None:
       return None
+    if goal and goal not in v["goals"]:
+      raise chains.Invalid("goal: %r is not a goal of version %d" % (goal, v["version"]))
+    jobs.only_of(conn, cid, only)
     if claim and not (claim.free(conn) and claim.take(conn)):
       return None                                # its trigger changed meanwhile
     _not_busy(conn, cid)
     found = _checked_now(conn, v)
     if mode == "release":                        # what release_check saw, still so
-      _holds(conn, v["steps"], found, checked, overwrite)
+      _holds(conn, [st for st in v["steps"] if chains.runs_in(st, "release")],
+             lambda st: _in_run(found[st["job"]], v, goal, st["name"], "release"), checked, overwrite)
     rid = conn.execute("INSERT INTO chain_runs (chain_id, version, mode, overwrite, trigger,"
-                       " started_by, created_ms, rerun_of, heads) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of, heads)).lastrowid
+                       " started_by, created_ms, rerun_of, heads, goal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (cid, v["version"], mode, int(overwrite), trigger, user, now, rerun_of, heads, goal)).lastrowid
     for st in v["steps"]:
       for key in st["cells"]:
-        _add_row(conn, rid, st["name"], key, found[st["schedule"]], 1, user, now)
+        _add_row(conn, rid, st["name"], key, _in_run(found[st["job"]], v, goal, st["name"], mode), 1, user, now)
     events.append(conn, "chain.run_started", "chain:%d" % cid, actor or events.Actor("person", user),
-                  {"run": rid, "version": v["version"], "mode": mode, "overwrite": overwrite,
+                  {"run": rid, "version": v["version"], "mode": mode, "overwrite": overwrite, "goal": goal,
                    "trigger": trigger, "rerun_of": rerun_of, "heads": json.loads(heads) if heads else None,
                    "for_communities": chains.communities(conn, v["steps"])})
   return get(conn, rid)
 
 
-def rerun(conn, rid, user, overwrite=False, checked=None):
-  """Run again what run *rid* ran: its chain's version, in its mode; None when there is
-  no such run (or its chain was deleted). A release needs release_check of that version."""
+def rerun(conn, rid, user, overwrite=False, checked=None, mode=None, goal=None, only=None):
+  """Run again what run *rid* ran: its chain's version, in its stage or *mode*, with its
+  goal or *goal*; None when there is no such run (or its chain was deleted). A release
+  needs release_check of that version. *only*: jobs.only_of."""
   r = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
   if r is None:
     return None
-  return start(conn, r["chain_id"], user, mode=r["mode"], overwrite=overwrite, checked=checked,
-               version=r["version"], rerun_of=r["id"])
+  return start(conn, r["chain_id"], user, mode=mode or r["mode"], overwrite=overwrite, checked=checked,
+               version=r["version"], rerun_of=r["id"], goal=r["goal"] if goal is None else goal, only=only)
 
 
 def _again(conn, run, v, cells):
-  """The latest rows of *run* to retry: failed, not run or stopped, on *cells* (None: all)."""
+  """The latest rows of *run* to retry: failed, not run or stopped, on *cells* and the
+  cells in their lanes (chains.lane: LHCb's lhcb::gcc14::opt with LCG's gcc14::opt), None: all."""
   latest = _latest(conn, run["id"])
   keys = {jobs.cell_key(p, va) for _s, p, va in latest}
   if cells is not None and (not isinstance(cells, list) or not all(isinstance(c, str) for c in cells)
                             or not set(cells) <= keys):
     raise chains.Invalid("cells: a list of the run's cells")
+  lanes = None if cells is None else {(p, chains.lane(va)) for p, va in map(cell, cells)}
   return [r for (_s, p, va), r in latest.items() if r["state"] in ("failed", NOT_RUN, STOPPED)
-          and (cells is None or jobs.cell_key(p, va) in cells)]
+          and (lanes is None or (p, chains.lane(va)) in lanes)]
 
 
 def _again_steps(v, again):
@@ -244,19 +300,22 @@ def retry_check(conn, rid, group_recipes, cells=None, **kw):
   if v is None:
     return ["no such run"], {}
   return release_check(conn, run["chain_id"], group_recipes, bool(run["overwrite"]), version=run["version"],
+                       goal=run["goal"],
                        steps=_again_steps(v, _again(conn, run, v, cells)), **kw)
 
 
-def retry(conn, rid, user, cells=None, checked=None):
+def retry(conn, rid, user, cells=None, checked=None, only=None):
   """Run *rid*'s failed lanes again: on each cell (of *cells*, None: all) every step
   that failed, was not run or was stopped gets a new attempt, waiting; the run runs
-  again. None: no such run or chain. A release needs retry_check's *checked*."""
+  again. None: no such run or chain. A release needs retry_check's *checked*. *only*:
+  jobs.only_of."""
   now = db.now_ms()
   with db.transaction(conn):
     run = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
     v = _version(conn, run["chain_id"], run["version"]) if run else None
     if v is None:
       return None
+    jobs.only_of(conn, run["chain_id"], only)
     if run["state"] != RUNNING:
       _not_busy(conn, run["chain_id"])
     found = _checked_now(conn, v)
@@ -264,16 +323,86 @@ def retry(conn, rid, user, cells=None, checked=None):
     if not again:
       raise chains.Invalid("nothing failed to run again")
     steps = {st["name"]: st for st in v["steps"]}
-    if run["mode"] == "release":
-      _holds(conn, _again_steps(v, again), found, checked, bool(run["overwrite"]))
+    if run["mode"] == "release":                 # as retry_check: the steps a release runs
+      _holds(conn, [st for st in _again_steps(v, again) if chains.runs_in(st, "release")],
+             lambda st: _in_run(found[st["job"]], v, run["goal"], st["name"], "release"), checked,
+             bool(run["overwrite"]))
     for r in again:
       _add_row(conn, run["id"], r["step"], jobs.cell_key(r["platform"], r["variant"]),
-               found[steps[r["step"]]["schedule"]], r["attempt"] + 1, user, now)
+               _in_run(found[steps[r["step"]]["job"]], v, run["goal"], r["step"], run["mode"]), r["attempt"] + 1,
+               user, now)
     conn.execute("UPDATE chain_runs SET state = ?, reason = '', finished_ms = 0 WHERE id = ?", (RUNNING, run["id"]))
     events.append(conn, "chain.run_retried", "chain:%d" % run["chain_id"], events.Actor("person", user),
                   {"run": run["id"], "steps": sorted({r["step"] for r in again}),
                    "cells": sorted({jobs.cell_key(r["platform"], r["variant"]) for r in again}),
                    "for_communities": chains.communities(conn, [steps[r["step"]] for r in again])})
+  return get(conn, rid)
+
+
+def _resumed(conn, run, v, mode):
+  """The latest rows of *run* that a change to *mode* fires in it: those waiting, and
+  those skipped of steps that run in *mode* (skipped in the stage before)."""
+  steps = {st["name"]: st for st in v["steps"]}
+  return [r for r in _latest(conn, run["id"]).values() if r["state"] == WAITING
+          or (r["state"] == SKIPPED and chains.runs_in(steps[r["step"]], mode))]
+
+
+def _waiting_steps(conn, run, v):
+  """The rows a change of *run* to a release fires, as steps for _builds (those of
+  steps a release runs)."""
+  steps = _again_steps(v, _resumed(conn, run, v, "release"))
+  return [st for st in steps if chains.runs_in(st, "release")]
+
+
+def mode_check(conn, rid, group_recipes, overwrite=False, **kw):
+  """release_check of the waiting cells of running run *rid*, before change_mode to a release."""
+  run = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
+  v = _version(conn, run["chain_id"], run["version"]) if run else None
+  if v is None:
+    return ["no such run"], {}
+  return release_check(conn, run["chain_id"], group_recipes, overwrite, version=run["version"], goal=run["goal"],
+                       steps=_waiting_steps(conn, run, v), **kw)
+
+
+def change_mode(conn, rid, user, mode, overwrite=False, checked=None, only=None):
+  """Running run *rid* goes on in *mode*: its waiting cells fire in it, those fired
+  keep theirs. To a release needs mode_check's *checked*; *overwrite* only for a
+  release. None: no such run or chain. *only*: jobs.only_of."""
+  if mode not in MODES:
+    raise chains.Invalid("stage: one of %s" % ", ".join(MODES))
+  if not isinstance(overwrite, bool) or (overwrite and mode != "release"):
+    raise chains.Invalid("overwrite: true or false, true only for a release")
+  with db.transaction(conn):
+    run = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
+    v = _version(conn, run["chain_id"], run["version"]) if run else None
+    if v is None:
+      return None
+    jobs.only_of(conn, run["chain_id"], only)
+    if run["state"] != RUNNING:
+      raise chains.Invalid("the run has finished: start a new one")
+    if (mode, overwrite) == (run["mode"], bool(run["overwrite"])):
+      raise chains.Invalid("the run is in the %s stage already" % mode)
+    if mode == "release":                        # what mode_check saw, still so
+      waiting = _waiting_steps(conn, run, v)
+      if not waiting:
+        raise chains.Invalid("nothing a release runs is waiting: there is nothing to release")
+      found = _checked_now(conn, v)
+      _holds(conn, waiting, lambda st: _in_run(found[st["job"]], v, run["goal"], st["name"], "release"), checked,
+             overwrite)
+      for st in waiting:                         # they release the content checked
+        s = _in_run(found[st["job"]], v, run["goal"], st["name"], "release")
+        conn.execute("UPDATE chain_run_steps SET job_revision = ?, job_sha256 = ? WHERE run_id = ? AND step = ?"
+                     " AND state IN (?, ?)", (s["revision"], s["content_sha256"], run["id"], st["name"],
+                                              WAITING, SKIPPED))
+    # A step skipped in the stage before that runs in this one (a test package) waits again,
+    # and so do the waiting rows after it.
+    for r in _resumed(conn, run, v, mode):
+      if r["state"] == SKIPPED:
+        conn.execute("UPDATE chain_run_steps SET state = ?, reason = '' WHERE id = ?", (WAITING, r["id"]))
+    conn.execute("UPDATE chain_runs SET mode = ?, overwrite = ? WHERE id = ?", (mode, int(overwrite), run["id"]))
+    events.append(conn, "chain.run_mode_changed", "chain:%d" % run["chain_id"], events.Actor("person", user),
+                  {"run": run["id"], "from": run["mode"], "mode": mode, "overwrite": overwrite,
+                   "for_communities": chains.communities(conn, v["steps"])})
   return get(conn, rid)
 
 
@@ -287,10 +416,16 @@ def get(conn, rid):
   rows = []
   for s in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ?", (r["id"],)).fetchall():
     pid = _pipeline_of(conn, s)
+    q = conn.execute("SELECT q.host, q.prefer_host FROM schedule_runs r JOIN build_queue q ON q.id = r.queue_entry"
+                     " WHERE r.id = ?", (s["schedule_run_id"] or 0,)).fetchone()
     rows.append(dict(s, cell=jobs.cell_key(s["platform"], s["variant"]), drift=json.loads(s["drift"] or "null"),
                      build_id=s["build_id"] or _build_of(conn, s), pipeline_id=pid or None,
-                     failures=failures_of(conn, s, pid)))
+                     failures=failures_of(conn, s, pid), host=q["host"] if q else "",
+                     prefer_host=q["prefer_host"] if q else ""))
   rows.sort(key=lambda s: (order[s["step"]], s["cell"], s["attempt"]))
+  tests = phases.for_pipelines(conn, [s["pipeline_id"] for s in rows if s["pipeline_id"]])
+  for s in rows:                       # its build's tests (bits build --run-tests), if any
+    s["tests"] = (tests.get(s["pipeline_id"]) or {}).get("tests")
   return dict(r, overwrite=bool(r["overwrite"]), steps=rows, for_communities=chains.communities(conn, v["steps"]))
 
 
@@ -303,16 +438,34 @@ def listing(conn, cid, limit=50):
 
 # --- firing, the worker step ------------------------------------------------------
 
+PHASES_WAIT_MS = 3600 * 1000                   # for where a failed release build failed (phases)
+
+
 def _outcome(conn, row, when, mode, now):
   """Whether step *row* reached *when* on its cell: True, False (it never will) or
-  None (not yet). Published is in the store, even if its pipeline then failed; cvmfs
-  its pipeline passed (a test publishes nothing: in the store). Failed stays failed."""
+  None (not yet). Published is in the store, even if its pipeline then failed (in a test
+  or release, once its pipeline ended: its tests' gate has spoken); cvmfs its pipeline passed
+  (a run not a release publishes nothing: in the store). Failed stays failed; at once in a
+  test run, or when its tests failed (nothing of it is certified or published)."""
+  if row["state"] == SKIPPED:                 # not run in this stage: those after it go on
+    return True
   if row["state"] == STOPPED:
     return False
   r = conn.execute("SELECT * FROM schedule_runs WHERE id = ?", (row["schedule_run_id"] or 0,)).fetchone()
   if r is None:
     return False if row["state"] == NOT_RUN else None
+  mode = r["trigger"] if r["trigger"] in MODES else mode   # the mode it fired in (change_mode)
+  if mode == "test" and (row["state"] in ("failed", NOT_RUN) or r["state"] in ("failed", "not_run")):
+    return False
   store = when == "published" or (when == "cvmfs" and mode != "release")
+  if r["state"] in ("failed", "not_run") and r["pipeline_id"]:
+    ph = phases.for_pipelines(conn, [r["pipeline_id"]]).get(int(r["pipeline_id"]))
+    if (ph or {}).get("failed_in") == "tests":
+      return False
+    if ph is None and store and mode == "release" and now - r["updated_ms"] < PHASES_WAIT_MS:
+      return None                               # where it failed not read yet: maybe its tests
+  if store and mode in ("test", "release") and r["state"] not in ("passed", "failed", "not_run"):
+    return None                                 # in the store before its tests' verdict
   if store and (r["build_id"] or conn.execute("SELECT 1 FROM builds WHERE pipeline_id = ?",
                                               (r["pipeline_id"] or 0,)).fetchone()):
     return True
@@ -332,13 +485,31 @@ def _latest(conn, rid):
   return out
 
 
+class _Cells:
+  """*d* (keyed by step, platform, variant) with each step's cells on each platform, so
+  that above() looks at those only, not at all of *d*."""
+
+  def __init__(self, d):
+    self.d, self.keys = d, {}
+    for s, p, va in d:
+      self.keys.setdefault((s, p), set()).add(jobs.cell_key(p, va))
+
+  def above(self, step, platform, variant):
+    """*d*'s value for *step* on the cell that this one builds on (chains.under), or None."""
+    k = chains.under(jobs.cell_key(platform, variant), self.keys.get((step, platform), set()))
+    return None if k is None else self.d[(step,) + cell(k)]
+
+
 def _ready(conn, run, steps, now):
   """The waiting rows of *run* whose steps before them reached their condition on
-  the same cell, by step name."""
+  the cell it builds on, by step name."""
   latest, out = _latest(conn, run["id"]), {}
+  cells = _Cells(latest)
   for (name, platform, variant), r in latest.items():
-    before = [(latest.get((a["step"], platform, variant)), a["when"]) for a in steps[name]["after"]]
-    if r["state"] == WAITING and all(b is not None and _outcome(conn, b, when, run["mode"], now)
+    if r["state"] != WAITING:
+      continue
+    before = [(cells.above(a["step"], platform, variant), a["when"]) for a in steps[name]["after"]]
+    if all(b is not None and _outcome(conn, b, when, run["mode"], now)
                                      for b, when in before):
       out.setdefault(name, []).append(r)
   return out
@@ -356,6 +527,7 @@ def settle(conn, now=None):
         continue
       steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
       latest, changed = _latest(conn, rid), {}
+      cells = _Cells(latest)
       for r in latest.values():
         sr = conn.execute("SELECT state, reason, failed_at FROM schedule_runs WHERE id = ?",
                           (r["schedule_run_id"] or 0,)).fetchone()
@@ -370,7 +542,7 @@ def settle(conn, now=None):
         stopping = False
         for (name, platform, variant), r in latest.items():
           for a in steps[name]["after"] if r["state"] == WAITING else ():
-            b = latest.get((a["step"], platform, variant))
+            b = cells.above(a["step"], platform, variant)
             if b is not None and _outcome(conn, b, a["when"], run["mode"], now) is False:
               r.update(state=STOPPED, reason="%s %s here" % (a["step"], b["state"].replace("_", " ")))
               changed[r["id"]], stopping = r, True
@@ -415,7 +587,7 @@ def step(conn, reader, ref, tz, now=None, every_s=120):
 # --- by time or by the branches it follows --------------------------------------------
 
 def recipes_reader(reader, ref, cfgs):
-  """For release_check: a schedule's community group_recipes (its ui-config), each
+  """For release_check: a job's community group_recipes (its ui-config), each
   community read once into *cfgs* (Unbuildable: ''); another error is kept and raised."""
   def read(s):
     d = s["community_dir"]
@@ -424,7 +596,7 @@ def recipes_reader(reader, ref, cfgs):
         cfgs[d] = str(nightlies.config(reader, d, ref)["community"].get("group_recipes") or "")
       except nightlies.Unbuildable:
         cfgs[d] = ""
-      except Exception as e:                       # GitLab: not read again for its other schedules
+      except Exception as e:                       # GitLab: not read again for its other jobs
         cfgs[d] = e
     if isinstance(cfgs[d], Exception):
       raise cfgs[d]
@@ -507,7 +679,8 @@ class _Starter:
         self.unread.append("chain %d: %s" % (ch["id"], e))
         return None
       self.failed.clear()
-      problems, checked = release_check(conn, ch["id"], recipes, False, self.get_tag, self.get_head)
+      problems, checked = release_check(conn, ch["id"], recipes, False, self.get_tag, self.get_head,
+                                        goal=what.get("goal", ""))
       if self.failed:
         self.unread.append("chain %d: the tags: %s" % (ch["id"], "; ".join(sorted(self.failed.values()))[:500]))
         return None
@@ -516,7 +689,8 @@ class _Starter:
         return False
     try:
       return start(conn, ch["id"], by, mode=mode, trigger=what["trigger"], checked=checked,
-                   actor=events.Actor("schedule", "chain:%d" % ch["id"]), claim=claim, heads=heads) is not None
+                   actor=events.Actor("schedule", "chain:%d" % ch["id"]), claim=claim, heads=heads,
+                   goal=what.get("goal", "")) is not None
     except chains.Invalid as e:
       if wait_busy and isinstance(e, chains.Busy):
         return None
@@ -528,30 +702,38 @@ class _Starter:
       raise RuntimeError("chains not started yet, their configuration or tags unread: %s" % "; ".join(self.unread))
 
 
-def _time_claim(ch, now):
-  """Chain *ch*'s time, as read with its whole setting (mode, admin): taken once."""
-  seen = tuple(ch[k] for k in ("last_fired_ms", "days", "time", "mode", "time_by"))
-  return _Claim([("SELECT 1 FROM chains WHERE id = ? AND last_fired_ms = ?", (ch["id"], ch["last_fired_ms"]))],
-                [("UPDATE chains SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ? AND days = ? AND"
-                  " time = ? AND mode = ? AND time_by = ?", (now, ch["id"]) + seen)])
+def _time_claim(w, now):
+  """A pipeline's time schedule *w*, as read with its whole setting (mode, admin): taken once."""
+  seen = tuple(w[k] for k in ("last_fired_ms", "days", "time", "mode", "set_by", "goal"))
+  return _Claim([("SELECT 1 FROM schedules WHERE id = ? AND last_fired_ms = ? AND deleted_ms = 0",
+                  (w["id"], w["last_fired_ms"]))],
+                [("UPDATE schedules SET last_fired_ms = ? WHERE id = ? AND last_fired_ms = ? AND days = ? AND"
+                  " time = ? AND mode = ? AND set_by = ? AND goal = ? AND enabled = 1 AND deleted_ms = 0",
+                  (now, w["id"]) + seen)])
 
 
 def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=None):
-  """Start each chain whose time came since it last did, as by the admin who set its
-  time; one missed for longer than nightlies.GRACE_MS, or that cannot start, is a
-  chain.not_started event. Returns how many started; *starter*'s done() says what was unread."""
+  """Start each chain whose time schedule came since it last did, as by the admin who
+  set it, in its mode, once the run going on (if any) ended; one missed for longer
+  than nightlies.GRACE_MS, or that cannot start, is a chain.not_started event.
+  Returns how many started; *starter*'s done() says what was unread."""
   now, started, own = now or db.now_ms(), 0, starter is None
   starter = starter or _Starter(reader, ref, get_tag or watches.tag, get_head or watches.head)
-  for ch in chains.listing(conn):
-    occ = jobs.occurrences(ch, ch["last_fired_ms"], now, tz) if ch["days"] else []
-    if not occ:
+  for w in schedules.firing(conn, ("nightly",), owner="chain"):
+    ch, occ = chains.get(conn, w["chain_id"]), schedules.occurrences(w, w["last_fired_ms"], now, tz)
+    if ch is None or not occ:
       continue
-    at, claim = occ[-1][1], _time_claim(ch, now)
-    key, what = "chain:%d:%d" % (ch["id"], at), {"trigger": "time", "mode": ch["mode"], "at_ms": at}
+    at, claim = occ[-1][1], _time_claim(w, now)
+    key, what = "chain:%d:%d:%d" % (ch["id"], w["id"], at), {"trigger": "time", "mode": w["mode"], "goal": w["goal"],
+                                                            "at_ms": at}
     if now - at > nightlies.GRACE_MS:
-      _not_started(conn, ch, claim, key, what, "not started in time: the orchestrator was not running, or the"
-                                               " console's configuration or the tags could not be read", now)
-    elif starter.start(conn, ch, ch["time_by"], claim, key, what, now):
+      busy = running(conn, ch["id"])
+      _not_started(conn, ch, claim, key, what, "not started in time: run %d of it went on" % busy if busy else
+                   "not started in time: the orchestrator was not running, or the console's configuration or the"
+                   " tags could not be read", now)
+    elif running(conn, ch["id"]):
+      continue                                     # after the run going on: a release's tags read then
+    elif starter.start(conn, ch, w["set_by"], claim, key, what, now, wait_busy=True):
       started += 1
   if own:
     starter.done()
@@ -560,119 +742,48 @@ def timed(conn, reader, ref, tz, now=None, get_tag=None, get_head=None, starter=
 
 # --- by the branches a chain follows -----------------------------------------------
 
-_CHECKED, _FAILED = "chain_watches.checked_ms", "chain_watches.failed"
+def _moved(conn, w, now):
+  """{repo@branch: (sha, moved)} of a pipeline's CI schedule *w* once a branch moved and
+  they held still (watches.settled), else None."""
+  rows = watches.settled(conn, w, now)
+  return None if rows is None else {"%s@%s" % (r["repo"], r["branch"]): (r["sha"], r["sha"] != r["built_sha"])
+                                    for r in rows}
 
 
-def _kv(conn, key):
-  r = conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
-  return r["value"] if r else None
-
-
-def read_heads(conn, now=None, every_s=120, get_head=None):
-  """Read the heads of the branches every chain follows, at most every *every_s*, as
-  watches.read does for schedules: a branch first seen is not built, only a move.
-  Returns how many heads moved; WatchError after the others when some could not be read."""
-  now, get_head = now or db.now_ms(), get_head or watches.head
-  last = _kv(conn, _CHECKED)
-  if last is not None and now - int(last) < every_s * 1000:
-    if _kv(conn, _FAILED):                         # a step failing until the next read
-      raise watches.WatchError(_kv(conn, _FAILED))
-    return 0
-  want = {ch["id"]: [tuple(w.rsplit("@", 1)) for w in ch["watch"].split(";")]
-          for ch in chains.listing(conn) if ch["watch"]}
-  seen, failed, bad, moved, until = {}, [], set(), 0, time.monotonic() + watches._PASS_S
-  for w in sorted({w for ws in want.values() for w in ws}):
-    seen[w] = None                                 # not read now: as it was
-    if w[0] in bad or time.monotonic() > until:
-      continue
-    try:
-      seen[w] = get_head(*w)
-    except Exception as e:                         # anything: the other repositories are read
-      bad.add(w[0])
-      failed.append(str(e) if isinstance(e, watches.WatchError) else "%s: %r" % (w[0], e))
-  if time.monotonic() > until:
-    failed.append("not all branches chains follow read in %ds: the rest on the next read" % watches._PASS_S)
-  with db.transaction(conn):
-    conn.execute("DELETE FROM chain_watches WHERE chain_id NOT IN (%s)" % ",".join("?" * len(want)), tuple(want))
-    for cid, ws in want.items():
-      have = {(r["repo"], r["branch"]): r for r in conn.execute("SELECT * FROM chain_watches WHERE chain_id = ?",
-                                                                (cid,))}
-      for w in set(have) - set(ws):
-        conn.execute("DELETE FROM chain_watches WHERE chain_id = ? AND repo = ? AND branch = ?", (cid,) + w)
-      for w in ws:
-        sha, old = seen[w], have.get(w)
-        if sha is None or (old is not None and old["sha"] == sha):
-          continue
-        if old is None:                            # first seen: its head counts as built
-          conn.execute("INSERT INTO chain_watches (chain_id, repo, branch, sha, built_sha, changed_ms)"
-                       " VALUES (?, ?, ?, ?, ?, ?)", (cid,) + w + (sha, sha, now))
-          continue
-        moved += 1
-        again = not old["sha"]                     # gone and back: seen again, not built
-        since = old["moved_ms"] if old["sha"] != old["built_sha"] and old["moved_ms"] else now
-        conn.execute("UPDATE chain_watches SET sha = ?, built_sha = ?, changed_ms = ?, moved_ms = ?"
-                     " WHERE chain_id = ? AND repo = ? AND branch = ?",
-                     (sha, sha if again else old["built_sha"], now, since, cid) + w)
-    for k, v in ((_CHECKED, str(now)), (_FAILED, "; ".join(failed[:5]))):
-      conn.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE"
-                   " SET value = excluded.value", (k, v))
-  if failed:
-    raise watches.WatchError("; ".join(failed[:5]))
-  return moved
-
-
-def heads(conn, cid):
-  """What a chain follows, as last read: [{repo, branch, sha, built_sha, changed_ms}]."""
-  return [{k: r[k] for k in ("repo", "branch", "sha", "built_sha", "changed_ms")} for r in conn.execute(
-      "SELECT * FROM chain_watches WHERE chain_id = ? ORDER BY repo, branch", (int(cid),))]
-
-
-def _moved(conn, ch, now):
-  """{repo@branch: (sha, moved)} of chain *ch*'s branches when one moved and they held
-  still (watches.SETTLE_MS, or watches.MAX_WAIT_MS of moving), else None."""
-  want = {tuple(w.rsplit("@", 1)) for w in ch["watch"].split(";") if w}
-  rows = [r for r in conn.execute("SELECT * FROM chain_watches WHERE chain_id = ?", (ch["id"],))
-          if (r["repo"], r["branch"]) in want and r["sha"]]
-  moved = [r for r in rows if r["sha"] != r["built_sha"]]
-  if not moved or (any(now - r["changed_ms"] < watches.SETTLE_MS for r in moved)
-                   and now - min(r["moved_ms"] for r in moved) < watches.MAX_WAIT_MS):
-    return None
-  return {"%s@%s" % (r["repo"], r["branch"]): (r["sha"], r["sha"] != r["built_sha"]) for r in rows}
-
-
-def _watch_claim(ch, heads):
-  """Chain *ch*'s *heads* (_moved), as read with its list, admin and mode: taken once,
-  each branch then built at its head (a moved one not yet)."""
-  setting = ("SELECT 1 FROM chains WHERE id = ? AND watch = ? AND watch_by = ? AND watch_mode = ?",
-             (ch["id"], ch["watch"], ch["watch_by"], ch["watch_mode"]))
-  rows = [((ch["id"],) + tuple(w.rsplit("@", 1)) + (sha,), moved) for w, (sha, moved) in sorted(heads.items())]
-  return _Claim([setting] + [("SELECT 1 FROM chain_watches WHERE chain_id = ? AND repo = ? AND branch = ?"
+def _watch_claim(w, heads):
+  """A pipeline's CI schedule *w*'s *heads* (repo@branch: (sha, moved)), as read with its
+  list, admin and mode: taken once, each branch then built at its head."""
+  setting = ("SELECT 1 FROM schedules WHERE id = ? AND watch = ? AND set_by = ? AND mode = ? AND goal = ?"
+             " AND enabled = 1 AND deleted_ms = 0", (w["id"], w["watch"], w["set_by"], w["mode"], w["goal"]))
+  rows = [((w["id"],) + tuple(b.rsplit("@", 1)) + (sha,), moved) for b, (sha, moved) in sorted(heads.items())]
+  return _Claim([setting] + [("SELECT 1 FROM schedule_watches WHERE schedule_id = ? AND repo = ? AND branch = ?"
                               " AND sha = ?" + (" AND built_sha != sha" if moved else ""), r) for r, moved in rows],
-                [("UPDATE chain_watches SET built_sha = sha, moved_ms = 0 WHERE chain_id = ? AND repo = ? AND"
+                [("UPDATE schedule_watches SET built_sha = sha, moved_ms = 0 WHERE schedule_id = ? AND repo = ? AND"
                   " branch = ? AND sha = ?", r) for r, _m in rows])
 
 
 def watched(conn, reader, ref, now=None, every_s=120, get_head=None, get_tag=None, starter=None):
-  """Read the branches chains follow, then start each chain whose branches moved, as by
-  the admin who set its list, once the run going on (if any) ended. One that cannot start
-  is a chain.not_started event and failure. Returns how many started."""
+  """Read the branches followed (watches.read), then start each chain whose CI schedule's
+  branches moved and held still, as by the admin who set it, in its mode, once the run
+  going on (if any) ended. One that cannot start is a chain.not_started event and failure.
+  Returns how many started."""
   now, errors, started = now or db.now_ms(), [], 0
   try:
-    read_heads(conn, now, every_s, get_head)
+    watches.read(conn, now, every_s, get_head or watches.head)
   except watches.WatchError as e:
     errors.append(str(e))                          # start on what was read; say so after
   own = starter is None
   starter = starter or _Starter(reader, ref, get_tag or watches.tag, get_head or watches.head)
-  for ch in chains.listing(conn):
-    heads = _moved(conn, ch, now) if ch["watch"] else None
-    if heads is None or conn.execute("SELECT 1 FROM chain_runs WHERE chain_id = ? AND state = ?",
-                                     (ch["id"], RUNNING)).fetchone():
+  for w in schedules.firing(conn, ("ci",), owner="chain"):
+    ch, heads = chains.get(conn, w["chain_id"]), _moved(conn, w, now)
+    if ch is None or heads is None or conn.execute("SELECT 1 FROM chain_runs WHERE chain_id = ? AND state = ?",
+                                                   (ch["id"], RUNNING)).fetchone():
       continue                                     # still moving, or after the run going on
-    claim, shas = _watch_claim(ch, heads), {w: sha for w, (sha, _m) in heads.items()}
+    claim, shas = _watch_claim(w, heads), {b: sha for b, (sha, _m) in heads.items()}
     text = json.dumps(shas, sort_keys=True)
-    key = "chain-watch:%d:%s" % (ch["id"], hashlib.sha256(text.encode()).hexdigest()[:16])
-    if starter.start(conn, ch, ch["watch_by"], claim, key, {"trigger": "watch", "mode": ch["watch_mode"],
-                                                            "heads": shas}, now, text, wait_busy=True):
+    key = "chain-watch:%d:%d:%s" % (ch["id"], w["id"], hashlib.sha256(text.encode()).hexdigest()[:16])
+    if starter.start(conn, ch, w["set_by"], claim, key, {"trigger": "watch", "mode": w["mode"],
+                                                         "goal": w["goal"], "heads": shas}, now, text, wait_busy=True):
       started += 1
   try:
     if own:
@@ -684,29 +795,41 @@ def watched(conn, reader, ref, now=None, every_s=120, get_head=None, get_tag=Non
   return started
 
 
-def _not_run(conn, rid, rows, why, now):
+def _seen(run):
+  """What fire() decided a run's steps by: its stage and overwrite."""
+  return run["mode"], run["overwrite"]
+
+
+def _not_run(conn, rid, rows, why, now, seen, state=NOT_RUN):
   with db.transaction(conn):
-    if not conn.execute("SELECT 1 FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone():
+    run = conn.execute("SELECT * FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone()
+    if run is None or _seen(run) != seen:            # changed meanwhile: the next pass decides
       return
     for r in rows:
       conn.execute("UPDATE chain_run_steps SET state = ?, reason = ?, updated_ms = ? WHERE id = ?"
-                   " AND state = ?", (NOT_RUN, why[:500], now, r["id"], WAITING))
+                   " AND state = ?", (state, why[:500], now, r["id"], WAITING))
 
 
 def fire(conn, reader, ref, tz, now=None):
   """The worker step: each running run's steps whose steps before them reached
-  their condition, cell by cell, fired as chain runs of their schedules (a release
+  their condition, cell by cell, fired as chain runs of their jobs (a release
   step only on the content it started with). Returns how many steps fired."""
   now = now or db.now_ms()
   fired, cfgs, unread = 0, {}, set()
   for run in conn.execute("SELECT * FROM chain_runs WHERE state = ? ORDER BY id", (RUNNING,)).fetchall():
     steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
+    longest = _longest_first(_latest(conn, run["id"]))
     for name, rows in _ready(conn, run, steps, now).items():
-      s = jobs.get(conn, steps[name]["schedule"])
-      if s is None:
-        _not_run(conn, run["id"], rows, "its schedule is gone", now)
+      if not chains.runs_in(steps[name], run["mode"]):
+        _not_run(conn, run["id"], rows, "runs in %s, not %s" % (", ".join(steps[name]["stages"]), run["mode"]),
+                 now, _seen(run), SKIPPED)
         continue
-      # A cell where a chain build of this schedule still runs waits for it.
+      rows.sort(key=longest)
+      s = jobs.get(conn, steps[name]["job"])
+      if s is None:
+        _not_run(conn, run["id"], rows, "its job is gone", now, _seen(run))
+        continue
+      # A cell where a chain build of this job still runs waits for it.
       rows = [r for r in rows if not nightlies.still_open(conn, s["id"], (r["platform"], r["variant"]), "chain")]
       if not rows or s["community_dir"] in unread:
         continue
@@ -719,29 +842,54 @@ def fire(conn, reader, ref, tz, now=None):
           log.warning("chain run %s: the console's configuration: %s", run["id"], e)
           unread.add(s["community_dir"])
           continue
-      fired += _fire(conn, run["id"], name, rows, s["id"], s["revision"], cfgs[s["community_dir"]], ref, tz, now)
+      fired += _fire(conn, run["id"], name, rows, s["id"], s["revision"], cfgs[s["community_dir"]], ref, tz, now,
+                     _seen(run))
   if unread:
     raise RuntimeError("the console's configuration could not be read for %s" % ", ".join(sorted(unread)))
   return fired
 
 
+def _longest_first(latest):
+  """The order to queue a step's rows in: the cell whose column (its platform and lane)
+  has the most steps still waiting first, which the build hosts then take first."""
+  n = {}
+  for (_s, p, va), r in latest.items():
+    if r["state"] == WAITING:
+      n[p, chains.lane(va)] = n.get((p, chains.lane(va)), 0) + 1
+  return lambda r: (-n.get((r["platform"], chains.lane(r["variant"])), 0), r["platform"], r["variant"])
+
+
 def _why_not(run, s, row):
-  """Why a release step cannot fire on schedule *s* as it is now, or ''."""
+  """Why a release step cannot fire on job *s* as it is now, or ''."""
   if run["mode"] != "release":
     return ""
   if s["content_sha256"] != row["job_sha256"]:
-    return "its schedule changed since the run started"
-  if run["overwrite"] and s["publish_path"] == "staged":
-    return "its schedule publishes on the staged path, which cannot replace"
+    return "its job changed since the run started"
+  if run["overwrite"] and s["publish_path"] == "staged" and not jobs.builds_only(s):
+    return "its job publishes on the staged path, which cannot replace"
   return ""
 
 
-def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
+def _host_above(conn, cells, after, platform, variant):
+  """The build host of the step before this cell (of *after*) whose build finished last, or ''."""
+  best = None
+  for a in after:
+    b = cells.above(a["step"], platform, variant)
+    q = b and conn.execute("SELECT q.host, r.updated_ms FROM schedule_runs r JOIN build_queue q ON q.id = r.queue_entry"
+                           " WHERE r.id = ?", (b["schedule_run_id"] or 0,)).fetchone()
+    if q and q["host"] and (best is None or q["updated_ms"] > best["updated_ms"]):
+      best = q
+  return best["host"] if best else ""
+
+
+def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now, seen):
   with db.transaction(conn):
     run = conn.execute("SELECT * FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone()
     s = jobs.get(conn, sid)
-    if run is None or s is None or s["revision"] != revision:
+    if run is None or _seen(run) != seen or s is None or s["revision"] != revision:
       return 0                                       # changed while the configuration was read
+    v = chains.version(conn, run["chain_id"], run["version"])
+    s = _in_run(s, v, run["goal"], name, run["mode"])   # with its goal's variables
     waiting = {r["id"] for r in conn.execute("SELECT id FROM chain_run_steps WHERE run_id = ? AND"
                                              " state = ?", (rid, WAITING))}
     go = []
@@ -756,12 +904,16 @@ def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
     if not rows:
       return 0
     night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
+    after = {st["name"]: st for st in v["steps"]}[name]["after"]
+    before = _Cells(_latest(conn, rid))
     nightlies.fire_night(
-        conn, dict(s, replace_on_conflict="true") if run["overwrite"] else s, night,
+        conn, dict(s, replace_on_conflict="true") if run["overwrite"] and not jobs.builds_only(s) else s, night,
         [(r["platform"], r["variant"]) for r in rows], cfg, ref,
         "chain %d run %d: %s" % (run["chain_id"], rid, name), now,
         fired_by="chain", trigger=run["mode"], by=", ".join(sorted({r["requested_by"] or run["started_by"]
-                                                                     for r in rows})))
+                                                                     for r in rows})),
+        hosts={jobs.cell_key(r["platform"], r["variant"]): _host_above(conn, before, after, r["platform"], r["variant"])
+               for r in rows})
     cells = []
     for r in rows:
       sr = conn.execute("SELECT id, state, reason FROM schedule_runs WHERE job_id = ? AND night = ? AND"
@@ -778,7 +930,7 @@ def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now):
         cells.append(jobs.cell_key(r["platform"], r["variant"]))
     if cells:
       events.append(conn, "chain.step_fired", "chain:%d" % run["chain_id"], events.WORKER,
-                    {"run": rid, "step": name, "schedule": s["id"], "cells": cells,
+                    {"run": rid, "step": name, "job": s["id"], "cells": cells,
                      "for_communities": [s["community"]]})
   return 1 if cells else 0
 
@@ -817,7 +969,7 @@ def _packages(conn, s3, bucket, build_id):
 
 def record(conn, store, now=None):
   """The worker collector: each fired step, once its build and those of the steps
-  before it on its cell are in the store, records its build and the packages both
+  before it on the cell it builds on are in the store, records its build and the packages both
   BOMs list with other hashes (it did not build on theirs). Returns how many."""
   if store is None:
     return 0
@@ -842,7 +994,7 @@ def record(conn, store, now=None):
       for r in conn.execute("SELECT * FROM chain_run_steps WHERE run_id = ? ORDER BY attempt", (row["run_id"],)):
         every.setdefault((r["step"], r["platform"], r["variant"]), []).append(r)
       runs[row["run_id"]] = ({st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]},
-                             every)
+                             _Cells(every))
     steps, every = runs[row["run_id"]]
     mine = _build_of(conn, row)
     if not mine:
@@ -854,7 +1006,7 @@ def record(conn, store, now=None):
     against, theirs, wait = {}, [], False
     for a in steps[row["step"]]["after"]:
       # The attempt it built on: the last one fired before it.
-      b = next((b for b in reversed(every.get((a["step"], row["platform"], row["variant"]), []))
+      b = next((b for b in reversed(every.above(a["step"], row["platform"], row["variant"]) or [])
                 if 0 < b["fired_ms"] <= row["fired_ms"]), None)
       build = _build_of(conn, b) if b is not None else ""
       if not build and b is not None and not late(b):
@@ -930,3 +1082,63 @@ def failures_of(conn, row, pid):
   return [dict(f) for f in conn.execute(
       "SELECT id, package, version, failure_reason, issue_id FROM failures WHERE job_id = ? OR"
       " (pipeline_id = ? AND ? != 0) ORDER BY id", (failures.certify_job_id(_key(row)), pid, pid))]
+
+
+# --- the build hosts' activity, for a workflow's Runs -------------------------------
+
+MAX_ACTIVITY_MS = 7 * 24 * 3600 * 1000      # the longest period shown
+MAX_BARS = 5000
+_SHOWN = "p.outcome, p.package, p.version, p.community"
+
+
+def host_activity(conn, cid, since, until, now, details):
+  """What ran on chain *cid*'s build hosts in [*since*, *until*]: {hosts: [{name, arch, gone, busy, offline, paused}],
+  bars: [{host, start_ms, end_ms (None: running), outcome, mine, ...}], truncated}. Its
+  hosts: those of its platforms' architectures and those its builds ran on. A bar of its
+  own names its run, step and cell; another's its package and community only with *details*."""
+  mine = {}
+  for r in conn.execute(
+      "SELECT s.run_id, s.step, s.platform, s.variant, COALESCE(r.pipeline_id, q.pipeline_id) AS pid"
+      " FROM chain_run_steps s JOIN chain_runs c ON c.id = s.run_id JOIN schedule_runs r ON r.id = s.schedule_run_id"
+      " LEFT JOIN build_queue q ON q.id = r.queue_entry WHERE c.chain_id = ? AND s.fired_ms BETWEEN ? AND ?",
+      (int(cid), since - MAX_ACTIVITY_MS, until)):
+    if r["pid"]:
+      mine[int(r["pid"])] = r
+  bars = []
+
+  def bar(pid, host, start, end, p):
+    b = {"host": host, "start_ms": start, "end_ms": end, "outcome": p["outcome"] if end else "running",
+         "mine": pid in mine}
+    if pid in mine:
+      m = mine[pid]
+      b.update(pipeline=pid, run=m["run_id"], step=m["step"], cell=jobs.cell_key(m["platform"], m["variant"]))
+    elif details:
+      b.update(pipeline=pid, package=p["package"], version=p["version"], community=p["community"])
+    bars.append(b)
+
+  for p in conn.execute("SELECT ph.pipeline_id, ph.host, ph.segments, %s FROM pipeline_phases ph JOIN pipelines p"
+                        " ON p.id = ph.pipeline_id WHERE ph.recorded_ms BETWEEN ? AND ? AND ph.host != ''"
+                        " AND p.outcome != 'running'" % _SHOWN, (since, until + phases.MAX_AGE_MS)):
+    try:                                    # on the host: from its job's start
+      segs = [(int(s[1]), int(s[2])) for s in json.loads(p["segments"] or "[]") if s[0] != "queued"]
+    except (ValueError, TypeError, IndexError, KeyError):
+      continue
+    if segs and min(s[0] for s in segs) <= until and max(s[1] for s in segs) >= since:
+      bar(p["pipeline_id"], p["host"], min(s[0] for s in segs), max(s[1] for s in segs), p)
+  # running as the queue counts its hosts busy (a retried build: from its first dispatch)
+  for p in conn.execute("SELECT q.pipeline_id, q.host, q.dispatched_ms, %s" % _SHOWN + build_queue._RUNNING,
+                        (now - build_queue.UNRECORDED_MS,)):
+    if p["pipeline_id"] and p["host"] and p["dispatched_ms"] and p["dispatched_ms"] <= until:
+      bar(p["pipeline_id"], p["host"], p["dispatched_ms"], None, p)
+  archs = {nightlies.runner_arch(pl) for j in jobs.of_chain(conn, cid) for pl in j["platforms"]}
+  used = {b["host"] for b in bars if b["mine"]}
+  hosts = [{"name": h["name"], "arch": h.get("arch") or "", "gone": False,
+            **{k: bool(h.get(k)) for k in ("busy", "offline", "paused")}}
+           for h in build_queue.host_status(conn) if h.get("name") and (h.get("arch") in archs or h["name"] in used)]
+  names = {h["name"] for h in hosts}
+  hosts += [{"name": n, "arch": "", "gone": True, "busy": False, "offline": True, "paused": False}
+            for n in sorted(used - names)]
+  names |= used
+  bars = sorted((b for b in bars if b["host"] in names), key=lambda b: (not b["mine"], -b["start_ms"]))
+  kept = sorted(bars[:MAX_BARS], key=lambda b: (b["host"], b["start_ms"]))   # its own, then the latest
+  return {"hosts": hosts, "bars": kept, "truncated": len(bars) > MAX_BARS}

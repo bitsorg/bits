@@ -6,7 +6,10 @@ counts against the project's limit of jobs in active pipelines (and blocks the
 Pages pipeline), and never share a host.
 
 A build names its host (BITS_RUNNER_TAG bits-host-<name>) or an architecture
-(bits-build-<arch>). The hosts are the build project's runners in GitLab: one
+(bits-build-<arch>), and may prefer a host of it (`prefer_host`: a pipeline step, the
+host of the step it builds on): it waits for that host while it is online, which
+other builds then leave to it, and after HOST_GONE_MS offline, paused or gone takes
+any host of the architecture. The hosts are the build project's runners in GitLab: one
 tagged bits-host-<name> is host <name>, of the architecture of its
 bits-build-<arch> tag; a runner of no architecture takes only builds pinned to it.
 Each pass (`dispatch`) starts every build that has a free host, pinned to that
@@ -91,8 +94,8 @@ def check_target(variables):
 # --- requests ---------------------------------------------------------------
 
 def add(conn, community, user, ref, builds, commit=""):
-  """Queue *builds* ([(name, variables[, rerun_of])], checked by the API) for
-  *user*; rerun_of is the build pipeline of this community a build re-runs (kept
+  """Queue *builds* ([(name, variables[, rerun_of[, prefer_host]])], checked by the API)
+  for *user*; rerun_of is the build pipeline of this community a build re-runs (kept
   only if the orchestrator knows it as one); *commit*: the ref's, as approved.
   Returns (batch, [ids])."""
   with db.transaction(conn):
@@ -107,17 +110,18 @@ def add_in(conn, community, requested_by, ref, builds, actor, batch=None, commit
   for b in builds:
     name, variables = b[0], b[1]
     rerun = b[2] if len(b) > 2 else None
+    prefer = b[3] if len(b) > 3 else ""
     if rerun is not None and not conn.execute(
             "SELECT 1 FROM pipelines WHERE id = ? AND is_build = 1 AND lower(community) = ?",
             (rerun, community.lower())).fetchone():
       rerun = None
     cur = conn.execute(
         "INSERT INTO build_queue (batch, community, requested_by, ref, name, variables,"
-        " digest, target, certify, state, created_ms, updated_ms, rerun_of, commit_sha)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)",
+        " digest, target, certify, state, created_ms, updated_ms, rerun_of, commit_sha, prefer_host)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
         (batch, community, requested_by, ref, name or "", json.dumps(variables),
          digest(ref, name, variables, commit), check_target(variables),
-         int(certifies(variables)), now, now, rerun, commit))
+         int(certifies(variables)), now, now, rerun, commit, prefer or ""))
     ids.append(cur.lastrowid)
   events.append(conn, "queue.requested", "queue:%s" % batch, actor,
                 {"batch": batch, "community": community, "entries": ids})
@@ -175,7 +179,7 @@ def public(r, ahead=None):
   v = _vars(json.loads(r["variables"]))
   d = {k: r[k] for k in ("id", "batch", "community", "requested_by", "name", "target", "state",
                          "reason", "host", "pipeline_id", "created_ms", "dispatched_ms",
-                         "rerun_of")}
+                         "rerun_of", "prefer_host")}
   d.update(certify=bool(r["certify"]), package=v.get("PACKAGE", ""),
            version=v.get("VERSION", ""), platform=v.get("PLATFORM", ""))
   if ahead is not None:
@@ -430,6 +434,41 @@ def _wait_or_refuse(conn, r, why):
                    " WHERE id = ? AND state = 'queued'", (why[:500], now, now, r["id"]))
 
 
+WAITS_FOR = "waits for host "
+
+
+def _preferred(conn, r, hs, busy, offline, paused):
+  """The host *r* prefers (None: any of its architecture; False: it waits). Away (offline,
+  paused, gone) for HOST_GONE_MS since host_missing_ms, it prefers none from then on."""
+  arch, now = r["target"][len(ARCH_TAG):], db.now_ms()
+  h = next((h for h in hs if h["name"] == r["prefer_host"]), None)
+  if h is not None and h["arch"] != arch:            # it cannot build this architecture
+    with db.transaction(conn):
+      conn.execute("UPDATE build_queue SET prefer_host = '' WHERE id = ? AND state = 'queued'", (r["id"],))
+    return None
+  if h is not None and h["name"] not in offline:
+    why = WAITS_FOR + "%s (busy)" % h["name"] if h["name"] in busy else ""
+    if r["host_missing_ms"] or r["reason"] != why:
+      with db.transaction(conn):
+        conn.execute("UPDATE build_queue SET host_missing_ms = 0, reason = ? WHERE id = ? AND state = 'queued'",
+                     (why, r["id"]))
+    return False if why else h
+  if r["host_missing_ms"] and now - r["host_missing_ms"] > HOST_GONE_MS:
+    with db.transaction(conn):
+      conn.execute("UPDATE build_queue SET prefer_host = '', host_missing_ms = 0, reason = ?, updated_ms = ?"
+                   " WHERE id = ? AND state = 'queued'",
+                   ("host %s away: any host of %s" % (r["prefer_host"], arch), now, r["id"]))
+    log.info("build %s: host %s away, any of %s from now", r["id"], r["prefer_host"], r["target"])
+    return None
+  why = WAITS_FOR + "%s (%s)" % (r["prefer_host"], "paused" if h and h["name"] in paused else "offline" if h else "gone")
+  if r["reason"] != why or not r["host_missing_ms"]:
+    with db.transaction(conn):
+      conn.execute("UPDATE build_queue SET reason = ?, updated_ms = ?, host_missing_ms ="
+                   " CASE host_missing_ms WHEN 0 THEN ? ELSE host_missing_ms END"
+                   " WHERE id = ? AND state = 'queued'", (why, now, now, r["id"]))
+  return False
+
+
 def _host_found(conn, r):
   if r["host_missing_ms"]:
     with db.transaction(conn):
@@ -613,10 +652,14 @@ def dispatch(conn, forge, hs, then=None):
                  " DO UPDATE SET value = excluded.value", (json.dumps(snapshot),))
   by_tag = {h["tag"]: h for h in hs}
 
+  queued = in_turn(conn)
+  held = ci_held(conn)
+  claimed = {r["prefer_host"] for r in queued if r["prefer_host"] and r["ref"] not in held}   # left to their builds
+
   def free(arch):
     return [h for h in hs if h["arch"] == arch and h["name"] not in busy | offline]
   n = 0
-  for r in in_turn(conn):
+  for r in queued:
     if r["ref"] in ci_held(conn):      # its CI configuration rejected: it waits
       continue
     if r["target"].startswith(HOST_TAG):
@@ -630,11 +673,21 @@ def dispatch(conn, forge, hs, then=None):
     else:
       arch = r["target"][len(ARCH_TAG):]
       if not any(h["arch"] == arch for h in hs):
+        if r["reason"].startswith(WAITS_FOR):     # the wait for its host started then, not this one
+          with db.transaction(conn):
+            conn.execute("UPDATE build_queue SET host_missing_ms = 0 WHERE id = ?", (r["id"],))
+          r = get(conn, r["id"])
         _wait_or_refuse(conn, r, "no build host of architecture %s (a runner tagged %s%s"
                         " and %s<name>)" % (arch, ARCH_TAG, arch, HOST_TAG))
         continue
-      _host_found(conn, r)
-      pick = (free(arch) or [None])[0]
+      want = _preferred(conn, r, hs, busy, offline, paused) if r["prefer_host"] else None
+      if want is False:
+        continue                         # its host: busy or away, it waits
+      if want:
+        pick = want
+      else:
+        _host_found(conn, r)
+        pick = next((h for h in free(arch) if h["name"] not in claimed), None)
 
     # A pipeline routed to this architecture and not on a runner yet will
     # take one of its free hosts: those stay free for it.

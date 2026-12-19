@@ -383,6 +383,27 @@ class ParallelCheckoutSourcesTest(unittest.TestCase):
                          parallel_sources=4)
         mock_download.assert_called_once()
 
+    @patch("bits.build.workarea.symlink", new=MagicMock())
+    @patch("bits.build.workarea.download")
+    @patch("bits.build.workarea.short_commit_hash", return_value="v1.0")
+    @patch("os.makedirs")
+    @patch("bits.build.workarea._extract_source_archives")
+    def test_auto_extract_opt_out(self, mock_extract, mock_makedirs,
+                                  mock_short_hash, mock_download):
+        """auto_extract: false leaves archives for the recipe; default extracts."""
+        from bits.build.workarea import checkout_sources
+        # Default (key absent): extraction runs (negative control).
+        checkout_sources(self._make_spec(self.SOURCES), "/sw", "/sw/MIRROR",
+                         containerised_build=False, parallel_sources=1)
+        self.assertEqual(mock_extract.call_count, 1)
+        # Opt out: extraction is skipped.
+        mock_extract.reset_mock()
+        spec = self._make_spec(self.SOURCES)
+        spec["auto_extract"] = False
+        checkout_sources(spec, "/sw", "/sw/MIRROR",
+                         containerised_build=False, parallel_sources=1)
+        mock_extract.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # 6. _extract_source_archives()

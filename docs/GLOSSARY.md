@@ -111,7 +111,17 @@ exported with `bits sbom`.
 of a release, with a `setup.sh`, as published on CVMFS.
 
 **bits-console.** The web interface from which a community's builds are started,
-scheduled, certified and published. See [Workflows](WORKFLOWS.md).
+scheduled, certified and published. See [Working with bits](WORKFLOWS.md).
+
+**Job** and **schedule.** In bits-console, a *job* is what a community builds without
+anyone clicking: a package, its defaults and variants, on its platforms. Its
+*schedules* say when: nightly at a time, on each commit to branches it follows (CI),
+or publishing to its final destination. See
+[Schedule nightly builds](WORKFLOWS.md#step-4--schedule-nightly-builds).
+
+**Workflow** (formerly *pipeline*). In bits-console, several communities' jobs built as
+one, step after step on each platform (e.g. Key4hep on LCG). The console calls a GitLab
+pipeline a *build*. See [Run several communities' jobs as one workflow](WORKFLOWS.md#step-7--run-several-communities-jobs-as-one-workflow).
 
 **prepub.** The service that receives packages from a build and publishes them to
 CVMFS. See [CVMFS publishing](REFERENCE.md#26-cvmfs-publishing-pipeline).

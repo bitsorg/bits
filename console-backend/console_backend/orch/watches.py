@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 CERN
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Commit CI (ADR bits 0009): a schedule may follow branches, its watch list
+"""Commit CI (ADR bits 0009): a job's CI schedule follows branches, its watch list
 (url@branch;...). Every WATCH_S the worker reads each branch's head with git's
 own protocol over HTTPS (protocol v2 ls-refs: no git binary, no API quota),
-keeping the heads it read and those it last built (schedule_watches). A
-schedule whose heads changed fires a commit run of every cell once they have
-held still for SETTLE_MS (or have waited MAX_WAIT_MS) and none of its commit
-runs is still queued or running; nothing is cancelled. A branch first seen (or
+keeping the heads it read and those it last built (schedule_watches). A CI
+schedule whose heads changed fires a commit run of every cell of its job once they
+have held still for SETTLE_MS (or have waited MAX_WAIT_MS) and none of the job's
+commit runs is still queued or running; nothing is cancelled. A branch first seen (or
 seen again) is not built: only a change is. Commit runs certify and publish
 nothing, and record the heads when they fired: a build reads its branches then.
 """
@@ -23,7 +23,7 @@ import requests
 import requests.adapters
 import requests.utils
 
-from . import db, events, jobs, nightlies
+from . import db, events, jobs, nightlies, schedules
 
 log = logging.getLogger("bits_orchestrator.watches")
 
@@ -179,7 +179,7 @@ def _kv(conn, key):
 
 
 def read(conn, now=None, every_s=120, get_head=head):
-  """Read the heads of every enabled schedule's watch list, at most every
+  """Read the heads of every enabled CI schedule's watch list, at most every
   *every_s*. Returns how many heads changed; WatchError after the others were
   read when some could not be (and on each pass until a read is due)."""
   now = now or db.now_ms()
@@ -190,9 +190,8 @@ def read(conn, now=None, every_s=120, get_head=head):
     return 0
   seen, failed, changed, want, bad = {}, [], 0, {}, set()
   until = time.monotonic() + _PASS_S
-  for s in jobs.listing(conn):
-    if s["enabled"] and jobs.watches(s):
-      want[s["id"]] = (s, jobs.watches(s))
+  for s in schedules.firing(conn, ("ci",), owner=None):     # the jobs' and the pipelines'
+    want[s["id"]] = (s, schedules.branches(s))
   for _s, ws in want.values():
     for w in ws:
       if w in seen:
@@ -230,8 +229,9 @@ def read(conn, now=None, every_s=120, get_head=head):
         conn.execute("UPDATE schedule_watches SET sha = ?, built_sha = ?, changed_ms = ?, moved_ms = ?"
                      " WHERE schedule_id = ? AND repo = ? AND branch = ?",
                      (sha, sha if again else old["built_sha"], now, moved, sid) + w)
-        events.append(conn, "schedule.head_moved", nightlies.subject(sid), events.WORKER,
-                      {"repo": w[0], "branch": w[1], "from": old["sha"], "to": sha})
+        events.append(conn, "schedule.head_moved", jobs.subject(s["job_id"]) if s["job_id"]
+                      else "chain:%d" % s["chain_id"], events.WORKER,
+                      {"repo": w[0], "branch": w[1], "from": old["sha"], "to": sha, "schedule": sid})
     for k, v in ((_CHECKED, str(now)), (_FAILED, "; ".join(failed[:5]))):
       conn.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE"
                    " SET value = excluded.value", (k, v))
@@ -240,19 +240,27 @@ def read(conn, now=None, every_s=120, get_head=head):
   return changed
 
 
-def ready(conn, s, now):
-  """The heads to build (JSON) when *s* should fire a commit run now, else None."""
-  want = set(jobs.watches(s))
+def settled(conn, s, now):
+  """CI schedule *s*'s heads (rows) once one moved and they held still (SETTLE_MS, or
+  MAX_WAIT_MS of moving), else None."""
+  want = set(schedules.branches(s))
   rows = [r for r in conn.execute("SELECT * FROM schedule_watches WHERE schedule_id = ?", (s["id"],))
           if (r["repo"], r["branch"]) in want and r["sha"]]     # a branch gone holds nothing
   moved = [r for r in rows if r["sha"] != r["built_sha"]]
-  if not moved:
+  if not moved or (any(now - r["changed_ms"] < SETTLE_MS for r in moved)
+                   and now - min(r["moved_ms"] for r in moved) < MAX_WAIT_MS):
+    return None                                   # none moved, or still moving
+  return rows
+
+
+def ready(conn, s, now):
+  """The heads to build (JSON) when CI schedule *s* should fire a commit run of its
+  job now, else None."""
+  rows = settled(conn, s, now)
+  if rows is None:
     return None
-  if (any(now - r["changed_ms"] < SETTLE_MS for r in moved)
-          and now - min(r["moved_ms"] for r in moved) < MAX_WAIT_MS):
-    return None                                   # still moving
   if conn.execute("SELECT 1 FROM schedule_runs WHERE job_id = ? AND fired_by = ?"
-                  " AND state IN ('queued', 'running') LIMIT 1", (s["id"], "commit")).fetchone():
+                  " AND state IN ('queued', 'running') LIMIT 1", (s["job_id"], "commit")).fetchone():
     return None                                   # one goes on: after it
   return json.dumps({"%s@%s" % (r["repo"], r["branch"]): r["sha"] for r in rows}, sort_keys=True)
 
@@ -266,34 +274,38 @@ def step(conn, reader, ref, tz, now=None, every_s=120, get_head=head):
   except WatchError as e:
     errors.append(str(e))                         # fire on what was read; say so after
   cfgs, fired = {}, 0
-  for s in jobs.listing(conn):
-    if not s["enabled"] or not jobs.watches(s) or ready(conn, s, now) is None:
+  for ci in schedules.firing(conn, ("ci",)):
+    j = jobs.get(conn, ci["job_id"])
+    if j is None or ready(conn, ci, now) is None:             # deleted meanwhile
       continue
-    if s["community_dir"] not in cfgs:            # read before the write lock
+    if j["community_dir"] not in cfgs:            # read before the write lock
       try:
-        cfgs[s["community_dir"]] = nightlies.config(reader, s["community_dir"], ref)
+        cfgs[j["community_dir"]] = nightlies.config(reader, j["community_dir"], ref)
       except Exception as e:                    # an unreadable config: the next pass
-        errors.append("schedule %s: the console's configuration: %s" % (s["id"], e))
+        errors.append("schedule %s: the console's configuration: %s" % (j["id"], e))
         continue
     with db.transaction(conn):
-      fresh = jobs.get(conn, s["id"])
-      heads = ready(conn, fresh, now) if fresh and fresh["enabled"] else None
+      fresh, again = jobs.get(conn, j["id"]), schedules.get(conn, ci["id"])
+      heads = ready(conn, again, now) if fresh and fresh["enabled"] and again and again["enabled"] else None
       if heads is None:
         continue
       night = dt.datetime.fromtimestamp(now / 1000, tz).date().isoformat()
-      nightlies.fire_night(conn, fresh, night, jobs.cells(fresh), cfgs[s["community_dir"]], ref,
-                           "commit", now, fired_by="commit", commits=heads)
+      nightlies.fire_night(conn, fresh, night, jobs.cells(fresh), cfgs[j["community_dir"]], ref,
+                           "commit", now, fired_by="commit", commits=heads, schedule_id=ci["id"])
       for w, sha in json.loads(heads).items():
         repo, branch = w.rsplit("@", 1)
         conn.execute("UPDATE schedule_watches SET built_sha = ?, moved_ms = 0 WHERE schedule_id = ?"
-                     " AND repo = ? AND branch = ?", (sha, s["id"], repo, branch))
+                     " AND repo = ? AND branch = ?", (sha, ci["id"], repo, branch))
       fired += 1
   if errors:
     raise WatchError("; ".join(errors[:5]))
   return fired
 
 
-def heads(conn, sid):
-  """What a schedule follows, as last read: [{repo, branch, sha, built_sha, changed_ms}]."""
+def heads(conn, oid, owner="job"):
+  """What a job's (*owner* chain: a pipeline's; schedule: one CI schedule's) CI
+  schedules follow, as last read: [{repo, branch, sha, built_sha, changed_ms}]."""
+  col = {"chain": "s.chain_id", "schedule": "s.id"}.get(owner, "s.job_id")
   return [{k: r[k] for k in ("repo", "branch", "sha", "built_sha", "changed_ms")} for r in conn.execute(
-      "SELECT * FROM schedule_watches WHERE schedule_id = ? ORDER BY repo, branch", (int(sid),))]
+      "SELECT w.* FROM schedule_watches w JOIN schedules s ON s.id = w.schedule_id WHERE %s = ?"
+      " AND s.deleted_ms = 0 ORDER BY w.repo, w.branch" % col, (int(oid),))]

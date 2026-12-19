@@ -64,12 +64,24 @@ app = FastAPI(title="bits-console backend", version="0.1.0")
 from .orch import api as orch_api   # noqa: E402  (the orchestrator's routes)
 from .orch import chat as orch_chat  # noqa: E402  (the help chat's)
 from .orch import reconcile as orch_reconcile  # noqa: E402
-from urllib.parse import urlparse  # noqa: E402
+from urllib.parse import unquote, urlparse  # noqa: E402
 app.include_router(orch_api.router)
 app.include_router(orch_chat.router)
 
 
 _unavailable_logged = [0.0]
+
+
+_HUGE = re.compile(r"[0-9]{19,}")      # 2^63 has 19 digits: an id that may not fit SQLite's integers
+
+
+@app.exception_handler(OverflowError)
+async def _no_such_id(request: Request, exc):
+  """An id beyond SQLite's integers, in the path or the query (as the request's parser reads
+  it: 1_000 is 1000), is nothing's: 404. Any other overflow is a bug: raised (500)."""
+  if not _HUGE.search(unquote(request.url.path + "?" + request.url.query).replace("_", "")):
+    raise exc
+  return JSONResponse({"detail": "Not Found"}, status_code=404)
 
 
 @app.exception_handler(orch_approvals.StoreError)
@@ -235,7 +247,9 @@ BUILD_VALUES = {
     "CERTIFY_MANIFEST": _NO_UP + r"[A-Za-z0-9._/+-]{1,512}", "NIGHTLY_SUFFIX": r" \[[a-z]{1,16}\]",
     "PREPUB_URL_OVERRIDE": r"https?://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]{0,256})?",
     "PREPUB_PUBLISH_PATH": r"prepub|ingest|ingest-batch|staged", "PREPUB_PREPARE_FANOUT": r"[1-9][0-9]{0,2}",
+    "BITS_REF_TAGS": r"release",                 # release=X names a tag (the console's release=refs/tags/X)
     **{k: _FLAG for k in ("CVMFS_RELEASE_VIEW", "PUBLISH_CVMFS", "CERTIFY", "REFRESH_IMAGES", "REPUBLISH",
+                          "BITS_TESTS_GATE",   # a workflow test run's (its Re-publish carries it)
                           "PREPUB_DIRECT_S3", "PREPUB_OBJECT_LIST", "PREPUB_NO_STATS_DB",
                           "PREPUB_NO_PREPARE_LOCK", "PREPUB_PREWARM")}}
 _BUILD_VALUE_RES = {k: re.compile(v, re.ASCII) for k, v in BUILD_VALUES.items()}

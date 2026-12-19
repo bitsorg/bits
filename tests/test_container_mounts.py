@@ -66,6 +66,10 @@ class ConfinedWorkDirTest(unittest.TestCase):
                 "el9/zlib/v1.3-2", "PACKED/TARS/el9/store/ab/ab12cd", "FETCH_CACHE/el9/zlib/v1.3")])
             unpack = own_paths(dict(ENV, CACHED_TARBALL="/c/TARS/x.tar.gz"), w)    # unpacks
             self.assertNotIn(os.path.join(w, "PACKED/TARS/el9/store/ab/ab12cd"), unpack)
+            tests = os.path.join(w, "TESTS", "zlib")                  # --run-tests: TestRecipe's
+            self.assertNotIn(tests, own)
+            self.assertEqual(own_paths(dict(ENV, BITS_RUN_TESTS="1"), w), own[:6] + [tests] + own[6:])
+            self.assertNotIn(tests, own_paths(dict(ENV, BITS_RUN_TESTS="1", CACHED_TARBALL="/c/x.tar.gz"), w))
             # without it, as before: the work dir writable, nothing else added
             self.assertEqual(shlex.split(container_mounts(w, "/c", "", "/cfg", "/s", "/bits"))[1], w + ":/c")
 

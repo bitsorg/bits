@@ -121,14 +121,29 @@ class NoShellTest(unittest.TestCase):
     self.assertFalse(os.path.exists(os.path.join(self.work, "pwned")))
 
 
-  def test_a_source_that_cannot_be_copied_stops_the_download(self):
+  def test_a_source_that_cannot_be_staged_stops_the_download(self):
     def fetch(source, dest_dir, work_dir):
       with open(os.path.join(dest_dir, "y.tar.gz"), "w") as f:
         f.write("y")
     with patch.dict(dl.DOWNLOAD_HANDLERS, {"https": fetch}), \
+         patch("os.link", side_effect=OSError("cross-device")), \
          patch("shutil.copy", side_effect=OSError("No space left on device")), \
-         self.assertRaisesRegex(OSError, "Could not copy source .*No space"):
+         self.assertRaisesRegex(OSError, "Could not stage source .*No space"):
       dl.download("https://example.org/y.tar.gz", os.path.join(self.work, "src"), self.work)
+
+  def test_a_cached_source_is_hardlinked_into_sourcedir(self):
+    # A hardlink, not a copy: the staged file shares the cached file's inode
+    # (so no second 4 GB on disk) and looks like a plain file to a build.
+    def fetch(source, dest_dir, work_dir):
+      with open(os.path.join(dest_dir, "z.tar.gz"), "w") as f:
+        f.write("data")
+    dest = os.path.join(self.work, "SOURCES", "pkg", "1", "x")
+    with patch.dict(dl.DOWNLOAD_HANDLERS, {"https": fetch}):
+      real = dl.download("https://example.org/z.tar.gz", dest, self.work)
+    staged = os.path.join(dest, "z.tar.gz")
+    self.assertTrue(os.path.exists(staged))
+    self.assertEqual(os.stat(staged).st_ino, os.stat(real).st_ino)
+    self.assertGreaterEqual(os.stat(staged).st_nlink, 2)
 
   def test_a_copy_failing_its_checksum_is_not_kept(self):
     import hashlib

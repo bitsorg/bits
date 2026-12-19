@@ -345,6 +345,8 @@ def parse_recipe(reader, generate_packages=None, visited=None, from_root=None):
       base_reader = get_recipe_reader(base_filename, base_repo_dir, (generate_packages or {}).get(pkgdir, {}), pkgdir)
       err, base_spec, base_recipe = parse_recipe(base_reader, generate_packages, visited,
                                                  base_repo_dir)
+      if err:
+        raise RuntimeError(err)                  # e.g. no ---: no recipe to append
       spec, recipe_append = handle_merge_policy(spec, base_spec)
       recipe = recipe + base_recipe if recipe_append else recipe
     validate_spec(spec)

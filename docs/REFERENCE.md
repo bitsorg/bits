@@ -1,6 +1,6 @@
 # Bits — Reference Manual
 
-> **See also:** [User Guide](USERGUIDE.md) · [Cookbook](COOKBOOK.md) · [Workflows](WORKFLOWS.md)
+> **See also:** [User Guide](USERGUIDE.md) · [Cookbook](COOKBOOK.md) · [Working with bits](WORKFLOWS.md)
 
 ## Table of Contents
 
@@ -993,6 +993,9 @@ Which packages, for which platform and defaults profiles, with which flavours an
 | `-e KEY=VALUE` | Extra environment variable binding (repeatable); `-e KEY` alone hands the build script KEY's value from bits' environment, as `docker run -e KEY` does, without it appearing on a command line. |
 | `--force-rebuild PACKAGE` | Always rebuild PACKAGE from scratch (repeatable; same as `force_rebuild: true` in its recipe). |
 | `--only-deps` | Build only the dependencies, not the requested package (e.g. to warm a cache). |
+| `--run-tests` | Run the tests (`UnitTest()`, bits-recipe-tools) of every package built and sum them up in `<work dir>/TESTS/summary.json`; a package not built takes the results kept for its hash in the bits-store. A failed test does not fail the build. Default: `run_tests` under the defaults' `system:`. |
+| `--test-packages PKG[,PKG...]` | With `--run-tests` (implied): test only the packages named; the others are built as without `--run-tests`, and nothing is recorded or kept for their tests. For a development build that tests the package worked on, or a release stage that tests only its top-level packages (e.g. `lhcb-stack-test`). |
+| `--retest` | With `--run-tests` (implied): then run again, for its tests only, the recipe of each package named (not its dependencies) with no test result, neither of this build nor kept for its hash; nothing of it is packed, installed or uploaded, and only a pass is kept. `bits test PACKAGE` is `bits build PACKAGE --retest`. |
 | `--annotate PACKAGE=COMMENT` | Store COMMENT in PACKAGE's build metadata when it is built or downloaded in this run. |
 | `--from-manifest FILE` | Rebuild the packages a manifest JSON file requested (`requested_packages`); versions and tarballs are resolved afresh, not pinned or checked against the manifest. `PACKAGE` is then optional: without it, the manifest's requested packages are built. See [§25 Build Manifest](#25-build-manifest). |
 | `--disable PACKAGE` | Do not build PACKAGE nor the dependencies only it needs (repeatable or comma-separated). |
@@ -1130,7 +1133,7 @@ At the end of the run, successful or not, submit the build to a CDash project, a
 | `--cdash-group GROUP` | The CDash group (ctest's `TRACK`). Default: `Experimental`. |
 | `--cdash-build-name NAME` | The build's name on CDash. Default: `PACKAGES-DEFAULTS-ARCH`, e.g. `ROOT-release-x86_64-el9`. The site is the host name. |
 
-Each package that failed is a build error with its log excerpt and the path of its log, and its log (the last 16 MiB) is an uploaded file, `<package>-<version>-build.log`, up to 64 MiB of logs in all (the others are left out, with a warning); a run that stopped before any package failed has one error saying how it stopped. The build manifest is a note. Anyone who can see the project can read these logs. A submission that fails is a warning: it does not change the build's exit code. Ctrl-C and `--dry-run` submit nothing.
+Each package the run built, took from the store (or this work directory's tarball) or failed on is also a test, named after the package (with `@<version>` when there are two versions of it), so CDash shows a status and time for every package. A passed one is labelled with its outcome in the build manifest, `built_from_source` or `from_store`, as the end-of-run summary counts it, with its start time and build time from the manifest's `started_at` and `completed_at`, and for one built here its `$JOBS`. A failed one has its log excerpt, the same as its build error. Packages already installed, and `defaults-release`, are not tests. Each package that failed is a build error with its log excerpt and the path of its log, and its log (the last 16 MiB) is an uploaded file, `<package>-<version>-build.log`, up to 64 MiB of logs in all (the others are left out, with a warning); a run that stopped before any package failed has one error saying how it stopped. The build manifest is a note. Anyone who can see the project can read these logs. A submission that fails is a warning: it does not change the build's exit code. Ctrl-C and `--dry-run` submit nothing.
 
 #### bits build: binary stores, uploads and downloads
 
@@ -1638,10 +1641,10 @@ So are, with no rule, the findings of components the stack does not ship
 tools use at run time, and system packages outside the runtime closure of what
 the release asks for (only `build_requires` reach them); the served SBOM marks them
 `not_affected` with `bits:not_shipped`, and the upgrade plans skip them.
-A slot with *Development head* (`head`) builds its package's development branch:
+A job with *Development head* (`head`) builds its package's development branch:
 in the builds it fired, while that package's version is a branch (`master`, not
 a release), its findings a release fixes are left out too (counted with the
-triage's), served `not_affected` with `bits:head`, the slot's name and who claimed
+triage's), served `not_affected` with `bits:head`, the job's name and who claimed
 it (the admin who turned *Development head* on, `head_by`: the claim is theirs, not
 checked), and not planned as upgrades; those no release fixes stay open.
 
@@ -1971,7 +1974,7 @@ bits init --dry-run --remote-store https://store.example.com/store
 
 > The `bits.rc` / `.bitsrc` / `~/.bitsrc` files of earlier versions are no longer read and mostly not needed: a community's settings are in the `system:` section of its `defaults-release.sh`, and your own options for a directory in a `bits use` profile (above). A few global settings can also come from environment variables: `$BITS_WORK_DIR`, `$BITS_REPO_DIR` (config dir), `$BITS_COMMUNITY`, `$BITS_PROVIDERS`, `$BITS_PATH` (recipe search path — see `--search-path`), `$BITS_S3_STORE`, `$BITS_PREREQUISITES_URL`, `$BITS_CVMFS_REPOS`. Display prefix and branding (`$BITS_PKG_PREFIX`, `$BITS_BRANDING`) are set by the `aliBuild` wrapper.
 
-**Saving frequently-used CLI args (`bits use`).** `bits use` records raw command-line arguments per directory so you don't retype them. `bits use --architecture x86_64-el9 --defaults gcc14::opt` saves to the `[common]` section (applied to every arch-aware command: `bits build` installs into the tree they make, and the commands that work on an installed tree, `q`, `enter`, `load`, `setenv`, `clean`, `prune`, `import`, `publish`, `certify` and `sign`, find it with them, see [bits enter](#bits-enter)); `bits use build --docker --sandbox off` saves to `[build]` (that command only). Saved args are injected right after the action and before your own args, so an explicit flag still wins. Saving a section replaces it, so give all of its args in one call. `bits use` (no args) shows the active profile and its source; `bits use --clear [SECTION]` clears it; `bits use --help` prints the forms (a `-h`/`--help` is never saved). Storage is two-tier: a local `./.bitsuse` when the directory is writeable and owned by you, otherwise a per-directory record under `~/.bits/use/` — so a choice persists even in a read-only checkout. A local `.bitsuse` is used only when you own it; otherwise it is ignored and the `~/.bits/use/` record applies. `.bitscmd`, the file's previous name, is still read as a fallback.
+**Saving frequently-used CLI args (`bits use`).** `bits use` records raw command-line arguments per directory so you don't retype them. `bits use --architecture x86_64-el9 --defaults gcc14::opt` saves to the `[common]` section (applied to every arch-aware command: `bits build` (and `bits test`, which takes its `[build]` options too) installs into the tree they make, and the commands that work on an installed tree, `q`, `enter`, `load`, `setenv`, `clean`, `prune`, `import`, `publish`, `certify` and `sign`, find it with them, see [bits enter](#bits-enter)); `bits use build --docker --sandbox off` saves to `[build]` (that command only). Saved args are injected right after the action and before your own args, so an explicit flag still wins. Saving a section replaces it, so give all of its args in one call. `bits use` (no args) shows the active profile and its source; `bits use --clear [SECTION]` clears it; `bits use --help` prints the forms (a `-h`/`--help` is never saved). Storage is two-tier: a local `./.bitsuse` when the directory is writeable and owned by you, otherwise a per-directory record under `~/.bits/use/` — so a choice persists even in a read-only checkout. A local `.bitsuse` is used only when you own it; otherwise it is ignored and the `~/.bits/use/` record applies. `.bitscmd`, the file's previous name, is still read as a fallback.
 
 ---
 
@@ -2283,12 +2286,14 @@ they are byte-reproducible (see [Build lifecycle with a store](#build-lifecycle-
 
 Make RPMs of a package built in the work directory and of everything it needs at
 run time, one RPM per package, for machines that install software with `dnf`
-rather than from CVMFS. The packages must be installed in the work directory (build
-them here first); nothing is built.
+rather than from CVMFS. The package must be installed in the work directory (build
+it here first); its dependencies too, unless `--remote-store` gives a store to fetch
+them from. Nothing is built.
 
 ```bash
 bits rpm [-a ARCH] [--defaults DEFAULTS] [-w DIR] [--prefix PATH] [-o DIR]
-         [--view NAME] [--repo DIR [--repo-url URL]] [--sign KEY] PACKAGE [VERSION]
+         [--view NAME] [--repo DIR [--repo-url URL]] [--sign KEY]
+         [--remote-store URL] PACKAGE [VERSION]
 ```
 
 | Option | Default | Description |
@@ -2299,9 +2304,10 @@ bits rpm [-a ARCH] [--defaults DEFAULTS] [-w DIR] [--prefix PATH] [-o DIR]
 | `--prefix PATH` | `/opt/bits` | Where the RPMs install. Each package goes to `PATH/[<family>/]<package>/<version>-<12 characters of its hash>/<arch>`, relocated to it; an RPM is relocatable (`rpm --prefix`). |
 | `-o DIR`, `--output-dir DIR` | `WORKDIR/RPMS/<the top package's RPM name>` | Where the RPMs are written. |
 | `--view NAME` | — | Also make `bits-view-NAME_<arch>`, which requires them all and links `PREFIX/NAME/[<family>/]<package>/<version>/<arch>` to each. |
-| `--repo DIR` | — | Also add them to the yum repository in DIR (`createrepo_c`), with `DIR/bits.repo` to copy to `/etc/yum.repos.d/`. An RPM already there with another prefix stops it. |
+| `--repo DIR` | — | Also add them to the yum repository in DIR (`createrepo_c`), with `DIR/bits.repo` to copy to `/etc/yum.repos.d/`. A package whose RPM is already there is not made again, so a repository can be kept up to date with each build; an RPM already there with another prefix stops it before anything is made. |
 | `--repo-url URL` | `file://DIR` | Where users reach DIR, for `bits.repo`. Needs `--repo`. |
 | `--sign KEY` | — | Sign the RPMs, and with `--repo` the repository metadata, with this GPG key of your keyring; its public key goes to `DIR/RPM-GPG-KEY-bits`. A repository signed before must be signed with the same key, one not signed before is not signed later. |
+| `--remote-store URL` | — | Fetch the run-time dependencies not installed in the work directory from these stores (comma-separated, tried in order, the URLs `bits build` takes). They are unpacked in a temporary directory, not installed in the work directory. With `--repo`, a dependency whose RPM is already there is not fetched. |
 
 An RPM is named `<package>-<12 characters of the hash>_<version>_<arch>` and requires
 the RPMs of the package's direct run-time dependencies. To use a package, source
@@ -2576,7 +2582,7 @@ release=...`); `bits cvmfs-path` gives the same path. Such a package gets no
 modulefile (its baked `<version>-<revision>` would name a directory that is not
 there): the view's `setup.sh` sets its environment, pointing at its slot. Publishing
 into a slot that holds last week's build needs `--replace-on-conflict` (bits-console:
-the schedule's *Replace a package at the same path*). A group with a release view
+the job's *Replace a package at the same path*). A group with a release view
 (`cvmfs_releases_template`) still gets a release link per revision for it.
 
 With `expire_after` (`1d` to `366d`), uploading to bits-store asks it to delete those
@@ -5119,7 +5125,9 @@ The manifest records every input and output that could affect reproducibility:
 | `source_checksums` | List of `{url, checksum, store_path}` entries from the recipe's `sources:` list; `checksum` is `null` when none was declared; `store_path` only for non-`file:` URLs |
 | `pip_source` | `{file, sha256, url}` of the file pip installed (Python pip recipes); only then |
 | `built_by` | `user@host` that compiled this hash; `null` unless `outcome` is `"built_from_source"` (recalled artifacts carry their builder in another build's manifest) |
+| `started_at` | ISO-8601 UTC timestamp of when its build or unpacking started; `from_store` and `built_from_source` only |
 | `completed_at` | ISO-8601 UTC timestamp of package completion |
+| `jobs` | The `$JOBS` it was built with; `built_from_source` only |
 | `rebuilt_because` | Why a package built here was not reused (e.g. `store tarball not certified`); only when known |
 | `references`, `pinned_by`, `sbom` | The recipe's CPEs and purls for scanners, the profile or package that pinned its version, and `tool` for a host tool; only when set |
 | `stored_by` | Who uploaded the stored object `tarball_sha256` names, when it is not this build's: one already at the hash that the upload kept (another build's `build:<job>`, a person's user name, or `unknown` when the store does not say), or a restricted build reused on bits-store's signature; only then |

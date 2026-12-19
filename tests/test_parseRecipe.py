@@ -274,6 +274,18 @@ class TestRecipes(unittest.TestCase):
     self.assertIsNone(err)
     self.assertEqual(body.split(), ["echo", "child", "echo", "parent", "echo", "grandparent"])
 
+  def test_from_a_recipe_without_its_separator(self) -> None:
+    import os
+    import tempfile
+    with tempfile.TemporaryDirectory() as repo:
+      os.makedirs(os.path.join(repo, "base"))
+      with open(os.path.join(repo, "base", "foo.sh"), "w") as fh:
+        fh.write("package: foo\nversion: '1'\n")                    # no ---
+      with open(os.path.join(repo, "foo.sh"), "w") as fh:
+        fh.write("package: foo\nversion: '2'\nfrom: base\n---\necho child\n")
+      err, _spec, _body = parse_recipe(get_recipe_reader(os.path.join(repo, "foo.sh")))
+    self.assertIn("no '---' front-matter terminator line", err)
+
   def test_incompatibleFlavorDefaults(self) -> None:
     # No package restricts defaults -> always compatible.
     self.assertEqual(incompatible_flavor_defaults([], ["release", "o2"]), ([], False))

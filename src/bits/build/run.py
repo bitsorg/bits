@@ -689,6 +689,7 @@ def run_build_command(scheduler, p, specs, args, build_command, cached_tarball, 
   if getattr(args, "manifest", None) is not None:
     args.manifest.flush()   # what was recorded is on disk before a long compile
   spec = specs[p]
+  spec["_started_at"] = time.time()
   debug("Build command: %s", build_command)
   confined = bool(spec.get("_own_paths"))           # --confine-work-dir
   if confined:
@@ -898,6 +899,12 @@ def final_sync(spec, specs, args, sync_helper):
   create_dist_links(spec, specs, args, sync_helper, "dist-direct", "requires")
   create_dist_links(spec, specs, args, sync_helper, "dist-runtime", "full_runtime_requires")
 
+  # Built with tests by a recipe that has none: it has none (kept so, if it is kept).
+  from bits.build.test_results import tested
+  if tested(args, spec["package"]) and not spec.get("cachedTarball") and not is_virtual_package(spec):
+    from bits.build.test_results import mark_untested
+    mark_untested(args.workDir, spec, args.testRunId)
+
   # Make sure not to upload local-only packages! These might have been
   # produced in a previous run with a read-only remote store.
   #
@@ -935,6 +942,11 @@ def final_sync(spec, specs, args, sync_helper):
     if getattr(args, "storeIntegrity", False):
       from bits.store.integrity import record_tarball_checksum
       record_tarball_checksum(spec, args.workDir, args.architecture)
+
+    # Its tests' results, kept by its hash for those that reuse it (--run-tests).
+    if tested(args, spec["package"]) and not spec.get("cachedTarball"):
+      from bits.build.test_results import store_result
+      store_result(args.workDir, spec, args.testRunId, sync_helper, effective_arch(spec, args.architecture))
 
   # A pip package: what pip installed recorded; built here and unpinned, pinned
   if pip_recipe(spec.get("recipe")) and not spec["revision"].startswith("local"):
@@ -2053,10 +2065,11 @@ def find_devel_packages(args, build_order):
     devel_candidates_upper = {d.upper() for d in devel_candidates}
     devel_pkgs = frozenset(build_order) & devel_candidates
     devel_pkgs_upper = {p for p in build_order if p.upper() in devel_candidates_upper}
+    wrong = sorted("%s (the package is %s)" % (d, p) for p in devel_pkgs_upper - devel_pkgs
+                   for d in devel_candidates if d.upper() == p.upper() and d != p)
     die_on_error(devel_pkgs != devel_pkgs_upper,
-               "The following development packages have the wrong spelling: %s.\n"
-               "Please check your local checkout and adapt to the correct one indicated." %
-               ", ".join(devel_pkgs_upper - devel_pkgs))
+               "A checkout's directory must have its package's name, its case too: rename %s "
+               "to build from it, or move it away." % ", ".join(wrong))
     del devel_candidates, devel_candidates_upper, devel_pkgs_upper
   return devel_pkgs
 
@@ -2596,9 +2609,13 @@ def bits_build(args, parser):
   # The plan: where each package comes from, decided as the loop will decide it
   # (read-only; the store is only listed). Build-only dependencies of reused
   # packages are not needed, so not fetched nor built (issue #141).
+  _requested = [x for x in packages if x in specs] or build_order[-1:]
   _plan_args = dict(
-      targets=[x for x in packages if x in specs] or build_order[-1:],
-      build_targets={build_order[-1]} if args.onlyDeps else set(),
+      targets=_requested,
+      # --retest runs a requested package's recipe again: its build_requires are kept
+      # (reused or installed, as any dependency), not skipped as a reused one's are.
+      build_targets=(set(_requested) if getattr(args, "retest", False) and not args.onlyDeps else set())
+                    | ({build_order[-1]} if args.onlyDeps else set()),
       source=lambda x: specs[x].get("recipe_source", "?"))
   if args.dryRun:
     _plan.plan_build(build_order, specs, args, work_dir, sync_helper, raw_architecture,
@@ -2651,6 +2668,13 @@ def bits_build(args, parser):
       specs_for_checksum_phase=specs_for_checksum_phase, monitored_dirs=monitored_dirs,
       planned=_states, skipped=_skipped, build_order=build_order, full_order=_full_order)
   set_package_progress(specs, build_order)
+  from bits.build.test_results import unknown_test_packages
+  _unknown = unknown_test_packages(args, specs)
+  die_on_error(bool(_unknown), "--test-packages: no package %s in this build (names are case sensitive)"
+               % ", ".join(_unknown))
+  if getattr(args, "runTests", False):     # no summary of an earlier run for CI to take
+    from bits.build.test_results import forget_summary
+    forget_summary(args.workDir)
   try:
     while build_order:
       build_one_package(build_order.pop(0), ctx)
@@ -2677,9 +2701,16 @@ def bits_build(args, parser):
   report_build_done(args, specs, main_package, main_build_family, raw_architecture, build_workdir,
                     untracked_files_directories)
 
+  if getattr(args, "retest", False):     # those with no test result: tested again
+    from bits.build.retest import retest_missing
+    from bits.build.test_results import tested
+    retest_missing(specs, [p for p in _full_order if p in _requested and tested(args, p)], args, cfg,   # what was asked
+                   sync_helper, main_package, raw_architecture, defaults_meta, _cmake_prefix_env,
+                   work_dir, _skipped)
   if getattr(args, "runTests", False):
-    from bits.build.test_results import report_tests
-    report_tests(args.workDir, specs[main_package], args.testRunId)
+    from bits.build.test_results import report_all, tested
+    report_all(args.workDir, specs, [p for p in _full_order if tested(args, p)], args.testRunId,   # build_order is emptied
+               sync_helper, args.architecture)
 
   finish_manifest(args, cfg, defaults_meta, specs, main_package, _mon_url, _mon_on)
 

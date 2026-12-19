@@ -34,8 +34,8 @@ import time
 from .. import config, store_admin
 from . import (actions, approvals, authority, build_queue, certified, certifier, chain_runs, chat, cvmfs_status,
                db, events,
-               failures, jobs, kinds, mirror, nightlies, outside, phases, reconcile, sbom_history,
-               sbom_scan, shadow, store_problems, trace, watches)
+               failures, kinds, mirror, nightlies, outside, phases, reconcile, sbom_history,
+               sbom_scan, schedules, shadow, store_problems, trace, watches)
 
 log = logging.getLogger("bits_orchestrator")
 
@@ -174,17 +174,17 @@ class Worker:
   def _schedules(self):
     refs = self.settings.forge_refs
     nightlies.step(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
-                   jobs.time_zone())
+                   schedules.time_zone())
 
   def _chains(self):
     refs = self.settings.forge_refs
     chain_runs.step(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
-                    jobs.time_zone(), every_s=self.settings.orch_watch_s)
+                    schedules.time_zone(), every_s=self.settings.orch_watch_s)
 
   def _watches(self):
     refs = self.settings.forge_refs
     watches.step(self.conn, self.deps.reader(), "main" if "main" in refs else sorted(refs)[0],
-                 jobs.time_zone(), every_s=self.settings.orch_watch_s)
+                 schedules.time_zone(), every_s=self.settings.orch_watch_s)
 
   def _mirror(self):
     from .. import forge_ops
@@ -319,6 +319,9 @@ class Worker:
       log.warning("cannot compare with the outside audit copy (%s); signing waits until"
                   " it is in step", e)
       return
+    why = "not taken back unattended (BITS_ORCH_AUTO_RECOVER=0)"
+    if gap and self.settings.orch_auto_recover:
+      gap, why = self._take_back(gap)
     if not gap:      # an earlier start's mark: cleared once the copy is not ahead (fixed)
       try:
         clear = not outside.ahead(self.conn, self.outside)     # diverged: kept
@@ -337,8 +340,28 @@ class Worker:
                         (json.dumps({"seq": gap[0], "outside": gap[1]}),))
     raise outside.OutsideError(
         "this database ends at event %d, the outside audit copy at %d: it was restored"
-        " from an older copy. With the worker stopped, run `python -m"
-        " console_backend.orch.outside recover --by <you>`" % gap)
+        " from an older copy (%s). With the worker stopped, run `python -m"
+        " console_backend.orch.outside recover --by <you>`" % (gap + (why,)))
+
+  def _take_back(self, gap):
+    """Events a power cut lost (the outside copy fsyncs each one, this database may
+    not have): the worker's own few taken back with every check of recover.
+    (None, '') when done or no longer behind, else ((local seq, outside seq), why not)."""
+    try:
+      n = outside.recover(self.conn, self.outside, None, actor=events.WORKER,
+                          limit=self.settings.orch_auto_recover)
+    except outside.OutsideError as e:
+      try:
+        now = outside.behind(self.conn, self.outside)
+      except outside.OutsideError:
+        now = gap
+      if now is None:                                   # the backend forked it meanwhile: ship says
+        log.warning("not taken back unattended (%s); no longer a prefix of the outside copy", e)
+      return now, "not taken back unattended: %s" % e
+    if n:
+      log.warning("took back %d event(s) from the outside audit copy, %d to %d (this"
+                  " database lost them)", n, gap[0] + 1, gap[0] + n)
+    return None, ""
 
   def start(self):
     self._check_outside()

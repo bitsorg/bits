@@ -127,6 +127,19 @@ class ReadDefaultsMissingTest(unittest.TestCase):
         self.assertEqual(meta.get("_missing_defaults"), ["release", "alice"])
         self.assertEqual(meta.get("_defaults_dirs"), {"o2": os.path.abspath(cfg)})
 
+    def test_a_defaults_file_without_its_separator_is_said(self):
+        import os
+        import shutil
+        import tempfile
+        from bits.recipes.defaults import read_defaults
+        cfg, said = tempfile.mkdtemp(), []
+        self.addCleanup(shutil.rmtree, cfg, True)
+        with open(os.path.join(cfg, "defaults-o2.sh"), "w") as fh:
+            fh.write("package: defaults-o2\nversion: v1\n")           # no ---
+        with self.assertRaises(SystemExit):
+            read_defaults(cfg, ["o2"], said.append, "x86_64-el9")
+        self.assertIn("no '---' front-matter terminator line", said[0])
+
 
 class ShadowedDefaultsRepoTest(unittest.TestCase):
     """A recipe taken from an earlier repo while a defaults-providing repo later

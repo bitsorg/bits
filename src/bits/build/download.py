@@ -750,12 +750,22 @@ def download(source, dest, work_dir, checksum=None, enforce_mode="off",
       debug("Archiving source file %s to remote store", filename)
       sync_helper.upload_source(real_file, url_checksum, filename)
     if dest is not None:
-      # no shell: the file is named by the URL's last segment
+      # Hardlink the immutable cached archive into SOURCEDIR rather than copy it:
+      # the bytes live on disk once, and a hardlink is an ordinary file to a
+      # confined build (which rejects a symlink reaching outside its mounts).
+      # Fall back to a copy across filesystems or if linking is refused. The file
+      # is named by the URL's last segment — no shell. See issue #160.
       try:
         os.makedirs(dest, exist_ok=True)
-        shutil.copy(real_file, dest)
+        staged = join(dest, basename(real_file))
+        try:
+          if exists(staged):
+            os.unlink(staged)
+          os.link(real_file, staged)
+        except OSError:
+          shutil.copy(real_file, dest)
       except OSError as exc:   # else the build fails later, at the extraction
-        raise OSError("Could not copy source %s to %s: %s" % (real_file, dest, exc)) from exc
+        raise OSError("Could not stage source %s to %s: %s" % (real_file, dest, exc)) from exc
   else:
     raise OSError("Unable to download source {} in to {}".format(source, download_dir))
   return real_file

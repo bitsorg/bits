@@ -107,6 +107,9 @@ fields as additive and key off ``schema_version``.
       "built_by":               str | None,       # user@host that compiled this hash; null unless built_from_source
       "symlinked_from":         str,              # already_installed by --symlink-packages-from: the
       "symlink_policy":         str,              # deployed package linked, and the policy; only then
+      "started_at":             ISO-8601,         # when its build or unpacking started; from_store
+                                                  # and built_from_source only
+      "jobs":                   int,              # its $JOBS; built_from_source only
       "completed_at":           ISO-8601
     }
 
@@ -186,6 +189,11 @@ from urllib.parse import quote
 def _now_iso() -> str:
   """Return the current UTC time as an ISO-8601 string."""
   return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _iso(t: float) -> str:
+  """*t* (seconds since the epoch) as an ISO-8601 UTC string."""
+  return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _builder_id() -> str:
@@ -667,6 +675,9 @@ class BuildManifest:
         # already_installed outcomes the real builder lives in another
         # build's manifest, so leave it null rather than claim it.
         "built_by":               _builder_id() if outcome == "built_from_source" else None,
+        **({"started_at": _iso(spec["_started_at"])}
+           if outcome != "already_installed" and spec.get("_started_at") else {}),
+        **({"jobs": spec["_jobs"]} if outcome == "built_from_source" and spec.get("_jobs") else {}),
         "completed_at":           _now_iso(),
         # Why a package was built here rather than reused (additive).
         **({"rebuilt_because": spec["reuse_note"]}

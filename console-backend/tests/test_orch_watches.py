@@ -12,8 +12,9 @@ from unittest.mock import patch
 
 import requests
 
-from console_backend.orch import approvals, db, events, nightlies as nl, jobs as sch, watches as w
+from console_backend.orch import approvals, db, events, nightlies as nl, jobs as sch, schedules, watches as w
 from test_orch_nightlies import Reader, _vars
+import job_fixture
 
 UTC = dt.timezone.utc
 REPO = "https://github.com/bitsorg/lcg.bits.git"
@@ -206,7 +207,7 @@ class _Watched(unittest.TestCase):
              "variants": ["gcc15::opt", "clang::opt"], "certify": True, "cvmfs": True,
              "watch": "%s@LCG_110;%s@master" % (REPO, ROOT)}
         p.update(more)
-        return sch.create(self.conn, sch.check(p, "LCG"), "alice")
+        return job_fixture.create(self.conn, p, "LCG", "alice")
 
     def step(self, now):
         return w.step(self.conn, self.reader, "main", UTC, now=now, every_s=120, get_head=self.get)
@@ -223,6 +224,23 @@ class WatchTest(_Watched):
         self.assertEqual(self.runs(), [])
         self.assertEqual({(h["branch"], h["sha"], h["built_sha"]) for h in w.heads(self.conn, 1)},
                          {("LCG_110", "a" * 40, "a" * 40), ("master", "b" * 40, "b" * 40)})
+
+    def test_each_ci_schedule_follows_its_own_branches(self):
+        s = self.schedule(watch="", variants=[])
+        ci = lambda w, on=True: {"kind": "ci", "days": 0, "time": "", "watch": w, "enabled": on}  # noqa: E731
+        with db.transaction(self.conn):
+            for x in (ci("%s@LCG_110" % REPO), ci("%s@master" % ROOT), ci("%s@other" % ROOT, False)):
+                schedules.add(self.conn, schedules.check(x), "alice", T0, job_id=s["id"])
+        lcg, root, off = (x["id"] for x in schedules.of_job(self.conn, s["id"]) if x["kind"] == "ci")
+        self.heads[(ROOT, "other")] = "d" * 40
+        self.step(T0)
+        self.heads[(ROOT, "master")] = "c" * 40
+        self.step(T0 + 3 * MIN)
+        self.assertEqual(self.step(T0 + 9 * MIN), 1)
+        self.assertEqual([(r["fired_by"], r["schedule_id"], json.loads(r["commits"])) for r in self.conn.execute(
+            "SELECT * FROM schedule_runs")], [("commit", root, {"%s@master" % ROOT: "c" * 40})])
+        self.assertEqual({r["schedule_id"] for r in self.conn.execute("SELECT * FROM schedule_watches")},
+                         {lcg, root})                               # the one that is off is not read
 
     def test_a_moved_head_builds_every_cell_once_it_held_still_and_certifies_nothing(self):
         self.schedule()
@@ -317,8 +335,7 @@ class WatchTest(_Watched):
     def test_a_paused_schedule_or_a_dropped_branch_forgets_its_heads(self):
         s = self.schedule()
         self.step(T0)
-        p = dict(name="dev3", package="ROOT", platforms=["x86_64-el9"], time="02:00", watch="%s@LCG_110" % REPO)
-        sch.update(self.conn, s["id"], sch.check(p, "LCG"), "alice", s["revision"])
+        job_fixture.change(self.conn, s["id"], "ci", "alice", watch="%s@LCG_110" % REPO)
         self.step(T0 + 3 * MIN)
         self.assertEqual([h["branch"] for h in w.heads(self.conn, s["id"])], ["LCG_110"])
         sch.set_enabled(self.conn, s["id"], False, "alice")
@@ -423,8 +440,7 @@ class PublishOnCommitTest(_Watched):
     def test_a_commit_to_a_publishing_schedule_only_builds(self):
         # N2: a push was published at once, under the standing approval.
         s = self.schedule(on_commit="build", publish=True, release_view=True, certify=False, cvmfs=False)
-        self.conn.execute("UPDATE jobs SET on_commit = 'publish' WHERE id = ?", (s["id"],))   # as stored before
-        approvals.grant_standing(self.conn, "schedule:%d" % s["id"], s["content_sha256"], ["lcg"], "alice",
+        approvals.grant_standing(self.conn, sch.subject(s["id"]), s["content_sha256"], ["lcg"], "alice",
                                  5, 30, {"id": "x"}, b"\1" * 16)
         self.step(T0)
         self.heads[(ROOT, "master")] = "c" * 40
@@ -433,37 +449,17 @@ class PublishOnCommitTest(_Watched):
         self.assertEqual(self.runs(), [("clang::opt", "commit", "queued"), ("gcc15::opt", "commit", "queued")])
         self.assertNotIn("PUBLISH_CVMFS", _vars(json.loads(self.conn.execute(
             "SELECT variables FROM build_queue").fetchone()["variables"])))
-        self.assertEqual(approvals.standing_in_force(self.conn, "schedule:%d" % s["id"],
+        self.assertEqual(approvals.standing_in_force(self.conn, sch.subject(s["id"]),
                                                      s["content_sha256"])["runs_left"], 5)
-
-    def test_a_schedule_that_published_on_a_commit_builds_after_the_migration(self):
-        s = self.schedule(on_commit="build", publish=True, certify=False, cvmfs=False)
-        self.step(T0)
-        self.heads[(ROOT, "master")] = "c" * 40
-        self.step(T0 + 3 * MIN)
-        self.step(T0 + 9 * MIN)                               # a commit run, queued
-        self.conn.execute("UPDATE jobs SET on_commit = 'publish' WHERE id = ?", (s["id"],))
-        self.conn.execute("UPDATE schedule_runs SET fired_by = 'publish', trigger = 'commit'")   # as fired before
-        for statement in db.MIGRATIONS[34]:                     # on jobs since migration 49
-            self.conn.execute(statement.replace("schedules", "jobs"))
-        self.assertEqual(sch.get(self.conn, s["id"])["on_commit"], "build")
-        self.assertEqual({r["state"] for r in self.conn.execute("SELECT state FROM build_queue")}, {"canceled"})
 
 
 class WatchListTest(unittest.TestCase):
-    def test_what_a_schedule_may_follow_and_its_hash(self):
-        p = {"name": "n", "package": "ROOT", "platforms": ["x86_64-el9"], "time": "02:00"}
-        plain = sch.check(p, "lcg")
-        self.assertEqual(plain["watch"], "")
-        s = sch.check(dict(p, watch="%s@master;%s@LCG_110" % (ROOT, REPO)), "lcg")
-        self.assertEqual(sch.watches(s), [(REPO, "LCG_110"), (ROOT, "master")])
-        self.assertEqual(sch.content_sha256(s), sch.content_sha256(plain))   # when, not what: no new approval
+    def test_what_a_ci_schedule_may_follow(self):
+        s = schedules.check({"kind": "ci", "watch": "%s@master;%s@LCG_110" % (ROOT, REPO)})
+        self.assertEqual(schedules.branches(s), [(REPO, "LCG_110"), (ROOT, "master")])
         for bad in (REPO, "http://x/y@main", "https://h.org:99999/x@main", "%s@a;%s@a" % (REPO, REPO), ";".join("%s@b%d" % (REPO, i) for i in range(9))):
             with self.assertRaises(sch.Invalid, msg=bad):
-                sch.check(dict(p, watch=bad), "lcg")
-        self.assertEqual((s["on_commit"], plain["on_commit"]), ("build", ""))   # as before on_commit
-        off = sch.check(dict(p, watch="%s@master" % ROOT, on_commit=""), "lcg")
-        self.assertEqual(sch.watches(off), [])                                  # followed, not built
+                schedules.check({"kind": "ci", "watch": bad})
 
 
 if __name__ == "__main__":

@@ -283,11 +283,11 @@ def _read_defaults_chain(config_dir, defaults, error, architecture):
       defaults_dirs[xdefaults] = os.path.dirname(os.path.abspath(x_defaults))
     if x_defaults is not None and exists(x_defaults):
       err, x_meta, x_body = parse_recipe(get_recipe_reader(x_defaults))
-      if x_body.strip() != "":
-        defaults_body += "\n" + x_body.strip()
-      if err:
+      if err:                                    # before its body: a recipe without --- has none
         error(err)
         sys.exit(1)
+      if x_body.strip() != "":
+        defaults_body += "\n" + x_body.strip()
 
       # Collect append_arch value before merging (merge_dicts would flatten it
       # into a single scalar and we need the ordered per-default list).

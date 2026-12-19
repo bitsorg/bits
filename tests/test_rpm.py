@@ -186,6 +186,100 @@ class RpmTest(unittest.TestCase):
          mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"):
       rpm.bits_rpm(self.args(), argparse.ArgumentParser())
 
+  def test_a_dependency_from_the_store(self):
+    tarball = os.path.join(self.work_dir, "zlib-1.0-1.%s.tar.gz" % ARCH)
+    subprocess.run(["tar", "-czf", tarball, "-C", self.work_dir, ARCH + "/zlib"], check=True)
+    shutil.rmtree(os.path.join(self.work_dir, ARCH, "zlib"))
+    staged = []
+
+    def build(root, meta, prefix, out):
+      top = tempfile.mkdtemp(dir=self.work_dir)
+      rpm.stage(root, meta, prefix, top)
+      staged.append((root, top))
+      return meta["package"]["name"] + ".rpm"
+    with mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"), \
+         mock.patch("bits.cvmfs.publish.fetch_store_tarball", return_value=tarball) as fetch, \
+         mock.patch.object(rpm, "build", side_effect=build), \
+         contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+      rpm.bits_rpm(self.args(rpmRemoteStore="https://a.example/store,https://b.example/store"),
+                   argparse.ArgumentParser())
+    spec, stores, arch = fetch.call_args[0][:3]
+    self.assertEqual(spec, {"package": "zlib", "version": "1.0", "revision": "1", "hash": "z" * 40})
+    self.assertEqual(stores, ["https://a.example/store", "https://b.example/store"])
+    self.assertEqual(arch, ARCH)
+    (hello_root, _), (zlib_root, zlib_top) = staged
+    self.assertEqual(hello_root, self.root)
+    self.assertTrue(zlib_root.endswith(os.path.join(ARCH, "zlib", "1.0-1")))
+    self.assertFalse(os.path.exists(zlib_root))
+    self.assertFalse(os.path.exists(os.path.join(self.work_dir, ARCH, "zlib")))
+    with open(os.path.join(zlib_top, "root", "opt", "bits", "zlib", "1.0-" + "z" * 12, ARCH,
+                           "etc", "profile.d", "init.sh")) as f:
+      self.assertIn('export zlib_ROOT="/opt/bits/zlib/1.0-zzzzzzzzzzzz/x86_64-el9"', f.read())
+
+  def test_a_dependency_in_no_store(self):
+    shutil.rmtree(os.path.join(self.work_dir, ARCH, "zlib"))
+    with self.assertRaisesRegex(BitsError, r"zlib 1.0-1 is not installed in .* and no store "
+                                           r"\(https://a.example/store\) has it"), \
+         mock.patch("shutil.which", return_value="/usr/bin/rpmbuild"), \
+         mock.patch("bits.cvmfs.publish.fetch_store_tarball", return_value=None), \
+         contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+      rpm.bits_rpm(self.args(rpmRemoteStore="https://a.example/store"), argparse.ArgumentParser())
+
+  def published_zlib(self, prefix):
+    repo = os.path.join(self.work_dir, "repo")
+    os.makedirs(repo)
+    zlib = os.path.join(repo, "%s-1.0-1.x86_64.rpm" % rpm.rpm_name(self.zlib))
+    open(zlib, "w").close()
+    return repo, zlib, mock.patch.object(rpm, "prefix_of", return_value=prefix)
+
+  def test_an_rpm_already_in_the_repository_is_not_made_again(self):
+    repo, zlib, prefix_of = self.published_zlib("/opt/bits")
+    with prefix_of, mock.patch("shutil.which", return_value="/usr/bin/tool"), \
+         mock.patch.object(rpm, "fingerprints", return_value={"F"}), \
+         mock.patch.object(rpm, "build", side_effect=lambda r, m, p, o: m["package"]["name"]) as build, \
+         mock.patch.object(rpm, "run") as run, \
+         mock.patch.object(rpm, "publish") as publish, \
+         contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+      rpm.bits_rpm(self.args(rpmRepo=repo), argparse.ArgumentParser())
+      self.assertEqual([c[0][1]["package"]["name"] for c in build.call_args_list], ["hello"])
+      self.assertEqual(publish.call_args[0][:2], (["hello"], repo))
+      open(os.path.join(repo, "RPM-GPG-KEY-bits"), "w").close()
+      rpm.bits_rpm(self.args(rpmRepo=repo, rpmSignKey="F"), argparse.ArgumentParser())
+      self.assertEqual(run.call_args[0][0][-1], "hello")
+      open(os.path.join(repo, "%s-1.0-1.x86_64.rpm" % rpm.rpm_name(self.hello)), "w").close()
+      build.reset_mock()
+      run.reset_mock()
+      rpm.bits_rpm(self.args(rpmRepo=repo, rpmSignKey="F"), argparse.ArgumentParser())
+      build.assert_not_called()
+      run.assert_not_called()
+      self.assertEqual(publish.call_args[0][:2], ([], repo))
+    self.assertTrue(os.path.exists(zlib))
+
+  def test_an_rpm_in_the_repository_with_another_prefix_stops_it_before_building(self):
+    repo, _, prefix_of = self.published_zlib("/opt/other")
+    with prefix_of, mock.patch("shutil.which", return_value="/usr/bin/tool"), \
+         mock.patch.object(rpm, "build") as build, \
+         self.assertRaisesRegex(BitsError, "zlib-.* is already in .*, with the prefix /opt/other"), \
+         contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+      rpm.bits_rpm(self.args(rpmRepo=repo), argparse.ArgumentParser())
+    build.assert_not_called()
+
+  def test_a_dependency_already_in_the_repository_is_not_fetched(self):
+    shutil.rmtree(os.path.join(self.work_dir, ARCH, "zlib"))
+    repo, zlib, prefix_of = self.published_zlib("/opt/bits")
+    with prefix_of, mock.patch("shutil.which", return_value="/usr/bin/tool"), \
+         mock.patch("bits.cvmfs.publish.fetch_store_tarball") as fetch, \
+         mock.patch.object(rpm, "build", side_effect=lambda r, m, p, o: m["package"]["name"]) as build, \
+         mock.patch.object(rpm, "rpmbuild", return_value="view.rpm") as view, \
+         mock.patch.object(rpm, "publish") as publish, \
+         contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+      rpm.bits_rpm(self.args(rpmRepo=repo, rpmRemoteStore="https://a.example/store", rpmView="v"),
+                   argparse.ArgumentParser())
+    fetch.assert_not_called()
+    self.assertEqual([c[0][1]["package"]["name"] for c in build.call_args_list], ["hello"])
+    self.assertEqual(publish.call_args[0][:2], (["hello", "view.rpm"], repo))
+    self.assertIn("Requires: " + rpm.rpm_name(self.zlib), view.call_args[0][0])
+
   @unittest.skipUnless(shutil.which("rpmbuild"), "needs rpmbuild")
   def test_rpmbuild(self):
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):

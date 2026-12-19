@@ -34,6 +34,7 @@ STAGES = {
     "compile": "Compiling",
     "install": "Installing",
     "unpack": "Unpacking cached archive",
+    "tested": "Tested (bits build --retest)",
     "post-install": "Installing",
     "relocate-config": "Installing",
     "package": "Installing",

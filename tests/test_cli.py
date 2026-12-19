@@ -24,7 +24,8 @@ class DispatchTest(unittest.TestCase):
       _, parser = cli.parse_args()
     choices = set(next(a for a in parser._actions
                        if isinstance(a, argparse._SubParsersAction)).choices)
-    here = {"architecture", "version", "build", "clean", "init"}     # main() and build_main()
+    # main() and build_main(); test is bits build --retest (args.SHORTHANDS), listed for --help
+    here = {"architecture", "version", "build", "clean", "init", "test"}
     self.assertEqual(choices, set(cli.COMMANDS) | here)
     self.assertFalse(set(cli.COMMANDS) & here)
 

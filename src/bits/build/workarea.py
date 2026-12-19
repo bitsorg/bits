@@ -1048,7 +1048,12 @@ def checkout_sources(spec, work_dir, reference_sources, containerised_build,
     # archive from a previous recipe revision sharing the version directory is
     # ignored rather than aborting the build.
     _expected_archives = {parse_entry(s)[0].rsplit("/", 1)[-1] for s in active_sources}
-    _extract_source_archives(source_dir, expected_names=_expected_archives)
+    # Opt-out: with `auto_extract: false` (recipe header or active defaults) bits
+    # stages the archive(s) in $SOURCEDIR for the recipe to unpack and writes no
+    # sentinel. Pair with `auto_patch: false` if the recipe has patches, else
+    # patching the un-extracted tree fails. Default (absent) is True: unchanged. #160
+    if spec.get("auto_extract", True):
+      _extract_source_archives(source_dir, expected_names=_expected_archives)
     _apply_patches(spec, source_dir)
   elif not spec.get("source"):
     # There are no sources (neither tarball URLs nor a git repo), so just

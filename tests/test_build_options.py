@@ -189,6 +189,19 @@ class TestResolveRunOptions(unittest.TestCase):
                         sandboxNetwork="on")
     self.assertEqual((args.runTests, args.sandboxNetwork), (False, "on"))
 
+  def test_retest_runs_the_tests(self):
+    self.assertIs(self.resolve({"run_tests": "no"}, retest=True).runTests, True)
+
+  def test_test_packages_turn_tests_on_for_only_those(self):
+    args = self.resolve({"run_tests": "no"}, testPackages=" Gaudi, DaVinci ,")
+    self.assertEqual((args.runTests, args.testPackages), (True, frozenset({"Gaudi", "DaVinci"})))
+    args = self.resolve({"run_tests": "no"}, testPackages=" , ")   # names none: as not given
+    self.assertEqual((args.runTests, args.testPackages), (False, None))
+    self.assertIsNone(self.resolve().testPackages)
+    args = self.resolve(testPackages="Gaudi")
+    build_options.resolve_run_options(args, {"system": {}})       # resolved twice: the same
+    self.assertEqual(args.testPackages, frozenset({"Gaudi"}))
+
   def test_each_run_has_its_own_test_id(self):
     self.assertRegex(self.resolve().testRunId, r"^\d+-\d+$")
 
@@ -909,9 +922,10 @@ class TestFindDevelPackages(InDirectory):
     self.assertEqual(self.find(["zlib", "ROOT"], forceTracked=True), set())
 
   def test_a_directory_with_the_wrong_case_stops_the_build(self):
-    os.mkdir("root")
-    with self.assertRaises(SystemExit):
-      self.find(["zlib", "ROOT"])
+    os.mkdir("gcc-toolchain")
+    with self.assertRaises(SystemExit), mock.patch("bits.log.error") as error:
+      build.find_devel_packages(Namespace(forceTracked=False, noDevel=[]), ["zlib", "GCC-Toolchain"])
+    self.assertIn("rename gcc-toolchain (the package is GCC-Toolchain)", error.call_args[0][1])
 
 
 class TestAnnounceBuildOrder(unittest.TestCase):

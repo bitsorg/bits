@@ -40,13 +40,14 @@ GOOD = {"PACKAGE": "ROOT", "VERSION": "6.32.02", "PLATFORM": "x86_64-el9", "RUNN
         "BITS_EXTRA_REPOS": "https://github.com/bitsorg/a.bits.git@main;https://gitlab.cern.ch/x/b@v1",
         "CVMFS_INSTALL_DIR": "el9-x86_64", "CERTIFY_MANIFEST": "/build/sw/MANIFESTS/m.json",
         "NIGHTLY_SUFFIX": " [nightly]", "PREPUB_URL_OVERRIDE": "https://prepub.cern.ch:8443/api",
-        "PREPUB_PUBLISH_PATH": "ingest-batch", "PREPUB_PREPARE_FANOUT": "4"}
+        "PREPUB_PUBLISH_PATH": "ingest-batch", "PREPUB_PREPARE_FANOUT": "4", "BITS_REF_TAGS": "release"}
 # ... and some it may not: another host, a git transport helper, a way out of the tree.
 BAD = (("BITS_EXTRA_REPOS", "https://evil.example/x.git@main"),
        ("BITS_EXTRA_REPOS", "ext::sh -c id@main"), ("BITS_PRIMARY_RECIPES", "file:///etc"),
        ("PREPUB_URL_OVERRIDE", "https://x/$(id)"), ("CVMFS_INSTALL_DIR", "../../atlas"),
        ("CVMFS_INSTALL_DIR", "el9/../../x"), ("PACKAGE", "ROOT;id"), ("VERSION", "1 2"),
        ("DEFAULTS", "release;x"), ("PUBLISH_CVMFS", "yes"), ("PREPUB_PUBLISH_PATH", "elsewhere"),
+       ("BITS_REF_TAGS", "release,x"),
        ("PREPUB_PREPARE_FANOUT", "0"), ("NIGHTLY_SUFFIX", "$(id)"), ("CVMFS_INSTALL_DIR", "/abs"),
        ("CVMFS_INSTALL_DIR", "-x"), ("BITS_EXTRA_REPOS", "https://github.com/a/b@-x"),
        ("BITS_EXTRA_REPOS", "https://github.com/a/b@main;;"))

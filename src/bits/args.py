@@ -182,6 +182,12 @@ DEPRECATED_ALIASES = {
 }
 
 
+# Commands that are another's with options: name -> its tokens (listed in --help).
+SHORTHANDS = {
+    "test": ["build", "--retest"],
+}
+
+
 def _apply_deprecated_aliases(rest):
   """Rewrite a leading deprecated subcommand alias in *rest* to its replacement
   tokens, warning once. Only the subcommand slot (the first non-flag token) is
@@ -326,6 +332,8 @@ def parse_args():
   add_rpm_arguments(subparsers, ctx)
   add_certify_arguments(subparsers, ctx)
   add_sign_arguments(subparsers, ctx)
+  subparsers.add_parser("test", help="test packages: bits build --retest (--run-tests implied), "
+                        "with bits build's options", add_help=False)   # never parsed: SHORTHANDS
 
   # `gc` and `store-stats` moved into the `store` group: they are now
   # `bits store gc` / `bits store stats`, handled by bits.store.command.
@@ -388,6 +396,8 @@ def parse_args():
   # subcommand and must not flip this guard — matching on set(rest) did.
   # It is also the one token moved first (a value before it naming a subcommand fails).
   _sub_at = next((i for i, x in enumerate(rest) if x in subparsers.choices), None)
+  if _sub_at is not None and rest[_sub_at] in SHORTHANDS:   # bits test: build --retest
+    rest = rest[:_sub_at] + SHORTHANDS[rest[_sub_at]] + rest[_sub_at + 1:]
   _subcommand = rest[_sub_at] if _sub_at is not None else None
   _own_dry_run = _subcommand in ("prune", "compliance")
   def option_order(item):

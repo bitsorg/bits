@@ -75,7 +75,8 @@ COVERED = (
 # initdotsh.py names its parameter work_dir; the init.sh it writes is unchanged.
 # relocate-me.sh skips a link listed in .bits-relocate, as publish does: tarballs are unchanged.
 # build_template.sh braces ${PKGHASH} in a grep pattern (ShellCheck SC1087): the same string, unchanged.
-COVERED_SHA256 = "13795965b9e0ecd625e60c9a5dd8f1ea0d44d1f599f0f99a6a919f9541843088"
+# build_template.sh ends a BITS_TEST_ONLY=1 build (bits build --retest) after its recipe: other builds are unchanged.
+COVERED_SHA256 = "850ce8ce6e72e851229684aec75a7792f09bea71206cd613a8e11fb5a7a99302"
 
 
 def covered_sha256(root=None):

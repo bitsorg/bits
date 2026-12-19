@@ -124,6 +124,15 @@ class TestManifestInit(unittest.TestCase):
                           target="x", cvmfs_templates=tm)
         self.assertEqual(self._load(m)["cvmfs_templates"], tm)
 
+    def test_start_and_jobs_recorded_for_what_this_run_built_or_unpacked(self):
+        m = _make_manifest(self.tmp)
+        for outcome in ("built_from_source", "from_store", "already_installed"):
+            m.add_package(dict(_make_spec(pkg=outcome), _started_at=1796550000.0, _jobs=8), outcome)
+        entries = {e["package"]: e for e in m.packages()}
+        self.assertEqual([(entries[o].get("started_at"), entries[o].get("jobs"))
+                          for o in ("built_from_source", "from_store", "already_installed")],
+                         [("2026-12-06T09:40:00Z", 8), ("2026-12-06T09:40:00Z", None), (None, None)])
+
     def test_view_rules_recorded_only_when_set(self):
         m = _make_manifest(self.tmp)
         spec = {"package": "ROOT", "version": "6", "revision": "1", "hash": "h",

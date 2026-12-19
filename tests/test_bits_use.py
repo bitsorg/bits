@@ -104,6 +104,12 @@ class BitsUseTest(unittest.TestCase):
             ["build", "--architecture", "A", "--defaults", "D",
              "--docker", "--reuse-from", "cvmfs::relaxed", "xrootd"])
 
+    def test_bits_test_takes_build_s_options(self):
+        self._profile()
+        self.assertEqual(U.rewrite_argv(["-d", "test", "xrootd"], self.p),
+                         ["-d", "test", "--architecture", "A", "--defaults", "D",
+                          "--docker", "--reuse-from", "cvmfs::relaxed", "xrootd"])
+
     def test_rewrite_skips_top_flags(self):
         self._profile()
         out = U.rewrite_argv(["-d", "build", "xrootd"], self.p)

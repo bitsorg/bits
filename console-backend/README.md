@@ -122,9 +122,13 @@ carries its `progress` (`/ops/builds?progress=1`; packages `started` of `total`,
 `package` started, `ended` once bits is done, and `at`, when its job last reported), from
 the metrics its job pushes with `--monitor` (`BITS_METRICS_URL`; none when that is off or
 does not answer). `GET
-/ops/builds/{pipeline}/jobs/{job}/log?file=trace|bits-build.log|bits-publish.log&bytes=`
+/ops/builds/{pipeline}/jobs/{job}/log?file=trace|bits-build.log|bits-publish.log|bits-tests.log&bytes=`
 gives the end (1 MiB, at most 4 MiB) of one of its jobs' log or bits logs, cleaned and
-redacted, to the build's community's admins and developers; GitLab must still have the job.
+redacted, to the build's community's admins and developers (and a read token, for
+agents); GitLab must still have the job. `bits-tests.log` is a test-stage build's tests'
+output (failed packages first); the build's `phases.tests` names the failed packages and
+tests, and its failures (`/ops/failures`, source `tests`) carry each one's first error:
+one per package the job log's tests' gate failed (its last line), from that package's section.
 `GET /ops/cvmfs-status` serves, to anyone signed in, what is on CVMFS: the worker's
 cvmfs-status.json as it last wrote it. `GET /ops/monitoring?community=` serves the
 Monitoring tab's snapshot, which bits-console's push-agent writes beside VictoriaMetrics every minute (`BITS_MONITORING_SNAPSHOT`, a path;
@@ -164,8 +168,14 @@ gave are kept. A build whose host or architecture is not among them waits an hou
 the hour again), then is refused. A build pinned to
 a host (`BITS_RUNNER_TAG=bits-host-<name>`) waits for it; one routed by
 architecture (`bits-build-<arch>`) takes the first free host of that arch and is
-pinned to it. A host is busy while a build pipeline runs on it, the queue's or
-not, and takes nothing while GitLab does not see its runner online (switched off,
+pinned to it, unless it prefers a host of that arch (`prefer_host`, migration 54: a
+pipeline step, the host of the step before it on that cell whose build finished last,
+for the packages left in its work directory). Such a build waits for that host while
+it is online, however busy (other builds leave it to it), and once the host has been
+offline, paused or gone for an hour it takes any; its reason says what it waits for,
+and `GET /ops/queue` shows `prefer_host`. A step after one *published* waits for
+that build to end on the host. A host is busy while a build pipeline runs on it,
+the queue's or not, and takes nothing while GitLab does not see its runner online (switched off,
 asleep, paused: `GET /projects/:id/runners`, which needs the worker's token to be
 a Maintainer's; without it every host counts as online): its builds wait in the
 queue, as long as it takes, not in GitLab, which drops a job no runner can take
@@ -280,8 +290,9 @@ after approval, and its signs are counted atomically (one per architecture, at
 most 16); pending ones wait in memory for their passkey, 10 minutes. Without the
 database, they stay in memory as before. A **standing approval**
 (`POST /approvals/standing/request` then `/approve`, with a passkey) lets a
-schedule's builds be certified without a person each time: bound to the
-schedule file's sha256 and its groups, for 1-100 runs or up to 30 days. `GET
+job's builds be certified (and published) without a person each time: bound to the
+job's content sha256 (`job:<id>`; or a schedule file's, which the GitLab fan-out
+still runs) and its groups, for 1-100 runs or up to 30 days. `GET
 /approvals` lists the approvals of the caller's communities, and `POST
 /approvals/{id}/revoke` (by its approver, an admin of all its groups, or an
 overall admin; no passkey) ends one at once. Every grant, use and revocation is an event. With `BITS_ORCH_BACKUP_DIR`
@@ -404,6 +415,12 @@ worker signs only while it is in step (checked within
 `BITS_ORCH_SIGN_OUTSIDE_MINUTES`, 10); `python -m
 console_backend.orch.outside recover --by <you> --mirror <bits-manifests checkout>`, with
 the worker stopped, brings a restored database up to the outside copy's events.
+The worker does that itself at start for a gap of at most `BITS_ORCH_AUTO_RECOVER`
+events (20; 0 = never), what a power cut loses, when they are all its own
+observations (`outside.UNATTENDED`: pipeline.seen, worker.*), with no cause, none a
+pipeline.seen of a pipeline the database has, and no alarm is pending; with the same
+checks. No recovered event is larger than the database writes (64 KB). Anything else (approvals, the set, signatures, a
+person's action) waits for a person, as the outside copy's token could forge it.
 A worker that starts and finds the copy no longer ahead (the copy fixed, or
 `BITS_ORCH_AUDIT_URL` pointed at the right one) clears that mark and records again;
 one ahead on another chain keeps it (the alarm says so), as does no copy set.
@@ -498,36 +515,73 @@ another), a token for `*` every community and the chat's records, as an overall 
 Everything else answers 403; the console's other routes do not take it, and it is never
 sent to GitLab.
 
-**Nightly schedules** (jobs, `orch/jobs.py`, ADR bits 0007): a schedule builds
+**Jobs and their schedules** (`orch/jobs.py`, ADR bits 0007): a job builds
 one package at one version, with one defaults chain and recipe repositories, on
-several platforms, on given weekdays at a time of the bits instance's time zone
-(site `console.time_zone`; UTC, at CERN Europe/Zurich). Its `variants` (ADR bits
+several platforms; its nightly schedules at given weekdays and a time of the bits
+instance's time zone (site `console.time_zone`; UTC, at CERN Europe/Zurich). Its `variants` (ADR bits
 0009) are defaults chains put before its own: a night builds every cell of
 platforms × variants (`gcc15::opt` with `dev3` builds `gcc15::opt::dev3`), at
 most 64, and a run is one cell's (`schedule_runs.variant`; migration 22). A time skipped in spring
 runs at the first minute after it, one repeated in autumn once. Its
 `content_sha256` covers what is built and where it goes, not when or whether, so
-a standing approval bound to `schedule:<id>@<sha256>` outlives a new time but not
-a new platform or variant (a schedule without variants keeps the hash it had). `GET /ops/schedules?community=` lists them, with their next run,
+a standing approval bound to `job:<id>@<sha256>` outlives a new time but not
+a new platform or variant (a job without variants keeps the hash it had). `GET /ops/jobs?community=` lists them, with their schedules,
 to any signed-in user (the approval in force to admins); a community's admins
 create, change (`PUT` with the `revision` it changes; 409 when another change came
 first), pause, resume and delete them, each change an event with before and after.
-A new schedule's community directory is the console project's `communities/<dir>`
+A new job's community directory is the console project's `communities/<dir>`
 of that name in any case (refused when there is none, or two that differ only in
 case: admins go by the lowercase name).
+When a job runs are its schedules (`orch/schedules.py`, migration 50): nightly
+(days, time), CI (the branches it follows) and publish (days, time), any number of
+each, every one firing on its own and named on the runs it fired
+(`schedule_runs.schedule_id`); `enabled` pauses the job as a whole. A workflow's
+(chain's) times and the branches it follows are schedules too (migration 51), each
+with its mode and who set it. Their branches are
+read with the jobs' (`watches.read`), so a branch that cannot be read is said by both steps.
+A workflow's steps build its own jobs (migration 52), each copied from a community's
+job (`jobs.copy_into`, at creation or later) and not the community's (not on its pages,
+not fired by its schedules); a copy needs its own standing approval to publish. When the
+job it was copied from changes, `jobs.template` says what differs: take it or keep its own.
+`/ops/jobs` shows and changes a community's jobs with their schedules one by one (a
+schedule's change keeps the fields it leaves out, so turning it off sends `enabled` alone;
+the API before jobs, `/ops/schedules`, is gone).
+A job's events, standing approval and queued builds are about `job:<id>`; an
+approval signed before jobs, as `schedule:<id>`, counts for the same job until it expires.
+A workflow's jobs and schedules are under `/ops/chains/{id}/jobs` and `/schedules` (its
+time and followed branches, each with its stage (the API's `mode`); its runs start as whoever set it last),
+for whoever changes the workflow, who also approves its jobs; a step names its job as `job`
+(migration 53). The copy that adds a second community's job sets its schedules to the
+copier (`chain.schedules_set_by`).
+An admin of a community reads the workflows that build its jobs (`/ops/chains?community=`)
+and makes, changes, runs and approves those whose jobs are all its community's
+(`may_change`); a workflow of several communities' jobs is an overall admin's to change.
+A step's cell builds after the cell it builds on in the steps it names: the same cell,
+or the one on its platform with its variant's compiler and build type (`chains.under`:
+`lhcb::gcc14::opt` after `gcc14::opt`); a check refuses a cell with none, or several
+and not the same cell. A retry of a cell retries the cells in its lane. A step's build
+prefers the host the step before it built on (the build queue's `prefer_host`), a
+retry too; a run's rows show `host` and `prefer_host`. A step's cells are queued longest
+column first (the most steps still to run on that platform and lane), so the hosts take them first.
+`/ops/chains/{id}/activity?since=&until=` (ms; the last day by default, at most 7 days) is what
+ran on the workflow's hosts (those of its platforms' architectures and those it built on, with the
+queue's busy, offline and paused; gone: no longer a build host), for
+whoever reads it: each build's span from its job's start, its own named by run, step and cell,
+another's by package and community only to an overall admin; a build still running is drawn
+from its dispatch, as the queue counts its host busy (migration 58 indexes the builds by when recorded).
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the
 console's `config/platforms.yaml`, `config/monitoring.yaml` and the community's
 `ui-config.yaml`, and one `schedule_runs` row each. Its defaults are the
-schedule's with the community's `defaults_overlay` last, as the console's Build
+job's with the community's `defaults_overlay` last, as the console's Build
 dialog sends them, and go as `DEFAULTS` too, with which the build job resolves its
 CVMFS target; `--defaults` in the extra arguments is refused. Its `publish_path`
 (`ingest`, `staged`) and `direct_s3` (`true`, `false`) go as `PREPUB_PUBLISH_PATH`
 and `PREPUB_DIRECT_S3`; empty, the build job's defaults apply (ingest, and the
 community's `direct_s3_default`; migration 25). Its `replace_on_conflict`
 (`true`, `false`) goes as `PREPUB_REPLACE_ON_CONFLICT`, which lets this
-schedule's publishes replace a package another build put at the same path with a
+job's publishes replace a package another build put at the same path with a
 different hash — what a rotating nightly layout needs, its `{day}` path being
 rebuilt every week; empty leaves the community's `replace_on_conflict`
 (migration 40). It counts in `content_sha256` only when set, so existing
@@ -537,17 +591,17 @@ nightly layout's `{day}` is the night's whenever the queue starts it; it wins ov
 a `day:` in the defaults. A night missed while the
 worker was down fires on its return within 6 hours, older ones are `not_run`; a
 platform whose previous night still waits or builds `skipped`. A certifying
-schedule's builds certify as the approver of its standing approval in force (its
+job's builds certify as the approver of its standing approval in force (its
 pipeline's pre-approval takes one run when it starts); without one they build and
 certify nothing ("built, not certified: no standing approval").
-`/approvals/standing/request` takes `schedule:<id>` with the schedule's
+`/approvals/standing/request` takes `job:<id>` (`schedule:<id>` from older clients) with the job's
 `content_sha256` and `certify_groups` as they are now. The `nightly_results` step
 keeps each run up to date from its queued build and pipeline: `running`, `passed`,
 `failed` (where: the failed job's package and job), `not_run` (canceled, refused,
 or no free build host 12 hours after it fired: then taken out of the queue); a
 failed run's pipeline is looked at again for 3 days (a retry in GitLab).
-`GET /ops/nightlies?community=&nights=` is the matrix (a row per schedule, with its
-cells; a cell per platform (and variant) and night, its latest attempt; to whom `/ops/builds` shows builds);
+`GET /ops/nightlies?community=&nights=` is the matrix (a row per job, `job` with its
+cells and its schedules' kinds; a cell per platform (and variant) and night, its latest attempt; to whom `/ops/builds` shows builds);
 **Commit CI** (`orch/watches.py`, ADR bits 0009; migration 23): a schedule may
 follow branches (`watch`, `url@branch;…`, at most 8; not in its content hash: it
 says when, not what). Every `BITS_ORCH_WATCH_S` (120 s, at least 30) the worker's
@@ -556,47 +610,40 @@ says when, not what). Every `BITS_ORCH_WATCH_S` (120 s, at least 30) the worker'
 repositories on public addresses, no redirects, no credentials, 64 KiB and 15 s
 at most an answer). A branch first seen, or seen again after it was gone, is not
 built. Once a head has moved and every moved head has held still for 5 minutes
-(or the first has waited 30), and none of the schedule's commit runs is queued or
+(or the first has waited 30), and none of the job's commit runs is queued or
 running, it fires a commit run of every cell (`fired_by` `commit`, `commits` the
 heads when it fired, JSON; each build reads its branches when it starts): nothing
 is cancelled, and commits seen meanwhile are built together. Nightlies and commit
 runs do not hold each other. A commit run certifies nothing and publishes nothing
-to CVMFS. `GET /ops/schedules` shows the heads as `watching`; the matrix keeps
-commit runs out of the nightly cells and gives a schedule's latest 10 fires (of 30
+to CVMFS. `GET /ops/jobs` shows a CI schedule's heads as `watching`; the matrix keeps
+commit runs out of the nightly cells and gives a job's latest 10 fires (of 30
 days) as `commits` rows.
-`POST /ops/schedules/{id}/run {platforms?, cells?}`, by its community's admins, is
+`POST /ops/jobs/{id}/run {platforms?, cells?}`, by its community's admins, is
 Run now (every cell) or Run again (the cells of some platforms, or some cells by
 their matrix name, `<platform> <variant>`), today's night, each cell's next attempt.
 
-**A schedule's scenarios** (migration 26): `nightly` (on by default) fires at its
-`days` and `time`; `on_commit` says what a change of its followed branches does:
-`""` nothing, `build` a commit run (as above; a schedule stored before keeps
-`build` when it follows branches, and a client that sends no `on_commit` gets
-`build` with a `watch` list). `on_commit` `publish` is refused: a commit never
-triggers a publish (migration 35 turned those schedules' commits into commit
-runs, and canceled their commit-fired publishing builds still queued). `publish` turns on
-**publishing to the final destination**: a publishing run (`fired_by` `publish`,
-`trigger` `time` or `manual`) builds the night's cells with `--day=`, so
+**Publishing to the final destination** (`publish`, migration 26): a job's publish
+schedule fires a publishing run (`fired_by` `publish`, `trigger` `time` or `manual`)
+that builds the night's cells with `--day=`, so
 a template's `{day}` is left out and the builds go where a Production build of the
 console goes, with `PUBLISH_CVMFS`, `CVMFS_RELEASE_VIEW` when `release_view` (as a
 night that publishes, `cvmfs`, does), and `NIGHTLY_SUFFIX` ` [publish]`. It fires at
-its own `publish_days` and `publish_time` (`last_published_ms`; 0 days: none),
-and by `POST /ops/schedules/{id}/run {publish: true}` (Publish now). It publishes
-only under the schedule's standing approval in force when it fires, for its
+its schedule's days and time, and by `POST /ops/jobs/{id}/run {publish: true}`
+(Publish now). A commit never publishes (migration 35 turned the commits of the
+schedules that did into commit runs). It publishes
+only under the job's standing approval in force when it fires, for its
 `certify_groups`, with a run left for each build: one that only publishes takes it
 then (not given back if it is canceled), one that also certifies when it starts.
 That is decided when it fires: revoking the approval before its builds start does not
 stop them publishing, and they build what the followed branches (`@ref`, the recipe
 repositories) hold then, which the approval covers as branch heads, not as commits.
 Else it builds only ("built, not published: no standing approval", or "... has N
-runs left"); `/approvals/standing/request` takes a schedule that certifies
-or publishes. A `PUT` without these fields keeps them as they are. At least one of `nightly`,
-`on_commit` and `publish` is on. `publish` and
-`release_view` enter `content_sha256` only when set, so
-older schedules keep their hash and turning publishing on needs a new approval.
-Nights, commit runs and publishing runs do not hold each other; `GET
-/ops/schedules` gives `next_publish_ms`, the approval in force to admins of a
-publishing schedule too, and the matrix a schedule's latest publishing runs as
+runs left"); `/approvals/standing/request` takes a job that certifies
+or publishes. `publish` and `release_view` enter `content_sha256` only when set, so
+older jobs keep their hash and turning publishing on needs a new approval.
+Nights, commit runs and publishing runs do not hold each other; `GET /ops/jobs`
+gives each publish schedule's `next_run_ms`, the approval in force to admins of a
+publishing job too, and the matrix a job's latest publishing runs as
 `publishes` rows (with their `trigger`).
 
 **Triage** (`orch/vuln_triage.py`): a community admin's rule says a
