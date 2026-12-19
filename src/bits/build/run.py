@@ -1994,7 +1994,7 @@ def resolve_packages(args, packages, specs, raw_architecture, overrides, taps, p
 def prepare_specs(args, cfg, defaults_meta, specs, system_packages, own_packages, _satisfied_reqs,
                   _system_info):
   """Finish the specs once the package list is known: record the system packages in
-  the manifest, drop disabled packages from every requires, set auto_patch, and give
+  the manifest, drop disabled packages from every requires, set auto_patch and auto_extract, and give
   own-hash packages the container fingerprint and their architecture. Says which
   packages come from the system and which are built instead."""
   # Resolve the effective auto-patch flag for every package. Default behaviour is
@@ -2005,6 +2005,9 @@ def prepare_specs(args, cfg, defaults_meta, specs, system_packages, own_packages
   # $SOURCEDIR and exports $PATCH0..$PATCH_COUNT, but the recipe applies them.
   _global_auto_patch = (bool(cfg.auto_patch)
                         and bool(defaults_meta.get("auto_patch", True)))
+  # `auto_extract: false` in the active defaults, as in a recipe's header, leaves
+  # every package's archives for its recipe to unpack (workarea).
+  _global_auto_extract = bool(defaults_meta.get("auto_extract", True))
 
   # The system-provided dependencies are about to leave the specs' requires;
   # the manifest keeps them for the SBOM dependency graph.
@@ -2023,6 +2026,7 @@ def prepare_specs(args, cfg, defaults_meta, specs, system_packages, own_packages
     x["build_requires"] = [r for r in x["build_requires"] if r not in args.disable]
     x["runtime_requires"] = [r for r in x["runtime_requires"] if r not in args.disable]
     x["auto_patch"] = _global_auto_patch and bool(x.get("auto_patch", True))
+    x["auto_extract"] = _global_auto_extract and bool(x.get("auto_extract", True))
 
   # own_hash packages fold the container fingerprint into their identity so the
   # build environment they build the compiler with is captured.

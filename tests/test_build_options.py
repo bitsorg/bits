@@ -877,6 +877,13 @@ class TestPrepareSpecs(unittest.TestCase):
     self.prepare(specs)
     self.assertIs(specs["p"]["auto_patch"], False)
 
+  def test_auto_extract_off_in_the_recipe_or_the_defaults(self):
+    for want, case, own in ((True, {}, {}), (False, dict(meta={"auto_extract": False}), {}),
+                            (False, {}, dict(auto_extract=False))):
+      specs = {"p": self.spec(**own)}
+      self.prepare(specs, **case)
+      self.assertIs(specs["p"]["auto_extract"], want, (case, own))
+
   def test_the_manifest_keeps_the_system_packages_and_their_edges(self):
     specs = {"p": self.spec(unfiltered_requires={"runtime": ["zlib", "a"], "build": ["bison"]})}
     args, banner = self.prepare(specs, system=["zlib"], satisfied=["bison"],
