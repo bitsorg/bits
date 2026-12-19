@@ -192,6 +192,16 @@ class TestResolveRunOptions(unittest.TestCase):
   def test_retest_runs_the_tests(self):
     self.assertIs(self.resolve({"run_tests": "no"}, retest=True).runTests, True)
 
+  def test_test_packages_turn_tests_on_for_only_those(self):
+    args = self.resolve({"run_tests": "no"}, testPackages=" Gaudi, DaVinci ,")
+    self.assertEqual((args.runTests, args.testPackages), (True, frozenset({"Gaudi", "DaVinci"})))
+    args = self.resolve({"run_tests": "no"}, testPackages=" , ")   # names none: as not given
+    self.assertEqual((args.runTests, args.testPackages), (False, None))
+    self.assertIsNone(self.resolve().testPackages)
+    args = self.resolve(testPackages="Gaudi")
+    build_options.resolve_run_options(args, {"system": {}})       # resolved twice: the same
+    self.assertEqual(args.testPackages, frozenset({"Gaudi"}))
+
   def test_each_run_has_its_own_test_id(self):
     self.assertRegex(self.resolve().testRunId, r"^\d+-\d+$")
 

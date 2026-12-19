@@ -253,6 +253,12 @@ def resolve_run_options(args, defaults_meta):
   # Tests of the packages built (--run-tests, or run_tests: under system:). Not hashed.
   if getattr(args, "retest", False):
     args.runTests = True
+  # --test-packages: tests on, for only the packages named (None: every package built).
+  raw = getattr(args, "testPackages", None) or ""
+  names = raw if isinstance(raw, (set, frozenset)) else [n.strip() for n in raw.split(",") if n.strip()]
+  args.testPackages = frozenset(names) or None
+  if args.testPackages:
+    args.runTests = True
   if getattr(args, "runTests", None) is None:
     args.runTests = str(system_option(defaults_meta, "run_tests", "")).strip().lower() in ("1", "true", "yes", "on")
   args.testRunId = "%d-%d" % (time.time(), os.getpid())   # ties a result to this run
@@ -400,6 +406,10 @@ def add_build_arguments(subparsers, ctx):
                             help="Run the UnitTest() (bits-recipe-tools) of every package built and "
                                  "report the results; a test failure does not fail the build. Default: "
                                  "run_tests under the defaults' system:.")
+  build_parser.add_argument("--test-packages", dest="testPackages", metavar="PKG[,PKG...]", default=None,
+                            help="With --run-tests (implied): run the UnitTest() of only these packages "
+                                 "(comma separated); the others are built as without --run-tests. With --retest, "
+                                 "only those also named to build are tested again.")
   build_parser.add_argument("--retest", dest="retest", action="store_true", default=False,
                             help="With --run-tests (implied): then run again, for its tests only, the "
                                  "recipe of each package named (not its dependencies; with --only-deps, none) "

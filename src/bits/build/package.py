@@ -25,6 +25,7 @@ from bits.log import die_on_error
 from bits.manifest import pip_recipe
 from bits.build.scheduling.memory import effective_jobs
 from bits.build.sandbox import container_without_network, without_network, wrap_build_command
+from bits.build.test_results import tested
 from bits.utilities import (
     _pkg_install_path, build_work_dir, call_ignoring_oserrors, cli_environment, hook_names,
     short_commit_hash, ver_rev)
@@ -350,8 +351,8 @@ def package_environment(spec, specs, args, cfg, sync_helper, main_package, raw_a
     # --builders == 1, keeping the common path byte-identical.
     ("JOBS", str(spec["_jobs"])),
     # bits-recipe-tools run UnitTest() of every package built (TestRecipe).
-    ("BITS_RUN_TESTS", "1" if getattr(args, "runTests", False) else ""),
-    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if getattr(args, "runTests", False) else ""),
+    ("BITS_RUN_TESTS", "1" if tested(args, spec["package"]) else ""),
+    ("BITS_TEST_RUN_ID", getattr(args, "testRunId", "") if tested(args, spec["package"]) else ""),
     ("PKGFAMILY", spec.get("pkg_family", "")),
     ("PKGHASH", spec["hash"]),
     ("PKGNAME", spec["package"]),

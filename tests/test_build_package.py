@@ -95,6 +95,14 @@ class TestPackageEnvironment(unittest.TestCase):
     env = self.env(args=some_args(runTests=False, testRunId="7-7"))[0]
     self.assertEqual((env["BITS_RUN_TESTS"], env["BITS_TEST_RUN_ID"]), ("", ""))
 
+  def test_test_packages_test_only_the_packages_named(self):
+    args = some_args(runTests=True, testRunId="7-7", testPackages=frozenset({"zlib"}))
+    env = self.env(args=args)[0]
+    self.assertEqual((env["BITS_RUN_TESTS"], env["BITS_TEST_RUN_ID"]), ("1", "7-7"))
+    args = some_args(runTests=True, testRunId="7-7", testPackages=frozenset({"ROOT"}))
+    env = self.env(args=args)[0]                     # zlib built, not named: no tests
+    self.assertEqual((env["BITS_RUN_TESTS"], env["BITS_TEST_RUN_ID"]), ("", ""))
+
   def test_the_final_package_of_a_parallel_build_gets_every_job(self):
     args = some_args(builders=4, jobs=8)
     self.assertEqual(self.env(args=args)[0]["JOBS"], "2")

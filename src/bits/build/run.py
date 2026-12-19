@@ -900,7 +900,8 @@ def final_sync(spec, specs, args, sync_helper):
   create_dist_links(spec, specs, args, sync_helper, "dist-runtime", "full_runtime_requires")
 
   # Built with tests by a recipe that has none: it has none (kept so, if it is kept).
-  if getattr(args, "runTests", False) and not spec.get("cachedTarball") and not is_virtual_package(spec):
+  from bits.build.test_results import tested
+  if tested(args, spec["package"]) and not spec.get("cachedTarball") and not is_virtual_package(spec):
     from bits.build.test_results import mark_untested
     mark_untested(args.workDir, spec, args.testRunId)
 
@@ -943,7 +944,7 @@ def final_sync(spec, specs, args, sync_helper):
       record_tarball_checksum(spec, args.workDir, args.architecture)
 
     # Its tests' results, kept by its hash for those that reuse it (--run-tests).
-    if getattr(args, "runTests", False) and not spec.get("cachedTarball"):
+    if tested(args, spec["package"]) and not spec.get("cachedTarball"):
       from bits.build.test_results import store_result
       store_result(args.workDir, spec, args.testRunId, sync_helper, effective_arch(spec, args.architecture))
 
@@ -2667,6 +2668,10 @@ def bits_build(args, parser):
       specs_for_checksum_phase=specs_for_checksum_phase, monitored_dirs=monitored_dirs,
       planned=_states, skipped=_skipped, build_order=build_order, full_order=_full_order)
   set_package_progress(specs, build_order)
+  from bits.build.test_results import unknown_test_packages
+  _unknown = unknown_test_packages(args, specs)
+  die_on_error(bool(_unknown), "--test-packages: no package %s in this build (names are case sensitive)"
+               % ", ".join(_unknown))
   if getattr(args, "runTests", False):     # no summary of an earlier run for CI to take
     from bits.build.test_results import forget_summary
     forget_summary(args.workDir)
@@ -2698,12 +2703,13 @@ def bits_build(args, parser):
 
   if getattr(args, "retest", False):     # those with no test result: tested again
     from bits.build.retest import retest_missing
-    retest_missing(specs, [p for p in _full_order if p in _requested], args, cfg,   # what was asked
+    from bits.build.test_results import tested
+    retest_missing(specs, [p for p in _full_order if p in _requested and tested(args, p)], args, cfg,   # what was asked
                    sync_helper, main_package, raw_architecture, defaults_meta, _cmake_prefix_env,
                    work_dir, _skipped)
   if getattr(args, "runTests", False):
-    from bits.build.test_results import report_all
-    report_all(args.workDir, specs, _full_order, args.testRunId,   # build_order is emptied
+    from bits.build.test_results import report_all, tested
+    report_all(args.workDir, specs, [p for p in _full_order if tested(args, p)], args.testRunId,   # build_order is emptied
                sync_helper, args.architecture)
 
   finish_manifest(args, cfg, defaults_meta, specs, main_package, _mon_url, _mon_on)

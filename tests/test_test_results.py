@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from bits.build.test_results import forget_summary, summarize, report_all, report_tests, mark_untested, store_key, store_result, take_stored
+from bits.build.test_results import tested, unknown_test_packages, forget_summary, summarize, report_all, report_tests, mark_untested, store_key, store_result, take_stored
 from bits.store.bits_store_sync import StoreWriteError
 
 SPEC = {"package": "ROOT", "version": "master", "revision": "3", "hash": "abc"}
@@ -383,3 +383,21 @@ class TestNotRunCountsAsFailed(unittest.TestCase):
     s = summarize(d, "r1")
     self.assertEqual((s["state"], s["failed"], s["skipped"]), ("passed", 0, 1))
     self.assertEqual(s["failed_tests"], [])
+
+
+class TestTested(unittest.TestCase):
+  def test_tests_run_for_the_packages_named_or_all(self):
+    from argparse import Namespace
+    self.assertTrue(tested(Namespace(runTests=True, testPackages=None), "zlib"))
+    self.assertTrue(tested(Namespace(runTests=True), "zlib"))          # older args: every package
+    self.assertTrue(tested(Namespace(runTests=True, testPackages=frozenset({"zlib"})), "zlib"))
+    self.assertFalse(tested(Namespace(runTests=True, testPackages=frozenset({"ROOT"})), "zlib"))
+    self.assertFalse(tested(Namespace(runTests=False, testPackages=frozenset({"zlib"})), "zlib"))
+
+  def test_a_name_that_is_no_package_of_the_build_is_said(self):
+    from argparse import Namespace
+    specs = {"Gaudi": {}, "zlib": {}}
+    self.assertEqual(unknown_test_packages(Namespace(testPackages=frozenset({"gaudi", "zlib", "x"})), specs),
+                     ["gaudi", "x"])
+    self.assertEqual(unknown_test_packages(Namespace(testPackages=None), specs), [])
+    self.assertEqual(unknown_test_packages(Namespace(), specs), [])

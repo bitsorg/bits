@@ -30,6 +30,19 @@ READ_ERRORS = (OSError, EOFError, zlib.error, tarfile.TarError, AttributeError, 
                RecursionError, MemoryError, OverflowError)
 
 
+def tested(args, package):
+  """Whether *package*'s tests run in this build: --run-tests, and --test-packages
+  (when given) names it."""
+  wanted = getattr(args, "testPackages", None)
+  return bool(getattr(args, "runTests", False)) and (not wanted or package in wanted)
+
+
+def unknown_test_packages(args, specs):
+  """The --test-packages names that are no package of this build: tested, none would
+  run and the summary would say passed."""
+  return sorted(set(getattr(args, "testPackages", None) or ()) - set(specs))
+
+
 def store_key(arch, pkg_hash):
   """Where a package's results are kept: beside the manifests, as pip pins are, not
   in its store folder (bits-store keeps one object there; tools glob it)."""
