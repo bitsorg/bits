@@ -556,6 +556,16 @@ bits deps ROOT --outmake root.mk --runtime-only   # skip build-only dependencies
 
 See [REFERENCE.md — bits deps](REFERENCE.md#bits-deps).
 
+### Running a package's tests
+
+```bash
+bits build --run-tests ROOT                 # the tests of every package the build builds
+bits build --test-packages ROOT ROOT        # only ROOT's; the others are built as usual
+bits test ROOT                              # as --run-tests, and ROOT's also when it is reused (bits build ROOT --retest)
+```
+
+A package's tests are its recipe's `UnitTest()` (bits-recipe-tools; a CMake package runs its upstream `ctest` suite only if its recipe defines `UnitTest() { RunCTest; }`). With `--run-tests`, each package built writes its results to `TESTS/<package>/` in the work directory (`-w`, else `$BITS_WORK_DIR`, else `sw`): `test.log`, `result.json`, `junit.xml`; the end of the build prints the run's summary and writes it to `TESTS/summary.json`. A failed test is reported, not fatal: the build goes on and succeeds. A package that is reused rather than built takes the results that passed and were kept for its hash in the bits-store; with none, it is *not run*, and `bits test` (or `--retest`) runs its recipe again for its tests only, without packing or installing anything (not for a development package or one that may not be redistributed). `run_tests: true` under the defaults' `system:` turns tests on for every build with those defaults. See [REFERENCE.md — a build's test results](REFERENCE.md#a-builds-test-results-tests).
+
 ---
 
 ## 6. Managing Environments

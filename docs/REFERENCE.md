@@ -4497,6 +4497,31 @@ Each PythonPipRecipe package installs one file, pinned by its sha256: the first 
 
 With `bits build --run-tests`, the tests of a package built through a bits-store write store are kept there when they passed (or it has none): `MANIFESTS/tests/<arch>/<h2>/<hash>.tar.gz` holds its `result.json`, `junit.xml` and `test.log`, each its last 4 MiB (a longer JUnit file as its counts), create-only, with the tarball's expiry, and not for a package that may not be redistributed. A later run that does not test the package (reused, or installed already) takes them (`reused: true` in `TESTS/summary.json`); a failure is never kept or taken, so `--retest` tests the package again. Only a single bits-store keeps and gives them: not a plain S3 or local store, nor several stores.
 
+#### A build's test results (`TESTS/`)
+
+A package whose tests run (`--run-tests`, `--test-packages` naming it, `--retest`, `bits test`) has them run by bits-recipe-tools' `TestRecipe`, which writes `<work dir>/TESTS/<package>/` (for a package built by a recipe that does not use it, bits writes a `result.json` with no tests: `no_tests`):
+
+| File | What |
+|------|------|
+| `test.log` | The output of its `UnitTest()`. |
+| `result.json` | `{"rc": <exit code>, "run": "<the run's id>"}`. One of another run is not this run's: the package is *not run*. |
+| `junit.xml` | The tests' JUnit file, when they write one (`RunCTest` does). |
+| `summary.json` | bits' summary of the package: the entry below (none for a package not run). |
+
+`TESTS/summary.json` is the run's, written at its end (by a rename, so CI never reads it half written): `state` (`failed` when a package's tests failed, else `passed`: no tests, or not run, is no failure), `run` (the run's id), `job` (`$BITS_JOB_ID`, empty outside CI) and `packages`, an entry for each package whose tests the run was to run:
+
+| Field | What |
+|-------|------|
+| `package`, `version`, `revision`, `hash` | The package. |
+| `state` | `passed`; `failed` (its tests' exit code was not 0); `no_tests` (exit code 0, no test counted); `not_run` (no result of this run, and none kept for its hash). |
+| `rc` | The tests' exit code (`null` when not run). |
+| `tests`, `failed`, `skipped` | Counts from `junit.xml`: failures and errors count as failed, and so does a ctest test that did not run (`status="notrun"`). |
+| `failed_tests` | The names of the failed tests, at most 50. |
+| `log` | The path of its `test.log`. |
+| `reused` | `true` when taken from the results kept in the store for its hash. |
+
+A failed test does not fail `bits build`; a CI job that should fail on it reads `summary.json` (bits-console's `BITS_TESTS_GATE`).
+
 ### Store integrity verification
 
 Remote store backends — S3 buckets, rsync servers, HTTP mirrors — are operated by infrastructure that bits does not control.  An operator with write access to the backend, or an attacker who has compromised it, could silently replace a legitimate build tarball with a trojanised one.  Because bits unpacks and executes tarball content directly, such a replacement would result in arbitrary code execution on every machine that subsequently fetches the affected package.
