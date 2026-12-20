@@ -964,6 +964,35 @@ class FireTest(unittest.TestCase):
                         " (SELECT queue_entry FROM schedule_runs WHERE id = ?)", (host, srid))
       self.conn.execute("UPDATE schedule_runs SET state = 'passed', updated_ms = ? WHERE id = ?", (ms, srid))
 
+  def test_the_host_of_a_build_that_passed_is_kept_for_the_step_after_it(self):
+    run = self._chain()
+    self._step()
+    lcg = self._run_of(run, "lcg", "x86_64-el9")
+    def ended(outcome, ago, state="running", is_build=1):    # as reconcile records it: no finished_at
+      with db.transaction(self.conn):
+        self.conn.execute("INSERT OR REPLACE INTO pipelines (id, is_build, outcome, finished_at, checked_ms,"
+                          " first_seen_ms) VALUES (900, ?, ?, '', ?, 0)", (is_build, outcome, NOW - ago))
+        self.conn.execute("UPDATE build_queue SET host = 'h1', state = 'dispatched', pipeline_id = 900 WHERE id ="
+                          " (SELECT queue_entry FROM schedule_runs WHERE id = ?)", (lcg,))
+      self._set(lcg, state=state)
+    ended("success", 15000)                       # passed; its schedule run not yet: k4h fires a pass later
+    self.assertEqual(chain_runs.handover_hosts(self.conn, NOW), {"h1"})
+    ended("success", 15000, state="passed")       # k4h not fired yet (the next pass): still kept
+    self.assertEqual(chain_runs.handover_hosts(self.conn, NOW), {"h1"})
+    ended("success", chain_runs.HANDOVER_MS + 1000)
+    self.assertEqual(chain_runs.handover_hosts(self.conn, NOW), set())   # not held for good
+    ended("failed", 15000)
+    self.assertEqual(chain_runs.handover_hosts(self.conn, NOW), set())   # k4h will not fire
+    ended("running", 0)
+    self.assertEqual(chain_runs.handover_hosts(self.conn, NOW), set())   # still building: busy anyway
+    ended("success", 15000, is_build=0)
+    self.assertEqual(chain_runs.handover_hosts(self.conn, NOW), set())   # not a build's pipeline
+    ended("success", 15000, state="passed")
+    self._step()                                  # k4h fired: it prefers h1 itself
+    self.assertEqual({r["step"]: r["state"] for r in chain_runs.get(self.conn, run["id"])["steps"]
+                      if r["platform"] == "x86_64-el9"}["k4h"], "fired")
+    self.assertEqual(chain_runs.handover_hosts(self.conn, NOW), set())
+
   def test_a_step_prefers_the_host_of_the_step_before_it_that_finished_last(self):
     ship = self._schedule("SHiP", "ship")
     self.reader.files["communities/SHiP/ui-config.yaml"] = COMMUNITY.replace("LCG", "SHiP")

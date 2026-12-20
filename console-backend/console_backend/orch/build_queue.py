@@ -655,6 +655,11 @@ def dispatch(conn, forge, hs, then=None):
   queued = in_turn(conn)
   held = ci_held(conn)
   claimed = {r["prefer_host"] for r in queued if r["prefer_host"] and r["ref"] not in held}   # left to their builds
+  try:                                 # and the hosts workflow steps about to fire will want
+    from . import chain_runs
+    claimed |= chain_runs.handover_hosts(conn)
+  except Exception:                    # pylint: disable=broad-except  -- builds still start
+    log.warning("the hosts workflow steps are about to want could not be read", exc_info=True)
 
   def free(arch):
     return [h for h in hs if h["arch"] == arch and h["name"] not in busy | offline]

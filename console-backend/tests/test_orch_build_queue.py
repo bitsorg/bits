@@ -263,6 +263,19 @@ class QueueTest(_Queue):
         self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
         self.assertEqual(bq.get(self.conn, c)["host"], "pc")
 
+    def test_a_host_kept_for_a_workflow_step_about_to_fire_is_left_to_it(self):
+        a, = self._queue(_build(pkg="A"))
+        with patch("console_backend.orch.chain_runs.handover_hosts", return_value={"bits"}):
+            self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertEqual(bq.get(self.conn, a)["host"], "pc")                # not bits: a step wants it
+
+    def test_hosts_of_workflow_steps_that_cannot_be_read_stop_no_build(self):
+        a, = self._queue(_build(pkg="A"))
+        with patch("console_backend.orch.chain_runs.handover_hosts", side_effect=RuntimeError("db")), \
+             self.assertLogs("bits_orchestrator.queue", "WARNING"):
+            self.assertEqual(bq.dispatch(self.conn, self.forge, self.hosts), 1)
+        self.assertEqual(bq.get(self.conn, a)["host"], "bits")
+
     def test_no_host_of_its_arch_after_waiting_for_its_host_starts_a_wait_of_its_own(self):
         b = self._prefer("B", "pc")
         self.forge.runners[1]["status"] = "offline"

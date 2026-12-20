@@ -882,6 +882,32 @@ def _host_above(conn, cells, after, platform, variant):
   return best["host"] if best else ""
 
 
+HANDOVER_MS = 10 * 60 * 1000      # a host kept for the step after a build this long after it passed
+
+
+def handover_hosts(conn, now=None):
+  """The hosts of builds that passed in the last HANDOVER_MS, as the worker recorded it
+  (checked_ms: GitLab's listing has no finished_at), while a step after them still waits:
+  it fires a pass later at the earliest (nightlies.results), and dispatch keeps the host for it."""
+  now, out = now or db.now_ms(), set()
+  for run in conn.execute("SELECT * FROM chain_runs c WHERE state = ? AND EXISTS (SELECT 1 FROM"
+                          " chain_run_steps s WHERE s.run_id = c.id AND s.state = ?)", (RUNNING, WAITING)).fetchall():
+    steps = {st["name"]: st for st in chains.version(conn, run["chain_id"], run["version"])["steps"]}
+    latest = _latest(conn, run["id"])
+    cells = _Cells(latest)
+    for (name, platform, variant), r in latest.items():
+      for a in steps.get(name, {}).get("after", []) if r["state"] == WAITING else ():
+        b = cells.above(a["step"], platform, variant)
+        q = b and conn.execute(
+            "SELECT q.host FROM schedule_runs s JOIN build_queue q ON q.id = s.queue_entry"
+            " JOIN pipelines p ON p.id = q.pipeline_id WHERE s.id = ? AND p.is_build = 1"
+            " AND p.outcome = 'success' AND p.checked_ms > ?",
+            (b["schedule_run_id"] or 0, now - HANDOVER_MS)).fetchone()
+        if q and q["host"]:
+          out.add(q["host"])
+  return out
+
+
 def _fire(conn, rid, name, rows, sid, revision, cfg, ref, tz, now, seen):
   with db.transaction(conn):
     run = conn.execute("SELECT * FROM chain_runs WHERE id = ? AND state = ?", (rid, RUNNING)).fetchone()
