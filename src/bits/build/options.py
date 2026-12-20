@@ -621,7 +621,8 @@ def add_build_arguments(subparsers, ctx):
   build_docker.add_argument("--confine-work-dir", dest="confineWorkDir", action="store_true", default=False,
                             help=("Mount the work directory read-only in the build container, but for "
                                   "the package's own paths (its BUILD, INSTALLROOT, TMP, tarball folder, "
-                                  "installation, fetch cache and, built with tests, TESTS/<package>), so that "
+                                  "installation, fetch cache and, when it packs its tarball, its PACKED/ record "
+                                  "and (built with tests) TESTS/<package>), so that "
                                   "a build cannot change another package's files. For shared build hosts; needs --docker."))
   build_docker.add_argument("-v", dest="volumes", action="append", default=[],
                             help=("Additional volume to be mounted inside the Docker container, if one is used. "
