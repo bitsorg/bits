@@ -884,6 +884,20 @@ class TestPrepareSpecs(unittest.TestCase):
       self.prepare(specs, **case)
       self.assertIs(specs["p"]["auto_extract"], want, (case, own))
 
+  def test_a_switch_neither_true_nor_false_stops_the_build(self):
+    for flag in ("auto_patch", "auto_extract"):
+      for value in (None, "false", "no", 0):
+        for case, own in ((dict(meta={flag: value}), {}), ({}, {flag: value})):
+          said = []
+          def die(cond, msg):
+            if cond:
+              said.append(msg)
+              raise SystemExit(1)
+          with mock.patch.object(build, "die_on_error", side_effect=die):
+            with self.assertRaises(SystemExit, msg=(flag, value, case, own)):
+              self.prepare({"p": self.spec(**own)}, **case)
+          self.assertIn(flag, said[0])
+
   def test_the_manifest_keeps_the_system_packages_and_their_edges(self):
     specs = {"p": self.spec(unfiltered_requires={"runtime": ["zlib", "a"], "build": ["bison"]})}
     args, banner = self.prepare(specs, system=["zlib"], satisfied=["bison"],
