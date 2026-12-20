@@ -569,6 +569,30 @@ queue's busy, offline and paused; gone: no longer a build host), for
 whoever reads it: each build's span from its job's start, its own named by run, step and cell,
 another's by package and community only to an overall admin; a build still running is drawn
 from its dispatch, as the queue counts its host busy (migration 58 indexes the builds by when recorded).
+A workflow's runs (`orch/chain_runs.py`): `POST /ops/chains/{id}/runs` (`stage` or `mode`:
+development, the default, test or release; `goal`; `overwrite`) runs its latest version;
+`GET /ops/chains/{id}/runs` lists them, newest first (`limit`, 50 by default), and `/runs/{rid}`
+shows one with a row per step, cell and attempt. A step
+runs in the stages its `stages` names (all when unset); in another its rows are *skipped*, and
+the steps after it go on. A run's goal is one of the version's goals
+(`{goal: {step: {layer: {var: value}}}}`, layer `all` or a stage, `chains.goal_set`): those
+variables go over the step's job's `--set` for its builds. A development run builds to the
+store only. A test run gives each build `--retest` and `BITS_TESTS_GATE=true`: each step's
+package is tested, also when reused, and a step whose build or tests fail stops the steps
+after it on that cell at once. A release is tested as a test run, then publishes; before it
+starts (`release_check`), each job must be on a tag of its recipes (`release=refs/tags/X`, a
+goal's or the job's, gives bits `release=X` and the build `BITS_REF_TAGS=release`) and, unless
+it neither certifies nor publishes (a test package's: built and tested only), publishing with
+a standing approval in force for that content that covers its groups and has a run left for
+each of its builds; the transaction that starts the run (or reruns, retries it, or changes its
+stage to a release) holds the check again, by each job's content sha256. In a test or
+release run, a step after one that is *published* waits for that build's pipeline to end (its
+tests' gate). `/runs/{rid}/rerun` runs a finished run's version again, in its stage or the
+one given; `/runs/{rid}/retry` runs again, on the `cells` given (all when not), every step
+that failed, was not run or was stopped; `/runs/{rid}/mode` changes a running run's stage:
+what still waits fires in it, and a row skipped for a step that runs in the new stage waits
+again (to a release, checked first); what fired keeps its own. A
+community's admin gets each refused when the workflow came to build another community's job.
 With the build queue on, the worker's `schedules` step (`orch/nightlies.py`) fires
 each schedule whose time has come since it last fired: one queued build per
 platform, with the variables the GitLab fan-out sends, resolved from the

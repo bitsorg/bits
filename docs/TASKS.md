@@ -58,6 +58,13 @@ See: [How bits works](USERGUIDE.md#how-bits-works),
 [What decides the package hash?](FAQ.md#what-decides-the-package-hash-i-changed-something-small-and-the-whole-thing-rebuilt),
 [bits status](REFERENCE.md#bits-status).
 
+### Run a package's tests
+`bits build --run-tests` runs the tests of every package it builds, `--test-packages`
+only those named, and `bits test PACKAGE` tests a package also when it is reused. A
+failed test is reported in `TESTS/summary.json`, not fatal.
+See: [Running a package's tests](USERGUIDE.md#running-a-packages-tests),
+[A build's test results](REFERENCE.md#a-builds-test-results-tests).
+
 ### Build faster, or several packages at once
 See: [Building several packages at once](USERGUIDE.md#building-several-packages-at-once),
 [Speed up large builds](COOKBOOK.md#speed-up-large-builds),
@@ -161,6 +168,14 @@ A job's publish schedule publishes where a Production build goes, not in a per-d
 nightly directory: at its time, or by Publish now (e.g. bits itself).
 See: [Publish the latest version to its final destination](WORKFLOWS.md#step-6--publish-the-latest-version-to-its-final-destination),
 [Publishing the latest version](https://gitlab.cern.ch/buncic/bits-console/-/blob/main/README.md#publishing-the-latest-version-to-its-final-destination).
+
+### Build, test and release several jobs as one workflow
+A workflow's steps build jobs, each after the steps it names (e.g. Key4hep on LCG), on each platform.
+A run is a development run (to the store), a test run (each step's package tested; a
+failure stops what follows) or a release (tested, then published from a tag under the
+jobs' approvals); its goal sets each step's variables per stage.
+See: [Run several communities' jobs as one workflow](WORKFLOWS.md#step-7--run-several-communities-jobs-as-one-workflow),
+[How do I build several communities' jobs as one workflow?](FAQ.md#how-do-i-build-several-communities-jobs-as-one-workflow-eg-key4hep-on-lcg).
 
 ### Find out why a build failed in the console
 The console's Failures page and **Explain** on a failed build say what went wrong.
