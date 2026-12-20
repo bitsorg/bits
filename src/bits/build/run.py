@@ -168,15 +168,16 @@ def prepare_hash_inputs(spec, specs, defaults, default_vars, config_dir,
     # First, we try to resolve the "tag" as a branch name, and use its tip as
     # the commit_hash. If it's not a branch, it must be a tag or a raw commit
     # hash, so we use it directly. A development package then takes its
-    # commit from the checkout (devel).
+    # commit from the checkout (devel). A provider, below, resolves tags first.
     spec["commit_hash"] = spec["scm_refs"].get("refs/heads/" + spec["tag"], spec["tag"])
 
     # A provider is the commit its branch or tag resolves to: under a tag it hashes as
-    # the branch at that commit does, so a release reuses the nightly's builds.
+    # the branch at that commit does, so a release reuses the nightly's builds. Tags
+    # first, as repo_provider checks it out: a name both a branch and a tag is the tag's.
     if spec.get("provides_repository"):
       _refs, _name = spec["scm_refs"], spec["tag"]
-      spec["commit_hash"] = (_refs.get("refs/heads/" + _name) or _refs.get("refs/tags/%s^{}" % _name)
-                             or _refs.get("refs/tags/" + _name) or _name)
+      spec["commit_hash"] = (_refs.get("refs/tags/%s^{}" % _name) or _refs.get("refs/tags/" + _name)
+                             or _refs.get("refs/heads/" + _name) or _name)
       if spec["commit_hash"] == _name and _name != "HEAD" and not re.fullmatch("[0-9a-fA-F]{7,64}", _name):
         warning("%s: '%s' is not among the refs of %s, so it is hashed by that name: what requires "
                 "it will not match the builds that resolved it", spec["package"], _name, spec["source"])

@@ -255,6 +255,12 @@ class TestPrepareHashInputs(unittest.TestCase):
         with patch.object(TestPrepareHashInputs, "_REFS", moved):
             self.assertNotEqual(self._provider_and_view("LCG_110")[1]["hash"], by_branch[1]["hash"])
 
+    def test_provider_named_by_a_branch_and_a_tag_is_the_tag_s(self):
+        """As repo_provider checks it out (tags first): the hash is of what is built."""
+        both = dict(self._REFS, **{"refs/tags/LCG_110": "e7" * 20, "refs/tags/LCG_110^{}": "a9" * 20})
+        with patch.object(TestPrepareHashInputs, "_REFS", both):
+            self.assertEqual(self._provider_and_view("LCG_110")[0]["commit_hash"], "a9" * 20)
+
     def test_provider_named_by_a_commit_keeps_it(self):
         with patch("bits.build.run.warning") as warn:
             self.assertEqual(self._provider_and_view("ab" * 20)[0]["commit_hash"], "ab" * 20)
