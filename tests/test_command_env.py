@@ -27,7 +27,7 @@ REVIEWED = {
   "commands/doctor/command.py": 2, "commands/doctor/setup.py": 2, "commands/rpm.py": 3,
   "commands/upgrade.py": 1, "commands/verify.py": 1, "cvmfs/catalog.py": 1, "cvmfs/preload.py": 1,
   "cvmfs/publish.py": 9, "cvmfs/stage_cmd.py": 1, "manifest.py": 1, "monitoring/host.py": 2,
-  "recipes/reader.py": 1, "scm/git.py": 2, "scm/sl.py": 2, "store/sync.py": 11, "version.py": 1,
+  "recipes/reader.py": 1, "scm/git.py": 2, "scm/sl.py": 2, "store/sync.py": 13, "version.py": 1,
 }
 
 

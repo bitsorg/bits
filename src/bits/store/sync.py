@@ -1358,9 +1358,7 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     # file; overwriting would churn the store and invalidate the checksum every
     # previously-certified manifest recorded for that object. Fresh uploads carry
     # the same "sha256:<hex>" metadata as the boto3 backend, so either backend
-    # (and `bits sign`) can read the stored digest cheaply. NOTE: unlike the
-    # boto3 backend this script cannot feed the stored object's sha256 back into
-    # the build manifest; BOM-producing flows (bits publish) use boto3.
+    # (and `bits sign`) can read the stored digest cheaply.
     if s3cmd info -s --host s3.cern.ch --host-bucket {bucket}.s3.cern.ch \\
          "s3://{bucket}/{store_path}/$tarball" >/dev/null 2>&1; then
       echo "$tarball already in the store — keeping the stored object"
@@ -1375,7 +1373,7 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     fi
     """.format(
       workdir=self.workdir,
-      bucket=self.remote_store,
+      bucket=self.write_store,
       store_path=resolve_store_path(arch, spec["hash"]),
       links_path=resolve_links_path(arch, spec["package"]),
       eff_arch=arch,
@@ -1393,6 +1391,51 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     # directory must match what build_template.sh wrote to disk.  If
     # force_revision was set to "" the label has no revision suffix at all.
     die_on_error(execute(self._upload_script(spec)), "Unable to upload tarball.")
+    arch = effective_arch(spec, self.architecture)
+    tarball = tarball_name(spec, arch)
+    tar_path = os.path.join(resolve_store_path(arch, spec["hash"]), tarball)
+    stored = self._stored_sha256(tar_path)
+    if not stored:
+      return
+    local_file = os.path.join(self.workdir, tar_path)
+    if os.path.isfile(local_file):
+      from bits.checksum import tarball_checksum
+      if tarball_checksum(local_file) != stored:
+        info("%s: the store keeps another tarball of this hash; recording the store's %s",
+             tarball, stored)
+    spec["store_tarball_sha256"] = stored
+
+  def _s3cmd(self, *args):
+    return ["s3cmd", "-s", "--host", "s3.cern.ch", "--host-bucket",
+            "%s.s3.cern.ch" % self.write_store] + list(args)
+
+  def _stored_sha256(self, key):
+    url = "s3://%s/%s" % (self.write_store, key)
+    try:
+      out = subprocess.run(self._s3cmd("info", url), capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+      debug("%s: s3cmd info failed (%s)", url, exc)
+      return None
+    if out.returncode:
+      debug("%s: s3cmd info failed: %s", url, out.stderr.strip())
+      return None
+    for line in out.stdout.splitlines():
+      name, _, value = line.strip().partition(":")
+      if name.strip().lower() == "x-amz-meta-" + _SHA256_META and value.strip().startswith("sha256:"):
+        return value.strip()
+    digest = hashlib.sha256()
+    try:
+      with subprocess.Popen(self._s3cmd("get", "--no-progress", url, "-"),
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        for chunk in iter(lambda: proc.stdout.read(1 << 20), b""):
+          digest.update(chunk)
+    except (OSError, subprocess.SubprocessError) as exc:
+      debug("%s: s3cmd get failed (%s)", url, exc)
+      return None
+    if proc.returncode:
+      debug("%s: s3cmd get failed with exit code %d", url, proc.returncode)
+      return None
+    return "sha256:" + digest.hexdigest()
 
   def upload_shell_command(self, spec) -> "str | None":
     """Return an inline shell command that uploads this package's artifacts.
