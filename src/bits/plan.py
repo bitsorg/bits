@@ -133,8 +133,10 @@ def _private(lister, arch, pkg_hash):
 
 
 def classify(spec, arch, work_dir, sync_helper, can_list, write_store, trusted,
-             overlay=None, symlink=None):
+             overlay=None, symlink=None, fallback=True):
   """Return (state, hash, revision) for *spec*, mirroring build_one_package.
+  *fallback*: False keeps a hash-policy package's remote hash when nothing reuses
+  it (decide: it may not be built, and those built with it fold that hash).
 
   *trusted* is None (signed reuse off) or the verified {(arch, hash): sha256} map; *overlay* is a
   predicate for packages the reuse overlay satisfies. Not modelled: revision
@@ -170,7 +172,7 @@ def classify(spec, arch, work_dir, sync_helper, can_list, write_store, trusted,
           unsigned = (h, rev)
           break
         return REMOTE, h, rev
-  if (spec.get("_revision_policy_hash_injected") and not write_store
+  if (fallback and spec.get("_revision_policy_hash_injected") and not write_store
       and not is_virtual_package(spec)):
     from bits.hashing import apply_local_hash_fallback
     local_hash = spec["local_revision_hash"]
@@ -414,7 +416,7 @@ class _Assumed:
 
 
 def _foreseen(build_order, specs, args, raw_architecture, work_dir, write_store, known=None,
-              trusted=None, overlay=None, symlink=None):
+              trusted=None, overlay=None, symlink=None, fallback=None):
   """The (architecture, hash) pairs the plan will list, but not those of
   packages already here: computed on a copy of *specs*, each package classified
   as the plan will, from the *known* listings ({(arch, hash): names}) and, for
@@ -432,7 +434,8 @@ def _foreseen(build_order, specs, args, raw_architecture, work_dir, write_store,
       raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH))
     store.spec = spec
     state, spec["hash"], spec["revision"] = classify(
-      spec, args.architecture, work_dir, store, True, write_store, signed, overlay, symlink)
+      spec, args.architecture, work_dir, store, True, write_store, signed, overlay, symlink,
+      fallback is None or p in fallback)
     if state == DEVEL:
       write_store = False   # as the plan (and the build) do from here on
     if state in (DEVEL, OVERLAY, SYMLINK) or is_virtual_package(spec):
@@ -456,10 +459,12 @@ MAX_ROUNDS = 4          # listings made again for hashes the earlier ones change
 
 
 def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
-         cfg, trusted_index_fn):
+         cfg, trusted_index_fn, fallback=None, listings=None):
   """({package: state}, packages not uploadable, whether the store was listed),
   as the build would decide. Sets each spec's hash and revision: a real build
-  passes a copy of its specs, so that its own loop decides afresh."""
+  passes a copy of its specs, so that its own loop decides afresh. *fallback*: the
+  packages that may take their local hash (classify; None: all). *listings*: a dict
+  keeping the store's listings for the next plan of the same build (decide)."""
   from bits.build.run import store_hook
   from bits.hashing import store_hashes
   from bits.arch import SHARED_ARCH
@@ -479,8 +484,13 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
   lister, kept = sync_helper, None
   if can_list:
     from bits.store.cache import StoreCache, store_id
-    kept = StoreCache(work_dir, store_id(sync_helper))
-    lister = _Listings(sync_helper, kept, trusted)
+    if listings:                       # the same build planned again: what is listed stays
+      lister, kept = listings["lister"], listings["kept"]
+    else:
+      kept = StoreCache(work_dir, store_id(sync_helper))
+      lister = _Listings(sync_helper, kept, trusted)
+      if listings is not None:
+        listings.update(lister=lister, kept=kept)
     try:
       # The loop's revision counter asks for these same keys one at a time, a
       # connection each; let it reuse what is listed in parallel here.
@@ -492,7 +502,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
       what = "Checking the remote store"
       for _ in range(MAX_ROUNDS):
         if not lister.prefetch(_foreseen(build_order, specs, args, raw_architecture, work_dir,
-                                         write_store, lister.cache, trusted, overlay, symlink),
+                                         write_store, lister.cache, trusted, overlay, symlink, fallback),
                              what):
           break
         what = "Checking the remote store for the hashes that changed"
@@ -506,7 +516,7 @@ def plan(build_order, specs, args, work_dir, sync_helper, raw_architecture,
       raw_architecture.startswith("osx") and spec.get("architecture") != SHARED_ARCH))
     state, spec["hash"], spec["revision"] = classify(
         spec, args.architecture, work_dir, lister, can_list, write_store, trusted,
-        overlay, symlink=symlink)
+        overlay, symlink=symlink, fallback=fallback is None or p in fallback)
     debug("Plan %s: %s (hash %s, candidates %s)", p, state, spec["hash"],
           ", ".join(spec["remote_hashes"]))
     states[p] = state
@@ -523,14 +533,29 @@ def decide(build_order, specs, args, work_dir, sync_helper, raw_architecture, cf
            trusted_index_fn, targets=None, build_targets=(), title=None, source=None):
   """Plan, find what is needed and print it: (rows, states, needed packages).
   With cfg.fetch_build_requires every package is needed (the old behaviour)."""
-  states, unuploadable, can_list = plan(build_order, specs, args, work_dir, sync_helper,
-                                        raw_architecture, cfg, trusted_index_fn)
-  if getattr(cfg, "fetch_build_requires", False):
-    need = set(build_order)
-  else:
-    need = needed(build_order, specs, states, targets or build_order[-1:], build_targets)
-    if not getattr(args, "initdotshFromModules", True):
-      need = sourced_needed(build_order, specs, states, need)
+  # A read-only build takes a hash-policy package's local hash only when it builds
+  # it (issue #193): planned first with remote hashes, then again with the local
+  # ones of what is built, as those change the hashes of all built with them.
+  hash_policy = any(s.get("revision_policy") == "hash" for s in specs.values())
+  fallback = set() if hash_policy and not getattr(sync_helper, "write_store", "") else None
+  original, listings = copy.deepcopy(specs) if fallback is not None else None, {}
+  while True:
+    states, unuploadable, can_list = plan(build_order, specs, args, work_dir, sync_helper,
+                                          raw_architecture, cfg, trusted_index_fn, fallback, listings)
+    if getattr(cfg, "fetch_build_requires", False):
+      need = set(build_order)
+    else:
+      need = needed(build_order, specs, states, targets or build_order[-1:], build_targets)
+      if not getattr(args, "initdotshFromModules", True):
+        need = sourced_needed(build_order, specs, states, need)
+    more = set() if fallback is None else {
+        p for p in need if states[p] in (BUILD, REMOTE_UNSIGNED) and not is_virtual_package(specs[p])
+        and specs[p].get("_revision_policy_hash_injected")} - fallback
+    if not more:
+      break
+    fallback |= more
+    specs.clear()                      # afresh, in place: the caller reads the last plan's
+    specs.update(copy.deepcopy(original))
   rows = plan_rows(build_order, specs, states, need, unuploadable, source)
   print_plan(rows, can_list, *([title] if title else []))
   return rows, states, need
