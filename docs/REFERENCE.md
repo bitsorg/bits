@@ -26,6 +26,7 @@
 17. [Recipe Format Reference](#17-recipe-format-reference)
 18. [Defaults Profiles](#18-defaults-profiles)
     - [Forcing or Dropping the Revision Suffix](#forcing-or-dropping-the-revision-suffix-force_revision)
+      - [A version that names one build](#a-version-that-names-one-build-no_revision)
 19. [Architecture-Independent (Shared) Packages](#19-architecture-independent-shared-packages)
 20. [Environment Variables](#20-environment-variables)
 21. [Remote Binary Store Backends](#21-remote-binary-store-backends)
@@ -3288,6 +3289,7 @@ All sections are optional. `commits` maps a git `tag:` to the **pinned commit SH
 | `track_env` | Map of variable name to a Bash snippet, run on the host when the build is planned; its output is exported to the build under that name and is part of the package hash (not for a development package). |
 | `hook`, `hook_params` | Hooks to run, by stage: `hook: {POST_INSTALL: "a,b"}` runs the scripts `hooks/a` and `hooks/b` of the recipe repositories after the install. A recipe without `hook:` takes the defaults profile's; `hook: disable` turns them off. `hook_params` are exported to the hooks as shell variables, merged over the defaults'. Both are part of the package hash. |
 | `force_revision` | Revision label of the installed package (`""` drops the suffix); the defaults' top-level value applies only when neither the recipe nor an override sets one. See [Forcing or dropping the revision suffix](#forcing-or-dropping-the-revision-suffix-force_revision). |
+| `no_revision` | `true` drops the revision suffix as `force_revision: ""` does, and the version then names one build: a write store holding another hash of it refuses the build (opt-in, `true` or `false`; not part of the hash). See [A version that names one build](#a-version-that-names-one-build-no_revision). |
 | `relocate_paths` | Directories, relative to the install root, searched on macOS for binaries and libraries whose install names and rpaths are relocated (default `bin lib lib64`). Not used on Linux; part of the package hash on macOS only. |
 | `variables` | Custom key-value pairs for `%(name)s` substitution in `version`, `tag`, `source`, `sources`, `patches` and the recipe body. Quote values that look like numbers (`"3.10"`): YAML reads `3.10` as 3.1. |
 | `from` | Recipe inheritance: names a directory, relative to the recipe repository's root, whose recipe with the same file name is the parent (the parent may itself use `from:`). The child's header keys replace the parent's and its body is placed before the parent's; `merge_policy:` (`remove`, `inherit`, `merge` key lists) adjusts this, and `remove: [recipe]` drops the parent's body. |
@@ -3784,6 +3786,37 @@ package (another hash) needs a new label or version. With a write store, bits st
 building it (from the read store's record) and at upload (from the write store's), rather
 than publish two packages under one label.
 
+#### A version that names one build (`no_revision`)
+
+`force_revision: ""` lets two builds of a version share its install path: the later one
+replaces the earlier, and bits only warns. With `no_revision: true` as well, in the recipe
+or in an override, the path is the same, but the version names one build, as a fixed label
+does:
+
+```yaml
+force_revision: ""              # kept: a bits without no_revision drops the suffix too
+no_revision: true
+```
+
+- `no_revision: true` alone drops the suffix as well, but a bits from before it knows
+  nothing of the key and would install `<version>-1`; keep `force_revision: ""` while
+  older bits build the recipe. A non-empty `force_revision` in the recipe or an override
+  contradicts it and stops the build; the defaults' top-level `force_revision` does not
+  apply to it. Neither key is part of the package hash: adding it rebuilds nothing.
+- With a write store, `bits build` stops before building a package whose version the store
+  already records under another hash, and at upload when another build took it first, or
+  when the store cannot record or read the version's record: then nothing is uploaded. A
+  changed package needs a new version.
+- The record is the marker `MANIFESTS/rev-index/<arch>/<pkg>/<version>`, written once: a
+  conditional write on S3 (where the store does not support it, two builds uploading at
+  the same moment can both succeed), create-only on bits-store. s3cmd, rsync and http
+  stores keep no markers, and `bits publish` records none: they enforce nothing.
+- Nothing is backfilled: the first upload after the switch claims the version, and a
+  version the store already holds under several hashes then takes only that one.
+- A version ending in `-<number>` shares its marker with that number as a revision of the
+  shorter version (`v6-36-10` and `v6-36` revision 10), as their tarballs and install
+  paths already do.
+
 #### Global fallback
 
 Add a top-level `force_revision:` field to apply to every package not matched by an override:
@@ -3839,7 +3872,7 @@ The content-addressed store path (`TARS/<arch>/store/<h2>/<hash>/`) is unaffecte
 
 #### Risks and caveats
 
-**Symlink overwrite risk (empty revision only).** When `force_revision: ""` is used, two different builds of the same version share the same install path. The convenience symlinks (`latest`, `latest-*`) will be silently overwritten by the later build. bits emits a `WARNING` when it detects `force_revision: ""` on a package.
+**Symlink overwrite risk (empty revision only).** When `force_revision: ""` is used, two different builds of the same version share the same install path. The convenience symlinks (`latest`, `latest-*`) will be silently overwritten by the later build. bits emits a `WARNING` when it detects `force_revision: ""` on a package; with [`no_revision: true`](#a-version-that-names-one-build-no_revision) the store refuses the second build instead.
 
 **No `local` prefix protection.** Normally bits prefixes revision numbers with `local` (e.g. `local1`) when there is no writable remote store. When `force_revision` is set, this prefix logic is bypassed and the revision is used exactly as given — revision collision is possible if a literal integer is used in a mixed local/remote workflow.
 

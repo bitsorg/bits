@@ -617,9 +617,9 @@ See: [Enforce reproducible source downloads with checksums](COOKBOOK.md#enforce-
 
 ### How do I install CMSSW_13_0_0 without the -1 revision at the end of the path?
 
-Set `force_revision: ""` in a defaults profile, per package under `overrides:` (e.g. `"cmssw_.*": force_revision: ""`) or as a top-level fallback for every package. Beware: two builds of the same version then share one install path, `latest` symlinks are silently overwritten (bits warns), and the `local` prefix protection is bypassed.
+Set `force_revision: ""` in a defaults profile, per package under `overrides:` (e.g. `"cmssw_.*": force_revision: ""`) or as a top-level fallback for every package. Beware: two builds of the same version then share one install path, `latest` symlinks are silently overwritten (bits warns), and the `local` prefix protection is bypassed. To have a second build of the version refused instead, add `no_revision: true` next to it (in the recipe or an override): the version then names one build.
 
-See: [Forcing or Dropping the Revision Suffix (`force_revision`)](REFERENCE.md#forcing-or-dropping-the-revision-suffix-force_revision), [Risks and caveats](REFERENCE.md#risks-and-caveats).
+See: [Forcing or Dropping the Revision Suffix (`force_revision`)](REFERENCE.md#forcing-or-dropping-the-revision-suffix-force_revision), [A version that names one build](REFERENCE.md#a-version-that-names-one-build-no_revision), [Risks and caveats](REFERENCE.md#risks-and-caveats).
 
 ### How do I build a pure data package once for all platforms?
 
