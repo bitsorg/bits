@@ -415,6 +415,7 @@ def step(conn, reader, ref, tz, now=None):
 # --- what became of them -----------------------------------------------------
 
 NO_HOST_MS = 12 * 3600 * 1000      # still waiting for a host this long after it fired: not run
+CHAIN_WAIT_MS = 24 * 3600 * 1000   # a workflow's build: its step's other cells may hold the hosts that long
 RETRIED_MS = 3 * 86400 * 1000      # a failed run's pipeline looked at again (retried in GitLab)
 
 
@@ -435,7 +436,7 @@ def _outcome(conn, pid):
 
 def results(conn, now=None):
   """The worker step: each open run (and a recently failed one) from its queued
-  build and its pipeline; one waiting NO_HOST_MS is taken out of the queue."""
+  build and its pipeline; one waiting NO_HOST_MS (a workflow's CHAIN_WAIT_MS) is taken out of the queue."""
   now = now or db.now_ms()
   rows = conn.execute(
       "SELECT r.*, q.state AS q_state, q.reason AS q_reason, q.pipeline_id AS q_pipeline"
@@ -452,9 +453,9 @@ def results(conn, now=None):
       new.update(state="not_run", reason=r["q_reason"] or "canceled")
     elif r["q_state"] == "refused":
       new.update(state="not_run", reason=r["q_reason"] or "refused by the queue")
-    elif r["q_state"] == "queued" and now - r["created_ms"] > NO_HOST_MS:
-      new.update(state="not_run", reason="waited 12 hours behind other builds" if r["fired_by"] == "chain"
-                 else "no free build host for 12 hours")
+    elif r["q_state"] == "queued" and now - r["created_ms"] > (CHAIN_WAIT_MS if r["fired_by"] == "chain" else NO_HOST_MS):
+      new.update(state="not_run", reason="waited %d hours behind other builds" % (CHAIN_WAIT_MS // 3600000)
+                 if r["fired_by"] == "chain" else "no free build host for %d hours" % (NO_HOST_MS // 3600000))
       cancel = True
     elif r["q_pipeline"] is not None:
       got = _outcome(conn, r["q_pipeline"])

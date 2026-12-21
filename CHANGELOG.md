@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Change]** bits-console backend: a workflow's queued build waits up to 24 hours for a build host (was 12, as nightlies still do): a step of more cells than hosts keeps them busy with its own builds for longer than 12 hours.
 - **[Fix]** bits-console backend: once a workflow build passes, its host is kept for up to 10 minutes for the step after it on that cell, so the step finds it free when it fires. Another build took it in the pass before the step fired (a schedule run takes its pipeline's state only after the queue's dispatch), and the step then waited hours for its host behind builds that could have run anywhere.
 
 # 0.8.3 — 2026-12-19

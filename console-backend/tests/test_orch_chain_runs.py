@@ -13,7 +13,7 @@ from unittest import mock
 from zoneinfo import ZoneInfo
 
 from console_backend import config
-from console_backend.orch import (approvals, chain_runs, chains, db, events, failures, nightlies,
+from console_backend.orch import (approvals, build_queue, chain_runs, chains, db, events, failures, nightlies,
                                    jobs as sch, schedules, watches, worker)
 from test_orch_chains import _schedule, approve_own, own
 from test_orch_nightlies import COMMUNITY, Reader
@@ -885,10 +885,15 @@ class FireTest(unittest.TestCase):
   def test_a_chain_build_kept_waiting_says_why(self):
     run = self._chain()
     self._fire()
-    nightlies.results(self.conn, now=NOW + 13 * 3600 * 1000)
-    r = self.conn.execute("SELECT state, reason FROM schedule_runs WHERE id = ?",
-                          (self._run_of(run, "lcg", "x86_64-el9"),)).fetchone()
-    self.assertEqual(tuple(r), ("not_run", "waited 12 hours behind other builds"))
+    srid = self._run_of(run, "lcg", "x86_64-el9")
+    nightlies.results(self.conn, now=NOW + 23 * 3600 * 1000)        # a nightly's would be gone by now
+    r = self.conn.execute("SELECT state, reason FROM schedule_runs WHERE id = ?", (srid,)).fetchone()
+    entry = self.conn.execute("SELECT queue_entry FROM schedule_runs WHERE id = ?", (srid,)).fetchone()[0]
+    self.assertEqual((r["state"], build_queue.get(self.conn, entry)["state"]), ("queued", "queued"))
+    nightlies.results(self.conn, now=NOW + 25 * 3600 * 1000)
+    r = self.conn.execute("SELECT state, reason FROM schedule_runs WHERE id = ?", (srid,)).fetchone()
+    self.assertEqual(tuple(r), ("not_run", "waited 24 hours behind other builds"))
+    self.assertEqual(build_queue.get(self.conn, entry)["state"], "canceled")
 
   def _three(self):
     ship = self._schedule("SHiP", "ship")

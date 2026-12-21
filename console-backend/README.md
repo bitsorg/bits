@@ -622,7 +622,7 @@ certify nothing ("built, not certified: no standing approval").
 `content_sha256` and `certify_groups` as they are now. The `nightly_results` step
 keeps each run up to date from its queued build and pipeline: `running`, `passed`,
 `failed` (where: the failed job's package and job), `not_run` (canceled, refused,
-or no free build host 12 hours after it fired: then taken out of the queue); a
+or no free build host 12 hours after it fired, a workflow's 24 hours: then taken out of the queue); a
 failed run's pipeline is looked at again for 3 days (a retry in GitLab).
 `GET /ops/nightlies?community=&nights=` is the matrix (a row per job, `job` with its
 cells and its schedules' kinds; a cell per platform (and variant) and night, its latest attempt; to whom `/ops/builds` shows builds);
