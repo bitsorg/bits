@@ -1395,7 +1395,9 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     tarball = tarball_name(spec, arch)
     tar_path = os.path.join(resolve_store_path(arch, spec["hash"]), tarball)
     stored = self._stored_sha256(tar_path)
-    if not stored:
+    if not stored:      # a later fetch checking the manifest fails if the store keeps another
+      warning("%s: could not read the stored tarball's sha256 (--debug says why); the build "
+              "manifest records this build's", tar_path)
       return
     local_file = os.path.join(self.workdir, tar_path)
     if os.path.isfile(local_file):

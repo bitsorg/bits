@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 CERN
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 import hashlib
 import io
 import os
@@ -35,7 +38,8 @@ class S3cmdStoredSha256Test(unittest.TestCase):
     spec = dict(SPEC)
     with mock.patch.object(sync, "execute", return_value=0) as execute, \
          mock.patch.object(sync.subprocess, "run", side_effect=run) as run_mock, \
-         mock.patch.object(sync.subprocess, "Popen", side_effect=popen):
+         mock.patch.object(sync.subprocess, "Popen", side_effect=popen), \
+         mock.patch.object(sync, "warning") as self.warned:
       self.helper.upload_symlinks_and_tarball(spec)
     return spec, execute, run_mock
 
@@ -43,6 +47,7 @@ class S3cmdStoredSha256Test(unittest.TestCase):
     self.local_tarball(b"new")
     spec, _, run = self.upload(run=lambda *a, **k: info_reply("   x-amz-meta-sha256: sha256:" + "a" * 64))
     self.assertEqual(spec["store_tarball_sha256"], "sha256:" + "a" * 64)
+    self.warned.assert_not_called()
     self.assertEqual(run.call_args[0][0][-2:], ["info", "s3://bkt/" + KEY])
 
   def test_metadata_name_is_matched_without_case(self):
@@ -68,6 +73,8 @@ class S3cmdStoredSha256Test(unittest.TestCase):
   def test_unreadable_store_leaves_the_manifest_to_the_local_tarball(self):
     spec, _, _ = self.upload(run=lambda *a, **k: subprocess.CompletedProcess([], 1, stdout="", stderr="403"))
     self.assertNotIn("store_tarball_sha256", spec)
+    self.assertIn("could not read the stored tarball's sha256", self.warned.call_args[0][0])
+    self.assertEqual(self.warned.call_args[0][1], KEY)
 
   def test_failed_get_records_nothing(self):
     proc = mock.MagicMock()
