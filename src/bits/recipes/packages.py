@@ -345,6 +345,17 @@ def get_package_list(packages, specs, config_dir, prefer_system, no_system,
       if SOURCE_KEYS & set(overrides.get(override) or {}):
         _ovr_dir = _odirs.get(override) or _ovr_dir
 
+    # no_revision: true drops the revision suffix as force_revision "" does, and the
+    # version alone then names one build: the store refuses another hash (issue #154).
+    if "no_revision" in spec:
+      die_on_error(not isinstance(spec["no_revision"], bool),
+                   "%s: no_revision is true or false, not %r" % (spec["package"], spec["no_revision"]))
+      die_on_error(spec["no_revision"] and spec.get("force_revision") not in (None, ""),
+                   "%s: no_revision and force_revision %r contradict each other"
+                   % (spec["package"], spec.get("force_revision")))
+      if spec["no_revision"]:
+        spec["force_revision"] = ""
+
     # Apply global force_revision from the top-level defaults field as a
     # fallback.  Per-package overrides (set via spec.update() above) take
     # precedence because they ran first.  A value of "" means "drop the

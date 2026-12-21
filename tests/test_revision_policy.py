@@ -71,6 +71,22 @@ class RevisionPolicyTest(unittest.TestCase):
                 spec = self.specs({"revision_policy": "hash", "force_revision": value})["app"]
                 self.assertEqual(spec["force_revision"], value)
 
+    def test_no_revision_is_force_revision_empty_with_the_same_hash(self):   # issue #154
+        before = self.specs(force='force_revision: ""\n')["app"]
+        spec = self.specs(force="no_revision: true\n")["app"]
+        self.assertEqual((spec["force_revision"], spec["no_revision"]), ("", True))
+        self.assertEqual(spec["remote_revision_hash"], before["remote_revision_hash"])   # nothing rebuilt
+        off = self.specs(force="no_revision: false\n")["app"]
+        self.assertNotIn("force_revision", off)
+        self.assertEqual(off["remote_revision_hash"], self.specs()["app"]["remote_revision_hash"])
+        spec = self.specs({"revision_policy": "hash"}, overrides={"app": {"no_revision": True}})["app"]
+        self.assertEqual(spec["force_revision"], "")                       # not the hash label
+        for bad in ('no_revision: "yes"\n', "no_revision: true\nforce_revision: rc1\n"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                self.specs(force=bad)
+        spec = self.specs(force='no_revision: true\nforce_revision: ""\n')["app"]   # consistent
+        self.assertEqual(spec["force_revision"], "")
+
     def test_null_global_revision_allows_hash_policy(self):
         spec = self.specs({"revision_policy": "hash", "force_revision": None})["app"]
         self.assertEqual(spec["force_revision"], spec["hash"])
@@ -247,6 +263,25 @@ class RevisionPolicyReviewTest(unittest.TestCase):
         check_fixed_label(spec(revision=""), self.ARCH, helper, "b3://store")
         check_fixed_label(spec(_revision_policy_hash_injected=True), self.ARCH, helper, "b3://store")
         helper.read_rev_markers.assert_not_called()
+        helper.read_rev_marker.assert_not_called()      # force_revision "" alone: no marker read
+
+    def test_no_revision_of_another_package_stops_the_build(self):   # issue #154
+        from unittest.mock import MagicMock
+        from bits.build.revision import check_fixed_label
+        spec = {"package": "fftw", "version": "3.3.10", "revision": "", "no_revision": True,
+                "remote_revision_hash": "new", "remote_hashes": ["new"]}
+        helper = MagicMock()
+        helper.read_rev_marker.return_value = "old"
+        with self.assertRaises(SystemExit):
+            check_fixed_label(spec, self.ARCH, helper, "b3://store")
+        helper.read_rev_marker.assert_called_with("fftw", "3.3.10", "", self.ARCH)
+        helper.read_rev_marker.return_value = "new"
+        check_fixed_label(spec, self.ARCH, helper, "b3://store")        # this package: reuse
+        helper.read_rev_marker.return_value = None
+        check_fixed_label(spec, self.ARCH, helper, "b3://store")        # not claimed yet
+        helper.read_rev_marker.reset_mock()
+        check_fixed_label(spec, self.ARCH, helper, "")                  # no write store
+        helper.read_rev_marker.assert_not_called()
 
     def test_build_link_scan_parses_hash_labels(self):
         import re

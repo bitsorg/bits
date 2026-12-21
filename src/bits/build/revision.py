@@ -234,12 +234,14 @@ def tarball_target_regex(spec, arch):
 
 
 def check_fixed_label(spec, arch, sync_helper, write_store):
-  """A fixed force_revision labels one package (#146): reused for a changed one,
-  its write-once rev-index marker would keep naming the first. Stops the build."""
+  """A fixed force_revision labels one package (#146), as no_revision's version does
+  (#154): reused for a changed one, its write-once rev-index marker would keep
+  naming the first. Stops the build."""
   rev = spec.get("revision") or ""
-  if not write_store or not rev or spec.get("_revision_policy_hash_injected"):
+  if not write_store or not (rev or spec.get("no_revision")) or spec.get("_revision_policy_hash_injected"):
     return
-  recorded = sync_helper.read_rev_markers(spec["package"], spec["version"], arch).get(rev)
+  recorded = sync_helper.read_rev_marker(spec["package"], spec["version"], "", arch) if not rev \
+      else sync_helper.read_rev_markers(spec["package"], spec["version"], arch).get(rev)
   from bits.store.rev_index import fixed_label_taken
   die_on_error(bool(recorded) and recorded not in spec["remote_hashes"],
              fixed_label_taken(spec["package"], spec["version"], rev, recorded,
@@ -301,7 +303,8 @@ def pick_revision(p, spec, args, work_dir, sync_helper, main_package, devel_pack
   if "force_revision" in spec:
     forced = spec["force_revision"]   # "" → revision-less; "X" → literal
     spec["revision"] = forced
-    if not forced:
+    enforced = spec.get("no_revision") and getattr(sync_helper, "write_store", None)
+    if not forced and not enforced:            # no_revision with a write store refuses a second build
       warning(
         "Package %s: force_revision is empty — install path will omit "
         "the revision suffix (%s/%s). If two incompatible builds of "
