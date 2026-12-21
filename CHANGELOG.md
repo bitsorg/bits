@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `bits build` with `revision_policy: hash` and no write store (`--no-remote-store`, or a read-only store): a package takes its local hash only when it is built. A build-only dependency of an installed package took it first, which changed that package's hash, so an installed toolchain was built again (issue #193). A build-only dependency that another, built, package needs still takes it, and the installed packages built with it are built again.
 
 # 0.8.3 — 2026-12-21
 

@@ -396,5 +396,107 @@ class NeededTest(unittest.TestCase):
     store_hashes("app", specs, consider_relocation=False)
     self.assertEqual(specs["app"]["local_hashes"], planned["app"]["local_hashes"])
 
+
+class HashPolicyFallbackTest(unittest.TestCase):
+  """Issue #193: with revision_policy: hash and no store, a build-only dependency the
+  plan will not build keeps its remote hash, so what was built with it is reused."""
+
+  ORDER = ["gcc-prerequisites", "gcc", "zlib"]
+
+  def _specs(self):
+    sp = lambda name, deps=(), build=(): {   # noqa: E731
+        "package": name, "version": "1", "recipe": name, "commit_hash": "0", "is_devel_pkg": False,
+        "revision_policy": "hash", "requires": list(deps) + list(build), "build_requires": list(build),
+        "runtime_requires": list(deps)}
+    return {"gcc-prerequisites": sp("gcc-prerequisites"), "gcc": sp("gcc", build=["gcc-prerequisites"]),
+            "zlib": sp("zlib", deps=["gcc"])}
+
+  def _dir(self):
+    import shutil
+    d = tempfile.mkdtemp()
+    self.addCleanup(shutil.rmtree, d, True)
+    return d
+
+  def _install(self, work_dir, name, h):
+    d = os.path.join(work_dir, ARCH, name, "1-" + h)
+    os.makedirs(d)
+    with open(os.path.join(d, ".build-hash"), "w") as f:
+      f.write(h + "\n")
+
+  def _decide(self, work_dir, specs, store=None):
+    from bits.store.sync import NoRemoteSync
+    args = SimpleNamespace(defaults=["release"], architecture=ARCH, initdotshFromModules=True)
+    cfg = SimpleNamespace(require_signed_reuse=False, reuse_overlay=None, symlink_packages_from=None,
+                          fetch_build_requires=False)
+    with patch("bits.build.run.store_hook"), patch.object(plan, "banner"), patch.object(plan, "print_plan"):
+      _, states, need = plan.decide(self.ORDER, specs, args, work_dir, store or NoRemoteSync(), "x86_64",
+                                    cfg, lambda: None, targets=[self.ORDER[-1]])
+    return states, need
+
+  def _remote_hash(self, name):
+    import copy
+    from bits.hashing import store_hashes
+    specs = copy.deepcopy(self._specs())
+    for p in self.ORDER:                          # as a build with the store hashed them
+      store_hashes(p, specs, consider_relocation=False)
+      specs[p]["hash"] = specs[p]["remote_revision_hash"]
+    return specs[name]["remote_revision_hash"]
+
+  def test_an_installed_package_is_reused_though_its_build_requires_are_not_here(self):
+    work_dir = self._dir()
+    self._install(work_dir, "gcc", self._remote_hash("gcc"))
+    specs = self._specs()
+    states, need = self._decide(work_dir, specs)
+    self.assertEqual((states["gcc"], states["zlib"]), (plan.INSTALLED, plan.BUILD))
+    self.assertEqual(need, {"gcc", "zlib"})                  # gcc-prerequisites: not needed
+    self.assertEqual(specs["gcc-prerequisites"]["hash"], self._remote_hash("gcc-prerequisites"))
+    self.assertEqual(specs["zlib"]["hash"], specs["zlib"]["local_revision_hash"])   # built here: local
+
+  def test_the_build_then_reuses_the_installed_package(self):
+    import copy
+    from bits.hashing import store_hashes
+    work_dir, installed = self._dir(), self._remote_hash("gcc")
+    self._install(work_dir, "gcc", installed)
+    specs = self._specs()
+    planned = copy.deepcopy(specs)                # as build/run.py's plan_what_to_build
+    _, need = self._decide(work_dir, planned)
+    self.assertNotIn("gcc-prerequisites", need)
+    plan.adopt(specs, planned, set(self.ORDER) - need)
+    store_hashes("gcc", specs, consider_relocation=False)   # the build loop starts at gcc
+    self.assertEqual(specs["gcc"]["remote_revision_hash"], installed)
+
+  def test_a_build_requirement_that_is_built_still_takes_its_local_hash(self):
+    work_dir = self._dir()                                   # nothing installed: all built
+    specs = self._specs()
+    states, need = self._decide(work_dir, specs)
+    self.assertEqual(need, set(self.ORDER))
+    self.assertEqual({p: states[p] for p in self.ORDER}, dict.fromkeys(self.ORDER, plan.BUILD))
+    self.assertEqual({p: specs[p]["hash"] == specs[p]["local_revision_hash"] for p in self.ORDER},
+                     dict.fromkeys(self.ORDER, True))
+
+  def test_planned_again_the_store_is_not_listed_again(self):
+    work_dir = self._dir()
+    self._install(work_dir, "gcc", self._remote_hash("gcc"))
+    store = _Store()                              # lists nothing: none of them is in it
+    store.write_store = ""
+    with patch.object(plan, "store_can_list", return_value=True), \
+         patch("bits.store.cache.store_id", return_value="test"), \
+         patch.object(plan, "plan", wraps=plan.plan) as passes:
+      states, _ = self._decide(work_dir, self._specs(), store)
+    self.assertEqual((states["gcc"], passes.call_count), (plan.INSTALLED, 2))
+    self.assertEqual(len(store.listed), len(set(store.listed)))   # each hash once, whatever the passes
+
+  def test_a_virtual_package_built_asks_for_no_other_plan(self):
+    specs = self._specs()
+    for s in specs.values():                      # all installed but a repository package
+      s["revision_policy"] = ""
+    specs["repo"] = {"package": "repo", "version": "1", "recipe": "repo", "commit_hash": "0",
+                     "is_devel_pkg": False, "revision_policy": "hash", "provides_repository": True,
+                     "requires": [], "build_requires": [], "runtime_requires": []}
+    self.ORDER = ["repo"]
+    with patch.object(plan, "plan", wraps=plan.plan) as passes:
+      self._decide(self._dir(), specs)
+    self.assertEqual(passes.call_count, 1)
+
 if __name__ == "__main__":
   unittest.main()
