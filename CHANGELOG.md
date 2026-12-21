@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** `bits rpm`: an RPM's License and Summary are the recipe's `license` and `description` (they were `NOASSERTION` and "built by bits"), and it has a URL, the recipe's `url`, `homepage` or http(s) `source`. A package's `.meta.json` now records its `license`, `description`, `url` and `homepage`; one built before has the old License and Summary until it is built again.
 - **[Fix]** `bits build` with `revision_policy: hash` and no write store (`--no-remote-store`, or a read-only store): a package takes its local hash only when it is built. A build-only dependency of an installed package took it first, which changed that package's hash, so an installed toolchain was built again (issue #193). A build-only dependency that another, built, package needs still takes it, and the installed packages built with it are built again.
 
 # 0.8.3 — 2026-12-21

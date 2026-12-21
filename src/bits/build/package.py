@@ -206,7 +206,9 @@ def create_provenance_info(package, specs, args):
       "recipe_tools": recipe_tools_ref(specs),
       "defaults": args.defaults,
     },
-    "package": spec_info(specs[package]),
+    "package": dict(spec_info(specs[package]),
+                    **{k: specs[package][k] for k in ("license", "description", "url", "homepage")
+                       if isinstance(specs[package].get(k), str) and specs[package][k].strip()}),
     # What went into the hash, and where the recipe came from: for `bits status --why`.
     "hash_inputs": specs[package].get("hash_inputs"),
     "recipe_source": specs[package].get("recipe_source"),

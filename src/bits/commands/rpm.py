@@ -122,9 +122,22 @@ def stage_view(view, packages, prefix, top):
     os.symlink(relpath(join(base, rpm_path(m["package"])), dirname(link)), link)
 
 
+def tag_value(value):
+  return " ".join(str(value).split()).replace("%", "%%")
+
+
+def home_url(pkg):
+  for url in (pkg.get("url"), pkg.get("homepage"), pkg.get("source")):
+    if isinstance(url, str) and url.startswith(("https://", "http://")):
+      return tag_value(url)
+  return None
+
+
 def spec(meta, prefix, root):
   pkg = meta["package"]
   path = rpm_path(pkg)
+  description = tag_value(pkg.get("description") or "")
+  url = home_url(pkg)
   lines = [
     "%define debug_package %{nil}",
     "%define __os_install_post %{nil}",
@@ -133,16 +146,20 @@ def spec(meta, prefix, root):
     "Name: " + rpm_name(pkg),
     "Version: " + clean(pkg["version"]),
     "Release: " + clean(pkg["revision"]),
-    "Summary: %s built by bits" % rpm_name(pkg),
-    "License: NOASSERTION",
+    "Summary: " + (description or "%s built by bits" % rpm_name(pkg)),
+    "License: " + (tag_value(pkg.get("license") or "") or "NOASSERTION"),
     "Prefix: " + prefix,
     "AutoReqProv: no",
   ]
+  if url:
+    lines.append("URL: " + url)
   if pkg["effective_architecture"] == "share":
     lines.append("BuildArch: noarch")
   lines += ["Requires: " + rpm_name(d) for d in dependencies(meta, "direct")]
+  lines.append("%description")
+  if description:
+    lines.append(description.rstrip(".") + ".")
   lines += [
-    "%description",
     "Source %s/%s/etc/profile.d/init.sh to use it." % (prefix, path),
     "%install",
     "mkdir -p %{buildroot}",

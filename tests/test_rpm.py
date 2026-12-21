@@ -115,6 +115,37 @@ class RpmTest(unittest.TestCase):
                  '"/opt/bits/hello/1.0-hhhhhhhhhhhh/x86_64-el9"'):
       self.assertIn(line, lines)
 
+  def test_spec_without_a_license_or_description(self):
+    lines = rpm.spec(self.meta, "/opt/bits", "/stage").splitlines()
+    self.assertIn("License: NOASSERTION", lines)
+    self.assertIn("Summary: hello-hhhhhhhhhhhh_1.0_x86_64_el9 built by bits", lines)
+    self.assertFalse([l for l in lines if l.startswith("URL:")])
+    self.assertEqual(lines[lines.index("%description") + 1][:7], "Source ")
+
+  def test_spec_takes_the_recipes_license_description_and_url(self):
+    meta = dict(self.meta, package=dict(self.meta["package"], license="MIT OR Apache-2.0",
+                                        description="Says hello.",
+                                        source="https://github.com/example/hello.git"))
+    lines = rpm.spec(meta, "/opt/bits", "/stage").splitlines()
+    self.assertIn("License: MIT OR Apache-2.0", lines)
+    self.assertIn("Summary: Says hello.", lines)
+    self.assertIn("URL: https://github.com/example/hello.git", lines)
+    self.assertEqual(lines[lines.index("%description") + 1], "Says hello.")
+
+  def test_spec_url_prefers_url_then_homepage_and_skips_a_git_url(self):
+    pkg = dict(self.meta["package"], source="git@github.com:example/hello.git")
+    self.assertNotIn("URL:", rpm.spec(dict(self.meta, package=pkg), "/opt/bits", "/stage"))
+    pkg = dict(pkg, homepage="https://hello.example", url="https://example.org/hello")
+    self.assertIn("\nURL: https://example.org/hello\n", rpm.spec(dict(self.meta, package=pkg), "/opt/bits", "/stage"))
+
+  def test_spec_values_stay_on_one_line_and_expand_no_macro(self):
+    meta = dict(self.meta, package=dict(self.meta["package"], license="GPL-2.0-only\n%install",
+                                        description="100% of\n  hello"))
+    lines = rpm.spec(meta, "/opt/bits", "/stage").splitlines()
+    self.assertIn("License: GPL-2.0-only %%install", lines)
+    self.assertIn("Summary: 100%% of hello", lines)
+    self.assertEqual(lines.count("%install"), 1)
+
   def test_view_links_each_release_path_to_the_hashed_path(self):
     packages = [(self.root, self.meta), (None, {"package": self.zlib})]
     top = os.path.join(self.work_dir, "stage")
