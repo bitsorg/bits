@@ -6,6 +6,7 @@ import io
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -83,6 +84,16 @@ class S3cmdStoredSha256Test(unittest.TestCase):
     proc.returncode = 1
     spec, _, _ = self.upload(run=lambda *a, **k: info_reply(""), popen=lambda cmd, **k: proc)
     self.assertNotIn("store_tarball_sha256", spec)
+
+  def test_stalled_get_ends(self):
+    popen = subprocess.Popen                 # a real process that never answers
+    start = time.monotonic()
+    with mock.patch.object(sync, "S3CMD_GET_TIMEOUT", 0.2):
+      spec, _, _ = self.upload(run=lambda *a, **k: info_reply(""),
+                               popen=lambda cmd, **k: popen(["sleep", "30"], **k))
+    self.assertLess(time.monotonic() - start, 10)
+    self.assertNotIn("store_tarball_sha256", spec)
+    self.warned.assert_called_once()
 
   def test_s3cmd_missing_records_nothing(self):
     def run(*a, **k):

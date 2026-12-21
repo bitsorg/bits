@@ -185,6 +185,7 @@ def source_sync_for(spec, sync_helper):
 # path compare cheaply (HEAD) and overwrite when they differ, keeping the store
 # consistent with the manifest that `bits sign` signs.
 _SHA256_META = "sha256"
+S3CMD_GET_TIMEOUT = 3600   # s: a read of a stored tarball ends after this long (s3cmd info's: 120)
 
 
 def writer_name(value):
@@ -1429,8 +1430,13 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     try:
       with subprocess.Popen(self._s3cmd("get", "--no-progress", url, "-"),
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
-        for chunk in iter(lambda: proc.stdout.read(1 << 20), b""):
-          digest.update(chunk)
+        timer = threading.Timer(S3CMD_GET_TIMEOUT, proc.kill)   # killed: its exit code fails it below
+        timer.start()
+        try:
+          for chunk in iter(lambda: proc.stdout.read(1 << 20), b""):
+            digest.update(chunk)
+        finally:
+          timer.cancel()
     except (OSError, subprocess.SubprocessError) as exc:
       debug("%s: s3cmd get failed (%s)", url, exc)
       return None
