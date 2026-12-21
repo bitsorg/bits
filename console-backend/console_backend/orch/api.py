@@ -127,6 +127,8 @@
     POST /ops/chains/{id}/runs/{run}/rerun   {mode (or stage)?, goal?, overwrite?}: its version again,
                                        in its stage or the one given
     POST /ops/chains/{id}/runs/{run}/retry   {cells?[]}: its failed lanes again
+    POST /ops/chains/{id}/runs/{run}/stop    a running run: its waiting cells stopped, its queued builds
+                                       out of the queue; its running builds' pipelines listed
     POST /ops/chains/{id}/runs/{run}/mode    {mode (or stage), overwrite?}: a running run's
                                        waiting cells go on in it
     POST /approvals/standing/request   {schedule, sha256, groups[], runs, days, goal?}: a passkey
@@ -2376,6 +2378,18 @@ async def retry_chain_run(cid: int, rid: int, request: Request):
   run = await _chain_call(chain_runs.retry, rid, data["user"], cells=cells, checked=checked, only=only)
   audit.record("chain_run_retried", user=data["user"], chain=cid, run=rid)
   return run
+
+
+@router.post("/ops/chains/{cid}/runs/{rid}/stop")
+async def stop_chain_run(cid: int, rid: int, request: Request):
+  """Stop a running run: its waiting cells stop and its queued builds leave the queue; its
+  running builds go on, their pipelines listed (the console cancels them, when asked, one by
+  one as any pipeline: the caller must be an admin of each one's community)."""
+  data, only = await _chain_access(request, cid, 1)
+  await _chain_call(_run_of, cid, rid)
+  out = await _chain_call(chain_runs.stop, rid, data["user"], only=only)
+  audit.record("chain_run_stopped", user=data["user"], chain=cid, run=rid)
+  return out
 
 
 @router.post("/ops/chains/{cid}/runs/{rid}/mode")

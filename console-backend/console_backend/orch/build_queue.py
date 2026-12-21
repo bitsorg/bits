@@ -362,7 +362,8 @@ def _ci_broken(conn, r, why):
   """A CI configuration GitLab rejects is its ref's, every build's on it: that ref's
   builds wait for a fix (PAUSE_MS at a time, nothing counted), a build up to
   CONFIG_WAIT_MS after it was queued, then refused; other refs' go on."""
-  _requeue(conn, r, why, count=False)
+  if _requeue(conn, r, why, count=False) is False:
+    return False                                   # canceled: its workflow run was stopped
   if db.now_ms() - r["created_ms"] > CONFIG_WAIT_MS:
     _refuse(conn, get(conn, r["id"]), "%s (for %d hours)" % (why, CONFIG_WAIT_MS // 3600000))
     return False
@@ -391,13 +392,25 @@ def _pause(conn, why):
 
 
 def _requeue(conn, r, reason, count=True, state="dispatching", then=None):
-  """Back in its place, or refused after MAX_ATTEMPTS refusals; *then(conn)*
-  runs in the same transaction."""
+  """Back in its place, or refused after MAX_ATTEMPTS refusals, or canceled when its
+  workflow run was stopped (False); *then(conn)* runs in the same transaction."""
   from .failures import redact
   refused, reason = count and r["attempts"] >= MAX_ATTEMPTS, redact(reason)
   with db.transaction(conn):
     if then is not None:
       then(conn)
+    stopped = conn.execute(                       # a build of a stopped workflow run: not again
+        "SELECT c.id, c.stopped_by FROM schedule_runs s JOIN chain_run_steps t ON t.schedule_run_id = s.id"
+        " JOIN chain_runs c ON c.id = t.run_id WHERE s.queue_entry = ? AND c.stopped_by != '' LIMIT 1",
+        (r["id"],)).fetchone()
+    if stopped:
+      if conn.execute("UPDATE build_queue SET state = 'canceled', reason = ?, host = '', pipeline_id = NULL,"
+                      " updated_ms = ? WHERE id = ? AND state = ?",
+                      ("stopped by %s (workflow run %d)" % (stopped["stopped_by"], stopped["id"]), db.now_ms(),
+                       r["id"], state)).rowcount:
+        events.append(conn, "queue.canceled", "queue:%s" % r["batch"], events.WORKER,
+                      {"entry": r["id"], "reason": "workflow run %d stopped" % stopped["id"]})
+      return False
     conn.execute("UPDATE build_queue SET state = ?, reason = ?, host = '', attempts = ?,"
                  " pipeline_id = NULL, updated_ms = ? WHERE id = ? AND state = ?",
                  ("refused" if refused else "queued", reason[:500],

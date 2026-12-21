@@ -1075,6 +1075,10 @@ MIGRATIONS = [
     [
         "CREATE INDEX pipeline_phases_recorded ON pipeline_phases(recorded_ms)",
     ],
+    # 59: who stopped a running workflow run: its builds the queue would start again are not (chain_runs.stop).
+    [
+        "ALTER TABLE chain_runs ADD COLUMN stopped_by TEXT NOT NULL DEFAULT ''",
+    ],
 ]
 
 

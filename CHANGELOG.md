@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Feature]** bits-console: Stop on a running workflow run (`POST /ops/chains/{id}/runs/{run}/stop`): its waiting tiles are stopped and its queued builds leave the queue at once, nor does the queue start one of them again later; its running builds finish, or are canceled from the run's page one by one as any pipeline, never one fired as a release (it may be publishing). Its stopped tiles are no failures; Retry starts them again, and a stopped run's stage does not change.
 - **[Change]** bits-console backend: a workflow's queued build waits up to 24 hours for a build host (was 12, as nightlies still do): a step of more cells than hosts keeps them busy with its own builds for longer than 12 hours.
 - **[Fix]** bits-console backend: once a workflow build passes, its host is kept for up to 10 minutes for the step after it on that cell, so the step finds it free when it fires. Another build took it in the pass before the step fired (a schedule run takes its pipeline's state only after the queue's dispatch), and the step then waited hours for its host behind builds that could have run anywhere.
 

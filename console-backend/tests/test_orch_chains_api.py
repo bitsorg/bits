@@ -103,7 +103,7 @@ class ChainsApiTest(unittest.TestCase):
                          ("DELETE", u + "/jobs/1"), ("POST", u + "/jobs/1/take"), ("POST", u + "/jobs/1/keep"),
                          ("POST", u + "/schedules"), ("PUT", u + "/schedules/1"), ("DELETE", u + "/schedules/1"),
                          ("POST", u + "/runs"), ("POST", u + "/runs/1/rerun"), ("POST", u + "/runs/1/retry"),
-                         ("POST", u + "/runs/1/mode")):
+                         ("POST", u + "/runs/1/mode"), ("POST", u + "/runs/1/stop")):
       r = self._do(method, path, {}, user="alice")
       self.assertEqual((r.status_code, "an overall admin changes it" in r.text), (403, True), path)
     for path in (u, "/ops/chains?community=lcg"):
@@ -426,6 +426,16 @@ class ChainsApiTest(unittest.TestCase):
     self.assertIn("no tag LCG-110", r.text)
     TAGS.add("LCG-110")
     self.assertEqual(self._ok("POST", u + "/runs/%d/rerun" % run, {"stage": "release"})["mode"], "release")
+
+  def test_stop(self):
+    u = "/ops/chains/%d" % self._chain()["id"]
+    run = self._ok("POST", u + "/runs", {})["id"]
+    out = self._ok("POST", u + "/runs/%d/stop" % run, {})
+    self.assertEqual(out["running"], [])
+    self.assertIn("stopped", {s["state"] for s in out["run"]["steps"]})
+    self.assertEqual(self._do("POST", u + "/runs/99/stop", {}).status_code, 404)
+    self._fail(run)
+    self.assertIn("has finished", self._do("POST", u + "/runs/%d/stop" % run, {}).text)
 
   def test_rerun_and_retry(self):
     u = "/ops/chains/%d" % self._chain()["id"]

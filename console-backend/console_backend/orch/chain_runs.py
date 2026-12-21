@@ -331,7 +331,8 @@ def retry(conn, rid, user, cells=None, checked=None, only=None):
       _add_row(conn, run["id"], r["step"], jobs.cell_key(r["platform"], r["variant"]),
                _in_run(found[steps[r["step"]]["job"]], v, run["goal"], r["step"], run["mode"]), r["attempt"] + 1,
                user, now)
-    conn.execute("UPDATE chain_runs SET state = ?, reason = '', finished_ms = 0 WHERE id = ?", (RUNNING, run["id"]))
+    conn.execute("UPDATE chain_runs SET state = ?, reason = '', finished_ms = 0, stopped_by = '' WHERE id = ?",
+                 (RUNNING, run["id"]))
     events.append(conn, "chain.run_retried", "chain:%d" % run["chain_id"], events.Actor("person", user),
                   {"run": run["id"], "steps": sorted({r["step"] for r in again}),
                    "cells": sorted({jobs.cell_key(r["platform"], r["variant"]) for r in again}),
@@ -352,6 +353,49 @@ def _waiting_steps(conn, run, v):
   steps a release runs)."""
   steps = _again_steps(v, _resumed(conn, run, v, "release"))
   return [st for st in steps if chains.runs_in(st, "release")]
+
+
+def stop(conn, rid, user, only=None, now=None):
+  """Stop running run *rid*: its waiting cells are stopped and its builds still queued leave
+  the queue at once, as do those the queue would start again later (stopped_by); its running
+  builds go on, the console cancels them when asked as any pipeline, never one fired as a
+  release (it may be publishing). None: no such run or chain. *only*: jobs.only_of. Returns
+  {run, running: the pipelines it may cancel, publishing: the release ones, starting}."""
+  now = now or db.now_ms()
+  with db.transaction(conn):
+    run = conn.execute("SELECT * FROM chain_runs WHERE id = ?", (int(rid),)).fetchone()
+    v = _version(conn, run["chain_id"], run["version"]) if run else None
+    if v is None:
+      return None
+    jobs.only_of(conn, run["chain_id"], only)
+    if run["state"] != RUNNING:
+      raise chains.Invalid("the run has finished")
+    by = run["stopped_by"] or user                # stopped again: by whom first
+    why = "stopped by %s" % by
+    conn.execute("UPDATE chain_runs SET stopped_by = ? WHERE id = ?", (by, run["id"]))
+    n = conn.execute("UPDATE chain_run_steps SET state = ?, reason = ?, updated_ms = ? WHERE run_id = ? AND state = ?",
+                     (STOPPED, why, now, run["id"], WAITING)).rowcount
+    live = conn.execute(                           # of every attempt: a failed row's build may be requeued
+        "SELECT DISTINCT q.id, q.batch, q.state, q.pipeline_id, p.outcome, r.trigger FROM chain_run_steps s JOIN"
+        " schedule_runs r ON r.id = s.schedule_run_id JOIN build_queue q ON q.id = r.queue_entry LEFT JOIN pipelines p"
+        " ON p.id = q.pipeline_id WHERE s.run_id = ? AND q.state IN ('queued', 'dispatching', 'dispatched')",
+        (run["id"],)).fetchall()
+    for q in live:
+      if q["state"] == "queued":                   # here: dispatch cannot start it meanwhile
+        conn.execute("UPDATE build_queue SET state = 'canceled', reason = ?, updated_ms = ? WHERE id = ?",
+                     ("%s (workflow run %d)" % (why, run["id"]), now, q["id"]))
+        n += conn.execute(                         # its cell at once: a retry now takes it again
+            "UPDATE chain_run_steps SET state = ?, reason = ?, updated_ms = ? WHERE run_id = ? AND state IN (?, 'running')"
+            " AND schedule_run_id IN (SELECT id FROM schedule_runs WHERE queue_entry = ?)",
+            (STOPPED, why, now, run["id"], FIRED, q["id"])).rowcount
+        events.append(conn, "queue.canceled", "queue:%s" % q["batch"], events.Actor("person", user), {"entry": q["id"]})
+    events.append(conn, "chain.run_stopped", "chain:%d" % run["chain_id"], events.Actor("person", user),
+                  {"run": run["id"], "stopped": n, "for_communities": chains.communities(conn, v["steps"])})
+  up = [q for q in live if q["pipeline_id"] and q["state"] == "dispatched" and q["outcome"] in (None, "running")]
+  return {"run": get(conn, rid),
+          "running": sorted({q["pipeline_id"] for q in up if q["trigger"] != "release"}),
+          "publishing": sorted({q["pipeline_id"] for q in up if q["trigger"] == "release"}),
+          "starting": sum(1 for q in live if q["state"] == "dispatching")}
 
 
 def mode_check(conn, rid, group_recipes, overwrite=False, **kw):
@@ -380,6 +424,8 @@ def change_mode(conn, rid, user, mode, overwrite=False, checked=None, only=None)
     jobs.only_of(conn, run["chain_id"], only)
     if run["state"] != RUNNING:
       raise chains.Invalid("the run has finished: start a new one")
+    if run["stopped_by"]:                        # its skipped steps would wait, and fire, again
+      raise chains.Invalid("the run was stopped: retry it or start a new one")
     if (mode, overwrite) == (run["mode"], bool(run["overwrite"])):
       raise chains.Invalid("the run is in the %s stage already" % mode)
     if mode == "release":                        # what mode_check saw, still so
@@ -534,6 +580,9 @@ def settle(conn, now=None):
         new = _FROM_RUN.get(sr["state"], r["state"]) if sr and r["state"] in (FIRED, "running") else r["state"]
         if new != r["state"]:
           why = (sr["failed_at"] or sr["reason"]) if new == "failed" else sr["reason"] if new == NOT_RUN else ""
+          if new == NOT_RUN and run["stopped_by"]:   # its build canceled by the stop: no failure of it
+            new, why = STOPPED, "stopped by %s%s" % (run["stopped_by"], "" if not why or why.startswith("stopped by")
+                                                       else " (%s)" % why)
           r.update(state=new, reason=why)
           changed[r["id"]] = r
 

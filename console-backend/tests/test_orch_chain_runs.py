@@ -998,6 +998,57 @@ class FireTest(unittest.TestCase):
                       if r["platform"] == "x86_64-el9"}["k4h"], "fired")
     self.assertEqual(chain_runs.handover_hosts(self.conn, NOW), set())
 
+  def test_a_stopped_run_fires_nothing_more_and_its_queued_builds_leave_the_queue(self):
+    run = self._chain()
+    self._step()                                  # lcg's cells fired (queued), k4h's waiting
+    x86, arm = self._run_of(run, "lcg", "x86_64-el9"), self._run_of(run, "lcg", "aarch64-el9")
+    entry = lambda srid: self.conn.execute(       # noqa: E731
+        "SELECT q.* FROM build_queue q JOIN schedule_runs r ON r.queue_entry = q.id WHERE r.id = ?", (srid,)).fetchone()
+    with db.transaction(self.conn):               # aarch64's build runs, fired as a release
+      self.conn.execute("INSERT INTO pipelines (id, is_build, outcome, first_seen_ms) VALUES (901, 1, 'running', 0)")
+      self.conn.execute("UPDATE build_queue SET state = 'dispatched', host = 'h1', pipeline_id = 901 WHERE id = ?",
+                        (entry(arm)["id"],))
+    self._set(arm, state="running", trigger="release")
+    out = chain_runs.stop(self.conn, run["id"], "dave")
+    self.assertEqual((out["running"], out["publishing"], out["starting"]), ([], [901], 0))   # never cancelled
+    rows = {(r["step"], r["platform"]): r for r in out["run"]["steps"]}
+    self.assertEqual({(k, r["state"], r["reason"]) for k, r in rows.items() if k[0] == "k4h"},
+                     {(k, "stopped", "stopped by dave") for k in rows if k[0] == "k4h"})
+    why = "stopped by dave (workflow run %d)" % run["id"]
+    self.assertEqual((entry(x86)["state"], entry(x86)["reason"]), ("canceled", why))
+    self.assertEqual((rows[("lcg", "x86_64-el9")]["state"], rows[("lcg", "x86_64-el9")]["reason"]),
+                     ("stopped", "stopped by dave"))       # at once: a retry before the next pass takes it
+    self.assertTrue(self.conn.execute("SELECT 1 FROM events WHERE kind = 'chain.run_stopped'").fetchone())
+    self._set(arm, trigger="development")
+    again = chain_runs.stop(self.conn, run["id"], "erin")
+    self.assertEqual((again["running"], again["run"]["stopped_by"]), ([901], "dave"))   # one it may cancel; dave's stop
+    with self.assertRaisesRegex(chains.Invalid, "was stopped"):
+      chain_runs.change_mode(self.conn, run["id"], "dave", "test")                       # its skipped steps stay so
+    nightlies.results(self.conn, now=NOW)
+    self._step()
+    self.assertEqual(tuple(self.conn.execute("SELECT state, reason FROM schedule_runs WHERE id = ?", (x86,)).fetchone()),
+                     ("not_run", why))
+    self.assertEqual({(r["step"], r["platform"]): (r["state"], r["reason"]) for r in chain_runs.get(
+        self.conn, run["id"])["steps"]}[("lcg", "x86_64-el9")], ("stopped", "stopped by dave"))   # not a failure
+    self.assertEqual(chain_runs.get(self.conn, run["id"])["state"], "running")   # aarch64 still builds
+    with db.transaction(self.conn):               # GitLab dropped it: the queue would start it again
+      self.conn.execute("UPDATE build_queue SET state = 'dispatching', pipeline_id = NULL WHERE id = ?",
+                        (entry(arm)["id"],))
+    build_queue._requeue(self.conn, entry(arm), "GitLab dropped it", count=False)
+    self.assertEqual((entry(arm)["state"], entry(arm)["reason"]), ("canceled", why))
+    nightlies.results(self.conn, now=NOW)
+    self._step()
+    done = chain_runs.get(self.conn, run["id"])
+    self.assertEqual((done["state"], {r["state"] for r in done["steps"]}), ("finished", {"stopped"}))
+    chain_runs.report(self.conn, now=NOW)
+    self.assertFalse(self.conn.execute("SELECT 1 FROM chain_run_steps WHERE run_id = ? AND reported_ms > 0",
+                                       (run["id"],)).fetchone())                    # nothing filed as a failure
+    with self.assertRaisesRegex(chains.Invalid, "has finished"):
+      chain_runs.stop(self.conn, run["id"], "dave")
+    self.assertIsNone(chain_runs.stop(self.conn, 999, "dave"))
+    again = chain_runs.retry(self.conn, run["id"], "dave")                   # runs again: not stopped
+    self.assertEqual((again["state"], again["stopped_by"]), ("running", ""))
+
   def test_a_step_prefers_the_host_of_the_step_before_it_that_finished_last(self):
     ship = self._schedule("SHiP", "ship")
     self.reader.files["communities/SHiP/ui-config.yaml"] = COMMUNITY.replace("LCG", "SHiP")
