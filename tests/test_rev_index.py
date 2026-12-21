@@ -18,6 +18,15 @@ class TestRevIndex(unittest.TestCase):
             ri.marker_key("x86_64-el9", "fftw", "3.3.10", "2"),
             "MANIFESTS/rev-index/x86_64-el9/fftw/3.3.10-2")
 
+    def test_no_revision_marker_is_outside_the_revisions(self):
+        key = ri.marker_key("x86_64-el9", "cms-common", "1259", "")
+        self.assertEqual(key, "MANIFESTS/rev-index/x86_64-el9/cms-common/1259")
+        self.assertFalse(key.startswith(ri.marker_prefix("x86_64-el9", "cms-common", "1259")))
+        self.assertIsNone(ri.revision_of(key, "x86_64-el9", "cms-common", "1259"))
+        self.assertIn("needs a new version", ri.fixed_label_taken("cms-common", "1259", "", "a", "b"))
+        self.assertIn("cms-common 1259 already", ri.fixed_label_taken("cms-common", "1259", "", "a", "b"))
+        self.assertIn("1.0-dev already", ri.fixed_label_taken("x", "1.0", "dev", "a", "b"))
+
     def test_revision_of_handles_hyphenated_version(self):
         # version itself contains '-' — revision must still parse unambiguously.
         A, P, V = "x86_64-el9", "GCC-Toolchain", "v14.2.0-alice2"

@@ -36,6 +36,14 @@ class StaleMarkersTest(unittest.TestCase):
     self.assertFalse(marker_selected("MANIFESTS/rev-index/el9/root/v6.30-alice2-3", None,
                                      ["v6.30"]))            # another version, not a revision
     self.assertFalse(marker_selected("MANIFESTS/rev-index/el9/zlib/x/1.3-2"))
+    nr = "MANIFESTS/rev-index/el9/scram/V3_00_92"                    # no_revision's marker
+    self.assertTrue(marker_selected(nr, ["scram"], ["V3_00_92"]))
+    self.assertFalse(marker_selected(nr, None, ["V3_00"]))
+
+  def test_no_revision_marker_kept_with_its_tarball(self):
+    nr = "MANIFESTS/rev-index/el9/scram/V3_00_92"
+    self.assertEqual(stale_markers([(nr, 40, OLD)], {"scram-V3_00_92.el9.tar.gz"}, 7, NOW), {})
+    self.assertEqual(stale_markers([(nr, 40, OLD)], set(), 7, NOW), {nr: 40})
 
   def test_listed_in_help(self):
     # the module, with the test's Python: python3 on PATH may lack bits' dependencies

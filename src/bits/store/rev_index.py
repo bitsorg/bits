@@ -44,9 +44,18 @@ _REVISION_RE = re.compile(REVISION_TOKEN_PATTERN)
 
 def fixed_label_taken(package, version, revision, recorded, this_hash):
   """The message for a fixed revision label that already names another package."""
+  if not revision:                     # no_revision: the version alone is the label
+    return ("%s %s already names %s in the store; this build is %s. A changed package "
+            "with no_revision needs a new version." % (package, version, recorded, this_hash))
   return ("%s %s-%s already names %s in the store; this build is %s. A changed "
           "package needs a new force_revision or version."
           % (package, version, revision, recorded, this_hash))
+
+
+def label_unrecorded(package, version, why):
+  """The message for a no_revision build whose version the store did not record."""
+  return ("%s %s: no_revision, but the store could not record which build the version "
+          "names (%s); not uploaded." % (package, version, why))
 
 
 def marker_prefix(arch, package, version):
@@ -60,16 +69,20 @@ def marker_prefix(arch, package, version):
 
 
 def marker_key(arch, package, version, revision):
-  """Full S3 key of the marker for one (arch, pkg, version, revision)."""
+  """Full S3 key of the marker for one (arch, pkg, version, revision). An empty
+  revision (no_revision) is the version's own key, outside its revisions' prefix:
+  readers of ``<version>-<revision>`` markers never see it."""
+  if str(revision) == "":
+    return marker_prefix(arch, package, version)[:-1]
   return marker_prefix(arch, package, version) + str(revision)
 
 
 def marker_selected(key, packages=None, versions=None):
-  """Is *key* a marker (``MANIFESTS/rev-index/<arch>/<pkg>/<ver>-<rev>``) of one of
-  *packages* and *versions* (each: any, when empty)?"""
+  """Is *key* a marker (``MANIFESTS/rev-index/<arch>/<pkg>/<ver>-<rev>``, or ``<ver>``
+  with no revision) of one of *packages* and *versions* (each: any, when empty)?"""
   parts = key.split("/")
   return len(parts) == 5 and (not packages or parts[3] in packages) and (
-      not versions or any(parts[4].startswith(v + "-")
+      not versions or any(parts[4] == v or parts[4].startswith(v + "-")
                           and _REVISION_RE.fullmatch(parts[4][len(v) + 1:]) for v in versions))
 
 
