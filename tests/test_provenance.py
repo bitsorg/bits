@@ -118,6 +118,18 @@ class TestProvenanceRecord(unittest.TestCase):
         self.assertEqual(rec["package"]["hash"], "ha")
         self.assertIsNone(rec["cvmfs_layout"])   # None when args has no layout
 
+    def test_the_package_records_its_license_and_description(self):
+        args = SimpleNamespace(annotate={}, architecture="arch", defaults=["release"],
+                               reusePolicy="strict")
+        rec = self._record(args, license="BSD-3-Clause", description="A compression library",
+                           url="https://zlib.net", homepage="  ")
+        self.assertEqual(rec["package"]["license"], "BSD-3-Clause")
+        self.assertEqual(rec["package"]["description"], "A compression library")
+        self.assertEqual(rec["package"]["url"], "https://zlib.net")
+        self.assertNotIn("homepage", rec["package"])
+        bare = self._record(args)
+        self.assertFalse({"license", "description", "url", "homepage"} & set(bare["package"]))
+
     def test_a_reused_package_records_its_builder_as_origin(self):
         import io
         import shutil

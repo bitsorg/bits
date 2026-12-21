@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Improvement]** `bits rpm`: an RPM's License and Summary are the recipe's `license` and `description` (they were `NOASSERTION` and "built by bits"), and it has a URL, the recipe's `url`, `homepage` or http(s) `source`. A package's `.meta.json` now records its `license`, `description`, `url` and `homepage`; one built before has the old License and Summary until it is built again.
 - **[Fix]** `--write-store s3://` (s3cmd): the build manifest records the sha256 of the tarball the store holds, as the b3:// and bits-store backends do, so a tarball kept in the store because another build of the same hash uploaded it first no longer leaves the manifest with this build's sha256 (a fetch checking it then fails). The tarball is uploaded to the write store, not the read store, when they are two buckets.
 - **[Fix]** `bits build` with `revision_policy: hash` and no write store (`--no-remote-store`, or a read-only store): a package takes its local hash only when it is built. A build-only dependency of an installed package took it first, which changed that package's hash, so an installed toolchain was built again (issue #193). A build-only dependency that another, built, package needs still takes it, and the installed packages built with it are built again.
 

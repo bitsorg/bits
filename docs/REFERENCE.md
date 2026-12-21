@@ -2310,7 +2310,10 @@ bits rpm [-a ARCH] [--defaults DEFAULTS] [-w DIR] [--prefix PATH] [-o DIR]
 | `--remote-store URL` | — | Fetch the run-time dependencies not installed in the work directory from these stores (comma-separated, tried in order, the URLs `bits build` takes). They are unpacked in a temporary directory, not installed in the work directory. With `--repo`, a dependency whose RPM is already there is not fetched. |
 
 An RPM is named `<package>-<12 characters of the hash>_<version>_<arch>` and requires
-the RPMs of the package's direct run-time dependencies. To use a package, source
+the RPMs of the package's direct run-time dependencies. Its License and Summary are the
+recipe's `license` and `description`, and its URL the recipe's `url`, else `homepage`, else
+an http(s) `source`, as `.meta.json` records them; a package built before bits recorded
+them gets `NOASSERTION` and a generic Summary. To use a package, source
 `PREFIX/<its path>/etc/profile.d/init.sh`. It needs `rpmbuild` (`dnf install
 rpm-build`; `createrepo_c` for `--repo`, `rpm-sign` and `gnupg2` for `--sign`).
 
@@ -2838,12 +2841,12 @@ rebuilds anything; see [Licence compliance and redistribution policy](#licence-c
 
 | Field | Description |
 |-------|-------------|
-| `license` | SPDX licence identifier (`LicenseRef-*` for custom licences; `NOASSERTION` for system shims). Recorded in the build manifest, the publish BOM and the signed manifest; feeds the per-package and per-release `NOTICE` files and the `bits compliance` audit. |
+| `license` | SPDX licence identifier (`LicenseRef-*` for custom licences; `NOASSERTION` for system shims). Recorded in the build manifest, the publish BOM, the signed manifest and the package's `.meta.json` (the License of its RPM, `bits rpm`); feeds the per-package and per-release `NOTICE` files and the `bits compliance` audit. |
 | `acknowledgment` | Attribution text required by the licence; written into the per-package `NOTICE`. |
 | `references` | Names of the package for vulnerability scanners: CPEs (`cpe:2.3:a:<vendor>:<product>:<version>:…`) and purls (`pkg:…`), with `%(version)s`, `%(name)s` and `%(tag)s` filled in. Hash-excluded. |
 | `fetch_cache` | `true` for a recipe whose build downloads sources itself (Bazel externals, OpenLoops process lists, ATLAS externals): bits keeps what it downloaded in the store and gives it back to later builds. Not part of the package hash. |
 | `redistributable` | Which forms may be redistributed: `all` (default), `binaries`, `sources`, `none`. Restricted binaries are never uploaded to the store (but bits-store's private `/restricted`) nor published to CVMFS; restricted sources are never mirrored to `SOURCES/cache/`. Legacy `true`/`false` = `all`/`none`; unknown values fail closed as `none`. |
-| `description`, `url`, `homepage`, `source_url` | Free-text metadata, also hash-excluded. |
+| `description`, `url`, `homepage`, `source_url` | Free-text metadata, also hash-excluded. `description`, `url` and `homepage` are recorded in the package's `.meta.json`: the Summary and URL of its RPM (`bits rpm`). |
 
 More on these fields:
 
