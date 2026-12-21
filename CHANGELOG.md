@@ -2,6 +2,7 @@ Covers `bits`, `lcg.bits` (recipes), and `bits-recipe-tools`. Entries tagged **[
 
 ---
 # Unreleased
+- **[Fix]** `--write-store s3://` (s3cmd): the build manifest records the sha256 of the tarball the store holds, as the b3:// and bits-store backends do, so a tarball kept in the store because another build of the same hash uploaded it first no longer leaves the manifest with this build's sha256 (a fetch checking it then fails). The tarball is uploaded to the write store, not the read store, when they are two buckets.
 
 # 0.8.3 — 2026-12-21
 
