@@ -1128,6 +1128,45 @@ class TestDoStatus(unittest.TestCase):
             status_mod.bits_status(args, parser)
         return opened[0] if opened else None
 
+    def test_a_forced_revision_names_the_install_dir_as_the_build_does(self):
+        """A package with force_revision (the hash policy's label, or a defaults override)
+        is installed as <version>-<forced>: status looks there, not under -1."""
+        import argparse
+        import bits.commands.status as status_mod
+        from bits.status import _pkg_install_path_local
+        rh = self.RH
+        spec = _make_spec(pkg="mylib", version="1.0")
+
+        def fake_get_pkg_list(*args, **kwargs):
+            kwargs["specs"]["mylib"] = spec
+            return ([], ["mylib"], set(), None)
+
+        def fake_store_hashes(p, specs, consider_relocation):
+            specs[p].update(remote_revision_hash=rh, local_revision_hash=self.LH, remote_hashes=[rh],
+                            local_hashes=[self.LH], force_revision="cms1", deps_hash="")
+        d = _pkg_install_path_local(self.work_dir, self.arch, {"package": "mylib", "version": "1.0",
+                                                               "revision": "cms1", "pkg_family": ""})
+        os.makedirs(d)
+        with open(os.path.join(d, ".build-hash"), "w") as f:
+            f.write(rh + "\n")
+        args = self._make_args(["mylib"], json_output=True)
+        parser = argparse.ArgumentParser()
+        parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
+        with patch("bits.status.get_package_list", side_effect=fake_get_pkg_list), \
+             patch("bits.status.parse_defaults", return_value=(None, {}, {}, {})), \
+             patch("bits.status.read_defaults", return_value=None), \
+             patch("bits.hashing.store_hashes", side_effect=fake_store_hashes), \
+             patch("bits.build.run.store_hook"), \
+             patch("bits.commands.status.topological_sort", return_value=["mylib"]), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"), \
+             patch.dict(os.environ), \
+             patch("sys.stdout", new_callable=StringIO) as out:
+            for v in ("BITS_REMOTE_STORE", "REMOTE_STORE", "BITS_WRITE_STORE", "WRITE_STORE"):
+                os.environ.pop(v, None)
+            status_mod.bits_status(args, parser)
+        self.assertEqual(json.loads(out.getvalue())["packages"][0]["state"], "already_installed")
+
     RH = "aabbcc" + "0" * 34
     LH = "ddeeff" + "0" * 34
 

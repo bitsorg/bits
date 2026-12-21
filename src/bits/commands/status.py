@@ -478,6 +478,7 @@ def bits_status(args, parser) -> None:
     # Assign the final hash (mirrors the logic in bits_build after symlink scan)
     if "force_revision" in spec:
       spec["hash"] = spec["remote_revision_hash"]
+      spec["revision"] = spec["force_revision"]     # its install dir, as the build names it
     else:
       spec["hash"] = spec["remote_revision_hash"]
       spec["revision"] = "1"
