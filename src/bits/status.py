@@ -20,6 +20,8 @@ from_remote_store         Tarball only in the remote store; will be downloaded
 symlink_from_deployment   A deployed package matches --symlink-packages-from;
                           its payload will be linked into the work directory.
 build_from_source         Nothing found; will compile from scratch.
+not_needed                A build-only dependency of packages that are reused:
+                          neither fetched nor built (as `bits build`'s plan).
 hash_unknown              The hash could not be computed (an error while
                           hashing); state cannot be determined.
 """
@@ -78,6 +80,7 @@ FROM_REMOTE_STORE        = "from_remote_store"
 BUILD_FROM_SOURCE        = "build_from_source"
 HASH_UNKNOWN             = "hash_unknown"
 SYMLINK_FROM_DEPLOYMENT  = "symlink_from_deployment"
+NOT_NEEDED               = "not_needed"
 
 # Human-readable labels and terminal colours for each state
 _STATE_LABEL: Dict[str, str] = {
@@ -88,6 +91,7 @@ _STATE_LABEL: Dict[str, str] = {
     FROM_REMOTE_STORE:        "from store       (remote tarball)",
     SYMLINK_FROM_DEPLOYMENT:  "symlink from deployment",
     BUILD_FROM_SOURCE:        "build from source",
+    NOT_NEEDED:               "not needed",
     HASH_UNKNOWN:             "unknown          (hash failed)",
 }
 
@@ -99,6 +103,7 @@ _ANSI: Dict[str, str] = {
     FROM_REMOTE_STORE:         "\033[36m",   # cyan
     SYMLINK_FROM_DEPLOYMENT:   "\033[36m",   # cyan
     BUILD_FROM_SOURCE:         "\033[31m",   # red
+    NOT_NEEDED:                "\033[2m",    # dim
     HASH_UNKNOWN:              "\033[35m",   # magenta
 }
 _RESET = "\033[0m"
@@ -268,8 +273,9 @@ def _is_already_installed(spec: dict, work_dir: str, architecture: str) -> bool:
 
 
 def _classify(spec: dict, work_dir: str, architecture: str,
-              sync_helper=None, write_store=None, symlink_cfg=None) -> str:
-  """Return the state string for one resolved package spec."""
+              sync_helper=None, write_store=None, symlink_cfg=None, fallback=True) -> str:
+  """Return the state string for one resolved package spec. *fallback*: False keeps
+  a hash-policy package's remote hash when nothing reuses it (plan.classify)."""
   pkg = spec["package"]
 
   if spec.get("is_devel_pkg"):
@@ -324,7 +330,7 @@ def _classify(spec: dict, work_dir: str, architecture: str,
         debug("%s: could not be fetched from the store: %s", spec["package"], exc)
   has_write_store = (bool(getattr(sync_helper, "write_store", ""))
                      if write_store is None else bool(write_store))
-  if (spec.get("_revision_policy_hash_injected") and not has_write_store
+  if (fallback and spec.get("_revision_policy_hash_injected") and not has_write_store
           and not is_virtual_package(spec)):
     from bits.hashing import apply_local_hash_fallback
     apply_local_hash_fallback(spec, write_store=False, reusable=False)

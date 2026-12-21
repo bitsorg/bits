@@ -1436,6 +1436,7 @@ this matters when some dependencies are absent from the deployment root.
 | `local_checkout` | A directory matching the package name exists in cwd; will be compiled from local sources. |
 | `local_checkout_unchanged` | Devel package whose content hash has not changed; rebuild would be skipped. |
 | `build_from_source` | No cached result found; will be compiled from scratch. |
+| `not_needed` | A build-only dependency of reused packages, not installed: `bits build` neither fetches nor builds it (its plan's "not needed"). With the hash policy and no write store, it keeps its remote hash, so what was built with it is shown reused. |
 | `hash_unknown` | The hash could not be computed (an error while hashing; a warning names the packages). A missing mirror does not give this state. |
 
 **JSON output** (`--json`):

@@ -1167,6 +1167,144 @@ class TestDoStatus(unittest.TestCase):
             status_mod.bits_status(args, parser)
         self.assertEqual(json.loads(out.getvalue())["packages"][0]["state"], "already_installed")
 
+    ORDER_193 = ["gcc-prerequisites", "gcc", "zlib"]
+
+    def _status_193(self, write_store="", json_output=True):
+        """bits status --json of issue #193's three packages, hashed for real."""
+        import argparse
+        import bits.commands.status as status_mod
+        def spec(name, deps=(), build=()):
+            s = _make_spec(pkg=name, version="1.0", tag="v1.0")
+            for k in ("hash", "remote_revision_hash", "local_revision_hash", "remote_hashes", "local_hashes"):
+                s.pop(k, None)
+            s.update(revision_policy="hash", requires=list(deps) + list(build), build_requires=list(build),
+                     runtime_requires=list(deps), scm_refs={}, commit_hash="0", pkg_family="")
+            return s
+        specs = {"gcc-prerequisites": spec("gcc-prerequisites"), "gcc": spec("gcc", build=["gcc-prerequisites"]),
+                 "zlib": spec("zlib", deps=["gcc"])}
+
+        def fake_get_pkg_list(*args, **kwargs):
+            kwargs["specs"].update(specs)
+            return ([], list(self.ORDER_193), set(), None)
+        args = self._make_args(["zlib"], json_output=json_output, write_store=write_store)
+        parser = argparse.ArgumentParser()
+        parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
+        with patch("bits.status.get_package_list", side_effect=fake_get_pkg_list), \
+             patch("bits.status.parse_defaults", return_value=(None, {}, {}, {})), \
+             patch("bits.status.read_defaults", return_value=None), \
+             patch("bits.build.run.store_hook"), \
+             patch("bits.commands.status.topological_sort", return_value=list(self.ORDER_193)), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"), \
+             patch.dict(os.environ), \
+             patch("sys.stdout", new_callable=StringIO) as out:
+            for v in ("BITS_REMOTE_STORE", "REMOTE_STORE", "BITS_WRITE_STORE", "WRITE_STORE"):
+                os.environ.pop(v, None)
+            status_mod.bits_status(args, parser)
+        if not json_output:
+            return out.getvalue()
+        return {r["package"]: r for r in json.loads(out.getvalue())["packages"]}
+
+    def _as_build_plans_it(self, make, order, install=None, legacy=False):
+        """[(package, state, hash)] from bits status and from bits build's plan
+        (plan.decide) of the same specs, hash inputs taken as they are, *install*
+        ({package: hash}) installed with the hash policy's label."""
+        import argparse
+        import copy
+        from types import SimpleNamespace
+        import bits.commands.status as status_mod
+        from bits import plan
+        from bits.status import _pkg_install_path_local
+        from bits.store.sync import NoRemoteSync
+        for p, h in (install or {}).items():
+            d = _pkg_install_path_local(self.work_dir, self.arch, {"package": p, "version": "1.0",
+                                                                   "revision": h, "pkg_family": ""})
+            os.makedirs(d)
+            with open(os.path.join(d, ".build-hash"), "w") as f:
+                f.write(h + "\n")
+        specs = make()
+        planned = copy.deepcopy(specs)
+        args = self._make_args([order[-1]], json_output=True)
+        parser = argparse.ArgumentParser()
+        parser.error = lambda msg: (_ for _ in ()).throw(SystemExit(msg))
+        with patch("bits.status.get_package_list",
+                   side_effect=lambda *a, **k: (k["specs"].update(specs), ([], list(order), set(), None))[1]), \
+             patch("bits.status.parse_defaults", return_value=(None, {}, {}, {})), \
+             patch("bits.status.read_defaults", return_value=None), \
+             patch("bits.build.run.store_hook"), patch("bits.build.run.prepare_hash_inputs"), \
+             patch("bits.commands.status.topological_sort", return_value=list(order)), \
+             patch("bits.status.compute_combined_arch", return_value=self.arch), \
+             patch("bits.status.prune_paths"), \
+             patch.dict(os.environ), \
+             patch("sys.stdout", new_callable=StringIO) as out:
+            for v in ("BITS_REMOTE_STORE", "REMOTE_STORE", "BITS_WRITE_STORE", "WRITE_STORE"):
+                os.environ.pop(v, None)
+            os.environ["BITS_LEGACY_INITDOTSH"] = "1" if legacy else ""
+            status_mod.bits_status(args, parser)
+        shown = {r["package"]: (r["state"], r["hash"]) for r in json.loads(out.getvalue())["packages"]}
+        cfg = SimpleNamespace(require_signed_reuse=False, reuse_overlay=None, symlink_packages_from=None,
+                              fetch_build_requires=False)
+        with patch("bits.build.run.store_hook"), patch.object(plan, "print_plan"):
+            _, states, need = plan.decide(order, planned, SimpleNamespace(
+                defaults=["release"], architecture=self.arch, initdotshFromModules=not legacy),
+                self.work_dir, NoRemoteSync(), self.arch, cfg, lambda: None, targets=[order[-1]])
+        word = {plan.INSTALLED: "already_installed", plan.BUILD: "build_from_source"}
+        planned_rows = {p: ("not_needed" if p not in need and states[p] != plan.INSTALLED else word[states[p]],
+                            planned[p]["hash"]) for p in order}
+        return shown, planned_rows
+
+    def _chain(self, build_only=True):
+        def spec(name, deps=(), build=()):
+            s = _make_spec(pkg=name, version="1.0", tag="v1.0")
+            for k in ("hash", "remote_revision_hash", "local_revision_hash", "remote_hashes", "local_hashes"):
+                s.pop(k, None)
+            s.update(revision_policy="hash", requires=list(deps) + list(build), build_requires=list(build),
+                     runtime_requires=list(deps), scm_refs={}, commit_hash="0", pkg_family="")
+            return s
+        dep = (lambda d: {"build": [d]}) if build_only else (lambda d: {"deps": [d]})
+        return lambda: {"gcc-prerequisites": spec("gcc-prerequisites"),
+                        "gcc": spec("gcc", **dep("gcc-prerequisites")), "zlib": spec("zlib", deps=["gcc"])}
+
+    def test_status_says_what_the_build_plans(self):
+        """bits status and bits build --dry-run agree, states and hashes: issue #193's
+        case, a chain built whole (planned again from scratch), and legacy init.sh."""
+        order = ["gcc-prerequisites", "gcc", "zlib"]
+        self.assertEqual(*self._as_build_plans_it(self._chain(build_only=False), order))   # all built
+        gcc = {}                                                            # gcc under its remote hash
+        from bits.hashing import store_hashes
+        sp = self._chain()()
+        for p in order:
+            store_hashes(p, sp, consider_relocation=False)
+            sp[p]["hash"] = sp[p]["remote_revision_hash"]
+        gcc["gcc"] = sp["gcc"]["remote_revision_hash"]
+        shown, planned = self._as_build_plans_it(self._chain(), order, install=gcc)
+        self.assertEqual(shown, planned)
+        self.assertEqual(shown["gcc"][0], "already_installed")
+        self.tearDown(); self.setUp()
+        shown, planned = self._as_build_plans_it(self._chain(), order, install=gcc, legacy=True)
+        self.assertEqual(shown, planned)                                   # legacy: gp needed, built
+        self.assertEqual(shown["gcc-prerequisites"][0], "build_from_source")
+
+    def test_a_reused_package_s_missing_build_requires_are_not_needed_not_built(self):
+        """Issue #193, as bits build plans it: with the hash policy and no store, an
+        installed gcc is reused though gcc-prerequisites is not here."""
+        from bits.status import _pkg_install_path_local
+        gcc = self._status_193(write_store="b3://bucket/x")["gcc"]["hash"]   # nothing falls back: its remote hash
+        d = _pkg_install_path_local(self.work_dir, self.arch, {"package": "gcc", "version": "1.0",
+                                                               "force_revision": gcc, "revision": gcc,
+                                                               "pkg_family": ""})
+        os.makedirs(d)
+        with open(os.path.join(d, ".build-hash"), "w") as f:
+            f.write(gcc + "\n")
+        got = self._status_193()
+        self.assertEqual({p: got[p]["state"] for p in self.ORDER_193},
+                         {"gcc-prerequisites": "not_needed", "gcc": "already_installed",
+                          "zlib": "build_from_source"})
+        self.assertEqual(got["gcc"]["hash"], gcc)
+        table = self._status_193(json_output=False)               # and the table says why
+        self.assertIn("not needed  (build-only, for reused gcc)", table)
+        self.assertIn("1 not needed", table)
+
     RH = "aabbcc" + "0" * 34
     LH = "ddeeff" + "0" * 34
 

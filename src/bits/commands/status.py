@@ -20,11 +20,13 @@ from bits.commands.shared_options import _add_container_engine
 from bits.scm.git import Git
 from bits.log import debug, warning
 from bits.scm.sl import Sapling
+from bits import plan
 from bits.status import (
     ALREADY_INSTALLED, BUILD_FROM_SOURCE, FROM_REMOTE_STORE, FROM_STORE, HASH_UNKNOWN,
-    LOCAL_CHECKOUT, LOCAL_CHECKOUT_UNCHANGED, SYMLINK_FROM_DEPLOYMENT, _ANSI, _RESET,
+    LOCAL_CHECKOUT, LOCAL_CHECKOUT_UNCHANGED, NOT_NEEDED, SYMLINK_FROM_DEPLOYMENT, _ANSI, _RESET,
     _STATE_LABEL, _classify, _fetch_refs_with_clone, _local_build, _try_populate_refs, resolve_specs)
-from bits.utilities import topological_sort
+from bits.utilities import is_virtual_package, topological_sort
+from copy import deepcopy
 import concurrent.futures
 
 
@@ -232,11 +234,12 @@ def _emit_table(rows: List[dict], architecture: str) -> None:
     counts[r["state"]] = counts.get(r["state"], 0) + 1
   parts = []
   for state in (ALREADY_INSTALLED, SYMLINK_FROM_DEPLOYMENT, FROM_STORE, FROM_REMOTE_STORE,
-                LOCAL_CHECKOUT_UNCHANGED, LOCAL_CHECKOUT, BUILD_FROM_SOURCE,
+                LOCAL_CHECKOUT_UNCHANGED, LOCAL_CHECKOUT, BUILD_FROM_SOURCE, NOT_NEEDED,
                 HASH_UNKNOWN):
     n = counts.get(state, 0)
     if n:
-      parts.append("{} {}".format(n, _STATE_LABEL[state].split()[0].split("(")[0].strip()))
+      parts.append("{} {}".format(n, "not needed" if state == NOT_NEEDED
+                                  else _STATE_LABEL[state].split()[0].split("(")[0].strip()))
   print("Summary: " + ", ".join(parts))
 
 
@@ -393,10 +396,6 @@ def bits_status(args, parser) -> None:
     except Exception as exc:
       warning("Cannot initialise remote store for --check-store: %s", exc)
 
-  hash_error_pkgs: List[str] = []
-
-  status_write_store = bool(write_store_url)
-
   # Git refs: clone/fetch the mirrors, 8 at a time as bits build does, or
   # (--no-fetch-repos) read what they have.
   fetch_repos = getattr(args, "fetchRepos", True)
@@ -452,63 +451,108 @@ def bits_status(args, parser) -> None:
         args.configDir, branch_basename, branch_stream, devel=devel,
         default_expand_recipe=bool(defaults_meta.get("expand_recipe", False)))
 
-    # Compute build hashes (same as bits_build main loop)
-    consider_relocation = (
-        raw_architecture.startswith("osx")
-        and spec.get("architecture") != SHARED_ARCH
-    )
-    try:
-      store_hook(p, specs, args.defaults[0])
-      store_hashes(p, specs, consider_relocation=consider_relocation)
-      debug("Status hashes for %s: remote %s; local %s", p,
-            spec.get("remote_revision_hash", "?"),
-            spec.get("local_revision_hash", "?"))
-    except Exception as exc:
-      debug("Hash computation failed for %s: %s", p, exc)
-      hash_error_pkgs.append(p)
+
+  # The hashes and states as bits build plans them (plan.decide, issue #193): a
+  # hash-policy package takes its local hash only when it is built, so a package
+  # reused is not shown rebuilt for a build-only dependency missing here.
+  reused = (ALREADY_INSTALLED, FROM_STORE, FROM_REMOTE_STORE, SYMLINK_FROM_DEPLOYMENT)
+  hash_policy = any(s.get("revision_policy") == "hash" for s in specs.values())
+  fallback = set() if hash_policy and not write_store_url else None
+  original = deepcopy(specs) if fallback is not None else None
+  if sync_helper is not None:                 # the store asked once, whatever the passes
+    _listed, _list = {}, sync_helper.list_store_tarballs
+    sync_helper.list_store_tarballs = lambda a, h: (_listed[(a, h)] if (a, h) in _listed
+                                                    else _listed.setdefault((a, h), _list(a, h)))
+  wanted = {n.lower() for n in args.pkgname}
+  targets = [p for p in build_order if p.lower() in wanted] or build_order[-1:]
+
+  def statuses(fallback):
+    rows, hash_error_pkgs, status_write_store = [], [], bool(write_store_url)
+    for p in build_order:
+      spec = specs[p]
+      # Compute build hashes (same as bits_build main loop)
+      consider_relocation = (
+          raw_architecture.startswith("osx")
+          and spec.get("architecture") != SHARED_ARCH
+      )
+      try:
+        store_hook(p, specs, args.defaults[0])
+        store_hashes(p, specs, consider_relocation=consider_relocation)
+        debug("Status hashes for %s: remote %s; local %s", p,
+              spec.get("remote_revision_hash", "?"),
+              spec.get("local_revision_hash", "?"))
+      except Exception as exc:
+        debug("Hash computation failed for %s: %s", p, exc)
+        hash_error_pkgs.append(p)
+        rows.append({
+            "package":     spec.get("package", p),
+            "version":     spec.get("version", "?"),
+            "hash":        "",
+            "state":       HASH_UNKNOWN,
+            "state_label": _STATE_LABEL[HASH_UNKNOWN],
+        })
+        continue
+
+      # Assign the final hash (mirrors the logic in bits_build after symlink scan)
+      if "force_revision" in spec:
+        spec["hash"] = spec["remote_revision_hash"]
+        spec["revision"] = spec["force_revision"]     # its install dir, as the build names it
+      else:
+        spec["hash"] = spec["remote_revision_hash"]
+        spec["revision"] = "1"
+        if not status_write_store:
+          local = _local_build(spec, work_dir, args.architecture)
+          if local:
+            spec["revision"], spec["hash"] = local
+          elif spec["is_devel_pkg"]:
+            spec["hash"] = spec["local_revision_hash"]
+
+      state = _classify(spec, work_dir, args.architecture, sync_helper,
+                        write_store=status_write_store, symlink_cfg=symlink_cfg,
+                        fallback=fallback is None or p in fallback)
+      if (state == BUILD_FROM_SOURCE and not status_write_store
+              and "force_revision" not in spec):
+        spec["hash"] = spec["local_revision_hash"]
+      if spec["is_devel_pkg"]:
+          # Build disables remote writes after reaching a development package.
+        status_write_store = False
+      version_str = spec.get("version", "?")
+      if spec["is_devel_pkg"]:
+        version_str = "{} (dev)".format(version_str)
+
       rows.append({
           "package":     spec.get("package", p),
-          "version":     spec.get("version", "?"),
-          "hash":        "",
-          "state":       HASH_UNKNOWN,
-          "state_label": _STATE_LABEL[HASH_UNKNOWN],
+          "version":     version_str,
+          "hash":        spec.get("hash", ""),
+          "state":       state,
+          "state_label": _STATE_LABEL[state],
+          "source": spec.get("symlink_source") if state == SYMLINK_FROM_DEPLOYMENT else None,
       })
-      continue
+    return rows, hash_error_pkgs
 
-    # Assign the final hash (mirrors the logic in bits_build after symlink scan)
-    if "force_revision" in spec:
-      spec["hash"] = spec["remote_revision_hash"]
-      spec["revision"] = spec["force_revision"]     # its install dir, as the build names it
-    else:
-      spec["hash"] = spec["remote_revision_hash"]
-      spec["revision"] = "1"
-      if not status_write_store:
-        local = _local_build(spec, work_dir, args.architecture)
-        if local:
-          spec["revision"], spec["hash"] = local
-        elif spec["is_devel_pkg"]:
-          spec["hash"] = spec["local_revision_hash"]
-
-    state = _classify(spec, work_dir, args.architecture, sync_helper,
-                      write_store=status_write_store, symlink_cfg=symlink_cfg)
-    if (state == BUILD_FROM_SOURCE and not status_write_store
-            and "force_revision" not in spec):
-      spec["hash"] = spec["local_revision_hash"]
-    if spec["is_devel_pkg"]:
-        # Build disables remote writes after reaching a development package.
-      status_write_store = False
-    version_str = spec.get("version", "?")
-    if spec["is_devel_pkg"]:
-      version_str = "{} (dev)".format(version_str)
-
-    rows.append({
-        "package":     spec.get("package", p),
-        "version":     version_str,
-        "hash":        spec.get("hash", ""),
-        "state":       state,
-        "state_label": _STATE_LABEL[state],
-        "source": spec.get("symlink_source") if state == SYMLINK_FROM_DEPLOYMENT else None,
-    })
+  while True:
+    rows, hash_error_pkgs = statuses(fallback)
+    states = {r["package"]: (plan.INSTALLED if r["state"] in reused else plan.BUILD) for r in rows}
+    need = (set(build_order) if getattr(symlink_cfg, "fetch_build_requires", False)
+            else plan.needed(build_order, specs, states, targets))
+    if not getattr(args, "initdotshFromModules", True):   # legacy init.sh sources them all
+      need = plan.sourced_needed(build_order, specs, states, need)
+    more = set() if fallback is None else {
+        r["package"] for r in rows if r["package"] in need and r["state"] == BUILD_FROM_SOURCE
+        and specs[r["package"]].get("_revision_policy_hash_injected")
+        and not is_virtual_package(specs[r["package"]])} - fallback
+    if not more:
+      break
+    fallback |= more
+    specs.clear()                              # afresh: the next pass hashes them again
+    specs.update(deepcopy(original))
+  for r in rows:                               # as the plan says: neither fetched nor built
+    if r["package"] not in need and r["state"] in (BUILD_FROM_SOURCE, FROM_STORE, FROM_REMOTE_STORE):
+      users = [q for q in build_order if q in need and states.get(q) in plan.REUSED
+               and r["package"] in (specs[q].get("full_requires") or specs[q].get("requires") or ())]
+      r["state"] = NOT_NEEDED
+      r["state_label"] = _STATE_LABEL[NOT_NEEDED] + ("  (build-only, for reused %s%s)" % (
+          ", ".join(users[:3]), ", ..." if len(users) > 3 else "") if users else "")
 
   if hash_error_pkgs:
     warning(
