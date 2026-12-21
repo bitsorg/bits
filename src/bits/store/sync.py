@@ -1443,7 +1443,23 @@ https://s3.cern.ch/swift/v1/{bucket}/$hashedurl" \\
     if proc.returncode:
       debug("%s: s3cmd get failed with exit code %d", url, proc.returncode)
       return None
-    return "sha256:" + digest.hexdigest()
+    sha = "sha256:" + digest.hexdigest()
+    self._stamp_sha256(url, sha)
+    return sha
+
+  def _stamp_sha256(self, url, sha):
+    """Record *sha* on the stored object, so the next build reads it in one request
+    (as the boto3 backend does). Best-effort: a copy onto itself, in one request (a
+    multipart copy cut short would leave its parts behind), so refused above 5 GB."""
+    try:
+      out = subprocess.run(self._s3cmd("modify", "--disable-multipart",
+                                       "--add-header=x-amz-meta-%s:%s" % (_SHA256_META, sha), url),
+                           capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError) as exc:
+      debug("%s: could not record its sha256 (%s)", url, exc)
+      return
+    if out.returncode:
+      debug("%s: could not record its sha256: %s", url, out.stderr.strip())
 
   def upload_shell_command(self, spec) -> "str | None":
     """Return an inline shell command that uploads this package's artifacts.

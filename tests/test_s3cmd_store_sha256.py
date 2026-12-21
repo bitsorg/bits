@@ -35,10 +35,18 @@ class S3cmdStoredSha256Test(unittest.TestCase):
       fh.write(data)
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
+  def recorded(self, run):
+    self.runs = []
+
+    def call(cmd, *a, **k):
+      self.runs.append(cmd)
+      return run(cmd, *a, **k)
+    return call if run else None
+
   def upload(self, run=None, popen=None):
     spec = dict(SPEC)
     with mock.patch.object(sync, "execute", return_value=0) as execute, \
-         mock.patch.object(sync.subprocess, "run", side_effect=run) as run_mock, \
+         mock.patch.object(sync.subprocess, "run", side_effect=self.recorded(run)) as run_mock, \
          mock.patch.object(sync.subprocess, "Popen", side_effect=popen), \
          mock.patch.object(sync, "warning") as self.warned:
       self.helper.upload_symlinks_and_tarball(spec)
@@ -68,8 +76,23 @@ class S3cmdStoredSha256Test(unittest.TestCase):
     calls = []
     spec, _, _ = self.upload(run=lambda *a, **k: info_reply(""),
                              popen=lambda cmd, **k: calls.append(cmd) or proc)
-    self.assertEqual(spec["store_tarball_sha256"], "sha256:" + hashlib.sha256(b"stored bytes").hexdigest())
+    sha = "sha256:" + hashlib.sha256(b"stored bytes").hexdigest()
+    self.assertEqual(spec["store_tarball_sha256"], sha)
     self.assertEqual(calls[0][-4:], ["get", "--no-progress", "s3://bkt/" + KEY, "-"])
+    modify = self.runs[-1]                  # recorded on the object: one request next time
+    self.assertEqual(modify[-4:], ["modify", "--disable-multipart", "--add-header=x-amz-meta-sha256:" + sha,
+                                   "s3://bkt/" + KEY])
+
+  def test_a_failed_stamp_still_records_the_sha256(self):
+    proc = mock.MagicMock()
+    proc.__enter__.return_value = proc
+    proc.stdout = io.BytesIO(b"stored bytes")
+    proc.returncode = 0
+    replies = iter([info_reply(""), subprocess.CompletedProcess([], 1, stdout="", stderr="too large")])
+    spec, _, _ = self.upload(run=lambda *a, **k: next(replies), popen=lambda cmd, **k: proc)
+    self.assertEqual(spec["store_tarball_sha256"], "sha256:" + hashlib.sha256(b"stored bytes").hexdigest())
+    self.assertEqual([c[6] for c in self.runs], ["info", "modify"])   # it was tried
+    self.warned.assert_not_called()
 
   def test_unreadable_store_leaves_the_manifest_to_the_local_tarball(self):
     spec, _, _ = self.upload(run=lambda *a, **k: subprocess.CompletedProcess([], 1, stdout="", stderr="403"))
