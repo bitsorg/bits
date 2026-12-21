@@ -55,6 +55,33 @@ class FakeS3:
         return _P()
 
 
+class OnceS3(FakeS3):
+    """A store with conditional writes: a PUT with If-None-Match of a taken key fails."""
+
+    def __init__(self):
+        super().__init__()
+        self.conditional, self.racer = [], None
+
+    def head_object(self, Bucket, Key):
+        if Key in self.objects:
+            return {}
+        raise ClientError({"Error": {"Code": "404"}}, "head_object")
+
+    def put_object(self, Bucket, Key, Body, IfNoneMatch=None, IfMatch=None):
+        if self.racer and self.racer[0] == Key:
+            self.objects[Key], self.racer = self.racer[1], None
+        if IfNoneMatch:
+            self.conditional.append(Key)
+            if Key in self.objects:
+                raise ClientError({"Error": {"Code": "PreconditionFailed"}}, "put_object")
+        self.puts[Key] = self.objects[Key] = Body
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "get_object")
+        return {"Body": MagicMock(read=lambda: self.objects[Key])}
+
+
 @patch("bits.store.sync.Boto3RemoteSync._s3_init", new=MagicMock())
 class RevMarkerS3TestCase(unittest.TestCase):
 
@@ -112,6 +139,40 @@ class RevMarkerS3TestCase(unittest.TestCase):
         syncer.write_rev_marker(_spec(rev="local3"))
         syncer.write_rev_marker(_spec(rev=""))
         self.assertEqual(s3.puts, {})
+
+    def test_no_revision_claims_the_version(self):      # issue #154
+        s3 = OnceS3()
+        key = ri.marker_key(ARCH, "fftw", "3.3.10", "")
+        spec = dict(_spec(rev=""), force_revision="", no_revision=True)
+        self._syncer(s3).write_rev_marker(spec)
+        self.assertEqual(s3.puts, {key: b"bb22" + b"0" * 36})
+        self.assertEqual(s3.conditional, [key])               # If-None-Match: written once
+        self._syncer(s3).write_rev_marker(spec)               # the same build again: fine
+        other = dict(spec, hash="cc33" + "0" * 36)
+        with self.assertRaises(SystemExit):
+            self._syncer(s3).write_rev_marker(other)
+        self.assertEqual(s3.objects[key], b"bb22" + b"0" * 36)
+
+    def test_no_revision_lost_race_stops(self):
+        s3 = OnceS3()
+        key = ri.marker_key(ARCH, "fftw", "3.3.10", "")
+        s3.racer = (key, b"aa11" + b"0" * 36)                   # another build writes first
+        with self.assertRaises(SystemExit):
+            self._syncer(s3).write_rev_marker(dict(_spec(rev=""), force_revision="", no_revision=True))
+
+    def test_no_revision_unrecorded_stops(self):
+        s3 = OnceS3()
+        s3.put_object = MagicMock(side_effect=RuntimeError("boom"))
+        spec = dict(_spec(rev=""), force_revision="", no_revision=True)
+        with self.assertRaises(SystemExit):
+            self._syncer(s3).write_rev_marker(spec)            # enforced: not best-effort
+        self._syncer(s3).write_rev_marker(_spec())             # a numbered revision still is
+
+    def test_read_one_marker(self):
+        key = ri.marker_key(ARCH, "fftw", "3.3.10", "")
+        s3 = FakeS3(objects={key: b"aa11\n"})
+        self.assertEqual(self._syncer(s3).read_rev_marker("fftw", "3.3.10", "", ARCH), "aa11")
+        self.assertIsNone(self._syncer(FakeS3()).read_rev_marker("fftw", "3.3.10", "", ARCH))
 
     def test_write_marker_swallows_s3_errors(self):
         s3 = FakeS3()

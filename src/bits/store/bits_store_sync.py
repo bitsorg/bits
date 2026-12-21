@@ -302,6 +302,18 @@ class BitsStoreSync(RemoteSync):
       debug("rev-index: %s: %s", url, exc)
       return {}
 
+  def read_rev_marker(self, package, version, revision, arch):
+    """The hash one marker holds (revision "": no_revision's), or None."""
+    if not all(_NAME.fullmatch(x) for x in (arch, package, version)):
+      return None
+    try:
+      got = self.get_key(rev_index.marker_key(arch, package, version, revision))
+    except StoreWriteError as exc:
+      debug("rev-index: %s", exc)
+      return None
+    h = (got or b"").decode("utf-8", "replace").strip()
+    return h if _HASH.fullmatch(h) else None
+
   create_only = True              # what is stored stays: a write of a name taken is refused
 
   def get_key(self, key):
@@ -386,13 +398,17 @@ class BitsStoreSync(RemoteSync):
     """This build's write-once revision marker; one taken by another hash stops a
     fixed revision label, as with the other stores."""
     rev = str(spec.get("revision") or "")
-    if not rev or rev.startswith("local"):
+    if (not rev and not spec.get("no_revision")) or rev.startswith("local"):
       return
     key = rev_index.marker_key(arch, spec["package"], spec["version"], rev)
     recorded = None                # unwritten, the revision could be handed out again: an error
     if not self._upload("%s/%s" % (self.root, key), data=spec["hash"].encode()):
-      recorded = self.read_rev_markers(spec["package"], spec["version"], arch).get(rev)
-    fixed = spec.get("force_revision") and not spec.get("_revision_policy_hash_injected")
+      recorded = self.read_rev_marker(spec["package"], spec["version"], rev, arch) if not rev \
+          else self.read_rev_markers(spec["package"], spec["version"], arch).get(rev)
+      die_on_error(not rev and not recorded,            # taken, by whom unknown: enforced
+                   rev_index.label_unrecorded(spec["package"], spec["version"], "its marker unreadable"))
+    fixed = (spec.get("force_revision") or spec.get("no_revision")) \
+        and not spec.get("_revision_policy_hash_injected")
     die_on_error(bool(fixed and recorded) and recorded != spec["hash"],
                rev_index.fixed_label_taken(spec["package"], spec["version"], rev, recorded, spec["hash"]))
 

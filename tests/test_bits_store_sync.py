@@ -547,6 +547,29 @@ class BitsStoreWriteTest(StandIn):
     with self.assertRaises(SystemExit):
       self.writer().upload_symlinks_and_tarball(self.built(h="3" * 40, revision="1", force_revision="1"))
 
+  def test_no_revision_claims_the_version(self):     # issue #154
+    def built(h):
+      d = os.path.join(self.work, "TARS", ARCH, "store", h[:2], h)
+      os.makedirs(d, exist_ok=True)
+      with open(os.path.join(d, "zlib-v1.3.%s.tar.gz" % ARCH), "wb") as f:
+        f.write(BUILT)
+      return {"package": "zlib", "version": "v1.3", "revision": "", "hash": h,
+              "force_revision": "", "no_revision": True}
+    key = "MANIFESTS/rev-index/%s/zlib/v1.3" % ARCH
+    self.writer().upload_symlinks_and_tarball(built(H1))
+    self.assertEqual(Store.markers[key], H1)
+    self.assertEqual(self.store().read_rev_marker("zlib", "v1.3", "", ARCH), H1)
+    self.writer().upload_symlinks_and_tarball(built(H1))                 # the same build again
+    with self.assertRaises(SystemExit):
+      self.writer().upload_symlinks_and_tarball(built("3" * 40))
+    self.assertEqual(Store.markers[key], H1)
+    plain = dict(built(H2), no_revision=False)                           # force_revision "" alone
+    self.writer().upload_symlinks_and_tarball(plain)
+    self.assertEqual(list(Store.markers), [key])
+    self.assertIsNone(self.store().read_rev_marker("zlib", "v1.4", "", ARCH))
+    with patch.object(BitsStoreSync, "read_rev_marker", return_value=None), self.assertRaises(SystemExit):
+      self.writer().upload_symlinks_and_tarball(built("3" * 40))       # taken, holder unreadable
+
   def test_revisions(self):
     Store.markers = {self.marker("1"): H1, self.marker("2"): "6" * 64, self.marker("x"): H2,
                      self.marker("3"): "not a hash", "MANIFESTS/rev-index/%s/zlib/v1.3-alpha-1" % ARCH: H2}

@@ -82,6 +82,18 @@ class MultiRemoteSyncTest(unittest.TestCase):
     self.assertEqual(self.multi.read_rev_markers("zlib", "1.3", ARCH),
                      {"1": "a", "2": "c", "3": "d"})
 
+  def test_one_marker_from_the_first_store_that_has_it(self):
+    for helper, found in zip(self.readers + self.writers, (RuntimeError("x"), None, "c", "d")):
+      if isinstance(found, Exception):
+        helper.read_rev_marker.side_effect = found
+      else:
+        helper.read_rev_marker.return_value = found
+    self.assertEqual(self.multi.read_rev_marker("zlib", "1.3", "", ARCH), "c")
+    for helper in self.readers + self.writers:
+      helper.read_rev_marker.return_value, helper.read_rev_marker.side_effect = None, None
+    self.assertIsNone(self.multi.read_rev_marker("zlib", "1.3", "", ARCH))
+    self.assertIsNone(sync.NoRemoteSync().read_rev_marker("zlib", "1.3", "", ARCH))   # keeps none
+
   def test_uploads_go_to_every_write_store(self):
     self.multi.upload_symlinks_and_tarball(SPEC)
     self.multi.upload_source("/p", "c", "f")

@@ -537,6 +537,10 @@ class RemoteSync:
     """{revision: hash} rev-index markers recorded in the store, or {}."""
     return {}
 
+  def read_rev_marker(self, package, version, revision, arch):
+    """The hash one rev-index marker holds (with *revision* "": no_revision's), or None."""
+    return None
+
   def probe_url(self):
     """An http(s) URL that answers when the read store is reachable, or None."""
     return None
@@ -659,6 +663,17 @@ class MultiRemoteSync(RemoteSync):
       except Exception as exc:   # best-effort supplement; try the other stores
         debug("rev-metadata query failed on %s (%s)", getattr(helper, "remote_store", helper), exc)
     return merged
+
+  def read_rev_marker(self, package, version, revision, arch):
+    for helper in self.readers + self.writers:     # an earlier store's winning, as above
+      try:
+        found = helper.read_rev_marker(package, version, revision, arch)
+      except Exception as exc:   # pylint: disable=broad-except
+        debug("rev-index: read failed on %s (%s)", getattr(helper, "remote_store", helper), exc)
+        found = None
+      if found:
+        return found
+    return None
 
   def list_store_tarballs(self, *args, **kwargs):
     # The read stores only: what the build can fetch.
@@ -1674,29 +1689,37 @@ class Boto3RemoteSync(RemoteSync):
     whose body is the package hash. Best-effort and idempotent (HEAD-skip), so
     concurrent builds — which each write their OWN key — never race. No-op without
     a write store, or for a missing/empty or ``local`` revision (local revisions
-    are never shared with the remote store).
+    are never shared with the remote store); an empty one with ``no_revision`` is
+    the version's own marker, written once.
     """
     if not self.write_store:
       return
     rev = str(spec.get("revision", "") or "")
-    if not rev or rev.startswith("local"):
+    if (not rev and not spec.get("no_revision")) or rev.startswith("local"):
       return
-    key = rev_index.marker_key(effective_arch(spec, self.architecture),
-                               spec["package"], spec["version"], rev)
+    arch = effective_arch(spec, self.architecture)
+    key = rev_index.marker_key(arch, spec["package"], spec["version"], rev)
     recorded = None
     try:
-      if self._s3_key_exists(key):
+      if not rev:            # no_revision: written once (If-None-Match), two builds cannot both
+        recorded = self.claim_rev_marker(spec["package"], spec["version"], "", arch, spec["hash"])
+      elif self._s3_key_exists(key):
         recorded = self.s3.get_object(Bucket=self.write_store,
                                       Key=self._write_key(key))["Body"] \
                        .read().decode("utf-8", "replace").strip()
       else:
         self.s3.put_object(Bucket=self.write_store, Key=self._write_key(key),
                            Body=spec["hash"].encode("utf-8"))
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-except
+      die_on_error(not rev, rev_index.label_unrecorded(spec["package"], spec["version"], exc))
       debug("rev-index: could not write marker %s (%s)", key, exc)
+    die_on_error(not rev and not recorded,              # no_revision: enforced, not best-effort
+                 rev_index.label_unrecorded(spec["package"], spec["version"], "no marker read back"))
 
-    # A fixed label (#146) that already names another package is not uploaded.
-    fixed = spec.get("force_revision") and not spec.get("_revision_policy_hash_injected")
+    # A fixed label (#146), or no_revision's version, that already names another
+    # package is not uploaded.
+    fixed = (spec.get("force_revision") or spec.get("no_revision")) \
+        and not spec.get("_revision_policy_hash_injected")
     die_on_error(bool(fixed and recorded) and recorded != spec["hash"],
                rev_index.fixed_label_taken(spec["package"], spec["version"], rev,
                                            recorded, spec["hash"]))
@@ -1746,6 +1769,15 @@ class Boto3RemoteSync(RemoteSync):
     except Exception as exc:  # pylint: disable=broad-except
       warning("rev-index: could not refresh the claim %s (%s): `bits store rm "
               "--stale-rev-markers` may take it while this build runs", key, exc)
+
+  def read_rev_marker(self, package, version, revision, arch):
+    key = rev_index.marker_key(arch, package, version, revision)
+    try:
+      return self.s3.get_object(Bucket=self.remote_store, Key=self._read_key(key))["Body"] \
+                 .read().decode("utf-8", "replace").strip() or None
+    except Exception as exc:  # pylint: disable=broad-except   # absent, or unreadable
+      debug("rev-index: get failed for %s (%s)", key, exc)
+      return None
 
   def read_rev_markers(self, package, version, arch):
     """Return ``{revision: hash}`` from the rev-index markers for (arch, pkg,
