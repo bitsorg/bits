@@ -2,11 +2,9 @@
 *.pyc
 *.swp
 /build
-/console-backend/build
 dist
 /*.egg-info
 src/*.egg-info
-/console-backend/*.egg-info
 _site
 .rubyversion
 *,cover

@@ -108,7 +108,7 @@ class TestSignViaProxy(unittest.TestCase):
             trust.sign_bytes_via_proxy(b"x", self.url, "gate-token")
 
     def test_proxy_failures_are_for_the_user_and_still_runtime_errors(self):
-        # A BitsError ends bits with one line; console-backend retries on RuntimeError.
+        # A BitsError ends bits with one line; bits-console's backend retries on RuntimeError.
         for token in ("wrong-token", "gate-token"):
             self.srv.malformed = token == "gate-token"
             with self.assertRaises(ToolFailed) as raised:

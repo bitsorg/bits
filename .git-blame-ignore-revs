@@ -11,6 +11,3 @@
 5a595f93eed1c9af7877de2434f876cc0399bb2e # src/bits/scm is indented by 2 spaces
 f01a4f793af28bd0d59321a24e6816762fb21337 # src/bits/store is indented by 2 spaces
 c6e6d901842d77a794037c629fe67435469b774d # src/bits/trust is indented by 2 spaces
-c7ac4decda928614bd755f59340e004e96ee580a # console_backend (top level, chat-eval) is indented by 2 spaces
-8cde51524be7b4cde66a83ec46e026120c279406 # console_backend/admin is indented by 2 spaces
-a6fe3cf98fe95b91b6a7145c22407a9897d856bb # console_backend/orch is indented by 2 spaces

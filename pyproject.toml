@@ -78,8 +78,6 @@ readme = {file = ["README.md"], content-type = "text/markdown"}
 # config drives a CHECK-ONLY lint gate.
 line-length = 127
 target-version = "py38"
-# Third-party code kept unmodified (its own globals come from the browser build).
-extend-exclude = ["console-backend/console_backend/vendor"]
 
 [tool.ruff.lint]
 # Real-bug rules: syntax errors (E9), bad comparisons/asserts (F63), misplaced
@@ -98,6 +96,5 @@ select = ["E9", "F63", "F7", "F82", "F401", "F841",
 [tool.ruff.lint.per-file-ignores]
 # Tests keep their own style: test names mirror what they test, short module aliases.
 "tests/**" = ["N"]
-"console-backend/tests/**" = ["N"]
 # bits_helpers keeps yamlLoad and yamlDump, which cms.bits imports.
 "bits_helpers/**" = ["N812"]
