@@ -85,7 +85,6 @@ with `tools/shellcheck.sh`; `tools/shellcheck.sh -S warning` shows the warnings 
 | `src/bits/build/scheduling/resource_manager.py` | Resource-aware build scheduling |
 | `src/bits/templates/` | Example Jinja2 templates for the templating plugin (`bits build … --plugin templating < template`); the generated build script itself comes from `src/bits/build/scripts/build_template.sh` |
 | `tests/` | Full test suite |
-| `console-backend/` | The console's backend and the orchestrator (`console_backend/orch/`); its own tests are in `console-backend/tests` |
 | `docs/` | MkDocs documentation source |
 
 ---
@@ -123,12 +122,9 @@ tox -e darwin  # the macOS environment
 # build zlib and need Environment Modules; py311 also builds in Docker (ALICE's slc7 image)
 ```
 
-The console backend has its own suite, which tox does not run:
-
-```bash
-pip install './console-backend[test]' -r requirements.txt
-cd console-backend && PYTHONPATH=.:../src python -m unittest discover -s tests
-```
+The console's backend and the orchestrator, with their tests, are in
+[bits-console](https://gitlab.cern.ch/buncic/bits-console) (`backend/`). They import bits;
+`tests/test_console_api.py` fails when a name they use is gone.
 
 CI also runs `tox -e check-readme` and ShellCheck.
 
@@ -169,7 +165,7 @@ A selection of the main test files (`tests/` holds over 100):
 
 - Before starting, open an issue at `https://github.com/bitsorg/bits/issues` describing the problem you are trying to solve, so effort isn't duplicated and the change has its reason on record.
 - Fork the repository, create a feature branch from `dev`, and open a pull request against `dev` that references the issue when ready.
-- All tests must pass (`tox -e py3XX` on Linux, `tox -e darwin` on macOS, and the console backend's own tests) before a PR is merged.
+- All tests must pass (`tox -e py3XX` on Linux, `tox -e darwin` on macOS) before a PR is merged; `tests/test_console_api.py` among them guards what bits-console's backend uses.
 - The development branch is `dev`; `main` is the latest working version and is only moved forward to `dev` (see [CONTRIBUTING](https://github.com/bitsorg/bits/blob/main/CONTRIBUTING.md)).
 
 ### Code style
@@ -190,7 +186,7 @@ A selection of the main test files (`tests/` holds over 100):
 | End-to-end development-to-CVMFS workflow | `docs/WORKFLOWS.md` |
 | A command, option or file renamed or removed | `docs/RENAMED.md` (not the page of the new name) |
 | A new term | `docs/GLOSSARY.md` |
-| A section added, renamed or moved | the links to it in `docs/TASKS.md` and `docs/FAQ.md`, and the `sources:` in `console-backend/chat-eval/cases.yaml` |
+| A section added, renamed or moved | the links to it in `docs/TASKS.md` and `docs/FAQ.md`, and the `sources:` in bits-console's `backend/chat-eval/cases.yaml` |
 | How to develop, test or contribute to bits | `docs/DEVELOPING.md` (this file) |
 
 When a change affects the public CLI (new flag, renamed option, changed default), also update the relevant entry in [§16 Command-Line Reference](REFERENCE.md#16-command-line-reference) and the short description in README.md.

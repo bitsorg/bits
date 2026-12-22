@@ -7,7 +7,7 @@
 - `src/bits/build/workarea.py` handles source checkout, extraction, and patches; `src/bits/build/download.py` handles downloads and source caches; `src/bits/store/sync.py` implements store backends.
 - `src/bits/build/progress.py` owns package labels and human-readable stage reporting. `src/bits/monitoring/commit_status.py` handles CI progress separately.
 - Package recipes normally live in separate `*.bits` repositories. Use `tests/testdist` for local recipe fixtures.
-- `console-backend/` is a separate Python project with its own README, dependencies, and tests. Root CLI tests do not validate backend changes.
+- The console's backend and orchestrator are in bits-console (`backend/`), with their own tests. They import bits: `tests/test_console_api.py` lists the names they use.
 - User documentation lives in `docs/USERGUIDE.md`, `docs/COOKBOOK.md`, and `docs/REFERENCE.md`; keep examples consistent with actual CLI behavior.
 
 ## Development and validation
@@ -32,12 +32,6 @@ ruff check .
 git diff --check
 ```
 
-The console backend has its own suite, which the root one does not run:
-
-```bash
-cd console-backend && PYTHONPATH=..:.:tests python3 -m unittest discover -s tests
-```
-
 Disabling pytest plugin autoload keeps unrelated globally installed plugins out of local runs. Tests are primarily `unittest` based; a focused run can also use:
 
 ```bash
@@ -46,7 +40,7 @@ python -m unittest discover -s tests -p 'test_build_progress.py'
 
 CI uses `tox`, which includes unit tests and integration commands that clone recipes and build packages. See `tox.ini` for the appropriate interpreter environment and external requirements. Use a small fixture package for local build smoke checks; check installed content and failure exit codes, not just successful command startup.
 
-Imports go at the top of a module. Inside a function only: a name taken from another module of ours (`from bits.x import f`), so that a test replacing `bits.x.f` reaches it and a value is read when used; `bits.trust`, which needs `cryptography`; third-party libraries loaded on use (`boto3`, `botocore`, `psutil`, `qrcode`); an import guarded by `try`; the command modules in `args.py`; in `console-backend`, its own modules and `bits`. `tests/test_imports_at_start.py` checks that starting bits does not load `boto3`.
+Imports go at the top of a module. Inside a function only: a name taken from another module of ours (`from bits.x import f`), so that a test replacing `bits.x.f` reaches it and a value is read when used; `bits.trust`, which needs `cryptography`; third-party libraries loaded on use (`boto3`, `botocore`, `psutil`, `qrcode`); an import guarded by `try`; the command modules in `args.py`. `tests/test_imports_at_start.py` checks that starting bits does not load `boto3`.
 
 Names: functions, methods and variables in snake_case; classes in CapWords; module-level constants in UPPER_SNAKE. The function behind a command is `bits_` plus the command as typed, spaces and hyphens as underscores (`bits store gc` is `bits_store_gc`). A name another repository imports keeps its old name as an alias (`bits_helpers.utilities.yamlLoad` and `yamlDump`, for cms.bits). Python code is indented by 2 spaces; a test file keeps the indentation it has, and a new one uses 2.
 

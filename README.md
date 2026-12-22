@@ -190,12 +190,12 @@ combinations, so these components can still be combined with the GPL parts.
 | `common.bits`, `lcg.bits`, `stacks.bits` | GPL-3.0-or-later | `GPL-3.0-or-later` | recipes, derived from alidist |
 | `bits-recipe-tools` | GPL-3.0-or-later | `GPL-3.0-or-later` | recipe helper snippets |
 | `bits-providers` | GPL-3.0-or-later | `GPL-3.0-or-later` | provider/registry data |
-| `bits-console` | GPL-3.0-or-later | `GPL-3.0-or-later` | web UI |
+| `bits-console` | GPL-3.0-or-later | `GPL-3.0-or-later` | web UI and backend |
 | `cvmfs-bits` (cvmfs-prepub) | Apache-2.0 | `Apache-2.0` | bits/CVMFS pipeline  |
 | `cvmfs-testbed` | Apache-2.0 | `Apache-2.0` | deployment example |
 
 Each licensed source file carries an `SPDX-License-Identifier` header (the CLI
-scripts and almost all Python modules in `bits`; Go in `cvmfs-bits`; JS/config in
+scripts and almost all Python modules in `bits`; Go in `cvmfs-bits`; JS, Python and config in
 `bits-console`; shell/compose in `cvmfs-testbed`). Two deliberate exceptions
 keep build hashes and generated output stable, and are governed by their
 repository-level `LICENSE`/`COPYRIGHT` instead (`LICENSE.md` in `bits`):

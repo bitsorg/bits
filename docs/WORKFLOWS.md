@@ -361,7 +361,7 @@ See *Workflows* in the bits-console README.
 (`BITS_ORCH_QUEUE=1`). The instance's time zone is the site setting
 `console.time_zone`; `BITS_ORCH_WATCH_S` (120 s, at least 30) sets how often
 heads are read, and the worker must reach the repositories' hosts over HTTPS.
-See *Jobs and their schedules* and *Commit CI* in `console-backend/README.md`.
+See *Jobs and their schedules* and *Commit CI* in `backend/README.md` in bits-console.
 
 ### GitLab pipeline internals (for runner admins)
 
@@ -420,7 +420,7 @@ bits verify --from-manifest …                                            ← c
 
 | Topic | Location |
 |-------|----------|
-| Jobs, their schedules and CI builds (the orchestrator) | `console-backend/README.md`: *Jobs and their schedules*, *Commit CI* |
+| Jobs, their schedules and CI builds (the orchestrator) | bits-console's `backend/README.md`: *Jobs and their schedules*, *Commit CI* |
 | Full command reference (`bits build`, `bits status`, `bits verify`, …) | [REFERENCE.md §16](REFERENCE.md#16-command-line-reference) |
 | Docker builds | [REFERENCE.md §22](REFERENCE.md#22-docker-support) |
 | Remote binary store backends (S3, HTTP, rsync) | [REFERENCE.md §21](REFERENCE.md#21-remote-binary-store-backends) |

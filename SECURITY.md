@@ -9,7 +9,7 @@ on the repository's **Security** tab choose **Report a vulnerability**, or go to
 Say what is affected, how to reproduce it and what an attacker gains. The report is
 visible only to you and the maintainers until a fix is published.
 
-This covers the `bits` command and the console backend in this repository: for
+This covers the `bits` command in this repository (the console's backend is bits-console's): for
 example a way to have an unsigned binary reused, to forge an approval or a signature,
 or to read or change a store without the right to. A flaw in another bits repository
 can be reported the same way there, or here if that is not possible.

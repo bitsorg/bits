@@ -1097,7 +1097,7 @@ See: [Validate in the CI image](WORKFLOWS.md#validate-in-the-ci-image).
 
 ### We run our own console instance. What has to be configured for nightly slots and commit CI?
 
-Jobs and their schedules need the orchestrator's build queue, `BITS_ORCH_QUEUE=1`, its database (`BITS_ORCH_DB`), the console's `ops_backend_url`, and WebAuthn for Approve. The instance's time zone is the site setting `console.time_zone`, `BITS_ORCH_WATCH_S` (120 s, at least 30) sets how often branch heads are read, and the worker must reach the repositories' hosts over HTTPS. Details are under "Jobs and their schedules" and "Commit CI" in `console-backend/README.md`.
+Jobs and their schedules need the orchestrator's build queue, `BITS_ORCH_QUEUE=1`, its database (`BITS_ORCH_DB`), the console's `ops_backend_url`, and WebAuthn for Approve. The instance's time zone is the site setting `console.time_zone`, `BITS_ORCH_WATCH_S` (120 s, at least 30) sets how often branch heads are read, and the worker must reach the repositories' hosts over HTTPS. Details are under "Jobs and their schedules" and "Commit CI" in `backend/README.md` in bits-console.
 
 See: [Step 5 — Build on each push (CI)](WORKFLOWS.md#step-5--build-on-each-push-ci).
 
